@@ -16,7 +16,6 @@ repos:
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-added-large-files
-        exclude: ^docs/architecture/engine\.md\Z
       - id: detect-private-key
       - id: check-merge-conflict
 
