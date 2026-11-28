@@ -45,7 +45,8 @@ from claude_vm.schema.words import EXITS, VERBS
 # under PID 1, as ansible-core's task worker is once its playbook has gone), or waiting on its standard input until a
 # Ctrl-C, which it takes as a run does, its end written. Waiting, it takes two words on its input: end, its outcome
 # written with its lock still held, as a run that has written its end and is closing; and die, its process gone with no
-# end written. It says its ID first, and the pid of what it started where it started one.
+# end written. Told closes, it waits as well, and takes 4 s to close once its Ctrl-C's end is written. It says its ID
+# first, and the pid of what it started where it started one.
 JOB = r"""
 import os, signal, subprocess, sys, time
 ORPHAN = (
@@ -88,6 +89,9 @@ try:
 except KeyboardInterrupt:
     print("interrupted", flush=True)
     made.emit("end", None, "cancelled", outcome="cancelled", exit=130)
+    if mode == "closes":
+        time.sleep(4)
+        print("closed", flush=True)
     sys.exit(130)
 """
 # A cancel in a Python of its own, its wait made short, cut where its SIGKILL has stopped the run and is ending what is
@@ -645,3 +649,19 @@ def test_a_run_that_writes_its_end_while_its_tree_is_read_has_no_sigint(
     assert stop.cancel(None, job=job.id) == EXITS["done"]
     assert capsys.readouterr() == (f"Job {job.id} has ended already: succeeded.\n", "")
     assert process.communicate(timeout=60)[0] == "", "the run had a SIGINT after its end"
+
+
+def test_a_run_that_has_written_its_end_and_is_closing_at_the_wait_s_end_gets_its_settle(
+    home, jobs_dir, started, monkeypatch, capsys
+) -> None:
+    # Review 114b's q1: the run has written its end at its Ctrl-C and is still closing when the wait ends. It is sent
+    # no second Ctrl-C, since its state is its outcome, and it has SETTLE more to close before any SIGKILL.
+    monkeypatch.setattr(stop, "GRACE", 0)
+    monkeypatch.setattr(stop, "SETTLE", 3)
+    process, said = _job(started, jobs_dir, "closes")
+    job = jobs.Job(jobs_dir / said[0])
+    assert stop.cancel(None, job=job.id) == EXITS["done"]
+    out, err = capsys.readouterr()
+    assert (out, err) == (f"Job {job.id} cancelled, exit 130.\n", stop.STOPPING.format(id=job.id, grace=0) + "\n")
+    assert process.communicate(timeout=60) == ("interrupted\nclosed\n", None)
+    assert process.returncode == 130
