@@ -625,7 +625,6 @@ def test_a_run_started_with_another_job_s_marker_carries_none_and_nor_do_childre
 # ---------------------------------------------------------------- a child the terminal stopped ----
 
 
-@pytest.mark.skipif(not hasattr(os, "waitid"), reason="Python before 3.13 on macOS has no waitid")
 @STOP_GONE
 def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not(made) -> None:
     def stopped_by(pid: int) -> int | None:
@@ -682,7 +681,6 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
 
 
-@pytest.mark.skipif(not hasattr(os, "waitid"), reason="Python before 3.13 on macOS has no waitid")
 def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in_this_group_is_not(
     made, monkeypatch
 ) -> None:
