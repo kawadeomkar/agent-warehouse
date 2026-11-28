@@ -1,4 +1,4 @@
-## 16.1 The rule between the two engines
+# 16.1 The rule between the two engines
 
 The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
 
@@ -38,4 +38,4 @@ turned into JSON, and whose plain value only `reveal()` reads, at the one place 
 the secret on: the transport (16.7), for a request's header or form, and the SSH runner (16.6), for a child's standard
 input. The engine's tests, `tests/unit/test_aw_*.py`, run alone
 with `just test engine`, are kept off this machine in their own process as a run of `tools/aw` is, and reach `tools/aw`
-only through their kit ([§11.1](testing.md#111-unit--just-test-unit)).
+only through their kit ([§11.1](../testing.md#111-unit--just-test-unit)).

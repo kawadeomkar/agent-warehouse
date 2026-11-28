@@ -5,7 +5,8 @@ the workflow, `SECURITY.md` the threat model; these pages are the technical refe
 three, and the source of truth when they disagree. They keep the numbering of the single
 `ARCHITECTURE.md` they began as, which code comments cite ("`docs/architecture/roles.md`
 [§5.5](roles.md#55-claude_code--install-claude-code)"):
-sections 1 to 3 are on this page, and each later section is a page of its own.
+sections 1 to 3 are on this page, and each later section is a page of its own, but for [§16](engine.md), whose opening and
+table of sections are its page and each of whose sections is a page of `engine/`.
 
 **Contents**
 

@@ -1,4 +1,4 @@
-## 16.4 `engine/` — the workflows, one module a verb
+# 16.4 `engine/` — the workflows, one module a verb
 
 `lib/claude_vm/engine/` is where the workflows go, one module a verb. Each says what a run of `deploy`, `destroy`,
 `login`, `status`, `code` and the rest does, in the command's own process, in place of the playbooks. It imports the
@@ -734,7 +734,7 @@ without the fake, the names' validator, the question's words and what takes it, 
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
 `--only`, is the same run. A configure asks for parts, today's six (`rules.CONFIGURE_ROLES`), every one where `--tags`
 names none, in today's order. The system play runs the three of layer 1 (`SYSTEM_PARTS`); then layer 2's steps
-(`configure.layer_2`, §16.10) of `claude_code` (Claude Code's install, its settings, Remote Control) and of
+(`configure.layer_2`, [§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) of `claude_code` (Claude Code's install, its settings, Remote Control) and of
 `github_projects` (gh's sign-in, the clones), a failed step the VM's own failure; then `tailscale`, last: the system
 play's part `tailscale` where `vpn` is `tailscale`, which installs the package, and the step `vpn-join`. Tailscale's
 failure, its package's or its join's, is never the VM's undoing: the home, the record and the alias go on, and it is said
@@ -760,7 +760,7 @@ of that machine's work:
   a call, so that one refused fails it alone), its master made sure of (`Route.ensure`) and `true` run through the
   runner until its `sshd` answers, for `SSHD` seconds at most.
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
-  prints one), `keys.remove` takes it off the VM's account before its system layer (§16.10, "A person's keys"): a key
+  prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
   each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
 - **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
@@ -917,7 +917,7 @@ layer-2 step tells a person something: it emits the `report`, printed above the 
 straight after it the `next` record of that machine and matter, the line while something is left and `""` once nothing
 is, which takes back a line an earlier report of the same machine and matter left. So NEXT STEPS is recorded by each
 report and never read off what was said, as today's report tasks record theirs
-([§7.5](custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)). The machine is its identity, or a VM's stand-in key until its join, or none for the
+([§7.5](../custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)). The machine is its identity, or a VM's stand-in key until its join, or none for the
 run's own; the matter is one of `run/next_steps.py`'s `MATTERS`, today's and the engine's own, which no report of today's
 records, each at a named place (`fleet`, `route` and `template` after `init`'s two, `configure` after `vm`, `aliases`
 after
@@ -925,7 +925,7 @@ after
 NEXT STEPS keeps its lines and their order. The line is the printer's whole line, or a sentence `said` writes, made by
 the caller with the host's flag, so that with more than one host it ends `--host <name>`, and handed on whole: one line,
 never a form. The run's model folds the records in today's order and the run's end prints them after the summary, which
-leaves them out, under NEXT STEPS (§16.8). Where `status/lines.py`'s words name the program, its name is the parameter
+leaves them out, under NEXT STEPS ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). Where `status/lines.py`'s words name the program, its name is the parameter
 `program`, `just` for today's callers by default and `aw` from this engine. `tests/unit/test_aw_report.py` holds it: a
 syntax-tree scan of `engine/` and `guest/` for a `report` or `next` event emitted any other way; a configure of two of
 the stand-in machines printing a summary line each and the NEXT STEPS block in today's order, each line ending with its

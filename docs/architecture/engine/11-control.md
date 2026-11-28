@@ -1,4 +1,4 @@
-## 16.11 `control/` — what exists only with a control VM
+# 16.11 `control/` — what exists only with a control VM
 
 `lib/claude_vm/control/` is where the add-on goes: everything that exists only with a control VM, its services and its
 page.

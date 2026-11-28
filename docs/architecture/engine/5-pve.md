@@ -1,4 +1,4 @@
-## 16.5 `pve/` — the typed Proxmox client and the one table of privileges
+# 16.5 `pve/` — the typed Proxmox client and the one table of privileges
 
 `lib/claude_vm/pve/` is where the typed client of the Proxmox VE API goes, with the one table that names each call's
 privilege, which `init` grants from and the permission check reads, the wait for a started VM's address, a VM's
@@ -177,7 +177,7 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   goes on raises its own error - the transport's `TimedOut`, where one poll had no answer within its read's wait with
   time still left, its `Unreachable`, or the client's - and the task may then still run on Proxmox: the workflow
   follows it again by the `Task` it holds, or reads the VM. `stop` is the run's
-  `Context.stopping` (§16.8), a `threading.Event`, since a workflow calls the client in a thread: it is read before each
+  `Context.stopping` ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), a `threading.Event`, since a workflow calls the client in a thread: it is read before each
   poll and waited on in place of each pause, so once the run stops, at a Ctrl-C or wherever it is to end, `follow`
   raises `Stopped` within a pause's first moment, never asking again, and the task, left before its end, may still run
   on Proxmox, which `Stopped`'s sentence says with the task's kind and VM; a poll already sent is never cut by the
