@@ -28,7 +28,14 @@ RUNNING = ("running", "cancelling")
 STOPPING = (
     "Stopping job {id} as Ctrl-C stops it at its terminal: what it started has {grace} s to end, then it is ended."
 )
-KILLED = "aw: job {id} did not end within {wait} s of its Ctrl-C: it is ended now, with everything it started (SIGKILL)"
+AGAIN = (
+    "aw: job {id} did not end within {wait} s of its Ctrl-C: it is sent a second, which ends it now, as Ctrl-C again"
+    " does"
+)
+KILLED = (
+    "aw: job {id} did not end within {settle} s of its second Ctrl-C: it is ended now, with everything it started"
+    " (SIGKILL)"
+)
 STILL_HELD = "error: job {id} still holds its lock {settle} s after its SIGKILL: pid {pid} is no process of its run's"
 UNSEEN = "warning: the processes under job {id}'s run cannot be read ({why}): if it must be ended, what left it is not"
 
@@ -188,13 +195,21 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
             _withdrawn(job, stop)
         raise
     print(STOPPING.format(id=job.id, grace=GRACE), file=sys.stderr, flush=True)
-    if not _freed(job, GRACE + SETTLE):
-        if _held(job):
-            print(KILLED.format(id=job.id, wait=GRACE + SETTLE), file=sys.stderr, flush=True)
-            proc.end(pid, remembered=remembered, signum=signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
-        if not _freed(job, SETTLE):
-            print(STILL_HELD.format(id=job.id, settle=SETTLE, pid=pid), file=sys.stderr)
-            return EXITS["failed"]
+    if _freed(job, GRACE + SETTLE):
+        print(_said(job, _state(job)))
+        return EXITS["done"]
+    if _state(job) in RUNNING:
+        print(AGAIN.format(id=job.id, wait=GRACE + SETTLE), file=sys.stderr, flush=True)
+        _send(job, pid, signal.SIGINT)
+        if _freed(job, SETTLE):
+            print(_said(job, _state(job)))
+            return EXITS["done"]
+    if _held(job):
+        print(KILLED.format(id=job.id, settle=SETTLE), file=sys.stderr, flush=True)
+        proc.end(pid, remembered=remembered, signum=signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
+    if not _freed(job, SETTLE):
+        print(STILL_HELD.format(id=job.id, settle=SETTLE, pid=pid), file=sys.stderr)
+        return EXITS["failed"]
     print(_said(job, _state(job)))
     return EXITS["done"]
 
