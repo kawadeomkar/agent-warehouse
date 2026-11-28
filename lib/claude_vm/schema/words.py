@@ -490,7 +490,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="vault",
         group="use",
-        doc="Encrypt the vault, or edit it once it is encrypted",
+        doc="List the vault's secrets, put or take out one, or edit them all in your editor",
         words=Words(
             "name",
             False,
@@ -505,7 +505,7 @@ _VERBS: tuple[Verb, ...] = (
                 "host",
                 "host_name",
                 "host",
-                "That host's own vault, which holds its token, rather than the shared one ({hosts} lists them)",
+                "That host's own secret, its token, rather than the fleet's ({hosts} lists the hosts)",
                 refused(NO_TOOL_VAULT),
             ),
             _flag("list", "Each secret's name, and whether it is set, never a value", refused(NO_TOOL_VAULT)),
