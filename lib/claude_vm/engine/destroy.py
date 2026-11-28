@@ -111,6 +111,8 @@ SERVICE = "claude_code_remote_control_service"
 SSHD = 180.0
 PAUSE = 2.0
 QUICK = runner.Limits(seconds=30.0, silent=None)
+RESUMED = 10.0
+BEFORE_SAVED = "before its sessions were saved"
 KEY_REFUSED = "Host key verification failed"
 SESSIONS = ".sessions"
 PAUSE_UNITS = """set -u
@@ -475,6 +477,8 @@ def gone(host: fleet.Host, owned: fleet.Owned) -> bool:
 async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reach=None) -> str:
     """One VM's deletion, said in one line: deleted, failed, kept by its save, or cancelled where the run stopped before
     its deletion was sent. With how.save its sessions are saved first, through reach (routes.Route, or why none)."""
+    import asyncio
+
     key, name, client = target.identity, target.name, host.client
     again = Line("destroy", {"names": [name]}, host_flag=host.host_flag)
     started: list[fleet.Owned] = []
@@ -543,6 +547,9 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
             # Gone, so its alias would point at nothing, or at whatever takes its address next.
             forgotten = await aliases.forget(ctx, host, target, MATTER)
         step(DELETE_STEP, "done")
+    except asyncio.CancelledError:
+        await _stopped_at_once(ctx, host, started, key, name)
+        raise
     except Kept as kept:
         await _stopped_again(ctx, host, started, key, name)
         return _kept(ctx, host, key, name, kept)
@@ -582,6 +589,50 @@ async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: Ho
                 raise
             raise Failed("the run was stopped before its sessions were saved") from None
     return await _call(_again, host, target, how, "its start", True)
+
+
+async def _raced(ctx: Context, work, what: str):
+    """work's result, or Failed once the run is stopping (what: when, after "the run was stopped "): work is then
+    cancelled and waited for until it has ended, so the runner has ended its ssh, nothing of it left running."""
+    import asyncio
+
+    task = asyncio.ensure_future(work)
+    stopping = asyncio.ensure_future(ctx.cancelled.wait())
+    try:
+        await asyncio.wait({task, stopping}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        stopping.cancel()
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task})
+    if task.cancelled():
+        raise Failed(f"the run was stopped {what}")
+    return task.result()
+
+
+async def _resumed(ctx: Context, reached: runner.Target, paused: list[str], env: dict) -> None:
+    """Remote Control's units started again on a VM kept, in reverse, held to RESUMED seconds once the run is
+    stopping: a resume that fails fails nothing."""
+    import asyncio
+    import contextlib
+
+    resume = [*_root(), "/bin/sh", "-c", RESUME_UNITS, "resume", *reversed(paused)]
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(
+            runner.run(ctx.job, reached, resume, None, QUICK, env), RESUMED if ctx.cancelled.is_set() else None
+        )
+
+
+async def _stopped_at_once(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> None:
+    """_stopped_again where the run ends its body at once (its grace over, or a signal), within the SETTLE seconds
+    it waits for the body: the stop sent, its end not always waited for."""
+    import asyncio
+    import contextlib
+
+    from ..runs import attached
+
+    with contextlib.suppress(TimeoutError, asyncio.CancelledError):
+        await asyncio.wait_for(_stopped_again(ctx, host, started, key, name), attached.SETTLE - 1)
 
 
 async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> None:
@@ -638,7 +689,7 @@ async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, 
     step(REACH_STEP, "done", stage=SAVE)
     env = dict(host.environ)
     step(SUDO_STEP, stage=SAVE)
-    sudo = await runner.run(ctx.job, reached, [*_root(), "true"], None, QUICK, env)
+    sudo = await _raced(ctx, runner.run(ctx.job, reached, [*_root(), "true"], None, QUICK, env), BEFORE_SAVED)
     root = isinstance(sudo, runner.Done) and sudo.status == 0
     step(SUDO_STEP, "done" if root else "skipped", stage=SAVE)
     paused: list[str] = []
@@ -652,7 +703,7 @@ async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, 
     values = {each: found.value for each, found in host.values.items()}
     assert how.sessions is not None
     folder = how.sessions / f"{target.name}-{time.strftime('%Y%m%d-%H%M%S')}"
-    saved = await export.save(
+    saving = export.save(
         ctx.job,
         reached,
         folder,
@@ -663,10 +714,15 @@ async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, 
         env=env,
         python=PYTHON,
     )
+    try:
+        saved = await _raced(ctx, saving, BEFORE_SAVED)
+    except Failed:
+        if paused:
+            await _resumed(ctx, reached, paused, env)
+        raise
     if isinstance(saved, export.NotSaved):
         if paused:
-            resume = [*_root(), "/bin/sh", "-c", RESUME_UNITS, "resume", *reversed(paused)]
-            await runner.run(ctx.job, reached, resume, None, QUICK, env)
+            await _resumed(ctx, reached, paused, env)
         raise Kept(saved.why)
     step(SAVE_STEP, "done", stage=SAVE)
     return _saved_line(saved)
@@ -684,7 +740,7 @@ async def _paused(ctx: Context, host: fleet.Host, reached: runner.Target, name: 
     found = host.values.get(SERVICE)
     service = str((found.value if found is not None else "") or remote_control.OPTIONS[SERVICE])
     pause = [*_root(), "/bin/sh", "-c", PAUSE_UNITS, "pause", UNITS, service]
-    ran = await runner.run(ctx.job, reached, pause, None, QUICK, env)
+    ran = await _raced(ctx, runner.run(ctx.job, reached, pause, None, QUICK, env), BEFORE_SAVED)
     if not isinstance(ran, runner.Done):
         return []
     return [unit for unit in ran.lines if unit in (f"{service}.path", f"{service}.service")]
@@ -736,7 +792,7 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
     while True:
         if ctx.cancelled.is_set():
             raise Failed("the run was stopped before its sessions were saved")
-        why = await _answer(ctx, host, reach, reached)
+        why = await _raced(ctx, _answer(ctx, host, reach, reached), BEFORE_SAVED)
         if not why:
             return reached
         if KEY_REFUSED in why:
@@ -758,7 +814,7 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
         held = await reach.made_again()
         if not held.get("ok"):
             raise Kept(reach.kept(name, address, verdict, held), road=True)
-        why = await _answer(ctx, host, reach, reached)
+        why = await _raced(ctx, _answer(ctx, host, reach, reached), BEFORE_SAVED)
         if not why:
             return reached
         keyed = KEY_REFUSED in why
