@@ -265,6 +265,19 @@ def test_a_changed_option_gives_another_key(where, given) -> None:
 
 
 @pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("claude_code_install_method", "npm"),
+        ("claude_code_download_url", "https://mirror.example.com/claude-code-releases"),
+    ],
+)
+def test_how_claude_code_is_installed_is_in_the_key(where, name, value) -> None:
+    given = _settings(where, f"{name}={value}")
+    assert image.options(given)["claude_code"][name] == value
+    assert image.key(given) != image.key(_settings(where))
+
+
+@pytest.mark.parametrize(
     "given",
     [
         "common_timezone=Etc/UTC",
