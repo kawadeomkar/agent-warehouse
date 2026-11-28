@@ -468,7 +468,7 @@ install LOCK='':
       version=$("$named" --version 2>&1 | sed -n 1p)
       case "$version" in
       "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
-        echo "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw and ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv." >&2
+        echo "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw does: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv." >&2
         exit 1
         ;;
       esac
