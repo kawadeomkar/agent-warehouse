@@ -90,6 +90,28 @@ except KeyboardInterrupt:
     made.emit("end", None, "cancelled", outcome="cancelled", exit=130)
     sys.exit(130)
 """
+# A cancel in a Python of its own, its wait made short, cut where its SIGKILL has stopped the run and is ending what is
+# under it: the signal it is given is sent to itself as proc.end_under begins.
+CUT = r"""
+import os, signal, sys
+sys.path.insert(0, sys.argv[1])
+from claude_vm import proc
+from claude_vm.runs import stop
+job_id, signum = sys.argv[2], int(sys.argv[3])
+stop.GRACE, stop.SETTLE = 0, 2
+real = proc.end_under
+
+
+def cut(*args, **given):
+    os.kill(os.getpid(), signum)
+    return real(*args, **given)
+
+
+proc.end_under = cut
+sys.exit(stop.cancel(None, job=job_id))
+"""
+
+
 # A whole run through runs.run, in a Python of its own, attached or detached as told: its body starts a child in a
 # group of its own, which starts a process in a session of its own, as ansible-core's task worker does, and writes both
 # pids to the file it is given; then the run says its job's ID and waits for its stop, and returns 130. Told blocks, it
@@ -580,3 +602,22 @@ def test_a_cancel_of_a_job_stopping_already_says_it_ends_it_now(
     assert time.monotonic() - began < stop.GRACE, "the second Ctrl-C did not end the run at once"
     assert run.wait(timeout=60) == 130
     assert (job.read()["why"], job.read()["stop"]["by"]) == (attached.BY_CTRL_C_TWICE, "terminal"), job.read()
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_a_cancel_cut_while_it_kills_the_run_never_leaves_the_run_stopped(home, jobs_dir, started, signum) -> None:
+    # Review 114b's q2: the run is stopped (SIGSTOP) before what is under it is ended, and killed last. A Ctrl-C, a
+    # SIGTERM or a SIGHUP at the cancel in between waits until the run's SIGKILL is sent, which nothing skips, so the
+    # run is never left stopped for good, holding its locks.
+    process, said = _job(started, jobs_dir, "ignores")
+    job = jobs.Job(jobs_dir / said[0])
+    left = int(said[1])
+    try:
+        cut = _start(started, [sys.executable, "-I", "-c", CUT, str(REPO / "lib"), job.id, str(int(signum))])
+        assert cut.wait(timeout=60) == (EXITS["cancelled"] if signum == signal.SIGINT else -signum)
+        assert process.wait(timeout=30) == -signal.SIGKILL, "the run was left stopped"
+        _until(lambda: not jobs.lock_held(job), what="the job's lock freed")
+        assert jobs.state(job) == "lost"
+    finally:
+        if _alive(left):
+            os.kill(left, signal.SIGKILL)

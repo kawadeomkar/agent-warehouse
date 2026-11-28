@@ -166,12 +166,18 @@ def _send(job: jobs.Job, pid: int, signum: int) -> None:
 def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
     from claude_vm import proc
 
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
     try:
-        os.kill(pid, signal.SIGSTOP)
-    except (ProcessLookupError, PermissionError):
-        pass
-    proc.end_under(pid, remembered, signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
-    _send(job, pid, signal.SIGKILL)
+        try:
+            os.kill(pid, signal.SIGSTOP)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.end_under(pid, remembered, signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
+        finally:
+            _send(job, pid, signal.SIGKILL)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
 
 def _freed(job: jobs.Job, within: float) -> bool:
