@@ -38,10 +38,11 @@ own, hands it bytes on its standard input, and reads its standard output a line 
 one for the whole, a deadline, and a time to say anything at all, and, where the caller sets one, a bound on its lines;
 its standard error is kept to a fixed size; on a breach its group is killed. `hold` starts the same command line and
 keeps it, its standard input open for a line written later and bytes after it, and its output read while it runs: the
-sign-ins' children, and a helper call's where sudo is handed a password. `forward` holds an `ssh` with the caller's
-`-L` specs, a connection of its own whose far end is the command `sleep` for the caller's deadline, so that where the
-run that holds it was killed and could end it no more it ends by itself, once its deadline has passed and the
-connections through it have closed; nothing is recorded on the machine.
+sign-ins' children, a helper call's where sudo is handed a password, and a save's tar, whose output is read as bytes
+(`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of its own whose far end is the
+command `sleep` for the caller's deadline, so that where the run that holds it was killed and could end it no more it
+ends by itself, once its deadline has passed and the connections through it have closed; nothing is recorded on the
+machine.
 `ansible_vars` gives layer 1's Ansible child the same options, so that its `ssh`, `sftp` and `scp` ride the same master.
 Every string a result holds is made plain (`text.plain_text`).
 
@@ -1091,6 +1092,14 @@ class Held:
             await stream.drain()
         except (BrokenPipeError, ConnectionResetError):
             raise Ended("the held child has ended: nothing more was written") from None
+
+    async def read(self, size: int) -> bytes:
+        """At most size bytes of the child's standard output as they come, b"" at its end: an output that is no lines
+        (a tar stream), read by this alone and never by lines()."""
+        if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+            raise Refused("a read takes a number of bytes, 1 or more")
+        stream = self.process.stdout
+        return b"" if stream is None else await stream.read(size)
 
     async def lines(self) -> AsyncIterator[str]:
         """What the child prints, a line at a time while it runs, plain, under its limits; to its end, its cut or its
