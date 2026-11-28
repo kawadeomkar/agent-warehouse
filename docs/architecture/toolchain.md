@@ -55,7 +55,7 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
 | proxmoxer, requests | the `community.proxmox` collection, on the controller |
-| pyrage | the new engine's vault, one age file of named secrets encrypted whole ([§16.9](engine.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency, which nothing of today's product imports |
+| pyrage | the new engine's vault, one age file of named secrets encrypted whole ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency, which nothing of today's product imports |
 | docsible | `just docs`: each role's reference page - its variables, internal values, tasks and a flowchart of each task file |
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
@@ -82,7 +82,7 @@ VM's follows, its digests taken from the release's `.sha256` files.
 **Before the ansible-core pin moves**, these tests pass on the new version, each holding something of Ansible's that
 no documentation promises: `tests/unit/test_aw_variables.py`, the new engine's play's variables file, every string
 marked unsafe, read by Ansible's own loader - whose decoder is `ansible._internal`'s - and by a real `ansible-playbook`
-([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 
 Collections: `community.proxmox`, `community.general`, `community.docker` and `ansible.posix`, pinned
 to exact versions in `requirements.yml`, with `community.library_inventory_filtering_v1`, which
