@@ -80,9 +80,11 @@ except KeyboardInterrupt:
 """
 # A whole run through runs.run, in a Python of its own, attached or detached as told: its body starts a child in a
 # group of its own, which starts a process in a session of its own, as ansible-core's task worker does, and writes both
-# pids to the file it is given; then the run says its job's ID and waits for its stop, and returns 130.
+# pids to the file it is given; then the run says its job's ID and waits for its stop, and returns 130. Told blocks, it
+# is detached, and its body starts a child meant to outlive it (children.outlive, as aw code's editor), writes its pid
+# to the file and blocks the loop, so the first Ctrl-C, which is the loop's to take, is never taken.
 RUN = r"""
-import asyncio, os, subprocess, sys
+import asyncio, os, subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from claude_vm import runs
@@ -97,6 +99,11 @@ LEAVES = (
 
 
 async def body(ctx):
+    if how == "blocks":
+        kept = children.outlive(ctx.job, [sys.executable, "-c", "import time; time.sleep(600)"], dict(os.environ))
+        pids.write_text(f"{kept.pid} {kept.pid}")
+        print(ctx.job.id, flush=True)
+        time.sleep(600)
     argv = [sys.executable, "-I", "-c", LEAVES, str(pids)]
     null = subprocess.DEVNULL
     await children.start(ctx.job, argv, children.GROUP, dict(os.environ), null, null, null, children.PROGRAM)
@@ -286,7 +293,7 @@ def test_a_run_that_does_not_end_at_its_ctrl_c_is_ended_after_the_wait_with_the_
         os.kill(process.pid, signal.SIGSTOP)
     assert stop.cancel(None, job=job.id) == EXITS["done"]
     out, err = capsys.readouterr()
-    assert stop.KILLED.format(id=job.id, wait=2) in err, err
+    assert stop.AGAIN.format(id=job.id, wait=2) in err and stop.KILLED.format(id=job.id, settle=2) in err, err
     assert out == f"Job {job.id} lost.\n", out
     assert process.wait(timeout=30) == -signal.SIGKILL
     assert not jobs.lock_held(job) and _stop_of(job)["by"] == stop.BY
@@ -462,3 +469,28 @@ def test_a_record_that_names_no_process_gets_no_stop(home, jobs_dir, started) ->
     no_process = f"error: job {job.id}'s record names no process to stop\n"
     assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["refused"], "", no_process), ran
     assert job.read().get("stop") is None and jobs.state(job) == "running" and process.poll() is None
+
+
+def test_a_run_whose_loop_is_blocked_ends_at_its_second_ctrl_c_and_spares_what_it_meant_to_outlive_it(
+    home, jobs_dir, tmp_path, started, monkeypatch, capsys
+) -> None:
+    # Review 114's p2 and p2b: the first Ctrl-C is the loop's to take, and the loop is blocked; the second is the
+    # ladder's own end at once, from the signal's handler, which ends the run's tree but what it meant to outlive it
+    # (children.outlive's `outliving`), and writes the run's end. A SIGKILL from cancel, which cannot know what the run
+    # meant to outlive it, would end that child too: it is kept for a run whose handler cannot run.
+    monkeypatch.setattr(stop, "GRACE", 0)
+    argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "blocks", str(tmp_path / "pids")]
+    run = _start(started, argv, stdin=subprocess.DEVNULL, start_new_session=True)
+    job = jobs.Job(jobs_dir / _said_id(run))
+    kept = _pids(tmp_path / "pids")[0]
+    try:
+        assert stop.cancel(None, job=job.id) == EXITS["done"]
+        out, err = capsys.readouterr()
+        assert stop.AGAIN.format(id=job.id, wait=stop.SETTLE) in err and "SIGKILL" not in err, err
+        assert out == f"Job {job.id} cancelled, exit 130.\n", out
+        assert run.wait(timeout=60) == 130
+        assert (job.read()["outcome"], job.read()["why"]) == ("cancelled", attached.BY_CTRL_C_TWICE), job.read()
+        assert _alive(kept), "the child the run meant to outlive it was ended"
+    finally:
+        if _alive(kept):
+            os.kill(kept, signal.SIGKILL)

@@ -183,13 +183,19 @@ Ctrl-C), and to its process alone where it does not, never to the group of a she
 A run that cannot be signalled (a process of another user's) has its stop taken back, and is refused. The run takes it
 as a Ctrl-C at its terminal (the ladder, `attached.py`, below): once where no stop came before, and again, which ends it
 at once, where one did. `cancel` then waits for the job's lock to be free for the ladder's grace and its settle, 35
-seconds (`GRACE` and `SETTLE`, held equal to `attached.STOP_GRACE` and `attached.SETTLE`), and says the job's state and
-exit. Where the lock is still held it says so and ends the run with everything under it by SIGKILL, with what the read
-before the signal remembered (`proc.end` from the run's own pid, which the lock still held says is the run's, since
-`proc.end_left` never signals a tree's root), then waits `SETTLE` more for the lock. A run that ignores SIGINT ends so,
-and so does a run a person stopped (SIGSTOP, a Ctrl-Z), which takes no signal but SIGKILL until it is continued: each
-then reads `lost`. A Ctrl-C of the cancel's own ends its wait, says the line that follows the job and exits 130. The
-run's `why` stays its ladder's, `Ctrl-C`; its `stop` says the cancel. `tests/unit/test_aw_cancel.py` holds it.
+seconds (`GRACE` and `SETTLE`, held equal to `attached.STOP_GRACE` and `attached.SETTLE`), so that the ladder's own end
+of its grace, which ends what still runs and waits its settle for it, comes first, and says the job's state and exit.
+Where the run still lives it says so and sends it a second SIGINT, by the same rule, which the ladder takes as a second
+Ctrl-C and ends at once from the signal's handler: the tree under it ended but what it meant to outlive it
+(`children.outlive`'s `outliving`, `aw code`'s editor), its end written, `cancelled`, `Ctrl-C twice`, its terminal put
+back, even where its loop is blocked, since the first Ctrl-C is the loop's to take. Only where the lock is still held
+`SETTLE` after that does it say so and end the run with everything under it by SIGKILL, with what the read before the
+signal remembered (`proc.end` from the run's own pid, which the lock still held says is the run's, since `proc.end_left`
+never signals a tree's root), then wait `SETTLE` more for the lock: a SIGKILL from outside the run cannot know what it
+meant to outlive it, so it is kept for a run whose handler cannot run. A run that ignores SIGINT ends so, and so does a
+run a person stopped (SIGSTOP, a Ctrl-Z), which takes no signal but SIGKILL until it is continued: each then reads
+`lost`. A Ctrl-C of the cancel's own ends its wait, says the line that follows the job and exits 130. The run's `why`
+stays its ladder's, `Ctrl-C`; its `stop` says the cancel. `tests/unit/test_aw_cancel.py` holds it.
 
 **A run's children: `children.py`.** Every process a run starts carries the job's marker, `AGENT_WAREHOUSE_JOB`, the
 name today's MCP jobs set, with the job's ID: whatever reads it matches the ID, never the name alone. `start` gives it
