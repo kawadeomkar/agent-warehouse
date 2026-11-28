@@ -172,6 +172,22 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         1,
         "error: --remove deletes the host named beside it: aw host --remove <name>",
     ),
+    "vault.2-1": (
+        ["vault", "--remove"],
+        1,
+        "error: --file and --remove act on the secret named beside them: aw vault <name> --file <file> or aw vault"
+        " --remove <name>",
+    ),
+    "vault.3-1": (
+        ["vault", "github_token", "--file=~/secrets/token", "--remove"],
+        1,
+        "error: --file puts the secret named and --remove takes it out: one or the other",
+    ),
+    "vault.4-1": (
+        ["vault", "--list", "github_token"],
+        1,
+        "error: --list lists every secret: give it no name, --file or --remove",
+    ),
     "mcp.1-1": (["mcp", "extra"], 1, "error: aw mcp takes only its options (aw help mcp), and nothing after them"),
     "mcp.2-1": (
         ["mcp", "--remove", "--show"],
