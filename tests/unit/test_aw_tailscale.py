@@ -511,7 +511,7 @@ def test_a_state_that_never_settles_sends_nothing(job, reach, monkeypatch):
 
 @pytest.mark.parametrize("ran", [True, False], ids=["up-ran", "up-never-ran"])
 def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, monkeypatch, ran):
-    real = tailscale._run
+    real = tailscale.run
     ups: list[list[str]] = []
 
     async def lost(ctx, words, limits=tailscale.QUICK, stdin=b""):
@@ -522,7 +522,7 @@ def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, 
             return runner.Unreachable("Connection to the machine closed by remote host.")
         return await real(ctx, words, limits, stdin)
 
-    monkeypatch.setattr(tailscale, "_run", lost)
+    monkeypatch.setattr(tailscale, "run", lost)
     made = reach()
     joined = VpnJoin()
     result = _run(job, made, KEYS["good"], joined=joined)
@@ -536,7 +536,7 @@ def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, 
         assert result.outcome == "failed" and "the key is not sent again in this run" in result.why
         assert joined.seen == {made.identity: False}
         # The next run decides from a settled state, as any first join: NeedsLogin, no node key, never joined.
-        monkeypatch.setattr(tailscale, "_run", real)
+        monkeypatch.setattr(tailscale, "run", real)
         assert _run(job, made, KEYS["good"]).outcome == "succeeded"
         assert _ts_calls(made).count(ON_STDIN) == 1
 
