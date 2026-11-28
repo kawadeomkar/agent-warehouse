@@ -68,7 +68,7 @@ class Quick(NamedTuple):
     """A quick command line: the words after aw; what it may import beyond the standard library and claude_vm, by the
     packages it may import; whether it is a refusal, which runs whatever the table's handlers, where any other line
     waits for its verb's; the exit status any line but a refusal ends with, against the fleet _fleet makes; and what of
-    the standard library it never loads (logs: asyncio, which only a run's ladder needs)."""
+    the standard library it never loads (logs and cancel: asyncio, which only a run's ladder needs)."""
 
     words: tuple[str, ...]
     may: frozenset[str] = frozenset()
@@ -109,8 +109,8 @@ QUICK: tuple[Quick, ...] = (
     Quick(("logs",), never=frozenset({"asyncio"})),
     Quick(("logs", JOB), never=frozenset({"asyncio"})),
     Quick(("logs", JOB, "--follow"), never=frozenset({"asyncio"})),
-    Quick(("cancel",)),
-    Quick(("cancel", JOB)),
+    Quick(("cancel",), never=frozenset({"asyncio"})),
+    Quick(("cancel", JOB), never=frozenset({"asyncio"})),
     # The hosts, each a folder of files a YAML reader parses.
     Quick(("host",), frozenset({READER})),
     Quick(("host", "--json", "--for", "alpha"), frozenset({READER})),
@@ -193,7 +193,8 @@ FLEET_SETTING = ("vm_cores", 4)
 TOKENS = {"lab": "11111111-1111-4111-8111-111111111111", HOST: "22222222-2222-4222-8222-222222222222"}
 # A job made by a Python of its own, never by the test's process, which would hold its lock for the test's life: one
 # that has ended, with its text log in the state folder's logs/, for logs; and one that runs in a session of its own
-# until the Ctrl-C cancel sends it, for cancel.
+# until the Ctrl-C cancel sends it, for cancel, waiting on its standard input, a pipe of the test's, so that it ends
+# with the test's process however that ends (review 44's P1: a wait in signal.pause() outlived a test killed outright).
 JOB_CODE = """import signal, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
@@ -207,8 +208,8 @@ if not running:
     made.emit("end", None, "deployed", outcome="succeeded", exit=0)
 print(made.id, flush=True)
 try:
-    while running:
-        signal.pause()
+    if running:
+        sys.stdin.read()
 except KeyboardInterrupt:
     made.emit("end", None, "cancelled", outcome="cancelled", exit=130)
 """
@@ -297,8 +298,8 @@ def cancel(run, **values):
         from claude_vm.runs import job
 
         running = [each.id for each in job.listed(paths.jobs_dir(_home())) if job.state(each) == "running"]
-        if values.get("job_id") is not None:
-            return None if values["job_id"] in running else "that job does not run"
+        if values.get("job") is not None:
+            return None if values["job"] in running else "that job does not run"
         return None if len(running) == 1 else f"{len(running)} jobs run, where one would be stopped"
 
     return _past(check)
@@ -543,7 +544,8 @@ def faults(quick: Quick, run: Run) -> list[Fault]:
 def _job(jobs: Path, running: bool) -> subprocess.Popen[str]:
     """A job made by a Python of its own (JOB_CODE), in a session of its own: its ID is the first line it says."""
     argv = [sys.executable, "-I", "-c", JOB_CODE, str(REPO / "lib"), str(jobs), "running" if running else "ended"]
-    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, start_new_session=True)
+    stdin = subprocess.PIPE if running else subprocess.DEVNULL
+    return subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, text=True, start_new_session=True)
 
 
 @contextlib.contextmanager
@@ -599,8 +601,9 @@ def _fleet(
     finally:
         if job.poll() is None:
             harness._end(job)
-        if job.stdout:
-            job.stdout.close()
+        for stream in (job.stdin, job.stdout):
+            if stream:
+                stream.close()
 
 
 @pytest.mark.parametrize("quick", QUICK, ids=_id)

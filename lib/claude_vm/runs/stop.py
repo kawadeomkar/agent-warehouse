@@ -1,0 +1,191 @@
+"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (engine.md §16.8).
+
+`cancel` is the handler words.py's row of cancel names. Standard library only at import, with the job's reader, the
+fleet's paths and record, the printer of a command and text; it takes no lock.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from claude_vm.runs import job as jobs
+from claude_vm.runs import listing
+from claude_vm.schema import printer
+from claude_vm.schema.words import EXITS
+from claude_vm.text import one_line, plain_text
+
+GRACE = 30
+SETTLE = 5
+POLL = 0.2
+BY = "cancel"
+RUNNING = ("running", "cancelling")
+
+STOPPING = (
+    "Stopping job {id} as Ctrl-C stops it at its terminal: what it started has {grace} s to end, then it is ended."
+)
+KILLED = "aw: job {id} did not end within {wait} s of its Ctrl-C: it is ended now, with everything it started (SIGKILL)"
+STILL_HELD = "error: job {id} still holds its lock {settle} s after its SIGKILL: pid {pid} is no process of its run's"
+UNSEEN = "warning: the processes under job {id}'s run cannot be read ({why}): if it must be ended, what left it is not"
+
+
+def _why(error: OSError) -> str:
+    return plain_text(error.strerror or str(error))
+
+
+def _held(job: jobs.Job) -> bool:
+    try:
+        return jobs.lock_held(job)
+    except OSError as error:
+        raise listing.Refused(f"error: job {job.id}'s lock cannot be read ({_why(error)}): it is not stopped") from None
+
+
+def _state(job: jobs.Job) -> str | None:
+    try:
+        return jobs.state(job)
+    except OSError as error:
+        raise listing.Refused(f"error: job {job.id}'s lock cannot be read ({_why(error)}): it is not stopped") from None
+
+
+def _terminal() -> str | None:
+    for fd in (0, 1, 2):
+        try:
+            return os.ttyname(fd)
+        except OSError:
+            continue
+    return None
+
+
+def _said(job: jobs.Job, state: str | None) -> str:
+    found = job.read()
+    status = found.get("exit")
+    tail = f", exit {status}" if isinstance(status, int) and not isinstance(status, bool) else ""
+    return f"Job {job.id} {state or 'gone'}{tail}."
+
+
+class _Nothing(Exception):
+    """A sentence said on standard output, ending cancel with nothing to stop: exit done."""
+
+
+def _one(jobs_dir: Path) -> jobs.Job:
+    running = [each for each in jobs.listed(jobs_dir) if _state(each) in RUNNING]
+    if len(running) == 1:
+        return running[0]
+    if not running:
+        raise _Nothing(f"No job runs in {plain_text(str(jobs_dir))}.")
+    lines = [f"error: {len(running)} jobs run, and cancel stops one: name it"]
+    for each in running:
+        command = one_line(each.read().get("command") or "-", None)
+        lines.append(f"  {command}: {printer.line('cancel', {'job': each.id}, refused=False)}")
+    raise listing.Refused("\n".join(lines))
+
+
+def _named(jobs_dir: Path, job_id: str) -> jobs.Job:
+    try:
+        found = jobs.find(jobs_dir, job_id)
+    except OSError as error:
+        raise listing.Refused(f"error: job {job_id} cannot be read: {_why(error)}") from None
+    if found is None:
+        raise listing.Refused(_no_such(job_id, jobs_dir))
+    return found
+
+
+def _no_such(job_id: str, jobs_dir: Path) -> str:
+    listed = printer.line("logs", {}, refused=False)
+    return f"error: there is no job {job_id} in {plain_text(str(jobs_dir))}: {listed} lists the jobs"
+
+
+def _recorded(job: jobs.Job, jobs_dir: Path) -> dict:
+    stop = {"by": BY, "at": time.time(), "terminal": _terminal(), "pid": os.getpid()}
+    try:
+        return job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
+    except jobs.Gone as gone:
+        if _state(job) is None:
+            raise listing.Refused(_no_such(job.id, jobs_dir)) from None
+        damaged = f"error: job {job.id}'s record cannot be read, so its run is not stopped: {plain_text(str(gone))}"
+        raise listing.Refused(damaged) from None
+    except OSError as error:
+        raise listing.Refused(f"error: job {job.id}'s stop cannot be recorded: {_why(error)}") from None
+
+
+def _interrupt(job: jobs.Job, pid: int) -> None:
+    try:
+        group = os.getpgid(pid)
+        if group == pid and group != os.getpgrp():
+            os.killpg(pid, signal.SIGINT)
+        else:
+            os.kill(pid, signal.SIGINT)
+    except ProcessLookupError:
+        return
+    except PermissionError as error:
+        raise listing.Refused(f"error: job {job.id}'s run, pid {pid}, cannot be signalled: {_why(error)}") from None
+
+
+def _freed(job: jobs.Job, within: float) -> bool:
+    end = time.monotonic() + within
+    while _held(job):
+        if time.monotonic() >= end:
+            return False
+        time.sleep(POLL)
+    return True
+
+
+def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
+    from claude_vm import proc
+
+    record = _recorded(job, jobs_dir)
+    pid = record.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        raise listing.Refused(f"error: job {job.id}'s record names no process to stop")
+    try:
+        remembered = proc.snapshot(pid)
+    except proc.Blind as error:
+        print(UNSEEN.format(id=job.id, why=_why(error)), file=sys.stderr)
+        remembered = {}
+    if not _held(job):
+        print(_said(job, _state(job)))
+        return EXITS["done"]
+    _interrupt(job, pid)
+    print(STOPPING.format(id=job.id, grace=GRACE), file=sys.stderr, flush=True)
+    if not _freed(job, GRACE + SETTLE):
+        if _held(job):
+            print(KILLED.format(id=job.id, wait=GRACE + SETTLE), file=sys.stderr, flush=True)
+            proc.end(pid, remembered=remembered, signum=signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
+        if not _freed(job, SETTLE):
+            print(STILL_HELD.format(id=job.id, settle=SETTLE, pid=pid), file=sys.stderr)
+            return EXITS["failed"]
+    print(_said(job, _state(job)))
+    return EXITS["done"]
+
+
+def cancel(run: Any, *, job: str | None = None) -> int:
+    """aw cancel and aw cancel <job>: the exit status."""
+    try:
+        jobs_dir = listing.fleet_jobs()
+        found = _one(jobs_dir) if job is None else _named(jobs_dir, job)
+        state = _state(found)
+        if state is None:
+            raise listing.Refused(_no_such(found.id, jobs_dir))
+        if state == "lost":
+            print(f"Job {found.id} is lost: its run ended without saying how, and nothing is left to stop.")
+            return EXITS["done"]
+        if state not in RUNNING:
+            print(f"Job {found.id} has ended already: {state}.")
+            return EXITS["done"]
+        try:
+            return _stopped(found, jobs_dir)
+        except KeyboardInterrupt:
+            sys.stdout.flush()
+            follow = printer.line("logs", {"job": found.id, "follow": True}, refused=False)
+            print(f"\nStopped waiting for job {found.id}: it is stopping. Follow it: {follow}", file=sys.stderr)
+            return EXITS["cancelled"]
+    except _Nothing as nothing:
+        print(str(nothing))
+        return EXITS["done"]
+    except listing.Refused as refused:
+        print(str(refused), file=sys.stderr)
+        return EXITS["refused"]
