@@ -161,7 +161,7 @@ class Handoff:
         except (OSError, ValueError) as error:
             raise Stopped(f"This computer's Claude Code could not be read: {error}.", refused=False) from None
         try:
-            out, err = await asyncio.wait_for(process.communicate(script), READING.seconds)
+            out, _ = await asyncio.wait_for(process.communicate(script), READING.seconds)
         except TimeoutError:
             runner._kill(process)
             await process.wait()
@@ -177,8 +177,7 @@ class Handoff:
             except ValueError:
                 document = None
         if not isinstance(document, dict):
-            why = one_line(plain_text(err.decode(errors="replace")), 300) or f"exit {process.returncode}"
-            raise Stopped(f"{verb} could not read this computer's Claude Code: {why}.", refused=False)
+            raise Stopped(f"{verb} failed on this computer (exit {process.returncode}).", refused=False)
         return self._failed(verb, document, "this computer")
 
     async def helper_there(
@@ -196,8 +195,10 @@ class Handoff:
             env=dict(self.opening.host.environ),
             python=PYTHON,
         )
-        document = _document(answer.lines) if isinstance(answer, remote.Answer) else None
-        if document is not None:
+        if isinstance(answer, remote.Answer):
+            document = _document(answer.lines)
+            if document is None:
+                raise Stopped(f"{verb} failed on {self.vm_name} (exit {answer.status}).", refused=False)
             return self._failed(verb, document, self.vm_name, written)
         why = getattr(answer, "said", "") or getattr(answer, "why", "") or "it answered nothing whole"
         raise Stopped(f"{verb} could not run on {self.vm_name}: {one_line(why, 300)}.", refused=False)
