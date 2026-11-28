@@ -721,7 +721,8 @@ line that answers it, exit 1. In the run, the live view made first:
   fails (`route.py`'s `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`)
   `prohibited`, `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once
   a run (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and
-  that is not deleted is stopped again, and said.
+  that is not deleted is stopped again, and said: in the run's shield, but once a Ctrl-C has come, which the shield
+  refuses, without it, within the grace; the wait for its sshd ends at the Ctrl-C.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -752,9 +753,10 @@ names typed; a Ctrl-C during the deletion; a VM owned again after a stop that ch
 without the fake, the names' validator, the question's words and what takes it, and the override's rule.
 `tests/unit/test_aw_destroy_save.py` holds the save on F30's stand-in machines planted on the fake's VMs: two sessions
 saved as they were and the VM deleted, Remote Control paused as root; a save that fails, and a VM that stops answering
-part way, kept with Remote Control resumed; a stopped VM started for it and stopped again, the listing's lag on; a VM
-unreached under `direct` deleted unsaved, and under `host` deleted or kept by the hop's forward; the road's table, a
-changed host key never waited for, and the folder and size refused before anything is sent.
+part way, kept with Remote Control resumed; a stopped VM started for it and stopped again, the listing's lag on, and at
+a Ctrl-C during its start or its sshd's wait, under a shield that refuses as the run's does; a VM unreached under
+`direct` deleted unsaved, and under `host` deleted or kept by the hop's forward; the road's table, a changed host key
+never waited for, and the folder and size refused before anything is sent.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no

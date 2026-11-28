@@ -497,6 +497,8 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
         running = current.status == RUNNING
         if how.save:
             if not running:
+                if ctx.cancelled.is_set():
+                    raise Failed("the run was stopped before its sessions were saved")
                 step(START_STEP, stage=SAVE)
                 started.append(owned)
                 target = await _started(ctx, host, target, how)
@@ -582,12 +584,17 @@ async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: Ho
 
 async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> None:
     """A VM this run started for its save and did not stop stopped again, as the run found it, and said: best effort,
-    its failure said with the way to stop it by hand."""
+    its failure said with the way to stop it by hand. In the run's shield, but once the run is stopping, which the
+    shield refuses, without it, within the grace."""
+    import contextlib
+
     if not started:
         return
     owned = started.pop()
+    reason = f"the stop of {name}, which this run started"
+    held = contextlib.nullcontext() if ctx.cancelled.is_set() else ctx.shield(reason)
     try:
-        async with ctx.shield(f"the stop of {name}, which this run started"):
+        async with held:
             current = await _call(host.client.current, owned.node, owned.vmid)
             if current.status != RUNNING:
                 return
@@ -705,8 +712,10 @@ def _saved_line(saved) -> str:
 
 async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, started: bool):
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
-    the road through the host is what does not answer (§16.4). A VM this run started is waited for, up to SSHD."""
+    the road through the host is what does not answer (§16.4). A VM this run started is waited for, up to SSHD, or
+    Failed once the run is stopping."""
     import asyncio
+    import contextlib
     import time
 
     if isinstance(reach, str):
@@ -722,6 +731,8 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
         return one_line(refused.sentence, 300)
     end = time.monotonic() + (SSHD if started else 0.0)
     while True:
+        if ctx.cancelled.is_set():
+            raise Failed("the run was stopped before its sessions were saved")
         why = await _answer(ctx, host, reach, reached)
         if not why:
             return reached
@@ -729,7 +740,8 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
             return KEY_CHANGED.format(identity=target.identity)
         if time.monotonic() >= end:
             break
-        await asyncio.sleep(PAUSE)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
     did = f"{name} at {address} did not answer ({one_line(why, 300).rstrip('.')})"
     if reached.hop is None:
         return " ".join(part for part in (did + ".", reach.gone(False)) if part)
