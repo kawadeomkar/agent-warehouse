@@ -497,8 +497,9 @@ code = os.waitstatus_to_exitcode(status)
 sys.exit(code if code >= 0 else 128 - code)
 """
 STOPPED = re.compile(rb"aw_kit: the run in the background was stopped by signal (\d+)")
-# tools/aw run with its system play swapped and layer 1 handed F3's test-only local connection (Layer1): the words after
-# the given JSON are tools/aw's path and its own, which it is run with, as itself, once the two are patched in.
+# tools/aw run with its system play swapped, layer 2's steps none, and layer 1 handed F3's test-only local connection
+# (Layer1): the words after the given JSON are tools/aw's path and its own, which it is run with, as itself, once the
+# three are patched in.
 SWAPPED = r"""
 import json, runpy, sys
 from pathlib import Path
@@ -509,10 +510,12 @@ sys.path.insert(0, lib)
 from claude_vm import plugin
 
 plugin.own(lib)
+from claude_vm.engine import configure
 from claude_vm.guest import layer1, system
 
 play = Path(given["play"])
 system.PLAY = play
+configure.layer_2 = lambda part: ()
 layer1.PLAY_NAMES = {**layer1.PLAY_NAMES, play: system.NAMES}
 real = layer1.run
 

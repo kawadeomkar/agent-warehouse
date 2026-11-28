@@ -31,11 +31,12 @@ run that stopped before it was provisioned, resumed from where that run left it.
 7. Its status read, and the VM started where it does not run; its network card's MAC read (a VM with none is refused
    with today's sentence) and its address waited for from its guest agent, then held against every running member's
    that the fleet owns (fleet.requested); then one record write sets provisioned, and the size the run gave it.
-8. The route settled once a run (engine/routes.py); the VM's Target taken from Route.targets; for a VM this run
-   created, or one resumed before its first configure, one connection in the runner's first-use mode, retried with
-   the same Target while its sshd comes up, its key read back (hostkeys.taken) and filed under its identity
-   (hostkeys.file, which refuses a second key for it); then its master made sure of. Every other connection is held to
-   the key filed.
+8. The route settled once a run (engine/routes.py); the VM's Target taken from Route.targets; for a VM whose record
+   says no key was filed (keyed), one connection in the runner's first-use mode, retried with the same Target while
+   its sshd comes up, its key read back (hostkeys.taken) and filed under its identity (hostkeys.file, which refuses a
+   second key for it), and keyed written; a keyed VM with no key filed fails, saying how to file one knowingly
+   (guest/layer1.py's REKEY), since no first use takes one again; then its master made sure of. Every other connection
+   is held to the key filed.
 
 **Needs configuration.** `need_configuration(record, config, force)` is the one function that decides whether the
 settings call, the start and its record write are made: a VM whose configuration has no cloud-init user, whose record
@@ -658,17 +659,25 @@ class Making:
         return read.address
 
     async def _key(self, address: str) -> None:
-        """Step 8: the key taken at first use and filed under the identity, for a VM this run created or one resumed
-        before its first configure; then its master made sure of."""
+        """Step 8: the key taken at first use and filed under the identity where the record says none was filed
+        (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY). Then its master
+        made sure of."""
         import asyncio
         import time
+
+        from ..guest import layer1
 
         target = self.target
         assert target is not None
         [base] = await self.route.targets([target])
-        stage = target.record.stage if target.record is not None else "cloning"
+        keyed = target.record is not None and target.record.keyed
         self.step("key")
-        if self.created or stage in ("cloning", "unfinished"):
+        if keyed:
+            try:
+                layer1.key_filed(base.known_hosts, target.identity, self.name, self.host.host_flag, keyed=True)
+            except layer1.Refused as refused:
+                raise Failed(one_line(str(refused), None)) from None
+        else:
             first = self.route.first_use(base)
             if first.first_use:
                 end = time.monotonic() + SSHD
@@ -685,10 +694,20 @@ class Making:
                     hostkeys.file(base.known_hosts, target.identity, key)
                 except (hostkeys.Refused, hostkeys.Changed) as refused:
                     raise Failed(f"{self.name}'s SSH host key was not filed: {one_line(str(refused), None)}") from None
+            await self._keyed()
         master = await self.route.ensure(base)
         if master is not None and not master.ok:
             raise Failed(f"{self.name} at {address} could not be reached: {master.said}")
         self.step("key", "done")
+
+    async def _keyed(self) -> None:
+        owned = self.owned
+        assert owned is not None
+
+        def change(now: record.Record | None) -> record.Record | None:
+            return None if now is None or now.keyed else dataclasses.replace(now, keyed=True)
+
+        await self.call(record.write, self.host.client, owned, change)
 
 
 def _with_repos(now: record.Record | None, repos: Sequence[str]) -> record.Record | None:

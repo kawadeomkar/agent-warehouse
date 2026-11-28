@@ -55,17 +55,19 @@ __all__ = ["Copy", "Record", "TooLong", "Unreadable", "label", "read", "write"]
 @dataclasses.dataclass(frozen=True)
 class Record:
     """A VM's record: what it is of (kind), the SMBIOS UUID it was written for, the name the run asked for, the stage,
-    whether its first start went well (provisioned), its own list of repositories (None where it follows the fleet's
-    setting, () where its list names none), the size it was created with (cores, memory, disk, each where the run gave
-    one), a template's build, the digest of the image it was made from, a template's image's URL and the packages put
-    into it, the VPNs a login of which was seen on it (joined), the digest it last converged to, whether an agent's run
-    made it, and the run on it now (job). A text left "" is not written, nor a build left None or a list left ()."""
+    whether its first start went well (provisioned), whether its SSH host key was filed (keyed), its own list of
+    repositories (None where it follows the fleet's setting, () where its list names none), the size it was created with
+    (cores, memory, disk, each where the run gave one), a template's build, the digest of the image it was made from, a
+    template's image's URL and the packages put into it, the VPNs a login of which was seen on it (joined), the digest
+    it last converged to, whether an agent's run made it, and the run on it now (job). A text left "" is not written,
+    nor a build left None or a list left ()."""
 
     kind: str
     uuid: str = ""
     name: str = ""
     stage: str = ""
     provisioned: bool = False
+    keyed: bool = False
     repositories: tuple[str, ...] | None = None
     cores: int | None = None
     memory: str = ""
@@ -80,7 +82,7 @@ class Record:
     job: str = ""
 
     def __post_init__(self) -> None:
-        for field in ("provisioned", "made_by_agent"):
+        for field in ("provisioned", "keyed", "made_by_agent"):
             if not isinstance(getattr(self, field), bool):
                 raise TypeError(f"the record's {field} is True or False")
         for field in ("repositories", "packages", "joined"):
@@ -116,6 +118,7 @@ class Record:
             "name": self.name or None,
             "stage": self.stage or None,
             "provisioned": block.YES if self.provisioned else None,
+            "keyed": block.YES if self.keyed else None,
             "repositories": self.repositories,
             "cores": None if self.cores is None else str(self.cores),
             "memory": self.memory or None,
@@ -145,6 +148,7 @@ class Record:
             name=str(fields.get("name", "")),
             stage=str(fields.get("stage", "")),
             provisioned=fields.get("provisioned") == block.YES,
+            keyed=fields.get("keyed") == block.YES,
             repositories=_names(fields.get("repositories")),
             cores=None if cores is None else int(cores),
             memory=str(fields.get("memory", "")),

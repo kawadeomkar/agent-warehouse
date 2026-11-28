@@ -62,6 +62,7 @@ WHOLE = Record(
     name="alpha",
     stage="finished",
     provisioned=True,
+    keyed=True,
     repositories=("my-app", "my_lib.2"),
     cores=8,
     memory="16G",
