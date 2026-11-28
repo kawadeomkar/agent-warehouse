@@ -58,49 +58,88 @@ def private(words: Sequence[str]) -> list[str]:
     return list(words)
 
 
+class Held:
+    """The stops noted while held is entered, by their signal's number, and the editor running then, if any."""
+
+    def __init__(self) -> None:
+        self.stops: list[int] = []
+        self.child: Any = None
+
+    def note(self, number: int, _frame: object) -> None:
+        self.stops.append(number)
+        if self.child is not None:
+            with contextlib.suppress(ProcessLookupError):
+                self.child.send_signal(number)
+
+
 @contextlib.contextmanager
-def _signals(child: Any, stops: list[int]) -> Iterator[None]:
-    """LEFT_TO_IT ignored and PASSED_ON sent on to child, each noted in stops, for the block; in the main thread."""
+def held() -> Iterator[Held]:
+    """PASSED_ON noted for the block and sent on to the editor edited runs in it, the handlers found put back at its
+    end; Stopped raised there where one came. In the main thread alone."""
+    hold = Held()
+    if threading.current_thread() is not threading.main_thread():
+        yield hold
+        return
+    previous: dict[int, Any] = {}
+    try:
+        for each in PASSED_ON:
+            previous[each] = signal.signal(each, hold.note)
+        yield hold
+    finally:
+        for each, handler in previous.items():
+            signal.signal(each, signal.SIG_DFL if handler is None else handler)
+    if hold.stops:
+        raise Stopped(hold.stops[0])
+
+
+@contextlib.contextmanager
+def _left_to_it() -> Iterator[None]:
+    """LEFT_TO_IT ignored for the block, the handlers found put back at its end; in the main thread."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-
-    def forward(number: int, _frame: object) -> None:
-        stops.append(number)
-        with contextlib.suppress(ProcessLookupError):
-            child.send_signal(number)
-
     previous: dict[int, Any] = {}
     try:
         for each in LEFT_TO_IT:
             previous[each] = signal.signal(each, signal.SIG_IGN)
-        for each in PASSED_ON:
-            previous[each] = signal.signal(each, forward)
         yield
     finally:
         for each, handler in previous.items():
             signal.signal(each, signal.SIG_DFL if handler is None else handler)
 
 
-def edited(path: Path, words: Sequence[str]) -> str:
-    """The text the editor, words with path after them, left in path once it ended with exit 0. Refused where it
-    cannot be run, ends otherwise, or leaves no UTF-8 text; Stopped where a signal ended the command meanwhile."""
+def edited(path: Path, words: Sequence[str], hold: Held | None = None) -> str:
+    """The text the editor, words with path after them, left in path once it ended with exit 0, under hold, or a
+    held of its own. Refused where it cannot be run, ends otherwise, or leaves no UTF-8 text; Stopped where a signal
+    ended the command meanwhile."""
+    if hold is not None:
+        return _edited(path, words, hold)
+    text = ""
+    with held() as own:
+        text = _edited(path, words, own)
+    return text
+
+
+def _edited(path: Path, words: Sequence[str], hold: Held) -> str:
     import subprocess
 
     try:
         child = subprocess.Popen([*words, str(path)])
     except OSError as error:
         raise Refused(NO_EDITOR.format(why=error.strerror or error)) from None
-    stops: list[int] = []
+    hold.child = child
     try:
-        with _signals(child, stops):
+        if hold.stops:
+            child.send_signal(hold.stops[0])
+        with _left_to_it():
             ended = child.wait()
     finally:
         if child.poll() is None:
             child.kill()
             child.wait()
-    if stops:
-        raise Stopped(stops[0])
+        hold.child = None
+    if hold.stops:
+        raise Stopped(hold.stops[0])
     if ended < 0:
         raise Refused(KILLED.format(number=-ended))
     if ended != 0:

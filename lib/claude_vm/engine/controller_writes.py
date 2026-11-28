@@ -238,7 +238,7 @@ ROWS: tuple[Row, ...] = (
         id="vault_edit",
         path=(
             "the document `aw vault` opens with no name, `vault.yml` at 0600 in a folder of its own at 0700,"
-            " `aw-vault-<random>`, in the per-user temporary directory"
+            " `aw-vault-<pid>-<random>`, in the per-user temporary directory"
         ),
         what=(
             "the vault's secrets in the clear, the fleet's or with `--host` that host's token, each under its"
@@ -247,7 +247,10 @@ ROWS: tuple[Row, ...] = (
         ),
         writer="`aw vault` (fleet/vault_verb.py's `_edited_once`), and the editor it opens on it",
         when="each `aw vault` with no name, while the editor is open",
-        removed_by="the edit, with its folder, once the editor ends, however it ends; the secrets go to the vault",
+        removed_by=(
+            "the edit, with its folder, once the editor ends, however it ends; one an `aw` killed meanwhile left, the"
+            " next `aw vault`, once that pid is no process; the secrets go to the vault"
+        ),
         sources=(f"{FLEET}vault_verb.py",),
     ),
     Row(
