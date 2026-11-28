@@ -1,0 +1,405 @@
+"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (docs/architecture/engine.md
+§16.8, runs/stop.py).
+
+What is held: a detached run cancelled from another process ends `cancelled`, exit 130, its stop recorded with where it
+came from (`by` cancel, the cancel's terminal or none, its pid), and nothing of its tree left, a process that left its
+session among it; a run at a terminal cancelled from a second process, at a terminal of its own, exits 130, the SIGINT
+sent to its group where it leads one (a process beside it in the group has it too, as a pipe's other end has a
+terminal's Ctrl-C) and to the process alone where it does not (the shell that leads its group never has it); a run that
+ignores SIGINT, and one a person stopped, ended with everything under it after the wait, with the line that says so,
+its lock free; with no ID the one job that runs stopped, a refusal that lists two, and none said so; a lost job and an
+ended job said so, their records left as they were; a job dropped between its find and its stop, no such job; a living
+run whose record is damaged, said so and never stopped, never "no such job"; a lock that cannot be read said as its
+error; a stop already recorded kept, the run sent its Ctrl-C again. Every job another process holds is made by a Python
+of its own, never by the test's, which would hold its lock for the test's life, its interrupts at their defaults
+(harness._default_signals), each ended with its tree when the test ends. What aw cancel imports is
+tests/unit/test_aw_cli_imports.py's.
+"""
+
+from __future__ import annotations
+
+import errno
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import harness
+import pytest
+from aw_kit import aw_at_a_terminal, run_aw
+from harness import REPO
+
+from claude_vm.fleet import paths
+from claude_vm.runs import attached, stop
+from claude_vm.runs import job as jobs
+from claude_vm.schema import printer
+from claude_vm.schema.words import EXITS, VERBS
+
+# A job made by a Python of its own, as its mode says: ended, lost (its process gone with no end written), ignoring
+# SIGINT with a process in a session of its own under it, or waiting on its standard input until a Ctrl-C, which it
+# takes as a run does, its end written. It says its ID first, and the pid of what it started where it started one.
+JOB = r"""
+import os, signal, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from claude_vm.runs import job as jobs
+jobs_dir, mode = sys.argv[2], sys.argv[3]
+made = jobs.create(Path(jobs_dir), "deploy", "aw deploy alpha", "pve", [], {"kind": "detach"}, False)
+if mode == "ended":
+    made.emit("end", None, "deployed", outcome="succeeded", exit=0)
+    print(made.id, flush=True)
+    sys.exit(0)
+if mode == "lost":
+    print(made.id, flush=True)
+    os._exit(0)
+if mode == "ignores":
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+    print(made.id, left.pid, flush=True)
+    time.sleep(600)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+print(made.id, flush=True)
+try:
+    sys.stdin.read()
+except KeyboardInterrupt:
+    print("interrupted", flush=True)
+    made.emit("end", None, "cancelled", outcome="cancelled", exit=130)
+    sys.exit(130)
+"""
+# A whole run through runs.run, in a Python of its own, attached or detached as told: its body starts a child in a
+# group of its own, which starts a process in a session of its own, as ansible-core's task worker does, and writes both
+# pids to the file it is given; then the run says its job's ID and waits for its stop, and returns 130.
+RUN = r"""
+import asyncio, os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from claude_vm import runs
+from claude_vm.runs import children
+jobs_dir, how, pids = sys.argv[2], sys.argv[3], Path(sys.argv[4])
+LEAVES = (
+    "import os, subprocess, sys, time\n"
+    "left = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True)\n"
+    "open(sys.argv[1], 'w').write(f'{os.getpid()} {left.pid}')\n"
+    "time.sleep(600)\n"
+)
+
+
+async def body(ctx):
+    argv = [sys.executable, "-I", "-c", LEAVES, str(pids)]
+    null = subprocess.DEVNULL
+    await children.start(ctx.job, argv, children.GROUP, dict(os.environ), null, null, null, children.PROGRAM)
+    while not (pids.exists() and len(pids.read_text().split()) == 2):
+        await asyncio.sleep(0.05)
+    print(ctx.job.id, flush=True)
+    await ctx.cancelled.wait()
+    return 130
+
+
+at_a_terminal = how == "attached"
+draft = runs.Draft(
+    Path(jobs_dir), "deploy", "aw deploy alpha", "pve", [], {"kind": "terminal" if at_a_terminal else "detach"},
+    at_a_terminal, values={"names": ["alpha"]}, lock_machines=[("pve", "alpha")],
+)
+sys.exit(runs.run(draft, body))
+"""
+# What shares a run's process group, as a pipe's other end does at a terminal: it says it was interrupted, if it was.
+PARTNER = r"""
+import signal, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)
+print("ready", flush=True)
+try:
+    sys.stdin.read()
+except KeyboardInterrupt:
+    print("interrupted", flush=True)
+"""
+# The shell a run at a terminal may run under, leading the group the run is in: it says whether it had a SIGINT of its
+# own, and the run's exit status.
+SHELL = 'trap "echo shell-interrupted" INT; "$@"; echo "exit $?"'
+JOB_ID = re.compile(r"[0-9a-f]{16}")
+
+
+@pytest.fixture
+def jobs_dir(home: Path) -> Path:
+    """The jobs folder of the test's own fleet home, as fleet/paths.py names it."""
+    return paths.jobs_dir(paths.home(REPO))
+
+
+@pytest.fixture
+def started() -> Iterator[list[subprocess.Popen]]:
+    """The processes a test starts, each ended with its tree, and its streams closed, when the test ends."""
+    processes: list[subprocess.Popen] = []
+    try:
+        yield processes
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                harness._end(process)
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream:
+                    stream.close()
+
+
+def _start(started: list[subprocess.Popen], argv: list[str], **given) -> subprocess.Popen:
+    given.setdefault("stdin", subprocess.PIPE)
+    process = subprocess.Popen(
+        argv, stdout=subprocess.PIPE, text=True, preexec_fn=harness._default_signals, **given
+    )  # signal alone, safe beside xdist's thread
+    started.append(process)
+    return process
+
+
+def _job(started: list[subprocess.Popen], jobs_dir: Path, mode: str) -> tuple[subprocess.Popen, list[str]]:
+    """A job in a Python of its own (JOB), in a session of its own, and what it said first: its ID, and a pid."""
+    argv = [sys.executable, "-I", "-c", JOB, str(REPO / "lib"), str(jobs_dir), mode]
+    process = _start(started, argv, start_new_session=True)
+    said = (process.stdout.readline() if process.stdout else "").split()
+    assert said and jobs.find(jobs_dir, said[0]) is not None, said
+    if mode in ("ended", "lost"):
+        assert process.wait(timeout=60) == 0
+    return process, said
+
+
+def _said_id(process: subprocess.Popen) -> str:
+    """The job's ID a run says on its standard output: the first line that is one, past anything said before it."""
+    for _ in range(100):
+        line = (process.stdout.readline() if process.stdout else "").strip()
+        if JOB_ID.fullmatch(line) or not line:
+            return line
+    return ""
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _until(done, within: float = 30, what: str = "it") -> None:
+    end = time.monotonic() + within
+    while not done():
+        if time.monotonic() > end:
+            pytest.fail(f"{what} did not come within {within} seconds")
+        time.sleep(0.05)
+
+
+def _pids(path: Path) -> list[int]:
+    _until(lambda: path.exists() and len(path.read_text().split()) == 2, what="the run's child")
+    return [int(each) for each in path.read_text().split()]
+
+
+def _stop_of(job: jobs.Job) -> dict:
+    found = job.read().get("stop")
+    assert isinstance(found, dict), job.read()
+    return found
+
+
+# ---------------------------------------------------------------- a run stopped ----
+
+
+def test_a_detached_run_cancelled_from_another_process_ends_cancelled_with_its_origin_and_no_tree_left(
+    home, jobs_dir, tmp_path, started
+) -> None:
+    argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "detached", str(tmp_path / "pids")]
+    run = _start(started, argv, stdin=subprocess.DEVNULL, start_new_session=True)
+    job_id = _said_id(run)
+    job = jobs.find(jobs_dir, job_id)
+    assert job is not None and jobs.state(job) == "running", job_id
+    tree = _pids(tmp_path / "pids")
+    began = time.time()
+    ran = run_aw("cancel", job_id, home=home, timeout=120)
+    assert ran.returncode == EXITS["done"], ran
+    assert ran.stderr == stop.STOPPING.format(id=job_id, grace=stop.GRACE) + "\n", ran.stderr
+    assert ran.stdout == f"Job {job_id} cancelled, exit 130.\n", ran.stdout
+    assert run.wait(timeout=60) == 130
+    record = job.read()
+    assert (record["outcome"], record["exit"], record["starter"]) == ("cancelled", 130, {"kind": "detach"}), record
+    stopped = _stop_of(job)
+    assert stopped["by"] == stop.BY and stopped["terminal"] is None, stopped
+    assert isinstance(stopped["pid"], int) and stopped["pid"] not in (os.getpid(), run.pid), stopped
+    assert began <= stopped["at"] <= time.time(), stopped
+    # Its tree: the child in a group of its own and the process that left for a session of its own, both ended.
+    for pid in tree:
+        _until(lambda pid=pid: not _alive(pid), what=f"the end of {pid}")
+
+
+@pytest.mark.parametrize("leads", [True, False], ids=["leading its group", "under a shell that leads it"])
+def test_a_run_at_a_terminal_cancelled_from_a_second_terminal_exits_130_its_group_interrupted_where_it_leads_it(
+    home, jobs_dir, tmp_path, started, leads
+) -> None:
+    run_argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "attached", str(tmp_path / "pids")]
+    argv = run_argv if leads else ["/bin/sh", "-c", SHELL, "sh", *run_argv]
+    run = _start(started, argv, stdin=subprocess.DEVNULL, process_group=0)
+    job_id = _said_id(run)
+    job = jobs.find(jobs_dir, job_id)
+    assert job is not None and job.read()["attached"] is True, job_id
+    partner = None
+    if leads:
+        assert job.read()["pid"] == run.pid
+        partner = _start(started, [sys.executable, "-I", "-c", PARTNER], process_group=run.pid)
+        assert partner.stdout is not None and partner.stdout.readline() == "ready\n"
+    else:
+        assert job.read()["pid"] != run.pid and os.getpgid(job.read()["pid"]) == run.pid
+    tree = _pids(tmp_path / "pids")
+    rc, output = aw_at_a_terminal("cancel", job_id, home=home, timeout=120)
+    said = output.decode(errors="replace")
+    assert rc == EXITS["done"] and f"Job {job_id} cancelled, exit 130." in said, said
+    assert job.read()["outcome"] == "cancelled" and job.read()["exit"] == 130, job.read()
+    # Where it came from: the cancel's own terminal.
+    stopped = _stop_of(job)
+    assert stopped["by"] == stop.BY and str(stopped["terminal"]).startswith("/dev/"), stopped
+    if leads:
+        assert run.wait(timeout=60) == 130
+        # Its input closed, the partner ends whether or not it had the SIGINT, and says whether it had.
+        assert partner is not None and partner.communicate(timeout=30)[0] == "interrupted\n"
+    else:
+        rest, _ = run.communicate(timeout=60)
+        assert rest.splitlines()[-1:] == ["exit 130"] and "shell-interrupted" not in rest, rest
+    for pid in tree:
+        _until(lambda pid=pid: not _alive(pid), what=f"the end of {pid}")
+
+
+@pytest.mark.parametrize("mode", ["ignores", "stopped"])
+def test_a_run_that_does_not_end_at_its_ctrl_c_is_ended_after_the_wait_with_the_line_that_says_so(
+    home, jobs_dir, started, monkeypatch, capsys, mode
+) -> None:
+    # The wait is the ladder's grace and its settle, made short here: a run that ignores SIGINT, and one a person
+    # stopped, which takes no signal but SIGKILL until it is continued, are ended with what is under them.
+    monkeypatch.setattr(stop, "GRACE", 0)
+    monkeypatch.setattr(stop, "SETTLE", 2)
+    process, said = _job(started, jobs_dir, "ignores" if mode == "ignores" else "waits")
+    job = jobs.Job(jobs_dir / said[0])
+    if mode == "stopped":
+        os.kill(process.pid, signal.SIGSTOP)
+    assert stop.cancel(None, job=job.id) == EXITS["done"]
+    out, err = capsys.readouterr()
+    assert stop.KILLED.format(id=job.id, wait=2) in err, err
+    assert out == f"Job {job.id} lost.\n", out
+    assert process.wait(timeout=30) == -signal.SIGKILL
+    assert not jobs.lock_held(job) and _stop_of(job)["by"] == stop.BY
+    for pid in [int(each) for each in said[1:]]:
+        _until(lambda pid=pid: not _alive(pid), what=f"the end of {pid}")
+
+
+def test_the_wait_is_the_ladder_s_grace_and_its_settle_and_the_table_names_the_handler() -> None:
+    # A cancel waits as long as the run gives what it started after a Ctrl-C, and the run's own settle after it.
+    assert (stop.GRACE, stop.SETTLE) == (attached.STOP_GRACE, attached.SETTLE)
+    assert VERBS["cancel"].handler == "runs.stop:cancel"
+
+
+def test_a_stop_already_recorded_is_kept_and_the_run_has_its_ctrl_c_again(home, jobs_dir, started) -> None:
+    process, said = _job(started, jobs_dir, "waits")
+    job = jobs.Job(jobs_dir / said[0])
+    first = {"by": "terminal", "at": 1.0}
+    job.update(stop=first)
+    assert jobs.state(job) == "cancelling"
+    ran = run_aw("cancel", job.id, home=home, timeout=120)
+    assert ran.returncode == EXITS["done"] and ran.stdout == f"Job {job.id} cancelled, exit 130.\n", ran
+    assert process.communicate(timeout=60)[0] == "interrupted\n"
+    assert job.read()["stop"] == first
+
+
+# ---------------------------------------------------------------- which job ----
+
+
+def test_no_id_with_one_job_running_stops_that_one(home, jobs_dir, started) -> None:
+    _job(started, jobs_dir, "ended")
+    process, said = _job(started, jobs_dir, "waits")
+    ran = run_aw("cancel", home=home, timeout=120)
+    assert ran.returncode == EXITS["done"] and ran.stdout == f"Job {said[0]} cancelled, exit 130.\n", ran
+    assert process.wait(timeout=60) == 130
+
+
+def test_no_id_with_two_jobs_running_is_refused_listing_both_and_stops_neither(home, jobs_dir, started) -> None:
+    made = [_job(started, jobs_dir, "waits") for _ in range(2)]
+    ran = run_aw("cancel", home=home, timeout=120)
+    assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
+    head, *rows = ran.stderr.splitlines()
+    assert head == "error: 2 jobs run, and cancel stops one: name it", ran.stderr
+    ids = [said[0] for _, said in made]
+    assert sorted(row.split()[-1] for row in rows) == sorted(ids), rows
+    for row in rows:
+        line = printer.line("cancel", {"job": row.split()[-1]}, refused=False)
+        assert row == f"  aw deploy alpha: {line}", row
+    for process, said in made:
+        job = jobs.Job(jobs_dir / said[0])
+        assert process.poll() is None and jobs.state(job) == "running" and job.read().get("stop") is None
+
+
+def test_no_id_with_no_job_running_says_so(home, jobs_dir, started) -> None:
+    _job(started, jobs_dir, "ended")
+    ran = run_aw("cancel", home=home, timeout=120)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["done"], f"No job runs in {jobs_dir}.\n", "")
+
+
+# ---------------------------------------------------------------- nothing to stop ----
+
+
+@pytest.mark.parametrize("mode", ["lost", "ended"])
+def test_a_lost_job_and_an_ended_job_are_said_so_and_their_records_left_as_they_were(
+    home, jobs_dir, started, mode
+) -> None:
+    _, said = _job(started, jobs_dir, mode)
+    job = jobs.Job(jobs_dir / said[0])
+    kept = job.record.read_bytes()
+    ran = run_aw("cancel", job.id, home=home, timeout=120)
+    lost = f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.\n"
+    ended = f"Job {job.id} has ended already: succeeded.\n"
+    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["done"], lost if mode == "lost" else ended, ""), ran
+    assert job.record.read_bytes() == kept
+
+
+def test_an_id_of_no_job_is_no_such_job(home, jobs_dir) -> None:
+    ran = run_aw("cancel", "0123456789abcdef", home=home, timeout=120)
+    logs = printer.line("logs", {}, refused=False)
+    no_such = f"error: there is no job 0123456789abcdef in {jobs_dir}: {logs} lists the jobs\n"
+    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["refused"], "", no_such), ran
+
+
+def test_a_job_dropped_between_its_find_and_its_stop_is_no_such_job_and_nothing_is_signalled(
+    home, jobs_dir, started, monkeypatch, capsys
+) -> None:
+    process, said = _job(started, jobs_dir, "waits")
+
+    def dropped(self, change, *, first=False):
+        self.record.unlink()
+        raise jobs.Gone(f"job {self.id} has no record to change: it was dropped")
+
+    monkeypatch.setattr(jobs.Job, "_change", dropped)
+    assert stop.cancel(None, job=said[0]) == EXITS["refused"]
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith(f"error: there is no job {said[0]} in "), err
+    time.sleep(0.5)
+    assert process.poll() is None
+
+
+def test_a_living_run_whose_record_is_damaged_is_said_so_never_no_such_job_and_not_stopped(
+    home, jobs_dir, started
+) -> None:
+    process, said = _job(started, jobs_dir, "waits")
+    job = jobs.Job(jobs_dir / said[0])
+    job.record.write_text("{")
+    ran = run_aw("cancel", job.id, home=home, timeout=120)
+    assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
+    damaged = f"error: job {job.id}'s record cannot be read, so its run is not stopped: "
+    assert ran.stderr.startswith(damaged), ran.stderr
+    assert "there is no job" not in ran.stderr
+    time.sleep(0.5)
+    assert process.poll() is None
+
+
+def test_a_lock_that_cannot_be_read_is_said_as_its_error(home, jobs_dir, started, monkeypatch, capsys) -> None:
+    _, said = _job(started, jobs_dir, "ended")
+
+    def unreadable(job):
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr(jobs, "lock_held", unreadable)
+    assert stop.cancel(None, job=said[0]) == EXITS["refused"]
+    out, err = capsys.readouterr()
+    assert (out, err) == ("", f"error: job {said[0]}'s lock cannot be read (Too many open files): it is not stopped\n")
