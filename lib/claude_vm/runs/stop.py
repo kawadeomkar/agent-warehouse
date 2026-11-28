@@ -162,6 +162,17 @@ def _send(job: jobs.Job, pid: int, signum: int) -> None:
         raise listing.Refused(f"error: job {job.id}'s run, pid {pid}, cannot be signalled: {_why(error)}") from None
 
 
+def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
+    from claude_vm import proc
+
+    try:
+        os.kill(pid, signal.SIGSTOP)
+    except (ProcessLookupError, PermissionError):
+        pass
+    proc.end_under(pid, remembered, signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
+    _send(job, pid, signal.SIGKILL)
+
+
 def _freed(job: jobs.Job, within: float) -> bool:
     end = time.monotonic() + within
     while _held(job):
@@ -206,7 +217,7 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
             return EXITS["done"]
     if _held(job):
         print(KILLED.format(id=job.id, settle=SETTLE), file=sys.stderr, flush=True)
-        proc.end(pid, remembered=remembered, signum=signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
+        _killed(job, pid, remembered)
     if not _freed(job, SETTLE):
         print(STILL_HELD.format(id=job.id, settle=SETTLE, pid=pid), file=sys.stderr)
         return EXITS["failed"]
