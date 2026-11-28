@@ -362,7 +362,7 @@ def edit(host: str | None) -> int:
     again. Refused with no terminal, before anything is read."""
     if _terminal() is None:
         return _refused(said(NO_TERMINAL, {"vault": Line("vault", host_flag=host or "")}))
-    words = editor.command()
+    words = editor.private(editor.command())
     opened = open_vault(host)
     rows = _rows(opened)
     text = document(opened, rows)
