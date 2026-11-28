@@ -710,7 +710,8 @@ line that answers it, exit 1. In the run, the live view made first:
   it (`start`, followed, its address waited for) and owned again through `_again`, as after a stop; whether it runs is
   read from its own endpoint, never the listing, which lags. Reached: `true` over the route, a VM this run started
   waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in this
-  engine's sentence rather than ssh's banner. `sudo -n` is asked in a step of its own; where it works Remote Control's
+  engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
+  forward's verdict decides, as below. `sudo -n` is asked in a step of its own; where it works Remote Control's
   path unit, then its service, are stopped where active (`systemctl` as root), and started again in reverse on a VM
   kept; a sudo or a pause that fails fails nothing. Then `guest/export.py`'s `save`, as the machine's user, into
   `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
@@ -758,7 +759,8 @@ saved as they were and the VM deleted, Remote Control paused as root; a save tha
 part way, kept with Remote Control resumed; one whose connection the route refuses, kept; a stopped VM started for it
 and stopped again, the listing's lag on, and at a Ctrl-C during its start or its sshd's wait, under a shield that
 refuses as the run's does; a VM unreached under `direct` deleted unsaved, and under `host` deleted or kept by the hop's
-forward; the road's table, a changed host key never waited for, and the folder and size refused before anything is sent.
+forward; the road's table, a changed host key never waited for, and through the hop decided by the forward, and the
+folder and size refused before anything is sent.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
