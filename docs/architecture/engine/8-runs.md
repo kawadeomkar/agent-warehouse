@@ -162,6 +162,31 @@ exits 130. A job with no log is said so; its follow waits for its end all the sa
 said so, never as `lost`. Before any job is read, a fleet's record whose jobs store is newer than this program reads is
 refused by name (`record.refuse_newer`). `tests/unit/test_aw_logs.py` holds the log, the prune and `logs`.
 
+**`cancel`: `stop.py`.** The handler of `cancel`, which takes no lock and loads no pydantic, Ansible, asyncio, workflow
+or MCP module (`tests/unit/test_aw_cli_imports.py`). With a job's ID it stops that job; with none, the one job that runs
+(`running` or `cancelling`), where several run a refusal that lists each with the line that stops it, and where none
+runs a sentence that says so, exit 0. A job that has ended and one that is lost are said so, exit 0, their records left
+as they were (no sweep: C5 is not built). An ID of no job, and a job dropped between its find and its stop (`Gone`, its
+record gone), are no such job; a `Gone` of a living run whose record is damaged is said as a record that cannot be read,
+never as no such job; an error of the lock's is said as itself. A job is stopped only while its lock is held, which is
+what says its recorded `pid` is its run's (`CREATED`). First the stop is recorded, the record's `stop` with `by`
+(`cancel`), `at`, and where it came from: `terminal`, the first of the cancel's standard streams that is a terminal
+(none where none is), and `pid`, the cancel's own; a stop already recorded (a Ctrl-C's, an earlier cancel's) is kept,
+through the same change of the record the ladder's Ctrl-C makes. Then the tree under the run is read (`proc.snapshot`),
+and SIGINT is sent to the run's group where the run leads one (a detached run leads its session; a run at a terminal
+leads the job a shell with job control gave it, so that a pipe's other end has it too, as at a terminal's Ctrl-C), and
+to its process alone where it does not, never to the group of a shell it runs under or to the cancel's own. The run
+takes it as a Ctrl-C at its terminal (the ladder, `attached.py`, below): once where no stop came before, and again,
+which ends it at once, where one did. `cancel` then waits for the job's lock to be free for the ladder's grace and its
+settle, 35 seconds (`GRACE` and `SETTLE`, held equal to `attached.STOP_GRACE` and `attached.SETTLE`), and says the job's
+state and exit. Where the lock is still held it says so and ends the run with everything under it by SIGKILL, with what
+the read before the signal remembered (`proc.end` from the run's own pid, which the lock still held says is the run's,
+since `proc.end_left` never signals a tree's root), then waits `SETTLE` more for the lock. A run that ignores SIGINT
+ends so, and so does a run a person stopped (SIGSTOP, a Ctrl-Z), which takes no signal but SIGKILL until it is
+continued: each then reads `lost`. A Ctrl-C of the cancel's own ends its wait, says the line that follows the job and
+exits 130. The run's `why` stays its ladder's, `Ctrl-C`; its `stop` says the cancel. `tests/unit/test_aw_cancel.py`
+holds it.
+
 **A run's children: `children.py`.** Every process a run starts carries the job's marker, `AGENT_WAREHOUSE_JOB`, the
 name today's MCP jobs set, with the job's ID: whatever reads it matches the ID, never the name alone. `start` gives it
 whatever environment it is handed; `unmarked(env)` takes it away, for the two kinds of child that must not carry it,

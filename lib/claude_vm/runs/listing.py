@@ -47,7 +47,7 @@ UNREAD = "unknown"
 NONE = "-"
 
 
-class _Refused(Exception):
+class Refused(Exception):
     """A sentence that ends the command before it reads or prints anything of a job."""
 
 
@@ -162,7 +162,7 @@ def _printed(path: str, job: jobs.Job) -> int:
                 _say(data, rest)
             _rest(rest)
     except OSError as error:
-        raise _Refused(f"error: job {job.id}'s text log {plain_text(path)} cannot be read: {_why(error)}") from None
+        raise Refused(f"error: job {job.id}'s text log {plain_text(path)} cannot be read: {_why(error)}") from None
     return EXITS["done"]
 
 
@@ -195,7 +195,7 @@ def _held(job: jobs.Job) -> bool:
     try:
         return jobs.lock_held(job)
     except OSError as error:
-        raise _Refused(f"error: job {job.id}'s lock cannot be read ({_why(error)}): it cannot be followed") from None
+        raise Refused(f"error: job {job.id}'s lock cannot be read ({_why(error)}): it cannot be followed") from None
 
 
 def _followed(job: jobs.Job, path: str | None) -> int:
@@ -209,7 +209,7 @@ def _followed(job: jobs.Job, path: str | None) -> int:
     try:
         log = open(path, "rb")
     except OSError as error:
-        raise _Refused(f"error: job {job.id}'s text log {plain_text(path)} cannot be read: {_why(error)}") from None
+        raise Refused(f"error: job {job.id}'s text log {plain_text(path)} cannot be read: {_why(error)}") from None
     with log:
         rest = bytearray()
         while True:
@@ -228,16 +228,17 @@ def _followed(job: jobs.Job, path: str | None) -> int:
     return EXITS["done"]
 
 
-def _jobs_dir() -> Path:
+def fleet_jobs() -> Path:
+    """The fleet's jobs folder: Refused where its home or its record cannot be read, or its jobs store is newer."""
     try:
         home = paths.home(PROGRAM_ROOT, os.environ)
         found = record.read(home)
     except (paths.Refused, record.Refused) as error:
-        raise _Refused(f"error: {plain_text(str(error)).removeprefix('error: ')}") from None
+        raise Refused(f"error: {plain_text(str(error)).removeprefix('error: ')}") from None
     if found is not None:
         refusal = record.refuse_newer(found, {"jobs": record.KNOWN["jobs"]})
         if refusal is not None:
-            raise _Refused(f"error: {refusal.removeprefix('error: ')}")
+            raise Refused(f"error: {refusal.removeprefix('error: ')}")
     return paths.jobs_dir(home)
 
 
@@ -247,21 +248,21 @@ def logs(run: Any, *, job: str | None = None, follow: bool = False, save: bool =
         if job is None and (follow or save):
             flag = "--follow" if follow else "--save"
             listing = printer.line("logs", {}, refused=False)
-            raise _Refused(f"error: {flag} is for one job: give its ID, as {listing} lists the jobs")
-        jobs_dir = _jobs_dir()
+            raise Refused(f"error: {flag} is for one job: give its ID, as {listing} lists the jobs")
+        jobs_dir = fleet_jobs()
         if job is None:
             return _listed(jobs_dir)
         try:
             found = jobs.find(jobs_dir, job)
         except OSError as error:
-            raise _Refused(f"error: job {job} cannot be read: {_why(error)}") from None
+            raise Refused(f"error: job {job} cannot be read: {_why(error)}") from None
         if found is None:
             listing = printer.line("logs", {}, refused=False)
-            raise _Refused(f"error: there is no job {job} in {plain_text(str(jobs_dir))}: {listing} lists the jobs")
+            raise Refused(f"error: there is no job {job} in {plain_text(str(jobs_dir))}: {listing} lists the jobs")
         path = _log_of(found.read())
         if save:
             if path is None:
-                raise _Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
+                raise Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
             print(f"Job {found.id}'s log is kept on this computer already, at {plain_text(path)}")
             return EXITS["done"]
         if follow:
@@ -273,8 +274,8 @@ def logs(run: Any, *, job: str | None = None, follow: bool = False, save: bool =
                 print(f"\nStopped following job {found.id}: it goes on. Follow it again: {again}", file=sys.stderr)
                 return EXITS["cancelled"]
         if path is None:
-            raise _Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
+            raise Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
         return _printed(path, found)
-    except _Refused as refused:
+    except Refused as refused:
         print(str(refused), file=sys.stderr)
         return EXITS["refused"]

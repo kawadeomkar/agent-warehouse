@@ -916,7 +916,7 @@ _VERBS: tuple[Verb, ...] = (
         ),
         options=(),
         rules=(),
-        handler=None,
+        handler="runs.stop:cancel",
         card="C14",
         locks="none",
         changes=False,
