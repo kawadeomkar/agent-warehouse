@@ -363,14 +363,28 @@ def test_every_page_is_in_the_nav_and_every_nav_entry_is_a_page():
 
 def test_no_file_of_docs_is_past_the_large_files_hook_s_limit_or_passed_over():
     """pre-commit's check-added-large-files refuses a file past its limit, 500 KB unless --maxkb says another, and
-    passes over what its exclude matches: §16 grew to one page of 517 KB, exempted until it became a page a section
-    (docs/development/docs.md). Every file of docs/ is within the limit, and the hook reads each."""
+    reads only what its files and types take and its exclude leaves, the config's own and the hook's: §16 grew to one
+    page of 517 KB, exempted until it became a page a section (docs/development/docs.md). Every file of docs/ is
+    within the limit, and the hook reads each."""
+    from identify.identify import tags_from_path
+
     config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
     hook = next(h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "check-added-large-files")
-    limit = next((int(a.split("=", 1)[1]) for a in hook.get("args", []) if a.startswith("--maxkb=")), 500)
+    args = hook.get("args", [])
+    given = [a.split("=", 1)[1] for a in args if a.startswith("--maxkb=")]
+    given += [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--maxkb"]
+    limit = int(given[-1]) if given else 500
+    takes = [re.compile(f) for f in (config.get("files"), hook.get("files")) if f]
     excludes = [re.compile(e) for e in (config.get("exclude"), hook.get("exclude")) if e]
+    types, types_or, not_types = (set(hook.get(k, [])) for k in ("types", "types_or", "exclude_types"))
+
+    def read(path: str) -> bool:
+        tags = tags_from_path(str(REPO / path))
+        named = all(f.search(path) for f in takes) and not any(e.search(path) for e in excludes)
+        return named and types <= tags and (not types_or or bool(types_or & tags)) and not not_types & tags
+
     files = [str(path.relative_to(REPO)) for path in _files("docs")]
-    assert [f for f in files if any(e.search(f) for e in excludes)] == [], "the large-files hook passes over these"
+    assert [f for f in files if not read(f)] == [], "the large-files hook passes over these"
     assert [f for f in files if -(-(REPO / f).stat().st_size // 1024) > limit] == [], f"past {limit} KB: split it"
 
 
