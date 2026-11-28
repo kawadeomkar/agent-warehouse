@@ -91,6 +91,7 @@ STAND_IN = textwrap.dedent(
         print("STAND-IN-EDITOR-OPEN", flush=True)
         for _ in range(300):
             time.sleep(0.1)
+        (plan.parent / f"outlived-{run}").write_text("the signal was not passed on")
     raise SystemExit(step.get("exit", 0))
     """
 )
@@ -448,10 +449,10 @@ def _while_open(do: Callable[[int, object], None]) -> Callable:
 def test_the_command_ended_while_the_editor_is_open_ends_it_and_leaves_no_plaintext(home, tmp_path) -> None:
     where, _key = _fleet()
     before = sealed.path(where).read_bytes()
-    env, _own = _editor(tmp_path, home, {"edits": [[f"github_token: {GITHUB}\n", ""]], "then": "wait"})
+    env, own = _editor(tmp_path, home, {"edits": [[f"github_token: {GITHUB}\n", ""]], "then": "wait"})
     status, output = _at(home, env, act=_while_open(lambda _master, process: process.send_signal(signal.SIGTERM)))
     assert (status, sealed.path(where).read_bytes()) == (EXITS["cancelled"], before), output
-    assert editor.STOPPED in output
+    assert editor.STOPPED in output and not (own / "outlived-0").exists()
     _nothing_left(home, tmp_path)
 
 
