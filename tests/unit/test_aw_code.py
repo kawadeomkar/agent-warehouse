@@ -15,10 +15,10 @@ alias and the folder (`aw code delta --editor zed`), its task file, its helper a
 and every command the VM was sent one of the module's; VS Code's, the Remote - SSH extension installed where it lacks it
 and never again, the person's settings read and never written; and each refusal before anything is written - a stopped
 VM with the line that starts it, code's directory inside a checkout, a folder that is not there with the projects there,
-the managed file off, --session (card G18), more than one name and a --project that is not one folder - with no write
-on the VM, no alias and no editor started. At a terminal (test_code_live.py's cases, which stays as it is for today's
-`just code`): the window drawn by its steps with its VM, and opened; and a VM that is not there, said under the step it
-failed in.
+the managed file off, more than one name and a --project that is not one folder - with no write on the VM, no alias
+and no editor started. Every run here has claude_sessions_sync off (OFF): the handoff is test_aw_handoff.py's. At a
+terminal (test_code_live.py's cases, which stays as it is for today's `just code`): the window drawn by its steps with
+its VM, and opened; and a VM that is not there, said under the step it failed in.
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ from claude_vm.ssh import runner
 
 CODE_PY = REPO / "lib" / "claude_vm" / "engine" / "code.py"
 WINDOW = (200, 40)
+OFF = ("--set", "claude_sessions_sync=false")
 # Zed's version line, as the real one says it.
 ZED_SAYS = "Zed 1.26.2 - /Applications/Zed.app"
 # An editor's command: each call one line of the log, its name and its words split by tabs, then what it answers.
@@ -117,7 +118,7 @@ def test_the_steps_are_deploy_s_editor_stage_s_in_its_order_and_each_one_code_be
     declared = [step.key for step in code.DECLARED.stages[0].steps]
     deploys = [step.key for step in code.DEPLOY.stage("editor").steps]
     assert declared == [key for key in deploys if key in code.BUILT] and set(declared) == set(code.BUILT)
-    assert set(deploys) - set(declared) == {"read-sessions", "copy-sessions", "notes"}
+    assert set(deploys) - set(declared) == {"notes"}
     tree = ast.parse(CODE_PY.read_text())
     begun = {
         node.args[0].value
@@ -439,7 +440,8 @@ def _ready(made: Made, *, projects: bool = True) -> Machine:
 
 
 def _code(made: Made, editors: Editors, *words: str):
-    return run_aw("code", *words, home=made.home, first_on_path=(made.root / SSH_FOLDER, editors.folder), timeout=180)
+    path = (made.root / SSH_FOLDER, editors.folder)
+    return run_aw("code", *words, *OFF, home=made.home, first_on_path=path, timeout=180)
 
 
 def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
@@ -643,15 +645,12 @@ def test_a_folder_that_is_not_there_is_refused_with_the_projects_there(made, tmp
     assert "There is no project named app in" in said and "Did you mean App?" in said
 
 
-def test_the_managed_file_off_session_many_names_and_a_project_not_one_folder_are_refused(made, tmp_path) -> None:
+def test_the_managed_file_off_many_names_and_a_project_not_one_folder_are_refused(made, tmp_path) -> None:
     machine = _ready(made)
     editors = Editors(tmp_path / "e", extension=True)
     since = len(machine.calls())
     said = _refused_before_any_write(made, machine, editors, "delta", "--set", "claude_ssh_config=false")
     assert "claude_ssh_config is false, so this project keeps no SSH alias for the VM" in said
-    session = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
-    said = _refused_before_any_write(made, machine, editors, "delta", "--session", session)
-    assert "is not built yet (card G18 builds it)" in said
     assert "code opens one VM at a time" in _refused_before_any_write(made, machine, editors, "delta", "echo")
     assert "--project names one project folder" in _refused_before_any_write(
         made, machine, editors, "delta", "--project=.."
@@ -663,16 +662,16 @@ def test_at_a_terminal_the_window_is_drawn_by_its_steps_with_its_vm_and_opens(ma
     machine = _ready(made)
     editors = Editors(tmp_path / "e", extension=True)
     path = (made.root / SSH_FOLDER, editors.folder)
-    rc, output = aw_at_a_terminal("code", "delta", "--editor", "zed", home=made.home, first_on_path=path, size=WINDOW,
-                                  timeout=180)  # fmt: skip
+    rc, output = aw_at_a_terminal("code", "delta", "--editor", "zed", *OFF, home=made.home, first_on_path=path,
+                                  size=WINDOW, timeout=180)  # fmt: skip
     text = output.decode(errors="replace")
     assert rc == 0 and "the live view left out an event" not in text, text
     for label in ("find the VM", "reach it", "the folder", "alias", "the editor here", "the directory", "window"):
         assert label in text, label
     assert "delta" in text and editors.started()[-1] == ["zeditor", f"ssh://delta{machine.home / 'projects'}"]
     # A VM that is not there: said under the step it failed in, and nothing started.
-    rc, output = aw_at_a_terminal("code", "gamma", "--editor", "zed", home=made.home, first_on_path=path, size=WINDOW,
-                                  timeout=180)  # fmt: skip
+    rc, output = aw_at_a_terminal("code", "gamma", "--editor", "zed", *OFF, home=made.home, first_on_path=path,
+                                  size=WINDOW, timeout=180)  # fmt: skip
     text = output.decode(errors="replace")
     assert rc == 1 and "find the VM" in text and "gamma" in text, text
     assert "the live view left out an event" not in text, text

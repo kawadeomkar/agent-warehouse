@@ -909,7 +909,7 @@ of today's `playbooks/code.yml` in plain code, over today's pure decisions uncha
 (`editors/registry.py`'s `editor_open_plan`), the projects directory and `code`'s own directory (`sessions.py`), and the
 editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). Refused before anything is written, each in one
 sentence, exit 1: an editor `code` cannot open; the managed SSH file off (`claude_ssh_config`); more than one name and
-a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`); `--session`, naming card G18;
+a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`);
 then, from a live read that changes nothing (`fleet.requested`, `change=False`, and `fleet.refusal`): a VM not there or
 not the fleet's, a stopped one with the line that starts it, one with no address, one with no key filed; a home (the
 password database's, read as the VM's account) or `vm_projects_dir` that is not one plain absolute path; `code`'s own
@@ -917,7 +917,8 @@ directory (`editor_files_dir`, else `<projects>/.agent-warehouse`) that is not o
 the folder opened with the Claude terminal; a folder that is not there, said with what the projects directory holds;
 and `code`'s directory that is a link, or has one on the way below the projects directory, that resolves outside it
 (read as it resolves on the VM), or that is inside a checkout (a `.git` in a folder from the first below the projects
-directory down to it), wherever anything goes into it. Then, in this order - every read and refusal before the alias, so that a plan's
+directory down to it), wherever anything goes into it, the session copies among it. Before the folder is settled, the
+handoff's reads (`handoff.py`, below), refused where it refuses, and with `--session` the folder its checkout. Then, in this order - every read and refusal before the alias, so that a plan's
 refusal that says the alias is in place holds - the alias (`aliases.one`, written as `refresh` writes, refused where it
 is not), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
 line where `--list-extensions` lacks it, and its settings read, never written, for what `task.allowAutomaticTasks`
@@ -929,15 +930,47 @@ else's, left and said), the plan, refused where it refuses, and its writes on th
 one there keeping its mode), the helpers it names (`playbooks/files/`, unchanged, 0644) and its files, each into a file
 beside it and renamed into place where its bytes or its mode differ; every one of those paths is looked at first, and a
 link at any stops them all, as each write refuses a link at its own path. Last the registry's command, started to outlive the
-run (`runs/children.py`'s `outlive`), and the plan's report. No trust is set and no question of VS Code's, Zed's or
+run (`runs/children.py`'s `outlive`), and the plan's report, with what the handoff copied said before its end; the handoff's writes come after `code`'s own
+directory and before the window. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
 as arguments, run by one function (`Opening.on_machine`); every command here one of `HERE`'s, by `Opening.here`. The
-steps are `deploy`'s editor stage's, but the sessions' (G18) and the notes' (G19); inside `deploy` (`window(...,
+steps are `deploy`'s editor stage's, but the notes' (G19); inside `deploy` (`window(...,
 in_deploy=True)`, which G10 composes) every failure is said under matter `editor` with the `code` line that opens it
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
 and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal.
+
+**The session handoff: `handoff.py`.** `aw code` (card G18) carries this computer's recent Claude Code sessions to the
+VM, and `--session <id>` continues one there: today's `tasks/session_read.yml` and `session_write.yml` in plain code,
+over today's decisions unchanged - the plan (`sessions.claude_sessions_plan`, which sessions go to which checkout, by
+origin), the bound (`claude_sessions_cap`) and the words of what was left (`claude_sessions_listed`) - and today's
+modules, `claude_sessions_info`, `git_checkouts_info` and `claude_sessions_copy`, run unchanged as the helper's verbs
+([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): on the VM through `remote.helper` as
+its account, and on this computer the same script run by the run's own Python as a child of the run (`helper_here`),
+never imported. This computer's Claude Code is `CLAUDE_CONFIG_DIR`'s, else `$HOME/.claude`; the VM's is its home's
+`.claude`, its `claude` looked for only at the installers' paths (`candidates`), never on `PATH`. With
+`claude_sessions_sync` (on by default) or `--session` it reads, after the VM is reached and before the folder: the
+sessions here of the last 30 days (`--session`'s alone where sync is off), the checkouts they ran in, the VM's
+checkouts under the projects directory, and what the VM's Claude Code holds (its version, the sessions a `claude` there
+has open, the mirror's digests); `--session` without the window's Claude terminal and a bound that is no size are
+refused before any of it. Then, after `code`'s own directory, its writes: `claude-sessions` in that directory (0700),
+looked at first and never written through a link, nor a mirror that is one; the files the plan names, sent by `rsync`
+over the run's own `ssh` command line (`runner.options`) into its `mirror/`, said first with their size; and
+`claude_sessions_copy`, which gives each copy its four edits and writes it only while it matches the manifest's digest,
+so that a session continued on the VM is never written over. With `--session`, its checkout here is refused where it
+has changes not committed, is on no branch, or is not where its upstream on `origin` is; the VM's where it has changes
+of its own, a detached HEAD no ref holds, a `claude` running in it, or the session open there; then, after the copy,
+the VM's checkout fetches the branch from `origin` and is brought to the session's commit by fast-forward alone
+(`switch` and `merge --ff-only`, or the branch made there and set to track `origin`'s), refused where that would
+overwrite a file git does not track there or drop the VM's own commits, and the plan's Claude terminal resumes it. Every
+command on the VM is the helper, `rsync`'s server, or one of `COMMANDS`, a fixed command given its values as arguments,
+run by one function (`Handoff.on_machine`). `tests/unit/test_aw_handoff.py` holds it through `code.window` on F30's
+stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the VM's in the test's own directory, a
+stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
+run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
+`--session`'s fast-forward and refusals. `tests/unit/test_session_handoff.py` stays: it holds the very modules the helper
+packs.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
