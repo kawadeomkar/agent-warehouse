@@ -576,12 +576,14 @@ def test_the_record_the_jobs_and_the_locks_refuse_a_link_where_their_folder_goes
 
 
 # Where a folder may be made in fleet/ and runs/ but through files.folder, each with why: files.py itself; a job's own
-# folder, made by create with one mkdir that fails where anything is there; and a run's short-lived directory, under
-# the per-user temporary directory, no folder of the fleet's.
+# folder, made by create with one mkdir that fails where anything is there; and a run's short-lived directory and
+# the vault editor's folder, under the per-user temporary directory, no folder of the fleet's.
 MAKES_A_FOLDER = {
     ("lib/claude_vm/fleet/files.py", None): "the one maker of the fleet's folders",
     ("lib/claude_vm/runs/job.py", "create"): "the job's own folder, inside the jobs folder files.folder made",
     ("lib/claude_vm/runs/rundir.py", "make"): "a run's short-lived directory, by mkdtemp in the temporary directory",
+    ("lib/claude_vm/fleet/vault_verb.py", "_edited_once"): "the editor's document's folder, by mkdtemp in the temporary"
+    " directory, deleted once the editor ends",
 }
 FOLDER_MAKERS = {"mkdir", "makedirs", "mkdtemp"}
 

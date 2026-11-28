@@ -29,6 +29,7 @@ import functools
 import io
 import json
 import shlex
+import signal
 import sys
 import textwrap
 import threading
@@ -50,6 +51,7 @@ from test_settings import (
 
 from claude_vm import store, wiring
 from claude_vm.fleet import (
+    editor,
     hosts,
     overrides,
     passthrough,
@@ -804,6 +806,28 @@ def test_an_editor_that_fails_or_a_document_refused_writes_nothing(capsys, monke
     made = _written(monkeypatch)
     _refused(capsys, where, says, name="edit")
     assert made == []
+
+
+def test_the_command_ended_while_the_editor_is_open_ends_the_editor_and_writes_nothing(
+    capsys, monkeypatch, tmp_path
+) -> None:
+    where = _fleet()
+    code = """
+        import os, signal, time
+        Path(sys.argv[1]).write_text("vm_cores: 6\\n")
+        os.kill(os.getppid(), signal.SIGTERM)
+        time.sleep(60)
+    """
+    _visual(monkeypatch, tmp_path, code)
+    monkeypatch.setattr("sys.stdin", _Terminal(""))
+    made = _written(monkeypatch)
+    before, handler = _files(where), signal.getsignal(signal.SIGTERM)
+    try:
+        status, _out, err = _settings(capsys, name="edit")
+    except KeyboardInterrupt:
+        pytest.fail("the stop went on past settings edit, which said nothing of it")
+    assert (status, made, _files(where)) == (EXITS["cancelled"], [], before), err
+    assert editor.STOPPED in err and signal.getsignal(signal.SIGTERM) is handler
 
 
 @pytest.mark.parametrize(
