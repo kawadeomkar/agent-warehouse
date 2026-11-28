@@ -969,7 +969,7 @@ run by one function (`Handoff.on_machine`). `tests/unit/test_aw_handoff.py` hold
 stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the VM's in the test's own directory, a
 stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
 run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
-`--session`'s fast-forward and refusals. `tests/unit/test_session_handoff.py` stays: it holds the very modules the helper
+`--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_session_handoff.py` stays: it holds the very modules the helper
 packs.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
