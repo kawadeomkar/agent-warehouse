@@ -481,3 +481,33 @@ def test_the_editor_s_changes_are_one_write_of_the_whole_vault(home, tmp_path, m
 def test_no_tool_of_the_agents_server_runs_vault() -> None:
     assert VERBS["vault"].tools == NO_TOOL_VAULT and "vault" not in set(mcp_backend.runs().values())
     assert VERBS["vault"].handler == "fleet.vault_verb:vault" and VERBS["vault"].changes is False
+
+
+@pytest.mark.parametrize(
+    ("words", "run"),
+    [
+        (["vi"], ["vi", "-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]),
+        (["/usr/bin/vim", "-p"], ["/usr/bin/vim", "-i", "NONE", "-n", "-c", "setlocal noundofile nobackup", "-p"]),
+        (["nvim"], ["nvim", "-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]),
+        (["code", "--wait"], ["code", "--wait"]),
+        (["nano"], ["nano"]),
+    ],
+)
+def test_vi_and_vim_are_run_keeping_no_history_swap_undo_or_backup(words: list[str], run: list[str]) -> None:
+    assert editor.private(words) == run
+
+
+def test_an_editor_named_vim_is_given_the_words_that_keep_nothing(home, tmp_path) -> None:
+    _fleet()
+    own = tmp_path / "bin"
+    own.mkdir()
+    vim = own / "vim"
+    recorded = f"open({str(own / 'argv.json')!r}, 'w').write(json.dumps(sys.argv[1:]))"
+    vim.write_text("\n".join([f"#!{sys.executable} -I", "import json, sys", recorded, ""]))
+    vim.chmod(0o700)
+    status, output = _at(home, {"VISUAL": str(vim), "TMPDIR": str(_tmp(tmp_path))})
+    assert status == EXITS["done"] and vault_verb.UNCHANGED in output, output
+    argv = json.loads((own / "argv.json").read_text())
+    assert argv[:-1] == ["-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]
+    assert Path(argv[-1]).name == vault_verb.DOCUMENT
+    _nothing_left(home, tmp_path)
