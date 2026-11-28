@@ -355,7 +355,6 @@ def test_a_machine_with_none_of_its_own_saves_nothing_and_makes_no_folder(job, r
 
 
 @GNU
-@GNU
 def test_a_stream_tarfile_cannot_read_is_a_save_not_made_never_an_error(job, reach, tmp_path):
     """A pax header's sparse number that is no number is tarfile's ValueError: the save answers NotSaved, in the
     receiver's words, and never the error's own, which hold the machine's text."""
@@ -380,6 +379,17 @@ def test_one_long_name_and_one_long_link_are_read_and_a_third_header_is_not(tmp_
         export.unpack(io.BytesIO(link[:at] + third + link[at:]), str(tmp_path / "three"), ASKED)
 
 
+@pytest.mark.parametrize("kinds", ["L,L", "L,X", "X,L", "X,X"])
+def test_two_long_headers_but_a_long_name_and_a_long_link_are_refused(tmp_path, kinds):
+    """Of two long headers in a row, only GNU tar's long name and long link are read: a GNU long name (L) or a pax
+    header (X) after either is refused, as tarfile would read a chain of them by recursion."""
+    first, then = (tarfile.GNU_FORMAT if kind == "L" else tarfile.PAX_FORMAT for kind in kinds.split(","))
+    stream = _chain(first, 2)[:1024] + _chain(then, 1)
+    with pytest.raises(export.Stopped, match="^the VM sent a header after a header"):
+        export.unpack(io.BytesIO(stream), str(tmp_path), ASKED)
+
+
+@GNU
 def test_past_the_most_a_save_may_hold_it_fails_and_keeps_what_arrived(job, reach, tmp_path):
     """destroy_sessions_max_size bounds the files: past it the save fails whole, says where what arrived is, and writes
     no sessions.json, so nothing calls it saved."""
