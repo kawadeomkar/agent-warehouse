@@ -37,6 +37,10 @@ KILLED = (
     "aw: job {id} did not end within {settle} s of its second Ctrl-C: it is ended now, with everything it started"
     " (SIGKILL)"
 )
+CLOSING = (
+    "aw: job {id} has written its end but still holds its lock {wait} s after its Ctrl-C: it is ended now, with"
+    " everything it started (SIGKILL)"
+)
 STILL_HELD = "error: job {id} still holds its lock {settle} s after its SIGKILL: pid {pid} is no process of its run's"
 UNSEEN = "warning: the processes under job {id}'s run cannot be read ({why}): if it must be ended, what left it is not"
 
@@ -219,11 +223,14 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
     if _state(job) in RUNNING:
         print(AGAIN.format(id=job.id, wait=GRACE + SETTLE), file=sys.stderr, flush=True)
         _send(job, pid, signal.SIGINT)
-        if _freed(job, SETTLE):
-            print(_said(job, _state(job)))
-            return EXITS["done"]
+        killed = KILLED.format(id=job.id, settle=SETTLE)
+    else:
+        killed = CLOSING.format(id=job.id, wait=GRACE + 2 * SETTLE)
+    if _freed(job, SETTLE):
+        print(_said(job, _state(job)))
+        return EXITS["done"]
     if _held(job):
-        print(KILLED.format(id=job.id, settle=SETTLE), file=sys.stderr, flush=True)
+        print(killed, file=sys.stderr, flush=True)
         _killed(job, pid, remembered)
     if not _freed(job, SETTLE):
         print(STILL_HELD.format(id=job.id, settle=SETTLE, pid=pid), file=sys.stderr)
