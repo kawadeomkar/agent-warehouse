@@ -817,7 +817,8 @@ def test_the_command_ended_while_the_editor_is_open_ends_the_editor_and_writes_n
         import os, signal, time
         Path(sys.argv[1]).write_text("vm_cores: 6\\n")
         os.kill(os.getppid(), signal.SIGTERM)
-        time.sleep(60)
+        time.sleep(20)
+        Path(sys.argv[0]).with_name("outlived").write_text("the signal was not passed on")
     """
     _visual(monkeypatch, tmp_path, code)
     monkeypatch.setattr("sys.stdin", _Terminal(""))
@@ -829,6 +830,7 @@ def test_the_command_ended_while_the_editor_is_open_ends_the_editor_and_writes_n
         pytest.fail("the stop went on past settings edit, which said nothing of it")
     assert (status, made, _files(where)) == (EXITS["cancelled"], [], before), err
     assert editor.STOPPED in err and signal.getsignal(signal.SIGTERM) is handler
+    assert not (tmp_path / "outlived").exists()
 
 
 @pytest.mark.parametrize(
