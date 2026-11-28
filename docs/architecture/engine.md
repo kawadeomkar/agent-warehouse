@@ -2224,12 +2224,13 @@ run ends its child's group too.
   nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, as under today's Ansible. A caller whose command
   changes something bounds it on the machine (`timeout`) or reads its state again.
 
-**A held child.** The sign-ins hold their own `ssh` children, and so does a helper call where `sudo` is handed a
-password (§16.10). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
+**A held child.** The sign-ins hold their own `ssh` children, and so do a helper call where `sudo` is handed a
+password and a save's `tar` (§16.10). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
 way and returns a `Held`: `send(line)` writes one line to the child's open standard input, a `Secret` revealed only
 there; `write(data)` writes bytes as they are, never a `Secret` or text, what follows a line once the child has
 answered it; `lines()` yields what the child prints while it runs, a line at a time
-under the same bounds; `close()` closes its standard input; `end()` ends its group, `SIGTERM` and then `SIGKILL`;
+under the same bounds; `read(size)` gives at most that many bytes of an output that is no lines, a tar stream, as
+they come, its caller's bounds holding it, and is never mixed with `lines()`; `close()` closes its standard input; `end()` ends its group, `SIGTERM` and then `SIGKILL`;
 `result()` reads what is left and says how it ended. Its deadline is the caller's; the run's end ends every held child
 through the registry of `children.py`. `forward(job, target, specs, env, started, deadline=)` is a held `ssh` with
 each `-L` the caller gives, `ExitOnForwardFailure=yes`, `ClearAllForwardings=no` and `AddressFamily=any` (each loopback
@@ -4086,7 +4087,8 @@ dropped, never executed or said back: the mark's line is the whole of a line, an
 its end. What comes after the script is the verb's own standard input, which it reads on from where the bootstrap
 stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error and exit
 status 2, nothing executed. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
-`clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, below; each script packs
+`clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
+(`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below; each script packs
 its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files), so that the probe's,
 which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
 refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
@@ -4172,6 +4174,45 @@ side by side, a password a stand-in `sudo` says back in each form above, a quote
 end among them, and cut by the bound five bytes in, in no field of an outcome, of the states' record or of the job's
 folder, a `.bashrc` that prints, the states equal to `found.py`'s records of today's probe on the same machine, and a
 layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
+
+**A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
+saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
+`just destroy`; when and around what it runs is the destroy's (card G13). It is run as the machine's account, never
+through `sudo`, so a machine whose sudo asks a password is still saved. First the helper's verb `export`, asked
+`manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
+`~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
+Claude Code, its branch, whether it holds a message, whether the manifest records it and it is still as written) and
+each auto memory folder: today's `playbooks/library/claude_sessions_info.py`'s read, in one process (that module reads
+a large set in forked parts, the same values), its utilities copied from `playbooks/module_utils/agent_warehouse.py`
+and held equal to it, so the export's script carries nothing that starts a program. `sessions.claude_sessions_saved`,
+today's, chooses from it; nothing chosen, nothing is made. Then the machine's own `tar` sends exactly those names
+(`TAR`: `tar -cf - -C .claude/projects --null -T -`, in the account's home, where `sshd` starts a command, the names
+on its standard input, each `./` first and ended by a NUL), a held `ssh` child (§16.6) whose output is read as bytes,
+and `receive` unpacks it into `<folder>/projects/`, 0700, beside which `sessions.json` is written, 0600, as today's:
+the machine, its host, the note, the newest version, each session with the `claude --resume` that continues it here,
+and the memory folders. The machines are the Debian family, whose GNU tar is what today's save meets; whatever sends,
+the receiver's bounds are what keep the computer safe. `unpack` is `playbooks/library/claude_sessions_fetch.py`'s,
+copied out of its module shell, its bounds and words unchanged: plain files and folders alone, at the names asked for
+or inside a folder among them, never through a link (`O_NOFOLLOW`, a folder that is there must be one), never outside
+the folder; no part of a name that starts with a dot (a `.git` planted in a memory folder would be read by a git run
+inside it), holds a control character, passes 255 bytes or is `HEAD` in any case (a bare repository to git, whose
+config a git run there reads), and no path deeper than 16; `destroy_sessions_max_size` of files, twice that and 64
+MiB of stream, 200000 entries, kept by no list (`tarfile` keeps every entry it reads, and `members` is cleared), a
+header that is no entry's own (a pax header, a GNU long name) of 1 MiB at most, refused in `tarfile`'s own
+`_proc_member` before it is read whole into memory, no global header (its records go on every entry after it, a
+copy each) and no sparse file (its map is as long as the sender makes it). A name past what this computer's file
+system takes is left out, not the save failed; at most 50 entries left out are named, each by its first 200
+characters, plain. What follows the archive's end is read to the stream's end, 1 MiB at most, so that `ssh` never
+writes to a pipe already closed, and a stream that stops part way through a block is no whole archive. The stream is
+read by a thread (`asyncio.to_thread`), since `tarfile` reads as a file is read, each read the loop's own (`_Pulled`),
+within 300 seconds of silence and 3600 in all, so a machine that sends a block and stops ends the save and never holds
+the run. Past any bound the save fails whole, what arrived before kept and said; so do an entry asked for that did not
+arrive (GNU tar exits 2 for a name it cannot find and sends the rest), an exit of tar's but 0 and 1 (1, a file that
+changed as it was read, still sent), and ssh's own 255 ("its ssh exited 255"). `save` answers `Saved` (what was saved, the files and the
+entries left out, the list's own refused among them) or `NotSaved` (why, and whether the machine was reached for its
+list), and the receiver's own error is `Failed`, never one of `tarfile`'s, some of which its reader takes for the
+archive's end. `tests/unit/test_aw_export.py` holds it on F30's stand-in homes, with the machine's own `tar` and with
+a stand-in `tar` that sends what a machine could make up, and gives today's module and the copy the same streams.
 
 **Layer 1's child.** `lib/claude_vm/guest/layer1.py`'s `run` converges one machine with one `ansible-playbook`, started
 through `children.start` as an `ansible` child of the run, in a session of its own and in the run's directory (`start`'s

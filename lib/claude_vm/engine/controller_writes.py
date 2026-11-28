@@ -142,8 +142,8 @@ ROWS: tuple[Row, ...] = (
         writer="`aw destroy`",
         when="only where you point it outside the checkout",
         removed_by="you",
+        sources=(f"{GUEST}export.py",),
         setting="destroy_sessions_dir",
-        card="G13",
     ),
     Row(
         id="fleet",

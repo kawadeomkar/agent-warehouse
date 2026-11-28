@@ -9,6 +9,8 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   document a line on standard output, every program it runs one of its fixed list of reads.
 - clones: the checkouts of the projects folder cloned where missing and pulled where asked, GitHub's host keys in
   known_hosts (clones.py), run as the machine's account: one JSON document.
+- export: what of the account's Claude Code sessions a save reads, its transcripts' summaries and its auto memory
+  folders (export.py), run as the machine's account: one JSON document.
 
 The script packs the sources of the verb it carries alone (guest/bundle.py's sources), so a verb's module is defined
 only in the script made for it.
@@ -23,7 +25,7 @@ import json
 import sys
 
 # Each verb, by the module the script defines for it, whose main(asked) runs it.
-VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones"}
+VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export"}
 # The exit status of a verb not run: it, its words or what it was asked are not what it takes.
 REFUSED = 2
 
