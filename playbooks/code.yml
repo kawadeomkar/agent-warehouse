@@ -957,7 +957,7 @@
         # is refused here, so nothing after quotes it raw.
         - name: Refuse a home on the VM that is not one plain path
           ansible.builtin.assert:
-            that: code_vm_home is not search('[\x00-\x1f\x7f]')
+            that: code_vm_home is not search('[\\x00-\\x1f\\x7f]')
             fail_msg: >-
               {{ vm_user }}'s home on {{ claude_vm_names[0] }} holds a control character, so just code neither says it
               nor hands it to the editor. Set vm_projects_dir to the projects directory there instead.

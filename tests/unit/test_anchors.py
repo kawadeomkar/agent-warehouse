@@ -173,17 +173,24 @@ def test_the_scan_sees_each_way_a_pattern_is_written(tmp_path):
 
 # ------------------------------------------------------------------------ a Jinja literal's escapes ---
 # Jinja decodes a string literal as Python's unicode-escape decodes bytes: '^[a-z]+\Z' keeps its \Z only with a warning
-# that such sequences will not work in the future, and a known escape becomes its character ('\1' is U+0001). Ansible's
+# that such sequences will not work in the future, and a known escape becomes its character with none ('\1' is U+0001,
+# '\b' a backspace, '\x41' an A). Ansible's
 # own lexer escapes the backslashes of a literal inside {{ }} of a value it templates first, so there a literal reads as
 # written: '^[a-z]+\Z', and '\1' a backreference. Jinja decodes every other: in a conditional (when, changed_when,
 # failed_when, until, assert's that), which Ansible evaluates with that escaping off, in a {% %} block, and in a
-# template file. There a backslash that starts no escape is written twice ('^[a-z]+\\Z'), as the YAML scalar hands it
-# on: four times in a double-quoted one, which reads two as one first.
+# template file. There every backslash meant for the pattern is written twice ('^[a-z]+\\Z'), as the YAML scalar hands
+# it on: four times in a double-quoted one, which reads two as one first.
 JINJA = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
-# The keys whose value Ansible evaluates as a conditional, an expression with no {{ }} around it.
-BARE = {"when", "changed_when", "failed_when", "until", "that"}
-# A file of variables, whose keys are names and data: a "when" there is a variable's words, never a conditional.
-DATA = ("defaults", "vars", "group_vars", "host_vars", "meta")
+# The keys whose value Ansible evaluates as a conditional, an expression with no {{ }} around it: loop_control's
+# break_when and debug's var among them. A variable holding a bare expression that a conditional names as
+# "{{ var }}" is decoded as one too, and is not read: it is data to the scan, and the tree holds none.
+BARE = {"when", "changed_when", "failed_when", "until", "that", "break_when", "var"}
+# A file of variables, whose keys are names and data: a "when" there is a variable's words, never a conditional. A
+# role's meta/ is none: a "when" of its dependencies is a conditional.
+DATA = ("defaults", "vars", "group_vars", "host_vars")
+# What a backslash written once may start in a literal Ansible decodes: a newline, a tab, a quote, or a second
+# backslash. Any other is Python's escape: another character with no warning, or kept with one.
+KEPT = {"n", "t", "'", '"', "\\"}
 
 
 def _decoded(raw: str, escaped: bool = False, warned: list[str] | None = None) -> str:
@@ -243,8 +250,9 @@ def _expression(node: yaml.ScalarNode, key: str, data: bool) -> tuple[str, bool]
 
 
 def _escape_findings(path: Path, root: Path = REPO) -> list[str]:
-    """Each Jinja string literal of ``path`` - a YAML file of Ansible's or a template file, under ``root`` - that warns
-    as Ansible decodes it: "<line>: <the literal as Jinja is handed it>", the line its scalar starts at."""
+    """Each Jinja string literal of ``path`` - a YAML file of Ansible's or a template file, under ``root`` - that
+    Ansible decodes and that holds a backslash written once before anything but KEPT: "<line>: <the literal as Jinja
+    is handed it>", the line its scalar starts at."""
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".j2":
         # The template module and lookup escape nothing: Jinja decodes every literal of a template file.
@@ -261,16 +269,14 @@ def _escape_findings(path: Path, root: Path = REPO) -> list[str]:
     found = []
     for line, source, escaping in sources:
         for _at, raw, escaped in _literals(source, escaping):
-            warned: list[str] = []
-            _decoded(raw, escaped, warned)
-            if warned:
+            if not escaped and set(re.findall(r"\\(.)", raw[1:-1], re.S)) - KEPT:
                 found.append(f"{line}: {raw[:100]}")
     return found
 
 
 # Where the files Ansible reads are: the roles (their Molecule scenarios too), the playbook scenarios and the files
-# they share, the playbooks, the inventory.
-READ_BY_ANSIBLE = ("roles/", "molecule/", "tests/molecule/", "playbooks/", "inventory/")
+# they share, the playbooks, deploy's playbook at the checkout's top, the inventory.
+READ_BY_ANSIBLE = ("roles/", "molecule/", "tests/molecule/", "playbooks/", "deploy.yml", "inventory/")
 
 
 def _read_by_ansible() -> list[Path]:
@@ -283,13 +289,14 @@ def _read_by_ansible() -> list[Path]:
     ]
 
 
-def test_no_jinja_literal_holds_an_escape_python_does_not_know():
+def test_no_decoded_jinja_literal_holds_a_single_backslash_but_a_newline_s_a_tab_s_or_a_quote_s():
     found = []
     for path in _read_by_ansible():
         found += [f"{path.relative_to(REPO).as_posix()}:{line}" for line in _escape_findings(path)]
     assert found == [], (
-        "in a conditional, a {% %} block or a template file, write each backslash that starts no escape twice (four"
-        " times in a double-quoted YAML scalar):\n" + "\n".join(found)
+        "in a conditional, a {% %} block or a template file a backslash written once is Python's escape ('\\1' is"
+        " U+0001): write each one meant for the pattern twice (four times in a double-quoted YAML scalar):\n"
+        + "\n".join(found)
     )
 
 
@@ -311,11 +318,22 @@ def test_the_escape_scan_reads_a_literal_as_ansible_does(tmp_path):
 - e_pattern: '^[a-z]+\Z'
 - when: "{{ x is match('\\Z') }}"
 - f: !unsafe "{% if '\\Z' %}{% endif %}"
+- when: x | regex_replace('(a)', '\1') == 'a'
+- when: x is search('\bword')
+- when: x | regex_replace('(a)', '\\1') == 'a'
+- when: x is search('a\n\t\'b')
+- ansible.builtin.debug:
+    var: x is match('\Z')
+- loop_control:
+    break_when: x is match('\Z')
 """
     )
     # Inside {{ }} a literal is escaped first, a pattern of its own is no literal, and what Ansible never templates is
-    # nothing; a {% %} block's literal and a conditional's are decoded, a double-quoted scalar's after YAML read it.
-    assert [line.split(":")[0] for line in _escape_findings(tasks, tmp_path)] == ["3", "6", "7", "11"]
+    # nothing; a {% %} block's literal and a conditional's are decoded, a double-quoted scalar's after YAML read it. A
+    # decoded backslash written once is a finding before anything but a newline, a tab or a quote: a known escape,
+    # which Python decodes with no warning ('\1' U+0001, '\b' a backspace), as much as one it does not know.
+    found = [line.split(":")[0] for line in _escape_findings(tasks, tmp_path)]
+    assert found == ["3", "6", "7", "11", "16", "17", "21", "23"]
     rows = tmp_path / "vars" / "main.yml"
     rows.parent.mkdir()
     rows.write_text(
@@ -324,9 +342,19 @@ def test_the_escape_scan_reads_a_literal_as_ansible_does(tmp_path):
     )
     # In a file of variables a "when" is words: only what holds {{ or {% is an expression there.
     assert [line.split(":")[0] for line in _escape_findings(rows, tmp_path)] == ["3"]
+    # A role's meta/ is no file of variables: a dependency's "when" is a conditional.
+    meta = tmp_path / "meta" / "main.yml"
+    meta.parent.mkdir()
+    meta.write_text("dependencies:\n  - role: x\n    when: x is match('\\Z')\n")
+    assert [line.split(":")[0] for line in _escape_findings(meta, tmp_path)] == ["3"]
     template = tmp_path / "unit.j2"
-    template.write_text("Exec={{ x | regex_replace('\\s+', ' ') }} \\s {{ y }}\n")
-    assert _escape_findings(template, tmp_path) == ["1: '\\s+'"]
+    template.write_text(
+        "Exec={{ x | regex_replace('\\s+', ' ') }} \\s {{ y }}\n"
+        "{{ y | replace('\\n', ' ') | regex_replace('(a)', '\\1') }}\n"
+    )
+    assert _escape_findings(template, tmp_path) == ["1: '\\s+'", "1: '\\1'"]
+    # deploy's playbook, at the checkout's top, is read too.
+    assert REPO / "deploy.yml" in _read_by_ansible()
 
 
 def test_a_literal_is_decoded_as_ansible_s_own_templar_decodes_it():
