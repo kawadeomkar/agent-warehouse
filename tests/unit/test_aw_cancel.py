@@ -41,12 +41,20 @@ from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, VERBS
 
 # A job made by a Python of its own, as its mode says: ended, lost (its process gone with no end written), ignoring
-# SIGINT with a process in a session of its own under it, or waiting on its standard input until a Ctrl-C, which it
-# takes as a run does, its end written. Waiting, it takes two words on its input: end, its outcome written with its
-# lock still held, as a run that has written its end and is closing; and die, its process gone with no end written.
-# It says its ID first, and the pid of what it started where it started one.
+# SIGINT with a process in a session of its own under it (orphans: under a child that a SIGINT ends, so that it is left
+# under PID 1, as ansible-core's task worker is once its playbook has gone), or waiting on its standard input until a
+# Ctrl-C, which it takes as a run does, its end written. Waiting, it takes two words on its input: end, its outcome
+# written with its lock still held, as a run that has written its end and is closing; and die, its process gone with no
+# end written. It says its ID first, and the pid of what it started where it started one.
 JOB = r"""
 import os, signal, subprocess, sys, time
+ORPHAN = (
+    "import signal, subprocess, sys, time\n"
+    "signal.signal(signal.SIGINT, signal.SIG_DFL)\n"
+    "left = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True)\n"
+    "print(left.pid, flush=True)\n"
+    "time.sleep(600)\n"
+)
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from claude_vm.runs import job as jobs
@@ -59,10 +67,14 @@ if mode == "ended":
 if mode == "lost":
     print(made.id, flush=True)
     os._exit(0)
-if mode == "ignores":
+if mode in ("ignores", "orphans"):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
-    print(made.id, left.pid, flush=True)
+    if mode == "ignores":
+        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+        print(made.id, left.pid, flush=True)
+    else:
+        child = subprocess.Popen([sys.executable, "-c", ORPHAN], stdout=subprocess.PIPE, text=True)
+        print(made.id, child.stdout.readline().strip(), child.pid, flush=True)
     time.sleep(600)
 signal.signal(signal.SIGINT, signal.default_int_handler)
 print(made.id, flush=True)
@@ -494,3 +506,46 @@ def test_a_run_whose_loop_is_blocked_ends_at_its_second_ctrl_c_and_spares_what_i
     finally:
         if _alive(kept):
             os.kill(kept, signal.SIGKILL)
+
+
+def test_what_left_the_run_s_tree_during_the_wait_is_ended_by_the_read_before_the_signal(
+    home, jobs_dir, started, monkeypatch, capsys
+) -> None:
+    # Review 114's R1: the run's child ends at the SIGINT and leaves its own child, in a session of its own, under
+    # PID 1, where nothing under the run leads to it any more. Only the tree read before the signal does.
+    monkeypatch.setattr(stop, "GRACE", 0)
+    monkeypatch.setattr(stop, "SETTLE", 2)
+    process, said = _job(started, jobs_dir, "orphans")
+    job = jobs.Job(jobs_dir / said[0])
+    left, child = int(said[1]), int(said[2])
+    try:
+        assert stop.cancel(None, job=job.id) == EXITS["done"]
+        assert capsys.readouterr().out == f"Job {job.id} lost.\n"
+        assert process.wait(timeout=30) == -signal.SIGKILL
+        _until(lambda: not _alive(left), what=f"the end of {left}, left by {child}")
+    finally:
+        if _alive(left):
+            os.kill(left, signal.SIGKILL)
+
+
+def test_a_run_under_a_shell_that_does_not_end_is_ended_and_the_shell_s_group_spared(
+    home, jobs_dir, started, monkeypatch, capsys
+) -> None:
+    # Review 114's p1: a run that ignores SIGINT under a shell that leads its group, beside a process of that group's
+    # that is not the job's. The SIGKILL goes to the run and what is under it, and never to the shell's group: the shell
+    # says the run's exit, 137, and its other process lives.
+    monkeypatch.setattr(stop, "GRACE", 0)
+    monkeypatch.setattr(stop, "SETTLE", 2)
+    run_argv = [sys.executable, "-I", "-c", JOB, str(REPO / "lib"), str(jobs_dir), "ignores"]
+    shell = _start(started, ["/bin/sh", "-c", SHELL, "sh", *run_argv], start_new_session=True)
+    said = (shell.stdout.readline() if shell.stdout else "").split()
+    job = jobs.Job(jobs_dir / said[0])
+    sibling = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], process_group=shell.pid)
+    started.append(sibling)
+    assert job.read()["pid"] not in (shell.pid, os.getpgid(job.read()["pid"])), "the run leads no group here"
+    assert stop.cancel(None, job=job.id) == EXITS["done"]
+    assert capsys.readouterr().out == f"Job {job.id} lost.\n"
+    out = shell.communicate(timeout=60)[0]
+    assert (shell.returncode, out) == (0, "exit 137\n"), (shell.returncode, out)
+    assert sibling.poll() is None, "the shell's other process was ended"
+    _until(lambda: not _alive(int(said[1])), what=f"the end of {said[1]}")
