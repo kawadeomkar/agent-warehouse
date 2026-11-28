@@ -1,0 +1,341 @@
+## 16.3 `cli/` — the `aw` program
+
+`lib/claude_vm/cli/` is the program: reading the command line against the table of `schema/`, the dispatch of a verb
+to its workflow, help and the command reference's tables, below. `main.py` is the entry `tools/aw` runs, as 16.1 says:
+it takes the program as it was started out of its environment at once, as the launcher says it in
+`AGENT_WAREHOUSE_STARTED_AS`, so that nothing a run starts inherits it, and hands it to the printer of a command, which is
+`schema/`'s (16.2). Every command the program prints, and every command a sentence names, is the printer's, the program
+quoted as one word a shell reads back. A line with a placeholder (`aw code <name>`) is a form, which help, a refusal and
+a question show; a line offered as the command to run holds none. A line the printer will not write, its `Unwritten`,
+which only the code asks it for, is said by `main.py` as a refusal is, in the printer's sentence and with the words
+that it is the program's own fault, and exits 1, wherever it is raised, a handler's run included: where the run ends
+the process at once with a call still in a thread, so that the error never reaches `main`, the run says it in the same
+line (16.8). Never a traceback.
+It imports `schema/` and what it needs to answer at once. It imports `engine/` only inside the function that dispatches
+a verb that changes something, so a refusal, help or a read never loads it. It never imports Ansible, which the engine
+only ever runs as a child, nor `control/` or pydantic. `tools/aw` imports it, and so does the agents' server's own entry
+once it is built; that server runs `aw` as a child for every run.
+
+**Reading the words: `parse.py`.** `read(words)` takes the words typed after `aw`: first the words before the verb
+(`--attended`, the hidden `--detached-run`), then the verb, then its words and options, split by
+`argparse` into the table's slots for the one verb typed only. No verb is `help`, as `just` alone lists the recipes.
+`argparse` is set as the design requires: abbreviations off, so a prefix of an option is an option the verb has not
+got; its own help off; its errors raised rather than printed and exited on; its colours off from Python 3.14; and which
+word that starts with `-` and a digit it takes for a negative number, and so for a value, is Python 3.13's rule on every
+Python (`-1`, `-.5`, `-1.5`; any other is given with `=`), read where a word is parsed, each argument group testing an
+option string by its own matcher, as no option of the table looks like a number. An
+option is taken as `--long value` and as `--long=value`, which is how a value that starts with `-` is given, and is
+given once, but for `--set`, given once for each setting, and `-v`, counted. `--`, which elsewhere ends the options, is
+refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that starts with `-` is
+given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and read the words
+after it as options all the same. That has `argparse`'s own two exceptions, on every Python: a word with a space in it
+(`--value '-1 x'`) and a lone `-` are taken as a word or a value, and each then meets its pattern. Every verb whose
+run is a job gets `--detach`, from the table's column, and no other verb has it. The values, only those given, then go
+through the one check (16.2). Anything refused raises `Refused` with one sentence of the project's own, which names the
+option where one was wrong and never a value or a verb typed: no text of `argparse`'s, no usage block, no exit status
+of its own.
+
+**Today's habits: `habits.py`.** After the check, as ordinary code, a VM's name with `_` is taken with `-` and said in
+today's words, `alpha,beta` is two names as two words are, an empty one dropped, and a verb that takes one name refuses
+two. Each name a word is split into is held with `full` to the pattern the word was: the pattern takes `alpha,-b` whole,
+and `-b`, `_b` or `.b` is no name, so it is refused there, in the check's sentence of a word outside its pattern
+(`word_not_held`), before anything is said or asked and before any handler: the one place every verb's names pass, where
+today the playbook's `vm_names.yml` refused such a name later. Where a verb that takes several names is given none, the
+two meanings of no names are one field, `default_vm`: true for a whole `deploy`, `deploy --only provision` and
+`destroy`, which act on the default VM; false for the rest, which act on every VM the fleet made. The default VM's name
+is the handler's to read from the settings; the parser reads no file of the fleet. A stage of `deploy` given where the
+names go, and neither `--only` nor `--check`, is asked about at a terminal, read from the standard input the command was
+given: a menu of `lib/claude_vm/tui/choose.py` where the terminal can draw one (the stage, the VMs so named, or nothing,
+which is marked as it is drawn), and today's typed question where it cannot. Each answer names the command line it runs
+as the printer writes it, a value of `--set` never said back, since nothing has taken it yet. The answer meets the rules
+as if typed, the one check run again on what it comes to; with no terminal, and for any answer but the stage or the VMs,
+it is refused in today's sentences, and a Ctrl-C there exits 130.
+
+**The run's own words: `before.py`.** `RunWords` is one frozen record every handler receives first: `-v`'s count and
+the `--set` words as typed, from after the verb; `--detach`; `--attended=1`, the agents' server's word that someone is
+at the screen with no terminal; `--detached-run`; and `LOG_DIR` and `LOG_RETENTION_DAYS`, read from the environment as
+today. Nothing else is read from the environment: an exported `RUN_LOCK` or `ATTENDED` changes nothing, and no word
+makes a run take no lock (16.8).
+
+**The dispatch: `dispatch.py`.** The handler the verb's row names, `module:function` under `claude_vm`, is imported only
+when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
+is the exit status. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
+for every verb, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
+whatever `PYTHON` names; an environment that lacks the packages the engine needs is refused, naming `aw install`, for
+every verb but `install` and `help`; a verb no card has built yet is refused naming the card that builds it and, where
+today's `justfile` has a recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
+is a job, but `init` and `install`, which come before any fleet, is refused where the fleet's files do not exist, naming
+`aw init`, and says on standard error which fleet it drives where `AGENT_WAREHOUSE_HOME` or a `fleet_home` line chose
+it. A refusal is one line on standard error and exit status 1.
+
+**Help: `help.py`, and the command reference: `reference.py`.** `help` is a verb of the table whose handler is
+`help.py`'s `main`, so `aw help` runs as any verb does, and `aw` alone is `aw help`. It prints two levels, as
+`just help` does, from the one table, whole from the first day: a verb no card has built yet is listed and helped as
+today, and refused only when it runs. `aw help` lists every verb in the table's order, `help` first and then each group
+under its name, each with the words it takes and its doc; then the options given before any verb, but the hidden
+`--detached-run`, since the one check's refusal of such an option sends a person there; then a closing paragraph, with
+`-v` and `--set`, each named on the verbs whose row has it, and `LOG_DIR`. `aw help <verb>` prints the verb's usage line
+as today's command reference writes a recipe's (`aw deploy [<name>...]`), its doc, each option with its value's
+placeholder and its help (`-t, --tags <roles>`, the same `placeholder` a line's form writes, as the reference's rows
+do), `--detach` last on a verb whose run is a job, and then its words with their help. After the help of each option
+and of the words the table holds to a pattern comes what a value may be, in words and with an example
+(`[a whole number from 1 to 999 with no leading 0, e.g. 8]`, 16.2), the option's own example and words where the table
+gives them (`--bridge <bridge>` says `e.g. vmbr1`, not a storage's name), never the pattern itself, as the refusal of a
+value outside it says it, but for the words of a verb that refuses any; an empty default, which says nothing, is not
+printed. `--set`'s sentence names the placeholder its row prints, `--set <name>=<value>`. An option the table marks
+with `until` is left out of help and the reference until that card. The listing shows `[options]` after a verb that has
+any. A second word is refused by the one check (`help.1`), and a word that is no verb by help, in the check's sentence,
+which never says it. The usage lines are help's own, after the check's `command`, the program as it was started and the
+verb as the printer writes them; the closing paragraph names the program the same way, never cut where it is wrapped;
+a whole command line it prints, for a person to paste (the closing paragraph's example, `aw host`, the table's
+sentences' commands), comes from the printer. Help names no part of the program itself. Every row is wrapped at one
+width for the whole of help, the terminal's columns (`COLUMNS` first, as `shutil.get_terminal_size` reads them), at
+most `WIDTH` (110, longer lines being hard to read) and at least `NARROWEST` (72, below which the left column leaves
+too little), and `WIDTH` where there is no terminal to ask (a pipe, a file, a test): in `aw help` each verb's row and
+each row of the options before any verb, in `aw help <verb>` its doc, each option's row and the words' row, and the
+closing paragraph's sentences, each by the one function that wraps, the lines after a row's first indented to where
+its text starts. A line breaks only at a space, and never inside a hyphenated word, a command a sentence names (the
+printer's line, the program at its start), an option and the word after it where it takes a value
+(`--only configure`, `--set <name>=<value>`), a word and an option that follows it (`ansible-playbook --check --diff`),
+or a form's example (`e.g. 8`): a line is longer than the width only where one such piece stands alone on it. What a row
+says does not change, only where its lines break. The usage line is not wrapped, a form of the command whole; nor is a
+refusal, one line on standard error that a script and an agent read whole, nor the reference. A usage line shows a
+verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code` and `release`), and
+none for the words of a verb that refuses any (`Words.refused`). `reference.py`'s `commands()` writes the tables of the
+command reference from the same functions, in the form `tools/docs.py` writes them from the `justfile` today: a table
+for each group of verbs, `help` aside, with a row for each verb, each of its options and its words, and one of the
+options given before any verb, each cell escaped as `tools/docs.py` escapes one. The cell of a value the table holds to
+a pattern ends as help's row does, with what the value may be in words, and then gives the pattern itself, as its
+definition, in code: a code span, or an HTML code element with `&#124;` for each `|` where the pattern has one, as
+`tools/docs.py` writes a setting's value with one, since a `|` splits a GitHub table's cell and an escaped one inside a
+code span shows its backslash on the site. Nothing calls it before the cutover, which points `tools/docs.py` at it.
+`help.py` imports the standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and
+`aw help` loads nothing of the engine.
+
+**The launcher: `aw`.** At the checkout's top, in POSIX `sh`, the launcher finds its checkout from its own path, every
+link to it followed and the folder made by its physical path (`cd -P`), so that a relative link in a folder that is
+itself a link lands in the target's checkout, and never from the working directory, so no `justfile` or checkout found
+upward runs in its place, and the checkout guard of today's recipes is not needed. It asks `tools/env-run --which` which
+environment the checkout runs, a virtualenv of the person's own or the checkout's own, from the checkout's own folder,
+as every other caller of `tools/env-run` does: nothing of the folder it is run from decides, neither a version manager's
+choice of `python3` there nor a module there that the question's Python would import. A Python of the person's own is
+asked in the checkout's folder which interpreter it is, so that the one run is the one found there, a bare name, a
+relative `PYTHON` (the checkout's, as for `just`) or a version manager's shim alike, and `tools/aw` runs with it by its
+absolute path under `-I`. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
+checkout's too, never the working folder's. A Python that cannot be run is the launcher's own sentence, never the
+shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which finds none of its tools:
+link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
+environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
+`tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
+names, which the `justfile`'s holds equal; then git's pre-commit hook, as `just init` puts it, but nowhere where
+`core.hooksPath` is set. It installs no Galaxy collection and moves nothing of 1.x. A virtualenv of the person's own
+below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
+`just install`'s sentence, and `tools/aw` refuses an interpreter below it before it imports anything of the checkout's,
+in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
+not exist yet, saying so on standard error before it runs the program; for `aw install --lock`, which writes `uv.lock`
+and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
+installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
+tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where `command -v aw` is this
+launcher by its physical path, else what was typed to start it; and its own sentences that say what to run
+(`--install-env`'s refusal, the environment it makes first, a uv that made none) say the program the same way, each word
+as the printer's `quoted` writes it (`word`: bare where every POSIX shell and zsh read it back as it is, else quoted as
+`shlex.quote` quotes it, and a word that starts with `=`). It does not hold the word to the printer's categories of
+characters, which POSIX `sh` cannot read. It says every line through `printf '%s\n'`, never `echo`, whose backslashes
+`dash` and macOS's `sh` read as escapes: a checkout in a folder whose name holds `\n`, `\t` or `\c` is said as it is,
+never as another path or cut short. It hands the program no job's marker it inherited: past `--install-env`, which reads
+it, `AGENT_WAREHOUSE_JOB` is unset, so the program's own environment, as the system shows it, carries none; and
+`main.py` takes one out of its environment at its start too, for `tools/aw` run directly, so that a child a run starts
+outside `children.start` (16.8) carries no other job's ID. `install_env` ends, where `aw` on `PATH` is not this
+launcher, with one sentence of how to put it there, that folder being one `PATH` must name
+(`mkdir -p ~/.local/bin && ln -s <checkout>/aw ~/.local/bin/aw`, the checkout's path quoted as a shell reads it back),
+and writes nothing outside the checkout for it.
+
+**`install` in a checkout: `install.py`.** `aw install`'s handler runs the launcher's `install_env` as a run like any
+other: in a checkout (`fleet/paths.py`'s `kind`: a `justfile` and a `.git` at the program's root) it goes through
+`runs.run` under the fleet's lock, exclusively, so it is refused, naming the run that holds it, while any run that
+changes something lives, and its job has a record and a text log (16.8). The run's one step is a child of
+`runs/children.py`, which marks it with the job's ID: the launcher by its path, under `/bin/sh`, with `--install-env`,
+and `--lock` where it was given; each line the child says is an event of the run and is said on the stream the child
+said it on (but in a detached run, whose output is its log), and the run ends as the child does, `succeeded` or `failed`
+with exit status 2. The child's process group is its own, which neither a terminal's Ctrl-C nor the ladder's first
+SIGINT (Ansible's children alone, 16.8) reaches, so the body waits on the run's `cancelled` beside it and sends its group
+SIGINT, which `uv` takes as a clean stop, then awaits its end within the grace: the run is `cancelled`, exit 130, never
+a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--newer`, `--rollback` and `--without` are refused in one sentence:
+they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
+`aw install`; an installed program is refused as not built yet (H14). It installs no Galaxy collection, writes
+nothing but what the child writes (the environment and the checkout's hook) and the run's job, and imports `runs/` and
+`asyncio` inside the handler alone.
+`tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
+makes with a stand-in `uv`.
+
+`tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that
+none says a value or has a usage block, a negative number by 3.13's rule and `argparse`'s two exceptions each held to
+its pattern, `--detach`, `default_vm`, `RunWords`, in `run_words` and in the program, the
+dispatch's refusals, what a refusal imports, and the launcher run in checkouts the test makes, with a stand-in `uv`,
+through links, from folders whose version manager picks another Python or that hold a planted module, and with a
+`PYTHON` that is no virtualenv's or cannot be run; every line it says that names a path or the program said as it is,
+from checkouts in folders whose names a shell would split or hold a backslash before `n`, `t` or `c`, its three
+sentences with the program as the printer quotes it, a path typed that starts with `=` among them, and no `echo` in
+it. `tests/unit/test_aw_cli_rules.py` holds the rules and `deploy`'s
+question: every rule is named by the verbs whose rows run it; each refusal of a rule or a habit, and each of the
+parser's own, is run through the launcher, the words, status and sentence of each written there; each case of a rule is
+refused by the rule its code names, each case of a habit says its habit's sentence, and each of the parser's own is the
+parser's sentence in the test's process too;
+`--repos`' 2000 characters taken and 2001 refused; each name the names habit splits a verb's words into held to the
+pattern, through the launcher and with the pattern narrowed, as `host --for`'s are; no rule says back a value that may
+be a secret, over every case of a rule with each value of free text its verb takes (held to `text`, `assignment`,
+`path` or `secret_file`) typed as one, and one it says back
+has met its pattern first; the check answers alike as words and as JSON; the question
+is asked at a pseudo-terminal, typed and with none; and no file of the tree names the recorded command line of v2.7.0,
+which no test holds `aw` or the `justfile` to.
+The printer's own test is 16.2's.
+`tests/unit/test_aw_cli_help.py` holds help and the reference: every verb's help shows its options and words in the
+table's order; `aw help` lists every verb and no recipe of the repository's own, the options before a verb, and its
+closing paragraph with `-v` and `--set`; each option with its value's placeholder; each verb's usage line, written
+there, a verb that needs its word refusing none once built, and the placeholder of words a verb refuses whole refused by
+its own rule; the form of every value the table holds to a pattern, in words, for every option and words of the table
+and of the maps `tests/unit/test_aw_cli_words.py` writes by hand, with the example and the words they name, in help's
+row and in the refusal of a value outside it alike, `--attended` before any verb among them, and none for the words of a
+verb that refuses any, never the pattern itself, and no empty default; `--set`'s row naming its placeholder, never
+`name=value`; `release`'s rows saying one adopted machine; an option of a later card's left out; `[options]` in the
+listing; help as wide as its terminal, `COLUMNS` first, between 72 and `WIDTH`, and `WIDTH` with none; with no terminal
+and at 80 columns, every row of the listing and of every verb joined again equal to the row unwrapped, its lines after
+the first at its text's column, and at every width from 72 to `WIDTH` no line broken inside a piece and none longer
+than the width but one piece, the program as `aw` and from a path with a space; a refusal and the reference unwrapped;
+the tests that read a row's end reading it joined again; through `tools/aw` and the launcher, `control` refused as no
+verb; what each imports; and that the reference gives a row for every verb but `help`, every option but a later card's
+and the words, each value held to a pattern with its words and then its pattern as code, and no row split by a `|` or a
+code span holding one; and escapes a cell as `tools/docs.py` does.
+`tests/unit/test_aw_cli_imports.py` holds the quick commands to what this section says they import: `aw` alone, help,
+`--version`, a refusal of each kind, and the reads `logs`, `cancel`, `host`, `settings` and `status`, each read once its
+verb has a handler and skipped by name until then, run through the launcher of a checkout the test makes with a fleet of
+the test's own, load none of pydantic, Ansible, Jinja2, the MCP SDK or `engine/`, and nothing beyond the standard
+library and `claude_vm` but a YAML reader, for the reads of the fleet's files, and `pyrage`, for the two that open the
+vault, `settings --all` and `status`. What a run loaded is `sys.modules` at its exit, written by a hook of the test's
+own in the virtualenv it gives the launcher as `PYTHON`, since `-X importtime` lists no module the dispatch loads by
+`importlib`.
+
+`aw status` runs today's status engine, `lib/claude_vm/status/engine.py`, in the command's own process, with settings
+worked out from the fleet's files in place of the ones `status/settings.py` asks Ansible for or keeps.
+`cli/status_inputs.py`'s `load` gives the engine the dict `settings.load` gives it, key for key: the registry's
+defaults under the fleet's `settings.yml`, the host's own file and `client.yml`, with the run's `--set` values on top
+of them all, and the host's `host.yml`, its anchor and the vault's secrets. What `--set` gives is typed by
+`fleet/overrides.py`'s `run_values` before any file is read, so a name that is no setting's, a secret's row and a value
+of the wrong type are each refused first, never said back, and once the vault is open a value that is one of its
+secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks; its token's secret is read from the vault
+at each run and goes into the API's one header, and its certificate is always checked: against the anchor the host
+keeps, else this computer's certificates. That header is the one the new engine writes outside the Proxmox client,
+for today's engine's reader, whose GETs alone, with no redirect followed, are every read aw status makes. Status's own
+ssh options open no shared
+connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
+of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
+(`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
+a refusal is said before the engine starts, and the run then ends as a read that failed (3). The engine's `run` takes
+the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
+of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
+one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
+`cli/status.py` takes one name of it, `run`. One host is read: reading every host at once, a child each as
+`tools/status` does, needs the table's word that starts the child, and is not built.
+
+The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
+program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
+status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
+name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
+`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand. The fleet is the pool's
+members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
+(`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
+`ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never
+part; a member on a node that is down cannot be read, so it is never judged and never a VM of the report, only one
+"unread" line; a member the rule refuses is a line of its own (one with no record says it is not this fleet's, never
+changed, and gives the `destroy` line that deletes it under `destroy_allow_unrecorded`), and one whose configuration the
+token may not read is not read. A record's job that is no job's ID is a problem line, never a `logs` line. Its record
+gives what today's tags gave: its stage, its own repositories, whether it joined the tailnet, whether it was made with a
+size of its own; an unapplied change is shown "not known" while the record keeps no digest to compare, and the template
+is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
+none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
+has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw
+logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only where the token holds
+`VM.Config.Disk` on it, which the grant on `/vms` does not give: so each VM outside the pool's configuration is read,
+after every read of the fleet's and only where the storage or capacity section is asked for, and only each disk's
+storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,
+the node's other VMs are shown empty and one line says so. Every line a report says names `aw`, each the printer's; the
+JSON document gains `known_at`, the run's own time.
+`tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as `tools/status` on the same VMs, one
+fleet by its tags and the other by its pool and records, but for the commands, `known_at` and `unapplied`; GETs alone;
+each new line; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
+JSON or the log.
+
+`tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
+difference by difference with why, for E4's fleet folder beside the example files and with a setting of each file's
+and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
+its own API, token and settings; `tests/unit/test_aw_status_live.py` runs `aw status --json` against the fake beside
+`tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
+
+**The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
+`lib/claude_vm/mcp/recipes.py` ([§7.12](custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
+cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the sixteen
+tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
+runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
+tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
+for each option and the verb's words whose fate for that tool is `property`, with exact JSON types (a string, a
+boolean, a list of strings for several words), the table's pattern as `^(?:<text>)$`, since a JSON Schema pattern is not
+anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s,
+`release`'s) or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
+given, so that no default is implied through an agent, and a tool whose verb's run is a job has the server's own `wait_seconds` beside them. The
+module holds no fate, reason or tool's name of its own: a fate the table does not write for a tool raises `Unfated`,
+naming the verb, the word and the tool. `command(tool, arguments, given)` is the command line a call runs, the
+printer's `argv` with `refused` false, so `settings_set`'s value reaches the run: each value one argument word, never
+through a shell; each fixed value the table writes (`--json`, `init --no-prompt`, `--detach` on every verb whose run
+is a job), and in `given` those the server works out for each call (`--confirm`'s names, `--attended`), each a value
+(an empty one is the server's fault, `TypeError`, since `--confirm=` with no names would reach the default VM), the only
+words before the verb, since `aw` reads its settings from the fleet's files. A call is refused with `Refused`, before any
+child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set`,
+`-v`, `--adopt`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
+`-`, which `aw` would read as an option, while an option's value that does is written `--long=value`, one word; then
+what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings
+tools give, so neither opens an editor on the person's screen), so that the printer's words that the program is at fault are never
+said of an agent's value; and last a line the printer will not write, its `Unwritten` said as the refusal. It imports
+`schema/` and the standard library alone. `tests/unit/test_aw_mcp_tools.py` carries `test_mcp_tools.py`'s holds against
+the table: every verb a tool or a reason, every option and word one fate for each tool that runs it, one added with
+no fate failing by name, every verb whose run is a job started detached; each word a tool does not take tried and
+refused with no child started; a value with a space one word, a word with a leading `-` refused; the schemas valid,
+exactly typed and anchored; the descriptions the table's; the check before the printer; and a scan that no fate is
+written in the module.
+
+**The agents' server over the program: `cli/mcp_serve.py` and `tools/aw-mcp`.** The server's reads answered by `aw`
+run as a child, through one seam in today's `lib/claude_vm/mcp/server.py`: its `Server` takes a backend, today's
+`Recipes` by default, and asks it a read's command line, its environment, its name in a sentence, the vault's refusal
+and each tool's schema, so that `tools/mcp` and every 2.x registration run as before (the 2.x
+`tests/unit/test_mcp_server.py` and `tests/unit/test_mcp_hosts.py` hold it), while `tools/aw-mcp` builds the same
+`Server` with `Program`, this module's; nothing of `mcp/` imports the new side (16.1). Its configuration is the
+registered command's arguments alone: today's, read by `mcp/config.py`'s `parse` unchanged, and six of its own, each
+`--name=value`: `--program`, the executable `aw` every read runs; `--fleet-home`, given to each run as
+`AGENT_WAREHOUSE_HOME`; `--state`, the state folder, for the server's own reads of the jobs; `--vault-key-file`,
+given as `AGENT_WAREHOUSE_VAULT_KEY_FILE` (16.9), a path the server never opens; and `--config-home` and
+`--state-home`, the terminal's `XDG_CONFIG_HOME` and `XDG_STATE_HOME` where they are not the defaults, given as those
+two, since `fleet/paths.py` places the installed home's state folder and key by them: a run's state is then `--state`
+and its key the terminal's. The module names each variable only where a run's environment is given it, and opens no
+file, which a test holds by its syntax and on which the fleet scans' exceptions for it rest. A command line that lacks
+one of the first three, as 2.x's `just mcp` registered it, names one twice, or gives today's
+`--vault-password-file`, is the refusal each call is answered with, naming `aw mcp`: the server never exits at its
+start. A call that gives an argument its tool's schema has no property for is refused with `cli/mcp_backend.py`'s
+`command`'s sentence for it, before the SDK, which checks a call against the tool's function alone, would drop it;
+each tool's function takes its schema's properties exactly. A run's environment is today's allow list
+(`mcp/environment.py`) with those variables, never the session's: nothing of Ansible's,
+Python's, `just`'s or Claude Code's, no `LOG_DIR`, and no proxy (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, in either
+case), since any project's settings set the session's environment and a proxy named there would carry the run's every
+request, the token's among them: a run of the server's reaches the network as `network_proxy` says, and a proxy that
+needs a user and password is a terminal's alone. Its standard input is `/dev/null`, its session its own, its signals at
+their defaults. It lists the reads alone: `status`, `settings` and `hosts`, today's tools with their bodies unchanged
+and the table's schemas; `logs`, which takes the table's job; and `log`, which reads one job's text log through `aw
+logs <job>`, by the job's ID or by its log's name, whose job the list `aw logs` prints names (`job_of_log`), a part at
+a time as today's `log` does. Every result is today's `results.py`'s, under 40 000 characters with the note that text
+from the machines is data. The server process imports nothing of `engine/`, `pve/` or `fleet/`, nor Ansible.
+`tests/unit/test_aw_mcp_server.py` drives it over stdio with a stand-in `aw` that records what each run was given and
+prints the canned reports of `tests/unit/test_mcp_server.py`, and holds the same results for them: the tools and their
+schemas; the report with the head and the note; each run's words, its environment against every variable a session
+could set, `ANSIBLE_ARGS` and the proxies among them, its standard input, session and signals; `logs` and `log` by a
+job and by a name, a part at a time, and the names refused; a warning on standard error; a change to what the server
+runs; the refusals of a command line; the variables equal to the engine's own; and, in a process of its own, that
+building the server and answering each read loads none of the engine's modules.
