@@ -182,12 +182,14 @@ terminal leads the job a shell with job control gave it, so that a pipe's other 
 Ctrl-C), and to its process alone where it does not, so that no signal of a cancel's, the SIGKILL below too, reaches the
 group of a shell it runs under, or the cancel's own. A run that cannot be signalled (a process of another user's) has
 its stop taken back, and is refused. The run takes it as a Ctrl-C at its terminal (the ladder, `attached.py`, below):
-once where no stop came before, and again, which ends it at once, where one did. `cancel` then waits for the job's lock
-to be free for the ladder's grace and its settle, 35 seconds (`GRACE` and `SETTLE`, held equal to `attached.STOP_GRACE`
-and `attached.SETTLE`), so that the ladder's own end of its grace, which ends what still runs and waits its settle for
-it, comes first, and says the job's state and exit. Where the run still lives it says so and sends it a second SIGINT,
-by the same rule, which the ladder takes as a second Ctrl-C and ends at once from the signal's handler: the tree under
-it ended but what it meant to outlive it (`children.outlive`'s `outliving`, `aw code`'s editor), its end written,
+once where no stop came before, and again, which ends it at once, where one did, which `cancel` then says in place of
+the grace: the job is stopping already, and its second Ctrl-C ends it now, with everything it started (a second
+`cancel`, or a `cancel` after a Ctrl-C at its terminal, is a Ctrl-C twice). `cancel` then waits for the job's lock to be
+free for the ladder's grace and its settle, 35 seconds (`GRACE` and `SETTLE`, held equal to `attached.STOP_GRACE` and
+`attached.SETTLE`), so that the ladder's own end of its grace, which ends what still runs and waits its settle for it,
+comes first, and says the job's state and exit. Where the run still lives it says so and sends it a second SIGINT, by
+the same rule, which the ladder takes as a second Ctrl-C and ends at once from the signal's handler: the tree under it
+ended but what it meant to outlive it (`children.outlive`'s `outliving`, `aw code`'s editor), its end written,
 `cancelled`, `Ctrl-C twice`, its terminal put back, even where its loop is blocked, since the first Ctrl-C is the loop's
 to take. Only where the lock is still held `SETTLE` after that does it say so and end the run with everything under it
 by SIGKILL: the run is stopped first (SIGSTOP), so that it starts nothing more, then what is under it is ended, with
