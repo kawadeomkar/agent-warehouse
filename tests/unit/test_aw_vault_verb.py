@@ -46,7 +46,7 @@ PASSWORD = "not-a-real-password-0000"
 TYPED = "swordfish-not-a-word"
 SECRETS = (*TOKENS.values(), GITHUB, NEW_GITHUB, PASSWORD, TYPED)
 ASKED = b"typed hidden, then Enter: "
-AGAIN = vault_verb.AGAIN.encode()
+AGAIN = b"[Y/n] "
 OPEN = b"STAND-IN-EDITOR-OPEN"
 STAND_IN = textwrap.dedent(
     """\
@@ -82,6 +82,9 @@ STAND_IN = textwrap.dedent(
         assert not old or old in text, old
         text = new + text if not old else text.replace(old, new, 1)
     path.write_text(text, encoding="utf-8")
+    if step.get("run"):
+        import subprocess
+        subprocess.run(step["run"], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     if step.get("then") == "kill":
         os.kill(os.getpid(), signal.SIGKILL)
     if step.get("then") == "wait":
@@ -510,4 +513,25 @@ def test_an_editor_named_vim_is_given_the_words_that_keep_nothing(home, tmp_path
     argv = json.loads((own / "argv.json").read_text())
     assert argv[:-1] == ["-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]
     assert Path(argv[-1]).name == vault_verb.DOCUMENT
+    _nothing_left(home, tmp_path)
+
+
+@pytest.mark.parametrize(("answer", "runs"), [(b"y\n", "2"), (b"n\n", "1")], ids=["again", "no"])
+def test_a_put_made_while_the_editor_is_open_is_kept_and_the_document_offered_again(
+    home, tmp_path, answer: bytes, runs: str
+) -> None:
+    where, key = _fleet()
+    file = tmp_path / "password"
+    file.write_text(PASSWORD + "\n")
+    put = [sys.executable, "-I", str(REPO / "tools" / "aw"), "vault", "vm_password", "--file", str(file)]
+    first = {"edits": [[f"github_token: {GITHUB}\n", ""]], "run": put}
+    env, own = _editor(tmp_path, home, first, {"has": {"kept": "github_token"}})
+    status, output = _at(home, env, act=_answering(answer))
+    assert vault_verb.MEANWHILE in output and (own / "runs").read_text() == runs, output
+    kept = {"token@lab": TOKENS["lab"], "token@lab2": TOKENS["lab2"], "vm_password": PASSWORD}
+    if runs == "2":
+        assert status == EXITS["done"] and _seen(own, 1)["has"] == {"kept": False}
+        assert "Took github_token out of the vault." in output and _plain(where, key) == kept
+    else:
+        assert status == EXITS["refused"] and _plain(where, key) == {**kept, "github_token": GITHUB}
     _nothing_left(home, tmp_path)

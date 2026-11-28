@@ -55,6 +55,11 @@ NOT_THERE = "{secret} is not in the vault: nothing was written."
 NOTHING = "Nothing was written."
 UNCHANGED = "Nothing was changed: nothing was written."
 AGAIN = "Open it again to put them right? [Y/n] "
+MEANWHILE = (
+    "another command wrote the vault while the editor was open: nothing was written, and your document is kept, its"
+    " changes those you made to what it first showed"
+)
+AGAIN_MEANWHILE = "Open it again, to write its changes over the vault as it is now? [Y/n] "
 NOT_A_LINE = "not one secret's name, then a colon and its value"
 NOT_HERE = "{name} is no secret of this document, which holds {names}"
 TWICE = "{name} is given on line {first} too: give it once"
@@ -356,38 +361,52 @@ def _edited_once(text: str, words: Sequence[str]) -> str:
             print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
 
 
+def _applied(current: Mapping[str, Secret], found: Sequence[tuple[str, Secret | None]]) -> dict[str, Secret]:
+    """current with each change of found made: a value put, or None taken out."""
+    written = dict(current)
+    for entry, value in found:
+        if value is None:
+            written.pop(entry, None)
+        else:
+            written[entry] = value
+    return written
+
+
 def edit(host: str | None) -> int:
-    """No name: the document in the editor, and once it ends each change written as one write of the whole vault,
-    compare-and-swap on the map read (sealed.write); a line refused is said by its number and the document offered
-    again. Refused with no terminal, before anything is read."""
+    """No name: the document in the editor, and once it ends its changes to what it showed written as one write of
+    the whole vault, compare-and-swap on the map last read (sealed.write). A line refused is said by its number, and
+    a write another command made meanwhile (sealed.Changed) by MEANWHILE, the vault read again; either way the
+    document is offered again as left. Refused with no terminal, before anything is read."""
     if _terminal() is None:
         return _refused(said(NO_TERMINAL, {"vault": Line("vault", host_flag=host or "")}))
     words = editor.private(editor.command())
     opened = open_vault(host)
     rows = _rows(opened)
+    current = opened.secrets_map
     text = document(opened, rows)
     while True:
         text = _edited_once(text, words)
         found, refusals = changes(text, rows, opened.secrets_map)
+        question = AGAIN
+        if not refusals and not found:
+            print(UNCHANGED)
+            return EXITS["done"]
         if not refusals:
-            break
+            try:
+                sealed.write(opened.home, opened.key, _applied(current, found), expect=current)
+                break
+            except sealed.Changed:
+                reread = sealed.read(opened.home, opened.key)
+                if reread is None:
+                    raise
+                current, refusals, question = reread, [MEANWHILE], AGAIN_MEANWHILE
         for each in refusals:
             print(f"error: {each}", file=sys.stderr)
-        _write(AGAIN)
+        _write(question)
         answer = sys.stdin.readline()
         if not answer or answer.strip().lower() in ("n", "no"):
             print(NOTHING, file=sys.stderr)
             return EXITS["refused"]
-    if not found:
-        print(UNCHANGED)
-        return EXITS["done"]
-    written = dict(opened.secrets_map)
-    for entry, value in found:
-        if value is None:
-            written.pop(entry)
-        else:
-            written[entry] = value
-    sealed.write(opened.home, opened.key, written, expect=opened.secrets_map)
     for entry, value in found:
         each, owner = secrets.parsed(entry)
         print((TAKEN_OUT if value is None else PUT).format(secret=_said(each, owner)))
