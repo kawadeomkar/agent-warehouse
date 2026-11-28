@@ -1,4 +1,4 @@
-## 16.8 `runs/` — a run's record and text log, the locks, a detached run
+# 16.8 `runs/` — a run's record and text log, the locks, a detached run
 
 `lib/claude_vm/runs/` is where a run goes: its one record and its text log, the kernel's file locks the run holds, the
 run's end on a signal, a run detached as the same program in a session of its own, and the run as a person reads it,
@@ -75,7 +75,7 @@ its registry's (`children.py`). Every string an event carries goes through
 run's redaction list: every secret the run opens is added to it (`redact`, a `Secret` alone, each once; `redacted` is
 the list), and every string of an event, its text, its data and their keys, is struck of each of them
 (`secret.struck_all`), before and after it is made plain, so that neither the record nor a listener has one; layer 1's
-child is struck of the same list (§16.10). `tests/unit/test_aw_job.py` holds it. What an agent and
+child is struck of the same list ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `tests/unit/test_aw_job.py` holds it. What an agent and
 `logs` read is also kept in the record: a `waiting` (empty text: nothing), a `next` with its `matter` (an empty line
 removes it), a machine's `end` with its outcome and the stage its last `stage` event named, and the run's `end` (no
 machine) with its outcome and exit status. Only the process that made a job emits its events, listens to them or drops
@@ -374,7 +374,7 @@ never leaving a job that reads `lost`; a ladder that cannot be built (its loop n
 directory the same way. `attached.run` runs the body, a coroutine function, in the command's own process on one
 `asyncio` loop, and gives it a `Context`: the job, for the SSH runner and `children.start`; `cancelled`, an event a
 workflow checks between its steps or waits on; `stopping`, a `threading.Event` set with it and whenever the run is to
-end, which a blocking call in a thread is handed to stop on (the Proxmox client's `follow`, §16.5), and a phase in a
+end, which a blocking call in a thread is handed to stop on (the Proxmox client's `follow`, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)), and a phase in a
 shield is not; `shield(reason)`, for a phase that cannot be cancelled, such as a deletion already sent; `typed(fd)`, a
 question's read; `emit`; `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
 SIGTERM, SIGHUP and SIGQUIT (a `Ctrl-\`), but one ignored on the way in, as `nohup` or a shell's `&` leaves one, which

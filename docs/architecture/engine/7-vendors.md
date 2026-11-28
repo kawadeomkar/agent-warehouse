@@ -1,4 +1,4 @@
-## 16.7 `vendors/` — one HTTPS transport, Tailscale's calls, verified downloads
+# 16.7 `vendors/` — one HTTPS transport, Tailscale's calls, verified downloads
 
 `lib/claude_vm/vendors/` is where the vendors' side goes: one HTTPS transport, which the Proxmox client uses too,
 the computer's certificates, which it uses too where a host keeps no anchor, Tailscale's calls, and downloads held to
@@ -261,7 +261,7 @@ says.
 
 **Verified downloads: `keys.py` and `downloads.py`.** What a machine installs that its vendor signs is held to the
 signature here, on the computer, before a digest from it goes anywhere, as today's roles hold it
-([§7.15](custom-code.md#715-libclaude_vmopenpgppy--a-vendors-signature-checked-here)). Their two task files are the
+([§7.15](../custom-code.md#715-libclaude_vmopenpgppy--a-vendors-signature-checked-here)). Their two task files are the
 specification, `roles/claude_code/tasks/install_native.yml` and `roles/proxmox_template/tasks/image_signature.yml`:
 their URLs, caps, first signed release and order of checks are kept, and `lib/claude_vm/openpgp.py` is called
 directly, where they call it as a filter. Nothing is downloaded on a machine here, installed or imported: the steps

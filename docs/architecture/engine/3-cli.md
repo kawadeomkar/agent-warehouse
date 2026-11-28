@@ -1,4 +1,4 @@
-## 16.3 `cli/` — the `aw` program
+# 16.3 `cli/` — the `aw` program
 
 `lib/claude_vm/cli/` is the program: reading the command line against the table of `schema/`, the dispatch of a verb
 to its workflow, help and the command reference's tables, below. `main.py` is the entry `tools/aw` runs, as 16.1 says:
@@ -273,7 +273,7 @@ its own API, token and settings; `tests/unit/test_aw_status_live.py` runs `aw st
 `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
-`lib/claude_vm/mcp/recipes.py` ([§7.12](custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
+`lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
 cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the sixteen
 tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
 runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
