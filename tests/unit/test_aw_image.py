@@ -395,15 +395,23 @@ def test_a_secret_among_the_image_options_refuses_the_key_by_the_option_s_name(w
 # --------------------------------------------------------------------------------------------- the generalise ----
 
 
-def _generalised(monkeypatch, made, tmp_path, ended: layer1.Ended, **given) -> tuple[layer1.Ended, list[dict]]:
+def _generalised(
+    monkeypatch, made, tmp_path, ended: layer1.Ended, heard: tuple[dict, ...] = (), **given
+) -> tuple[layer1.Ended, list[dict]]:
     """generalize on a stand-in machine with layer1.run standing in, never the play itself: what it handed the run,
-    each variable unwrapped of its mark, and the account it was given beside them."""
+    each variable unwrapped of its mark, and the account it was given beside them. heard: the callback's events the
+    stand-in hands the job as layer 1's reader does, of this machine or of another the job runs on."""
     alpha = machine(tmp_path / "machines", "alpha")
     runs: list[dict] = []
 
     async def run(job, at, play, variables_file=None, **kwargs):
         written = json.loads(Path(variables_file).read_text())
         runs.append({"play": play, "variables": _unwrapped(written), "account": at.account, **kwargs})
+        readers = {at.identity: events.Heard(job, at.identity, "alpha", job.redacted)}
+        for event in heard:
+            about = event.get("machine", at.identity)
+            reader = readers.setdefault(about, events.Heard(job, about, "beta", job.redacted))
+            reader.hand(json.dumps({key: value for key, value in event.items() if key != "machine"}))
         return ended
 
     monkeypatch.setattr(layer1, "run", run)
@@ -442,3 +450,42 @@ def test_a_container_is_told_the_scrub_by_its_switch(monkeypatch, made, tmp_path
 def test_a_generalise_that_did_not_run_whole_fails(monkeypatch, made, tmp_path, ended) -> None:
     with pytest.raises(image.Failed, match=r"^generalising alpha failed \(layer 1's exit status \d\): alpha : ok=9$"):
         _generalised(monkeypatch, made, tmp_path, ended)
+
+
+LEFT = "The image still holds /home/dev/.config/gh/hosts.yml: it is not made a golden template."
+SCRUB_CHECK = "golden_generalize | Fail when anything signed in is left"
+OTHER = "agent-warehouse-00000000-0000-4000-8000-000000000002"
+
+
+def test_a_generalise_that_failed_is_said_by_the_failing_task_s_own_words_not_by_silence(
+    monkeypatch, made, tmp_path
+) -> None:
+    """CI's batch 44: the child printed nothing on its standard output, its words being its events', and the failure
+    read "it said nothing". The last failing task's message, as the job heard it, is the reason."""
+    heard = (
+        {"event": "task", "task": "golden_generalize | Empty the journal"},
+        {"event": "failed", "task": "golden_generalize | Empty the journal", "msg": "ignored", "ignored": True},
+        {"event": "task", "task": SCRUB_CHECK},
+        {"event": "failed", "task": SCRUB_CHECK, "msg": f"\x1b[31m{LEFT}\x1b[0m"},
+        {"event": "failed", "task": "a task of another machine", "msg": "not this one", "machine": OTHER},
+    )
+    ended = layer1.Ended(2, "", events.Counts(1, 0, 3, True))
+    with pytest.raises(image.Failed) as failed:
+        _generalised(monkeypatch, made, tmp_path, ended, heard)
+    assert str(failed.value) == f"generalising alpha failed (layer 1's exit status 2): {SCRUB_CHECK}: {LEFT}"
+    assert "it said nothing" not in str(failed.value)
+
+
+def test_a_failing_task_with_no_message_is_said_by_its_output(monkeypatch, made, tmp_path) -> None:
+    ended = layer1.Ended(2, "", events.Counts(1, 0, 0, True))
+    heard = ({"event": "failed", "task": "golden_generalize | Delete the host keys", "stderr": "rm: busy"},)
+    with pytest.raises(image.Failed, match=r": golden_generalize \| Delete the host keys: rm: busy$"):
+        _generalised(monkeypatch, made, tmp_path, ended, heard)
+    with pytest.raises(image.Failed, match=r": it said nothing$"):
+        _generalised(monkeypatch, made, tmp_path / "again", ended)
+    # A failure the play ignored is no reason: the child's last line is.
+    journal = "golden_generalize | Empty the journal"
+    ignored = ({"event": "failed", "task": journal, "msg": "no journal", "ignored": True},)
+    ended = layer1.Ended(4, "PLAY RECAP\nalpha : unreachable=1\n", events.Counts(0, 1, 0, True))
+    with pytest.raises(image.Failed, match=r": alpha : unreachable=1$"):
+        _generalised(monkeypatch, made, tmp_path / "ignored", ended, ignored)
