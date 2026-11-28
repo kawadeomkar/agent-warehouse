@@ -326,6 +326,22 @@ def test_a_page_under_the_control_server_is_trusted_however_its_address_ends(job
     assert opened == ([[os.environ["BROWSER"], page]] if trusted else [])
 
 
+@pytest.mark.parametrize(
+    ("page", "server", "held"),
+    [
+        ("https://login.tailscale.com/a/0a1b", "", True),
+        ("https://login.tailscale.com/a/0a1b\n", "", False),
+        ("https://login.tailscale.com/a/0a1b.evil.example", "", False),
+        ("https://login.tailscale.com/a/0a1b/../../x", "", False),
+        ("https://hs.example.test/register/0a1b", "https://hs.example.test", True),
+        ("https://hs.example.test/register/0a1b\n", "https://hs.example.test", False),
+        ("https://hs.example.test/register/0a1b x", "https://hs.example.test", False),
+    ],
+)
+def test_a_page_past_the_end_of_a_trusted_one_is_not_trusted(page, server, held):
+    assert signin.trusted(page, server) is held
+
+
 # ------------------------------------------------------------------ machines it does not sign in ----
 
 
