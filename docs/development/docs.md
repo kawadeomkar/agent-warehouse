@@ -121,6 +121,9 @@ Pages) for the deploy to run.
 - a page or `CLAUDE.md` names a repository path in backticks that is neither a file or folder of the checkout
   nor one git ignores on purpose, as a file moved or renamed leaves its old path behind;
 - a file in a folder that [the file map](../architecture/file-map.md) lists file by file is not named there;
+- a numbered architecture section is on two pages, a section of [§16](../architecture/engine.md) is not the one
+  heading of its page of `architecture/engine/`, `engine.md` holds a heading but its own, or its table's rows are
+  not the pages, in order;
 - a file of `docs/` is past pre-commit's `check-added-large-files` limit (500 KB), or the hook passes over one:
   split the page, as [§16](../architecture/engine.md) is split into a page a section;
 - the README's set-up commands, files table or Proxmox token commands differ from the copies in

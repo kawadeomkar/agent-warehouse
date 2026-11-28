@@ -71,7 +71,8 @@ def is_read(path: str, text: str) -> bool:
 
 def sections(root: Path) -> dict[str, Path]:
     """Every numbered section of docs/architecture's pages and of its folders' pages, outside their code blocks, by
-    number, to the page that holds it: the one map of a section to its page, which tests/unit/test_docs.py reads."""
+    number, to the page that holds it: the one map of a section to its page, which tests/unit/test_docs.py reads.
+    Raises ValueError for a section found twice."""
     found = {}
     architecture = root / "docs" / "architecture"
     for page in sorted([*architecture.glob("*.md"), *architecture.glob("*/*.md")]):
@@ -79,6 +80,9 @@ def sections(root: Path) -> dict[str, Path]:
         for line in page.read_text(encoding="utf-8").splitlines():
             fenced = fenced != line.lstrip().startswith("```")
             heading = None if fenced else HEADING.match(line)
+            if heading and heading.group(1) in found:
+                where = f"{found[heading.group(1)].relative_to(root)} and {page.relative_to(root)}"
+                raise ValueError(f"§{heading.group(1)} is a heading of {where}: a section is on one page")
             if heading:
                 found[heading.group(1)] = page
     return found
@@ -205,7 +209,11 @@ def main(argv: list[str]) -> int:
         print(f"error: not in this checkout: {', '.join(outside)}", file=sys.stderr)
         return 2
     given = [path.relative_to(root).as_posix() for path in paths]
-    rows = check(root, given or listed(root), whole=not argv)
+    try:
+        rows = check(root, given or listed(root), whole=not argv)
+    except ValueError as refused:
+        print(f"error: {refused}", file=sys.stderr)
+        return 2
     for row in rows:
         print(row[3])
     return 1 if rows else 0
