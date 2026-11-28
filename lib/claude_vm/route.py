@@ -455,9 +455,9 @@ def end_all() -> None:
 def leading() -> list:
     """The ssh this module runs in a process group of its own (process_group=0, the new engine's calls), still running
     or not yet reaped: children of this process that a question at the terminal can stop, which the new engine's run
-    watches as it watches its own children. Today's callers start none."""
-    with _LIVE_LOCK:
-        return [process for process in _LIVE if process in _LEADING]
+    watches as it watches its own children. Today's callers start none. Read as one copy, with no lock taken: the
+    new engine's run reads it from a signal's handler too, which may run inside a read of its own thread's."""
+    return list(_LEADING)
 
 
 def _started(argv: list[str], **popen):
