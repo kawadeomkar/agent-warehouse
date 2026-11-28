@@ -1502,7 +1502,6 @@ ASKING = {
 STARTED_BY_THE_RUN = ("asks", "asks-quietly")
 
 
-@pytest.mark.skipif(not hasattr(os, "waitid"), reason="Python before 3.13 on macOS has no waitid")
 @pytest.mark.parametrize(
     "way", [pytest.param(way, marks=STOP_UNSEEN) if ASKING[way][0] in STARTED_BY_THE_RUN else way for way in ASKING]
 )
