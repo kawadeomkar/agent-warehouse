@@ -582,3 +582,26 @@ def test_a_copy_that_fails_after_the_mirror_was_written_is_a_failure_that_says_s
         f"/mirror, and what the copy wrote before it stopped stays in {world.there}/projects."
     )
     assert [path for path in mirror.rglob("*.jsonl")] != []
+
+
+CRASH = f"""import sys
+sys.stderr.write('Traceback (most recent call last): ValueError: {MARKER} in a transcript\\n')
+sys.exit(1)
+"""
+
+
+@pytest.mark.parametrize(("where", "said"), [("here", "this computer"), ("there", "delta")])
+def test_a_verb_that_reads_transcripts_and_fails_says_its_exit_status_alone(world, monkeypatch, where, said) -> None:
+    world.session()
+    script = bundle.script
+
+    def crashing(entry, asked):
+        if entry == ["claude_sessions_info"] and ("mirror" in asked) == (where == "there"):
+            return bundle.frame(CRASH)
+        return script(entry, asked)
+
+    monkeypatch.setattr(bundle, "script", crashing)
+    ran = _code(world)
+    assert ran.failed is not None and not ran.failed.refused
+    assert ran.failed.sentence == f"claude_sessions_info failed on {said} (exit 1).", ran.failed.sentence
+    assert MARKER not in ran.failed.sentence and not world.copy_of().exists()
