@@ -1,21 +1,22 @@
 """A VM configured by the new engine, the frame: lib/claude_vm/engine/configure.py, and deploy's branch --only configure
 in lib/claude_vm/engine/deploy.py (card G4; docs/architecture/engine.md §16.4).
 
-Without the fake: the parts a configure asks for and runs (Plan), a part of layer 2's refused naming G9, the stage a
-record takes (finished only once one configure ran all six of today's parts), the home read from getent's line, and the
-failures heard from layer 1's events.
+Without the fake: the parts a configure asks for and runs (Plan), the stage a record takes (finished only once one
+configure ran all six of today's parts), the home read from getent's line, and the failures heard from layer 1's events.
+Layer 2's own parts, Tailscale last and the alias, are tests/unit/test_aw_configure_parts.py's (card G9); here every run
+in this process has layer 2's steps none (Swapped), so that the frame is what is held.
 
 On a whole fleet folder against the fake Proxmox, each VM made first by G3's `aw deploy --only provision` and reached at
 a stand-in machine (tests/unit/aw_machine.py), its key filed under its identity. Through `aw deploy` as a person runs
 it: a stopped VM left stopped and never reached; a VM with no key filed refused before any connection, with the line
-that files it; a --tags naming a part of layer 2 refused naming G9, before anything is read; a VM the fleet may not
+that files it; a VM the fleet may not
 change refused before any connection where it is named, and left out and said where none is. Beside a run's locks held
 in this process: a configure that names no VM refused beside a run on one, as are a configure and a provision of delta,
 and a configure of delta beside a run that holds the whole fleet. In this process, through the frame, the system play
 swapped for a play of one task a part that touches only the stand-in's own directory and run over F3's test-only local
 connection (F30's layer1_host), which the test alone hands layer 1 (the real roles converge only in F6's
-molecule/system/ scenario, never here): a VM left by G3 has its three parts run, stays unfinished with the three of
-layer 2 named, its digest empty and nothing written, its user's home and workspace read, every connection to it by its
+molecule/system/ scenario, never here): a VM left by G3 has its three parts run and, layer 2's steps none, becomes
+finished, its digest empty, its user's home and workspace read, every connection to it by its
 identity, its key checked strictly and the person's vm_ssh_options given; --tags common runs that part alone and --tags
 with no names finds every VM (tests/unit/test_configure_tags.py's case); a failed task fails the VM naming the task,
 cloud-init's in this engine's lines; a callback of the product's name beside the play, which ran in its place, refused;
@@ -77,24 +78,16 @@ OTHER_UUID = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 def test_a_configure_asks_every_part_unless_tags_name_some_and_runs_layer_1_s_alone() -> None:
     every = configure.Plan.read()
     assert every.parts == CONFIGURE_ROLES
-    # Tailscale's part, its package, is the play's, and waits for its join, layer 2's (G9): a configure runs it not.
+    # Tailscale's part, its package, is the play's, and runs last, with its join (layer 2's), never among these.
     assert every.system_parts == configure.SYSTEM_PARTS == ("common", "vscode_server", "dev_tools")
     assert system.PARTS == (*configure.SYSTEM_PARTS, "tailscale")
-    assert every.unrun == ("claude_code", "github_projects", "tailscale") == configure.LAYER_2
+    assert configure.LAYER_2 == ("claude_code", "github_projects", "tailscale")
     # Named in any order: in today's order, the play's parts alone run.
     named = configure.Plan.read("dev_tools,common")
-    assert (named.parts, named.system_parts, named.unrun) == (("common", "dev_tools"), ("common", "dev_tools"), ())
+    assert (named.parts, named.system_parts) == (("common", "dev_tools"), ("common", "dev_tools"))
     assert configure.Plan.read("common", True).start is True and configure.Plan.read("common", "yes").start is False
     with pytest.raises(ValueError):
         configure.Plan.read("nginx")
-
-
-def test_a_part_of_layer_2_is_refused_naming_g9_and_layer_1_s_are_not() -> None:
-    for tags in ("claude_code", "common,tailscale", "github_projects"):
-        sentence = configure.unbuilt(tags)
-        assert sentence is not None and "card G9" in sentence and sentence.startswith("error: --tags "), sentence
-        assert "aw deploy --only configure --tags common,vscode_server,dev_tools" in sentence
-    assert configure.unbuilt("common,vscode_server,dev_tools") is None and configure.unbuilt(None) is None
 
 
 def test_the_stage_is_finished_only_once_one_configure_ran_all_six_parts() -> None:
@@ -174,7 +167,7 @@ def _provisioned(made: Made, *names: str) -> dict[str, tuple[int, Machine]]:
     found = {}
     for vmid, each in zip((FIRST, SECOND), machines, strict=False):
         record = made.record(vmid)
-        assert (record.stage, record.provisioned, record.converged) == ("unfinished", True, "")
+        assert (record.stage, record.provisioned, record.keyed, record.converged) == ("unfinished", True, True, "")
         found[record.name] = (vmid, each)
     return found
 
@@ -200,26 +193,16 @@ def test_a_stopped_vm_is_left_stopped_and_never_reached(made) -> None:
     assert made.status(vmid) == "stopped" and made.writes(sent) == [] and len(machine.calls()) == calls
 
 
-def test_a_vm_with_no_key_filed_is_refused_before_any_connection_with_the_line_that_files_it(made) -> None:
+def test_a_keyed_vm_with_no_key_filed_is_refused_before_any_connection_saying_how_to_file_it(made) -> None:
     [(vmid, machine)] = _provisioned(made, "delta").values()
     filed = made.home / ".ssh" / "agent-warehouse.known_hosts"
     filed.write_text("".join(line + "\n" for line in made.filed() if line != machine.line))
     calls, sent = len(machine.calls()), len(made.sent())
     ran = _aw(made, "delta", "--only", "configure")
     _ok(ran, EXITS["failed"])
-    assert f"no host key of {machine.identity} is filed" in _said(ran)
-    assert "aw deploy delta --only provision" in _said(ran)
+    assert "delta's SSH host key was filed before" in _said(ran) and machine.identity in _said(ran)
+    assert "aw deploy delta --only configure again" in _said(ran)
     assert len(machine.calls()) == calls and made.writes(sent) == []
-
-
-def test_tags_naming_a_part_of_layer_2_is_refused_naming_g9_before_anything_is_read(made) -> None:
-    [(vmid, machine)] = _provisioned(made, "delta").values()
-    calls, sent = len(machine.calls()), len(made.sent())
-    for words in (("delta", "--tags", "claude_code"), ("--only", "configure", "--tags", "common,tailscale")):
-        ran = _aw(made, *words)
-        _ok(ran, EXITS["refused"])
-        assert "card G9" in _said(ran) and "error: --tags " in _said(ran)
-    assert len(machine.calls()) == calls and len(made.sent()) == sent
 
 
 def test_a_vm_the_fleet_may_not_change_is_refused_named_and_left_out_unnamed_before_any_connection(made) -> None:
@@ -317,8 +300,8 @@ def heard(job) -> list[jobs.Event]:
 
 class Swapped:
     """The system play swapped for a play of the test's own, in its own folder, which layer 1 takes the play's names
-    for; and layer 1's run wrapped to hand it F3's test-only local connection on the machine its target names - the
-    test's alone to give - with every call it was given kept."""
+    for, and layer 2's steps none; and layer 1's run wrapped to hand it F3's test-only local connection on the machine
+    its target names - the test's alone to give - with every call it was given kept."""
 
     def __init__(self, monkeypatch, folder: Path, local: bool) -> None:
         self.folder = folder
@@ -327,6 +310,7 @@ class Swapped:
         self.write(_tasks())
         monkeypatch.setattr(system, "PLAY", self.play)
         monkeypatch.setattr(layer1, "PLAY_NAMES", {**layer1.PLAY_NAMES, self.play: system.NAMES})
+        monkeypatch.setattr(configure, "layer_2", lambda part: ())
         self.machines: dict[str, Machine] = {}
         # A machine that does not answer is given up on in seconds here, not SSHD's three minutes.
         monkeypatch.setattr(configure, "SSHD", 5.0)
@@ -396,7 +380,7 @@ def _ends(heard: list[jobs.Event]) -> list[tuple[str | None, str, object]]:
     return [(event.machine, event.text, event.data.get("outcome")) for event in heard if event.kind == "end"]
 
 
-def test_a_vm_left_by_provision_runs_its_three_parts_and_stays_unfinished_naming_layer_2_s(
+def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_none_becomes_finished(
     made, job, heard, swapped
 ) -> None:
     [(vmid, machine)] = _provisioned(made, "delta").values()
@@ -405,7 +389,7 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_stays_unfinished_naming
     calls, sent = len(machine.calls()), len(made.sent())
     [done] = _configured(("delta",), configure.Plan.read(), job)
     assert (done.name, done.identity) == ("delta", machine.identity)
-    assert (done.outcome, done.stage) == ("succeeded", "unfinished")
+    assert (done.outcome, done.stage) == ("succeeded", "finished")
     # Each part of layer 1 ran, given as the child's tags, and the variables made for those parts alone.
     for part in configure.SYSTEM_PARTS:
         assert (machine.home / TOUCHED.format(part=part)).is_file(), part
@@ -420,12 +404,9 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_stays_unfinished_naming
     assert not [name for name in variables if name.startswith("ansible_")]
     # Its user's real home and its workspace, read over its connection, for G8's alias.
     assert (done.home, done.workspace) == (str(machine.home), f"{machine.home}/projects")
-    # Layer 2's three parts named, the stage left unfinished and its digest empty: nothing written to Proxmox.
-    assert any(
-        "delta: claude_code, github_projects and tailscale were not run, which card G9 builds" in line
-        for line in _reports(heard)
-    ), _reports(heard)
-    assert made.writes(sent) == [] and made.record(vmid).stage == "unfinished" and made.record(vmid).converged == ""
+    # Every part ran, so the stage is finished, in one write, its digest still empty; no line says a part was not run.
+    assert not [line for line in _reports(heard) if "were not run" in line], _reports(heard)
+    assert len(made.writes(sent)) == 1 and made.record(vmid).stage == "finished" and made.record(vmid).converged == ""
     # Every connection to it by its identity, its key checked strictly in the product's file, with the person's own
     # options.
     words = [call["argv"] for call in machine.calls()[calls:] if call["outcome"] == "ran"]
@@ -439,7 +420,7 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_stays_unfinished_naming
     fed = _fed(heard)
     assert fed.outcomes[machine.identity].outcome == "succeeded"
     assert ("delta" in fed.name(machine.identity)) and _ends(heard) == [
-        (machine.identity, "configured, unfinished", "succeeded")
+        (machine.identity, "configured, finished", "succeeded")
     ]
 
 
@@ -545,7 +526,8 @@ def test_a_stopped_vm_is_started_first_where_the_plan_says(made, job, heard, swa
     sent = len(made.sent())
     [done] = _configured(("delta",), configure.Plan.read(None, True), job)
     assert done.outcome == "succeeded" and made.status(vmid) == "running"
-    assert [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)] == [["status", "start"]]
+    written = [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)]
+    assert written == [["status", "start"], [str(vmid), "config"]]
 
 
 def test_a_stop_during_the_agent_s_wait_of_a_vm_it_starts_ends_that_vm_stopped(made, job, heard, swapped) -> None:

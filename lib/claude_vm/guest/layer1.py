@@ -200,6 +200,14 @@ class Refused(ValueError):
     started and nothing was written."""
 
 
+REKEY = (
+    "{name}'s SSH host key was filed before, as its record in Proxmox keeps, and none is filed under {identity} in"
+    " {known_hosts} now, so no run takes one at first use again: whatever answers at its address would be trusted. To"
+    " take its key knowingly, read it on the VM's own console (cat /etc/ssh/ssh_host_ed25519_key.pub) and add it to"
+    " that file as one line, {identity} and then the key, then run {line} again."
+)
+
+
 class NoKey(Refused):
     """A machine whose identity has no host key filed in the product's known-hosts file: the child never takes one, so
     nothing was started."""
@@ -251,11 +259,11 @@ def _key_filed(target: runner.Target, name: str, host_flag: str) -> None:
     key_filed(target.known_hosts, str(target.identity), name, host_flag)
 
 
-def key_filed(known_hosts: Path | str | None, identity: str, name: str, host_flag: str) -> None:
+def key_filed(known_hosts: Path | str | None, identity: str, name: str, host_flag: str, *, keyed: bool = False) -> None:
     """NoKey where the product's known-hosts file at known_hosts files no key under identity: its first connection
-    files it, before its first configure, and the line that makes it is said. The line is made first, whatever the file
-    holds, so that a host's flag the printer would refuse is refused here too. engine/configure.py asks it before any
-    connection to the machine, with the file the route's Target names (runner.KNOWN_HOSTS); run asks it again."""
+    files it, before its first configure, and the line that makes it is said; where its record says a key was filed
+    (keyed), no first use takes one again, and REKEY says how to file one knowingly. The line is made first, so a host's
+    flag the printer would refuse is refused here too. Asked before any connection to a machine; run asks it again."""
     files = Line("deploy", {"names": [name], "only": "provision"}, host_flag=host_flag)
     try:
         printer.line(files.verb, files.values, refused=True, host_flag=files.host_flag)
@@ -263,6 +271,10 @@ def key_filed(known_hosts: Path | str | None, identity: str, name: str, host_fla
         raise Refused(f"the line that files a machine's key cannot be made: {error}") from None
     if known_hosts is not None and hostkeys.kept(known_hosts, identity):
         return
+    if keyed:
+        configures = Line("deploy", {"names": [name], "only": "configure"}, host_flag=host_flag)
+        filled = {"name": name, "identity": identity, "known_hosts": known_hosts, "line": configures}
+        raise NoKey(printer.said(REKEY, filled))
     raise NoKey(
         printer.said(
             "no host key of {identity} is filed in {known_hosts}, and layer 1 never takes one: a machine's key is"
