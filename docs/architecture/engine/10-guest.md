@@ -113,7 +113,7 @@ layer-2 step that asks whether Claude is signed in, in a Python of its own, with
 
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
 saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
-`just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, above). It is run as the machine's account, never
+`just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
 through `sudo`, so a machine whose sudo asks a password is still saved. First the helper's verb `export`, asked
 `manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
 `~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
