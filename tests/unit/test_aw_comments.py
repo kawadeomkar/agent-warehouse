@@ -396,6 +396,19 @@ def test_its_sections_are_the_ones_the_wiki_s_check_reads() -> None:
     assert _sections()["16.6"] == REPO / "docs/architecture/engine/6-ssh.md"
 
 
+def test_a_section_found_on_two_pages_is_refused(tmp_path: Path) -> None:
+    """A section is on one page: a second heading of §16.6, left on engine.md by a rebase, is refused, never one of the
+    two kept in silence."""
+    twice = {"docs/architecture/engine.md": PAGE + "\n## 16.6 `ssh/`\n", ENGINE: "x = 1  # §16.6\n"}
+    root = _checkout(tmp_path, twice)
+    result = _comments(root, ENGINE)
+    assert (result.returncode, result.stdout) == (2, "")
+    assert result.stderr == (
+        "error: §16.6 is a heading of docs/architecture/engine/6-ssh.md and docs/architecture/engine.md:"
+        " a section is on one page\n"
+    )
+
+
 def test_a_section_s_pointer_resolves_to_its_page_of_engine_s_folder(tmp_path: Path) -> None:
     """§16 is a page a section (docs/development/docs.md): a pointer at one is found on its page of
     docs/architecture/engine/, and one at a section no page has is refused."""
