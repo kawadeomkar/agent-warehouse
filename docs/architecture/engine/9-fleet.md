@@ -470,7 +470,9 @@ the file back once it ends with exit 0, as UTF-8 text. It is the one child a ver
 and `vault`), started while no lock is held, every descriptor but its standard streams closed (`STARTERS` in
 `tests/unit/test_aw_children.py`). While it runs, a Ctrl-C and a Ctrl-\ are the editor's alone (`vi` takes Ctrl-C as a
 key), so the program ignores them, and a SIGTERM or a SIGHUP is passed on to the editor and raised as `Stopped` once it
-has ended, so that its caller deletes what it wrote for it before it ends. An editor that cannot be run, ends with
+has ended, so that its caller deletes what it wrote for it before it ends. `held()` notes them for a caller's longer
+block, from before it writes the file to after it deletes it, so that no stop ends the program between; it does not
+block them, since a child inherits a blocked signal and the editor would never see one. An editor that cannot be run, ends with
 another status or by a signal, or leaves no UTF-8 text is a `Refused`, one sentence, with nothing written.
 `private(words)` is the words for a document of secrets: where the program, by its name, is `vi`, `vim`, `nvim`,
 `view`, `vim.basic` or `vim.tiny`, it is run with `-i NONE -n -c 'setlocal noundofile nobackup'`, so that it keeps no
@@ -496,7 +498,11 @@ takes one out, and one not there is said. A name of an adopted machine's is refu
 is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
 its description, as `name: value`, a secret not set as `name:`, to `vault.yml` at 0600 in a folder of its own that
 `tempfile.mkdtemp` makes, runs the editor on it (vi and vim as `private` gives them, above), and deletes the folder
-once the editor ends, however it ends, any file the editor kept beside the document with it; the document as left is held in memory meanwhile. Each line is a name, a colon and its
+once the editor ends, however it ends, any file the editor kept beside the document with it, a SIGTERM or SIGHUP held
+off meanwhile (`editor.held`). The folder is named `aw-vault-<pid>-<random>` for the program's process: an `aw` killed
+by SIGKILL, which no process can catch, leaves it, and each `aw vault` after deletes each such folder that is the
+person's own, at 0700, and whose pid is no process now (`os.kill(pid, 0)`: a pid of another account's, or used again,
+keeps it, so a live run's is never deleted; never by age), and says so; the document as left is held in memory meanwhile. Each line is a name, a colon and its
 value, the text after the colon without the spaces around it, as `settings edit` reads its lines; an empty value or a
 line taken out takes that secret out. A line that is no `name: value`, a name the document does not hold (said by the
 name alone, where it has a name's shape), a name given twice, and a value not of its kind (never said) are said by

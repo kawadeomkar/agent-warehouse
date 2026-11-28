@@ -7,6 +7,7 @@ library and fleet/ at import; the editor through editor.py, the terminal's setti
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import sys
@@ -28,6 +29,8 @@ PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 WIDTH = 100
 MOST = 8192
 DOCUMENT = "vault.yml"
+PREFIX = "aw-vault-"
+LEFT = re.compile(r"aw-vault-([1-9][0-9]{0,9})-[a-z0-9_]+\Z")
 
 MISSING = "error: {vault} missing. Run: {init}"
 ROTATE = "error: {rotate} is not built yet (card D13 builds it)"
@@ -48,6 +51,10 @@ OPEN_TO_OTHERS = (
     " so delete the file, or chmod 600 it"
 )
 UNDELETED = "warning: {folder} could not be deleted ({why}), and it holds the secrets in the clear: delete it"
+SWEPT = (
+    "warning: deleted {folder}, which this verb left with the secrets in the clear when it was killed with its editor"
+    " open"
+)
 ASK = "{secret}, typed hidden, then Enter: "
 PUT = "Put {secret} in the vault."
 TAKEN_OUT = "Took {secret} out of the vault."
@@ -341,24 +348,67 @@ def changes(
     return found, refusals
 
 
-def _edited_once(text: str, words: Sequence[str]) -> str:
-    """text in a file at 0600 in a folder of its own, the editor run on it, and what it left; the folder deleted
-    once the editor ends, however it ends."""
+def _lives(pid: int) -> bool:
+    """Whether pid is a process now: one of another account's is; one that is gone is not."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OverflowError):
+        return True
+    return True
+
+
+def swept() -> None:
+    """Each folder in the temporary directory an aw vault killed while its editor was open left: by its name, LEFT,
+    the person's own, a folder at 0700, whose pid is no process now; deleted, and said."""
     import tempfile
 
-    folder = Path(tempfile.mkdtemp(prefix="aw-vault-"))
+    root = Path(tempfile.gettempdir())
     try:
-        path = folder / DOCUMENT
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            os.fchmod(out.fileno(), 0o600)
-            out.write(text)
-        return editor.edited(path, words)
-    finally:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return
+    for name in names:
+        found = LEFT.fullmatch(name)
+        if found is None or int(found.group(1)) == os.getpid():
+            continue
+        folder = root / name
+        try:
+            mode = os.lstat(folder)
+        except OSError:
+            continue
+        own = stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid() and stat.S_IMODE(mode.st_mode) == 0o700
+        if not own or _lives(int(found.group(1))):
+            continue
         try:
             shutil.rmtree(folder)
         except OSError as error:
             print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
+        else:
+            print(SWEPT.format(folder=plain_text(str(folder))), file=sys.stderr)
+
+
+def _edited_once(text: str, words: Sequence[str]) -> str:
+    """text in a file at 0600 in a folder of its own named for this process, the editor run on it, and what it left;
+    the folder deleted once the editor ends, however it ends, with a SIGTERM or SIGHUP held off till then
+    (editor.held)."""
+    import tempfile
+
+    with editor.held() as hold:
+        folder = Path(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-"))
+        try:
+            path = folder / DOCUMENT
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                os.fchmod(out.fileno(), 0o600)
+                out.write(text)
+            return editor.edited(path, words, hold)
+        finally:
+            try:
+                shutil.rmtree(folder)
+            except OSError as error:
+                print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
 
 
 def _applied(current: Mapping[str, Secret], found: Sequence[tuple[str, Secret | None]]) -> dict[str, Secret]:
@@ -419,6 +469,7 @@ def vault(run: Any, **given: Any) -> int:
     name, host = given.get("name") or None, given.get("host") or None
     if given.get("rotate") is True:
         return _refused(said(ROTATE, {"rotate": Line("vault", {"rotate": True})}))
+    swept()
     try:
         if given.get("list") is True:
             return listing(open_vault(host))
