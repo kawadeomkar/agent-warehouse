@@ -214,9 +214,8 @@ def test_the_options_are_each_baked_role_s_image_options_as_the_steps_are_given_
     settings = _settings(where)
     made = image.options(settings)
     assert list(made) == list(golden.BAKED)
-    for role in image.PARTS:
-        assert set(made[role]) <= set(image.option_names(role)), role
-    assert set(made["claude_code"]) == set(image.option_names("claude_code"))
+    for role in golden.BAKED:
+        assert set(made[role]) == set(image.option_names(role)), role
     assert made["claude_code"]["claude_code_user"] == settings["vm_user"].value == made["common"]["common_user"]
     assert made["claude_code"]["claude_code_version"] == settings["claude_code_version"].value
     # The options' names are the role's image_options entry's, which test_golden.py holds to what its image reaches.
@@ -252,9 +251,41 @@ def test_two_builds_of_the_same_settings_give_the_same_key(where) -> None:
     assert golden.golden_key(1, "base", first)
 
 
-@pytest.mark.parametrize("given", ["vm_user=someone", "claude_code_version=2.1.311", "dev_tools_install_rust=true"])
+@pytest.mark.parametrize(
+    "given",
+    [
+        "vm_user=someone",
+        "claude_code_version=2.1.311",
+        "dev_tools_install_rust=true",
+        "common_timezone=Europe/Paris",
+    ],
+)
 def test_a_changed_option_gives_another_key(where, given) -> None:
     assert image.key(_settings(where, given)) != image.key(_settings(where))
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "common_timezone=Etc/UTC",
+        "common_apt_upgrade=true",
+        "dev_tools_rust_toolchain=stable",
+        "claude_code_install_method=native",
+        "claude_code_download_url=https://downloads.claude.ai/claude-code-releases",
+    ],
+)
+def test_an_option_set_to_its_default_is_the_image_left_alone_and_its_key(where, given) -> None:
+    assert image.options(_settings(where, given)) == image.options(_settings(where))
+    assert image.key(_settings(where, given)) == image.key(_settings(where))
+
+
+def test_each_option_the_settings_leave_unset_takes_a_default_of_its_role_s_that_is_no_template(where) -> None:
+    document = image._document(_settings(where))
+    for role in image.PARTS:
+        unset = [name for name in image.option_names(role) if name not in document]
+        given = image.defaults(role)
+        assert unset and set(unset) <= set(given), role
+        assert not [name for name in unset if "{{" in json.dumps(given[name])], role
 
 
 def test_a_setting_no_image_step_reads_leaves_the_key(where) -> None:
