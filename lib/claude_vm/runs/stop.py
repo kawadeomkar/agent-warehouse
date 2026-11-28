@@ -99,10 +99,20 @@ def _no_such(job_id: str, jobs_dir: Path) -> str:
     return f"error: there is no job {job_id} in {plain_text(str(jobs_dir))}: {listed} lists the jobs"
 
 
-def _recorded(job: jobs.Job, jobs_dir: Path) -> dict:
+def _usable(pid: object) -> bool:
+    return isinstance(pid, int) and not isinstance(pid, bool) and pid > 1
+
+
+def _recorded(job: jobs.Job, jobs_dir: Path) -> tuple[dict, dict]:
     stop = {"by": BY, "at": time.time(), "terminal": _terminal(), "pid": os.getpid()}
+
+    def change(record: dict) -> dict:
+        if record.get("stop") or record.get("outcome") in jobs.OUTCOMES or not _usable(record.get("pid")):
+            return record
+        return {**record, "stop": stop} if jobs.lock_held(job) else record
+
     try:
-        return job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
+        return job._change(change), stop
     except jobs.Gone as gone:
         if _state(job) is None:
             raise listing.Refused(_no_such(job.id, jobs_dir)) from None
@@ -112,13 +122,33 @@ def _recorded(job: jobs.Job, jobs_dir: Path) -> dict:
         raise listing.Refused(f"error: job {job.id}'s stop cannot be recorded: {_why(error)}") from None
 
 
-def _interrupt(job: jobs.Job, pid: int) -> None:
+def _withdrawn(job: jobs.Job, stop: dict) -> None:
+    try:
+        job._change(lambda record: {**record, "stop": None} if record.get("stop") == stop else record)
+    except (jobs.Gone, OSError):
+        return
+
+
+def _not_stopped(job: jobs.Job, jobs_dir: Path) -> int:
+    state = _state(job)
+    if state is None:
+        raise listing.Refused(_no_such(job.id, jobs_dir))
+    if state == "lost":
+        print(f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.")
+        return EXITS["done"]
+    if state not in RUNNING:
+        print(f"Job {job.id} has ended already: {state}.")
+        return EXITS["done"]
+    raise listing.Refused(f"error: job {job.id}'s record names no process to stop")
+
+
+def _send(job: jobs.Job, pid: int, signum: int) -> None:
     try:
         group = os.getpgid(pid)
         if group == pid and group != os.getpgrp():
-            os.killpg(pid, signal.SIGINT)
+            os.killpg(pid, signum)
         else:
-            os.kill(pid, signal.SIGINT)
+            os.kill(pid, signum)
     except ProcessLookupError:
         return
     except PermissionError as error:
@@ -137,19 +167,26 @@ def _freed(job: jobs.Job, within: float) -> bool:
 def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
     from claude_vm import proc
 
-    record = _recorded(job, jobs_dir)
-    pid = record.get("pid")
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
-        raise listing.Refused(f"error: job {job.id}'s record names no process to stop")
+    record, stop = _recorded(job, jobs_dir)
+    ours = record.get("stop") == stop
+    if not ours and (
+        not record.get("stop") or record.get("outcome") in jobs.OUTCOMES or not _usable(record.get("pid"))
+    ):
+        return _not_stopped(job, jobs_dir)
+    pid = int(record["pid"])
     try:
         remembered = proc.snapshot(pid)
     except proc.Blind as error:
         print(UNSEEN.format(id=job.id, why=_why(error)), file=sys.stderr)
         remembered = {}
-    if not _held(job):
-        print(_said(job, _state(job)))
-        return EXITS["done"]
-    _interrupt(job, pid)
+    if _state(job) not in RUNNING:
+        return _not_stopped(job, jobs_dir)
+    try:
+        _send(job, pid, signal.SIGINT)
+    except listing.Refused:
+        if ours:
+            _withdrawn(job, stop)
+        raise
     print(STOPPING.format(id=job.id, grace=GRACE), file=sys.stderr, flush=True)
     if not _freed(job, GRACE + SETTLE):
         if _held(job):
@@ -167,15 +204,8 @@ def cancel(run: Any, *, job: str | None = None) -> int:
     try:
         jobs_dir = listing.fleet_jobs()
         found = _one(jobs_dir) if job is None else _named(jobs_dir, job)
-        state = _state(found)
-        if state is None:
-            raise listing.Refused(_no_such(found.id, jobs_dir))
-        if state == "lost":
-            print(f"Job {found.id} is lost: its run ended without saying how, and nothing is left to stop.")
-            return EXITS["done"]
-        if state not in RUNNING:
-            print(f"Job {found.id} has ended already: {state}.")
-            return EXITS["done"]
+        if _state(found) not in RUNNING:
+            return _not_stopped(found, jobs_dir)
         try:
             return _stopped(found, jobs_dir)
         except KeyboardInterrupt:

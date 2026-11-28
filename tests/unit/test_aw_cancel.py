@@ -19,6 +19,7 @@ tests/unit/test_aw_cli_imports.py's.
 from __future__ import annotations
 
 import errno
+import json
 import os
 import re
 import signal
@@ -41,7 +42,9 @@ from claude_vm.schema.words import EXITS, VERBS
 
 # A job made by a Python of its own, as its mode says: ended, lost (its process gone with no end written), ignoring
 # SIGINT with a process in a session of its own under it, or waiting on its standard input until a Ctrl-C, which it
-# takes as a run does, its end written. It says its ID first, and the pid of what it started where it started one.
+# takes as a run does, its end written. Waiting, it takes two words on its input: end, its outcome written with its
+# lock still held, as a run that has written its end and is closing; and die, its process gone with no end written.
+# It says its ID first, and the pid of what it started where it started one.
 JOB = r"""
 import os, signal, subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
@@ -64,7 +67,12 @@ if mode == "ignores":
 signal.signal(signal.SIGINT, signal.default_int_handler)
 print(made.id, flush=True)
 try:
-    sys.stdin.read()
+    for line in sys.stdin:
+        if line.strip() == "end":
+            made.emit("end", None, "deployed", outcome="succeeded", exit=0)
+            print("ended", flush=True)
+        elif line.strip() == "die":
+            os._exit(0)
 except KeyboardInterrupt:
     print("interrupted", flush=True)
     made.emit("end", None, "cancelled", outcome="cancelled", exit=130)
@@ -403,3 +411,54 @@ def test_a_lock_that_cannot_be_read_is_said_as_its_error(home, jobs_dir, started
     assert stop.cancel(None, job=said[0]) == EXITS["refused"]
     out, err = capsys.readouterr()
     assert (out, err) == ("", f"error: job {said[0]}'s lock cannot be read (Too many open files): it is not stopped\n")
+
+
+# ---------------------------------------------------------------- the stop, only while the run lives ----
+
+
+@pytest.mark.parametrize("end", ["its outcome written", "its process gone"])
+def test_a_run_that_ends_just_before_its_stop_is_written_gets_no_stop_and_no_signal(
+    home, jobs_dir, started, monkeypatch, capsys, end
+) -> None:
+    # Review 114's p3 and p3b: the run's end lands between cancel's reading of its state and the change of its record,
+    # put there by a stand-in for _terminal, which cancel calls as it makes its stop. The change itself asks whether
+    # the run has ended (an outcome written, or its lock free), so no stop goes into an ended or a lost job's record,
+    # and no SIGINT reaches a run that has written its end.
+    process, said = _job(started, jobs_dir, "waits")
+    job = jobs.Job(jobs_dir / said[0])
+    assert process.stdin is not None and process.stdout is not None
+
+    def ending() -> None:
+        if end == "its outcome written":
+            process.stdin.write("end\n")
+            process.stdin.flush()
+            assert process.stdout.readline() == "ended\n"
+            assert jobs.lock_held(job)
+        else:
+            process.stdin.write("die\n")
+            process.stdin.flush()
+            assert process.wait(timeout=60) == 0
+
+    monkeypatch.setattr(stop, "_terminal", ending)
+    assert stop.cancel(None, job=job.id) == EXITS["done"]
+    out, err = capsys.readouterr()
+    if end == "its outcome written":
+        assert (out, err) == (f"Job {job.id} has ended already: succeeded.\n", ""), (out, err)
+        assert process.communicate(timeout=60)[0] == "", "the run had a SIGINT after its end"
+    else:
+        lost = f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.\n"
+        assert (out, err) == (lost, ""), (out, err)
+    assert job.read().get("stop") is None, job.read()
+
+
+def test_a_record_that_names_no_process_gets_no_stop(home, jobs_dir, started) -> None:
+    # Review 114's p8: nothing can be sent, so nothing is recorded, and the job never reads cancelling for a stop that
+    # was never sent.
+    process, said = _job(started, jobs_dir, "waits")
+    job = jobs.Job(jobs_dir / said[0])
+    record = json.loads(job.record.read_text())
+    job.record.write_text(json.dumps({**record, "pid": "x"}, indent=2) + "\n")
+    ran = run_aw("cancel", job.id, home=home, timeout=120)
+    no_process = f"error: job {job.id}'s record names no process to stop\n"
+    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["refused"], "", no_process), ran
+    assert job.read().get("stop") is None and jobs.state(job) == "running" and process.poll() is None
