@@ -71,6 +71,8 @@ VM_FOLDER = "-home-dev-projects-demo"
 MAC_FOLDER = "-Users-me-demo"
 ODD_FOLDER = "-home-dev-projects-a b"
 ODD = "e5f6a7b8-9c0d-4e1f-8a2b-3c4d5e6f7a81"
+LINKED = "f6a7b8c9-0d1e-4f2a-9b3c-4d5e6f7a8b92"
+OTHER_FOLDER = "-home-dev-projects-other"
 ASKED = [f"{VM_FOLDER}/{STARTED}.jsonl", f"{VM_FOLDER}/{STARTED}", f"{VM_FOLDER}/memory"]
 SAVED = [
     f"projects/{MAC_FOLDER}/{CONTINUED}.jsonl",
@@ -293,6 +295,30 @@ def test_what_only_the_machine_has_of_its_sessions_is_saved_as_it_was(job, reach
     assert started["resume"] == f"claude --resume {started['transcript']}"
     assert listed["memory"] == [str(folder / "projects" / VM_FOLDER / "memory")]
     assert list(saved.sessions) == listed["sessions"] and list(saved.memory) == [VM_FOLDER]
+
+
+@GNU
+def test_a_link_where_a_transcript_or_a_memory_folder_is_is_never_listed_nor_followed(job, reach, tmp_path):
+    """The verb lists a transcript that is a file and a memory folder that is a folder, never one reached through a
+    link: a link the machine holds at either place is neither listed nor saved, and what it names is never read."""
+    alpha = reach()
+    _sessions(alpha.home)
+    projects = alpha.home / ".claude" / "projects"
+    linked = alpha.home.parent / "linked.jsonl"
+    linked.write_bytes(_transcript(LINKED, "/home/dev/projects/demo"))
+    (projects / VM_FOLDER / f"{LINKED}.jsonl").symlink_to(linked)
+    remembered = alpha.home.parent / "remembered"
+    remembered.mkdir()
+    (remembered / "MEMORY.md").write_text("- not the machine's own\n")
+    (projects / OTHER_FOLDER).mkdir()
+    (projects / OTHER_FOLDER / "memory").symlink_to(remembered)
+    folder = tmp_path / "saved" / "alpha-1"
+    saved = _save(job, alpha, folder)
+    assert isinstance(saved, export.Saved), saved
+    assert (saved.started, saved.continued, saved.memory, saved.files) == (1, 1, (VM_FOLDER,), 4)
+    here = sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
+    assert here == [*SAVED, "sessions.json"]
+    assert not any(LINKED in str(path) or OTHER_FOLDER in str(path) for path in folder.rglob("*"))
 
 
 @GNU
