@@ -88,7 +88,7 @@ def _candidates(pki):
     return [{"name": "store", "pem": None}, {"name": "ca", "pem": pki["ca"]}, {"name": "node", "pem": pki["node"]}]
 
 
-def test_a_ca_without_key_usage_is_refused_where_python_is_strict_and_the_node_s_certificate_kept(pve_8):
+def test_a_ca_without_key_usage_is_refused_and_the_node_s_certificate_kept(pve_8):
     pki, url = pve_8
     picked = trust.proxmox_trust_pick(_candidates(pki), url)
     assert picked["name"] == "node"
