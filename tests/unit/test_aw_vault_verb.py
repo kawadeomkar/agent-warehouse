@@ -567,3 +567,18 @@ def test_a_folder_an_aw_killed_while_its_editor_was_open_left_is_deleted_by_the_
     alive.rmdir()
     open_to_others.rmdir()
     _nothing_left(home, tmp_path)
+
+
+def test_a_name_given_twice_is_refused_by_its_second_line_never_saying_a_value(home, tmp_path) -> None:
+    where, _key = _fleet()
+    before = sealed.path(where).read_bytes()
+    at = {"first": "github_token: ghp_2", "second": f"github_token: {GITHUB}"}
+    step = {"edits": [["", f"github_token: {NEW_GITHUB}\n"]], "at": at}
+    env, own = _editor(tmp_path, home, step)
+    status, output = _at(home, env, act=_answering(b"n\n"))
+    assert (status, sealed.path(where).read_bytes()) == (EXITS["refused"], before), output
+    at = _seen(own)["at"]
+    assert at["first"] == 0 and at["second"] > 1
+    assert f"line {at['second'] + 1}: github_token is given on line 1 too: give it once" in output
+    assert NEW_GITHUB not in output and GITHUB not in output
+    _nothing_left(home, tmp_path)
