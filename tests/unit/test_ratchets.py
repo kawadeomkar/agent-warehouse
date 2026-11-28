@@ -138,9 +138,9 @@ PROXMOX_ELSEWHERE = {
     # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
     # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them.
     "lib/claude_vm/engine/create.py": 24,
-    # A VM deleted: its state read at its node and VMID, held to the VMID confirmed when owned again after its stop,
-    # and looked for at its VMID in the cluster's listing once its deletion's task has ended.
-    "lib/claude_vm/engine/destroy.py": 9,
+    # A VM deleted: read, owned again and looked for in the listing at its VMID; one started for its save waits for its
+    # address by it, and is read at it before it is stopped again (G13).
+    "lib/claude_vm/engine/destroy.py": 11,
     # A VM configured: a stopped VM's sentence names it by its VMID, and its start waits for its address by it; and the
     # VPNs' plan of members names each member by its reference, its name and its VMID (card G9).
     "lib/claude_vm/engine/configure.py": 4,

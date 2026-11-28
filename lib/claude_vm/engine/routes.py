@@ -197,6 +197,7 @@ class Route:
     # The sentence of a forward's verdict that stopped the run: every later targets raises it again.
     stopped: str = ""
     said: list[str] = dataclasses.field(default_factory=list)
+    again: Mapping[str, object] | None = None
 
     @property
     def through(self) -> bool:
@@ -261,18 +262,51 @@ class Route:
                 machine = f"{name} at {target.address}"
                 why = verdict.get("why")
                 if why == "prohibited":
-                    self.stopped = PROHIBITED.format(
-                        label=self.label,
-                        machine=machine,
-                        said=route.ssh_said(verdict.get("said")).rstrip(".") or "no reason given",
-                        tail=TAIL if self.settled.get("setting") == "auto" else "",
-                    )
+                    self.stopped = self._prohibited(machine, verdict)
                 elif why in STOPS:
                     self.stopped = one_line(route.forward_said(dict(self.settled), name, target.address, verdict), None)
         if self.stopped:
             raise Unusable(self.stopped)
         if why in SAYS:
             self.say(one_line(route.forward_said(dict(self.settled), name, target.address, verdict), None))
+
+    def _prohibited(self, machine: str, verdict: Mapping) -> str:
+        return PROHIBITED.format(
+            label=self.label,
+            machine=machine,
+            said=route.ssh_said(verdict.get("said")).rstrip(".") or "no reason given",
+            tail=TAIL if self.settled.get("setting") == "auto" else "",
+        )
+
+    async def verdict(self, target: runner.Target) -> dict:
+        """One forward of its own through the hop to target, a machine that takes it and did not answer (§16.4, a
+        destroy's save): route.forward_verdict's `{usable, why, said, banner}`, nothing stopped by it."""
+        return await self.connections.forward(target, self.settled)
+
+    async def made_again(self) -> Mapping[str, object]:
+        """The hop's shared connection told to take no new sessions (`-O stop`) and made sure of again, once a run, its
+        result kept for every later call: `{ok, said}` (route.vm_kept_said's held)."""
+        async with self.lock:
+            if self.again is None:
+                await self.connections.stop_hop(self.settled)
+                try:
+                    await self.connections.ensure_hop(self.settled)
+                    self.again = {"ok": True, "said": ""}
+                except connections.Unusable as unusable:
+                    self.again = {"ok": False, "said": one_line(str(unusable), None)}
+        return self.again
+
+    def kept(self, name: str, address: str, verdict: Mapping, held: Mapping | None = None, again=None) -> str:
+        """Why a machine that did not answer through the hop is kept, the road still what fails (route.vm_kept_said, a
+        refused forward in this engine's words); "" where the fault is the machine's own."""
+        if verdict.get("why") == "prohibited":
+            return self._prohibited(f"{name} at {address}", verdict).rstrip(".")
+        return route.vm_kept_said(dict(self.settled), name, address, dict(verdict), held, again)
+
+    def gone(self, via: bool, verdict: Mapping | None = None) -> str:
+        """What a machine let go unreached adds (route.vm_gone_said): through the hop, what its forward showed; under
+        direct, the setting that goes through the host; "" where it brings its own jump or was not asked."""
+        return route.vm_gone_said(dict(self.settled), "hop" if via else "", dict(verdict) if verdict else None)
 
     async def ready(self) -> connections.Master | None:
         """The hop's shared connection made sure of again, before a step that reaches many machines at once and after a

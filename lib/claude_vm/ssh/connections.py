@@ -331,6 +331,18 @@ class Connections:
             raise Unusable(_login_said(settled, held["said"]))
         return Master(ok=True, opened=bool(held["opened"]), said="")
 
+    async def stop_hop(self, settled: Mapping[str, object]) -> bool:
+        """The hop's shared connection told to take no new sessions (route.hop_stop: `-O stop`, never `-O exit`), its
+        ssh in a process group of its own and off the loop: whether it answered. False where the route is direct."""
+        import asyncio
+
+        if not isinstance(settled, Mapping) or settled.get("route") != "host":
+            return False
+        hop = settled["hop"]
+        if not isinstance(hop, Mapping) or os.path.dirname(str(hop.get("socket"))) != str(self.control_dir):
+            raise runner.Refused(f"the hop's socket lives in the run's one control directory, {self.control_dir}")
+        return await asyncio.to_thread(route.hop_stop, dict(hop), str(settled["policy"]), process_group=OWN_GROUP)
+
     async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> dict:
         """One forward of its own through the hop to target's address at its port, as route.hop_forward makes it - a
         connection of its own (ControlPath=none), its standard input closed, at LogLevel=VERBOSE, under its hard limit -
