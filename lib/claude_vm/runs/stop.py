@@ -28,6 +28,7 @@ RUNNING = ("running", "cancelling")
 STOPPING = (
     "Stopping job {id} as Ctrl-C stops it at its terminal: what it started has {grace} s to end, then it is ended."
 )
+ALREADY = "Job {id} is stopping already: its second Ctrl-C ends it now, with everything it started."
 AGAIN = (
     "aw: job {id} did not end within {wait} s of its Ctrl-C: it is sent a second, which ends it now, as Ctrl-C again"
     " does"
@@ -205,7 +206,7 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
         if ours:
             _withdrawn(job, stop)
         raise
-    print(STOPPING.format(id=job.id, grace=GRACE), file=sys.stderr, flush=True)
+    print((STOPPING if ours else ALREADY).format(id=job.id, grace=GRACE), file=sys.stderr, flush=True)
     if _freed(job, GRACE + SETTLE):
         print(_said(job, _state(job)))
         return EXITS["done"]

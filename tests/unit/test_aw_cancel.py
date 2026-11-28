@@ -94,7 +94,8 @@ except KeyboardInterrupt:
 # group of its own, which starts a process in a session of its own, as ansible-core's task worker does, and writes both
 # pids to the file it is given; then the run says its job's ID and waits for its stop, and returns 130. Told blocks, it
 # is detached, and its body starts a child meant to outlive it (children.outlive, as aw code's editor), writes its pid
-# to the file and blocks the loop, so the first Ctrl-C, which is the loop's to take, is never taken.
+# to the file and blocks the loop, so the first Ctrl-C, which is the loop's to take, is never taken. Told lingers, it
+# is detached, starts nothing, and takes its Ctrl-C without ending, so that only the ladder's grace or a second ends it.
 RUN = r"""
 import asyncio, os, subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
@@ -116,6 +117,10 @@ async def body(ctx):
         pids.write_text(f"{kept.pid} {kept.pid}")
         print(ctx.job.id, flush=True)
         time.sleep(600)
+    if how == "lingers":
+        print(ctx.job.id, flush=True)
+        await ctx.cancelled.wait()
+        await asyncio.sleep(600)
     argv = [sys.executable, "-I", "-c", LEAVES, str(pids)]
     null = subprocess.DEVNULL
     await children.start(ctx.job, argv, children.GROUP, dict(os.environ), null, null, null, children.PROGRAM)
@@ -327,6 +332,7 @@ def test_a_stop_already_recorded_is_kept_and_the_run_has_its_ctrl_c_again(home, 
     assert jobs.state(job) == "cancelling"
     ran = run_aw("cancel", job.id, home=home, timeout=120)
     assert ran.returncode == EXITS["done"] and ran.stdout == f"Job {job.id} cancelled, exit 130.\n", ran
+    assert ran.stderr == stop.ALREADY.format(id=job.id) + "\n", ran.stderr
     assert process.communicate(timeout=60)[0] == "interrupted\n"
     assert job.read()["stop"] == first
 
@@ -549,3 +555,22 @@ def test_a_run_under_a_shell_that_does_not_end_is_ended_and_the_shell_s_group_sp
     assert (shell.returncode, out) == (0, "exit 137\n"), (shell.returncode, out)
     assert sibling.poll() is None, "the shell's other process was ended"
     _until(lambda: not _alive(int(said[1])), what=f"the end of {said[1]}")
+
+
+def test_a_cancel_of_a_job_stopping_already_says_it_ends_it_now(
+    home, jobs_dir, tmp_path, started, monkeypatch, capsys
+) -> None:
+    # Review 114's p4: a run that has taken its Ctrl-C and is still in its grace, cancelled. Its second SIGINT is the
+    # ladder's Ctrl-C twice, which ends it at once, and cancel says so rather than a grace the run no longer has.
+    argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "lingers", str(tmp_path / "pids")]
+    run = _start(started, argv, stdin=subprocess.DEVNULL, start_new_session=True)
+    job = jobs.Job(jobs_dir / _said_id(run))
+    os.kill(run.pid, signal.SIGINT)
+    _until(lambda: jobs.state(job) == "cancelling", what="the run's first Ctrl-C taken")
+    began = time.monotonic()
+    assert stop.cancel(None, job=job.id) == EXITS["done"]
+    out, err = capsys.readouterr()
+    assert (out, err) == (f"Job {job.id} cancelled, exit 130.\n", stop.ALREADY.format(id=job.id) + "\n"), (out, err)
+    assert time.monotonic() - began < stop.GRACE, "the second Ctrl-C did not end the run at once"
+    assert run.wait(timeout=60) == 130
+    assert (job.read()["why"], job.read()["stop"]["by"]) == (attached.BY_CTRL_C_TWICE, "terminal"), job.read()
