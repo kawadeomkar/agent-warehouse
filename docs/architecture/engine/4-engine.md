@@ -679,9 +679,12 @@ stage refused by its card.
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:
 `--confirm=<names>` is held to the VMs given again in the command's own process, by `confirm.names`, the one validator
 of a confirmation by names, which takes both as sets, each name with - for _, and says which name differs (the parse's
-rule destroy.2 refused it first); the run is refused while `destroy_save_sessions` or `destroy_release` is on (both are
-by default), naming cards G13 and G14, which save a VM's sessions and release it, and the two settings, so that no run
-loses what only a VM holds; and with no terminal to ask at (`runs/ask.py`'s `terminal()`) and no `--confirm`, the answer
+rule destroy.2 refused it first); the run is refused while `destroy_release` is on (it is by default), naming card G14,
+which releases a VM, and the setting, so that no run leaves a VM's logins; while `destroy_save_sessions` is on (it is
+by default) `destroy_sessions_max_size` must be a size and `destroy_sessions_dir` an absolute path or one that starts
+with `~` (the settings' `path` type expands it and refuses a relative one), else the run is refused before any VM is
+started, its empty value `.sessions/` at the top of a checkout (git-ignored) or `sessions/` under the installed
+program's data folder (`fleet/paths.py`'s `installed`); and with no terminal to ask at (`runs/ask.py`'s `terminal()`) and no `--confirm`, the answer
 is no, said as the person's: the question not asked, then `Nothing was deleted: the deletion was not confirmed.` and the
 line that answers it, exit 1. In the run, the live view made first:
 
@@ -690,7 +693,8 @@ line that answers it, exit 1. In the run, the live view made first:
   carry, a name no member carries (naming the pool: a VM outside it is out of the token's reach) and a VM the fleet does
   not own are refused; `whole`, refused while any member of the pool cannot be read, since one unread may carry a
   target's UUID (a member that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion
-  that ended between the listing and its configuration's read); and `addresses=False`, no guest agent asked.
+  that ended between the listing and its configuration's read); and `addresses` only for a save, no guest agent asked
+  otherwise.
   `destroy_allow_unrecorded` is `unrecorded`, which lifts pve/ownership.py's one refusal of a member with no record,
   said for each such VM before the question, and no other: never a template, a VM whose record names another UUID or is
   of another kind, one with no SMBIOS UUID, which its deletion is held to, or twins. Only `engine/destroy.py` asks for
@@ -701,6 +705,23 @@ line that answers it, exit 1. In the run, the live view made first:
   typed in its place, held by `confirm.names`. Anything else is the person's answer, said in today's words (a report
   of the run), its check stage done and nothing deleted, and the run ends declined (`Context.decline`), exit 1: its
   record reads `declined`, and the view's head says `declined`, with no ✗ and no failed count (section 16.8).
+- **Its save**, with `destroy_save_sessions` on, a stage `save` of its own before the deletion's, the route settled
+  once after the question (`routes.settle`; one that cannot be used keeps every VM, said). A stopped VM is started for
+  it (`start`, followed, its address waited for) and owned again through `_again`, as after a stop; whether it runs is
+  read from its own endpoint, never the listing, which lags. Reached: `true` over the route, a VM this run started
+  waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in this
+  engine's sentence rather than ssh's banner. `sudo -n` is asked in a step of its own; where it works Remote Control's
+  path unit, then its service, are stopped where active (`systemctl` as root), and started again in reverse on a VM
+  kept; a sudo or a pause that fails fails nothing. Then `guest/export.py`'s `save`, as the machine's user, into
+  `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
+  changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
+  memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted,
+  with `aw destroy <name>` and `destroy_save_sessions: false` as the ways on. A VM that does not answer is deleted,
+  said unsaved, with what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is what
+  fails (`route.py`'s `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`)
+  `prohibited`, `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once
+  a run (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and
+  that is not deleted is stopped again, and said.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -720,15 +741,20 @@ so it is still there: run aw destroy <name> again once that is fixed.` The run e
 (`EXITS`' `failed`) where one was not, the others gone on, and 130 where a person stopped it. Each report goes
 through `report.py`'s `say`, matter `destroy`: a VM a stopped run left records `aw destroy <name>`, with the host's
 flag, as its NEXT STEPS line; every other report, none. The VM's line in the
-product's known-hosts file stays, the tombstone of its identity; nothing here writes a record or a session.
+product's known-hosts file stays, the tombstone of its identity; nothing here writes a record.
 `tests/unit/test_aw_destroy.py` holds it on a whole fleet folder against the fake: a VM and its disks deleted
-after its stop, a stopped one with none; the refusal while either setting is on, and the declined deletion with no
+after its stop, a stopped one with none; the refusal while `destroy_release` is on, and the declined deletion with no
 terminal, each before anything is sent; `--confirm` naming another VM refused, in the handler too; an unrecorded member
 refused and deleted under the override, and a template, a VM outside the pool and another's record refused whatever is
 given; a name two VMs carry; a member the token may not read; one VM of two failing, both lines and exit 2; a stop the
 file lock refused sent once more, and one that failed otherwise never; the question at a terminal, yes and no, and the
 names typed; a Ctrl-C during the deletion; a VM owned again after a stop that changed it, held to the VM confirmed; and,
 without the fake, the names' validator, the question's words and what takes it, and the override's rule.
+`tests/unit/test_aw_destroy_save.py` holds the save on F30's stand-in machines planted on the fake's VMs: two sessions
+saved as they were and the VM deleted, Remote Control paused as root; a save that fails, and a VM that stops answering
+part way, kept with Remote Control resumed; a stopped VM started for it and stopped again, the listing's lag on; a VM
+unreached under `direct` deleted unsaved, and under `host` deleted or kept by the hop's forward; the road's table, a
+changed host key never waited for, and the folder and size refused before anything is sent.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
