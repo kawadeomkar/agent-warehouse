@@ -1,0 +1,193 @@
+"""What a golden image carries, declared once: the steps that build one, the play that makes it a machine of no one,
+and the key it is selected by, a digest of the settings it is built with and of every file those steps read
+(docs/architecture/engine.md §16.10). Standard library and today's golden.py at import; layer 1, layer 2 and yaml
+inside the functions that use them."""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import sys
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from claude_vm import golden
+from claude_vm.guest import system, wiring
+from claude_vm.guest import variables as play_variables
+from claude_vm.secret import Secret
+
+if TYPE_CHECKING:
+    from asyncio.subprocess import Process
+
+    from claude_vm.fleet.overrides import Value
+    from claude_vm.guest.layer1 import Ended
+    from claude_vm.guest.layer2.step import Step
+    from claude_vm.runs.job import Job
+    from claude_vm.ssh import runner
+
+REPO = Path(__file__).resolve().parents[3]
+TAG = "image"
+PARTS = ("common", "dev_tools")
+BAKED = golden.BAKED
+UNNAMED = "image"
+SOURCES = {"claude_code": {"claude_code_user": "vm_user"}}
+GENERALIZE = REPO / "playbooks" / "generalize.yml"
+ACCOUNT_VARIABLE = "vm_user"
+CONTAINER_VARIABLE = "claude_vm_golden_container"
+GENERALIZE_NAMES = frozenset({ACCOUNT_VARIABLE, CONTAINER_VARIABLE})
+
+
+class Refused(ValueError):
+    """What an image is made from holds what no image may: said by the option's name, never its value."""
+
+
+class Failed(Exception):
+    """The generalise play did not run whole on the machine: why, one sentence."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Steps:
+    """What runs against a build machine, in its order: play under tags, its variables made for parts; then layer2."""
+
+    play: Path
+    tags: tuple[str, ...]
+    parts: tuple[str, ...]
+    layer2: tuple[Step, ...]
+
+
+def build_steps() -> Steps:
+    """The steps of an image: the system play's image entries of common and dev_tools, then Claude Code's install."""
+    from claude_vm.guest.layer2 import claude_install
+
+    return Steps(system.PLAY, (TAG,), PARTS, (claude_install.ClaudeInstall(),))
+
+
+def _document(settings: Mapping[str, Value]) -> dict[str, object]:
+    """The image mode's play variables: role_variables of PARTS, less every one made from a machine's name."""
+    made = wiring.role_variables(settings, UNNAMED, PARTS)
+    named = {name for part in PARTS for name, source in wiring.TABLE[part].items() if source.kind == wiring.MACHINE}
+    return {name: value for name, value in made.items() if name not in named}
+
+
+def option_names(role: str, repo: Path = REPO) -> tuple[str, ...]:
+    """The image options of a baked role, as its argument specs' entry image_options names them."""
+    import yaml
+
+    specs = yaml.safe_load((repo / "roles" / role / "meta" / "argument_specs.yml").read_text())["argument_specs"]
+    return tuple(sorted(specs["image_options"]["options"]))
+
+
+def options(settings: Mapping[str, Value], repo: Path = REPO) -> dict[str, dict[str, object]]:
+    """{role: {option: value}} for each baked role, as the image's steps are given them: an option set nowhere is
+    left out, its role's default the digest holds. Refused where the settings hold no value of one Claude Code reads."""
+    from claude_vm.guest.layer2 import claude_install
+
+    document = _document(settings)
+    made: dict[str, dict[str, object]] = {}
+    for role in BAKED:
+        made[role] = {}
+        for name in option_names(role, repo):
+            row = SOURCES.get(role, {}).get(name, name)
+            if role in PARTS:
+                if name in document:
+                    made[role][name] = document[name]
+            elif row in settings:
+                made[role][name] = settings[row].value
+            elif name in claude_install.OPTIONS:
+                made[role][name] = claude_install.OPTIONS[name]
+            else:
+                raise Refused(f"the settings hold no value of {row}, which an image's {name} is made from")
+    return made
+
+
+def _strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for each in (*value.keys(), *value.values()):
+            yield from _strings(each)
+    elif isinstance(value, (list, tuple)):
+        for each in value:
+            yield from _strings(each)
+
+
+def secret_options(made: Mapping[str, Mapping[str, object]], secrets: Iterable[Secret]) -> list[str]:
+    """The options of made, as role.option, whose value holds one of secrets: each struck from it, never revealed."""
+    held = list(secrets)
+    if not all(isinstance(secret, Secret) for secret in held):
+        raise TypeError("the secrets the run opened are each a Secret")
+    return [
+        f"{role}.{name}"
+        for role, values in sorted(made.items())
+        for name, value in sorted(values.items())
+        if any(secret.struck(text) != text for text in _strings(value) for secret in held)
+    ]
+
+
+def sources(repo: Path = REPO) -> tuple[Path, ...]:
+    """The source file of each layer-2 step of build_steps, at its place in repo."""
+    return tuple(
+        repo / Path(str(sys.modules[type(step).__module__].__file__)).resolve().relative_to(REPO)
+        for step in build_steps().layer2
+    )
+
+
+def key(settings: Mapping[str, Value], *, secrets: Iterable[Secret] = (), repo: Path = REPO) -> str:
+    """The image's digest, golden.golden_key's: golden.toolchain_digest of options(settings) and the source of every
+    layer-2 step. Refused, by the options' names, where one holds a secret the run opened."""
+    made = options(settings, repo)
+    named = secret_options(made, secrets)
+    if named:
+        raise Refused(f"{', '.join(named)} holds a secret the run opened, and an image is every clone's: none is made")
+    digest = hashlib.sha256(b"image/1\n")
+    digest.update(f"{golden.toolchain_digest(made, repo=repo)}\n".encode())
+    for path in sources(repo):
+        held = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest.update(f"{path.relative_to(repo).as_posix()}\0{held}\n".encode())
+    return digest.hexdigest()
+
+
+def variables(path: str | Path, settings: Mapping[str, Value], *, secrets: Iterable[Secret]) -> Path:
+    """The image mode's variables written at path by system.variables, made from settings and no machine's name."""
+    return system.variables(path, _document(settings), secrets=secrets)
+
+
+def _last(text: str) -> str:
+    lines = [line for line in str(text or "").splitlines() if line.strip()]
+    return " ".join(lines[-1].split())[:600] if lines else "it said nothing"
+
+
+async def generalize(
+    job: Job,
+    target: runner.Target,
+    *,
+    name: str,
+    host_flag: str,
+    env: Mapping[str, str],
+    started: Callable[[Process], None] | None = None,
+    container: bool = False,
+) -> Ended:
+    """target made a machine of no one by GENERALIZE through layer1.run, its account's home scrubbed, the scrub's
+    container switch set where container. Failed where the play did not run whole; layer1.run's refusals as they are."""
+    from claude_vm.guest import layer1
+    from claude_vm.runs import rundir
+
+    document: dict[str, object] = {ACCOUNT_VARIABLE: target.account}
+    if container:
+        document[CONTAINER_VARIABLE] = True
+    path = rundir.path_for(job, f"generalize-{target.identity}.json")
+    written = play_variables.write(path, document, secrets=job.redacted, names=GENERALIZE_NAMES)
+    ended = await layer1.run(
+        job,
+        target,
+        GENERALIZE,
+        written,
+        name=name,
+        host_flag=host_flag,
+        env=dict(env),
+        started=started,
+    )
+    if ended.status != 0 or ended.counts.failed or ended.counts.unreachable or not ended.counts.recap:
+        raise Failed(f"generalising {name} failed (layer 1's exit status {ended.status}): {_last(ended.said)}")
+    return ended
