@@ -621,3 +621,27 @@ def test_a_cancel_cut_while_it_kills_the_run_never_leaves_the_run_stopped(home, 
     finally:
         if _alive(left):
             os.kill(left, signal.SIGKILL)
+
+
+def test_a_run_that_writes_its_end_while_its_tree_is_read_has_no_sigint(
+    home, jobs_dir, started, monkeypatch, capsys
+) -> None:
+    # Review 114b's q3: the run writes its outcome after its stop is recorded and before the SIGINT, put there by a
+    # stand-in for proc.snapshot. The state asked again before the signal says it has ended, and it is not signalled.
+    from claude_vm import proc
+
+    process, said = _job(started, jobs_dir, "waits")
+    job = jobs.Job(jobs_dir / said[0])
+    assert process.stdin is not None and process.stdout is not None
+    real = proc.snapshot
+
+    def ending(pid: int) -> dict[int, str]:
+        process.stdin.write("end\n")
+        process.stdin.flush()
+        assert process.stdout.readline() == "ended\n"
+        return real(pid)
+
+    monkeypatch.setattr(proc, "snapshot", ending)
+    assert stop.cancel(None, job=job.id) == EXITS["done"]
+    assert capsys.readouterr() == (f"Job {job.id} has ended already: succeeded.\n", "")
+    assert process.communicate(timeout=60)[0] == "", "the run had a SIGINT after its end"
