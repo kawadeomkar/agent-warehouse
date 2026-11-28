@@ -361,6 +361,19 @@ def test_every_page_is_in_the_nav_and_every_nav_entry_is_a_page():
     assert len(nav) == len(set(nav)), "a page is in the nav twice"
 
 
+def test_no_file_of_docs_is_past_the_large_files_hook_s_limit_or_passed_over():
+    """pre-commit's check-added-large-files refuses a file past its limit, 500 KB unless --maxkb says another, and
+    passes over what its exclude matches: §16 grew to one page of 517 KB, exempted until it became a page a section
+    (docs/development/docs.md). Every file of docs/ is within the limit, and the hook reads each."""
+    config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
+    hook = next(h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "check-added-large-files")
+    limit = next((int(a.split("=", 1)[1]) for a in hook.get("args", []) if a.startswith("--maxkb=")), 500)
+    excludes = [re.compile(e) for e in (config.get("exclude"), hook.get("exclude")) if e]
+    files = [str(path.relative_to(REPO)) for path in _files("docs")]
+    assert [f for f in files if any(e.search(f) for e in excludes)] == [], "the large-files hook passes over these"
+    assert [f for f in files if -(-(REPO / f).stat().st_size // 1024) > limit] == [], f"past {limit} KB: split it"
+
+
 # ---------------------------------------------------------------- links and citations ----
 
 
@@ -430,13 +443,15 @@ def test_every_repository_path_in_a_code_span_is_a_file_or_one_git_ignores():
 
 
 # The folders docs/architecture/file-map.md names file by file, the checkout's own top among them. Each role's page
-# lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole.
+# lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole. §16's
+# pages are the new engine's sections, one a page, named with it.
 FILE_MAP_FOLDERS = {
     ".",
     ".config/ansible-lint-rules",
     ".config/molecule",
     ".github",
     "callback_plugins",
+    "docs/architecture/engine",
     "filter_plugins",
     "inventory",
     "inventory/group_vars/all",
