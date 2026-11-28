@@ -1,7 +1,7 @@
 """A save of what of a machine's Claude Code sessions exists only there (docs/architecture/engine.md §16.10): `save`
 lists it by the helper's verb export, as the machine's account; the machine's own tar sends those names; `receive`
 unpacks the stream here under hard bounds, plain files and folders alone, 0700 and 0600, with sessions.json beside them.
-`unpack` is claude_sessions_fetch.py's, its bounds unchanged. A failure is a `Failed`, never one of tarfile's errors.
+`unpack` is claude_sessions_fetch.py's, its bounds kept and a header after a header refused; a failure is a `Failed`.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ LONG_HEADERS = (
     tarfile.GNUTYPE_LONGNAME,
     tarfile.GNUTYPE_LONGLINK,
 )
+PAIR = {tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK}
 PART = re.compile(r"[^.\x00-\x1f\x7f][^\x00-\x1f\x7f]*")
 PART_BYTES = 255
 DEPTH = 16
@@ -115,7 +116,8 @@ def _size(count: int) -> str:
 
 class _Header(tarfile.TarInfo):
     """An entry's header, refused in _proc_member, where tarfile reads each one, before it reads more of it than a
-    header needs."""
+    header needs; a long header after another refused there too, but GNU tar's long name and long link, the one pair
+    it writes."""
 
     def _proc_member(self, tarfile_):
         if self.type == tarfile.XGLTYPE:
@@ -124,7 +126,16 @@ class _Header(tarfile.TarInfo):
             raise Stopped(f"the VM sent a header of {_size(self.size)}, more than the {_size(MOST_HEADER)} one needs")
         if self.type == tarfile.GNUTYPE_SPARSE:
             raise Stopped("the VM sent a sparse file, which its tar makes only when asked to")
-        member = super()._proc_member(tarfile_)
+        chain = vars(tarfile_).setdefault("aw_headers", [])
+        if self.type in LONG_HEADERS:
+            if len(chain) > 1 or (chain and {*chain, self.type} != PAIR):
+                raise Stopped("the VM sent a header after a header, which its tar never writes")
+            chain.append(self.type)
+        try:
+            member = super()._proc_member(tarfile_)
+        finally:
+            if self.type in LONG_HEADERS:
+                chain.pop()
         if member.sparse is not None:
             raise Stopped("the VM sent a sparse file, which its tar makes only when asked to")
         return member
@@ -365,6 +376,12 @@ async def receive(
             raise Failed(f"{error}; what arrived before is in {dest}") from None
         except OSError as error:
             raise Failed(f"what came back could not be written in {dest}: {error.strerror or error}") from None
+        except Failed:
+            raise
+        except Exception as error:
+            await held.end()
+            said = _said(await held.result())
+            raise Failed(f"what came back is not a whole archive (unread: {type(error).__name__}){said}") from None
         result = await held.result()
     finally:
         await held.end()
