@@ -15,6 +15,7 @@ and no tool of the agents' server runs vault.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shlex
@@ -88,6 +89,7 @@ STAND_IN = textwrap.dedent(
     if step.get("then") == "kill":
         os.kill(os.getpid(), signal.SIGKILL)
     if step.get("then") == "wait":
+        (plan.parent / f"pid-{run}").write_text(str(os.getpid()))
         print("STAND-IN-EDITOR-OPEN", flush=True)
         for _ in range(300):
             time.sleep(0.1)
@@ -535,4 +537,33 @@ def test_a_put_made_while_the_editor_is_open_is_kept_and_the_document_offered_ag
         assert "Took github_token out of the vault." in output and _plain(where, key) == kept
     else:
         assert status == EXITS["refused"] and _plain(where, key) == {**kept, "github_token": GITHUB}
+    _nothing_left(home, tmp_path)
+
+
+def test_a_folder_an_aw_killed_while_its_editor_was_open_left_is_deleted_by_the_next_vault(home, tmp_path) -> None:
+    _fleet()
+    env, own = _editor(tmp_path, home, {"then": "wait"})
+    killed: list[int] = []
+
+    def kill(_master: int, process) -> None:
+        killed.append(process.pid)
+        process.kill()
+
+    status, _output = _at(home, env, act=_while_open(kill))
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(int((own / "pid-0").read_text()), signal.SIGKILL)
+    assert status == -signal.SIGKILL
+    (left,) = _tmp(tmp_path).iterdir()
+    assert left.name.startswith(f"aw-vault-{killed[0]}-") and _holding(left) == [str(left / "vault.yml")]
+    alive = _tmp(tmp_path) / f"aw-vault-{os.getpid()}-alive"
+    alive.mkdir(mode=0o700)
+    open_to_others = _tmp(tmp_path) / f"aw-vault-{killed[0]}-shared"
+    open_to_others.mkdir()
+    open_to_others.chmod(0o755)
+    ran = run_aw("vault", "--list", home=home, env={"TMPDIR": str(_tmp(tmp_path))})
+    assert ran.returncode == EXITS["done"], ran.stderr
+    assert ran.stderr == vault_verb.SWEPT.format(folder=left) + "\n"
+    assert sorted(each.name for each in _tmp(tmp_path).iterdir()) == sorted([alive.name, open_to_others.name])
+    alive.rmdir()
+    open_to_others.rmdir()
     _nothing_left(home, tmp_path)
