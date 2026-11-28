@@ -199,10 +199,9 @@ def layer_2(part: str) -> tuple[steps.Step, ...]:
 def joined(target: fleet.Target, seen: bool) -> tuple[str, ...]:
     """The VPNs target's record names once Tailscale's plan of members (lib/claude_vm/vpn/) took what its step saw: a
     login or a sign-in under way seen, the record's own list kept, never read from the machine."""
-    from ..refs import VmRef
     from ..vpn import registry as vpns
     from ..vpn import tailscale as family
-    from ..vpn.model import Member, MemberInputs, Vpn
+    from ..vpn.model import Member, MemberInputs, VmRef, Vpn
 
     vpn = Vpn(key=TAILSCALE, name="Tailscale", family=TAILSCALE, role=TAILSCALE, sign_in=True)
     marks = tuple(target.record.joined) if target.record is not None else ()
