@@ -86,11 +86,11 @@ proxmox_api_url: >-
 proxmox_api_headers:
   Authorization: "PVEAPIToken={{ proxmox_api_user }}!{{ proxmox_api_token_id }}={{ proxmox_api_token_secret }}"
 # The certificate the API is checked against, which just init writes: Proxmox's
-# CA, or the node's own where Python refuses that CA (3.13 and later verify
-# strictly, and a Proxmox CA without keyUsage - every Proxmox VE 8 host's - is
-# refused). In the folder of the Proxmox host's hosts.yml - inventory/ for the
-# first host, hosts/<name>/ for another - so each host has its own; never
-# committed. "" where the inventory has no Proxmox host. Not a setting.
+# CA, or the node's own where that CA has no keyUsage (every Proxmox VE 8
+# host's), which Python verifies strictly and refuses. In the folder of the
+# Proxmox host's hosts.yml - inventory/ for the first host, hosts/<name>/ for
+# another - so each host has its own; never committed. "" where the inventory
+# has no Proxmox host. Not a setting.
 proxmox_trust_file: >-
   {{ (hostvars[groups['proxmox'][0]]['inventory_dir'] ~ '/proxmox-trust.pem')
      if groups['proxmox'] | default([]) and hostvars[groups['proxmox'][0]]['inventory_dir'] | default(none)
