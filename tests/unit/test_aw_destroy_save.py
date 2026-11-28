@@ -13,6 +13,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,10 +31,11 @@ from test_aw_routes import _set
 from claude_vm import proxmox
 from claude_vm.engine import destroy, fleet, routes
 from claude_vm.fleet import hosts, paths
+from claude_vm.guest import export
 from claude_vm.hosts.model import Request
 from claude_vm.pve import agent
+from claude_vm.runs import children, model, rundir
 from claude_vm.runs import job as jobs
-from claude_vm.runs import model, rundir
 from claude_vm.schema.words import EXITS
 
 SERVICE = "claude-remote-control"
@@ -157,8 +159,11 @@ class Ctx(SimpleNamespace):
         yield
 
 
-def _destroyed(names: tuple[str, ...], job: jobs.Job, short: Path | None = None, **how: object) -> int:
-    """destroy.delete run in this process against the fleet's host, confirmed, the save on into how's folder."""
+def _destroyed(
+    names: tuple[str, ...], job: jobs.Job, short: Path | None = None, kept: list | None = None, **how: object
+) -> int | str:
+    """destroy.delete run in this process against the fleet's host, confirmed, the save on into how's folder, as a
+    task of its own: its context and the task put in kept, where given; "cancelled at once" where it was cancelled."""
     where = paths.home(REPO)
 
     async def body() -> int:
@@ -167,7 +172,11 @@ def _destroyed(names: tuple[str, ...], job: jobs.Job, short: Path | None = None,
             environ = opened.environ if short is None else {**opened.environ, "HOME": str(short)}
             host = dataclasses.replace(opened, environ=environ)
             given = {"confirmed": ",".join(names), "save": True, "most": MOST, **how}
-            return await destroy.delete(ctx, host, names, destroy.How(**given))
+            run = asyncio.ensure_future(destroy.delete(ctx, host, names, destroy.How(**given)))
+            if kept is not None:
+                kept.extend([ctx, run])
+            await asyncio.wait({run})
+            return "cancelled at once" if run.cancelled() else run.result()
 
     return asyncio.run(body())
 
@@ -305,6 +314,63 @@ def test_a_ctrl_c_during_the_save_stops_again_the_vm_this_run_started(
     assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
     [(_, _, outcome)] = _ends(heard)
     assert outcome == "cancelled"
+
+
+@pytest.mark.parametrize("during", ["reach", "export"])
+def test_a_ctrl_c_the_save_would_outlast_ends_it_at_once_and_stops_the_vm_again(
+    fake, stand, job, heard, tmp_path, monkeypatch, during
+):
+    """Review 109b's q1 and q2: a reach of 60 s, or an export of 60 s, outlasts the run's 30 s grace; each is raced
+    against the Ctrl-C, its ssh ended, Remote Control started again where it was paused, and the VM stopped again."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    if during == "reach":
+
+        async def answer(ctx, host, reach, reached):
+            asyncio.get_running_loop().call_later(0.5, ctx.cancelled.set)
+            await asyncio.sleep(60)
+            return ""
+
+        monkeypatch.setattr(destroy, "_answer", answer)
+    else:
+        _executable(gamma.bin / "tar", "#!/bin/sh\ncat >/dev/null\nsleep 60\n")
+        real = export.save
+
+        async def save(*args, **kwargs):
+            asyncio.get_running_loop().call_later(2.0, kept[0].cancelled.set)
+            return await real(*args, **kwargs)
+
+        monkeypatch.setattr(export, "save", save)
+    began = time.monotonic()
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == EXITS["cancelled"], _ends(heard)
+    assert time.monotonic() - began < 25
+    assert _status(fake, GAMMA) == "stopped" and GAMMA in fake.listed() and children.live(job) == []
+    assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
+    if during == "export":
+        assert _systemctl(gamma)[-2:] == [("start", UNITS[1], True), ("start", UNITS[0], True)]
+
+
+def test_a_body_the_run_ends_at_once_still_stops_again_the_vm_it_started(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """At the grace's end, or at a signal, the run cancels its body and waits SETTLE seconds for it: the VM this run
+    started is stopped again within them, and the cancellation goes on."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+
+    async def answer(ctx, host, reach, reached):
+        asyncio.get_running_loop().call_later(0.5, kept[1].cancel)
+        await asyncio.sleep(60)
+        return ""
+
+    monkeypatch.setattr(destroy, "_answer", answer)
+    began = time.monotonic()
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == "cancelled at once"
+    assert time.monotonic() - began < 25
+    sent = [entry["path"].rpartition("/")[2] for entry in fake.writes() if entry["method"] == "POST"]
+    assert sent == ["start", "stop"], sent
 
 
 def test_a_vm_whose_connection_this_computer_cannot_make_is_kept_never_deleted_unsaved(
