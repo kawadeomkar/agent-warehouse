@@ -500,7 +500,10 @@ once the editor ends, however it ends, any file the editor kept beside the docum
 value, the text after the colon without the spaces around it, as `settings edit` reads its lines; an empty value or a
 line taken out takes that secret out. A line that is no `name: value`, a name the document does not hold (said by the
 name alone, where it has a name's shape), a name given twice, and a value not of its kind (never said) are said by
-their numbers and the document offered again, written to a new folder; once none is refused, every change is one
-`sealed.write` of the whole map, compare-and-swap on the map read. The document is the one file that ever holds the
+their numbers and the document offered again, written to a new folder; once none is refused, its changes to what it
+showed are one `sealed.write` of the whole map, compare-and-swap on the map last read. Where another command wrote the
+vault meanwhile (`sealed.Changed`), nothing is written: the vault is read again, that is said, and the document is
+offered again as left, its changes still those made to what it first showed, written over the vault as it is then, so
+the other command's write of another secret is kept; `n` writes nothing. The document is the one file that ever holds the
 values in the clear: on a disk that is not encrypted it can outlive its deletion. No tool of the agents' server runs
 `vault`. `tests/unit/test_aw_vault_verb.py` holds it.
