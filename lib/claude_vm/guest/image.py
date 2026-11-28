@@ -1,5 +1,5 @@
 """What a golden image carries, declared once: the steps that build one, the play that makes it a machine of no one,
-and the key it is selected by, a digest of the settings it is built with and of every file those steps read
+and the key it is selected by, a digest of its options, the files its plays run and its layer-2 steps' own sources
 (docs/architecture/engine.md §16.10). Standard library and today's golden.py at import; layer 1, layer 2 and yaml
 inside the functions that use them."""
 
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import json
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
@@ -36,6 +37,8 @@ GENERALIZE = REPO / "playbooks" / "generalize.yml"
 ACCOUNT_VARIABLE = "vm_user"
 CONTAINER_VARIABLE = "claude_vm_golden_container"
 GENERALIZE_NAMES = frozenset({ACCOUNT_VARIABLE, CONTAINER_VARIABLE})
+OPENING = ("vars", "pre_tasks")
+IMPORTS = ("ansible.builtin.import_tasks", "ansible.builtin.include_tasks")
 
 
 class Refused(ValueError):
@@ -133,18 +136,50 @@ def sources(repo: Path = REPO) -> tuple[Path, ...]:
     )
 
 
+def image_mode(repo: Path = REPO) -> dict[str, object]:
+    """What of the system play runs under TAG, as parsed: its variables, its opening tasks and the tasks tagged TAG."""
+    import yaml
+
+    (play,) = yaml.safe_load((repo / system.PLAY.relative_to(REPO)).read_text())
+    tagged = [task for task in play.get("tasks") or () if TAG in (task.get("tags") or ())]
+    return {**{part: play.get(part) for part in OPENING}, "tasks": tagged}
+
+
+def _imported(items: object) -> list[str]:
+    return [task[name] for task in golden.tasks(items) for name in IMPORTS if isinstance(task.get(name), str)]
+
+
+def files(repo: Path = REPO) -> list[Path]:
+    """Every file the key hashes: what each part's image entry reaches, the scrub, the generalise play, each tasks
+    file the image mode or the generalise play imports, and every layer-2 step's source."""
+    import yaml
+
+    mode = image_mode(repo)
+    generalize = repo / GENERALIZE.relative_to(REPO)
+    (play,) = yaml.safe_load(generalize.read_text())
+    named = [*_imported(mode["pre_tasks"]), *_imported(mode["tasks"]), *_imported(play.get("tasks"))]
+    reached = {path for part in PARTS for path in golden.reached(part, repo=repo)}
+    found = {*reached, *(repo / each for each in golden.SCRUB), generalize, *sources(repo)}
+    found |= {generalize.parent / name for name in named}
+    missing = sorted(str(path.relative_to(repo)) for path in found if not path.is_file())
+    if missing:
+        raise ValueError(f"{', '.join(missing)}, which an image's steps run, does not exist")
+    return sorted(found)
+
+
 def key(settings: Mapping[str, Value], *, secrets: Iterable[Secret] = (), repo: Path = REPO) -> str:
-    """The image's digest, golden.golden_key's: golden.toolchain_digest of options(settings) and the source of every
-    layer-2 step. Refused, by the options' names, where one holds a secret the run opened."""
+    """The image's digest, golden.golden_key's: every file files() names, image_mode() and options(settings). Refused,
+    by the options' names, where one holds a secret the run opened."""
     made = options(settings, repo)
     named = secret_options(made, secrets)
     if named:
         raise Refused(f"{', '.join(named)} holds a secret the run opened, and an image is every clone's: none is made")
-    digest = hashlib.sha256(b"image/1\n")
-    digest.update(f"{golden.toolchain_digest(made, repo=repo)}\n".encode())
-    for path in sources(repo):
+    digest = hashlib.sha256(b"image/2\n")
+    for path in files(repo):
         held = hashlib.sha256(path.read_bytes()).hexdigest()
         digest.update(f"{path.relative_to(repo).as_posix()}\0{held}\n".encode())
+    for part in (image_mode(repo), made):
+        digest.update(json.dumps(part, sort_keys=True, separators=(",", ":"), default=str).encode() + b"\n")
     return digest.hexdigest()
 
 

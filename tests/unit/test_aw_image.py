@@ -3,9 +3,10 @@
 An image is declared once: build_steps names what runs against a build machine - the system play under the tag image,
 which imports the image entries of common and dev_tools and nothing else, then layer 2's Claude Code install - and
 generalize makes the machine one of no one by today's scrub (playbooks/tasks/golden_generalize.yml), run as a play of
-its own through layer1.run. The key an image is selected by is golden.toolchain_digest of the options the image's steps
-are given, with the source of every layer-2 step added: two builds of the same settings give one key, and a changed
-option or install step another.
+its own through layer1.run. The key an image is selected by hashes what those steps run: the files the parts' image
+entries reach, the scrub, the generalise play and what it imports, the system play's image mode, every layer-2 step's
+source, and the options the steps are given. Two builds of the same settings give one key, and a changed option, play
+or install step another; no file of today's claude_code role is read, since no step of an image runs one.
 
 test_golden.py's holds are carried for the new steps (that test stays as it is, over the real roles): the image entries
 the play runs pass its guard (no machine's name, no vault name, no no_log option, no lookup but a file of the role's
@@ -261,16 +262,63 @@ def test_a_setting_no_image_step_reads_leaves_the_key(where) -> None:
 
 
 def _copy(tmp_path: Path) -> Path:
-    """A copy of what the key reads, to change one file of."""
-    for path in [*golden.files(), *image.sources()]:
+    """A copy of what the key reads, to change one file of: no file of claude_code's role but its argument specs,
+    so the key is made with today's install files gone, as K28 deletes them."""
+    specs = [REPO / "roles" / role / "meta" / "argument_specs.yml" for role in golden.BAKED]
+    for path in [*image.files(), *specs, system.PLAY]:
         copied = tmp_path / path.relative_to(REPO)
         copied.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(path, copied)
-    for role in golden.BAKED:
-        copied = tmp_path / "roles" / role / "meta" / "argument_specs.yml"
-        copied.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(REPO / "roles" / role / "meta" / "argument_specs.yml", copied)
     return tmp_path
+
+
+def test_the_key_reads_the_files_the_image_s_steps_run_and_none_of_today_s_install() -> None:
+    held = image.files()
+    plays = REPO / "playbooks"
+    run = {image.GENERALIZE, plays / "tasks" / "remote_tmp.yml", REPO / golden.SCRUB[0], *image.sources()}
+    assert run <= set(held)
+    assert {path for part in image.PARTS for path in golden.reached(part)} <= set(held)
+    # Claude Code is layer 2's: no file of today's role is run by an image's step, and the play's converge is no step.
+    assert not [path for path in held if path.is_relative_to(REPO / "roles" / "claude_code")]
+    assert system.PLAY not in held
+    mode = image.image_mode()
+    assert set(mode) == {"vars", "pre_tasks", "tasks"}
+    assert [task["ansible.builtin.import_role"]["name"] for task in mode["tasks"]] == list(image.PARTS)
+
+
+def _changed(path: Path, before: str, after: str) -> None:
+    text = path.read_text()
+    assert text.count(before) == 1, before
+    path.write_text(text.replace(before, after))
+
+
+@pytest.mark.parametrize(
+    ("changed", "before", "after"),
+    [
+        ("playbooks/generalize.yml", "  tasks:\n", "  tasks:\n    - ansible.builtin.ping:\n"),
+        ("playbooks/tasks/remote_tmp.yml", "\n", "\n\n"),
+        ("playbooks/system.yml", "      tags: [image, never]\n", "      tags: [image, never]\n      when: true\n"),
+        ("playbooks/system.yml", "  pre_tasks:\n", "  pre_tasks:\n    - ansible.builtin.ping:\n      tags: [always]\n"),
+    ],
+    ids=["the generalise play", "root's temporary directory", "an image import", "an opening task"],
+)
+def test_a_changed_play_an_image_runs_gives_another_key(where, tmp_path, changed, before, after) -> None:
+    settings = _settings(where)
+    repo = _copy(tmp_path / "repo")
+    before_key = image.key(settings, repo=repo)
+    text = (repo / changed).read_text()
+    (repo / changed).write_text(text.replace(before, after, 1))
+    assert (repo / changed).read_text() != text
+    assert image.key(settings, repo=repo) != before_key
+
+
+def test_a_change_to_the_play_s_converge_alone_leaves_the_key(where, tmp_path) -> None:
+    settings = _settings(where)
+    repo = _copy(tmp_path / "repo")
+    before = image.key(settings, repo=repo)
+    play = repo / "playbooks" / "system.yml"
+    _changed(play, "      tags: [vscode_server]\n", "      tags: [vscode_server, editors]\n")
+    assert image.key(settings, repo=repo) == before
 
 
 def test_a_changed_install_step_gives_another_key_and_a_file_no_step_reads_does_not(where, tmp_path) -> None:
@@ -279,7 +327,9 @@ def test_a_changed_install_step_gives_another_key_and_a_file_no_step_reads_does_
     before = image.key(settings, repo=repo)
     assert before == image.key(settings)
     assert image.sources(repo) == (repo / "lib" / "claude_vm" / "guest" / "layer2" / "claude_install.py",)
-    (repo / "roles" / "claude_code" / "tasks" / "login.yml").write_text("---\n[]\n")
+    unread = repo / "roles" / "claude_code" / "tasks" / "install.yml"
+    unread.parent.mkdir(parents=True, exist_ok=True)
+    unread.write_text("---\n[]\n")
     assert image.key(settings, repo=repo) == before
     step = image.sources(repo)[0]
     step.write_text(step.read_text() + "\n")
