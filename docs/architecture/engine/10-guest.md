@@ -24,8 +24,15 @@ its end. What comes after the script is the verb's own standard input, which it 
 stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error and exit
 status 2, nothing executed. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
-(`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below; each script packs
-its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files), so that the probe's,
+(`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below; and
+`claude_sessions_info`, `claude_sessions_copy` and `git_checkouts_info`, today's modules of `playbooks/library/` by
+those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
+Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
+spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
+`exit_json` or `fail_json`, one JSON document, exit 0 or 1), for `aw code`'s handoff
+([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); each script packs
+its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files, `MODULES` one of today's
+modules with the module_utils it imports), so that the probe's,
 which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
 refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
 exit status 2, nothing run. The sources are read by `sources()` alone, the one function of `lib/claude_vm/` outside `status/` that

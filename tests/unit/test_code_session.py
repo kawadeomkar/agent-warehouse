@@ -2413,6 +2413,19 @@ def test_no_window_run_reads_or_writes_the_developer_s_claude_code(tmp_path):
     )
     source = inspect.getsource(_start)
     assert '"HOME": str(tmp_path)' in source and '"CLAUDE_CONFIG_DIR": str(config)' in source
+    # aw code's handoff (test_aw_handoff.py): this machine's Claude Code is CLAUDE_CONFIG_DIR's, in the test's own
+    # directory; the VM's is a stand-in machine's home there, its claude a stand-in beside it.
+    handoff = (REPO / "tests" / "unit" / "test_aw_handoff.py").read_text()
+    [world] = [node for node in ast.parse(handoff).body if isinstance(node, ast.FunctionDef) and node.name == "world"]
+    source = ast.get_source_segment(handoff, world)
+    for line in (
+        "root = tmp_path.resolve()",
+        'here = root / "here" / ".claude"',
+        'monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(here))',
+        'monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)',
+        'claude = machine.home / ".local" / "bin" / "claude"',
+    ):
+        assert line in source, line
 
 
 # What the provision scenario pins into its ephemeral directory on every run of code.yml: the VS Code settings file,
