@@ -712,8 +712,8 @@ def _saved_line(saved) -> str:
 
 async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, started: bool):
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
-    the road through the host is what does not answer (§16.4). A VM this run started is waited for, up to SSHD, or
-    Failed once the run is stopping."""
+    the road through the host is what does not answer, or where this computer cannot make its connection (§16.4). A
+    VM this run started is waited for, up to SSHD, or Failed once the run is stopping."""
     import asyncio
     import contextlib
     import time
@@ -728,7 +728,7 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
     except routes.Unusable as unusable:
         raise Kept(unusable.sentence, road=True) from None
     except routes.Refused as refused:
-        return one_line(refused.sentence, 300)
+        raise Kept(f"{one_line(refused.sentence, 300).rstrip('.')}, so nothing was dialled") from None
     end = time.monotonic() + (SSHD if started else 0.0)
     while True:
         if ctx.cancelled.is_set():

@@ -716,7 +716,9 @@ line that answers it, exit 1. In the run, the live view made first:
   `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
   changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
   memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted,
-  with `aw destroy <name>` and `destroy_save_sessions: false` as the ways on. A VM that does not answer is deleted,
+  with `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer
+  cannot make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control
+  directory, an ssh that would not go through the hop), said with that refusal. A VM that does not answer is deleted,
   said unsaved, with what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is what
   fails (`route.py`'s `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`)
   `prohibited`, `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once
@@ -753,10 +755,10 @@ names typed; a Ctrl-C during the deletion; a VM owned again after a stop that ch
 without the fake, the names' validator, the question's words and what takes it, and the override's rule.
 `tests/unit/test_aw_destroy_save.py` holds the save on F30's stand-in machines planted on the fake's VMs: two sessions
 saved as they were and the VM deleted, Remote Control paused as root; a save that fails, and a VM that stops answering
-part way, kept with Remote Control resumed; a stopped VM started for it and stopped again, the listing's lag on, and at
-a Ctrl-C during its start or its sshd's wait, under a shield that refuses as the run's does; a VM unreached under
-`direct` deleted unsaved, and under `host` deleted or kept by the hop's forward; the road's table, a changed host key
-never waited for, and the folder and size refused before anything is sent.
+part way, kept with Remote Control resumed; one whose connection the route refuses, kept; a stopped VM started for it
+and stopped again, the listing's lag on, and at a Ctrl-C during its start or its sshd's wait, under a shield that
+refuses as the run's does; a VM unreached under `direct` deleted unsaved, and under `host` deleted or kept by the hop's
+forward; the road's table, a changed host key never waited for, and the folder and size refused before anything is sent.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no

@@ -307,6 +307,25 @@ def test_a_ctrl_c_during_the_save_stops_again_the_vm_this_run_started(
     assert outcome == "cancelled"
 
 
+def test_a_vm_whose_connection_this_computer_cannot_make_is_kept_never_deleted_unsaved(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """Route.targets' refusal is this computer's, nothing dialled: the VM is kept, the refusal said, never stopped."""
+    stand.on(ALPHA, "alpha")
+    refusal = "alpha (VMID 9010)'s vm_ssh_options cannot be read: client.yml unreadable"
+
+    async def targets(self, machines):
+        raise routes.Refused(refusal)
+
+    monkeypatch.setattr(routes.Route, "targets", targets)
+    written = len(fake.writes())
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved") == EXITS["failed"]
+    assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running" and fake.writes(written) == []
+    [(_, text, outcome)] = _ends(heard)
+    assert outcome == "failed" and text.startswith(f"{KEPT} - its Claude Code sessions could not be saved"), text
+    assert f"({refusal}, so nothing was dialled)" in text and "destroy_save_sessions: false" in text, text
+
+
 def test_a_vm_unreached_under_direct_is_deleted_said_unsaved(fake, stand, job, heard, tmp_path):
     stand.on(ALPHA, "alpha")
     _nowhere(fake, ALPHA)
