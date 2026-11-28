@@ -196,13 +196,14 @@ def _words(ctx: Context, name: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def wanted(ctx: Context) -> Wanted:
+def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
     """The settings, held: a method of none of METHODS, a machine name that is no DNS label and the method key with no
-    key refused by name, where Tailscale is chosen, before anything is read."""
+    key refused by name, where Tailscale is chosen, before anything is read. keyless: the store's key never read, nor
+    the method key refused for want of one, for a sign-in, which sends no key."""
     name = _setting(ctx, "vm_name")
     if not isinstance(name, str) or not name or name.splitlines() != [name]:
         raise Failed("vm_name is the machine's name, one line")
-    held, client = _key(ctx.settings)
+    held, client = (None, False) if keyless else _key(ctx.settings)
     if held is not None:
         # §16.10
         ctx.job.redact(held)
@@ -218,7 +219,7 @@ def wanted(ctx: Context) -> Wanted:
                 " machine name: it must be one DNS label - letters, digits and hyphens, at most 63, not starting or"
                 " ending with a hyphen."
             )
-        if method == "key" and held is None:
+        if method == "key" and held is None and not keyless:
             raise Failed(
                 f"tailscale_auth_method is key, but tailscale_auth_key is empty, so {name} has nothing to join with."
                 " Put a key in the store, or set tailscale_auth_method to auto or web for the web login."
