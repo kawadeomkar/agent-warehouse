@@ -100,3 +100,98 @@ tests (`just test engine`) run there on Ubuntu and on a hosted macOS runner, eac
 3.14, so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
 in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
 from forks; keep it that way.
+
+## A throwaway host
+
+The engine being built for 3.0 is tried against a real Proxmox VE 9 host before it replaces the playbooks. That host
+is a throwaway one: it holds nothing of your fleet, and it is never the host your own VMs live on. Every step below
+makes only the engine's own objects under its default names, and the last ones remove them again by the IDs their
+records hold.
+
+**Where the program runs.** From a checkout on a throwaway Linux VM that reaches the host's API (port 8006), its root
+SSH and its VMs' network directly, never from the computer that holds your keys. Run `just install` there once. The
+checkout's own `.aw/` is the trial's fleet folder, or set `AGENT_WAREHOUSE_HOME` to a scratch folder of its own. Run
+the program as `tools/env-run python -I tools/aw <words>`. Root on the host is reached through your own SSH agent,
+forwarded to that VM for these calls alone, with keepalives:
+
+```bash
+ssh -o ForwardAgent=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 <vm> 'cd <checkout> && <the step>'
+```
+
+A step can print nothing for minutes. A session left silent that long may be dropped on the way, and the forwarded
+agent goes with it, so that the run's own root SSH reaches nothing. The keepalives keep the session open. No key is
+made on the VM, and no line is added to root's `authorized_keys`.
+
+**The look first, read only.** Before anything is made, read the host as root and stop if any name or ID the run uses
+is already taken. Note what else is there, so that the look at the end can be compared with it. The engine's default
+names are:
+
+| What | Default |
+|---|---|
+| The API token's user and token | `agent-warehouse@pve`, `agent-warehouse@pve!aw` |
+| The roles | `AgentWarehouse` (on the pool, the storage, the bridge and the node) and `AgentWarehouseAudit` (`VM.Audit` alone, on `/vms`) |
+| The pool | `aw-fleet` |
+| The base template | VMID 9000, named `ubuntu-24.04-cloudinit` |
+| The image directory | `/var/lib/vz/aw-images` |
+| The label on each VM | `agent-warehouse` |
+
+Pick a VM name of the trial's own, `m2-trial` say, and look for it too.
+
+**The run**, each line one step on the VM. `<node>` is the host's node name, `<host>` its address, and the key is the
+one your agent holds that reaches root:
+
+```bash
+tools/env-run python -I tools/aw settings destroy_save_sessions --value false
+tools/env-run python -I tools/aw settings destroy_release --value false
+tools/env-run python -I tools/aw settings vm_ssh_public_keys --value "<the public line of that key, from ssh-add -L>"
+tools/env-run python -I tools/aw init --print-commands --storage local-lvm --bridge vmbr0 --set proxmox_node=<node> > access.sh
+ssh root@<host> sh -s -- --storage local-lvm --bridge vmbr0 --dry-run < access.sh
+(umask 077; ssh root@<host> sh -s -- --storage local-lvm --bridge vmbr0 < access.sh > .aw/token.secret 2> access.err)
+tools/env-run python -I tools/aw init --no-prompt --address <host> --token-secret-file .aw/token.secret --storage local-lvm --bridge vmbr0
+rm .aw/token.secret
+tools/env-run python -I tools/aw settings vm_ssh_route --value direct --host pve
+tools/env-run python -I tools/aw init --check
+tools/env-run python -I tools/aw deploy --only template
+tools/env-run python -I tools/aw deploy m2-trial --only provision
+tools/env-run python -I tools/aw deploy m2-trial --only configure --tags common
+tools/env-run python -I tools/aw status
+tools/env-run python -I tools/aw destroy m2-trial --confirm=m2-trial
+```
+
+- The two destroy settings are off because the trial VM has no sessions to save and no sign-ins to release.
+- The VM's key is set before `init`, or `init`'s checks end with a `!!` line. The route is set once `init` has made
+  the host `pve`, since a setting kept for each host is refused before that host exists.
+- `init` with nobody asked makes nothing on Proxmox. The objects come from the script `--print-commands` prints, run
+  as root: first with `--dry-run`, which lists its commands, then for real. The real run prints the token's secret
+  alone on standard output, straight into a file of mode 0600 that `init` reads and you then remove. Its standard error
+  holds a `+` line for each command it ran: keep it, it is the record of the roles and grants.
+- `init --check` then prints only `ok` lines.
+- A second `deploy --only template` or `--only provision` changes nothing.
+- A whole `deploy m2-trial --only configure` also runs layer 2's parts, which want `github_username` set.
+
+**The removal, by the records.** Remove only what the trial's records say it made, each by the name or ID they hold,
+never by a default name:
+
+- The access script's `+` lines name the pool, the two roles, the user, the token and the ten grants.
+- The host's `host.yml` (`made`) names the pool, the user and the token, and then the image file and the template
+  the build made, by ID.
+
+Remove them as root in this order:
+
+```bash
+pveum acl delete <path> --users agent-warehouse@pve --roles <role>        # each of the ten grants, then for the token:
+pveum acl delete <path> --tokens 'agent-warehouse@pve!aw' --roles <role>
+pveum user token remove agent-warehouse@pve aw
+pveum user delete agent-warehouse@pve                                     # only once it holds no other token
+pveum role delete AgentWarehouse
+pveum role delete AgentWarehouseAudit
+qm destroy 9000 --purge 1 --destroy-unreferenced-disks 1                  # once its name and template: 1 are checked
+pveum pool delete aw-fleet                                                # only once it has no members
+rm /var/lib/vz/aw-images/ubuntu-24.04-minimal-cloudimg-amd64.img
+rmdir /var/lib/vz/aw-images                                               # only once it is empty
+```
+
+Remove the image tool only where the build's record says that run installed it. Then look again: the host must hold
+what the first look found and nothing of the trial's. A build that fails part way can leave its download in the image
+directory as a `.part` file that no record names, and the look again is what finds it. Last, drop the checkout and
+take the VM down, since it held your forwarded agent.
