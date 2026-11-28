@@ -1630,15 +1630,21 @@ def _python_reporting(tmp_path: Path, version: str, name: str = "python") -> Pat
     return python
 
 
-# The floor's sentence: Python 3.13, which the program aw and ansible-core 2.22 need, and the two ways out.
+# The floor, requires-python: the versions the refusal's cases take are read from it, so the case that applies the
+# floor is held to it as its sentence is.
+MAJOR, MINOR = _floor()
+FLOOR = f"{MAJOR}.{MINOR}"
+BELOW = [f"{MAJOR}.{MINOR - 1}.7", "3.10.14", "3.9.6"]
+AT_OR_ABOVE = [f"{FLOOR}.0", f"{MAJOR}.{MINOR + 1}.2", f"{MAJOR}.{MINOR + 2}.1"]
+# The floor's sentence: Python 3.13, which the program aw needs, and the two ways out.
 BELOW_THE_FLOOR = (
-    "error: [{named}] is Python {version}, and this project needs Python 3.13 or later, as its program aw and"
-    " ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring"
-    " none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv."
+    "error: [{named}] is Python {version}, and this project needs Python " + FLOOR + " or later, as its program aw"
+    " does: make a virtualenv of Python " + FLOOR + " or later and activate it or name it with PYTHON, or bring none"
+    " - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv."
 )
 
 
-@pytest.mark.parametrize("version", ["3.12.7", "3.10.14", "3.9.6"])
+@pytest.mark.parametrize("version", BELOW)
 @pytest.mark.parametrize("given", ["PYTHON", "python3"])
 def test_install_refuses_a_virtualenv_below_the_floor_before_uv_starts(tmp_path: Path, version, given) -> None:
     # Named by PYTHON, or python3 as this directory's shell finds it when that is a virtualenv: said by what it was
@@ -1658,7 +1664,7 @@ def test_install_refuses_a_virtualenv_below_the_floor_before_uv_starts(tmp_path:
     assert _runs(tmp_path, "uv") == [] and _runs(tmp_path, "ansible-galaxy") == []
 
 
-@pytest.mark.parametrize("version", ["3.13.0", "3.14.2", "3.15.1"])
+@pytest.mark.parametrize("version", AT_OR_ABOVE)
 def test_install_takes_a_virtualenv_at_or_above_the_floor(tmp_path: Path, version: str) -> None:
     python = _python_reporting(tmp_path, version)
     _stand_in(tmp_path / "bin", "ansible-galaxy", NOT_THE_PINS)
@@ -2281,6 +2287,16 @@ def test_env_run_refuses_a_python_that_is_no_virtualenv(tmp_path: Path, args: li
     result = _env_run(*args, python=str(python))
     assert result.returncode != 0 and result.stdout == ""
     assert f"error: [{python}] is not the Python of a virtualenv" in result.stderr
+
+
+def test_env_run_s_way_out_makes_a_virtualenv_the_floor_takes(tmp_path: Path) -> None:
+    # python3 -m venv makes one of whatever python3 is: 3.12 on Ubuntu 24.04, 3.9 from macOS's own, which the floor
+    # then refuses. uv makes one of the floor's Python, and first-deploy.md gives the same line.
+    way_out = f"uv venv --python {FLOOR} ~/.virtualenvs/agent-warehouse"
+    result = _env_run("--bin", python=str(_not_a_virtualenv(tmp_path)))
+    assert result.returncode != 0
+    assert f"  {way_out}" in result.stderr.splitlines(), result.stderr
+    assert f"(`{way_out}`)" in (REPO / "docs" / "getting-started" / "first-deploy.md").read_text()
 
 
 def test_env_run_names_a_tool_the_environment_lacks() -> None:
