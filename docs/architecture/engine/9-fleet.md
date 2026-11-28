@@ -472,21 +472,21 @@ and `vault`), started while no lock is held, every descriptor but its standard s
 key), so the program ignores them, and a SIGTERM or a SIGHUP is passed on to the editor and raised as `Stopped` once it
 has ended, so that its caller deletes what it wrote for it before it ends. `held()` notes them for a caller's longer
 block, from before it writes the file to after it deletes it, so that no stop ends the program between; it does not
-block them, since a child inherits a blocked signal and the editor would never see one. An editor that cannot be run, ends with
-another status or by a signal, or leaves no UTF-8 text is a `Refused`, one sentence, with nothing written.
-`private(words)` is the words for a document of secrets: where the program, by its name, is `vi`, `vim`, `nvim`,
-`view`, `vim.basic` or `vim.tiny`, it is run with `-i NONE -n -c 'setlocal noundofile nobackup'`, so that it keeps no
-viminfo or ShaDa file (whose registers and history would hold a line taken out or a value changed, in the clear, in
-the person's home), no swap file, no undo file and no backup. Another editor's own history, backup or recovery files
-(emacs's backups, VS Code's hot exit) are the person's to turn off; `settings edit`, whose document holds no secret,
-runs the editor as given.
+block them, since a child inherits a blocked signal and the editor would never see one. An editor that cannot be run,
+ends with another status or by a signal, or leaves no UTF-8 text is a `Refused`, one sentence, with nothing written.
+`private(words)` is the words for a document of secrets: where the program, by its name, is `vi`, `vim`, `nvim`, `view`,
+`vim.basic` or `vim.tiny`, it is run with `-i NONE -n -c 'setlocal noundofile nobackup'`, so that it keeps no viminfo or
+ShaDa file (whose registers and history would hold a line taken out or a value changed, in the clear, in the person's
+home), no swap file, no undo file and no backup. Another editor's own history, backup or recovery files (emacs's
+backups, VS Code's hot exit) are the person's to turn off; `settings edit`, whose document holds no secret, runs the
+editor as given.
 
 **The vault verb: `vault_verb.py`.** `vault` is `vault`'s handler; it is no run, makes no job and takes no lock of a
 run, as today's `just vault` takes none: each write is one write of the whole vault through `sealed.py`, under the short
 lock that takes itself. It opens the vault with the key `vaultkey.open` finds from `vault_key_file` and
 `vault_key_command`, and the host whose own secret `token` is, `--host`'s or the current one, reached as `settings`
-reaches it; with no `vault.age` it says today's `vault.1`, the file missing and `aw init`, with `--host <name>` where one
-was given. `--list` says each name of the closed list set or not set (a host's `token` for its host, a machine's for
+reaches it; with no `vault.age` it says today's `vault.1`, the file missing and `aw init`, with `--host <name>` where
+one was given. `--list` says each name of the closed list set or not set (a host's `token` for its host, a machine's for
 the machines that have one), with `--host` that host's own alone, never a value. `vault <name>` checks the name before
 anything is read, then puts one value, read from `--file` (one line's end taken off, at most 8 KiB, a file other
 accounts can read said in a warning, the file never named back, since a secret pasted there would be on the screen) or
@@ -497,19 +497,20 @@ takes one out, and one not there is said. A name of an adopted machine's is refu
 `--file` and `--remove`, one of the two, `--list` alone). With no name, and only at a terminal, refused before anything
 is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
 its description, as `name: value`, a secret not set as `name:`, to `vault.yml` at 0600 in a folder of its own that
-`tempfile.mkdtemp` makes, runs the editor on it (vi and vim as `private` gives them, above), and deletes the folder
-once the editor ends, however it ends, any file the editor kept beside the document with it, a SIGTERM or SIGHUP held
-off meanwhile (`editor.held`). The folder is named `aw-vault-<pid>-<random>` for the program's process: an `aw` killed
-by SIGKILL, which no process can catch, leaves it, and each `aw vault` after deletes each such folder that is the
-person's own, at 0700, and whose pid is no process now (`os.kill(pid, 0)`: a pid of another account's, or used again,
-keeps it, so a live run's is never deleted; never by age), and says so; the document as left is held in memory meanwhile. Each line is a name, a colon and its
-value, the text after the colon without the spaces around it, as `settings edit` reads its lines; an empty value or a
-line taken out takes that secret out. A line that is no `name: value`, a name the document does not hold (said by the
-name alone, where it has a name's shape), a name given twice, and a value not of its kind (never said) are said by
-their numbers and the document offered again, written to a new folder; once none is refused, its changes to what it
-showed are one `sealed.write` of the whole map, compare-and-swap on the map last read. Where another command wrote the
-vault meanwhile (`sealed.Changed`), nothing is written: the vault is read again, that is said, and the document is
-offered again as left, its changes still those made to what it first showed, written over the vault as it is then, so
-the other command's write of another secret is kept; `n` writes nothing. The document is the one file that ever holds the
-values in the clear: on a disk that is not encrypted it can outlive its deletion. No tool of the agents' server runs
-`vault`. `tests/unit/test_aw_vault_verb.py` holds it.
+`tempfile.mkdtemp` makes, runs the editor on it (vi and vim as `private` gives them, above), and deletes the folder once
+the editor ends, however it ends, any file the editor kept beside the document with it, a SIGTERM or SIGHUP held off
+meanwhile (`editor.held`). The folder is named `aw-vault-<pid>-<random>` for the program's process: an `aw` killed by
+SIGKILL, which no process can catch, leaves it, and each `aw vault` after deletes each such folder that is the person's
+own, at 0700, and whose pid is no process now (`os.kill(pid, 0)`: a pid of another account's, or used again, keeps it,
+so a live run's is never deleted; never by age), and says so; the document as left is held in memory meanwhile. Each
+line is a name, a colon and its value, the text after the colon without the spaces around it, as `settings edit` reads
+its lines; an empty value or a line taken out takes that secret out. A line that is no `name: value`, a name the
+document does not hold (said by its line alone, since the text before a colon may be part of a password pasted there), a
+name given twice, and a value not of its kind (never said) are said by their numbers and the document offered again,
+written to a new folder; once none is refused, its changes to what it showed are one `sealed.write` of the whole map,
+compare-and-swap on the map last read. Where another command wrote the vault meanwhile (`sealed.Changed`), nothing is
+written: the vault is read again, that is said, and the document is offered again as left, its changes still those made
+to what it first showed, written over the vault as it is then, so the other command's write of another secret is kept;
+`n` writes nothing. The document is the one file that ever holds the values in the clear: on a disk that is not
+encrypted it can outlive its deletion. No tool of the agents' server runs `vault`. `tests/unit/test_aw_vault_verb.py`
+holds it.

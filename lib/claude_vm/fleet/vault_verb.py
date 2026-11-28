@@ -68,7 +68,7 @@ MEANWHILE = (
 )
 AGAIN_MEANWHILE = "Open it again, to write its changes over the vault as it is now? [Y/n] "
 NOT_A_LINE = "not one secret's name, then a colon and its value"
-NOT_HERE = "{name} is no secret of this document, which holds {names}"
+NOT_HERE = "the text before its colon names no secret of this document, which holds {names}"
 TWICE = "{name} is given on line {first} too: give it once"
 NOT_OF_ITS_KIND = "that value of {name} is not {kind}"
 HEAD = (
@@ -328,7 +328,7 @@ def changes(
         if not colon or not patterns.full("secret_name", name) or len(name) > secrets.SAID_MOST:
             refusals.append(f"line {number}: {NOT_A_LINE}")
         elif name not in listed:
-            refusals.append(f"line {number}: {NOT_HERE.format(name=name, names=', '.join(listed))}")
+            refusals.append(f"line {number}: {NOT_HERE.format(names=', '.join(listed))}")
         elif name in seen:
             refusals.append(f"line {number}: {TWICE.format(name=name, first=seen[name])}")
         elif value and not secrets.held(listed[name], value):
