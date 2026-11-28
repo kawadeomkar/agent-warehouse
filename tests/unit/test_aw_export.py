@@ -11,9 +11,11 @@ up. test_release.py and test_session_handoff.py are unchanged and still hold tod
   folder no Claude Code names so left out; the manifest read where editor_files_dir puts it; a machine with none of its
   own makes no folder; past destroy_sessions_max_size the save fails and keeps what arrived.
 - The receiver, whatever the machine sends: a FIFO and a link left out; a huge header, a global one, a sparse file and
-  more than the bound in all stop it; a name outside the folder never written; silence past idle and a save past its
-  whole time end it; a name that did not arrive, an exit of tar's but 0 and 1, ssh's 255 and a stream that is no whole
-  archive fail it; none of tarfile's errors ever escapes; the machine's home is never changed.
+  more than the bound in all stop it, and so does a long header after another (a chain tarfile would recurse into),
+  but GNU tar's long name and long link; a name outside the folder never written; silence past idle and a save past
+  its whole time end it; a name that did not arrive, an exit of tar's but 0 and 1, ssh's 255 and a stream that is no
+  whole archive fail it, a sparse number that is no number among them; neither tarfile's errors nor any other of
+  reading the stream ever escapes, and save answers NotSaved; the machine's home is never changed.
 - The copies: unpack gives the stream today's module is given the same result, and the same files; the verb's list
   is today's module's on the keys a save reads; the utilities it carries are today's, word for word.
 - The verb's script: its own file, Python 3.10, refusing what it is not asked, starting, writing and reaching nothing.
@@ -184,6 +186,32 @@ def _sparse_gnu() -> bytes:
     return member.tobuf(tarfile.GNU_FORMAT) + b"\0" * 1024
 
 
+def _chain(fmt: int, count: int) -> bytes:
+    """count long headers of fmt's kind, one after another, each a whole one of its own (a pax header's records, a GNU
+    long name), before one entry: what tarfile reads by recursion, a level a header."""
+    name = f"./{VM_FOLDER}/memory/" + "m" * 150
+    member, data = _member(name, data=b"x")
+    whole = _archive((member, data), fmt=fmt)
+    return whole[:1024] * (count - 1) + whole
+
+
+def _long_link() -> bytes:
+    """A link with a long name and a long target, as GNU tar writes it: a long link and a long name before it."""
+    memory = f"./{VM_FOLDER}/memory"
+    link, _ = _member(f"{memory}/" + "l" * 150, tarfile.SYMTYPE, linkname="/" + "t" * 150)
+    members = (_member(memory, tarfile.DIRTYPE), (link, None), _member(f"{memory}/MEMORY.md", data=b"x"))
+    return _archive(*members, fmt=tarfile.GNU_FORMAT)
+
+
+UNREAD = "what came back is not a whole archive (unread: ValueError)"
+CHAINED = "the VM sent a header after a header, which its tar never writes; what arrived before is in"
+NOT_NUMBERS = {
+    "sparse-size-not-a-number": {"GNU.sparse.size": "x"},
+    "realsize-not-a-number": {"GNU.sparse.realsize": "x"},
+    "sparse-map-not-numbers": {"GNU.sparse.map": "a,b"},
+}
+
+
 @pytest.fixture
 def job(home: Path):
     """A job of this process's own, as a run that starts the runner's children has; dropped after the test."""
@@ -301,6 +329,31 @@ def test_a_machine_with_none_of_its_own_saves_nothing_and_makes_no_folder(job, r
 
 
 @GNU
+@GNU
+def test_a_stream_tarfile_cannot_read_is_a_save_not_made_never_an_error(job, reach, tmp_path):
+    """A pax header's sparse number that is no number is tarfile's ValueError: the save answers NotSaved, in the
+    receiver's words, and never the error's own, which hold the machine's text."""
+    alpha = reach()
+    _sessions(alpha.home)
+    _sends(alpha, _sparse_pax(NOT_NUMBERS["sparse-size-not-a-number"]))
+    saved = _save(job, alpha, tmp_path / "saved" / "alpha-1")
+    assert saved == export.NotSaved(UNREAD, True)
+
+
+def test_one_long_name_and_one_long_link_are_read_and_a_third_header_is_not(tmp_path):
+    """GNU tar writes a link with a long name and a long target as a long link and a long name before it: the pair
+    is read, and the link left out as any link is; a third long header after them ends the save."""
+    (tmp_path / "pair").mkdir()
+    files, left_out, count, arrived = export.unpack(io.BytesIO(_long_link()), str(tmp_path / "pair"), ASKED)
+    assert (files, count, sorted(arrived)) == (1, 1, [f"{VM_FOLDER}/memory"]) and left_out[0]["why"] == "a link"
+    link = _long_link()
+    third = _chain(tarfile.GNU_FORMAT, 2)[:1024]
+    at = link.index(b"././@LongLink")
+    (tmp_path / "three").mkdir()
+    with pytest.raises(export.Stopped, match="^the VM sent a header after a header"):
+        export.unpack(io.BytesIO(link[:at] + third + link[at:]), str(tmp_path / "three"), ASKED)
+
+
 def test_past_the_most_a_save_may_hold_it_fails_and_keeps_what_arrived(job, reach, tmp_path):
     """destroy_sessions_max_size bounds the files: past it the save fails whole, says where what arrived is, and writes
     no sessions.json, so nothing calls it saved."""
@@ -411,6 +464,10 @@ def _outside(_: Path) -> bytes:
         (lambda _: _asked_archive(), "echo 'tar: gone' >&2; exit 2", {}, "tar exited 2: tar: gone"),
         (lambda _: _asked_archive(), "exit 255", {}, "its ssh exited 255"),
         (_outside, "", {}, f"{VM_FOLDER}/{STARTED}, {VM_FOLDER}/{STARTED}.jsonl did not arrive"),
+        *((lambda _, headers=headers: _sparse_pax(headers), "", {}, UNREAD) for headers in NOT_NUMBERS.values()),
+        (lambda _: _chain(tarfile.GNU_FORMAT, 400), "", {}, CHAINED),
+        (lambda _: _chain(tarfile.PAX_FORMAT, 400), "", {}, CHAINED),
+        (lambda _: _chain(tarfile.PAX_FORMAT, 2), "", {}, CHAINED),
     ],
     ids=[
         "huge-header",
@@ -428,6 +485,10 @@ def _outside(_: Path) -> bytes:
         "tar-2",
         "ssh-255",
         "outside",
+        *NOT_NUMBERS,
+        "longname-chain-400",
+        "pax-chain-400",
+        "pax-twice",
     ],
 )
 def test_whatever_the_machine_sends_the_receiver_fails_in_its_own_words(
@@ -530,6 +591,8 @@ def _alike_cases() -> dict[str, tuple[bytes, int]]:
         "junk": (b"not a tar " * 100, export.MOST_BYTES),
         "empty": (b"", export.MOST_BYTES),
         "entries": (_archive(*(plain(f"./{VM_FOLDER}/x{n}") for n in range(5))), export.MOST_BYTES),
+        "long-link": (_long_link(), export.MOST_BYTES),
+        **{name: (_sparse_pax(headers), export.MOST_BYTES) for name, headers in NOT_NUMBERS.items()},
     }
 
 
