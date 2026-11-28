@@ -74,7 +74,8 @@
         quiet: true
 
 # Last, since it leaves the container a machine of no one: an image's system layer built on it and the generalise play
-# run, through image_build.py (lib/claude_vm/guest/image.py), once a login of each kind the scrub looks for is there.
+# run, through image_build.py (lib/claude_vm/guest/image.py), once a login of each kind the scrub deletes is there. A gh
+# login is not among them: the scrub refuses an image that holds one, as molecule/image/side_effect.yml holds.
 - name: Put on the container what a machine of one person's holds
   hosts: all
   become: true
@@ -90,7 +91,6 @@
         state: directory
         mode: "0700"
       loop:
-        - "{{ ansible_facts.getent_passwd.dev[4] }}/.config/gh"
         - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude"
         - /root/.ssh
         - /var/lib/tailscale
@@ -105,7 +105,6 @@
         system_verify_logins:
           - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude.json"
           - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude/.credentials.json"
-          - "{{ ansible_facts.getent_passwd.dev[4] }}/.config/gh/hosts.yml"
           - "{{ ansible_facts.getent_passwd.dev[4] }}/.bash_history"
           - /root/.ssh/authorized_keys
           - /var/lib/tailscale/tailscaled.state
@@ -158,7 +157,6 @@
       loop:
         - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude.json"
         - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude"
-        - "{{ ansible_facts.getent_passwd.dev[4] }}/.config/gh/hosts.yml"
         - "{{ ansible_facts.getent_passwd.dev[4] }}/.bash_history"
         - "{{ ansible_facts.getent_passwd.dev[4] }}/.ssh/authorized_keys"
         - /root/.ssh/authorized_keys
