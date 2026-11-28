@@ -4225,8 +4225,10 @@ inside it), holds a control character, passes 255 bytes or is `HEAD` in any case
 config a git run there reads), and no path deeper than 16; `destroy_sessions_max_size` of files, twice that and 64
 MiB of stream, 200000 entries, kept by no list (`tarfile` keeps every entry it reads, and `members` is cleared), a
 header that is no entry's own (a pax header, a GNU long name) of 1 MiB at most, refused in `tarfile`'s own
-`_proc_member` before it is read whole into memory, no global header (its records go on every entry after it, a
-copy each) and no sparse file (its map is as long as the sender makes it). A name past what this computer's file
+`_proc_member` before it is read whole into memory, and no such header after another but GNU tar's one long name and
+one long link (`tarfile` reads a chain of them by recursion, each level holding its header: 300 pax headers of 1 MiB
+held about 1 GiB before their `RecursionError`), no global header (its records go on every entry after it, a copy each)
+and no sparse file (its map is as long as the sender makes it). A name past what this computer's file
 system takes is left out, not the save failed; at most 50 entries left out are named, each by its first 200
 characters, plain. What follows the archive's end is read to the stream's end, 1 MiB at most, so that `ssh` never
 writes to a pipe already closed, and a stream that stops part way through a block is no whole archive. The stream is
@@ -4234,10 +4236,12 @@ read by a thread (`asyncio.to_thread`), since `tarfile` reads as a file is read,
 within 300 seconds of silence and 3600 in all, so a machine that sends a block and stops ends the save and never holds
 the run. Past any bound the save fails whole, what arrived before kept and said; so do an entry asked for that did not
 arrive (GNU tar exits 2 for a name it cannot find and sends the rest), an exit of tar's but 0 and 1 (1, a file that
-changed as it was read, still sent), and ssh's own 255 ("its ssh exited 255"). `save` answers `Saved` (what was saved, the files and the
-entries left out, the list's own refused among them) or `NotSaved` (why, and whether the machine was reached for its
-list), and the receiver's own error is `Failed`, never one of `tarfile`'s, some of which its reader takes for the
-archive's end. `tests/unit/test_aw_export.py` holds it on F30's stand-in homes, with the machine's own `tar` and with
+changed as it was read, still sent), and ssh's own 255 ("its ssh exited 255"). `save` answers `Saved` (what was
+saved, the files and the entries left out, the list's own refused among them) or `NotSaved` (why, and whether the
+machine was reached for its list), and the receiver's own error is `Failed`, never one of `tarfile`'s, some of which
+its reader takes for the archive's end, nor any other error of reading the stream: a pax header's sparse number that
+is no number is `tarfile`'s `ValueError`, said as "what came back is not a whole archive (unread: ValueError)", the
+error's own words, which hold the machine's text, left out. `tests/unit/test_aw_export.py` holds it on F30's stand-in homes, with the machine's own `tar` and with
 a stand-in `tar` that sends what a machine could make up, and gives today's module and the copy the same streams.
 
 **Layer 1's child.** `lib/claude_vm/guest/layer1.py`'s `run` converges one machine with one `ansible-playbook`, started
