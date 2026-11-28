@@ -1430,8 +1430,9 @@ names none, in today's order. The system play runs the three of layer 1 (`SYSTEM
 `github_projects` (gh's sign-in, the clones), a failed step the VM's own failure; then `tailscale`, last: the system
 play's part `tailscale` where `vpn` is `tailscale`, which installs the package, and the step `vpn-join`. Tailscale's
 failure, its package's or its join's, is never the VM's undoing: the home, the record and the alias go on, and it is said
-(matter `tailscale`, its line `aw deploy <name> --tags tailscale`) once the alias is written, the VM's outcome carrying
-it (`Configured.late`) so that the run exits 2. With `vpn` not `tailscale`, the package is not run and the step only
+(matter `tailscale`, its line `aw deploy <name> --tags tailscale`) once the alias is written, or once the home, the
+record or the alias failed after it, the VM's outcome carrying it either way (`Configured.late`) so that the run exits
+2. With `vpn` not `tailscale`, the package is not run and the step only
 says the Tailscale this project installed is left as it is, where its marker is found. The record's stage becomes
 `finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`: Tailscale's
 plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
