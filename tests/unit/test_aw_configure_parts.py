@@ -9,8 +9,10 @@ github_projects stand-ins of the test's own that record their order and change a
 real step on the stand-in's tailscale: a configure with no --tags runs every part in today's order and reaches
 finished, keyed, its join recorded in the VM's notes from the login the step saw and its alias written; a second
 configure changes nothing and writes nothing; Tailscale's failure, its package's or its join's, leaves the VM finished
-and aliased, said with the line that retries it; with vpn none, neither Tailscale's package nor its join runs, and
-nothing is recorded joined.
+and aliased, said with the line that retries it once the alias is written, and still said and kept where the alias
+then fails; a node logged out by hand whose record says it joined is never sent the key again, since "joined before"
+is the record's; the vault's fleet secrets struck from a run of layer 2's parts alone; with vpn none, neither
+Tailscale's package nor its join runs, and nothing is recorded joined.
 """
 
 from __future__ import annotations
@@ -255,6 +257,10 @@ def test_tailscale_s_failure_is_said_and_late_and_the_vm_still_finished_and_alia
     assert _reports(heard).count(done.late) == 1
     [then] = [event for event in heard if event.kind == "next" and event.data.get("matter") == "tailscale"]
     assert then.text.startswith("aw deploy delta --tags tailscale"), then.text
+    ended = [at for at, event in enumerate(heard) if event.kind == "step" and "outcome" in event.data]
+    [aliased] = [at for at in ended if heard[at].text == "alias"]
+    [late] = [at for at, event in enumerate(heard) if event.kind == "report" and event.text == done.late]
+    assert aliased < late
 
 
 def test_with_vpn_none_neither_tailscale_s_package_nor_its_join_runs_and_nothing_is_recorded_joined(
@@ -343,7 +349,6 @@ def test_joined_before_is_the_record_s_so_a_logged_out_node_that_joined_is_never
     done, _ = _configured(job, machine, configure.Plan.read(), secrets=key)
     assert (done.outcome, done.late) == ("succeeded", ""), _reports(heard)
     assert _calls(machine).count(ON_STDIN) == 1 and made.record(vmid).joined == ("tailscale",)
-    # Logged out by hand and its marker gone: only the record in Proxmox still says it joined.
     _logged_out(machine)
     again = len(heard)
     done, _ = _configured(job, machine, configure.Plan.read(), secrets=key)
