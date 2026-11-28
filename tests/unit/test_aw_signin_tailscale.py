@@ -427,6 +427,29 @@ def test_a_stop_during_the_wait_ends_it_with_no_second_up_and_the_page_pending(j
     assert [event.text for event in heard if event.kind == "waiting"][-1] == "" and _reports(heard) == []
 
 
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_a_stop_before_or_during_the_up_says_no_page_and_opens_nothing(job, reach, opened, monkeypatch, when):
+    made = reach(ts=LATE)
+    stop = threading.Event()
+    real = tailscale.run
+
+    async def stopped(ctx, words, limits=tailscale.QUICK, stdin=b""):
+        done = await real(ctx, words, limits, stdin)
+        if list(words[:2]) == ["tailscale", "up"]:
+            stop.set()
+        return done
+
+    if when == "before":
+        stop.set()
+    else:
+        monkeypatch.setattr(tailscale, "run", stopped)
+    heard = _heard(job)
+    assert _attend(job, made, cancelled=stop, login_desktop=True) is (when == "during")
+    assert len(_ups(made)) == (1 if when == "during" else 0)
+    assert _joined(made) == ("pending\n" if when == "during" else None)
+    assert _pages(heard) == [] and opened == [] and _reports(heard) == []
+
+
 def test_an_up_tailscale_refuses_fails_in_its_words_with_no_page(job, reach):
     made = reach()
     heard = _heard(job)

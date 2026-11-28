@@ -171,10 +171,15 @@ async def attend(ctx: Context) -> bool:
     if not possible(found, want):
         _say(ctx, *tailscale.reported(found, want, tailscale.Joined()))
         return found.login_seen
+    if ctx.cancelled.is_set():
+        return found.login_seen
     page = await _start(ctx, want)
     if page:
         await tailscale.mark(ctx, want, tailscale.PENDING)
         found = dataclasses.replace(found, joined_text=tailscale.PENDING)
+    if ctx.cancelled.is_set():
+        return found.login_seen
+    if page:
         ctx.emit("waiting", page_said(want, page, opens=opens, timeout=timeout), page=page)
         if opens and trusted(page, want.server):
             _open(ctx, page)

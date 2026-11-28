@@ -645,7 +645,9 @@ records. The page is said as what the run waits for (a `waiting` event that carr
 `tailscale_login_server`, by `lib/claude_vm/desktop.py`'s `page_opener` and a child meant to outlive the run
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a page the machine chose
 elsewhere is said with a warning and never opened. Then only the state is read, every 5 seconds for
-`tailscale_login_timeout`, to `Running` or `NeedsMachineAuth`, and a stop of the run ends the wait at its next read.
+`tailscale_login_timeout`, to `Running` or `NeedsMachineAuth`, and a stop of the run ends the wait at its next read; a stop
+before the `up` starts none, and one during it or the page's read says no page and opens nothing, the page still
+marked `pending`.
 A login is recorded, the node key in the marker, only once the settled state is `Running` or `NeedsMachineAuth`,
 never from `HaveNodeKey` alone, which an expired node keeps while its page waits; a wait that runs out is the join's
 report, the page still pending. `attend` returns whether the machine's Tailscale has had a login or has a sign-in
