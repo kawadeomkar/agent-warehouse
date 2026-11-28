@@ -326,6 +326,24 @@ def test_a_vm_whose_connection_this_computer_cannot_make_is_kept_never_deleted_u
     assert f"({refusal}, so nothing was dialled)" in text and "destroy_save_sessions: false" in text, text
 
 
+def test_a_route_that_cannot_be_used_keeps_every_vm_and_starts_none(fake, job, heard, tmp_path, monkeypatch):
+    """The builder's point 6 (review 109's Later 1): nothing is deleted unsaved for a road fault, and a stopped VM is
+    not started only to be stopped again."""
+    refusal = "the Proxmox host pve cannot be used as the hop to its VMs: set vm_ssh_route: direct"
+
+    async def settle(run, host):
+        raise routes.Unusable(refusal)
+
+    monkeypatch.setattr(routes, "settle", settle)
+    assert _destroyed(("alpha", "gamma"), job, sessions=tmp_path / "saved") == EXITS["failed"]
+    assert {ALPHA, GAMMA} <= fake.listed() and fake.writes() == []
+    assert (_status(fake, ALPHA), _status(fake, GAMMA)) == ("running", "stopped")
+    ends = _ends(heard)
+    assert len(ends) == 2, ends
+    for _, text, outcome in ends:
+        assert outcome == "failed" and text.startswith(f"{KEPT} - {refusal}"), text
+
+
 def test_a_vm_unreached_under_direct_is_deleted_said_unsaved(fake, stand, job, heard, tmp_path):
     stand.on(ALPHA, "alpha")
     _nowhere(fake, ALPHA)

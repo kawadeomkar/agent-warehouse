@@ -496,6 +496,8 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
         current = await _call(client.current, target.node, target.vmid)
         running = current.status == RUNNING
         if how.save:
+            if isinstance(reach, str):
+                raise Kept(reach, road=True)
             if not running:
                 if ctx.cancelled.is_set():
                     raise Failed("the run was stopped before its sessions were saved")
