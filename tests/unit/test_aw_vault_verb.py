@@ -378,7 +378,8 @@ def test_an_unknown_name_is_refused_by_the_name_alone_and_a_pasted_value_by_its_
     env, own = _editor(tmp_path, home, {"edits": [["", f"made_up_name: {TYPED}\n{TYPED}\n"]]})
     status, output = _at(home, env, act=_answering(b"n\n"))
     assert (status, sealed.path(where).read_bytes()) == (EXITS["refused"], before), output
-    assert "line 1: made_up_name is no secret of this document, which holds vm_password," in output
+    assert "line 1: the text before its colon names no secret of this document, which holds vm_password," in output
+    assert "made_up_name" not in output
     assert "line 2: not one secret's name, then a colon and its value" in output
     assert TYPED not in output and vault_verb.NOTHING in output and (own / "runs").read_text() == "1"
     _nothing_left(home, tmp_path)
