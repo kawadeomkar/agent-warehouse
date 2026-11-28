@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from claude_vm.fleet.overrides import Value
     from claude_vm.guest.layer1 import Ended
     from claude_vm.guest.layer2.step import Step
-    from claude_vm.runs.job import Job
+    from claude_vm.runs.job import Event, Job
     from claude_vm.ssh import runner
 
 REPO = Path(__file__).resolve().parents[3]
@@ -38,6 +38,8 @@ ACCOUNT_VARIABLE = "vm_user"
 CONTAINER_VARIABLE = "claude_vm_golden_container"
 GENERALIZE_NAMES = frozenset({ACCOUNT_VARIABLE, CONTAINER_VARIABLE})
 OPENING = ("vars", "pre_tasks")
+FAILING = ("failed", "unreachable")
+WORDS = ("message", "stderr", "stdout")
 IMPORTS = ("ansible.builtin.import_tasks", "ansible.builtin.include_tasks")
 
 
@@ -206,6 +208,11 @@ def _last(text: str) -> str:
     return " ".join(lines[-1].split())[:600] if lines else "it said nothing"
 
 
+def _failure(data: Mapping[str, object], task: str) -> str:
+    words = next((str(data[field]) for field in WORDS if data.get(field)), "it said nothing")
+    return " ".join(f"{task}: {words}".split())[:600]
+
+
 async def generalize(
     job: Job,
     target: runner.Target,
@@ -217,25 +224,40 @@ async def generalize(
     container: bool = False,
 ) -> Ended:
     """target made a machine of no one by GENERALIZE through layer1.run, its account's home scrubbed, the scrub's
-    container switch set where container. Failed where the play did not run whole; layer1.run's refusals as they are."""
+    container switch set where container. Failed where the play did not run whole, said by the last failing task's own
+    words as the job heard them, else by the last line the child printed; layer1.run's refusals as they are."""
     from claude_vm.guest import layer1
     from claude_vm.runs import rundir
+
+    failing: list[str] = []
+    hearing = True
+
+    def heard(event: Event) -> None:
+        data = event.data
+        if hearing and event.kind == "step" and event.machine == target.identity and not data.get("ignored"):
+            if data.get("status") in FAILING:
+                failing.append(_failure(data, event.text))
 
     document: dict[str, object] = {ACCOUNT_VARIABLE: target.account}
     if container:
         document[CONTAINER_VARIABLE] = True
     path = rundir.path_for(job, f"generalize-{target.identity}.json")
     written = play_variables.write(path, document, secrets=job.redacted, names=GENERALIZE_NAMES)
-    ended = await layer1.run(
-        job,
-        target,
-        GENERALIZE,
-        written,
-        name=name,
-        host_flag=host_flag,
-        env=dict(env),
-        started=started,
-    )
+    job.listen(heard)
+    try:
+        ended = await layer1.run(
+            job,
+            target,
+            GENERALIZE,
+            written,
+            name=name,
+            host_flag=host_flag,
+            env=dict(env),
+            started=started,
+        )
+    finally:
+        hearing = False
     if ended.status != 0 or ended.counts.failed or ended.counts.unreachable or not ended.counts.recap:
-        raise Failed(f"generalising {name} failed (layer 1's exit status {ended.status}): {_last(ended.said)}")
+        why = failing[-1] if failing else _last(ended.said)
+        raise Failed(f"generalising {name} failed (layer 1's exit status {ended.status}): {why}")
     return ended
