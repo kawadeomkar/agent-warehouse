@@ -339,7 +339,7 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
                                   machine's Claude Code sessions exists only there, its tar received under bounds;
                                   image.py, what a golden image carries: its build's steps, the generalise play and its
-                                  key
+                                  key; signin/tailscale.py, Tailscale's web login, one up an attempt, its page read once
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
