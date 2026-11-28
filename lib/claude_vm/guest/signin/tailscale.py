@@ -162,7 +162,7 @@ async def attend(ctx: Context) -> bool:
     """One attempt at Tailscale's web login on ctx's machine, where possible() holds, its report said: see the module's
     docstring. Returns whether the machine's Tailscale has had a login or has a sign-in under way, for the record.
     Failed where the settings are not held, or tailscale starts no sign-in or gives no page."""
-    want = tailscale.wanted(ctx)
+    want = tailscale.wanted(ctx, keyless=True)
     timeout, opens = _held(ctx)
     found = await tailscale.read(ctx, want)
     if not want.chosen or not found.installed:

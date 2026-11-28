@@ -395,6 +395,23 @@ def test_a_machine_it_cannot_sign_in_gets_one_line_and_no_up(job, reach, case, s
     assert _pages(heard) == []
 
 
+@pytest.mark.parametrize("key", [None, KEYS["good"]], ids=["none-in-the-store", "one-in-the-store"])
+def test_the_method_key_gets_its_line_with_the_key_never_read(job, reach, monkeypatch, key):
+    def refused(self):
+        raise AssertionError("the web login read the store's key")
+
+    monkeypatch.setattr(Secret, "reveal", refused)
+    made = reach()
+    heard = _heard(job)
+    over = {} if key is None else {"tailscale_auth_key": Secret(key)}
+    assert _attend(job, made, tailscale_auth_method="key", **over) is False
+    assert _reports(heard) == [
+        "alpha: Tailscale is installed but not signed in. aw deploy alpha --tags tailscale joins it with"
+        " vault_tailscale_auth_key (tailscale_auth_method: key)."
+    ]
+    assert _ups(made) == []
+
+
 # ------------------------------------------------------------------ the attempt's own rules ----
 
 
