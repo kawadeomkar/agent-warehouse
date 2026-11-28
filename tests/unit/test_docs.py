@@ -23,6 +23,8 @@ import shutil
 import subprocess
 import sys
 from html.parser import HTMLParser
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 import pytest
@@ -39,9 +41,9 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
 # A repository path as the wiki names one in a code span: no space, no placeholder, no glob.
 REPO_PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]*")
-# A section cited by page and number: "docs/architecture/roles.md §5.5", the path in backticks or a
-# link, or the § on the next comment line.
-CITATION = re.compile(r"docs/architecture/([\w-]+\.md)`?\)?(?:\s|#)*§\s?(\d+(?:\.\d+)*)")
+# A section cited by page and number: "docs/architecture/roles.md §5.5", or a page of §16's by its own path or by
+# engine.md, the path in backticks or a link, or the § on the next comment line.
+CITATION = re.compile(r"docs/architecture/((?:[\w-]+/)?[\w-]+\.md)`?\)?(?:\s|#)*§\s?(\d+(?:\.\d+)*)")
 
 
 def _files(*paths: str) -> list[Path]:
@@ -477,14 +479,19 @@ def test_the_file_map_names_every_file_of_the_folders_it_lists():
 
 
 def _sections() -> dict[str, Path]:
-    """Every numbered architecture section, by number, and the page that holds it."""
-    out = {}
-    for page in sorted((DOCS / "architecture").glob("*.md")):
-        for heading in _headings(page):
-            m = re.match(r"(\d+(?:\.\d+)*)\.?\s", heading)
-            if m:
-                out[m.group(1)] = page
-    return out
+    """Every numbered architecture section, by number, and the page that holds it: §16's on their pages of
+    docs/architecture/engine/. tools/comments' map, the one place that says it, which its § pointers read too."""
+    loader = SourceFileLoader("comments_tool", str(REPO / "tools" / "comments"))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module.sections(REPO)
+
+
+def _holds(cited: Path, section: str, sections: dict[str, Path]) -> bool:
+    """Whether a page cited holds a section: its own, or one on a page of the folder of its name, as engine.md
+    stands for §16's pages in engine/."""
+    page = sections.get(section)
+    return page is not None and (page == cited or page.parent == cited.with_suffix(""))
 
 
 def test_every_architecture_section_cited_exists():
@@ -493,7 +500,7 @@ def test_every_architecture_section_cited_exists():
     missing = []
     for path, text in _texts("."):
         for page, section in CITATION.findall(text):
-            if sections.get(section) != DOCS / "architecture" / page:
+            if not _holds(DOCS / "architecture" / page, section, sections):
                 missing.append(f"{path.relative_to(REPO)}: {page} §{section}")
     assert missing == []
 
