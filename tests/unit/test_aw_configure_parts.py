@@ -351,3 +351,22 @@ def test_joined_before_is_the_record_s_so_a_logged_out_node_that_joined_is_never
     assert _calls(machine).count(ON_STDIN) == 1, _calls(machine)
     assert made.record(vmid).joined == ("tailscale",)
     assert any("not sent again to a VM that joined before" in line for line in _reports(heard, again)), _reports(heard)
+
+
+def test_tailscale_s_failure_is_still_said_and_kept_when_the_alias_fails_after_it(
+    made, job, heard, parts, monkeypatch
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    parts.refused = True
+
+    async def refused(*given, **more):
+        raise aliases.Refused("ssh -G refused the block")
+
+    monkeypatch.setattr(aliases, "one", refused)
+    done, _ = _configured(job, machine, configure.Plan.read())
+    assert done.outcome == "failed" and done.late.startswith('delta: Tailscale failed at "vpn-join"'), done
+    assert _reports(heard).count(done.late) == 1
+    [then] = [event for event in heard if event.kind == "next" and event.data.get("matter") == "tailscale"]
+    assert then.text.startswith("aw deploy delta --tags tailscale"), then.text
+    assert made.record(vmid).stage == "finished"

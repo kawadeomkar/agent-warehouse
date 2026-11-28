@@ -8,10 +8,11 @@ sign-ins (G12) are added here.
 names none, or those it names. The system play runs the three of layer 1 (`SYSTEM_PARTS`); then layer 2's steps of
 `claude_code` and of `github_projects` (`layer_2`), each a failure of the VM's as a task of layer 1's is; then
 `tailscale`, last: the system play's part `tailscale` where `vpn` is tailscale, which installs the package, and the step
-`vpn-join`. Tailscale's failure is never the VM's undoing: it is said once the VM's alias is written, and the run ends
-failed (`Configured.late`). The record's stage becomes `finished` only where one configure ran all six (`stage_after`),
-with keyed (the VM was reached over a key filed) and joined (Tailscale's plan of members, lib/claude_vm/vpn/, made
-from what `vpn-join` saw), in one write; the converged digest is left empty, and so never written, until F28.
+`vpn-join`. Tailscale's failure is never the VM's undoing: it is said once the home, the record and the alias have
+run, well or not, and the run ends failed (`Configured.late`). The record's stage becomes `finished` only where one
+configure ran all six (`stage_after`), with keyed (the VM was reached over a key filed) and joined (Tailscale's plan of
+members, lib/claude_vm/vpn/, made from what `vpn-join` saw), in one write; the converged digest is left empty, and so
+never written, until F28.
 
 **The steps of one VM**, each an event of the run:
 
@@ -230,7 +231,7 @@ def home_of(lines: Sequence[str], user: str) -> str:
 class Configured:
     """One VM's configure as it ended: its name and identity, its outcome (succeeded, failed or left stopped), the
     stage its record names, and, only where it succeeded, its user's real home and its workspace, which G8's alias is
-    written from; late, why its last part failed, which fails the run at its end ("" for none)."""
+    written from; late, why Tailscale, its last part, failed, kept whatever came after ("" for none)."""
 
     name: str
     identity: str
@@ -346,7 +347,7 @@ class Configuring:
     def outcome(self, outcome: str) -> Configured:
         kept = outcome == "succeeded"
         home, workspace = (self.home, self.workspace) if kept else ("", "")
-        return Configured(self.name, self.key, outcome, self.stage, home, workspace, self.late if kept else "")
+        return Configured(self.name, self.key, outcome, self.stage, home, workspace, self.late)
 
     # ------------------------------------------------------------ the whole ----
 
@@ -433,16 +434,22 @@ class Configuring:
         if TAILSCALE in self.plan.parts:
             vpns = await self._tailscale(reached)
             ran.append(TAILSCALE)
-        await self._home(reached)
-        stage = stage_after(ran)
-        if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined:
-            await self._record(stage or self.stage, vpns)
-        await self._alias(reached)
+        try:
+            await self._home(reached)
+            stage = stage_after(ran)
+            if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined:
+                await self._record(stage or self.stage, vpns)
+            await self._alias(reached)
+        finally:
+            self._say_late()
+        self.ended_as = f"configured, {self.stage}" if self.stage else "configured"
+
+    def _say_late(self) -> None:
+        """Tailscale's failure said, with the line that retries it, once the steps after it ended, well or not."""
         if self.late:
             again = Line("deploy", {"names": [self.name], "tags": TAILSCALE}, host_flag=self.host.host_flag)
             left = printer.line(again.verb, again.values, refused=False, host_flag=again.host_flag)
             report.say(self.ctx, self.key, TAILSCALE, self.late, left)
-        self.ended_as = f"configured, {self.stage}" if self.stage else "configured"
 
     # ------------------------------------------------------------ step 2: a stopped VM started ----
 
