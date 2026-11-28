@@ -472,6 +472,12 @@ and `vault`), started while no lock is held, every descriptor but its standard s
 key), so the program ignores them, and a SIGTERM or a SIGHUP is passed on to the editor and raised as `Stopped` once it
 has ended, so that its caller deletes what it wrote for it before it ends. An editor that cannot be run, ends with
 another status or by a signal, or leaves no UTF-8 text is a `Refused`, one sentence, with nothing written.
+`private(words)` is the words for a document of secrets: where the program, by its name, is `vi`, `vim`, `nvim`,
+`view`, `vim.basic` or `vim.tiny`, it is run with `-i NONE -n -c 'setlocal noundofile nobackup'`, so that it keeps no
+viminfo or ShaDa file (whose registers and history would hold a line taken out or a value changed, in the clear, in
+the person's home), no swap file, no undo file and no backup. Another editor's own history, backup or recovery files
+(emacs's backups, VS Code's hot exit) are the person's to turn off; `settings edit`, whose document holds no secret,
+runs the editor as given.
 
 **The vault verb: `vault_verb.py`.** `vault` is `vault`'s handler; it is no run, makes no job and takes no lock of a
 run, as today's `just vault` takes none: each write is one write of the whole vault through `sealed.py`, under the short
@@ -489,8 +495,8 @@ takes one out, and one not there is said. A name of an adopted machine's is refu
 `--file` and `--remove`, one of the two, `--list` alone). With no name, and only at a terminal, refused before anything
 is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
 its description, as `name: value`, a secret not set as `name:`, to `vault.yml` at 0600 in a folder of its own that
-`tempfile.mkdtemp` makes, runs the editor on it, and deletes the folder once the editor ends, however it ends, the
-editor's own swap files with it; the document as left is held in memory meanwhile. Each line is a name, a colon and its
+`tempfile.mkdtemp` makes, runs the editor on it (vi and vim as `private` gives them, above), and deletes the folder
+once the editor ends, however it ends, any file the editor kept beside the document with it; the document as left is held in memory meanwhile. Each line is a name, a colon and its
 value, the text after the colon without the spaces around it, as `settings edit` reads its lines; an empty value or a
 line taken out takes that secret out. A line that is no `name: value`, a name the document does not hold (said by the
 name alone, where it has a name's shape), a name given twice, and a value not of its kind (never said) are said by

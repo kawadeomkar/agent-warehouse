@@ -22,6 +22,8 @@ NOT_A_COMMAND = "error: {variable} cannot be read as a command ({why}): nothing 
 STOPPED = "The command was stopped while the editor was open: nothing was written."
 LEFT_TO_IT = (signal.SIGINT, signal.SIGQUIT)
 PASSED_ON = (signal.SIGTERM, signal.SIGHUP)
+VIMS = ("vi", "vim", "nvim", "view", "vim.basic", "vim.tiny")
+KEEPS_NOTHING = ("-i", "NONE", "-n", "-c", "setlocal noundofile nobackup")
 
 
 class Refused(Exception):
@@ -47,6 +49,13 @@ def command(environ: Mapping[str, str] | None = None) -> list[str]:
         return shlex.split(env.get(variable) or "") or ["vi"]
     except ValueError as error:
         raise Refused(NOT_A_COMMAND.format(variable=variable, why=error)) from None
+
+
+def private(words: Sequence[str]) -> list[str]:
+    """words, with KEEPS_NOTHING after the program where it is one of VIMS by its name: for a document of secrets."""
+    if words and os.path.basename(words[0]) in VIMS:
+        return [words[0], *KEEPS_NOTHING, *words[1:]]
+    return list(words)
 
 
 @contextlib.contextmanager
