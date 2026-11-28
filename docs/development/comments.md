@@ -36,7 +36,8 @@ most, its quotes' lines counted. The why goes where a comment's would.
 ## What the check finds
 
 Each finding is a line `path:line:col: CMTnnn <what it is>. Fix: <where its content goes>.`, sorted by path and line.
-The sentence is the kind's own, never the comment's text. Any finding makes the check exit 1.
+The sentence is the kind's own, never the comment's text. Any finding makes the check exit 1. A section numbered on two
+pages of `docs/architecture/` is refused before any file is read, with exit 2: a section is on one page.
 
 | Code | What it is | Fix |
 |---|---|---|

@@ -509,6 +509,34 @@ def _holds(cited: Path, section: str, sections: dict[str, Path]) -> bool:
     return page is not None and (page == cited or page.parent == cited.with_suffix(""))
 
 
+def test_each_section_of_16_is_the_one_heading_of_its_page_and_engine_md_lists_the_pages():
+    """§16 is a page a section (docs/development/docs.md). A rebase that kept a section's old copy on engine.md,
+    wrote a new one there or left a page out of its table would show a section twice or off its page, and the code's
+    citations of engine.md would find the stale copy: every numbered heading is on one page, each 16.x the one
+    heading of engine/<x>-*.md, engine.md's one heading is # 16., and its table's rows are the pages, in order."""
+    architecture = DOCS / "architecture"
+    where: dict[str, list[str]] = {}
+    for page in sorted([*architecture.glob("*.md"), *architecture.glob("*/*.md")]):
+        for heading in _headings(page):
+            m = re.match(r"(\d+(?:\.\d+)*)\.?\s", heading)
+            if m:
+                where.setdefault(m.group(1), []).append(str(page.relative_to(DOCS)))
+    assert {n: pages for n, pages in where.items() if len(pages) > 1} == {}, "a section on two pages"
+    pages = sorted((architecture / "engine").glob("*.md"), key=lambda page: int(page.name.split("-")[0]))
+    titles = []
+    for page in pages:
+        number = page.name.split("-")[0]
+        first = page.read_text().split("\n", 1)[0]
+        assert re.fullmatch(rf"# 16\.{number} .+", first) and len(_headings(page)) == 1, page.name
+        titles.append((f"16.{number}", page.name, first.split(" ", 2)[2]))
+    assert sorted(n for n in where if n.startswith("16.")) == sorted(n for n, _, _ in titles), "a section with no page"
+    text = (architecture / "engine.md").read_text()
+    assert [line for line in text.splitlines() if re.match(r"#{1,6} ", line)] == [text.split("\n", 1)[0]]
+    assert text.startswith("# 16. ")
+    rows = [line for line in text.splitlines() if line.startswith("| [")]
+    assert rows == [f"| [{n}](engine/{name}) | {title} |" for n, name, title in titles], "engine.md's table"
+
+
 def test_every_architecture_section_cited_exists():
     """Code cites the design by page and section: docs/architecture/roles.md §5.5."""
     sections = _sections()
