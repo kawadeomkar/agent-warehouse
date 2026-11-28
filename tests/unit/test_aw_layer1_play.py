@@ -44,7 +44,7 @@ from aw_machine import Machine, filed, layer1_host, machine, ssh_stand_in, targe
 from harness import REPO
 
 from claude_vm.fleet import paths
-from claude_vm.guest import keys, layer1, system
+from claude_vm.guest import image, keys, layer1, system
 from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
@@ -142,13 +142,23 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     roles = [{"role": part, "tags": [part]} for part in system.PARTS[:-1]]
     assert SYSTEM["roles"] == roles == _guest_play()["roles"][: len(roles)]
     # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
-    # never main, which today's play runs (card F14).
+    # never main, which today's play runs (card F14). Then an image's part, under the tag image alone (card F20).
     assert SYSTEM["tasks"] == [
         {
             "name": "Install Tailscale where it is the VPN",
             "ansible.builtin.import_role": {"name": "tailscale", "tasks_from": "system"},
             "tags": ["tailscale"],
-        }
+        },
+        {
+            "name": "Put common's part of an image on the machine",
+            "ansible.builtin.import_role": {"name": "common", "tasks_from": "image"},
+            "tags": ["image", "never"],
+        },
+        {
+            "name": "Put dev_tools' part of an image on the machine",
+            "ansible.builtin.import_role": {"name": "dev_tools", "tasks_from": "image"},
+            "tags": ["image", "never"],
+        },
     ]
     assert not {"post_tasks", "handlers"} & set(SYSTEM)
     assert system.PLAY == REPO.resolve() / "playbooks" / "system.yml"
@@ -486,7 +496,11 @@ def test_layer_1_s_hold_takes_what_the_play_s_writer_writes(made, tmp_path) -> N
     written = system.variables(rundir.path_for(made, "vars.json"), {"common_user": "dev"}, secrets=())
     said = str(_layer1_holds(made, _alpha(tmp_path), written))
     assert said.startswith("the run's environment is a mapping of names to values"), said
-    assert layer1.PLAY_NAMES == {system.PLAY: system.NAMES, keys.PLAY: keys.NAMES}
+    assert layer1.PLAY_NAMES == {
+        system.PLAY: system.NAMES,
+        keys.PLAY: keys.NAMES,
+        image.GENERALIZE: image.GENERALIZE_NAMES,
+    }
 
 
 # Lists a caller might hand layer 1 for a file that names two of the play's own (its check's fact, the base's register):

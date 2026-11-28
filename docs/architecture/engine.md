@@ -4273,7 +4273,7 @@ Ansible's own ssh connection gave the stand-in `ssh` held by this computer's `ss
 them, a key alone among them, and scans that the argument list never holds `key=value` after `-e` and that no product
 code passes the test-only connection or its folder of collections.
 
-**The system play.** `playbooks/system.yml` is layer 1's one play: one play over the one host of the inventory the
+**The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
 today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
 arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
@@ -4719,6 +4719,34 @@ half cannot be read, one named with a token `keys.py` does not expand, or a `pkc
 cannot list, refuses the key too. `deploy` refuses a listed key, and one the run's own environment offers, before the
 run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
 another computer.
+
+**An image.** What a golden image carries is declared once, in `lib/claude_vm/guest/image.py`. `build_steps()` names
+what runs against a build machine, in its order: the system play under the tag `image` (`image.TAG`), which imports the
+`image` entries of `common` and `dev_tools` as they stand (`roles/common/tasks/image.yml`,
+`roles/dev_tools/tasks/image.yml`), each tagged `[image, never]` so that no converge runs either and the tag reaches
+every task they include, after the play's opening tasks, which run under any tag; then layer 2's `claude-install`, the
+one way Claude Code is installed. Nothing else is in an image: not the VPN (Tailscale's part is its own tag), not the
+editors' needs (`vscode_server`'s role runs under its own), not a login, a `ciuser` or anything read from one machine.
+Its play variables are written by `image.variables(path, settings, secrets=...)`: `wiring.role_variables` of the two
+roles, made with a fixed name in place of a machine's and every variable made from that name left out, so the variables
+file holds no machine's name, through `system.variables`, whose refusals hold. `generalize(job, target, ...)` makes the
+machine one of no one by today's scrub, `playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
+temporary directory by a play of its own, `playbooks/generalize.yml`, run through `layer1.run` once the steps have run,
+so that the image play's handlers have run before the host keys go: its variables are the account whose home it scrubs
+(`vm_user`, the route's account) and, where the caller says the machine is a container (`container=True`, the system
+scenario's), the scrub's switch for one; its commands are on the ratchet's list with their reasons, as the system play's
+are, and it fails (`image.Failed`) unless it ran whole. The key an image is selected by, `key(settings, secrets=...)`,
+is `golden.toolchain_digest` of `options(settings)`, today's digest of every file the roles' image entries reach and the
+scrub, called with `lib/claude_vm/golden.py` unchanged, and the source of every layer-2 step `build_steps` names, which
+left Ansible: the options are each baked role's `image_options` names, as the steps are given them (`common` and
+`dev_tools` from the image's variables, an option set nowhere left out since the role's defaults are in the digest;
+`claude_code`'s from the settings, its user `vm_user`), so two builds of the same settings give one key and a changed
+option, role file, scrub or install step another. A secret the run opened, held in an option, refuses the key by the
+option's name (`image.Refused`), struck and never revealed: an image is every clone's. Card E18's build runs the steps
+on a build VM and makes the golden's key with `golden.golden_key` from this digest, its build and its base; a clone of a
+golden is configured in full, and nothing skips on an image's say-so. `tests/unit/test_aw_image.py` holds it, and the
+system scenario builds an image's layer 1 and generalises a container last
+([§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
 
 **How the engine's tests reach a machine.** A test of the new engine reaches no real machine: it reaches a stand-in,
 a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner (§16.6) as it reaches a

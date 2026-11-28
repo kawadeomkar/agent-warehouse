@@ -987,10 +987,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   what those import in turn is in `REUSED` or `REACHED`, never Ansible. `tests/unit/test_aw_layout.py` holds both.
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
   [§16.10](docs/architecture/engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
-    - Every task `playbooks/system.yml` reaches is a converging module of `ansible.builtin`, by ansible-core's own
-      routing table, or a command `REASONS` lists with why, changed with it; none sets an `ansible_` variable,
-      delegates, runs or writes here, asks this computer of a path, or looks up past `LOOKUPS`. A road the walk does not
-      follow raises `Unfollowed`: follow it, never pass it over (`tests/unit/test_aw_layer1_ratchet.py`).
+    - Every task `playbooks/system.yml` or `generalize.yml` reaches is a converging module of `ansible.builtin`, by
+      ansible-core's own routing table, or a command `REASONS` lists with why, changed with it; none sets an `ansible_`
+      variable, delegates, runs or writes here, asks this computer of a path, or looks up past `LOOKUPS`. A road the
+      walk does not follow raises `Unfollowed`: follow it, never pass it over (`tests/unit/test_aw_layer1_ratchet.py`).
     - A role's filter goes in `lib/claude_vm/guest/ansible/filter_plugins/`, never today's `filter_plugins/`; the child
       runs in the run's own directory (`test_aw_layer1.py`); the play opens with `playbooks/configure.yml`'s tasks,
       changed in both, and reads the inventory by `ansible_inventory_sources` (`test_aw_layer1_play.py`).

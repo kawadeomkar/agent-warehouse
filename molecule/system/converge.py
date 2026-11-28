@@ -80,15 +80,19 @@ def _collections() -> Path:
     raise SystemExit("no folder of ANSIBLE_COLLECTIONS_PATH holds community.docker: just test runs this scenario")
 
 
-def _document(home: paths.Home, environ: dict[str, str]) -> dict[str, object]:
-    """The play's variables, from the settings alone: FLEET written into the fleet's settings.yml by the overrides'
-    writer (again at each converge, which changes nothing then), RUN given for the run, and their resolve made the
-    play's variables by role_variables for every part of the play."""
+def _settings(home: paths.Home, environ: dict[str, str]) -> dict[str, overrides.Value]:
+    """The run's settings: FLEET written into the fleet's settings.yml by the overrides' writer (again at each run,
+    which changes nothing then), RUN given for the run, and their resolve."""
     digest = overrides.read(home, None, environ=environ).fleet.digest
     for name, value in FLEET.items():
         digest = overrides.set(home, name, value, None, digest, environ=environ)
-    settings = overrides.resolve(home, None, overrides.run_values(RUN, secrets=(), environ=environ), environ=environ)
-    return wiring.role_variables(settings, NAME, system.PARTS)
+    return overrides.resolve(home, None, overrides.run_values(RUN, secrets=(), environ=environ), environ=environ)
+
+
+def _document(home: paths.Home, environ: dict[str, str]) -> dict[str, object]:
+    """The play's variables, from the settings alone: their resolve made the play's variables by role_variables for
+    every part of the play."""
+    return wiring.role_variables(_settings(home, environ), NAME, system.PARTS)
 
 
 def _nothing_beside(*folders: Path) -> None:
