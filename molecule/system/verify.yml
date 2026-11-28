@@ -72,3 +72,103 @@
           - system_verify_files.results | map(attribute='stat.exists') | list == [true] * 5
           - system_verify_tools.results | map(attribute='rc') | list == [0] * 4
         quiet: true
+
+# Last, since it leaves the container a machine of no one: an image's system layer built on it and the generalise play
+# run, through image_build.py (lib/claude_vm/guest/image.py), once a login of each kind the scrub looks for is there.
+- name: Put on the container what a machine of one person's holds
+  hosts: all
+  become: true
+  tasks:
+    - name: Look up the user's home
+      ansible.builtin.getent:
+        database: passwd
+        key: dev
+
+    - name: Make the folders the logins are in
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "{{ ansible_facts.getent_passwd.dev[4] }}/.config/gh"
+        - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude"
+        - /root/.ssh
+        - /var/lib/tailscale
+
+    - name: Put a login of each kind there
+      ansible.builtin.copy:
+        content: "a login\n"
+        dest: "{{ item }}"
+        mode: "0600"
+      loop: "{{ system_verify_logins }}"
+      vars:
+        system_verify_logins:
+          - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude.json"
+          - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude/.credentials.json"
+          - "{{ ansible_facts.getent_passwd.dev[4] }}/.config/gh/hosts.yml"
+          - "{{ ansible_facts.getent_passwd.dev[4] }}/.bash_history"
+          - /root/.ssh/authorized_keys
+          - /var/lib/tailscale/tailscaled.state
+
+    - name: Put a host key there
+      ansible.builtin.copy:
+        content: "a host key\n"
+        dest: /etc/ssh/ssh_host_ed25519_key
+        mode: "0600"
+
+- name: Build an image's system layer on the container and make it a machine of no one
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the image's layer-1 steps and the generalise play through image_build.py
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/image_build.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_verify_image
+      changed_when: true
+
+    - name: Assert both plays ran whole
+      ansible.builtin.assert:
+        that:
+          - (system_verify_image.stdout_lines | last | from_json).built == 0
+          - (system_verify_image.stdout_lines | last | from_json).generalized == 0
+        quiet: true
+
+- name: Verify the container holds no identity, no login and no host key
+  hosts: all
+  become: true
+  tasks:
+    - name: Look up the user's home again
+      ansible.builtin.getent:
+        database: passwd
+        key: dev
+
+    - name: Look for a host key
+      ansible.builtin.find:
+        paths: /etc/ssh
+        patterns: ["ssh_host_*"]
+      register: system_verify_host_keys
+
+    - name: Stat what a login or an identity would be
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude.json"
+        - "{{ ansible_facts.getent_passwd.dev[4] }}/.claude"
+        - "{{ ansible_facts.getent_passwd.dev[4] }}/.config/gh/hosts.yml"
+        - "{{ ansible_facts.getent_passwd.dev[4] }}/.bash_history"
+        - "{{ ansible_facts.getent_passwd.dev[4] }}/.ssh/authorized_keys"
+        - /root/.ssh/authorized_keys
+        - /root/.bash_history
+        - /var/lib/tailscale/tailscaled.state
+      register: system_verify_left
+
+    - name: Assert nothing of one machine's is left
+      ansible.builtin.assert:
+        that:
+          - system_verify_host_keys.matched == 0
+          - system_verify_left.results | map(attribute='stat.exists') | select | list == []
+        quiet: true

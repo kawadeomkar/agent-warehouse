@@ -77,7 +77,10 @@ playbooks/
                                   the rescue recorded
   system.yml                      the new engine's system play, which its layer-1 child runs on one machine: a check
                                   that the connection is the one the engine wrote, configure.yml's opening tasks
-                                  copied as they stand, then common → vscode_server → dev_tools (§16.10)
+                                  copied as they stand, then common → vscode_server → dev_tools; under the tag image,
+                                  an image's part instead: common's and dev_tools' image entries (§16.10)
+  generalize.yml                  the new engine's generalise play: a build machine made a machine of no one by
+                                  tasks/golden_generalize.yml, once an image's steps have run on it (§16.10)
   destroy.yml                     confirm, verify ownership, save each VM's own Claude sessions, release (Claude, GitHub,
                                   Tailscale), delete in parallel, forget each alias
   ssh_config.yml                  refresh every alias from the fleet; fleet-wide, prune the vanished
@@ -330,7 +333,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   wiring.py, the play's variables for one machine, a pure function of the settings;
                                   keys.py, one key taken off a machine's account by its fingerprint, through a
                                   one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
-                                  machine's Claude Code sessions exists only there, its tar received under bounds
+                                  machine's Claude Code sessions exists only there, its tar received under bounds;
+                                  image.py, what a golden image carries: its build's steps, the generalise play and its
+                                  key
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
@@ -412,7 +417,8 @@ molecule/
                                   (in both, group_vars/all/defaults.yml is a symlink to the real one; keep it a git checkout)
   system/                         the new engine's system play in a container, converged by its layer-1 child from
                                   converge.py, the scenario's driver, over the child's test-only connection; its
-                                  side effect a key kept and one taken off by remove_key.py, through guest/keys.py
+                                  side effect a key kept and one taken off by remove_key.py, through guest/keys.py;
+                                  last, an image's system layer and the generalise play by image_build.py
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .config/ansible-lint-rules/       agent_warehouse_module_utils.py, no rule: puts playbooks/module_utils/ on the
                                   path in ansible-lint's own process, where its args rule imports the modules in
