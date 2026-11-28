@@ -28,7 +28,8 @@ from harness import REPO
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
 from test_aw_create import Made, _making, _ok, _open
-from test_tailscale import NODE
+from test_aw_tailscale import ON_STDIN
+from test_tailscale import KEYS, NODE
 
 from claude_vm.engine import aliases, configure, fleet
 from claude_vm.fleet import hosts, overrides, paths
@@ -148,6 +149,20 @@ def _logged_in(machine: Machine) -> None:
         (machine.home / ".tailscale-fake" / name).write_text(content)
     (machine.home / "markers" / tailscale.JOINED).write_text(f"nodekey:{NODE}\n")
     (machine.root_home / ".tailscale-fake").symlink_to(machine.home / ".tailscale-fake")
+
+
+def _calls(machine: Machine) -> list[str]:
+    path = machine.home / ".tailscale-fake" / "calls.log"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def _logged_out(machine: Machine) -> None:
+    fake = machine.home / ".tailscale-fake"
+    for name in ("nodekey", "authurl", "pending-since", "loginerror", "tags", "prefs-touched"):
+        (fake / name).unlink(missing_ok=True)
+    for name, content in {"state": "NeedsLogin", "prefs-loggedout": "true", "prefs-wantrunning": "false"}.items():
+        (fake / name).write_text(content)
+    (machine.home / "markers" / tailscale.JOINED).unlink()
 
 
 def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale", secrets=None):
@@ -316,3 +331,23 @@ def test_the_vault_s_fleet_secrets_are_struck_from_a_run_of_layer_2_s_parts_alon
     assert all(canary not in json.dumps(event.data) + event.text for event in heard)
     record = job.folder / jobs.RECORD
     assert not record.exists() or canary not in record.read_text()
+
+
+def test_joined_before_is_the_record_s_so_a_logged_out_node_that_joined_is_never_sent_the_key_again(
+    made, job, heard, parts
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    (machine.root_home / ".tailscale-fake").symlink_to(machine.home / ".tailscale-fake")
+    key = {"tailscale_auth_key": KEYS["good"]}
+    done, _ = _configured(job, machine, configure.Plan.read(), secrets=key)
+    assert (done.outcome, done.late) == ("succeeded", ""), _reports(heard)
+    assert _calls(machine).count(ON_STDIN) == 1 and made.record(vmid).joined == ("tailscale",)
+    # Logged out by hand and its marker gone: only the record in Proxmox still says it joined.
+    _logged_out(machine)
+    again = len(heard)
+    done, _ = _configured(job, machine, configure.Plan.read(), secrets=key)
+    assert done.outcome == "succeeded"
+    assert _calls(machine).count(ON_STDIN) == 1, _calls(machine)
+    assert made.record(vmid).joined == ("tailscale",)
+    assert any("not sent again to a VM that joined before" in line for line in _reports(heard, again)), _reports(heard)
