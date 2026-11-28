@@ -1,0 +1,296 @@
+"""A configure's parts in today's order (card G9; docs/architecture/engine.md §16.4): lib/claude_vm/engine/configure.py
+runs layer 1, then layer 2's steps of claude_code and github_projects, then Tailscale last, its package and its join,
+whose failure is said and fails the run at its end but never stops the record or the alias.
+
+Without the fake: layer 2's steps by part, each of its part, in the order they run. Against the fake and F30's stand-in
+machines, each VM made first by G3's `aw deploy --only provision`, in this process with the system play swapped for a
+play of one task a part over F3's local connection (test_aw_configure.py's Swapped), the steps of claude_code and
+github_projects stand-ins of the test's own that record their order and change a machine once, and Tailscale's join the
+real step on the stand-in's tailscale: a configure with no --tags runs every part in today's order and reaches
+finished, keyed, its join recorded in the VM's notes from the login the step saw and its alias written; a second
+configure changes nothing and writes nothing; Tailscale's failure, its package's or its join's, leaves the VM finished
+and aliased, said with the line that retries it; with vpn none, neither Tailscale's package nor its join runs, and
+nothing is recorded joined.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import threading
+from collections.abc import Iterator
+from types import SimpleNamespace
+
+import pytest
+from aw_machine import SSH_FOLDER, Machine
+from harness import REPO
+from pki import proxmox_pki
+from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
+from test_aw_create import Made, _making, _ok, _open
+from test_tailscale import NODE
+
+from claude_vm.engine import aliases, configure, fleet
+from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.guest import system
+from claude_vm.guest.layer2 import step, tailscale
+from claude_vm.hosts.model import Request
+from claude_vm.runs import job as jobs
+from claude_vm.runs import rundir
+from claude_vm.schema.rules import CONFIGURE_ROLES
+from claude_vm.schema.words import EXITS
+
+ORDER = [
+    "system",
+    "claude-install",
+    "claude-settings",
+    "remote-control",
+    "github-auth",
+    "clones",
+    "tailscale",
+    "vpn-join",
+    "home",
+    "alias",
+]
+STOOD_IN = {
+    "claude_code": ("claude-install", "claude-settings", "remote-control"),
+    "github_projects": ("github-auth", "clones"),
+}
+
+
+@dataclasses.dataclass(eq=False)
+class Kept:
+    name: str
+    part: str
+    done: set = dataclasses.field(default_factory=set)
+
+    async def probe(self, ctx: step.Context) -> bool:
+        return ctx.machine in self.done
+
+    async def apply(self, ctx: step.Context, state: object) -> bool:
+        if state:
+            return False
+        self.done.add(ctx.machine)
+        return True
+
+    def difference(self, state: object) -> None:
+        return None
+
+
+@dataclasses.dataclass(eq=False)
+class Refusing:
+    name: str = "vpn-join"
+    part: str = "tailscale"
+    seen: dict = dataclasses.field(default_factory=dict)
+
+    async def probe(self, ctx: step.Context) -> None:
+        return None
+
+    async def apply(self, ctx: step.Context, state: object) -> bool:
+        raise step.Failed("tailscaled did not answer")
+
+    def difference(self, state: object) -> None:
+        return None
+
+
+@pytest.fixture
+def pki(tmp_path):
+    return proxmox_pki(tmp_path / "pki", key_usage=True)
+
+
+@pytest.fixture
+def made(home, tmp_path, pki) -> Iterator[Made]:
+    yield from _making(home, tmp_path, pki, True)
+
+
+@pytest.fixture
+def job(made) -> Iterator[jobs.Job]:
+    made_job = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "deploy", "deploy delta", "pve", ["delta"], {"kind": "terminal"}, True
+    )
+    rundir.make(made_job)
+    yield made_job
+    rundir.remove(made_job)
+    jobs.drop(made_job)
+
+
+@pytest.fixture
+def heard(job) -> list[jobs.Event]:
+    found: list[jobs.Event] = []
+    job.listen(found.append)
+    return found
+
+
+@pytest.fixture
+def parts(monkeypatch, tmp_path, made, engine_guard):
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    swapped = Swapped(monkeypatch, tmp_path / "play", True)
+    kept = {part: tuple(Kept(name, part) for name in names) for part, names in STOOD_IN.items()}
+    joins: list = []
+
+    def layer_2(part: str) -> tuple:
+        if part in kept:
+            return kept[part]
+        joins.append(Refusing() if swapped.refused else tailscale.VpnJoin())
+        return (joins[-1],)
+
+    swapped.refused = False
+    swapped.joins = joins
+    monkeypatch.setattr(configure, "layer_2", layer_2)
+    monkeypatch.setattr(configure, "SUDO", "sudo")
+    monkeypatch.setattr(tailscale, "FOREIGN", (str(tmp_path / "foreign" / "tailscaled"),))
+    return swapped
+
+
+def _logged_in(machine: Machine) -> None:
+    for name, content in {"nodekey": NODE, "state": "Running"}.items():
+        (machine.home / ".tailscale-fake" / name).write_text(content)
+    (machine.home / "markers" / tailscale.JOINED).write_text(f"nodekey:{NODE}\n")
+    (machine.root_home / ".tailscale-fake").symlink_to(machine.home / ".tailscale-fake")
+
+
+def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale"):
+    where = paths.home(REPO)
+    given = {"vpn": vpn, "tailscale_marker_dir": str(machine.home / "markers")}
+
+    async def body():
+        ctx = SimpleNamespace(
+            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
+        )
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            run = {name: overrides.Value(name, value, overrides.RUN) for name, value in given.items()}
+            host = dataclasses.replace(opened, values={**opened.values, **run})
+            return host.environ, await configure.configure(ctx, host, ("delta",), plan)
+
+    environ, (done,) = asyncio.run(body())
+    return done, aliases.Files.of(environ).config
+
+
+def _steps(heard: list[jobs.Event], since: int = 0) -> list[jobs.Event]:
+    return [event for event in heard[since:] if event.kind == "step"]
+
+
+def _started(heard: list[jobs.Event], since: int = 0) -> list[str]:
+    return [event.text for event in _steps(heard, since) if "outcome" not in event.data and event.text in ORDER]
+
+
+def _reports(heard: list[jobs.Event], since: int = 0) -> list[str]:
+    return [event.text for event in heard[since:] if event.kind == "report"]
+
+
+def test_layer_2_s_steps_are_today_s_order_each_of_its_part() -> None:
+    assert configure.LAYER_2 == CONFIGURE_ROLES[3:]
+    for part, names in {**STOOD_IN, "tailscale": ("vpn-join",)}.items():
+        made = configure.layer_2(part)
+        assert tuple(each.name for each in made) == names and {each.part for each in made} == {part}
+    declared = [each.key for each in configure.STEPS]
+    assert [key for key in declared if key in ORDER] == ORDER
+    with pytest.raises(ValueError):
+        configure.layer_2("common")
+
+
+def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed_and_joined(
+    made, job, heard, parts
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    _logged_in(machine)
+    sent = len(made.sent())
+    done, config = _configured(job, machine, configure.Plan.read())
+    assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", ""), _reports(heard)
+    assert _started(heard) == ORDER
+    assert [each["tags"] for each in parts.calls] == [configure.SYSTEM_PARTS, ("tailscale",)]
+    assert [part for part in system.PARTS if (machine.home / TOUCHED.format(part=part)).exists()] == list(system.PARTS)
+    assert all(event.data.get("stage") == configure.STAGE for event in _steps(heard) if event.text in ORDER)
+    record = made.record(vmid)
+    assert (record.stage, record.keyed, record.joined) == ("finished", True, ("tailscale",))
+    assert parts.joins[-1].seen == {machine.identity: True}
+    assert len(made.writes(sent)) == 1
+    assert "Host delta" in config.read_text()
+    again = len(heard)
+    sent = len(made.sent())
+    done, _ = _configured(job, machine, configure.Plan.read())
+    assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", "")
+    changed = [event.text for event in _steps(heard, again) if event.text in ORDER and event.data.get("changed")]
+    assert changed == [] and made.writes(sent) == []
+
+
+@pytest.mark.parametrize("where", ["package", "join"])
+def test_tailscale_s_failure_is_said_and_late_and_the_vm_still_finished_and_aliased(
+    made, job, heard, parts, where
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    _logged_in(machine)
+    if where == "package":
+        failing = {"name": "Install tailscale", "ansible.builtin.fail": {"msg": "no package"}, "tags": ["tailscale"]}
+        parts.write([*_tasks()[:-1], failing])
+    else:
+        parts.refused = True
+    done, config = _configured(job, machine, configure.Plan.read())
+    assert (done.outcome, done.stage) == ("succeeded", "finished")
+    assert done.late.startswith('delta: Tailscale failed at "'), done.late
+    assert ("its package" if where == "package" else "vpn-join") in done.late
+    assert _started(heard)[-2:] == ["home", "alias"]
+    record = made.record(vmid)
+    assert (record.stage, record.keyed) == ("finished", True) and record.joined == ()
+    assert "Host delta" in config.read_text()
+    assert _reports(heard).count(done.late) == 1
+    [then] = [event for event in heard if event.kind == "next" and event.data.get("matter") == "tailscale"]
+    assert then.text.startswith("aw deploy delta --tags tailscale"), then.text
+
+
+def test_with_vpn_none_neither_tailscale_s_package_nor_its_join_runs_and_nothing_is_recorded_joined(
+    made, job, heard, parts
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    (machine.root_home / ".tailscale-fake").symlink_to(machine.home / ".tailscale-fake")
+    done, _ = _configured(job, machine, configure.Plan.read(), vpn="none")
+    assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", "")
+    assert [each["tags"] for each in parts.calls] == [configure.SYSTEM_PARTS]
+    assert not (machine.home / TOUCHED.format(part="tailscale")).exists()
+    assert "tailscale" not in _started(heard) and "vpn-join" in _started(heard)
+    assert made.record(vmid).joined == () and parts.joins[-1].seen == {}
+    assert any("is left as it is" in line for line in _reports(heard)), _reports(heard)
+
+
+def test_tags_naming_layer_2_s_parts_run_them_alone_and_leave_the_stage(made, job, heard, parts) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    done, _ = _configured(job, machine, configure.Plan.read("github_projects,claude_code"), vpn="none")
+    assert (done.outcome, done.stage) == ("succeeded", "unfinished")
+    assert _started(heard) == [*STOOD_IN["claude_code"], *STOOD_IN["github_projects"], "home", "alias"]
+    assert parts.calls == [] and made.record(vmid).stage == "unfinished"
+    again = len(heard)
+    done, _ = _configured(job, machine, configure.Plan.read("github_projects"), vpn="none")
+    assert _started(heard, again) == [*STOOD_IN["github_projects"], "home", "alias"]
+
+
+def test_a_failed_step_of_claude_code_fails_the_vm_before_github_projects_and_tailscale(
+    made, job, heard, parts
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    first = configure.layer_2("claude_code")[0]
+
+    async def refused(ctx, state):
+        raise step.Failed("the signed manifest did not verify")
+
+    first.apply = refused
+    done, _ = _configured(job, machine, configure.Plan.read(), vpn="none")
+    assert done.outcome == "failed"
+    assert _started(heard) == ["system", "claude-install"]
+    assert made.record(vmid).stage == "unfinished"
+
+
+def test_a_keyed_vm_whose_key_is_gone_is_never_taken_at_first_use_again_by_provision(made) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    filed = made.home / ".ssh" / "agent-warehouse.known_hosts"
+    filed.write_text("".join(line + "\n" for line in made.filed() if line != machine.line))
+    calls, sent = len(machine.calls()), len(made.sent())
+    ran = made.deploy("delta")
+    _ok(ran, EXITS["failed"])
+    said = " ".join((ran.stdout + ran.stderr).split())
+    assert "delta's SSH host key was filed before" in said and "cat /etc/ssh/ssh_host_ed25519_key.pub" in said
+    assert "✓ host key" not in ran.stdout
+    assert len(machine.calls()) == calls and made.writes(sent) == [] and machine.line not in made.filed()

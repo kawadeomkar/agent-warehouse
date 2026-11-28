@@ -451,9 +451,8 @@ def test_in_process_each_report_is_followed_by_its_record_and_the_view_says_each
     fed = _fed(heard)
     assert fed.next_steps() == ["aw deploy echo --only provision --start"]
     summary = View(fed, started_at=0.0).summary(2.0, 120, False)
-    assert summary.count("DELTA") == 1 and summary.count("ECHO") == 1, summary
-    delta_said = summary[summary.index("DELTA") + 1].strip()
+    # Delta, configured whole, has nothing to say of itself; echo, left stopped, says so once.
+    assert summary.count("DELTA") == 0 and summary.count("ECHO") == 1, summary
     echo_said = summary[summary.index("ECHO") + 1].strip()
-    assert delta_said.startswith("claude_code, github_projects and tailscale were not run"), summary
     assert echo_said == f'VM "echo" (VMID {echo_vmid}) is stopped, so it was left as it is and not configured.'
     assert delta_vmid != echo_vmid

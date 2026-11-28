@@ -18,7 +18,7 @@
   "lib/claude_vm/engine/aliases.py": 22,
   "lib/claude_vm/engine/certificate.py": 22,
   "lib/claude_vm/engine/code.py": 38,
-  "lib/claude_vm/engine/configure.py": 32,
+  "lib/claude_vm/engine/configure.py": 30,
   "lib/claude_vm/engine/confirm.py": 3,
   "lib/claude_vm/engine/controller_writes.py": 2,
   "lib/claude_vm/engine/create.py": 34,

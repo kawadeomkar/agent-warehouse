@@ -700,7 +700,8 @@ and only when it dispatches a verb that changes something. No client imports it.
 
 **A VM's record: `record.py`.** What the engine keeps of a VM is one record in its notes in Proxmox, where the VM cannot
 write: what it is of (`vm`, `build`, `golden` or `template`), the SMBIOS UUID it was written for, the name the run asked
-for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, its own list of
+for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, `keyed` once its
+SSH host key was filed (after which no run takes one at first use again), its own list of
 repositories, the size it was created with, a template's build, the digest of its image, a template's image's URL and
 the packages put into that image, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
 whether an agent's run made it, and the run on it now (`job`). `Record` is a frozen dataclass over those fields, each
@@ -1336,7 +1337,10 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   first configure, with no key filed under its identity, `Route.first_use` gives the connection of its own that takes
   the key into a fresh scratch file in the run's directory, tried again with the same `Target` while its `sshd` comes
   up; the key is read back (`hostkeys.taken`) and filed under the identity (`hostkeys.file`, which refuses a second
-  one), and only then is the machine's master made sure of (`Route.ensure`).
+  one), the record then made `keyed`, and only then is the machine's master made sure of (`Route.ensure`). A `keyed`
+  VM with no key filed is never taken at first use again: whatever answers at its address would be trusted, so the step
+  fails with `layer1.REKEY`, which says how to file its key knowingly from the VM's own console (and so does a
+  configure's `key_filed`); it never says a key was taken where it took none.
 
 A step that fails fails its VM alone, said; the run then exits 2 (`EXITS`' `failed`). A step a stop ended ends its VM
 stopped (`cancelled` in the job's record, the stage it reached kept), never failed, and so does a wait of the run's own
@@ -1421,15 +1425,23 @@ without the fake, the names' validator, the question's words and what takes it, 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
 `--only`, is the same run. A configure asks for parts, today's six (`rules.CONFIGURE_ROLES`), every one where `--tags`
-names none. The system play runs the three of layer 1 (`system.PARTS`); `claude_code`, `github_projects` and
-`tailscale` are layer 2's (card G9): until then a `--tags` that names one is refused before anything is read, naming
-G9, and a configure with no `--tags` runs the three and says by name that the other three were not run. The record's
-stage becomes `finished` only where one configure ran all six (`stage_after`), so a VM stays `unfinished` until G9; the
+names none, in today's order. The system play runs the three of layer 1 (`SYSTEM_PARTS`); then layer 2's steps
+(`configure.layer_2`, §16.10) of `claude_code` (Claude Code's install, its settings, Remote Control) and of
+`github_projects` (gh's sign-in, the clones), a failed step the VM's own failure; then `tailscale`, last: the system
+play's part `tailscale` where `vpn` is `tailscale`, which installs the package, and the step `vpn-join`. Tailscale's
+failure, its package's or its join's, is never the VM's undoing: the home, the record and the alias go on, and it is said
+(matter `tailscale`, its line `aw deploy <name> --tags tailscale`) once the alias is written, the VM's outcome carrying
+it (`Configured.late`) so that the run exits 2. With `vpn` not `tailscale`, the package is not run and the step only
+says the Tailscale this project installed is left as it is, where its marker is found. The record's stage becomes
+`finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`: Tailscale's
+plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
+login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. The
 converged digest stays empty, and so unwritten, until F28. Before anything reaches a VM the run reads the fleet by a
 changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out and said
 where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, under a
 task group. Then for each VM, each step an event of the run, declared as configure's (`DECLARED`: start, reach, key
-taken off, system layer, home), and layer 1's own events lines of that machine's work:
+taken off, system layer, layer 2's steps, Tailscale's package and its join, home, alias), and layer 1's own events lines
+of that machine's work:
 
 - **Provisioned and running.** A VM whose record is not provisioned fails, naming the provision line. A stopped one is
   said and left, never waited on, unless the plan starts it (`start`, which only the whole chain, G10, gives: `deploy`
@@ -1443,8 +1455,9 @@ taken off, system layer, home), and layer 1's own events lines of that machine's
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
   each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
 - **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
-  child's `--tags`) and written in the run's directory through `system.variables`, held to every secret the run holds
-  (each host's token, the console password), which layer 1 also strikes from what it says. A failed task fails the VM
+  child's `--tags`) and written in the run's directory through `system.variables`, held to every secret of the vault's
+  the run opened (`Configuring.secrets`: each host's token, the console password and each secret the vault holds for
+  the whole fleet, `Host.secrets`), which layer 1 also strikes from what it says. A failed task fails the VM
   with the task named, the machine's name in place of its identity; cloud-init's own failure (`CLOUD_INIT_TASK`) is
   said in this engine's lines, `aw destroy` and the provision and configure lines with
   `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`; a VM layer 1 could not reach,
@@ -1460,15 +1473,21 @@ taken off, system layer, home), and layer 1's own events lines of that machine's
 - **The home.** The VM user's real home is read from the password database through the runner (`getent passwd`) and
   the workspace made from it as every reader makes it (`sessions.projects_dir`): each VM's outcome (`Configured`)
   carries both only where it succeeded, for G8's alias.
-- **The record**, written through its Owned only where the stage changed; otherwise nothing is sent.
+- **Layer 2.** Each part's steps run by `step.run_steps` on a `Context` of the VM's own: the run's values, a default
+  made from the machine's name worked out for it, the vault's secrets for the fleet, and what the run sets (the VM's
+  name, the host's flag, `tailscale_joined_before` from the record's `joined`, `vm_repos` from its repositories); `sudo`
+  by its path (`SUDO`).
+- **The record**, written through its Owned only where the stage, `keyed` or `joined` changed; otherwise nothing is
+  sent. **The alias** then, where `claude_ssh_config` is on (`aliases.one`, under `Rules.of` for the names given): a VM
+  it was not written for fails, naming why.
 
 A step that fails fails its VM alone, and the run exits 2; a route that cannot be used stops it. The interpreter and
 `sudo` are named by their paths in what layer 1 generates, and nothing here passes an option that could change them,
 nor a test's connection. `tests/unit/test_aw_configure.py` holds it against the fake and the stand-in machines, each VM
 made first by `--only provision`: a stopped VM left and never reached, a VM with no key filed refused before any
-connection, a part of layer 2 refused naming G9, a VM the fleet may not change refused or left out; then in the test's
+connection, a VM the fleet may not change refused or left out; then in the test's
 process, the system play swapped for a play of one task a part over F3's test-only local connection, which the test
-alone hands layer 1: the three parts run and the VM left `unfinished` with layer 2's named and nothing written, every
+alone hands layer 1, and layer 2's steps none: the three parts run and the VM made `finished` in one write, every
 connection by its identity, strict, with the person's `vm_ssh_options`; `--tags common` alone, and `--tags` with no
 names reaching every VM; a failed task, cloud-init's, a planted callback, the run's secrets struck; a stopped VM
 started where the plan says, a stop during its agent's wait ending it `cancelled` at `configure`, and a task that
@@ -1476,7 +1495,12 @@ failed as the stop came drawn and ended `failed`, its step with it; through the 
 at a terminal with the play swapped the same way (`aw_kit.Layer1`), a Ctrl-C in the middle of a task of the child
 ending the run 130 with the system layer drawn stopped and nothing drawn failed; and, over the stand-in's real
 connection, a configure through the stand-in hop, and a hop
-refused that stops before the VM.
+refused that stops before the VM. `tests/unit/test_aw_configure_parts.py` holds layer 2's parts the same way, the
+steps of `claude_code` and `github_projects` stand-ins of the test's own and Tailscale's join the real step on the
+stand-in's `tailscale`: every part in today's order, `finished`, `keyed` and `joined` in the fake's notes and the alias
+written; a second configure changing nothing and writing nothing; Tailscale's failure, its package's or its join's, said
+with its line and the VM still `finished` and aliased; `vpn` none running neither; `--tags` naming layer 2's parts
+alone; a failed step of Claude Code's failing the VM before the rest.
 
 **The aliases: `aliases.py`.** `aw deploy --only ssh-config` gives each VM named, or every VM of the pool the fleet
 owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse.conf` under the run's home,
@@ -4660,13 +4684,13 @@ is the role's entry `system` (`roles/tailscale/tasks/system.yml`, imported by `p
 `tailscale`, never in an image): `ownership.yml`, then `install.yml` where `tailscale_wanted` and the Tailscale is the
 role's (none there, or the one its marker marks), the log switch's drop-in before the package; nothing else of the
 role, no 1.x move. Its variables are the four of that entry alone (`wiring.ENTRY`), `tailscale_wanted` a `chosen`
-source, whether `vpn` is `tailscale`, as today's wiring makes it. A configure leaves the part to G9, which runs it with
-the join (`configure.SYSTEM_PARTS`). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
+source, whether `vpn` is `tailscale`, as today's wiring makes it. A configure runs the part last, apart from
+`configure.SYSTEM_PARTS`, just before the join (§16.4). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
 `connect.yml`, `settings.yml` and `report.yml` in plain code. Its probe reads as root what dpkg says, the role's
 markers `tailscale-installed` and `tailscale-joined` (the node key of the login it made) and a Tailscale outside dpkg,
 then `tailscale status --json` a second apart until it is neither `NoState` nor `Starting`, for 30 seconds at most, and
 `tailscale debug prefs` where it runs. `decide(found, wanted)` holds the rules: the key is sent only from a settled
-`NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (G1's `joined`, which G9 hands the
+`NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (G1's `joined`, which configure hands the
 step as `tailscale_joined_before`, a setting it requires: a run that hands none fails by name before the machine is
 read), under a method that takes it and never an OAuth client's secret with no tags; under
 the method key, a VM that had a login and has none fails, naming why; a Tailscale or a login the role did not make is
@@ -4678,7 +4702,7 @@ its standard input alone, sent once; the state is read again, settled, and the m
 (the node key, `pending` for a join whose `--timeout` ran out, which `tailscaled` goes on with, none after a refusal,
 which is a report), each marker written from its command's standard input into a file beside it and then renamed.
 After an `up` that ends `Unreachable` the key is never sent again in the run: a login read again is recorded, none fails the step, and the next run decides from a settled state. The step's `seen` says, by the
-machine, whether its Tailscale has had a login, which G9 writes into the VM's record. Off, `vpn` not `tailscale`, is
+machine, whether its Tailscale has had a login, which configure writes into the VM's record (§16.4). Off, `vpn` not `tailscale`, is
 left as it is: the markers alone are read, nothing is logged out and no package removed. The key joins the run's
 redaction list before anything is read, since a machine's words may echo it, and is read in `_key` alone. The step's
 report is `lib/claude_vm/status/lines.py`'s `tailscale_report` line, what `aw status` says of the VPN too; it imports
