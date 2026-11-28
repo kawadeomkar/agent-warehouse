@@ -562,3 +562,23 @@ def test_session_s_checkout_in_a_folder_no_repository_could_be_named_is_never_ha
     failed = _refused(world, "--session's checkout on delta is in a folder whose name a GitHub repository could not")
     assert failed.refused
     _untouched(world, head, "main")
+
+
+def test_a_copy_that_fails_after_the_mirror_was_written_is_a_failure_that_says_so(world, monkeypatch) -> None:
+    world.session()
+    there = handoff.Handoff.helper_there
+
+    async def bad_folder(self, verb, asked, limits, written=""):
+        if verb == "claude_sessions_copy":
+            asked = {**asked, "sessions": [{**each, "folder": "../x"} for each in asked["sessions"]]}
+        return await there(self, verb, asked, limits, written)
+
+    monkeypatch.setattr(handoff.Handoff, "helper_there", bad_folder)
+    ran = _code(world)
+    assert ran.failed is not None and not ran.failed.refused
+    mirror = world.ours / "claude-sessions" / "mirror"
+    assert ran.failed.sentence == (
+        f"../x/{ID} is not a session's folder and ID (on delta), after rsync sent their files into {mirror.parent}"
+        f"/mirror, and what the copy wrote before it stopped stays in {world.there}/projects."
+    )
+    assert [path for path in mirror.rglob("*.jsonl")] != []

@@ -181,8 +181,11 @@ class Handoff:
             raise Stopped(f"{verb} could not read this computer's Claude Code: {why}.", refused=False)
         return self._failed(verb, document, "this computer")
 
-    async def helper_there(self, verb: str, asked: Mapping[str, object], limits: runner.Limits) -> dict[str, Any]:
-        """verb run by the helper on the VM as its account: its document."""
+    async def helper_there(
+        self, verb: str, asked: Mapping[str, object], limits: runner.Limits, written: str = ""
+    ) -> dict[str, Any]:
+        """verb run by the helper on the VM as its account: its document. written, what the run wrote before it, makes
+        the verb's failure a failure, never a refusal."""
         answer = await remote.helper(
             self.opening.ctx.job,
             self.opening.reached,
@@ -194,15 +197,16 @@ class Handoff:
             python=PYTHON,
         )
         document = _document(answer.lines) if isinstance(answer, remote.Answer) else None
-        if document is None:
-            why = getattr(answer, "said", "") or getattr(answer, "why", "") or "it answered nothing whole"
-            raise Stopped(f"{verb} could not run on {self.vm_name}: {one_line(why, 300)}.", refused=False)
-        return self._failed(verb, document, self.vm_name)
+        if document is not None:
+            return self._failed(verb, document, self.vm_name, written)
+        why = getattr(answer, "said", "") or getattr(answer, "why", "") or "it answered nothing whole"
+        raise Stopped(f"{verb} could not run on {self.vm_name}: {one_line(why, 300)}.", refused=False)
 
     @staticmethod
-    def _failed(verb: str, document: dict[str, Any], where: str) -> dict[str, Any]:
+    def _failed(verb: str, document: dict[str, Any], where: str, written: str = "") -> dict[str, Any]:
         if document.get("failed"):
-            raise Stopped(f"{plain_text(str(document.get('msg') or verb + ' failed'))} (on {where})")
+            sentence = f"{plain_text(str(document.get('msg') or verb + ' failed')).rstrip('.')} (on {where})"
+            raise Stopped(f"{sentence}, after {written}." if written else f"{sentence}.", refused=not written)
         return document
 
     async def on_machine(self, name: str, words: Sequence[str], limits: runner.Limits = QUICK) -> runner.Result:
@@ -355,7 +359,9 @@ class Handoff:
             "keep": self.plan.get("mirror") or [],
             "subagents": self.subagents,
         }
-        self.copied = await self.helper_there("claude_sessions_copy", asked, READING)
+        sent = f"rsync sent their files into {self.dir}/mirror, and " if self.sent is not None else ""
+        written = f"{sent}what the copy wrote before it stopped stays in {self.there}/projects"
+        self.copied = await self.helper_there("claude_sessions_copy", asked, READING, written)
         if self.session:
             self._copied_or_refused()
             await self.forward()
@@ -428,7 +434,8 @@ class Handoff:
                 ),
                 refused=False,
             )  # fmt: skip
-        found = await self.helper_there("git_checkouts_info", {"paths": [checkout], "target": commit}, READING)
+        written = f"session {self.session} was copied there and {checkout} fetched {self.upstream} from origin"
+        found = await self.helper_there("git_checkouts_info", {"paths": [checkout], "target": commit}, READING, written)
         paths = [plain_text(str(each)) for each in found["checkouts"][0].get("overwrites") or []]
         if paths:
             more = f" and {len(paths) - 5} more" if len(paths) > 5 else ""
