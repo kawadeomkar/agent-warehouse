@@ -31,6 +31,7 @@ from claude_vm import proxmox
 from claude_vm.engine import destroy, fleet, routes
 from claude_vm.fleet import hosts, paths
 from claude_vm.hosts.model import Request
+from claude_vm.pve import agent
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model, rundir
 from claude_vm.schema.words import EXITS
@@ -146,9 +147,14 @@ def _sends(made: Machine, data: bytes) -> None:
     _executable(made.bin / "tar", f'#!/bin/sh\ncat >/dev/null\ncat "{sent}"\n')
 
 
-@contextlib.asynccontextmanager
-async def _open(*_: object, **__: object) -> AsyncIterator[None]:
-    yield
+class Ctx(SimpleNamespace):
+    """A run's context in this process, its shield refusing once the run is stopping, as runs/attached.py's does."""
+
+    @contextlib.asynccontextmanager
+    async def shield(self, reason: str) -> AsyncIterator[None]:
+        if self.cancelled.is_set():
+            raise asyncio.CancelledError(f"the run is stopping: {reason} is not begun")
+        yield
 
 
 def _destroyed(names: tuple[str, ...], job: jobs.Job, short: Path | None = None, **how: object) -> int:
@@ -156,9 +162,7 @@ def _destroyed(names: tuple[str, ...], job: jobs.Job, short: Path | None = None,
     where = paths.home(REPO)
 
     async def body() -> int:
-        ctx = SimpleNamespace(
-            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
-        )
+        ctx = Ctx(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             environ = opened.environ if short is None else {**opened.environ, "HOME": str(short)}
             host = dataclasses.replace(opened, environ=environ)
@@ -270,6 +274,39 @@ def test_a_stopped_vm_started_for_its_save_is_stopped_again_when_kept_the_listin
     assert text.startswith(KEPT), text
 
 
+@pytest.mark.parametrize("during", ["start", "sshd"])
+def test_a_ctrl_c_during_the_save_stops_again_the_vm_this_run_started(
+    fake, stand, job, heard, tmp_path, monkeypatch, during
+):
+    """Once the run is stopping its shield refuses, so the stop again is sent without it, within the grace; and the
+    wait for its sshd ends at the Ctrl-C, never at SSHD's end."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    if during == "start":
+
+        async def stopped(client, node, vmid, mac, deadline, cancelled):
+            cancelled.set()
+            raise asyncio.CancelledError(f"the run is stopping: VM {vmid}'s address is no longer waited for")
+
+        monkeypatch.setattr(agent, "wait_for_address", stopped)
+    else:
+        monkeypatch.setattr(destroy, "SSHD", 600.0)
+
+        async def answer(ctx, host, reach, reached):
+            ctx.cancelled.set()
+            return "Connection timed out during banner exchange"
+
+        monkeypatch.setattr(destroy, "_answer", answer)
+    written = len(fake.writes())
+    assert _destroyed(("gamma",), job, sessions=tmp_path / "saved") == EXITS["cancelled"], _ends(heard)
+    assert _status(fake, GAMMA) == "stopped" and GAMMA in fake.listed()
+    sent = [(entry["method"], entry["path"].rpartition("/")[2]) for entry in fake.writes(written)]
+    assert sent == [("POST", "start"), ("POST", "stop")], sent
+    assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
+    [(_, _, outcome)] = _ends(heard)
+    assert outcome == "cancelled"
+
+
 def test_a_vm_unreached_under_direct_is_deleted_said_unsaved(fake, stand, job, heard, tmp_path):
     stand.on(ALPHA, "alpha")
     _nowhere(fake, ALPHA)
@@ -332,6 +369,12 @@ class Road:
 
 
 VM = SimpleNamespace(name="alpha", address="192.0.2.5", identity="agent-warehouse-0a1b")
+
+
+def _ctx() -> SimpleNamespace:
+    return SimpleNamespace(cancelled=asyncio.Event())
+
+
 TIMED_OUT = "kex_exchange_identification: Connection closed by remote host"
 
 
@@ -364,11 +407,11 @@ def test_through_the_host_the_road_keeps_a_vm_only_while_it_is_what_fails(
     monkeypatch.setattr(destroy, "_answer", answer)
     if kept:
         with pytest.raises(destroy.Kept) as found:
-            asyncio.run(destroy._reached(None, None, VM, road, False))
+            asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
         assert found.value.road and words in found.value.sentence, found.value.sentence
         assert "vm_ssh_jump" not in found.value.sentence
     else:
-        got = asyncio.run(destroy._reached(None, None, VM, road, False))
+        got = asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
         if kept is None:
             assert not isinstance(got, str), got
         else:
@@ -386,7 +429,7 @@ def test_a_changed_host_key_is_never_waited_for_and_is_said_in_this_engine_s_wor
 
     monkeypatch.setattr(destroy, "_answer", answer)
     monkeypatch.setattr(destroy, "SSHD", 600.0)
-    got = asyncio.run(destroy._reached(None, None, VM, road, True))
+    got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
     assert got.startswith("its SSH host key is not the one filed under agent-warehouse-0a1b"), got
     assert "WARNING" not in got and road.answers == ["never"]
 
