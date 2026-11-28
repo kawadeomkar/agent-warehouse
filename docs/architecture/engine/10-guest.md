@@ -1,4 +1,4 @@
-## 16.10 `guest/` — the helper, the system layer's inputs, layer 2
+# 16.10 `guest/` — the helper, the system layer's inputs, layer 2
 
 `lib/claude_vm/guest/` is where what the engine does inside a machine goes: the helper, which is sent to the machine
 and never installed there, and the inputs of the system layer, which Ansible converges as a child with built-in modules
@@ -58,14 +58,14 @@ names the folder.
 
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
 way the engine sends a program to a machine: it sends the script, always, then `stdin`, the verb's own input, after its
-marked end, over the SSH runner (§16.6), under the runner's limits, today's (`limits.seconds` the call's whole time, a
+marked end, over the SSH runner ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), under the runner's limits, today's (`limits.seconds` the call's whole time, a
 second session's and the parse of the answer included), and at most `LINES` (4096) lines where the limits set no bound
 on them; so no word of the verb's, nothing it is asked and nothing of its input is ever on the argument list of the
 `ssh` child. As root (the default) it goes through `/usr/bin/sudo` by its path, under `/usr/bin/env LC_ALL=C` so that
 sudo's words are its own: `sudo -n` first, and only where that is refused for want of a password - a line of its
 standard error that is sudo's `sudo: a password is required` or sudo-rs's `interactive authentication is required`,
 Ubuntu's sudo from 25.10, under either name it says itself by - and the run's `Password` gives one, a `Secret`, a second
-session with `sudo -S -p ''`, held (§16.6's `hold`): the password's line alone, then nothing until the bootstrap's line
+session with `sudo -S -p ''`, held ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)'s `hold`): the password's line alone, then nothing until the bootstrap's line
 says the program runs, within the time to say anything and two seconds (`REFUSAL_GRACE`) before the call's end, where
 standard input is closed so that sudo says its own refusal in time, and only then the script and the verb's input. So a
 wrong password costs one of sudo's attempts, never three, and no line of the script is ever read by sudo as a password;
@@ -123,7 +123,7 @@ a large set in forked parts, the same values), its utilities copied from `playbo
 and held equal to it, so the export's script carries nothing that starts a program. `sessions.claude_sessions_saved`,
 today's, chooses from it; nothing chosen, nothing is made. Then the machine's own `tar` sends exactly those names
 (`TAR`: `tar -cf - -C .claude/projects --null -T -`, in the account's home, where `sshd` starts a command, the names
-on its standard input, each `./` first and ended by a NUL), a held `ssh` child (§16.6) whose output is read as bytes,
+on its standard input, each `./` first and ended by a NUL), a held `ssh` child ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) whose output is read as bytes,
 and `receive` unpacks it into `<folder>/projects/`, 0700, beside which `sessions.json` is written, 0600, as today's:
 the machine, its host, the note, the newest version, each session with the `claude --resume` that continues it here,
 and the memory folders. The machines are the Debian family, whose GNU tar is what today's save meets; whatever sends,
@@ -157,7 +157,7 @@ a stand-in `tar` that sends what a machine could make up, and gives today's modu
 **Layer 1's child.** `lib/claude_vm/guest/layer1.py`'s `run` converges one machine with one `ansible-playbook`, started
 through `children.start` as an `ansible` child of the run, in a session of its own and in the run's directory (`start`'s
 `cwd`), never the caller's working folder, where Ansible looks for a task file too: it has no terminal, a terminal's
-Ctrl-C reaches the run alone, and the run's ladder hands it on as SIGINT to the child's group (§16.8). Its standard
+Ctrl-C reaches the run alone, and the run's ladder hands it on as SIGINT to the child's group ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). Its standard
 input is `/dev/null` and its one pipe is the events', whose write end goes over through `start`'s descriptors and whose
 read end the run reads while the child runs; what it prints goes to a file of its own, never the terminal, and its last
 64 KiB come back, plain, with its exit status. Two files go into the run's directory: `layer1.cfg`, one for the run, and
@@ -183,7 +183,7 @@ callback named is the product's, `aw_events`, in
 `lib/claude_vm/guest/ansible/callback_plugins/`, which only this configuration names. The one host is named by the
 machine's identity, never the name a person
 chose, which is the variable `aw_name`; its variables are the address and the account, `/usr/bin/python3` and
-`/usr/bin/sudo` by their paths, and the connection as the SSH runner makes it (`runner.ansible_vars`, §16.6): its
+`/usr/bin/sudo` by their paths, and the connection as the SSH runner makes it (`runner.ansible_vars`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)): its
 options first, `StrictHostKeyChecking=yes` against the product's own known-hosts file under the identity, the shared
 socket with `ControlMaster=no`, so that the child rides the master the run opened, and the hop only where the target
 carries one. Ansible's ssh connection puts words of its own ahead of them, none of them the host key's: the port, the
@@ -313,7 +313,7 @@ interpreter so given, `ansible.builtin.synchronize`'s rsync, a copy, template or
 `q` named apart from its call, a template's own delimiters and its `#jinja2:` line, an include in a task's string, and
 an import two files below the play; and review 67's `loop_with: pipe` and a role's `files/` linked to a folder
 elsewhere. The `system` scenario
-(`molecule/system/`, [§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)) converges a
+(`molecule/system/`, [§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)) converges a
 container through `layer1.run` with the test-only `community.docker.docker` connection, twice, the second changing
 nothing. `tests/unit/test_aw_layer1_play.py` holds the opening tasks equal to the guest play's, a part asked for running
 that role alone, the check passing the inventory the engine wrote and failing a fact or a variables file beside the play
@@ -363,7 +363,7 @@ Ansible's own loader, in a Python of its own, and finds no string trusted (the s
 wrapped `{{ 7 * 7 }}` reaches a task as that text, an unwrapped one is templated, with the untrusted-template switch at
 `error` the wrapped one used as a template fails its task, and every kind of value comes back as it went; a walk of
 every file written finds no bare string leaf. They are among the tests that must pass before the ansible-core pin moves
-([§13](toolchain.md)).
+([§13](../toolchain.md)).
 
 **The play's variables from the settings.** Layer 1 hands the system play one variables file and an inventory of one
 host, and nothing else: no `group_vars` or `host_vars`, and none of today's wiring in
@@ -416,7 +416,7 @@ backslash, a line break or a character outside ASCII from the strike by its exac
 among them, passes through one function, `masked`, the identity until ansible-core 2.22's `mask_secrets()` goes there
 (F5a); a string past 256 KiB keeps its end from a line break, never a part of a line. A pipe whose reader has gone ends
 the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
-run's process, a line at most 4 MiB, and hands each event, as it comes, to the job's `emit` (§16.8) as a `step` event of
+run's process, a line at most 4 MiB, and hands each event, as it comes, to the job's `emit` ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) as a `step` event of
 the machine, keyed by its identity, the one key of a machine in every event of a run, as `job.json`'s `machines` and a
 machine's `end` have it, with the name a person chose beside it (`name`) for what is drawn: its text the task's or the
 play's name, its data a fixed set of fields each held to its type (`status`, `part`, `task`, and where there is one the
@@ -488,7 +488,7 @@ runs nothing of it: an install counts only where the launcher resolves to a rele
 `~/.local/share/claude/versions/` (the layout the binary's own `install` keeps, which the helper's probe reads the
 version from) and that file is the binary the signed manifest of its version gives, and anything else is installed
 over; a channel installs only where no such install is and an exact version where another is; the release is settled here by `vendors/downloads.py`'s
-`claude_release` (§16.7), which returns the version and the digests only once Anthropic's signature of its manifest
+`claude_release` ([§16.7](7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)), which returns the version and the digests only once Anthropic's signature of its manifest
 verified by the vendored key, so this module verifies nothing itself. The machine's platform is read (`uname -m`,
 today's map) and a release with no binary for it refused; then, as the account, three calls: the binary downloaded by
 the machine's `curl` (https alone, bounded) into `~/.claude/downloads` and its SHA-256 said back and held here to the
@@ -601,7 +601,7 @@ is the role's entry `system` (`roles/tailscale/tasks/system.yml`, imported by `p
 role's (none there, or the one its marker marks), the log switch's drop-in before the package; nothing else of the
 role, no 1.x move. Its variables are the four of that entry alone (`wiring.ENTRY`), `tailscale_wanted` a `chosen`
 source, whether `vpn` is `tailscale`, as today's wiring makes it. A configure runs the part last, apart from
-`configure.SYSTEM_PARTS`, just before the join (§16.4). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
+`configure.SYSTEM_PARTS`, just before the join ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
 `connect.yml`, `settings.yml` and `report.yml` in plain code. Its probe reads as root what dpkg says, the role's
 markers `tailscale-installed` and `tailscale-joined` (the node key of the login it made) and a Tailscale outside dpkg,
 then `tailscale status --json` a second apart until it is neither `NoState` nor `Starting`, for 30 seconds at most, and
@@ -618,7 +618,7 @@ its standard input alone, sent once; the state is read again, settled, and the m
 (the node key, `pending` for a join whose `--timeout` ran out, which `tailscaled` goes on with, none after a refusal,
 which is a report), each marker written from its command's standard input into a file beside it and then renamed.
 After an `up` that ends `Unreachable` the key is never sent again in the run: a login read again is recorded, none fails the step, and the next run decides from a settled state. The step's `seen` says, by the
-machine, whether its Tailscale has had a login, which configure writes into the VM's record (§16.4). Off, `vpn` not `tailscale`, is
+machine, whether its Tailscale has had a login, which configure writes into the VM's record ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). Off, `vpn` not `tailscale`, is
 left as it is: the markers alone are read, nothing is logged out and no package removed. The key joins the run's
 redaction list before anything is read, since a machine's words may echo it, and is read in `_key` alone. The step's
 report is `lib/claude_vm/status/lines.py`'s `tailscale_report` line, what `aw status` says of the VPN too; it imports
@@ -692,10 +692,10 @@ install step another. A secret the run opened, held in an option, refuses the ke
 and makes the golden's key with `golden.golden_key` from this digest, its build and its base; a clone of a golden is
 configured in full, and nothing skips on an image's say-so. `tests/unit/test_aw_image.py` holds it, and the system
 scenario builds an image's layer 1 and generalises a container last
-([§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
+([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
 
 **How the engine's tests reach a machine.** A test of the new engine reaches no real machine: it reaches a stand-in,
-a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner (§16.6) as it reaches a
+a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) as it reaches a
 VM. `machine()` gives each an identity made for the test (`agent-warehouse-<a UUID>`), a made-up ed25519 host key, an
 address from RFC 5737's documentation ranges, never a real network's, and a directory that holds its home, made for a
 state as today's stand-in VMs make theirs (`tests/unit/test_status_vms.py`), the files the probe reads, `root/`, the

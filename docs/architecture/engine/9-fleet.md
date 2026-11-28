@@ -1,4 +1,4 @@
-## 16.9 `fleet/` — the fleet's files, the settings, the secrets and the fleet's mark
+# 16.9 `fleet/` — the fleet's files, the settings, the secrets and the fleet's mark
 
 `lib/claude_vm/fleet/` is where a fleet's files and its state go. `paths.py`, below, says where they are; the hosts as
 folders, the typed table of settings and its overrides, the one encrypted file of secrets, the fleet's ID and mark, and
@@ -19,7 +19,7 @@ reads at most two `client.yml` files, and creates, writes and removes nothing: t
 A program that is neither is refused, and told to set `AGENT_WAREHOUSE_HOME`: a copy with no `.git` never drives the
 installed program's fleet by default. A checkout drives a fleet of its own, so a new worktree has none and changes
 nothing until `init` runs in it, which is the isolation the checkout guard keeps today
-([§15.3](decisions.md#153-the-command-line-is-just-not-make)).
+([§15.3](../decisions.md#153-the-command-line-is-just-not-make)).
 
 Under the home, `client.yml` is the computer's own settings and never travels, and `fleet/` is what a person copies to
 a second computer: `hosts/<name>/`, `settings.yml`, `machines.yml`, `vault.age` and `fleet.json`. `OWN` names the four
@@ -109,7 +109,7 @@ type, `form`, a `ValueRule` every value of a string must match (`vm_label` one P
 make two, held equal to `pve/client.py`'s `TAG`; `github_username` a GitHub account's name, as `init --github-user`
 takes one; `proxmox_pool` a pool's name as Proxmox makes one, or none, by `POOL_NAME`, the one rule of a pool's name,
 which `engine/access.py` reads), or `least`, the least an integer may be (`run_forks` 1). `run_lock`'s choices are
-`runs/locks.py`'s `POLICIES`, and `network_proxy` is held by `vendors/proxy.py`'s one check of it (§16.7). A row that
+`runs/locks.py`'s `POLICIES`, and `network_proxy` is held by `vendors/proxy.py`'s one check of it ([§16.7](7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)). A row that
 names a secret and that an agent may change, that has a rule for an agent's values and that no agent may change, or that
 has a form or a least value its type has not, raises as it is made. A setting each host sets for itself today, or that
 the shared files may never supply, is each host's own, and so is `vm_searchdomain`, one network's as the nameservers

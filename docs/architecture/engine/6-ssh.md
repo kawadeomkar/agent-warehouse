@@ -1,4 +1,4 @@
-## 16.6 `ssh/` — the runner over OpenSSH
+# 16.6 `ssh/` — the runner over OpenSSH
 
 `lib/claude_vm/ssh/` is where the runner over OpenSSH goes. It runs `ssh` as a child under hard limits, takes a
 machine's host key at first use and files it under the machine's identity, keeps one shared control directory, and holds
@@ -83,7 +83,7 @@ hash `ssh` wrote. Neither ever reads or writes the person's own `known_hosts`.
 then `-l <account> -p <port> -- <address>` and the command joined with `shlex.join`; every value is one word and none
 passes a shell. `shown_argv(target)` is the same line with `-G` and no command, which dials nothing, and `shown` runs it
 as `run` runs a command: what this computer's ssh would use for the machine, which `keys.py` reads its agent and
-identity files from (§16.10). No `-F`: the person's own `~/.ssh/config` is read, as today, where a key, an agent or a
+identity files from ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). No `-F`: the person's own `~/.ssh/config` is read, as today, where a key, an agent or a
 jump of theirs is named. The product's options, in order: `checks.vm_ssh_args` as it stands (the known-hosts file,
 `CheckHostIP=no`, `UpdateHostKeys=no`, `HostKeyAlias` the identity, `ForwardAgent=no`; for the Proxmox host
 `UpdateHostKeys=no` and `ForwardAgent=no` alone), `ControlPath=<the shared directory>/<checks.vm_control_name>-%r-%p`
@@ -138,7 +138,7 @@ run ends its child's group too.
   changes something bounds it on the machine (`timeout`) or reads its state again.
 
 **A held child.** The sign-ins hold their own `ssh` children, and so do a helper call where `sudo` is handed a
-password and a save's `tar` (§16.10). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
+password and a save's `tar` ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
 way and returns a `Held`: `send(line)` writes one line to the child's open standard input, a `Secret` revealed only
 there; `write(data)` writes bytes as they are, never a `Secret` or text, what follows a line once the child has
 answered it; `lines()` yields what the child prints while it runs, a line at a time
@@ -195,7 +195,7 @@ never holds the answer back to the limit; one left by an `ssh -G` that exited by
 a Ctrl-C and could raise it between a start and its record, and starts and records its own probes (`status/reach.py`)
 in one step under the lock of its own `end_all`, which a run's end calls before `route.end_all` and which ends a probe by
 its pid. A run watches each of route.py's for a stop at the terminal as it watches its own children (`route.leading`,
-§16.8). `route(setting, host)`
+[§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). `route(setting, host)`
 settles it for the Proxmox host's own `Target` - its account, or `vm_ssh_jump`'s, its port, key and `ssh` - by
 `route.hop_settings` and `route.route_settle`, as `{route, setting, hop, policy, addresses}`, and raises
 `route.HopRefused` as it is, which names `vm_ssh_route: direct`; under `auto` only where the rule would go through the

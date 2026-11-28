@@ -1,4 +1,4 @@
-## 16.2 `schema/` — the command line's patterns and its table of verbs and options
+# 16.2 `schema/` — the command line's patterns and its table of verbs and options
 
 `lib/claude_vm/schema/` is where the command line goes as data. That is the patterns a typed value is held to, the
 one table of verbs and options that the parser, help, the reference page, the printer of a command and the agents'
@@ -103,7 +103,7 @@ cancelled before its read starts ends as any verb's run does, with `EXITS`' 130,
 before `tools/status` reads anything: a cancelled `status` exits 130 before its read and 3 during it. The table holds no
 option whose value is a secret: a secret reaches a verb from a file it names or from the terminal. Two options take free
 text a person may type one into: `--set`, whose values `fleet/overrides.py`'s `run_values` types and refuses a secret's
-name or value in, never saying it back (§16.9), and `settings --value`, whose write is to hold its value the same way.
+name or value in, never saying it back ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), and `settings --value`, whose write is to hold its value the same way.
 Nothing is generated from the table or into it. `tests/unit/test_aw_cli_words.py` holds the table's rows, the pattern
 each option's value and each verb's words are held to, against a map of the test's own written by hand, both ways; the
 example the form of each shows, or none, and the words of an option's own, against two maps written beside it, so that
