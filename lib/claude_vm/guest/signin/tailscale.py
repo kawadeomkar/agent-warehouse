@@ -104,7 +104,7 @@ async def _state(ctx: Context, want: tailscale.Wanted) -> tuple[Mapping | None, 
         with contextlib.suppress(ValueError):
             state = json.loads("\n".join(result.lines))
             if isinstance(state, Mapping):
-                return state, str(state.get("BackendState") or "?")
+                return state, text.one_line(str(state.get("BackendState") or "?"), 40)
         return None, "tailscale status said no JSON"
     return None, tailscale.failure(result)
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import json
 import os
 import re
 import threading
@@ -33,6 +34,7 @@ from claude_vm.guest.signin import tailscale as signin
 from claude_vm.runs import children
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 SOURCE = Path(signin.__file__)
 FLAGS = "--reset --hostname=alpha --ssh=false --accept-routes=false --accept-dns=false"
@@ -415,6 +417,25 @@ def test_an_up_tailscale_refuses_fails_in_its_words_with_no_page(job, reach):
         _attend(job, made, tailscale_up_args=("--bogus",))
     assert str(failed.value) == "tailscale would not start the sign-in on alpha: flag provided but not defined: -bogus"
     assert len(_ups(made)) == 1 and _joined(made) is None and _pages(heard) == []
+
+
+def test_a_state_of_the_machine_s_reaches_a_failure_one_line_and_bounded(job, reach, monkeypatch):
+    made = reach()
+    real = tailscale.run
+    odd = json.dumps({"BackendState": "\u001b[2J\u001b]0;x\u0007" + "W" * 900})
+
+    async def answers(ctx, words, limits=tailscale.QUICK, stdin=b""):
+        if list(words) == list(tailscale.STATUS) and _ups(made):
+            return runner.Done(0, (odd,), "")
+        return await real(ctx, words, limits, stdin)
+
+    monkeypatch.setattr(tailscale, "run", answers)
+    monkeypatch.setattr(signin, "PAGE_READS", 1)
+    with pytest.raises(step.Failed) as failed:
+        _attend(job, made)
+    said = str(failed.value)
+    assert said.startswith("tailscale on alpha gave no sign-in page within 1 seconds (WWW"), said
+    assert "\x1b" not in said and "\x07" not in said and len(said) < 200, said
 
 
 @pytest.mark.parametrize(
