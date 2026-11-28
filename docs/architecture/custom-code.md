@@ -806,7 +806,7 @@ good, and runs at exit, Ctrl-C included.
   handlers in place before are back, raise each again in the order it came, so a default still ends the process
   there: a `KeyboardInterrupt` in that gap left the count stale, so the erase that followed missed the region,
   which stayed on the screen above the run's last words, and a program that raises from its own SIGTERM or SIGHUP
-  handler (the new engine's run, [§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run))
+  handler (the new engine's run, [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run))
   left a frame's remains there, or wiped lines said above it. A signal ignored, as `nohup` leaves SIGHUP, stays
   ignored. A signal mask would not do: it holds the signal in one thread, the kernel hands it to another, and
   Python raises it in the main thread all the same.
@@ -879,7 +879,7 @@ line (`collapsed`), to the screen and the log.
   the question's words (`above`) are written once the terminal is raw, and the change back is made with the run's
   signals held off and only while the run is the terminal's foreground. The new engine's
   questions ask it, reading on the loop, never in a thread
-  ([§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); `ask` is unchanged for today's.
+  ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); `ask` is unchanged for today's.
 
 **`Output`**, beside it, is what every live output does around its region, whatever it draws: whether to draw
 (`can_draw()`, unless the caller decided), whether to colour (the caller's `ANSIBLE_NOCOLOR`), the region, and the
@@ -952,7 +952,7 @@ is drawn as one run, its parts in turn:
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
   from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the new engine's
-  ([§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), and nothing of today's product
+  ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), and nothing of today's product
   calls it. SIGTERM or SIGHUP - a kill, a timeout, the tab closing - is sent on to the child's session,
   which no terminal signals, and to everything under it, since a playbook sends its task worker a SIGTERM on but
   not a SIGHUP, which would leave the worker behind; the region goes,
@@ -1487,7 +1487,7 @@ host. `hosts/current` names the current host; `hosts/` is git-ignored and refuse
   host of that kind always sets for itself, those of one network that are never inherited, its secret's two vault
   names and what `just host` shows. The resolver, `just host` and `just status` read it and name no Proxmox setting.
   Beside it, `FLEET_KINDS` is the same kinds for the new engine's fleet of host folders
-  ([§16.9](engine.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), which today's product
+  ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), which today's product
   never reads: each host still sets its node, storage and bridge for itself, and may set its template's ID, which has
   the table's default; the API's user, token ID, port and certificate checking are no settings there.
 - **What never falls through.** The first host's own settings live in the shared files, so a host in `hosts/` would
@@ -1581,7 +1581,7 @@ The new engine calls `verify` directly, where the roles call the filter: `lib/cl
 the same two documents and their signatures on this machine, with the same caps and checks in the same order, verifies
 them with the same keys, which `lib/claude_vm/vendors/keys.py` reads from the roles' own `files/`, and returns only the
 version and the digests of a document that verified
-([§16.7](engine.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)). `test_pins.py` holds that
+([§16.7](engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)). `test_pins.py` holds that
 table of keys to the same fingerprints, and `tests/unit/test_aw_downloads.py` covers the rest, against the same
 stand-in for the download server over TLS.
 
@@ -1616,11 +1616,11 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
   is the host's, a certificate read or not.
 - **`proxmox_trust_shown(url)`** reads what the address presents the same way and gives it whole, as PEM with its
   fingerprint: for the new engine's `init` (`lib/claude_vm/engine/certificate.py`,
-  [§16.4](engine.md#164-engine--the-workflows-one-module-a-verb)), which keeps it as the host's anchor only where a
+  [§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)), which keeps it as the host's anchor only where a
   person vouched for it by its fingerprint, or root SSH showed it to be the host's own. Nothing of today's product
   calls it.
 - **`anchored_context(pem)`** is the one public way to a context of the module's, for the new engine's Proxmox client
-  (`lib/claude_vm/pve/pin.py`, [§16.5](engine.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)),
+  (`lib/claude_vm/pve/pin.py`, [§16.5](engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)),
   so that there stays one way to make a context from a certificate the host gave: a client context over the
   certificates of `pem` alone, a certificate required and the name checked, with the two flags the standard library's
   ready-made context has set by hand, and a `ValueError` where `pem` holds none. It is made by hand, not by
@@ -1694,7 +1694,7 @@ that takes, and runs nothing of Ansible's.
   (`process_group=0`) with that group, the program a `Match exec` started with it - one it put in the background too,
   which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group (`_kill`
   decides by `returncode`, never by `poll()`, which would reap it) (`leading` lists those, which the new engine's run
-  watches for a stop at the terminal, [§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
+  watches for a stop at the terminal, [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
   An `ssh -G`'s standard error is read from a file, as the hop's own ssh's is, so that a program a `Match exec` left
   holding it never holds the answer back to the limit; a failure to make the control directory is said, never raised.
   `forward_verdict` says the hop unusable only for `administratively prohibited` or ssh's own failure; a far end that

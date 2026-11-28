@@ -27,7 +27,7 @@ What each unit test file holds is in [§11.1](../architecture/testing.md#111-uni
 CI splits them into shards beside it.
 
 No test reads or writes your own fleet folder. The engine being built for 3.0 keeps a fleet where
-`lib/claude_vm/fleet/paths.py` says ([§16.9](../architecture/engine.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)):
+`lib/claude_vm/fleet/paths.py` says ([§16.9](../architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)):
 `.aw/` in a checkout, or `~/.config/agent-warehouse/` with its state in `~/.local/state/agent-warehouse/` and its
 key file in `~/.local/share/agent-warehouse/` for an installed program, and `AGENT_WAREHOUSE_HOME` moves all of it.
 Every unit test runs with `AGENT_WAREHOUSE_HOME` in a directory of its own (the `aw_home` fixture in
