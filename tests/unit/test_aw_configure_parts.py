@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import threading
 from collections.abc import Iterator
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 from aw_machine import SSH_FOLDER, Machine
@@ -38,6 +39,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
+from claude_vm.secret import Secret
 
 ORDER = [
     "system",
@@ -148,7 +150,7 @@ def _logged_in(machine: Machine) -> None:
     (machine.root_home / ".tailscale-fake").symlink_to(machine.home / ".tailscale-fake")
 
 
-def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale"):
+def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale", secrets=None):
     where = paths.home(REPO)
     given = {"vpn": vpn, "tailscale_marker_dir": str(machine.home / "markers")}
 
@@ -158,7 +160,8 @@ def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str 
         )
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             run = {name: overrides.Value(name, value, overrides.RUN) for name, value in given.items()}
-            host = dataclasses.replace(opened, values={**opened.values, **run})
+            kept = MappingProxyType({name: Secret(value) for name, value in (secrets or {}).items()})
+            host = dataclasses.replace(opened, values={**opened.values, **run}, secrets=kept)
             return host.environ, await configure.configure(ctx, host, ("delta",), plan)
 
     environ, (done,) = asyncio.run(body())
@@ -294,3 +297,22 @@ def test_a_keyed_vm_whose_key_is_gone_is_never_taken_at_first_use_again_by_provi
     assert "delta's SSH host key was filed before" in said and "cat /etc/ssh/ssh_host_ed25519_key.pub" in said
     assert "✓ host key" not in ran.stdout
     assert len(machine.calls()) == calls and made.writes(sent) == [] and machine.line not in made.filed()
+
+
+def test_the_vault_s_fleet_secrets_are_struck_from_a_run_of_layer_2_s_parts_alone(made, job, heard, parts) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    canary = "ghp_" + "c4n4ry" * 6
+    first = configure.layer_2("claude_code")[0]
+
+    async def refused(ctx, state):
+        raise step.Failed(f"the release could not be fetched with {canary}")
+
+    first.apply = refused
+    plan = configure.Plan.read("claude_code")
+    done, _ = _configured(job, machine, plan, vpn="none", secrets={"github_token": canary})
+    assert done.outcome == "failed" and parts.calls == []
+    assert [event.text for event in heard if event.kind == "step" and event.data.get("outcome") == "failed"]
+    assert all(canary not in json.dumps(event.data) + event.text for event in heard)
+    record = job.folder / jobs.RECORD
+    assert not record.exists() or canary not in record.read_text()

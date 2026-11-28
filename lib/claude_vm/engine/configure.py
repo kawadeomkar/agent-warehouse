@@ -402,6 +402,7 @@ class Configuring:
             raise Failed(f"{self.name}: {one_line(str(error), None)}") from None
 
     async def _configure(self) -> None:
+        self.ctx.job.redact(*self.secrets)
         target = self.target
         found = target.record
         self.stage = found.stage if found is not None else ""
@@ -525,9 +526,6 @@ class Configuring:
         document = wiring.role_variables(settings, self.name, parts)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         written = system.variables(path, document, secrets=self.secrets)
-        # Every secret the run holds struck from what the child says: the job's redaction list, which every event of
-        # the run is struck of.
-        self.ctx.job.redact(*self.secrets)
         ended = await layer1.run(
             self.ctx.job,
             reached,

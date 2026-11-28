@@ -1457,7 +1457,8 @@ of that machine's work:
 - **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
   child's `--tags`) and written in the run's directory through `system.variables`, held to every secret of the vault's
   the run opened (`Configuring.secrets`: each host's token, the console password and each secret the vault holds for
-  the whole fleet, `Host.secrets`), which layer 1 also strikes from what it says. A failed task fails the VM
+  the whole fleet, `Host.secrets`). Each of them joins the run's redaction list as the VM's configure begins,
+  whatever parts it runs, so that layer 1 and every step are struck of them. A failed task fails the VM
   with the task named, the machine's name in place of its identity; cloud-init's own failure (`CLOUD_INIT_TASK`) is
   said in this engine's lines, `aw destroy` and the provision and configure lines with
   `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`; a VM layer 1 could not reach,
