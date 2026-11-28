@@ -4773,13 +4773,14 @@ tasks tagged `image`, so that a change to the converge alone leaves the key); an
 `build_steps` names. No file of today's `claude_code` role is read but its argument specs' `image_options` names, since
 no step of an image runs one: `golden.toolchain_digest`, which walks it, is today's alone. The options are each baked
 role's `image_options` names, as the steps are given them (`common` and `dev_tools` from the image's variables, an
-option set nowhere left out since the role's defaults are in the digest; `claude_code`'s from the settings, its user
-`vm_user`), so two builds of the same settings give one key and a changed option, role file, scrub or install step
-another. A secret the run opened, held in an option, refuses the key by the option's name (`image.Refused`), struck and
-never revealed: an image is every clone's. Card E18's build runs the steps on a build VM and makes the golden's key with
-`golden.golden_key` from this digest, its build and its base; a clone of a golden is configured in full, and nothing
-skips on an image's say-so. `tests/unit/test_aw_image.py` holds it, and the system scenario builds an image's layer 1
-and generalises a container last ([§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
+option set nowhere given its role's default, so an option set to its default gives the image left alone and its key;
+`claude_code`'s from the settings, else the install step's defaults, its user `vm_user`), so two builds of the same
+settings give one key and a changed option, role file, scrub or install step another. A secret the run opened, held in
+an option, refuses the key by the option's name (`image.Refused`), struck and never revealed: an image is every clone's.
+Card E18's build runs the steps on a build VM and makes the golden's key with `golden.golden_key` from this digest, its
+build and its base; a clone of a golden is configured in full, and nothing skips on an image's say-so.
+`tests/unit/test_aw_image.py` holds it, and the system scenario builds an image's layer 1 and generalises a container
+last ([§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
 
 **How the engine's tests reach a machine.** A test of the new engine reaches no real machine: it reaches a stand-in,
 a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner (§16.6) as it reaches a

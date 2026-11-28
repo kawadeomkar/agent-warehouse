@@ -81,20 +81,33 @@ def option_names(role: str, repo: Path = REPO) -> tuple[str, ...]:
     return tuple(sorted(specs["image_options"]["options"]))
 
 
+def defaults(role: str, repo: Path = REPO) -> dict[str, object]:
+    """The role's defaults, as its defaults/main.yml holds them."""
+    import yaml
+
+    path = repo / "roles" / role / "defaults" / "main.yml"
+    return dict(yaml.safe_load(path.read_text()) or {}) if path.is_file() else {}
+
+
 def options(settings: Mapping[str, Value], repo: Path = REPO) -> dict[str, dict[str, object]]:
-    """{role: {option: value}} for each baked role, as the image's steps are given them: an option set nowhere is
-    left out, its role's default the digest holds. Refused where the settings hold no value of one Claude Code reads."""
+    """{role: {option: value}} for each baked role, as the image's steps run with them: an option set nowhere takes its
+    role's default, or the install step's, so an option set to its default is the image left alone. Refused where an
+    option has no value."""
     from claude_vm.guest.layer2 import claude_install
 
     document = _document(settings)
     made: dict[str, dict[str, object]] = {}
     for role in BAKED:
         made[role] = {}
+        given = defaults(role, repo) if role in PARTS else {}
         for name in option_names(role, repo):
             row = SOURCES.get(role, {}).get(name, name)
-            if role in PARTS:
-                if name in document:
-                    made[role][name] = document[name]
+            if role in PARTS and name in document:
+                made[role][name] = document[name]
+            elif role in PARTS and name in given:
+                made[role][name] = given[name]
+            elif role in PARTS:
+                raise Refused(f"{role} has no default of {name}, an option an image is built with")
             elif row in settings:
                 made[role][name] = settings[row].value
             elif name in claude_install.OPTIONS:
