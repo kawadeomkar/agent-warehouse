@@ -122,9 +122,22 @@ A step can print nothing for minutes. A session left silent that long may be dro
 agent goes with it, so that the run's own root SSH reaches nothing. The keepalives keep the session open. No key is
 made on the VM, and no line is added to root's `authorized_keys`.
 
+Every root call on the VM uses the same options. The step has no terminal, so ssh must not ask (`BatchMode=yes`). The
+host's key is filed on first use in a known-hosts file of the trial's own, so the VM's `~/.ssh/known_hosts` is left
+as it is:
+
+```bash
+root() { ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o UserKnownHostsFile="$HOME/root.known_hosts" -o StrictHostKeyChecking=accept-new root@<host> "$@"; }
+root true
+ssh-keygen -lf "$HOME/root.known_hosts"
+```
+
+The first `root true` files the key. Before any other call, compare the fingerprint `ssh-keygen -lf` prints with the
+host's own, read at its console (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), and stop if they differ.
+
 **The look first, read only.** Before anything is made, read the host as root and stop if any name or ID the run uses
-is already taken. Note what else is there, so that the look at the end can be compared with it. The engine's default
-names are:
+is already taken. Keep what the look prints: step 8 runs the same look again and compares the two. The engine's
+default names are:
 
 | What | Default |
 |---|---|
@@ -135,7 +148,43 @@ names are:
 | The image directory | `/var/lib/vz/aw-images` |
 | The label on each VM | `agent-warehouse` |
 
-Pick a VM name of the trial's own, `m2-trial` say, and look for it too.
+Pick a VM name of the trial's own, `m2-trial` say, and look for it too. The look is a script, `look.sh`, run as
+`root sh -s < look.sh > look-before.txt`. It changes nothing, and it prints each listing sorted:
+
+```sh
+f() { perl -MJSON::PP -e 'my @k = @ARGV; print join(" ", map { $_ // "-" } @{$_}{@k}), "\n" for @{decode_json(join "", <STDIN>)}' "$@" | sort; }
+node=$(hostname -s)
+echo "== guests"; pvesh get /cluster/resources --type vm --output-format json | f vmid type name pool template
+echo "== pools"; pvesh get /pools --output-format json | f poolid
+echo "== users and tokens"
+for u in $(pvesh get /access/users --output-format json | f userid); do
+  echo "$u"; pvesh get "/access/users/$u/token" --output-format json | f tokenid | sed "s|^|$u!|"
+done
+echo "== roles not built in"; pveum role list --output-format json | f roleid special | awk '$2 != 1 {print $1}'
+echo "== acl"; pvesh get /access/acl --output-format json | f path type ugid roleid
+echo "== storages"; pvesh get /storage --output-format json | f storage type
+echo "== bridges"; pvesh get "/nodes/$node/network" --type any_local_bridge --output-format json | f iface
+volumes=$(for s in $(pvesh get /storage --output-format json | f storage); do
+  pvesh get "/nodes/$node/storage/$s/content" --output-format json | f volid; done | sort)
+echo "== volumes"; echo "$volumes"
+echo "== the image directory"; ls -A /var/lib/vz/aw-images 2>&1 | sort
+echo "== the image tool"; dpkg-query -W -f '${Package} ${Status}\n' libguestfs-tools dhcpcd-base 2>&1
+echo "== storage.cfg"; stat -c %y /etc/pve/storage.cfg
+echo "== the run's names"
+taken() { echo "TAKEN $*"; }
+pvesh get /access/users --output-format json | f userid | grep -qx 'agent-warehouse@pve' && taken user
+pveum role list --output-format json | f roleid | grep -qx -e AgentWarehouse -e AgentWarehouseAudit && taken a role
+pvesh get /pools --output-format json | f poolid | grep -qx aw-fleet && taken pool
+pvesh get /access/acl --output-format json | f ugid roleid | grep -q -e agent-warehouse@pve -e ' AgentWarehouse' && taken a grant
+pvesh get /cluster/resources --type vm --output-format json | f vmid name | grep -q -E '^9000 |ubuntu-24.04-cloudinit$|m2-trial$' && taken a guest
+echo "$volumes" | grep -q -E '[-/](vm|base)-9000-' && taken a volume of 9000
+[ ! -e /etc/pve/qemu-server/9000.conf ] || taken 9000.conf
+[ ! -e /var/lib/vz/aw-images ] || taken the image directory
+echo "== end of the look"
+```
+
+A `TAKEN` line stops the run. The listings leave out what changes from one read to the next: the order of a storage's
+content types, and the node's task history, which keeps the trial's tasks as history.
 
 **The run**, each line one step on the VM. `<node>` is the host's node name, `<host>` its address, and the key is the
 one your agent holds that reaches root:
@@ -145,8 +194,8 @@ tools/env-run python -I tools/aw settings destroy_save_sessions --value false
 tools/env-run python -I tools/aw settings destroy_release --value false
 tools/env-run python -I tools/aw settings vm_ssh_public_keys --value "<the public line of that key, from ssh-add -L>"
 tools/env-run python -I tools/aw init --print-commands --storage local-lvm --bridge vmbr0 --set proxmox_node=<node> > access.sh
-ssh root@<host> sh -s -- --storage local-lvm --bridge vmbr0 --dry-run < access.sh
-(umask 077; ssh root@<host> sh -s -- --storage local-lvm --bridge vmbr0 < access.sh > .aw/token.secret 2> access.err)
+root sh -s -- --storage local-lvm --bridge vmbr0 --dry-run < access.sh
+(umask 077; root sh -s -- --storage local-lvm --bridge vmbr0 < access.sh > .aw/token.secret 2> access.err)
 tools/env-run python -I tools/aw init --no-prompt --address <host> --token-secret-file .aw/token.secret --storage local-lvm --bridge vmbr0
 rm .aw/token.secret
 tools/env-run python -I tools/aw settings vm_ssh_route --value direct --host pve
@@ -176,7 +225,7 @@ never by a default name:
 - The host's `host.yml` (`made`) names the pool, the user and the token, and then the image file and the template
   the build made, by ID.
 
-Remove them as root in this order:
+Remove them as root, `root sh -s` with these lines on its standard input, in this order:
 
 ```bash
 pveum acl delete <path> --users agent-warehouse@pve --roles <role>        # each of the ten grants, then for the token:
@@ -185,13 +234,21 @@ pveum user token remove agent-warehouse@pve aw
 pveum user delete agent-warehouse@pve                                     # only once it holds no other token
 pveum role delete AgentWarehouse
 pveum role delete AgentWarehouseAudit
-qm destroy 9000 --purge 1 --destroy-unreferenced-disks 1                  # once its name and template: 1 are checked
-pveum pool delete aw-fleet                                                # only once it has no members
+qm destroy 9000 --purge 1                                                 # once its record and template: 1 are checked
+pveum pool delete aw-fleet                                                # once it has no members, and its mark is checked
 rm /var/lib/vz/aw-images/ubuntu-24.04-minimal-cloudimg-amd64.img
 rmdir /var/lib/vz/aw-images                                               # only once it is empty
 ```
 
-Remove the image tool only where the build's record says that run installed it. Then look again: the host must hold
+Two deletions read the object's own mark first. `qm config 9000` shows the template's notes as its `description`:
+go on only where they hold the engine's record (`agent-warehouse record (format 1)`, then `kind: template`, then the
+`uuid` its `smbios1` line names) and the configuration says `template: 1`. `--destroy-unreferenced-disks` is never
+given: the template's own disks go with it, and that option would also take any disk of the same VMID on another
+storage that the template does not name. `pvesh get /pools --poolid aw-fleet` must show no members and the comment
+the access script wrote, `agent-warehouse fleet=<the ID in .aw/fleet/fleet.json> controller=none`.
+
+Remove the image tool only where the build's record says that run installed it. Then look again, with
+`root sh -s < look.sh > look-after.txt`, and `diff look-before.txt look-after.txt` prints nothing: the host holds
 what the first look found and nothing of the trial's. A build that fails part way can leave its download in the image
 directory as a `.part` file that no record names, and the look again is what finds it. Last, drop the checkout and
 take the VM down, since it held your forwarded agent.
