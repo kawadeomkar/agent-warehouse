@@ -713,7 +713,8 @@ def _saved_line(saved) -> str:
 async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, started: bool):
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
     the road through the host is what does not answer, or where this computer cannot make its connection (§16.4). A
-    VM this run started is waited for, up to SSHD, or Failed once the run is stopping."""
+    VM this run started is waited for, up to SSHD, or Failed once the run is stopping; through the hop, the first
+    reach's words never decide it, a refused host key included: its forward's verdict does."""
     import asyncio
     import contextlib
     import time
@@ -729,7 +730,7 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
         raise Kept(unusable.sentence, road=True) from None
     except routes.Refused as refused:
         raise Kept(f"{one_line(refused.sentence, 300).rstrip('.')}, so nothing was dialled") from None
-    end = time.monotonic() + (SSHD if started else 0.0)
+    end, keyed = time.monotonic() + (SSHD if started else 0.0), False
     while True:
         if ctx.cancelled.is_set():
             raise Failed("the run was stopped before its sessions were saved")
@@ -737,7 +738,10 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
         if not why:
             return reached
         if KEY_REFUSED in why:
-            return KEY_CHANGED.format(identity=target.identity)
+            if reached.hop is None:
+                return KEY_CHANGED.format(identity=target.identity)
+            keyed = True
+            break
         if time.monotonic() >= end:
             break
         with contextlib.suppress(TimeoutError):
@@ -755,8 +759,11 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
         why = await _answer(ctx, host, reach, reached)
         if not why:
             return reached
-        if hop_words.hop_unanswered(why):
+        keyed = KEY_REFUSED in why
+        if not keyed and hop_words.hop_unanswered(why):
             raise Kept(reach.kept(name, address, verdict, held, {"unreachable": True, "msg": why}), road=True)
+    if keyed:
+        return KEY_CHANGED.format(identity=target.identity)
     return " ".join(part for part in (did + ".", reach.gone(True, verdict)) if part)
 
 
