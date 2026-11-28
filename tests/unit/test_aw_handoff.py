@@ -461,3 +461,104 @@ def test_session_s_move_never_goes_over_a_path_git_does_not_track_there(world) -
     assert "would overwrite what git does not track there, ignored files among them: work" in ran.failed.sentence
     assert (world.checkout / "work").read_text() == "ignored, the VM's\n"
     assert _git(world.checkout, "symbolic-ref", "--short", "HEAD") == "main"
+
+
+def _untouched(world: World, head: str, branch: str) -> None:
+    """Nothing of the run written: no copy, none of code's directory, no window, the VM's checkout as it was."""
+    assert not world.copy_of().exists() and not world.ours.exists()
+    assert world.editors.started() == []
+    assert _git(world.checkout, "rev-parse", "HEAD") == head
+    assert _git(world.checkout, "rev-parse", "--abbrev-ref", "HEAD") == branch
+    assert _git(world.checkout, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+def _refused(world: World, said: str) -> code.Failed:
+    ran = _code(world, session=ID)
+    assert ran.failed is not None, ran.said
+    assert said in ran.failed.sentence, ran.failed.sentence
+    return ran.failed
+
+
+def _claude(cwd: Path) -> subprocess.Popen:
+    """A process whose argv is claude's, as /proc shows one, working in cwd."""
+    return subprocess.Popen(["claude", "600"], executable="/bin/sleep", cwd=cwd)
+
+
+def _fetched(world: World) -> None:
+    _git(world.checkout, "fetch", "--quiet", "origin")
+
+
+def test_session_s_branch_with_commits_of_the_vm_s_own_is_left_as_it_is(world) -> None:
+    world.session()
+    _fetched(world)
+    _git(world.checkout, "switch", "--quiet", "--create", "feat/x", "origin/feat/x")
+    theirs = _commit(world.checkout, "theirs")
+    failed = _refused(world, "has commits that are not on this machine's, so it was left as it is")
+    assert not failed.refused
+    assert _git(world.checkout, "rev-parse", "feat/x") == theirs
+    assert _git(world.checkout, "symbolic-ref", "--short", "HEAD") == "feat/x"
+    assert _git(world.checkout, "status", "--porcelain", "--untracked-files=all") == ""
+    assert [each for each in world.editors.started() if each[1] != "--version"] == []
+
+
+def test_session_s_branch_behind_on_the_vm_is_switched_to_and_fast_forwarded_only(world) -> None:
+    world.session()
+    _fetched(world)
+    _git(world.checkout, "branch", "--quiet", "feat/x", "origin/main")
+    _git(world.checkout, "branch", "--quiet", "--set-upstream-to=origin/feat/x", "feat/x")
+    since = len(world.machine.calls())
+    _done(_code(world, session=ID))
+    assert _git(world.checkout, "symbolic-ref", "--short", "HEAD") == "feat/x"
+    assert _git(world.checkout, "rev-parse", "HEAD") == world.commit
+    assert _git(world.checkout, "rev-parse", "--abbrev-ref", "feat/x@{upstream}") == "origin/feat/x"
+    git = [words for words in _vm_words(world.machine, since) if words[:2] == ["git", "--no-optional-locks"]]
+    checkout = str(world.checkout)
+    assert ["git", "--no-optional-locks", "-C", checkout, "switch", "--quiet", "feat/x"] in git
+    assert ["git", "--no-optional-locks", "-C", checkout, "merge", "--ff-only", "--quiet", world.commit] in git
+
+
+def test_session_open_in_a_claude_on_the_vm_is_never_copied_over(world) -> None:
+    world.session()
+    head = _git(world.checkout, "rev-parse", "HEAD")
+    process = _claude(world.there.parent)
+    try:
+        registry = world.there / "sessions"
+        registry.mkdir(parents=True)
+        (registry / f"{process.pid}.json").write_text(json.dumps({"pid": process.pid, "sessionId": ID}))
+        failed = _refused(world, f"Session {ID} is open on delta (claude, pid {process.pid}). Exit it there first")
+    finally:
+        process.kill()
+        process.wait()
+    assert failed.refused
+    _untouched(world, head, "main")
+
+
+def test_session_s_checkout_on_a_detached_head_no_ref_holds_is_never_moved(world) -> None:
+    world.session()
+    _git(world.checkout, "switch", "--quiet", "--detach")
+    loose = _commit(world.checkout, "loose")
+    failed = _refused(world, f"is on a detached HEAD at {loose[:12]}, which no branch, remote-tracking branch or tag")
+    assert failed.refused
+    _untouched(world, loose, "HEAD")
+
+
+def test_session_s_checkout_with_a_claude_working_in_it_is_never_moved(world) -> None:
+    world.session()
+    head = _git(world.checkout, "rev-parse", "HEAD")
+    process = _claude(world.checkout)
+    try:
+        failed = _refused(world, f"claude is running in {world.checkout} on delta (pid {process.pid}). Exit it first")
+    finally:
+        process.kill()
+        process.wait()
+    assert failed.refused
+    _untouched(world, head, "main")
+
+
+def test_session_s_checkout_in_a_folder_no_repository_could_be_named_is_never_handed_to_an_editor(world) -> None:
+    world.session()
+    world.checkout = world.checkout.rename(world.checkout.with_name("demo+x"))
+    head = _git(world.checkout, "rev-parse", "HEAD")
+    failed = _refused(world, "--session's checkout on delta is in a folder whose name a GitHub repository could not")
+    assert failed.refused
+    _untouched(world, head, "main")
