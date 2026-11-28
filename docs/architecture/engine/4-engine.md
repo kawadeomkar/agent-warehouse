@@ -965,7 +965,8 @@ the VM's checkout fetches the branch from `origin` and is brought to the session
 (`switch` and `merge --ff-only`, or the branch made there and set to track `origin`'s), refused where that would
 overwrite a file git does not track there or drop the VM's own commits, and the plan's Claude terminal resumes it. Every
 command on the VM is the helper, `rsync`'s server, or one of `COMMANDS`, a fixed command given its values as arguments,
-run by one function (`Handoff.on_machine`). `tests/unit/test_aw_handoff.py` holds it through `code.window` on F30's
+run by one function (`Handoff.on_machine`). A module that fails after the handoff wrote is a failure (exit 2) that
+says what was written, never a refusal. `tests/unit/test_aw_handoff.py` holds it through `code.window` on F30's
 stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the VM's in the test's own directory, a
 stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
 run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
