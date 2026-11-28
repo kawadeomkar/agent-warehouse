@@ -644,10 +644,21 @@ print(json.dumps({"version": list(sys.version_info[:2]), "outside": found}))
 def test_the_helper_runs_on_python_3_10(tmp_path) -> None:
     floor, env = _floor_python(tmp_path / "empty")
     # Every carried file parses and compiles on the floor, and imports its standard library alone.
-    checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(bundle.sources()), env)
-    assert (checked.returncode, checked.stderr) == (0, b""), checked.stderr.decode()[-3000:]
-    assert json.loads(checked.stdout) == {"version": list(FLOOR), "outside": []}
+    for verb in ("probe", *bundle.MODULES):
+        checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(bundle.sources(verb)), env)
+        assert (checked.returncode, checked.stderr) == (0, b""), (verb, checked.stderr.decode()[-3000:])
+        assert json.loads(checked.stdout) == {"version": list(FLOOR), "outside": []}, verb
     on_floor = [*floor, *bundle.command("python3")[1:]]
+    # Today's modules, run by their own main against basic.py's AnsibleModule: one whole document each.
+    for verb, asked, key in (
+        ("git_checkouts_info", {"paths": []}, "checkouts"),
+        ("claude_sessions_info", {"path": "/nonexistent/.claude"}, "sessions"),
+    ):
+        ran = _ran(on_floor, bundle.script([verb], asked), env)
+        assert (ran.returncode, ran.stderr) == (0, b""), (verb, ran.stderr.decode()[-3000:])
+        lines = [json.loads(line) for line in ran.stdout.decode().splitlines()]
+        assert lines[0] == {"helper": "started"} and len(lines) == 2, (verb, lines)
+        assert lines[1][key] == [] and lines[1]["warnings"] == [] and "failed" not in lines[1], (verb, lines)
     # The probe, as root on a machine with nothing of the product's, its reads of what is there: one whole document.
     asked = {**_asked(Path("/nonexistent"), Path("/")), "user": "root"}
     probed = _ran(on_floor, bundle.script(["probe"], asked), env)
