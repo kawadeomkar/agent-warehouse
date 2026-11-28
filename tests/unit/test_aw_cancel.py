@@ -543,18 +543,24 @@ def test_a_run_under_a_shell_that_does_not_end_is_ended_and_the_shell_s_group_sp
     monkeypatch.setattr(stop, "GRACE", 0)
     monkeypatch.setattr(stop, "SETTLE", 2)
     run_argv = [sys.executable, "-I", "-c", JOB, str(REPO / "lib"), str(jobs_dir), "ignores"]
-    shell = _start(started, ["/bin/sh", "-c", SHELL, "sh", *run_argv], start_new_session=True)
-    said = (shell.stdout.readline() if shell.stdout else "").split()
-    job = jobs.Job(jobs_dir / said[0])
-    sibling = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], process_group=shell.pid)
-    started.append(sibling)
-    assert job.read()["pid"] not in (shell.pid, os.getpgid(job.read()["pid"])), "the run leads no group here"
-    assert stop.cancel(None, job=job.id) == EXITS["done"]
-    assert capsys.readouterr().out == f"Job {job.id} lost.\n"
-    out = shell.communicate(timeout=60)[0]
-    assert (shell.returncode, out) == (0, "exit 137\n"), (shell.returncode, out)
-    assert sibling.poll() is None, "the shell's other process was ended"
-    _until(lambda: not _alive(int(said[1])), what=f"the end of {said[1]}")
+    beside = 'sleep 600 >/dev/null & echo "$!"; "$@"; echo "exit $?"'
+    shell = _start(started, ["/bin/sh", "-c", beside, "sh", *run_argv], start_new_session=True)
+    assert shell.stdout is not None
+    sibling = int(shell.stdout.readline())
+    try:
+        said = shell.stdout.readline().split()
+        job = jobs.Job(jobs_dir / said[0])
+        pid = job.read()["pid"]
+        assert (os.getpgid(sibling), os.getpgid(pid)) == (shell.pid, shell.pid) and pid != shell.pid
+        assert stop.cancel(None, job=job.id) == EXITS["done"]
+        assert capsys.readouterr().out == f"Job {job.id} lost.\n"
+        out = shell.communicate(timeout=60)[0]
+        assert (shell.returncode, out) == (0, "exit 137\n"), (shell.returncode, out)
+        assert _alive(sibling), "the shell's other process was ended"
+        _until(lambda: not _alive(int(said[1])), what=f"the end of {said[1]}")
+    finally:
+        if _alive(sibling):
+            os.kill(sibling, signal.SIGKILL)
 
 
 def test_a_cancel_of_a_job_stopping_already_says_it_ends_it_now(
