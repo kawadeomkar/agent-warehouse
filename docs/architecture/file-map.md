@@ -329,7 +329,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   its parts, and its variables' writer, which refuses what the engine cannot serve yet;
                                   wiring.py, the play's variables for one machine, a pure function of the settings;
                                   keys.py, one key taken off a machine's account by its fingerprint, through a
-                                  one-task play of its own, plays/remove_key.yml
+                                  one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
+                                  machine's Claude Code sessions exists only there, its tar received under bounds
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
