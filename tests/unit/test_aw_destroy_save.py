@@ -438,19 +438,46 @@ def test_through_the_host_the_road_keeps_a_vm_only_while_it_is_what_fails(
     assert road.answers == []
 
 
-def test_a_changed_host_key_is_never_waited_for_and_is_said_in_this_engine_s_words(monkeypatch):
-    """Finding 7 of G4's review: ssh's banner is no sentence, and a key that changed does not change in 180 s."""
-    road = Road(["@@@\nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.", "never"])
-    road.settled = {"route": "direct", "setting": "direct"}
+CHANGED = "@@@\nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."
+
+
+@pytest.mark.parametrize(
+    ("route", "verdict", "answers", "kept"),
+    [
+        ("direct", None, [CHANGED, "never"], False),
+        ("host", {"why": "failed", "said": "Host key verification failed."}, [CHANGED, "never"], True),
+        ("host", {"why": "answered"}, [CHANGED, CHANGED, "never"], False),
+    ],
+    ids=["direct", "the-hop-s-key", "the-vm-s-key"],
+)
+def test_a_changed_host_key_is_never_waited_for_and_is_said_in_this_engine_s_words(
+    monkeypatch, route, verdict, answers, kept
+):
+    """Finding 7 of G4's review: ssh's banner is no sentence, and a key that changed does not change in 180 s. Through
+    the hop the same words may be the hop's own key (review 109): its forward's verdict decides, never the first
+    reach's words."""
+    road = Road(list(answers), verdict, {"ok": True})
+    if route == "direct":
+        road.settled = {"route": "direct", "setting": "direct"}
 
     async def answer(ctx, host, reach, reached):
         return reach.answers.pop(0)
 
+    async def targets(machines):
+        return [SimpleNamespace(hop=None if route == "direct" else object())]
+
+    road.targets = targets
     monkeypatch.setattr(destroy, "_answer", answer)
     monkeypatch.setattr(destroy, "SSHD", 600.0)
-    got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
-    assert got.startswith("its SSH host key is not the one filed under agent-warehouse-0a1b"), got
-    assert "WARNING" not in got and road.answers == ["never"]
+    if kept:
+        with pytest.raises(destroy.Kept) as found:
+            asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
+        assert found.value.road and "ssh could not use pve" in found.value.sentence, found.value.sentence
+    else:
+        got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
+        assert got.startswith("its SSH host key is not the one filed under agent-warehouse-0a1b"), got
+        assert "WARNING" not in got
+    assert road.answers == ["never"]
 
 
 def test_the_folder_and_the_size_are_held_before_anything_is_sent(fake) -> None:
