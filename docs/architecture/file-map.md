@@ -19,6 +19,10 @@ LICENSE                           MIT
 Vagrantfile                       configure.yml on a real VirtualBox VM (just vagrant), with no real credentials
 docs/                             the wiki (docs/development/docs.md): getting-started/, guides/, reference/
                                   (generated in part), architecture/ (these pages), development/
+docs/architecture/engine.md       §16, the new engine's design: its opening and the table of its sections, a page each
+docs/architecture/engine/         one page a section of §16: 1-the-two-engines.md (the rule between the engines),
+                                  2-schema.md, 3-cli.md, 4-engine.md, 5-pve.md, 6-ssh.md, 7-vendors.md, 8-runs.md,
+                                  9-fleet.md, 10-guest.md, 11-control.md (a subpackage each)
 zensical.toml                     the wiki as a site: navigation, theme, GitHub-style anchors
 justfile                          every entry point: few recipes, each narrowed by an option or a word (just help)
 aw                                the new engine's launcher (§16.3): finds its checkout from its own path, runs
