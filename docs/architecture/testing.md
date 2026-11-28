@@ -870,7 +870,7 @@ that no build started.
 | `provision` | `provision.yml`, `discover.yml` and `just status`'s engine end to end against the fake API, for a two-VM fleet, plus `destroy.yml` and `deploy.yml`'s template check as child runs; discovery runs in a stage of its own, finding the VMs by their tag, so a later `just deploy --only configure` needs nothing stored locally |
 | `image` | a golden template's image and scrub in a container, then the real `configure.yml` over it: configure has nothing left to install but Tailscale, which is never baked, and a sign-in left in the image fails the build. Run with `configure`, under `just test integration` |
 | `configure` | `configure.yml` end to end against a container standing in for a provisioned VM; then the sign-ins, `just code`'s session handoff with the real `claude` against a stand-in Messages API - copies resumed as the VM's own, `--continue` never picking one up, the records of requests sent left unsent, a saved copy resumed by its path - and `just destroy`'s pause of Remote Control around its save, with the real systemd |
-| `system` | the new engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
+| `system` | the new engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 
 The `provision` and `configure` scenarios symlink the **real** `inventory/group_vars/all/defaults.yml` into the
 scenario inventory, so the actual variable wiring is exercised rather than a copy. Test overrides live in
@@ -882,17 +882,17 @@ writes the play's variables through `lib/claude_vm/guest/system.py`, files a mad
 (layer 1 asks for one, and the test-only connection never reads it), and starts layer 1's child through `layer1.run`
 with its test-only connection, `community.docker.docker` to the container, and the folder of collections the
 scenario's own Ansible was given, which the configuration names in place of its empty one (the product's needs none,
-[§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The task is changed exactly
+[§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The task is changed exactly
 when the play changed something, so that the idempotence stage holds the second converge to no change; `verify.yml`
 reads the driver's record of each converge, the first having changed the container, then what the three roles left
 there. Between them, `side_effect.yml` holds the person's keys
-([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
 not name put on the account, one commented out too and two lines of the second whose comment or forced command names the
 listed key, are kept by a third converge that changes nothing; then `molecule/system/remove_key.py` takes the first off
 through `guest/keys.py`'s `remove` whole, its two roads to the machine that need an SSH server swapped for the
 container's (the keys file read by `docker exec` as the account, and layer 1's child given its test-only connection as
 the account), and every other line, the file's mode and the listed key stay. Last, `verify.yml` builds an image's system
-layer on the container ([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An image"): a
+layer on the container ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An image"): a
 login of each kind the scrub deletes (a gh login it refuses, as `molecule/image/` holds) and a host key put there,
 `molecule/system/image_build.py` runs the system play under the tag `image` and then `image.generalize` whole, told the
 machine is a container and its run given the test-only docker connection as `remove_key.py` gives `keys.remove`'s, and
