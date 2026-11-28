@@ -276,6 +276,19 @@ def _mcp_both(values: Values) -> Filled | None:
     return {} if _on(values, "remove") and _on(values, "show") else None
 
 
+def _vault_unnamed(values: Values) -> Filled | None:
+    return {} if (_on(values, "file") or _on(values, "remove")) and not _words(values, "name") else None
+
+
+def _vault_both(values: Values) -> Filled | None:
+    return {} if _on(values, "file") and _on(values, "remove") else None
+
+
+def _vault_list(values: Values) -> Filled | None:
+    listed = _on(values, "list")
+    return {} if listed and (_words(values, "name") or _on(values, "file") or _on(values, "remove")) else None
+
+
 # The commands the rules' sentences name whatever the values.
 _DEPLOY = Line("deploy", host_flag="")
 _PROVISION = Line("deploy", {"only": "provision"}, host_flag="")
@@ -461,6 +474,23 @@ _ALL: tuple[Rule, ...] = (
         "error: --remove takes the server out and --show prints how it is added: one or the other",
         _mcp_both,
     ),
+    Rule(
+        "vault.2",
+        ("vault",),
+        "error: --file and --remove act on the secret named beside them: {put} or {remove}",
+        _vault_unnamed,
+        {
+            "put": Line("vault", {"name": PLACEHOLDER, "file": PLACEHOLDER}, host_flag=""),
+            "remove": Line("vault", {"name": PLACEHOLDER, "remove": True}, host_flag=""),
+        },
+    ),
+    Rule(
+        "vault.3",
+        ("vault",),
+        "error: --file puts the secret named and --remove takes it out: one or the other",
+        _vault_both,
+    ),
+    Rule("vault.4", ("vault",), "error: --list lists every secret: give it no name, --file or --remove", _vault_list),
     Rule(
         "check.names.1",
         ("host",),

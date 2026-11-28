@@ -762,9 +762,9 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
 # outside it.
 STARTERS = {
     "lib/claude_vm/runs/children.py": "the one way a run starts a child",
-    "lib/claude_vm/fleet/settings_verb.py": "settings edit's editor, the person's own (VISUAL, EDITOR or vi), in the"
-    " foreground at their terminal, in _edited alone: no run's child, so no job's marker, and started while no lock is"
-    " held, every descriptor but its standard streams closed, and waited for before anything is written",
+    "lib/claude_vm/fleet/editor.py": "the person's own editor (VISUAL, EDITOR or vi) for settings edit and vault, in"
+    " the foreground at their terminal, in edited alone: no run's child, so no job's marker, and started while no lock"
+    " is held, every descriptor but its standard streams closed, and waited for before anything is written",
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",

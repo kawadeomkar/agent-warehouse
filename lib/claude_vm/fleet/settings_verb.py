@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import Any
 
 from claude_vm import text, wiring
-from claude_vm.fleet import hosts, overrides, passthrough, paths, registry, secrets
+from claude_vm.fleet import editor, hosts, overrides, passthrough, paths, registry, secrets
 from claude_vm.hosts import model
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
@@ -136,11 +136,6 @@ NEXT_RUN = "the next run uses it"
 # edit's sentences.
 NO_TERMINAL = "error: {edit} opens your editor, at a terminal: none is here, so nothing was opened"
 EDIT_ALONE = "error: {edit} opens every setting in your editor: it takes --host alone"
-NO_EDITOR = "error: the editor cannot be run ({why}): set VISUAL or EDITOR to one; nothing was written"
-EDITOR_FAILED = "error: the editor ended with exit {code}: nothing was written"
-NOT_TEXT = "error: what the editor left is not UTF-8 text: nothing was written"
-NO_DOCUMENT = "error: the editor left no document to read ({why}): nothing was written"
-NOT_A_COMMAND = "error: {variable} cannot be read as a command ({why}): nothing was opened"
 NO_HOST_YET = "{name} is each host's own, and the fleet has no host yet to keep it"
 MEANWHILE = (
     "{file} was changed by another write while the editor was open: nothing was written, and what you leave as it was"
@@ -760,7 +755,7 @@ def _refusal(refused: Exception) -> int:
     return _refused(str(refused))
 
 
-REFUSALS = (model.Refused, overrides.Refused, paths.Refused, _Refused)
+REFUSALS = (model.Refused, overrides.Refused, paths.Refused, editor.Refused, _Refused)
 
 
 def write(run: Any, *, name: str, value: str, host: str | None = None, json: bool = False) -> int:
@@ -903,35 +898,6 @@ def _changes(
     return changes, refusals
 
 
-def _edited(path: Path, command: list[str]) -> str:
-    """The document as the editor left it, once it ends."""
-    import subprocess
-
-    try:
-        ended = subprocess.run([*command, str(path)], check=False).returncode
-    except OSError as error:
-        raise _Refused(NO_EDITOR.format(why=error.strerror or error)) from None
-    if ended != 0:
-        raise _Refused(EDITOR_FAILED.format(code=ended))
-    try:
-        return path.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        raise _Refused(NOT_TEXT) from None
-    except OSError as error:
-        raise _Refused(NO_DOCUMENT.format(why=error.strerror or error)) from None
-
-
-def _command() -> list[str]:
-    """The editor's command: VISUAL's, else EDITOR's, split as a shell splits it, else vi."""
-    import shlex
-
-    variable = "VISUAL" if os.environ.get("VISUAL") else "EDITOR"
-    try:
-        return shlex.split(os.environ.get(variable) or "") or ["vi"]
-    except ValueError as error:
-        raise _Refused(NOT_A_COMMAND.format(variable=variable, why=error)) from None
-
-
 def _moved(read: Read, layers: overrides.Layers, now: overrides.Layers, changes: Sequence[tuple]) -> list[str]:
     """Each file the changes are written in that another write changed since layers was read, as a sentence names it."""
     moved = []
@@ -988,7 +954,7 @@ def edit(run: Any, *, host: str | None = None) -> int:
     if not sys.stdin.isatty():
         return _refused(said(NO_TERMINAL, {"edit": _EDIT}))
     try:
-        command = _command()
+        command = editor.command()
         read, layers = _start(host)
         entries = _entries(read)
         held = _hunted(read)
@@ -996,7 +962,7 @@ def edit(run: Any, *, host: str | None = None) -> int:
             path = Path(folder) / "settings.yml"
             path.write_text(_document(read, entries), encoding="utf-8")
             while True:
-                changes, refusals = _changes(_edited(path, command), entries, read, held)
+                changes, refusals = _changes(editor.edited(path, command), entries, read, held)
                 if not refusals:
                     # Read again: where another write changed a file meanwhile, nothing is written. The document is
                     # offered again, its changes still those the person made to what was first read.
@@ -1014,6 +980,9 @@ def edit(run: Any, *, host: str | None = None) -> int:
         if not changes:
             _print([[screen.seg(UNCHANGED, "d")]])
             return EXITS["done"]
+    except editor.Stopped:
+        print(editor.STOPPED, file=sys.stderr)
+        return EXITS["cancelled"]
     except REFUSALS as refused:
         return _refusal(refused)
     return _apply(read, layers, changes)

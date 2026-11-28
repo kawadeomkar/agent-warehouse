@@ -441,8 +441,7 @@ configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json
 `notes`. `--reset` takes the setting out of its file, and that is all: a file of overrides keeps no example's line to
 put back. `edit` refuses with no terminal; it writes every setting `settable` takes and one line holds, each under its
 description, set or commented out with its value, to a file in a folder of its own, opens `VISUAL`, `EDITOR` or `vi` on
-it (the one child a verb that is no run starts, in the foreground and holding no lock: `STARTERS` in
-`tests/unit/test_aw_children.py`), and on return types each changed line as `--value` does and takes a line that is
+it through `editor.py` (below), and on return types each changed line as `--value` does and takes a line that is
 gone as `--reset`: all of them once no line is refused, a line refused said by its number and the document offered
 again. A host's row is refused by its line in a fleet with no host. Before writing it reads the files again, and where
 another write changed one meanwhile it writes nothing and offers the document again, its changes still those made to
@@ -464,3 +463,38 @@ that no run is refused while the question waits, then takes the fleet's lock, ma
 the host's folder under the lock its `host.yml`'s writer takes; its VMs and their aliases stay, and so does its token in
 the vault, which the line it prints names (`aw vault --host <name>`; O16 item 18 waits on the owner). The typed
 confirmation is the verb's own, not `engine/confirm.py`'s. `tests/unit/test_aw_host_verb.py` holds it.
+
+**The person's editor: `editor.py`.** `command()` is the editor's words, `VISUAL`'s, else `EDITOR`'s, split as a shell
+splits them, else `vi`; `edited(path, words)` runs it on one file in the foreground at the person's terminal and reads
+the file back once it ends with exit 0, as UTF-8 text. It is the one child a verb that is no run starts (`settings edit`
+and `vault`), started while no lock is held, every descriptor but its standard streams closed (`STARTERS` in
+`tests/unit/test_aw_children.py`). While it runs, a Ctrl-C and a Ctrl-\ are the editor's alone (`vi` takes Ctrl-C as a
+key), so the program ignores them, and a SIGTERM or a SIGHUP is passed on to the editor and raised as `Stopped` once it
+has ended, so that its caller deletes what it wrote for it before it ends. An editor that cannot be run, ends with
+another status or by a signal, or leaves no UTF-8 text is a `Refused`, one sentence, with nothing written.
+
+**The vault verb: `vault_verb.py`.** `vault` is `vault`'s handler; it is no run, makes no job and takes no lock of a
+run, as today's `just vault` takes none: each write is one write of the whole vault through `sealed.py`, under the short
+lock that takes itself. It opens the vault with the key `vaultkey.open` finds from `vault_key_file` and
+`vault_key_command`, and the host whose own secret `token` is, `--host`'s or the current one, reached as `settings`
+reaches it; with no `vault.age` it says today's `vault.1`, the file missing and `aw init`, with `--host <name>` where one
+was given. `--list` says each name of the closed list set or not set (a host's `token` for its host, a machine's for
+the machines that have one), with `--host` that host's own alone, never a value. `vault <name>` checks the name before
+anything is read, then puts one value, read from `--file` (one line's end taken off, at most 8 KiB, a file other
+accounts can read said in a warning, the file never named back, since a secret pasted there would be on the screen) or
+typed at the terminal with its echo off, through `tui/live_region.py`'s `change` and `put_back` as `runs/ask.py`'s
+hidden answer is, since the verb is no run and `ask` needs one; with neither it is refused. `vault <name> --remove`
+takes one out, and one not there is said. A name of an adopted machine's is refused: this version adopts none.
+`--rotate` is card D13's, and refused as not built. The rules between its options are `vault.2` to `vault.4` (a name for
+`--file` and `--remove`, one of the two, `--list` alone). With no name, and only at a terminal, refused before anything
+is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
+its description, as `name: value`, a secret not set as `name:`, to `vault.yml` at 0600 in a folder of its own that
+`tempfile.mkdtemp` makes, runs the editor on it, and deletes the folder once the editor ends, however it ends, the
+editor's own swap files with it; the document as left is held in memory meanwhile. Each line is a name, a colon and its
+value, the text after the colon without the spaces around it, as `settings edit` reads its lines; an empty value or a
+line taken out takes that secret out. A line that is no `name: value`, a name the document does not hold (said by the
+name alone, where it has a name's shape), a name given twice, and a value not of its kind (never said) are said by
+their numbers and the document offered again, written to a new folder; once none is refused, every change is one
+`sealed.write` of the whole map, compare-and-swap on the map read. The document is the one file that ever holds the
+values in the clear: on a disk that is not encrypted it can outlive its deletion. No tool of the agents' server runs
+`vault`. `tests/unit/test_aw_vault_verb.py` holds it.
