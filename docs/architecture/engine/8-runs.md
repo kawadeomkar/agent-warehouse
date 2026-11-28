@@ -263,11 +263,10 @@ child in a group of its own, or of its group (the `ssh` of a person's own `Proxy
 reach), that read the terminal to ask a question there, a passphrase or a second factor, or `git`'s or `sudo`'s; or
 SIGTTOU, for one that changed its settings or wrote to it to ask, as OpenSSH's `readpassphrase` turns the echo off
 before it reads, which stops an `ssh` in the terminal's background before any read. It reads with `waitid` and
-`WNOWAIT`, reaping nothing, and a child stopped for any other reason is not one; where Python has no `waitid` (macOS
-before Python 3.13) none is found. `route.leading` is read as one copy, taking no lock: the run's watch reads it in the
-run's thread every `ASKING_POLL`, and a Ctrl-Z's or a kill's handler runs in that thread wherever it is, inside that read
-too, and reads it again for the tree's end (`children.opening`); a lock taken there waited for the lock its own thread
-held, for good, its machine's lock held (C39).
+`WNOWAIT`, reaping nothing, and a child stopped for any other reason is not one. `route.leading` is read as one copy,
+taking no lock: the run's watch reads it in the run's thread every `ASKING_POLL`, and a Ctrl-Z's or a kill's handler
+runs in that thread wherever it is, inside that read too, and reads it again for the tree's end (`children.opening`);
+a lock taken there waited for the lock its own thread held, for good, its machine's lock held (C39).
 
 Nothing is written to a file, and nothing reads the process table. `tests/unit/test_aw_children.py` holds it, with real
 children that report what they were given (on Linux, a program that is not Python shows the kernel's own masks of the

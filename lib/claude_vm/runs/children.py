@@ -249,14 +249,11 @@ def asking(job: jobs.Job) -> list[tuple[Child, int]]:
     `sudo`'s - and waits, stopped, for an answer no run gives: SIGTTIN where it read the terminal, SIGTTOU where it
     changed it first, as OpenSSH's readpassphrase turns the echo off before it reads. Read without reaping it or
     changing anything (waitid with WNOWAIT): asyncio or route.py still reaps it, and a child stopped for any other
-    reason is not one. Where Python has no waitid (macOS before Python 3.13), none is found."""
-    waitid = getattr(os, "waitid", None)
-    if waitid is None:
-        return []
+    reason is not one."""
     found = []
     for child in watched(job):
         try:
-            seen = waitid(os.P_PID, child.pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
+            seen = os.waitid(os.P_PID, child.pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
         except OSError:
             continue
         if seen is not None and seen.si_code == os.CLD_STOPPED and seen.si_status in AT_THE_TERMINAL:
