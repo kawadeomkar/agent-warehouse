@@ -51,7 +51,7 @@ from typing import Any
 from claude_vm.cli import mcp_backend, mcp_runs
 from claude_vm.mcp.config import Config, parse
 from claude_vm.mcp.environment import run_env
-from claude_vm.mcp.results import text_result
+from claude_vm.mcp.results import error_result, text_result
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
 
@@ -253,7 +253,7 @@ def tools(server: Any) -> list:
         what = f"job {job}'s log" if job else "the jobs, newest first: read one's log with log"
         first = f"{server.head()} · {what}"
         if rc:
-            raise ToolError(text_result(first, err + out))
+            raise ToolError(error_result(first, err + out))
         return text_result(first, out)
 
     async def log(job: str = "", log_name: str = "", lines: int = 200, start: int = 0) -> str:
@@ -269,14 +269,14 @@ def tools(server: Any) -> list:
         if log_name:
             rc, out, err, _ = await server.just("logs", {})
             if rc:
-                raise ToolError(text_result(f"{server.head()} · the jobs, for the log {log_name}", err + out))
+                raise ToolError(error_result(f"{server.head()} · the jobs, for the log {log_name}", err + out))
             job = job_of_log(out, log_name) or ""
             if not job:
                 raise ToolError(f"no job's log is named {log_name}: logs lists them")
         rc, out, err, _ = await server.just("logs", {"job": job})
         named = f"job {job}'s log" + (f" {log_name}" if log_name else "")
         if rc:
-            raise ToolError(text_result(f"{server.head()} · {named}", err + out))
+            raise ToolError(error_result(f"{server.head()} · {named}", err + out))
         every = out.splitlines()
         count = min(max(lines, mcp_backend.LOG_LINES[0]), mcp_backend.LOG_LINES[1])
         # Without a start, the end of the log, where a run says how it went.

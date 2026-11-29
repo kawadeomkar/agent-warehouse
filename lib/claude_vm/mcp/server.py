@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 from claude_vm.mcp import cancels, checkout, confirm, jobs, recipes, runs
 from claude_vm.mcp.config import Config, parse
 from claude_vm.mcp.environment import run_env
-from claude_vm.mcp.results import json_result, text_result
+from claude_vm.mcp.results import error_result, json_result, text_result
 
 NAME = "agent-warehouse"
 # Every session on the machine carries these, so they stay short: what the tools are for, where to start, and the two
@@ -185,7 +185,7 @@ class Server:
             report = None
         if not isinstance(report, dict):
             first = f"{self.head()} · {self.backend.said(tool)}: exit {rc} in {seconds:.0f} s, no report"
-            raise ToolError(text_result(first, err + out))
+            raise ToolError(error_result(first, err + out))
         return report, err
 
     async def hosts_read(self, host: str = "", names: list[str] | None = None) -> dict:
@@ -297,7 +297,7 @@ class Server:
         text, _ = job.text(since)
         if followed.state == "ok":
             return text_result(first, text)
-        raise ToolError(text_result(first, text))
+        raise ToolError(error_result(first, text))
 
 
 def tool_recipe(tool: str) -> str:
@@ -466,7 +466,7 @@ def tools(server: Server) -> list[Tool]:
         rc, out, err, _ = await server.just("logs", {})
         first = f"{server.head()} · the run logs, newest first: read one with log"
         if rc:
-            raise ToolError(text_result(first, err + out))
+            raise ToolError(error_result(first, err + out))
         return text_result(first, out)
 
     async def log(file: str, lines: int = 200, start: int = 0) -> str:
