@@ -39,6 +39,7 @@ from claude_vm.mcp import environment
 from claude_vm.mcp.results import NOTE, json_result
 from claude_vm.mcp.server import HOSTS_KEEP, LOG_NAME, Server
 from claude_vm.runs import listing, textlog
+from claude_vm.schema import printer
 from claude_vm.schema.patterns import PATTERNS
 
 SERVER = REPO / "tools" / "aw-mcp"
@@ -297,6 +298,14 @@ def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     # Listing the tools ran nothing: no just --dump, no aw.
     assert _runs(world) == []
     _never_reached(world)
+
+
+def test_a_read_that_gives_no_report_is_said_by_its_command(world) -> None:
+    # Review 119, 1: the read's own line names it, as the printer writes it with the current host, never a crash.
+    (world["root"] / "canned" / "status.json").write_text("not a report\n")
+    (result,) = _talk(_args(world), _env(world), ("status", {}))["results"]
+    text = _text(result)
+    assert result.is_error and f"{printer.line('status', {}, refused=True, host_flag='')}: exit 1" in text, text
 
 
 def test_status_returns_the_report_as_json_with_the_head_and_the_note_inside(world) -> None:

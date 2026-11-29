@@ -10,7 +10,8 @@ by files in the test's control folder, since a run's environment is the server's
 What it holds: a deploy returns its job's ID at the record's wait for the person, and job reads on from the offset it
 returned to the run's end, its outcome, each machine's and NEXT STEPS; the run's starter is this server, by an ID no
 child of the run carries and no read is given; the job outlives its call and its server, a second server lists it
-and follows it from the offset, and refuses to cancel it; job, cancel and jobs refuse a jobs store newer than the
+and follows it from the offset, and refuses to cancel it; a run whose machine another holds is refused with the
+program's sentence; job, cancel and jobs refuse a jobs store newer than the
 program reads; cancel stops a run this server started, a worker it left
 under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost; a person's
 stop of a call stops the run and any other end of it leaves it; install, code and init each start a detached run; and
@@ -359,6 +360,21 @@ def test_a_deploy_returns_at_the_record_s_wait_and_job_reads_on_to_the_end(world
     (run,) = world.notes("run")
     assert run["server"] is None and run["attended"] is True, run
     assert [each["server"] for each in world.notes("host")] == [None]
+
+
+def test_a_run_whose_machine_another_run_holds_is_refused_with_the_program_s_sentence(world) -> None:
+    # Review 119, 1: the starter's refusal, said whole, naming the run that holds the machine.
+    world.told("hold")
+
+    async def script(client):
+        first = await client.call_tool("deploy", {"names": ["alpha"], "wait_seconds": 2})
+        return first, await client.call_tool("deploy", {"names": ["alpha"]})
+
+    first, second = _serve(world, script)
+    job_id, _ = _next(first)
+    text = _text(second)
+    said = printer.line("deploy", {}, refused=True, host_flag="")
+    assert second.is_error and f"{said}: exit 1, no run" in text and f"held by job {job_id}" in text, text
 
 
 def test_a_job_outlives_its_call_and_its_server_and_a_second_server_follows_it_from_its_offset(world) -> None:
