@@ -14,10 +14,12 @@ follows it from the offset, and refuses to cancel it; a run whose machine anothe
 sentence; job, cancel and jobs refuse a jobs store newer than the program reads; cancel stops a run this server started,
 a worker it left under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost;
 a failed run's error stays under the result's limit; the log's last line is said at the run's end, and a line past the
-most read at once cut; a person's stop of a call stops the run and any other end of it leaves it; install, code, init
-and a deploy that names no VM but configures each start a detached run; install and init ask in Claude Code's own prompt
-and run for no other client; code's session is checked; a change to what the server runs is answered with a restart
-(test_aw_mcp_server.py); and deploy's refusals and the branch guard come before anything runs.
+most read at once cut; a person's stop of a call stops the run and any other end of it leaves it, in-process and over
+stdio, where an Esc on a job call that follows a terminal's run leaves that run; the jobs said to be a terminal's or
+another server's are made and held by a child of the test's (HOLDER); install, code, init and a deploy that names no VM
+but configures each start a detached run; install and init ask in Claude Code's own prompt and run for no other client;
+code's session is checked; a change to what the server runs is answered with a restart (test_aw_mcp_server.py); and
+deploy's refusals and the branch guard come before anything runs.
 """
 
 from __future__ import annotations
@@ -27,11 +29,13 @@ import contextlib
 import json
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -173,6 +177,21 @@ sys.exit(main.main([__file__, *sys.argv[1:]]))
 """
 
 
+# A job made and held by a process of its own, a terminal's run as the record says, in a session of its own so that a
+# Ctrl-C that wrongly reaches it never reaches pytest: it says the job's ID, then holds the job until its input closes
+# or a SIGINT ends it, which leaves the job lost.
+HOLDER = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from claude_vm.runs import job as jobs
+starter = json.loads(sys.argv[3])
+made = jobs.create(Path(sys.argv[2]), "deploy", "aw deploy alpha", "pve", [], starter, starter["kind"] == "terminal")
+print(made.id, flush=True)
+sys.stdin.read()
+"""
+
+
 @dataclass
 class World:
     root: Path
@@ -266,6 +285,101 @@ def _left(world: World) -> None:
     orphan = world.control / "orphan.pid"
     if orphan.exists() and orphan.read_text().strip().isdigit():
         _gone(int(orphan.read_text()))
+
+
+@contextlib.contextmanager
+def _held(world: World, starter: dict) -> Iterator[jobs.Job]:
+    """A job of starter's, made and held by a child of the test's (HOLDER), never by the test's own process."""
+    argv = [sys.executable, "-I", "-c", HOLDER, str(REPO / "lib"), str(world.jobs_dir), json.dumps(starter)]
+    process = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+        preexec_fn=harness._default_signals,  # signal alone, safe beside xdist's thread
+    )
+    try:
+        assert process.stdout is not None
+        job = jobs.find(world.jobs_dir, process.stdout.readline().strip())
+        assert job is not None
+        yield job
+    finally:
+        if process.stdin:
+            process.stdin.close()
+        try:
+            process.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            harness._end(process)
+        if process.stdout:
+            process.stdout.close()
+
+
+class Raw:
+    """The server over stdio, spoken to line by line as Claude Code speaks: a call, and its cancellation with the
+    reason Claude Code gives, which no SDK client sends."""
+
+    def __init__(self, world: World):
+        self.process = subprocess.Popen(
+            [sys.executable, "-I", str(SERVER), *world.args()],
+            cwd=world.root,
+            env=world.env(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        self.asked = 0
+        self.read = b""
+        client = {"name": CLAUDE_CODE[0], "version": CLAUDE_CODE[1]}
+        self.answer(self.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}))
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def send(self, message: dict) -> None:
+        assert self.process.stdin is not None
+        self.process.stdin.write(json.dumps(message).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def ask(self, method: str, params: dict) -> int:
+        self.asked += 1
+        self.send({"jsonrpc": "2.0", "id": self.asked, "method": method, "params": params})
+        return self.asked
+
+    def call(self, name: str, arguments: dict) -> int:
+        return self.ask("tools/call", {"name": name, "arguments": arguments})
+
+    def cancel(self, request: int, reason: str) -> None:
+        params = {"requestId": request, "reason": reason}
+        self.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": params})
+
+    def answer(self, request: int, within: float = CALL_WITHIN) -> dict:
+        """The answer to request, read within seconds: a request that hangs fails the test, naming it."""
+        assert self.process.stdout is not None
+        end = time.monotonic() + within
+        while True:
+            line, found, rest = self.read.partition(b"\n")
+            if found:
+                self.read = rest
+                message = json.loads(line)
+                if message.get("id") == request:
+                    return message
+                continue
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([self.process.stdout], [], [], left)[0]:
+                pytest.fail(f"request {request} was not answered within {within} s")
+            more = os.read(self.process.stdout.fileno(), 65536)
+            if not more:
+                pytest.fail(f"the server ended before it answered request {request}")
+            self.read += more
+
+    def close(self) -> None:
+        if self.process.stdin:
+            self.process.stdin.close()
+        try:
+            self.process.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            harness._end(self.process)
+        if self.process.stdout:
+            self.process.stdout.close()
 
 
 def _gone(pid: int) -> None:
@@ -448,15 +562,9 @@ def test_cancel_stops_a_run_this_server_started_and_the_worker_it_left_under_pid
 
 
 def test_cancel_refuses_a_terminal_s_job_and_another_server_s_by_name(world) -> None:
-    made = [
-        jobs.create(world.jobs_dir, "deploy", "aw deploy alpha", "pve", [], starter, kind == "terminal")
-        for kind, starter in (
-            ("terminal", {"kind": "terminal"}),
-            ("detach", {"kind": "detach"}),
-            ("mcp", {"kind": "mcp", "server": OTHER}),
-        )
-    ]
-    try:
+    starters = ({"kind": "terminal"}, {"kind": "detach"}, {"kind": "mcp", "server": OTHER})
+    with contextlib.ExitStack() as held:
+        made = [held.enter_context(_held(world, starter)) for starter in starters]
         results = _calls(world, *[("cancel", {"job": job.id}) for job in made], ("cancel", {"job": "nothing"}))
         refused = zip(made, results[:3], ("at a terminal", "at a terminal", "by another agents' server"), strict=True)
         for job, result, by in refused:
@@ -466,21 +574,15 @@ def test_cancel_refuses_a_terminal_s_job_and_another_server_s_by_name(world) -> 
             assert jobs.state(job) == "running"
         assert results[-1].is_error and "is no job" in _text(results[-1]), _text(results[-1])
         assert not any("cancel" in each["argv"] for each in world.notes("program"))
-    finally:
-        for job in made:
-            jobs.drop(job)
 
 
 def test_job_cancel_and_jobs_read_no_jobs_store_newer_than_the_program_reads(world) -> None:
     newer = fleet_record.FleetRecord(1, str(uuid.uuid4()), {**fleet_record.KNOWN, "jobs": 2})
     fleet_record.write(paths.home(REPO), newer)
-    made = jobs.create(world.jobs_dir, "deploy", "aw deploy alpha", "pve", [], {"kind": "mcp", "server": OTHER}, False)
-    try:
+    with _held(world, {"kind": "mcp", "server": OTHER}) as made:
         results = _calls(world, ("job", {"id": made.id}), ("cancel", {"job": made.id}), ("jobs", {}))
-        for result in results:
-            assert result.is_error and "its jobs in format 2" in _text(result), _text(result)
-    finally:
-        jobs.drop(made)
+    for result in results:
+        assert result.is_error and "its jobs in format 2" in _text(result), _text(result)
 
 
 def test_a_failed_run_s_error_stays_under_the_limit_with_the_sdk_s_words_before_it(world) -> None:
@@ -502,6 +604,38 @@ def test_a_run_killed_with_sigkill_reads_lost(world) -> None:
     (result,) = _calls(world, ("job", {"id": job.id}))
     text = _text(result)
     assert result.is_error and ": lost" in text and "without saying how" in text, text
+
+
+def test_an_esc_over_stdio_ends_the_run_this_server_started(world) -> None:
+    # Review 119, 3 (p4): the reason reaches the tool through the server's stdin tee, and the stop is aw cancel's.
+    world.told("hold")
+    raw = Raw(world)
+    try:
+        request = raw.call("deploy", {"names": ["alpha"]})
+        _until(lambda: world.jobs_dir.exists() and bool(jobs.listed(world.jobs_dir)), 30, "the run's job")
+        (job,) = jobs.listed(world.jobs_dir)
+        _until(lambda: bool(world.notes("run")) and bool(job.read().get("log")), 30, "the run under way")
+        time.sleep(1.5)
+        raw.cancel(request, "AbortError: user-cancel")
+        assert _ended(job, 90)["outcome"] == "cancelled"
+    finally:
+        raw.close()
+
+
+def test_an_esc_on_a_job_call_that_follows_a_terminal_s_run_leaves_it(world) -> None:
+    # Review 119, 3 (p3): only this server's own run is stopped; the terminal's job is held by a child of the test.
+    with _held(world, {"kind": "terminal"}) as job:
+        raw = Raw(world)
+        try:
+            request = raw.call("job", {"id": job.id})
+            time.sleep(2)
+            raw.cancel(request, "AbortError: user-cancel")
+            time.sleep(4)
+            listed = raw.answer(raw.call("jobs", {}))["result"]["content"][0]["text"]
+            assert jobs.state(job) == "running" and job.id in listed, listed
+            assert not any("cancel" in each["argv"] for each in world.notes("program"))
+        finally:
+            raw.close()
 
 
 def test_a_person_s_stop_of_a_call_ends_the_run_and_any_other_end_of_it_leaves_it(world) -> None:
