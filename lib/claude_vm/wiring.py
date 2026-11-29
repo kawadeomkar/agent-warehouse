@@ -43,7 +43,7 @@ def specs(read: dict[str, dict[str, dict]] | None = None) -> dict[str, dict[str,
     out: dict[str, dict[str, dict]] = {}
     for role, entry_points in (argument_specs() if read is None else read).items():
         merged: dict[str, dict] = {}
-        for _name, spec in sorted(entry_points.items(), key=lambda kv: kv[0] != "main"):
+        for _, spec in sorted(entry_points.items(), key=lambda kv: kv[0] != "main"):
             for var, details in (spec.get("options") or {}).items():
                 merged.setdefault(var, details or {})
         out[role] = merged

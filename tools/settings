@@ -312,7 +312,7 @@ def run_sets() -> dict[str, list[str]]:
         seen.add(path)
         for item in _plays(path):
             given = dict(item.get("vars") or {})
-            for _role, role_vars, _tasks_from in _runs(item):
+            for _, role_vars, _ in _runs(item):
                 given.update(role_vars)
             for section in ("pre_tasks", "tasks", "post_tasks"):
                 for added in _added(item.get(section)):

@@ -515,7 +515,7 @@ def _loader():
 
         def construct_mapping(self, node, deep=False):
             seen = []
-            for key_node, _value in node.value:
+            for key_node, _ in node.value:
                 if key_node.tag == "tag:yaml.org,2002:merge":
                     raise yaml.constructor.ConstructorError(None, None, "found a merge", key_node.start_mark)
                 key = self.construct_object(key_node, deep=True)

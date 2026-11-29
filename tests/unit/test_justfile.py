@@ -451,6 +451,42 @@ def test_the_floor_is_one_version() -> None:
     assert f"make one of Python {major}.{minor} or later" in (REPO / "tools" / "env-run").read_text()
 
 
+def _pinned_core() -> str:
+    """The ansible-core minor pyproject.toml pins, as "2.22"."""
+    dependencies = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
+    pins = [re.fullmatch(r"ansible-core==([0-9]+\.[0-9]+)\.[0-9]+", line) for line in dependencies]
+    found = [pin[1] for pin in pins if pin]
+    assert len(found) == 1, dependencies
+    return found[0]
+
+
+def test_the_floor_s_reason_names_the_pinned_ansible_core() -> None:
+    # ansible-core's own requires-python is the floor's second reason, so each refusal names the minor pinned: the
+    # justfile's, the launcher's and the program's, and pyproject.toml's comment over requires-python.
+    reason = f"as its program aw and ansible-core {_pinned_core()} do"
+    for refusing in (JUSTFILE, REPO / "aw", REPO / "tools" / "aw"):
+        assert refusing.read_text().count(reason) == 1, refusing
+    assert f"the program aw and ansible-core {_pinned_core()} need Python" in (REPO / "pyproject.toml").read_text()
+
+
+def test_ruff_says_a_helper_defined_twice_in_a_module(tmp_path: Path) -> None:
+    # A test file's two _recording helpers, the later replacing the earlier for the whole module, failed 133 recipe
+    # tests: F811 says it only where pyproject.toml keeps no name but _ as one left unused on purpose.
+    module = tmp_path / "test_twice.py"
+    module.write_text(
+        "def _recording():\n    return 1\n\n\ndef test_one():\n    assert _recording()\n\n\n"
+        "def _recording():\n    return 2\n\n\nfor _ in range(2):\n    pass\n"
+    )
+    ruff = Path(sys.executable).parent / "ruff"
+    config = ["--config", str(REPO / "pyproject.toml"), "--no-cache", "--output-format", "concise"]
+    result = subprocess.run(
+        [str(ruff), "check", *config, "--select", "F811,B007", str(module)], capture_output=True, text=True
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    found = [line.split(": ", 1)[1] for line in result.stdout.splitlines() if line.startswith(str(module))]
+    assert found == ["F811 Redefinition of unused `_recording` from line 1: `_recording` redefined here"], found
+
+
 def test_no_recipe_has_a_dependency() -> None:
     # JUST_NO_DEPS or --no-deps would skip one: every check is a line of the script.
     assert {name: recipe["dependencies"] for name, recipe in _json()["recipes"].items() if recipe["dependencies"]} == {}
@@ -1636,11 +1672,12 @@ MAJOR, MINOR = _floor()
 FLOOR = f"{MAJOR}.{MINOR}"
 BELOW = [f"{MAJOR}.{MINOR - 1}.7", "3.10.14", "3.9.6"]
 AT_OR_ABOVE = [f"{FLOOR}.0", f"{MAJOR}.{MINOR + 1}.2", f"{MAJOR}.{MINOR + 2}.1"]
-# The floor's sentence: Python 3.13, which the program aw needs, and the two ways out.
+# The floor's sentence: Python 3.13, which the program aw and the pinned ansible-core need, and the two ways out.
 BELOW_THE_FLOOR = (
     "error: [{named}] is Python {version}, and this project needs Python " + FLOOR + " or later, as its program aw"
-    " does: make a virtualenv of Python " + FLOOR + " or later and activate it or name it with PYTHON, or bring none"
-    " - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv."
+    " and ansible-core " + _pinned_core() + " do: make a virtualenv of Python " + FLOOR + " or later and activate it"
+    " or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this"
+    " checkout's own with uv."
 )
 
 

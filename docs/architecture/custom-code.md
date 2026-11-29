@@ -816,7 +816,7 @@ good, and runs at exit, Ctrl-C included.
   stream. A forked worker's display goes over the queue to the process that started the region, which alone
   draws.
 - **Prompts.** `Display.prompt_until` (a `pause`) prints its prompt through `display` and only then takes
-  `Display`'s lock to read the keys (ansible-core 2.21), and a `vars_prompt` reads with `input()`
+  `Display`'s lock to read the keys (ansible-core 2.22), and a `vars_prompt` reads with `input()`
   (`Display.do_var_prompt`). Both are wrapped: the region erases and pauses itself before the prompt and draws
   again once it returns and the run has worked half a second more (`SETTLE_SECONDS`), so questions one after
   another - `just init`'s - show no frame between them; the spinner draws nothing meanwhile. A program's own

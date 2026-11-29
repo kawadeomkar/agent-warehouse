@@ -314,7 +314,7 @@ def claude_sessions_plan(
         elif why != "none":
             plan["ambiguous"].append({"id": session["id"], "repository": repo, "names": why})
     plan["over"], plan["bytes"], plan["over_bytes"] = _within(kept, cap, subagents, mirrored)
-    for session, checkout, repo, _own in kept:
+    for session, checkout, repo, _ in kept:
         if session["id"] in plan["over"]:
             continue
         plan["sessions"].append(
@@ -377,9 +377,7 @@ def _within(kept, cap, subagents=True, mirrored=None):
     newest; one that does not fit in what is left is left out, and an older one that does is kept. What a session
     counts is what the VM's mirror lacks of it (_lacking)."""
     out, sent, over = [], 0, 0
-    for session, _checkout, _repo, own in sorted(
-        kept, key=lambda item: (not item[3], -float(item[0].get("mtime") or 0))
-    ):
+    for session, _, _, own in sorted(kept, key=lambda item: (not item[3], -float(item[0].get("mtime") or 0))):
         size = _lacking(session, subagents, mirrored)
         if cap and not own and sent + size > cap:
             out.append(session["id"])

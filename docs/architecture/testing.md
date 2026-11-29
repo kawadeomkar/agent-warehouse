@@ -709,7 +709,8 @@ pytest over `tests/unit/`, file by file:
   help and a literal pattern, the VM recipes share one name pattern, no parameter is named like an
   assignment, `self` passes on every setting, and its
   `minimum-version`, `just_pin` and CI's `JUST_VERSION` are one version, every SHA256 of the setup action beside
-  it; the action's step run for each runner's system against a stand-in `curl` and `tar` - each system's archive
+  it; each refusal of a Python below the floor names the ansible-core minor `pyproject.toml` pins as its reason, and
+  ruff, as `pyproject.toml` sets it, says a helper defined twice in a module (F811); the action's step run for each runner's system against a stand-in `curl` and `tar` - each system's archive
   held to its own SHA256 by the step's own comparison with `shasum -a 256`'s digest, beside a `sha256sum` that only
   records its words, since the step asks none and any call of it shows in the calls each run is held to, never
   unpacked when it is not that one or when its pin is empty or a digit short, and a runner with no

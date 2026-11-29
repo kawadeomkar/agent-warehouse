@@ -61,7 +61,7 @@ def _public(key: Secret) -> str:
 def _publics_nowhere(root: Path, used: list[str]) -> None:
     """No file under root holds the public half of a key a case made. The key itself is in its key file by design."""
     publics = [value for value in used if value.startswith("age1")]
-    for folder, _dirs, names in os.walk(root):
+    for folder, _, names in os.walk(root):
         for name in names:
             found = Path(folder) / name
             if found.is_symlink() or not found.is_file():

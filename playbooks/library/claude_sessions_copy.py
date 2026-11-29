@@ -520,7 +520,7 @@ def _remove_copy(dest, folder, session, subagents=None):
             os.unlink(path)
         subagents.pop(key)
     if os.path.isdir(agents) and not os.path.islink(agents):
-        for top, _dirs, _files in os.walk(agents, topdown=False):
+        for top, _, _ in os.walk(agents, topdown=False):
             try:
                 os.rmdir(top)
             except OSError:
