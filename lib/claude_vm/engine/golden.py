@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import proxmox
 from ..pve.answers import ProxmoxError, Task, VmConfig
-from ..pve.client import Denied, Exists
+from ..pve.client import Denied, Exists, Locked, TaskFailed
 from ..pve.ownership import BUILD, GOLDEN, build_notes
 from ..schema.patterns import full
 from ..text import one_line
@@ -497,10 +497,12 @@ class _Building:
             try:
                 await self.call(self.client.follow, self.task, LANDING, None)
             except (ProxmoxError, TransportError) as error:
+                said = one_line(fleet.sentence(error), 300)
+                if isinstance(error, (TaskFailed, Locked)):
+                    return f"The build VM's clone failed ({said}): nothing is deleted at VMID {vmid}."
                 return (
-                    f"The build VM's clone at VMID {vmid} was not seen to end ({one_line(fleet.sentence(error), 300)}):"
-                    " nothing is deleted. A person looks at it in Proxmox and deletes it once its clone has ended,"
-                    " where it is this run's build VM."
+                    f"The build VM's clone at VMID {vmid} was not seen to end ({said}): nothing is deleted. A person"
+                    " looks at it in Proxmox and deletes it once its clone has ended, where it is this run's build VM."
                 )
             self.landed = True
         try:

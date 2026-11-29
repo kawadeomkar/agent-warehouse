@@ -36,7 +36,7 @@ from claude_vm.fleet.overrides import Value
 from claude_vm.guest import image
 from claude_vm.pve import ownership, pin, privileges
 from claude_vm.pve import record as block
-from claude_vm.pve.client import Proxmox, TaskTimedOut, Token
+from claude_vm.pve.client import Locked, Proxmox, TaskFailed, TaskTimedOut, Token
 from claude_vm.secret import Secret
 
 EACH_WORKER = {"pki"}
@@ -380,13 +380,16 @@ def test_a_pool_that_cannot_be_read_is_a_line_and_never_a_raise(lab, monkeypatch
     assert any("could not be built" in line for line in built.said) and not lab.named(PREFIX, BUILD_PREFIX)
 
 
-def _lose_the_clone(lab: Lab, monkeypatch, *, always: bool = False, then=None) -> None:
-    """The clone's follow made to fail once its clone has ended, the first time or every time, then run first."""
+def _lose_the_clone(lab: Lab, monkeypatch, *, always: bool = False, then=None, again=None) -> None:
+    """The clone's follow made to fail once its clone has ended, the first time or every time, then run first; again
+    makes the error each later follow raises."""
     following = Proxmox.follow
     lost: list[int] = []
 
     def losing(self, task, *args, **kwargs):
         ended = following(self, task, *args, **kwargs)
+        if task.kind == "clone" and lost and again is not None:
+            raise again(task)
         if task.kind == "clone" and (always or not lost):
             lost.append(task.vmid)
             if then is not None:
@@ -411,6 +414,22 @@ def test_a_clone_never_seen_to_end_is_left_named_and_nothing_is_deleted(lab, mon
     built = _build(lab, monkeypatch, _select(lab))
     assert built.made is None and [vm["vmid"] for vm in lab.named(BUILD_PREFIX)] == [9001], built.said
     assert any("VMID 9001" in line and "nothing is deleted" in line for line in built.said), built.said
+    assert not [path for method, path in lab.writes() if method == "DELETE"]
+
+
+@pytest.mark.parametrize(
+    "again",
+    [lambda task: TaskFailed(task, "clone failed", ()), lambda task: Locked(task.vmid, "clone", "its clone task")],
+    ids=["failed", "locked"],
+)
+def test_a_lost_clone_seen_to_fail_says_so_and_nothing_is_deleted(lab, monkeypatch, again) -> None:
+    """Review 118c's L6: a lost clone whose second follow sees it end but not OK failed, and is never said to be not
+    seen to end; nothing is deleted at its VMID, which may hold no VM."""
+    _lose_the_clone(lab, monkeypatch, again=again)
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and [vm["vmid"] for vm in lab.named(BUILD_PREFIX)] == [9001], built.said
+    assert any("clone failed" in line and line.endswith("nothing is deleted at VMID 9001.") for line in built.said)
+    assert not [line for line in built.said if "not seen to end" in line], built.said
     assert not [path for method, path in lab.writes() if method == "DELETE"]
 
 
