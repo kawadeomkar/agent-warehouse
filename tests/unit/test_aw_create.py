@@ -945,8 +945,10 @@ def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end)
     Abandoned wherever the loop's thread is, so the VM's own handler may never run: the ladder's end ends it. The stop
     ends the agent's wait at once, so a second Ctrl-C sent on `aw: stopping` may come once the body has ended, and the
     record keeps `Ctrl-C` and the VM's own end (§16.8): a lost race, run again on the same VM (which runs, so the
-    fleet's read asks its agent once before the wait does), three tries at most, one of which must end `Ctrl-C twice`,
-    so that a second Ctrl-C that ends nothing fails it (card G39, review 123)."""
+    fleet's read asks its agent once before the wait does), five tries at most, one of which must end `Ctrl-C twice`,
+    so that a second Ctrl-C that ends nothing fails it (card G39, reviews 123 and 123b). One that ends the tree only
+    some of the time can pass here; test_aw_attached.py's
+    test_ctrl_c_twice_ends_the_tree_from_the_handler_itself_while_the_loop_is_held holds it every time."""
     made.stand_in("one", FIRST)
     _pve(made.base, "PUT", "fake/agent-ready-after", polls=10**6)
     seconds: list[int] = []
@@ -965,7 +967,7 @@ def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end)
         assert (_last_job()["outcome"], _last_job()["why"]) == ("cancelled", "SIGTERM"), said
     else:
         whys: list[str] = []
-        for _ in range(3):
+        for _ in range(5):
             seconds.clear()
             _pve(made.base, "PUT", "fake/agent-ready-after", polls=10**6)
             rc, said, _ = _stopped_at(made, functools.partial(polled, len(made.sent()), 2 if whys else 1), again)
