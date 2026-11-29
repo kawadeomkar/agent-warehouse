@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -25,6 +26,7 @@ from test_aw_tailscale_api import Fake as Api
 
 from claude_vm.engine import destroy, fleet, release
 from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.guest.layer2 import github as gh_step
 from claude_vm.hosts.model import Request
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model, rundir
@@ -254,30 +256,136 @@ def test_a_token_the_device_flow_made_is_said_to_stay_valid_and_never_revoked(
 
 
 @pytest.mark.parametrize(
-    ("named", "deleted", "why"),
+    ("named", "deleted", "why", "values"),
     [
-        ("alpha-2", True, "removed from your tailnet"),
-        ("beta", False, 'named "beta", the name another VM of yours joins as, so it may be that VM\'s; find'),
-        ("zeta", False, 'named "zeta", not "alpha", so it is not this VM\'s; find this VM\'s own device at'),
+        ("alpha-2", True, "removed from your tailnet", {}),
+        ("beta", False, 'named "beta", the name another VM of yours joins as, so it may be that VM\'s; find', {}),
+        ("zeta", False, 'named "zeta", not "alpha", so it is not this VM\'s; find this VM\'s own device at', {}),
+        (
+            "box",
+            False,
+            'named "box", a name another VM of yours may join as too, so it may be that VM\'s; find',
+            {"tailscale_hostname": "box"},
+        ),
     ],
 )
 def test_a_device_is_deleted_only_under_the_vm_s_name_or_tailscale_s_n_of_it(
-    fake, stand, pki, tmp_path, job, heard, monkeypatch, named, deleted, why
+    fake, stand, pki, tmp_path, job, heard, monkeypatch, named, deleted, why, values
 ):
     """The device under the node's ID named alpha-2 is alpha's; one named beta, the pool's other VM, or zeta, is
-    left, said, and never deleted."""
+    left, said, and never deleted; so is box where tailscale_hostname makes every VM join as box (test_release.py's
+    two VMs under one name)."""
     _certifi(monkeypatch, tmp_path, pki["ca"])
     server, port = _start(FAKE_API, "--tls", str(pki["cert"]), str(pki["key"]), f"{NODE}={named}")
     try:
         monkeypatch.setattr(release, "API", f"https://127.0.0.1:{port}")
         _signed_in(stand, monkeypatch)
-        assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["done"], _ends(heard)
+        given = {"tailscale_api_token": API_TOKEN}
+        assert _released(("alpha",), job, given, values) == EXITS["done"], _ends(heard)
         assert why in _reports(heard), _reports(heard)
         assert Api(f"https://127.0.0.1:{port}", pki).deleted() == ([NODE] if deleted else [])
     finally:
         server.terminate()
         server.wait(timeout=10)
     assert ALPHA not in fake.listed()
+
+
+@pytest.mark.parametrize(
+    ("answer", "deleted", "said"),
+    [
+        (None, False, f"Tailscale: {release.GONE}."),
+        ("503", True, "Tailscale: removed from your tailnet."),
+        ("503-kept", False, "deleted - Tailscale answered HTTP 503: service unavailable: delete it at https://login"),
+        ("lost", True, "Tailscale: removed from your tailnet."),
+        ("lost-kept", False, "its device was not deleted - Tailscale's API could not be reached ("),
+    ],
+)
+def test_a_device_gone_or_a_deletion_with_a_5xx_or_no_answer_is_read_again_before_it_is_said(
+    fake, stand, pki, tmp_path, job, heard, monkeypatch, answer, deleted, said
+):
+    """test_release.py's device already gone, a 404 at the first read, said so and left to nobody; a DELETE answered
+    503, or with no answer, may have deleted: the device is read again, deleted where it is then gone, else left with
+    where to delete it (B11's review 6)."""
+    _certifi(monkeypatch, tmp_path, pki["ca"])
+    how = ("--delete", answer) if answer else ()
+    devices = (f"{NODE}=alpha",) if answer else ("nBETA2CNTRL=beta",)
+    server, port = _start(FAKE_API, "--tls", str(pki["cert"]), str(pki["key"]), *how, *devices)
+    try:
+        monkeypatch.setattr(release, "API", f"https://127.0.0.1:{port}")
+        _signed_in(stand, monkeypatch)
+        assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["done"], _ends(heard)
+        reported = _reports(heard)
+        assert said in reported, reported
+        assert ("delete it at" in _next(heard)[-1]) == (answer is not None and not deleted), _next(heard)
+        fake_api = Api(f"https://127.0.0.1:{port}", pki)
+        assert fake_api.asked() == [f"/api/v2/device/{NODE}"] * (3 if answer else 1)
+        assert fake_api.deleted() == ([NODE] if answer and not answer.endswith("-kept") else [])
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    assert ALPHA not in fake.listed()
+
+
+CLAUDE_STATUS = tuple(release._sh(release.CLAUDE_AUTH, "npm", "status"))
+STORED = tuple(release._sh(gh_step.STORED))
+START_DAEMON = tuple(release._sh(release.START_DAEMON, release.UNIT))
+SIGNED_IN = {
+    CLAUDE_STATUS: ('{"loggedIn": true, "authMethod": "claude.ai"}',),
+    tuple(release._sh(gh_step.FIND)): ("found",),
+    STORED: ("kind oauth", f"digest {hashlib.sha256(GH_TOKEN.encode()).hexdigest()}"),
+    START_DAEMON: ("present",),
+    release.STATUS: (json.dumps({"BackendState": "Running", "HaveNodeKey": True, "Self": {"ID": NODE}}),),
+}
+READS = {"claude": CLAUDE_STATUS, "gh": STORED, "tailscaled": START_DAEMON, "tailscale status": release.STATUS}
+FAULTS = {
+    "lost": (runner.Unreachable("Connection closed by remote host."), "the machine was not reached (ssh's exit 255)"),
+    "timed out": (runner.TimedOut((), ""), "it took longer than its time"),
+    "exit 1": (runner.Done(1, (), "boom"), "exit 1: boom"),
+}
+STEPS = {
+    "claude": (release.CLAUDE, lambda machine: release.claude(machine, (), "claude-remote-control", "npm")),
+    "gh": (release.GITHUB, lambda machine: release.github(machine, None)),
+    "tailscaled": (release.TAILSCALE, lambda machine: release.tailscale(machine, release.Api(method="none"), [])),
+}
+
+
+@dataclasses.dataclass
+class _Reads:
+    """A machine signed in to all three (SIGNED_IN) whose read at fails as fault does: lost, every command from it on
+    unreached too; timed out or exit 1, that read alone."""
+
+    at: str
+    fault: str
+    name: str = "alpha"
+    hostname: str = "alpha"
+    lost: bool = False
+
+    async def run(self, words, as_root=False, limits=release.QUICK):
+        if self.lost or tuple(words) == READS[self.at]:
+            self.lost = self.fault == "lost"
+            return FAULTS[self.fault][0]
+        return runner.Done(0, SIGNED_IN.get(tuple(words), ()), "")
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+@pytest.mark.parametrize("at", READS)
+def test_a_read_that_fails_is_said_could_not_be_read_and_left_never_nothing_signed_in(at, fault) -> None:
+    """claude auth status, the token gh holds, tailscaled's unit and tailscale status --json each lost, timed out or
+    exiting 1: the step says it could not be read and that something is left (a NEXT STEPS line), never that the VM
+    had nothing signed in to end (review 122, H1); tailscale status exiting 1 with its unit there is tailscaled down."""
+    part, step = STEPS.get(at, STEPS["tailscaled"])
+    got = asyncio.run(release.caught(part, step(_Reads(at, fault))))
+    why, where = FAULTS[fault][1], f"at {release.ADMIN}"
+    expected = {
+        "claude": f"its login could not be read ({why}), so claude was not signed out",
+        "gh": f"the token gh holds could not be read ({why}), so gh was not signed out",
+        "tailscaled": release.UNREAD.format(why=why, where=where),
+        "tailscale status": release.UNREAD.format(why=why, where=where),
+    }[at]
+    if (at, fault) == ("tailscale status", "exit 1"):
+        expected = release.DAEMON_DOWN.format(where=where)
+    assert got == release.Released(part, expected, True)
+    assert release.said([got]) == (f"Released - {part}: {expected}.", True)
 
 
 @pytest.mark.parametrize("node", ["n/../../tailnet/-/keys", "n" + "x/" * 300])

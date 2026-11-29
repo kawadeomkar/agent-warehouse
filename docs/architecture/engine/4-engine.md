@@ -732,9 +732,11 @@ line that answers it, exit 1. In the run, the live view made first:
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
   have: one route, one reach and one `sudo -n` serve both). A release never stops the deletion: each step is caught
   (`release.caught`) and said as `<part>: <what became of it>`, in one line `Released - ...` before the deletion's (or
-  `it had nothing signed in to end`). **Claude Code**: Remote Control's units stopped by the pause, said (its session
-  stays in the Claude app, offline); `claude auth status`, and where it is signed in `claude auth logout`, as the
-  machine's user. **GitHub**: gh signed out (`gh auth logout`) where it holds a token, and no token revoked, since
+  `it had nothing signed in to end`); a read a step cannot make (lost, timed out, or answered with nothing it can read:
+  `claude auth status`, the token gh holds, `tailscaled`'s unit, `tailscale status --json`) is said `could not be
+  read` and left, never as nothing signed in. **Claude Code**: Remote Control's units stopped by the pause, said (its
+  session stays in the Claude app, offline); `claude auth status`, and where it is signed in `claude auth logout`, as
+  the machine's user. **GitHub**: gh signed out (`gh auth logout`) where it holds a token, and no token revoked, since
   revoking one ends every GitHub CLI sign-in of the account; said by whose token it was, from the stored token's digest
   alone: `github_token`'s (every VM's), the device flow's marker's (`~/.config/agent-warehouse/gh-device-login`), or one
   this product did not make. **Tailscale**: `tailscaled` started where its unit is; `tailscale status --json` as root,
@@ -786,9 +788,11 @@ and under `host` deleted or kept by the hop's forward; the road's table, a chang
 through the hop decided by the forward, and the folder and size refused before anything is sent.
 `tests/unit/test_aw_release.py` holds the release on those stand-ins and the fake Tailscale API over TLS: a VM signed in
 to all three released and deleted, the credential never in a command line; each release failing alone, the deletion
-going on; a device named as another VM's, or not the VM's, left; a node ID Tailscale does not give, the API never asked;
-the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased; `destroy_release: false`
-said with what stays; and the release's stage alone, with the save off.
+going on; each step's read lost, timed out or exiting 1, said could not be read and left; a device named as another
+VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one already gone said so, and one whose
+`DELETE` met a 503 or no answer read again, deleted where it is then gone; a node ID Tailscale does not give, the API
+never asked; the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased;
+`destroy_release: false` said with what stays; and the release's stage alone, with the save off.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
