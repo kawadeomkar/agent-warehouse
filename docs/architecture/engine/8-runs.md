@@ -367,7 +367,9 @@ shield was there to outlast. The lock is let go when the
 block ends, however it ends, a block that raises among them. **The sections nest one way: `nextid` outside
 `template`** (the next free VMID taken, then the template's section shared around the clone inside it), never the
 other way round: they have no time limit, and two runs that nested them in opposite orders would each wait for the
-other until a person stopped one. It waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
+other until a person stopped one. Nor does a task enter a section it already holds: a `flock` is held per open file,
+and each entry opens the file anew, so, but where both entries are shared, the second waits on the first in the same
+task, with no limit but the run's stop. It waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
 cancelled, so the sections keep no queue: a stream of clones can keep a template's build waiting, which the sections'
 shortness makes acceptable. The writes of the managed SSH config and the known-hosts file, of the overrides and of the
 vault are short sections too, under `store.locked`, which their owners take. `tests/unit/test_aw_locks.py` holds it,
@@ -376,11 +378,13 @@ naming the first, a run that makes `alpha` and one that configures it take one l
 twenty runs at once on one machine let exactly one through, two runs over the same two machines given in opposite
 orders never both refuse, a holder killed with SIGKILL holds nothing, the sections wait, end their wait on a stop, clear
 only their own and are let go when their block raises, and `take` of twenty machines beside 400 lock files stays under a
-tenth of a second; with scans that the module keeps no pid, removes no file, never truncates a record in any spelling
-and names a machine's lock from its host and name alone, that only it and `job.py` take a `flock` (by any import of it)
-or a POSIX lock, and only it names the locks' folder (by `paths`' names or the literal `locks`), that nothing of the
-new engine asks `F_GETLK`, which does not see a `flock` on Linux, and that no module of the new engine but
-`cli/before.py` and `schema/words.py` names `RUN_LOCK` or `ATTENDED` in code.
+tenth of a second; with scans that the module keeps no pid, removes, moves or copies over no file, never truncates a
+record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
+`flock` (by any import of it) or a POSIX lock, and only it names the locks' folder (by `paths`' names, the literal
+`locks` or a constant of a module's own that holds it), that no module of the new engine removes the state folder or
+the locks' folder, which hold every lock file, that nothing of the new engine asks `F_GETLK`, which does not see a
+`flock` on Linux, and that no module of the new engine but `cli/before.py` and `schema/words.py` names `RUN_LOCK` or
+`ATTENDED` in code.
 
 **Each verb's locks: `lock_sets.py`.** Which locks a run of a verb takes is a column of the table of verbs (16.2,
 `locks`), one of four words: three are the kinds `take` acts on (`KINDS`), and `words` says the kind is worked out from
@@ -396,6 +400,10 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
 | `vault` | `words`: `--rotate`, `fleet`, so that no run writes the vault under the key it read before a rotation; the list, a put, a removal and the editor, `none` |
 | `status`, `logs`, `settings` (a read or a write), `help`, `cancel`, `mcp` | `none` |
+
+A run of kind `none`, `deploy --check` the one, writes nothing on a machine or in the fleet's files: it holds neither a
+machine's lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes none of `--adopt`,
+`--take-over` and `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.
 
 `host` and `vault` are no runs (the table's `changes`): where their kind is `fleet`, their own handler holds the fleet's
 lock for its one write through `exclusive`, and makes no job; `runs.run` refuses a verb whose run is no job before
@@ -796,8 +804,9 @@ draws, standard error said above the region too, a whole line at a time, so that
 Ctrl-C, or a warning, never lands inside the region. Where the stream is no terminal, what is said above and a line as
 each step and stage ends (`View.ended_lines`). With any `-v` (`RunWords.verbosity`), each event as one line, its kind,
 machine, text and data (`streamed`), and nothing drawn, as today any `-v` gives the stream. At the run's own end (the
-`end` event with no machine, which `attached.py` emits last, after the terminal is put back) the region goes and the
-echo comes back, standard error is the run's own again, and the summary is printed with NEXT STEPS after it, whole, in
+`end` event with no machine, which `attached.py` emits last, before it puts the terminal back as the run found it, so
+that a question that ended with the settings changed leaves them so only until then) the region goes and the echo
+comes back, standard error is the run's own again, and the summary is printed with NEXT STEPS after it, whole, in
 the `#` block every run ends with (`text.banner`, in the palette's yellow); with `-v`, NEXT STEPS alone. A wait for you
 that begins rings the bell, and so does the end. A person's stop (the run's `Context.cancelled`, which the first Ctrl-C
 sets and no event carries) reaches the model at the next event or frame (`Run.cancel`), so the footer says the run is
@@ -832,7 +841,7 @@ had before the run, a report and a failure said above and left there, the stoppi
 saying so, the summary and then NEXT STEPS once; 300 reports said above with nobody reading and a Ctrl-C typed before
 the terminal has read any, each still on the screen; a SIGTERM or a SIGHUP at a random moment while events flow, no
 frame's remains left and no line said above lost; a
-question asked aside; piped, a line as each step ends, and into a reader that leaves after the first line, the run's
+question asked aside, and one that ends with the echo and the line mode off, the terminal as found after the run; piped, a line as each step ends, and into a reader that leaves after the first line, the run's
 own status; with `-v`, each event a line; in its own process, with a clock of its own, that what a run says off a
 terminal is exactly what the view gives after each event, a refused event said once with the run going on, a person's
 stop reaching the model, what an event says and standard error's lines said whole with a signal meanwhile delivered

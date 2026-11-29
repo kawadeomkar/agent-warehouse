@@ -147,8 +147,10 @@ gives nothing or the sentence, said, so each command in it is the printer's line
 `aw deploy --only configure --tags claude_code`). They are today's rules of `deploy`, `code`, `settings`, `destroy`,
 `host`, `help`, `init` and `mcp`, said before any check or tool, and the three argument checks of `tools/check` that are
 more than one pattern: `host --for`'s VM names, split at its commas and each held with `full` to the one pattern of a
-VM's name, the 2000 characters of `--repos`, and the `.` and `..` of `--project`; `RULES` holds them by code, and `run`
-runs the codes a row names in order and stops at the first sentence. No rule repeats a value's own pattern:
+VM's name, the 2000 characters of `--repos`, and the `.` and `..` of `--project`. One is the new engine's own:
+`deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes none of `--adopt`, `--take-over` and
+`--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`. `RULES` holds them by code,
+and `run` runs the codes a row names in order and stops at the first sentence. No rule repeats a value's own pattern:
 `tools/check`'s other checks of one value (the size, the repositories' spelling, the project's characters and length,
 the session, status's sections, every other VM name) held the JSON the `justfile`'s scripts join, behind `just`'s
 pattern, and are the pattern's alone here, and so is a token file's name, named relative to the working folder whatever
