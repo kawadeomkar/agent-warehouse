@@ -401,8 +401,9 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 | `vault` | `words`: `--rotate`, `fleet`, so that no run writes the vault under the key it read before a rotation; the list, a put, a removal and the editor, `none` |
 | `status`, `logs`, `settings` (a read or a write), `help`, `cancel`, `mcp` | `none` |
 
-A run of kind `none`, `deploy --check` the one, writes nothing on a machine or in the fleet's files: it holds neither a
-machine's lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes none of `--adopt`,
+The one job of kind `none`, `deploy --check`, writes nothing on a machine or in the fleet's files (the other verbs of
+that kind are no jobs, and a `settings` write is a short section under `store.locked`): it holds neither a machine's
+lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes none of `--adopt`,
 `--take-over` and `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.
 
 `host` and `vault` are no runs (the table's `changes`): where their kind is `fleet`, their own handler holds the fleet's

@@ -7,9 +7,10 @@ the kind of lock a run of it takes, one of KINDS, which runs.run hands locks.tak
 - `machines`: with names, the fleet's lock shared and each machine's lock exclusively; with none, the fleet's lock
   exclusively. login, code, destroy and release.
 - `fleet`: the fleet's lock exclusively, whatever is named. init, in every mode, and install.
-- `none`: no lock of a run. status, logs, settings (a read or a write), help, cancel and mcp. A run of this kind
-  (`deploy --check`, the one) writes nothing on a machine or in the fleet's files, since it holds no machine's lock nor
-  the fleet's: so `--check` takes no option that writes on a machine (schema/rules.py's deploy.13).
+- `none`: no lock of a run. status, logs, settings (a read or a write), help, cancel and mcp, none of which is a job
+  (a settings write is a short section under store.locked, below). The one job of this kind, `deploy --check`, writes
+  nothing on a machine or in the fleet's files, since it holds no machine's lock nor the fleet's: so `--check` takes
+  no option that writes on a machine (schema/rules.py's deploy.13).
 
 Where the column says `words`, the kind is worked out from the words given, by the function of this module that has the
 verb's name, from the verb's values as the dispatch hands them (only what was given):
