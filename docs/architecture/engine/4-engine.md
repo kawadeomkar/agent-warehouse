@@ -11,7 +11,7 @@ write: what it is of (`vm`, `build`, `golden` or `template`), the SMBIOS UUID it
 for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, `keyed` once its
 SSH host key was filed (after which no run takes one at first use again), its own list of
 repositories, the size it was created with, a template's build, the digest of its image, a template's image's URL and
-the packages put into that image, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
+the packages put into that image, a golden's or a build VM's `key` and the time it was `built`, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
 whether an agent's run made it, and the run on it now (`job`). `Record` is a frozen dataclass over those fields, each
 held as it is made: the kind and the stage to the format's words, the UUID to the form Proxmox gives a VM's, the name,
 the size and the repositories to the command line's patterns (`schema/patterns.py`), the digests to SHA-256's hex, a
@@ -157,6 +157,27 @@ no write, one connection in batch mode, NEXT STEPS and the fleet's lock exclusiv
 difference said and left, root SSH never asked; a template with no drive refused; a cut build's VM handed on; another
 stage still refused; and in process, on the stand-in host, the build run where root SSH answers, and at a terminal with
 it refused, what would give one, nothing run on the host.
+
+**The golden image: `golden.py`** (card E18). Where `proxmox_template_golden` is on, a new VM is cloned from a golden
+template of its key on its node, and a whole `deploy` ends by building one (card G21 calls it; nothing else does). The
+decisions are today's functions of `lib/claude_vm/proxmox.py`, which stay where they are, given the engine's records in
+the form they read: `select(host, name, disk, base, key_digest=)` is `golden_choice` over the base template and the
+goldens of the pool on the base's node, its key `golden_key` of the build number, the base's identity and the image's
+digest (`digest`, `guest/image.py`'s key); `wanted` is `golden_targets`; `leftovers` is `build_leftovers`, and
+`collect` is `golden_collectable`, past 14 days, twice the 7 a golden is selected for. An image is this engine's by its
+record alone, a golden's or a build's naming its own UUID (16.5's `aged`): one with none, today's records among them,
+or a copy is never selected, collected or deleted, whatever its age. `build(ctx, host, route, want)` never raises but
+the run's own cancellation: it returns a `Built` whose lines say how it ended. Another run's build of the key under way
+(started within 30 minutes) leaves the VMs on the base; a node without the build VM's memory free builds none; a
+stale build VM is deleted. Then the base is cloned in full into the pool, named `<label>-build-<key>` and carrying the
+one tag `<label>-build`, never the label, so no fleet command reaches it; its first write is the build's record
+(`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
+golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
+generalise play on it over the run's route, its host key taken into the run's scratch file alone; then it is shut down,
+what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
+golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
+read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
+and says so. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
 
 **What `init` makes on a host: `access.py`.** One list names every object a first `init` makes on a Proxmox host with
 its administrator's authority, and one check tells what is there of each; the script that makes them is their one

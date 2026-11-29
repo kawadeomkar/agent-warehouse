@@ -46,6 +46,16 @@ the golden's record.
 `build_refusal` says why not, as `refusal` does for `owned`. The two never make one another: an Owned is never
 converted, and a Building is never written as a VM of the fleet is.
 
+Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for card E18 alone and never by loosening
+`owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own clone made, with no record
+yet (its clone is sent with notes of no record, so its first write is the build's record) or a build's or a golden's
+record naming its own UUID and the run's job, for the build's writes, its stop and its deletion where the build fails;
+and `aged(member)`, an image of this engine's whose age alone may delete it: a golden, a template whose record is a
+golden's, or a build VM a run left, whose record is a build's or a golden's, each naming its own UUID and carrying it
+alone. Its age is its caller's to judge, by today's `golden_collectable` and `build_leftovers`, from the same read, and
+the deletion holds the digest of that read. `built_refusal` and `aged_refusal` say why not. A template's record is read
+as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template first.
+
 Plain code: the standard library, and of the package pve/record.py's rules and pve/answers.py's records of what was read
 alone; nothing of engine/, and not the client, which imports it (tests/unit/test_aw_ownership.py).
 """
@@ -65,8 +75,12 @@ __all__ = [
     "Member",
     "NotOwned",
     "Owned",
+    "aged",
+    "aged_refusal",
     "build_refusal",
     "building",
+    "built",
+    "built_refusal",
     "owned",
     "refusal",
 ]
@@ -135,13 +149,14 @@ class Member:
     @classmethod
     def read(cls, config: VmConfig, *, unread: str = "", twins: tuple[int, ...]) -> Member:
         """The member a reader read: its name, node, VMID, SMBIOS UUID, digest and template flag from its configuration
-        as the client read it, and its record from its notes there, as pve/record.py's parse reads them (none for a
-        template, which is never a target), a record parse cannot read making it unread. unread, why the reader could
-        not use what it read where it knows (its own typed read refused the record, say), which only ever refuses it;
-        twins, the VMIDs of the other members of the pool that carry its UUID, which the reader read beside it: a
-        keyword with no default, since one configuration says nothing of the pool beside it, so that its reader says
-        what it read there, () where no other member carries the UUID. The one maker of a Member owned() and building()
-        judge, whichever reader asks: engine/fleet.py's reader of the pool alone in lib/, and status's (card G16)."""
+        as the client read it, and its record from its notes there, as pve/record.py's parse reads them (a template's
+        too, which only aged() reads: it is never a target), a record parse cannot read making it unread. unread, why
+        the reader could not use what it read where it knows (its own typed read refused the record, say), which only
+        ever refuses it; twins, the VMIDs of the other members of the pool that carry its UUID, which the reader read
+        beside it: a keyword with no default, since one configuration says nothing of the pool beside it, so that its
+        reader says what it read there, () where no other member carries the UUID. The one maker of a Member owned() and
+        building() judge, whichever reader asks: engine/fleet.py's reader of the pool alone in lib/, and status's (card
+        G16)."""
         if not isinstance(config, VmConfig):
             raise TypeError("a member is read from its configuration as the client read it, an answers.VmConfig")
         if not isinstance(unread, str):
@@ -149,7 +164,7 @@ class Member:
         if not isinstance(twins, tuple) or not all(isinstance(vmid, int) for vmid in twins):
             raise TypeError("a member's twins are the VMIDs that carry its UUID")
         found: dict[str, str | tuple[str, ...]] | None = None
-        if not unread and not config.template:
+        if not unread:
             whose = f"VM {config.vmid}'s"
             try:
                 found = block.parse(config.description)
@@ -417,3 +432,73 @@ def building(member: Member, *, job: str, clone: Task) -> Building:
     if not member._read:
         raise TypeError(NOT_READ)
     return Building(member, _BUILDING)
+
+
+def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
+    """Why member is not the asking run's own build VM to write, stop or delete, "" where it is: no template, at the
+    VMID its own clone made (job and clone, as refusal() takes them), with no record yet, or a build's or a golden's
+    naming its own UUID and that run's job, carrying its UUID alone (the module's docstring)."""
+    said = member.said
+    if member.kind != KIND:
+        return f"{said} is no Proxmox VM, which is all this host's runs change"
+    if member.template:
+        return f"{said} is a template, which no build writes"
+    if member.unread:
+        return member.unread
+    if not _cloned(member, clone):
+        return f"{said} is not the VM the asking run's own clone made: no build writes it"
+    if not member.uuid:
+        return f"{said} has no SMBIOS UUID in its configuration, which is a VM's identity here"
+    if member.recorded:
+        if member.recorded not in (BUILD, GOLDEN):
+            return f"{said} holds a {member.recorded}'s record, which is no build's: no build writes it"
+        if not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
+            return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy of another's notes"
+        if not (job and member.job == job):
+            return f"{said} is the build VM of another run's job, or of none: no build of this run's writes it"
+    return _twins(member)
+
+
+def built(member: Member, *, job: str, clone: Task) -> Owned:
+    """The Owned the asking run's own build VM is written, stopped or deleted through: NotOwned, saying why, where
+    built_refusal() says it is not; TypeError for a member no reader made (Member.read)."""
+    if not isinstance(member, Member):
+        raise TypeError("built() judges a Member, what a reader read of a member of the pool")
+    why = built_refusal(member, job, clone)
+    if why:
+        raise NotOwned(why)
+    if not member._read:
+        raise TypeError(NOT_READ)
+    return Owned(member, _MINT)
+
+
+def aged_refusal(member: Member) -> str:
+    """Why member is not an image of this engine's that its age alone may delete, "" where it is: a template whose
+    record is a golden's, or a VM that is no template whose record is a build's or a golden's, each naming its own UUID
+    and carrying it alone (the module's docstring). Its age is not judged here."""
+    said = member.said
+    if member.kind != KIND:
+        return f"{said} is no Proxmox VM, which is all this host's runs change"
+    if member.unread:
+        return member.unread
+    if member.recorded not in ((GOLDEN,) if member.template else (BUILD, GOLDEN)):
+        return (
+            f"{said} has no record of a golden's or a build's of this engine's in its notes, so this fleet did not"
+            " make it as one: it is never deleted by its age"
+        )
+    if not member.uuid or not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
+        return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy: it is never deleted"
+    return _twins(member)
+
+
+def aged(member: Member) -> Owned:
+    """The Owned an image of this engine's is deleted through once its age says so: NotOwned, saying why, where
+    aged_refusal() says it is not one; TypeError for a member no reader made (Member.read)."""
+    if not isinstance(member, Member):
+        raise TypeError("aged() judges a Member, what a reader read of a member of the pool")
+    why = aged_refusal(member)
+    if why:
+        raise NotOwned(why)
+    if not member._read:
+        raise TypeError(NOT_READ)
+    return Owned(member, _MINT)

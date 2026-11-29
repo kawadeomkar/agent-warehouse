@@ -21,7 +21,9 @@ a VM that is no template; a record still in its first form, which names no UUID 
 its own job, which the record names, and its own clone's task (`job`, `clone`: never read from the record judged),
 which writes the rest; a member whose configuration or record the token may not read, or that cannot be read; two
 members with one UUID, both (a restore without `unique` keeps its source's); and a template, which is never a target. A
-changing read gives each target it returns its Owned (`Target.owned`); a read that changes nothing gives none.
+changing read gives each target it returns its Owned (`Target.owned`); a read that changes nothing gives none. A
+golden image's build (card E18) judges a target by pve/ownership.py's other roads, through `built`, `building` and
+`aged` here, each of what its read read, as `owned` judges.
 
 **Names.** `requested(host, names, create=..., change=...)` holds each name before Proxmox is asked anything: today's
 pattern of a VM's name, and for a deploy that would create, the name Proxmox takes for a VM (pve/client.py's VM_NAME);
@@ -94,6 +96,9 @@ __all__ = [
     "Shared",
     "Target",
     "address",
+    "aged",
+    "building",
+    "built",
     "connect",
     "count_made_by_agent",
     "members",
@@ -235,6 +240,33 @@ def owned(target: Target, *, job: str = "", clone: Task | None = None, unrecorde
     member = _read(target)
     try:
         return ownership.owned(member, job=job, clone=clone, unrecorded=unrecorded)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def built(target: Target, *, job: str, clone: Task) -> Owned:
+    """The Owned the run's own build VM is written, stopped or deleted through: pve/ownership.py's built, of what
+    target's read read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.built(_read(target), job=job, clone=clone)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def building(target: Target, *, job: str, clone: Task) -> ownership.Building:
+    """The Building the run's own build VM is made a template on: pve/ownership.py's building, of what target's read
+    read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.building(_read(target), job=job, clone=clone)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def aged(target: Target) -> Owned:
+    """The Owned an image of this engine's is deleted through by its age: pve/ownership.py's aged, of what target's
+    read read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.aged(_read(target))
     except ownership.NotOwned as refused:
         raise NotOwned(refused.sentence) from None
 

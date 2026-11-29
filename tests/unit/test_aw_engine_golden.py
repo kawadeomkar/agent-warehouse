@@ -1,0 +1,454 @@
+"""The golden image as the new engine builds it: lib/claude_vm/engine/golden.py (card E18;
+docs/architecture/engine/4-engine.md §16.4), against the fake Proxmox, the engine's token held to its table of
+privileges.
+
+The cases of tests/unit/test_golden_play.py carried: a new VM with none of its key gets one built, the build VM never
+left and never carrying the label, the golden holding nothing a clone would take as its own; a second VM of the key
+clones it; a VM that exists, or is too small, gets none; a base with a larger disk keeps it; a build of the key another
+run has under way leaves the VM on the base, one of another key is left alone, and one a run cut short is deleted; a
+template step or a write that fails, or a bake that fails, deletes what the build made and says so, never raising; a
+node with no room builds none; an image option holding a secret names the option alone; goldens past the collection
+age are deleted, never the base or a VM. And the card's own: a golden and a build VM with no record of this engine's,
+older than every limit, are left with nothing but GETs sent for them; the roads of pve/ownership.py a build takes.
+The bake itself, which reaches the build VM over SSH, is a stand-in here, as today's claude_vm_golden_image false skips
+it; experiment 64 runs it whole.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+from harness import ENGINE_POOL, REPO, _pve, _pve_requests, engine_grant, engine_token, fake_fleet
+from pki import proxmox_pki
+
+from claude_vm import proxmox
+from claude_vm.engine import fleet, golden
+from claude_vm.engine import record as engine_record
+from claude_vm.fleet import overrides, paths
+from claude_vm.fleet.overrides import Value
+from claude_vm.guest import image
+from claude_vm.pve import ownership, pin, privileges
+from claude_vm.pve import record as block
+from claude_vm.pve.client import Proxmox, Token
+from claude_vm.secret import Secret
+
+EACH_WORKER = {"pki"}
+JOB = "20261128T120000-golden-run"
+ANOTHER_JOB = "20261128T115900-another-run"
+NOW = "2026-11-28T12:00:00Z"
+JUST_NOW = "2026-11-28T11:59:00Z"
+LONG_AGO = "2026-11-01T00:00:00Z"
+DIGEST = "d" * 64
+PREFIX = "agent-warehouse-golden-"
+BUILD_PREFIX = "agent-warehouse-build-"
+THIS_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7GoldenTestKeyDoNotUse0000000000000000000 person@computer"
+ROLE = REPO / "roles" / "proxmox_template"
+
+
+@pytest.fixture(scope="module")
+def pki(tmp_path_factory):
+    return proxmox_pki(tmp_path_factory.mktemp("pki"), key_usage=True)
+
+
+@dataclasses.dataclass
+class Lab:
+    """The fake at base, its state in directory, and the host a build is given, its client the engine's token's."""
+
+    base: str
+    directory: Path
+    host: SimpleNamespace
+
+    def asked(self) -> list[dict]:
+        return [entry for entry in _pve_requests(self.directory) if entry["agent"] == pin.USER_AGENT]
+
+    def writes(self) -> list[tuple[str, str]]:
+        return [
+            (each["method"], each["path"].removeprefix("/api2/json/"))
+            for each in self.asked()
+            if each["method"] != "GET"
+        ]
+
+    def vms(self) -> dict[int, dict]:
+        return {vm["vmid"]: vm for vm in _pve(self.base, "GET", "cluster/resources", type="vm")["data"]}
+
+    def config(self, vmid: int) -> dict:
+        return _pve(self.base, "GET", f"nodes/pve/qemu/{vmid}/config")["data"]
+
+    def named(self, *prefixes: str) -> list[dict]:
+        return [vm for vm in self.vms().values() if str(vm.get("name", "")).startswith(prefixes)]
+
+    def plant(self, vmid: int, name: str, notes: str | dict = "", *, template: bool = False, **config: str) -> str:
+        """A clone of the template at vmid, a member of the pool, its notes notes or the record of notes' fields (its
+        UUID put in for "{uuid}"): its SMBIOS UUID."""
+        _pve(self.base, "POST", "nodes/pve/qemu/9000/clone", newid=vmid, name=name)
+        uuid = self.config(vmid)["smbios1"].removeprefix("uuid=")
+        if isinstance(notes, dict):
+            notes = block.render("", {field: uuid if value == "{uuid}" else value for field, value in notes.items()})
+        _pve(self.base, "PUT", f"nodes/pve/qemu/{vmid}/config", description=notes, **config)
+        _pve(self.base, "PUT", "pools", poolid=ENGINE_POOL, vms=str(vmid))
+        if template:
+            _pve(self.base, "POST", f"nodes/pve/qemu/{vmid}/template")
+        return uuid
+
+
+@pytest.fixture
+def where(home) -> paths.Home:
+    (home / ".ssh").mkdir(parents=True, exist_ok=True)
+    (home / ".ssh" / "id_ed25519.pub").write_text(THIS_KEY + "\n")
+    return paths.home(REPO)
+
+
+@pytest.fixture
+def lab(tmp_path, pki, where):
+    """The fake, the template and alpha the pool's members, with what init grants beside the role on the pool."""
+    for base in fake_fleet(tmp_path, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
+        _pve(base, "PUT", "pools", poolid=ENGINE_POOL, vms="9000,9010")
+        _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+        engine_grant(base, "/vms", "VM.Audit")
+        engine_grant(base, "/storage/local-lvm", ",".join(sorted(privileges.needed("storage"))))
+        token_id, secret = engine_token(tmp_path)
+        values = overrides.resolve(where, None, overrides.run_values((), secrets=()))
+        with Proxmox(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as client:
+            host = SimpleNamespace(
+                name="lab",
+                client=client,
+                pool=ENGINE_POOL,
+                nic="net0",
+                user=values["vm_user"].value,
+                values=dict(values),
+                secrets={},
+                tokens={},
+                password=None,
+                environ={},
+                host_flag="",
+            )
+            yield Lab(base, tmp_path, host)
+
+
+class _Run:
+    """What a build reads of its run: its job, its stop and its shield."""
+
+    def __init__(self) -> None:
+        self.job = SimpleNamespace(id=JOB)
+        self.cancelled = asyncio.Event()
+        self.stopping = threading.Event()
+
+    @contextlib.asynccontextmanager
+    async def shield(self, reason: str):
+        yield
+
+
+BASE = SimpleNamespace(template_id=9000, node="pve", name="ubuntu-template")
+
+
+def _set(lab: Lab, **given: object) -> None:
+    for name, value in given.items():
+        lab.host.values[name] = Value(name, value, "fleet")
+
+
+def _select(lab: Lab, name: str = "alpha-two", disk: str = "32G") -> golden.Choice:
+    return golden.select(lab.host, name, disk, BASE, key_digest=DIGEST, at=NOW)
+
+
+def _build(lab: Lab, monkeypatch, choice: golden.Choice, bake=None) -> golden.Built:
+    baked: list[int] = []
+
+    async def stand_in(ctx, host, route, machine, key):
+        baked.append(machine.vmid)
+        assert machine.address and key == choice.key
+        if bake is not None:
+            await bake()
+
+    monkeypatch.setattr(golden, "bake", stand_in)
+    want = golden.wanted([choice])
+    assert want is not None
+    return asyncio.run(golden.build(_Run(), lab.host, None, want, at=lambda: NOW))
+
+
+def _built(lab: Lab, monkeypatch) -> tuple[golden.Choice, golden.Built]:
+    choice = _select(lab)
+    return choice, _build(lab, monkeypatch, choice)
+
+
+def test_the_ages_the_build_number_and_what_is_stripped_are_today_s_role_s() -> None:
+    held = yaml.safe_load((ROLE / "vars" / "main.yml").read_text())
+    assert golden.BUILD_NUMBER == held["proxmox_template_golden_build"]
+    assert golden.MAX_AGE == held["proxmox_template_golden_max_age"]
+    assert golden.COLLECT_AGE == held["proxmox_template_golden_collect_age"] == 2 * golden.MAX_AGE
+    assert golden.FRESH == held["proxmox_template_build_fresh"]
+    assert golden.STRIPPED == tuple(held["proxmox_template_golden_stripped"])
+    defaults = yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())
+    assert {name: defaults[name] for name in golden.OPTIONS} == dict(golden.OPTIONS)
+    assert defaults[golden.SETTING] is False
+
+
+def test_a_new_vm_with_none_of_its_key_gets_a_golden_built_and_no_build_vm_is_left(lab, monkeypatch) -> None:
+    choice, built = _built(lab, monkeypatch)
+    assert choice.wanted and choice.golden is None and choice.base == 9000 and choice.disk == "12G"
+    assert built.made is not None and built.name == PREFIX + choice.key[:12], built.said
+    made = lab.vms()[built.made]
+    assert made["template"] == 1 and made["name"] == built.name
+    config = lab.config(built.made)
+    assert not {"ciuser", "cipassword", "sshkeys", "tags", "nameserver", "searchdomain"} & set(config)
+    fields = block.parse(config["description"])
+    uuid = config["smbios1"].removeprefix("uuid=")
+    assert fields == {
+        "kind": "golden",
+        "uuid": uuid,
+        "disk": "12G",
+        "build": "1",
+        "key": choice.key,
+        "built": NOW,
+        "job": JOB,
+    }
+    assert config["description"] == block.render("", fields)
+    assert proxmox._template_record(config) is None
+    assert not lab.named(BUILD_PREFIX)
+    assert ("PUT", f"nodes/pve/qemu/{built.made}/resize") in lab.writes()
+
+
+def test_the_build_vm_never_carries_the_label_and_no_password_reaches_it(lab, monkeypatch) -> None:
+    _built(lab, monkeypatch)
+    tagged = [call for call in lab.asked() if call["method"] == "PUT" and "tags" in call["params"]]
+    assert tagged and all(call["params"]["tags"] == "agent-warehouse-build" for call in tagged), tagged
+    assert not [call for call in lab.asked() if "cipassword" in call["params"]]
+    clones = [call for call in lab.asked() if call["path"].endswith("/clone")]
+    assert [call["params"]["description"] for call in clones] == [golden.CLONE_NOTES]
+    assert [(call["params"]["full"], call["params"]["pool"]) for call in clones] == [("1", ENGINE_POOL)]
+    assert block.parse(golden.CLONE_NOTES) is None
+    noted = [block.parse(call["params"].get("description", "")) for call in lab.asked() if call["method"] == "PUT"]
+    assert [fields["kind"] for fields in noted if fields] == ["build", "golden"]
+
+
+def test_a_second_vm_of_the_key_clones_the_golden_and_nothing_is_built(lab, monkeypatch) -> None:
+    _, built = _built(lab, monkeypatch)
+    again = _select(lab, "beta-two")
+    assert again.golden == built.made and again.golden_name == built.name and not again.wanted
+    assert golden.wanted([again]) is None
+
+
+def test_a_vm_that_exists_gets_none(lab) -> None:
+    choice = _select(lab, "alpha")
+    assert choice.exists and not choice.wanted and choice.golden is None
+
+
+def test_a_vm_too_small_for_a_golden_clones_the_base_and_none_is_wanted(lab) -> None:
+    choice = _select(lab, disk="8G")
+    assert not choice.wanted and "smaller" in choice.said
+
+
+def test_a_base_with_a_larger_disk_keeps_it_and_is_never_shrunk(lab, monkeypatch) -> None:
+    _pve(lab.base, "PUT", "nodes/pve/qemu/9000/config", scsi0="local-lvm:base-9000-disk-0,discard=on,size=40G")
+    choice = _select(lab, disk="64G")
+    built = _build(lab, monkeypatch, choice)
+    assert choice.disk == "40G" and block.parse(lab.config(built.made)["description"])["disk"] == "40G"
+    assert not [path for _, path in lab.writes() if path.endswith("/resize")]
+
+
+def test_a_build_of_the_key_another_run_has_under_way_leaves_the_vm_on_the_base(lab, monkeypatch) -> None:
+    choice = _select(lab)
+    theirs = {"kind": "build", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": choice.key, "built": JUST_NOW}
+    lab.plant(9200, BUILD_PREFIX + choice.key[:12], theirs, tags="agent-warehouse-build")
+    built = _build(lab, monkeypatch, choice)
+    assert built.made is None and any("Another run is building" in line for line in built.said), built.said
+    assert [vm["vmid"] for vm in lab.named(BUILD_PREFIX)] == [9200] and not lab.named(PREFIX)
+    assert lab.writes() == []
+
+
+def test_a_build_vm_a_run_cut_short_left_is_deleted_and_nothing_else(lab, monkeypatch) -> None:
+    left = {"kind": "build", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "0" * 64, "built": LONG_AGO}
+    lab.plant(9201, BUILD_PREFIX + "0" * 12, left, tags="agent-warehouse-build")
+    lab.plant(9202, BUILD_PREFIX + "1" * 12)
+    found = golden.leftovers(lab.host, "", at=NOW)
+    assert found.deleted == (9201,) and not found.busy
+    assert 9201 not in lab.vms() and 9202 in lab.vms()
+
+
+def test_a_build_of_another_key_another_run_has_under_way_is_left_alone(lab, monkeypatch) -> None:
+    other = {"kind": "build", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "a" * 64, "built": JUST_NOW}
+    lab.plant(9203, BUILD_PREFIX + "a" * 12, other, tags="agent-warehouse-build")
+    choice, built = _built(lab, monkeypatch)
+    assert 9203 in lab.vms() and built.name == PREFIX + choice.key[:12]
+
+
+def test_a_template_step_that_fails_deletes_the_build_vm_and_says_so(lab, monkeypatch) -> None:
+    _pve(lab.base, "PUT", "fake/refuse", suffix="/template")
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and any("could not be built" in line for line in built.said), built.said
+    assert any(line.endswith("is deleted.") for line in built.said), built.said
+    assert not lab.named(PREFIX, BUILD_PREFIX)
+
+
+def test_a_build_whose_first_write_fails_deletes_its_vm(lab, monkeypatch) -> None:
+    _pve(lab.base, "PUT", "fake/refuse", suffix="/config")
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and any("could not be built" in line for line in built.said), built.said
+    assert not lab.named(PREFIX, BUILD_PREFIX)
+
+
+@pytest.mark.parametrize("raised", [golden.Failed("its install did not go well"), RuntimeError("anything at all")])
+def test_a_bake_that_fails_never_raises_leaves_the_vms_on_the_base_and_deletes_what_it_made(
+    lab, monkeypatch, raised
+) -> None:
+    async def failing():
+        raise raised
+
+    built = _build(lab, monkeypatch, _select(lab), bake=failing)
+    assert built.made is None and any(str(raised) in line for line in built.said), built.said
+    assert any("cloned the base template" in line for line in built.said)
+    assert not lab.named(PREFIX, BUILD_PREFIX)
+
+
+def test_a_cleanup_that_cannot_read_the_vm_says_so(lab, monkeypatch) -> None:
+    _pve(lab.base, "PUT", "fake/refuse", suffix="/template")
+    _pve(lab.base, "PUT", "fake/refuse", suffix="qemu/9001/config", methods="GET")
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and any("(VMID 9001) was not deleted" in line for line in built.said), built.said
+
+
+def test_a_node_with_no_room_for_the_build_vm_builds_none_and_says_so(lab, monkeypatch) -> None:
+    engine_grant(lab.base, "/nodes/pve", "Sys.Audit")
+    _set(lab, proxmox_template_golden_memory_mb=99999999)
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and any("GiB free" in line for line in built.said), built.said
+    assert not lab.named(PREFIX, BUILD_PREFIX)
+
+
+def test_an_image_option_holding_a_secret_makes_no_key_and_says_the_option_not_the_value(lab) -> None:
+    secret = "pkg-golden-s3cret-value"
+    _set(lab, vm_extra_packages=["vim", secret])
+    lab.host.secrets = {"a_secret": Secret(secret)}
+    with pytest.raises(image.Refused, match=r"^common\.common_extra_packages holds a secret") as refused:
+        golden.digest(lab.host)
+    assert secret not in str(refused.value)
+
+
+def test_goldens_past_the_collection_age_are_deleted_but_never_the_base_or_a_vm(lab) -> None:
+    old = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "e" * 64, "built": LONG_AGO, "build": "1"}
+    fresh = {**old, "key": "f" * 64, "built": JUST_NOW}
+    lab.plant(9300, PREFIX + "e" * 12, old, template=True)
+    lab.plant(9301, PREFIX + "f" * 12, fresh, template=True)
+    lab.plant(9302, PREFIX + "c" * 12, "mine")
+    found = golden.collect(lab.host, at=NOW)
+    assert found.deleted == (9300,)
+    assert 9300 not in lab.vms() and {9000, 9010, 9301, 9302} <= set(lab.vms())
+
+
+def test_a_golden_already_gone_when_it_is_deleted_fails_nothing(lab, monkeypatch) -> None:
+    old = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "e" * 64, "built": LONG_AGO, "build": "1"}
+    lab.plant(9300, PREFIX + "e" * 12, old, template=True)
+    deleting = golden._delete
+
+    def gone_first(host, owned):
+        _pve(lab.base, "DELETE", f"nodes/pve/qemu/{owned.vmid}")
+        deleting(host, owned)
+
+    monkeypatch.setattr(golden, "_delete", gone_first)
+    found = golden.collect(lab.host, at=NOW)
+    assert found.deleted == () and 9300 not in lab.vms()
+    assert any("was not deleted" in line for line in found.said), found.said
+
+
+def test_images_with_no_record_of_this_engine_s_older_than_every_limit_are_left_with_nothing_but_gets(lab) -> None:
+    """A golden or a build VM is this engine's by its record alone (the clean slate's decision 4): today's records, no
+    record, and a copy of an engine golden's record on a VM it was cloned to are never selected, collected or deleted,
+    whatever their age, and nothing but a GET is sent for them."""
+    todays_golden = proxmox.golden_record(
+        {"key": DIGEST, "build": 1, "base": "x", "node": "pve", "built": "2020-01-01T00:00:00Z", "disk": "12G"}
+    )
+    lab.plant(9300, PREFIX + "e" * 12, todays_golden, template=True)
+    todays_build = proxmox.build_record({"key": DIGEST, "started": "2020-01-01T00:00:00Z"})
+    lab.plant(9301, BUILD_PREFIX + "e" * 12, todays_build, tags="agent-warehouse-build")
+    lab.plant(9302, BUILD_PREFIX + "f" * 12, "", tags="agent-warehouse-build")
+    lab.plant(9303, PREFIX + "f" * 12, "", template=True)
+    copy = {"kind": "golden", "uuid": "0f0e0d0c-0b0a-4908-8706-050403020100", "built": LONG_AGO, "build": "1"}
+    lab.plant(9304, PREFIX + "c" * 12, {**copy, "key": "c" * 64})
+    lab.plant(9305, PREFIX + "d" * 12, {**copy, "key": "d" * 64}, template=True)
+    assert golden.collect(lab.host, at=NOW).deleted == ()
+    assert golden.leftovers(lab.host, DIGEST, at=NOW) == golden.Collected()
+    assert _select(lab).golden is None
+    assert {9300, 9301, 9302, 9303, 9304, 9305} <= set(lab.vms())
+    assert lab.writes() == []
+
+
+def test_the_roads_a_build_takes_are_ownership_s_and_owned_still_refuses_a_build_vm(lab, monkeypatch) -> None:
+    """The build VM is written through built(), its age's deletion through aged(), its conversion through building(),
+    each judged of what was read: owned() still refuses a build VM and a golden, and none of the three takes a VM of the
+    fleet, another run's build VM where its own is asked for, or a copy."""
+    client = lab.host.client
+    clone = client.clone("pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=golden.CLONE_NOTES)
+    client.follow(clone)
+    fresh = {member.vmid: member for member in _members(lab)}
+    assert ownership.built(fresh[9401], job=JOB, clone=clone).vmid == 9401
+    with pytest.raises(ownership.NotOwned, match="no record of a golden's or a build's"):
+        ownership.aged(fresh[9401])
+    uuid = lab.config(9401)["smbios1"].removeprefix("uuid=")
+    build = {"kind": "build", "uuid": uuid, "job": JOB, "key": DIGEST, "built": NOW}
+    _pve(lab.base, "PUT", "nodes/pve/qemu/9401/config", description=block.render("", build))
+    vm = {"kind": "vm", "uuid": "{uuid}", "stage": "finished", "job": JOB}
+    lab.plant(9400, "alpha-vm", vm)
+    members = {member.vmid: member for member in _members(lab)}
+    assert ownership.built(members[9401], job=JOB, clone=clone).vmid == 9401
+    with pytest.raises(ownership.NotOwned, match="the build VM of another run's job"):
+        ownership.built(members[9401], job=ANOTHER_JOB, clone=clone)
+    with pytest.raises(ownership.NotOwned, match="not the VM the asking run's own clone made"):
+        ownership.built(members[9400], job=JOB, clone=clone)
+    with pytest.raises(ownership.NotOwned, match="holds a build's record and is no template"):
+        ownership.owned(members[9401])
+    with pytest.raises(ownership.NotOwned, match="no record of a golden's or a build's"):
+        ownership.aged(members[9400])
+    with pytest.raises(ownership.NotOwned, match="no record of a golden's or a build's"):
+        ownership.aged(members[9000])
+    assert ownership.aged(members[9401]).vmid == 9401
+    with pytest.raises(TypeError):
+        ownership.aged(dataclasses.replace(members[9401]))
+
+
+def _members(lab: Lab) -> list[ownership.Member]:
+    return [target.member for target in fleet.members(lab.host)]
+
+
+def test_the_image_writer_writes_a_build_s_or_a_golden_s_record_alone(lab) -> None:
+    """engine/record.py's image writes a build's or a golden's record naming the VM's own UUID as its whole notes: a
+    VM's record, or one naming another UUID, is refused with nothing sent."""
+    client = lab.host.client
+    clone = client.clone("pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=golden.CLONE_NOTES)
+    client.follow(clone)
+    target = next(each for each in fleet.members(lab.host) if each.vmid == 9401)
+    owned = fleet.built(target, job=JOB, clone=clone)
+    vm = engine_record.Record(kind="vm", uuid=owned.uuid, stage="finished", job=JOB)
+    other = "0f0e0d0c-0b0a-4908-8706-050403020100"
+    made = engine_record.Record(kind="build", uuid=other, job=JOB, key=DIGEST, built=NOW)
+    before = len(lab.writes())
+    for each in (vm, made):
+        with pytest.raises(ValueError):
+            engine_record.image(client, owned, each)
+    assert len(lab.writes()) == before
+    engine_record.image(client, owned, dataclasses.replace(made, uuid=owned.uuid))
+    assert lab.config(9401)["description"] == block.render("", dataclasses.replace(made, uuid=owned.uuid).fields())
+
+
+def test_the_golden_on_setting_is_off_by_default(lab) -> None:
+    assert golden.on(lab.host) is False
+    _set(lab, **{golden.SETTING: True})
+    assert golden.on(lab.host) is True
+
+
+def test_nothing_of_engine_but_golden_py_builds_or_collects_one_yet() -> None:
+    """G21 is the two call sites in deploy's chain, for a whole deploy alone (never under --only): until it lands no
+    module of engine/ calls build, collect or leftovers, so no --only stage can reach them."""
+    engine = REPO / "lib" / "claude_vm" / "engine"
+    calling = [
+        path.name
+        for path in sorted(engine.glob("*.py"))
+        if path.name != "golden.py"
+        and any(f"golden.{name}(" in path.read_text() for name in ("build", "collect", "leftovers"))
+    ]
+    assert calling == []
