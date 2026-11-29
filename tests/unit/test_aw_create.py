@@ -37,6 +37,7 @@ import ast
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import signal
@@ -942,14 +943,16 @@ def test_a_stop_during_a_write_s_own_read_sends_nothing_after_it(made, before, s
 def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end) -> None:
     """Review 83's finding 2: a second Ctrl-C right after the run says it stops, or a SIGTERM, raises the ladder's
     Abandoned wherever the loop's thread is, so the VM's own handler may never run: the ladder's end ends it. The stop
-    ends the agent's wait at once and sends nothing, so a second Ctrl-C sent on `aw: stopping` may come once the body
-    has ended: it then ends nothing more, and the record keeps `Ctrl-C` and the VM's own end (§16.8; card G39)."""
+    ends the agent's wait at once, so a second Ctrl-C sent on `aw: stopping` may come once the body has ended, and the
+    record keeps `Ctrl-C` and the VM's own end (§16.8): a lost race, run again on the same VM (which runs, so the
+    fleet's read asks its agent once before the wait does), three tries at most, one of which must end `Ctrl-C twice`,
+    so that a second Ctrl-C that ends nothing fails it (card G39, review 123)."""
     made.stand_in("one", FIRST)
     _pve(made.base, "PUT", "fake/agent-ready-after", polls=10**6)
     seconds: list[int] = []
 
-    def polled() -> bool:
-        return any(entry["path"].endswith("/agent/network-get-interfaces") for entry in made.sent())
+    def polled(since: int, many: int = 1) -> bool:
+        return sum(entry["path"].endswith("/agent/network-get-interfaces") for entry in made.sent()[since:]) >= many
 
     def again(output: bytes, process: subprocess.Popen) -> None:
         if b"aw: stopping" in output and not seconds:
@@ -957,16 +960,22 @@ def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end)
             os.kill(process.pid, signal.SIGINT)
 
     if end == "a SIGTERM":
-        rc, said, _ = _stopped_at(made, polled, signum=signal.SIGTERM)
+        rc, said, _ = _stopped_at(made, functools.partial(polled, 0), signum=signal.SIGTERM)
         assert rc == -signal.SIGTERM, said
         assert (_last_job()["outcome"], _last_job()["why"]) == ("cancelled", "SIGTERM"), said
     else:
-        rc, said, _ = _stopped_at(made, polled, again)
-        assert seconds and rc == EXITS["cancelled"], said
-        outcome, why = _last_job()["outcome"], _last_job()["why"]
-        assert outcome == "cancelled" and why in ("Ctrl-C twice", "Ctrl-C"), said
-        if why == "Ctrl-C":
+        whys: list[str] = []
+        for _ in range(3):
+            seconds.clear()
+            _pve(made.base, "PUT", "fake/agent-ready-after", polls=10**6)
+            rc, said, _ = _stopped_at(made, functools.partial(polled, len(made.sent()), 2 if whys else 1), again)
+            assert seconds and rc == EXITS["cancelled"] and _last_job()["outcome"] == "cancelled", said
+            assert _ends() == [("cancelled", "provision")], _last_job()
+            whys.append(_last_job()["why"])
+            if whys[-1] != "Ctrl-C":
+                break
             assert [each["why"] for each in _last_job()["machine_outcomes"].values()] == ["stopped"], _last_job()
+        assert whys[-1] == "Ctrl-C twice", whys
     assert _ends() == [("cancelled", "provision")], _last_job()
     assert not made.record(FIRST).provisioned
 
