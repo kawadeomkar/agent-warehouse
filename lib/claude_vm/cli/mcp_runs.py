@@ -15,7 +15,7 @@ from typing import Any
 
 from claude_vm.cli import mcp_backend
 from claude_vm.mcp import cancels
-from claude_vm.mcp.results import text_result
+from claude_vm.mcp.results import error_result, text_result
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
@@ -228,7 +228,7 @@ async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job
         raise
     job = _said_job(server, rc, out)
     if job is None:
-        raise ToolError(text_result(f"{server.head()} · {server.backend.said(tool)}: exit {rc}, no run", err + out))
+        raise ToolError(error_result(f"{server.head()} · {server.backend.said(tool)}: exit {rc}, no run", err + out))
     return job
 
 
@@ -289,10 +289,10 @@ def ended(server: Any, job: jobs.Job, record: dict, state: str, lines: list[str]
     parts.append("NEXT STEPS\n" + "\n".join(f"  {step}" for step in steps) if steps else "")
     if state == "lost":
         parts.append("Its run ended without saying how: it was killed, or its computer stopped.")
-    result = text_result(first, "\n\n".join(part for part in parts if part))
+    body = "\n\n".join(part for part in parts if part)
     if state in fine:
-        return result
-    raise ToolError(result)
+        return text_result(first, body)
+    raise ToolError(error_result(first, body))
 
 
 def _state(job: jobs.Job) -> str | None:
@@ -412,7 +412,8 @@ def tools(server: Any) -> list:
             except ValueError:
                 listed = None
             if not isinstance(listed, dict):
-                raise ToolError(text_result(f"{server.head()} · {server.backend.said('hosts')}: exit {rc}", err + out))
+                first = f"{server.head()} · {server.backend.said('hosts')}: exit {rc}"
+                raise ToolError(error_result(first, err + out))
             unplaced = today.many_hosts(listed) and bool((listed.get("where") or {}).get("unplaced"))
         refusal = deploy_refusal(names or [], only, check, host, unplaced)
         if refusal:
@@ -472,7 +473,7 @@ def tools(server: Any) -> list:
         """aw logs's list: the program's refusal, of a jobs store newer than it reads among them, the call's error."""
         rc, out, err, _ = await server.just("logs", {})
         if rc:
-            raise ToolError(text_result(f"{server.head()} · {what}", err + out))
+            raise ToolError(error_result(f"{server.head()} · {what}", err + out))
         return out
 
     async def jobs_() -> str:
@@ -516,7 +517,7 @@ def tools(server: Any) -> list:
         _, end = logged(record, 0)
         rc, out, err, _ = await server.just("cancel", {"job": one.id})
         if rc:
-            raise ToolError(text_result(f"{server.head()} · {server.backend.said('cancel')}: exit {rc}", err + out))
+            raise ToolError(error_result(f"{server.head()} · {server.backend.said('cancel')}: exit {rc}", err + out))
         return await follow(server, ctx, one, end, CANCEL_FOLLOWED, (SUCCEEDED, "cancelled"))
 
     built = []
