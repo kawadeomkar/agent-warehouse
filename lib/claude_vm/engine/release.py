@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .. import text
-from ..fleet import paths
+from ..guest import states
 from ..guest.layer2 import github as gh_step
 from ..guest.layer2 import tailscale as ts_step
 from ..secret import Secret
@@ -32,7 +32,7 @@ SETTLE = 30
 PAUSE = 1.0
 SHOWN = 200
 DIGEST = re.compile(r"[0-9a-f]{64}")
-DEVICE_MARKER = (paths.ON_A_MACHINE + "/gh-device-login").removeprefix("~/")
+DEVICE_MARKER = states.GITHUB_DEVICE_MARKER.removeprefix("~/")
 STOPPED = "Remote Control stopped (its session stays in the Claude app, offline)"
 CLAUDE_AUTH = """set -u
 if [ "$1" = native ]; then b="$HOME/.local/bin/claude"; [ -x "$b" ] || b=
