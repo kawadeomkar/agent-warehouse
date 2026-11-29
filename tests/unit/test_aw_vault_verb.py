@@ -490,33 +490,60 @@ def test_no_tool_of_the_agents_server_runs_vault() -> None:
     assert VERBS["vault"].handler == "fleet.vault_verb:vault" and VERBS["vault"].changes is False
 
 
+KEPT = ["-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]
+
+
 @pytest.mark.parametrize(
     ("words", "run"),
     [
-        (["vi"], ["vi", "-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]),
-        (["/usr/bin/vim", "-p"], ["/usr/bin/vim", "-i", "NONE", "-n", "-c", "setlocal noundofile nobackup", "-p"]),
-        (["nvim"], ["nvim", "-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]),
+        (["vim"], ["vim", *KEPT]),
+        (["/usr/bin/vim", "-p"], ["/usr/bin/vim", *KEPT, "-p"]),
+        (["nvim"], ["nvim", *KEPT]),
+        (["rvim"], ["rvim", *KEPT]),
+        (["vimx"], ["vimx", *KEPT]),
+        (["vim.gtk3"], ["vim.gtk3", *KEPT]),
+        (["vim.nox"], ["vim.nox", *KEPT]),
+        (["gvim", "-f"], ["gvim", "-f", *KEPT, "-f"]),
+        (["mvim"], ["mvim", "-f", *KEPT]),
+        (["nvim-qt", "--maximized"], ["nvim-qt", "--maximized", "--nofork", "--", *KEPT]),
         (["code", "--wait"], ["code", "--wait"]),
         (["nano"], ["nano"]),
+        (["vimeo"], ["vimeo"]),
     ],
 )
-def test_vi_and_vim_are_run_keeping_no_history_swap_undo_or_backup(words: list[str], run: list[str]) -> None:
+def test_vim_and_neovim_are_run_keeping_no_history_swap_undo_or_backup(words: list[str], run: list[str]) -> None:
     assert editor.private(words) == run
 
 
-def test_an_editor_named_vim_is_given_the_words_that_keep_nothing(home, tmp_path) -> None:
+def _recording(folder: Path, name: str, argv: Path) -> Path:
+    """A stand-in editor named name in folder that records its words in argv and leaves the document as it was."""
+    folder.mkdir(exist_ok=True)
+    script = folder / name
+    recorded = f"open({str(argv)!r}, 'w').write(json.dumps(sys.argv[1:]))"
+    script.write_text("\n".join([f"#!{sys.executable} -I", "import json, sys", recorded, ""]))
+    script.chmod(0o700)
+    return script
+
+
+@pytest.mark.parametrize("reached", ["vim", "editor", "vi", "vi that is no vim"])
+def test_an_editor_that_is_vim_by_its_name_or_its_file_is_given_the_words_that_keep_nothing(
+    home, tmp_path, reached: str
+) -> None:
     _fleet()
-    own = tmp_path / "bin"
-    own.mkdir()
-    vim = own / "vim"
-    recorded = f"open({str(own / 'argv.json')!r}, 'w').write(json.dumps(sys.argv[1:]))"
-    vim.write_text("\n".join([f"#!{sys.executable} -I", "import json, sys", recorded, ""]))
-    vim.chmod(0o700)
-    status, output = _at(home, {"VISUAL": str(vim), "TMPDIR": str(_tmp(tmp_path))})
+    argv = tmp_path / "argv.json"
+    if reached == "vi that is no vim":
+        program = _recording(tmp_path / "nvi", "vi", argv)
+    else:
+        program = _recording(tmp_path / "bin", "vim", argv)
+        if reached != "vim":
+            (tmp_path / "links").mkdir()
+            (tmp_path / "links" / reached).symlink_to(program)
+            program = tmp_path / "links" / reached
+    status, output = _at(home, {"VISUAL": str(program), "TMPDIR": str(_tmp(tmp_path))})
     assert status == EXITS["done"] and vault_verb.UNCHANGED in output, output
-    argv = json.loads((own / "argv.json").read_text())
-    assert argv[:-1] == ["-i", "NONE", "-n", "-c", "setlocal noundofile nobackup"]
-    assert Path(argv[-1]).name == vault_verb.DOCUMENT
+    given = json.loads(argv.read_text())
+    assert given[:-1] == ([] if reached == "vi that is no vim" else KEPT)
+    assert Path(given[-1]).name == vault_verb.DOCUMENT
     _nothing_left(home, tmp_path)
 
 
