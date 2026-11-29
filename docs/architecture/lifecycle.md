@@ -1293,7 +1293,9 @@ it runs has `ANSIBLE_VERBOSITY` and `ANSIBLE_DEBUG` at 0 (`init_ansible_vault_en
 or `ansible.cfg` says: either adds lines to the stdout the vault's text is read from. Then the questions,
 each through `tasks/init_ask.yml` and only while its value is still the example's - the person's accounts
 first, then every Proxmox question together, so that only the offer below comes between the token's ID and
-its secret: the GitHub username; Tailscale (below); the host's address (written at once, by one
+its secret: the GitHub username, while `local.yml` sets none, the example's `your-github-username` or `""`
+(the answer is written over that line, by `tasks/init_local_setting.yml`, which writes over no other value);
+Tailscale (below); the host's address (written at once, by one
 `lineinfile` on the example's `ansible_host: 192.0.2.10` line, comment kept, validated as YAML and read
 back); the token's ID, while there is no secret and `local.yml` names no token (only the parts that differ
 from `ansible@pve!ansible` are written, by `tasks/init_local_setting.yml`, in place of their commented
