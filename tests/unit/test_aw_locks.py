@@ -1411,16 +1411,70 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
 
 # What removes a file or a folder, takes it from its name or puts another file at a name, or writes another over it: a
 # lock file is never removed (C6.md 1), nor moved (review/code/C7.md 4).
-REMOVES = {"unlink", "remove", "rmtree", "rmdir", "removedirs", "rename", "renames", "replace", "move", "copyfile"}
+REMOVES = {
+    "unlink",
+    "remove",
+    "rmtree",
+    "rmdir",
+    "removedirs",
+    "rename",
+    "renames",
+    "replace",
+    "move",
+    "copyfile",
+}
+# The modules a function of REMOVES may be imported from under a name of a module's own.
+REMOVERS_FROM = ("os", "shutil", "pathlib")
+
+
+def _assigned(tree: ast.AST) -> list[tuple[str, ast.AST | None]]:
+    """Each name a module binds by an assignment, with the value bound."""
+    found: list[tuple[str, ast.AST | None]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            found += [(target.id, node.value) for target in node.targets if isinstance(target, ast.Name)]
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and isinstance(node.target, ast.Name):
+            found.append((node.target.id, node.value))
+    return found
+
+
+def _removers(tree: ast.AST) -> set[str]:
+    """The names a module calls a function of REMOVES by: its own, one imported from os, shutil or pathlib under
+    another (from shutil import rmtree as wipe), and one bound to such a function (wipe = shutil.rmtree)."""
+    names = set(REMOVES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in REMOVERS_FROM:
+            names |= {alias.asname or alias.name for alias in node.names if alias.name in REMOVES}
+    assigned = _assigned(tree)
+    grown = True
+    while grown:
+        grown = False
+        for name, value in assigned:
+            removes = (isinstance(value, ast.Attribute) and value.attr in REMOVES) or (
+                isinstance(value, ast.Name) and value.id in names
+            )
+            if name not in names and removes:
+                names.add(name)
+                grown = True
+    return names
+
+
+def _a_removal(node: ast.AST, removers: set[str]) -> bool:
+    """Whether node calls a function of REMOVES: a method by its name, or a function by any name the module has for
+    one."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    return (isinstance(func, ast.Attribute) and func.attr in REMOVES) or (
+        isinstance(func, ast.Name) and func.id in removers
+    )
 
 
 def _removing(source: str) -> list[tuple[int, str]]:
     """Each call of source that removes, moves or writes over a file, by its line and what it calls."""
-    return [
-        (node.lineno, ast.unparse(node.func))
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in REMOVES
-    ]
+    tree = ast.parse(source)
+    removers = _removers(tree)
+    return [(node.lineno, ast.unparse(node.func)) for node in ast.walk(tree) if _a_removal(node, removers)]
 
 
 @pytest.mark.parametrize(
@@ -1432,7 +1486,12 @@ def _removing(source: str) -> list[tuple[int, str]]:
         ("os.replace(other, path)", [(1, "os.replace")]),
         ("shutil.move(path, elsewhere)", [(1, "shutil.move")]),
         ("from shutil import copyfile\ncopyfile(other, path)", [(2, "copyfile")]),
+        # A remover under a name of the module's own (review/code/C24.md 1).
+        ("from os import unlink as drop\ndrop(path)", [(2, "drop")]),
+        ("drop = os.unlink\ndrop(path)", [(2, "drop")]),
+        ("drop = Path.unlink\nagain = drop\nagain(path)", [(3, "again")]),
         ("os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)", []),
+        ("from os import open as opened\nopened(path, os.O_RDWR)", []),
     ],
 )
 def test_the_scan_sees_a_file_removed_moved_or_written_over(source, found) -> None:
@@ -1448,6 +1507,10 @@ def test_the_locks_remove_no_file() -> None:
 
 # What paths.py makes the folders that hold every lock file by: the state folder, and the locks' folder beneath it.
 HOLDING = ("state", "locks_dir")
+# What paths.py makes a fleet's home by, whose field `state` is the state folder (paths.state gives it).
+HOME, STATE_FIELD = "home", "state"
+# A type annotation that names paths.py's Home, however it is spelt.
+A_HOME = re.compile(r"\bHome\b")
 # What a path is wrapped in, or a method of it gives, that still names the same folder.
 SAME_FOLDER = ("Path", "PurePath", "PosixPath", "str", "fspath", "realpath", "abspath", "resolve", "absolute")
 
@@ -1460,24 +1523,51 @@ def _imported_from(rel: str, node: ast.ImportFrom) -> str:
     return ".".join([*package[: len(package) - node.level + 1], *([node.module] if node.module else [])])
 
 
+def _homes_annotated(tree: ast.AST) -> set[str]:
+    """The names a module annotates as a Home: an argument's, or a name's own annotation."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation is not None and A_HOME.search(ast.unparse(node.annotation)):
+            found.add(node.arg)
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if A_HOME.search(ast.unparse(node.annotation)):
+                found.add(node.target.id)
+    return found
+
+
 def _removes_a_folder_of_the_locks(rel: str, source: str) -> list[int]:
     """The lines of each call of the file rel that removes, moves or writes over the state folder or the locks' folder
-    as paths.py makes them (an attribute of the module, however it is imported, or a name imported from it), given
-    whole, wrapped as a path or a string, or by a name the module binds to one."""
+    as paths.py makes them (an attribute of the module, however it is imported, a name imported from it, or a Home's
+    state), given whole, wrapped as a path or a string, or by a name the module binds to one; the remover by any name
+    the module has for it."""
     tree = ast.parse(source)
-    modules, names = set(), set()
+    modules, names, homes_made = set(), set(), set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and _imported_from(rel, node) == "claude_vm.fleet":
             modules |= {alias.asname or alias.name for alias in node.names if alias.name == "paths"}
         if isinstance(node, ast.ImportFrom) and _imported_from(rel, node) == "claude_vm.fleet.paths":
             names |= {alias.asname or alias.name for alias in node.names if alias.name in HOLDING}
+            homes_made |= {alias.asname or alias.name for alias in node.names if alias.name == HOME}
         if isinstance(node, ast.Import):
             modules |= {alias.asname or alias.name for alias in node.names if alias.name == "claude_vm.fleet.paths"}
     bound: set[str] = set()
+    homes = _homes_annotated(tree)
+
+    def a_home(node: ast.AST | None) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in homes
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == HOME and ast.unparse(func.value) in modules:
+            return True
+        return isinstance(func, ast.Name) and func.id in homes_made
 
     def holding(node: ast.AST | None) -> bool:
         if isinstance(node, ast.Name):
             return node.id in bound
+        if isinstance(node, ast.Attribute) and node.attr == STATE_FIELD:
+            return a_home(node.value)
         if not isinstance(node, ast.Call):
             return False
         func = node.func
@@ -1491,23 +1581,23 @@ def _removes_a_folder_of_the_locks(rel: str, source: str) -> list[int]:
             return holding(func.value)
         return bool(node.args) and holding(node.args[0])
 
-    assigned = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            assigned += [(target.id, node.value) for target in node.targets if isinstance(target, ast.Name)]
-        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and isinstance(node.target, ast.Name):
-            assigned.append((node.target.id, node.value))
+    assigned = _assigned(tree)
     grown = True
     while grown:
         grown = False
         for name, value in assigned:
+            if name not in homes and a_home(value):
+                homes.add(name)
+                grown = True
             if name not in bound and holding(value):
                 bound.add(name)
                 grown = True
+    removers = _removers(tree)
     found = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or getattr(node.func, "attr", getattr(node.func, "id", "")) not in REMOVES:
+        if not _a_removal(node, removers):
             continue
+        assert isinstance(node, ast.Call)
         given = [*node.args, *(keyword.value for keyword in node.keywords)]
         if isinstance(node.func, ast.Attribute):
             given.append(node.func.value)
@@ -1520,6 +1610,16 @@ def _removes_a_folder_of_the_locks(rel: str, source: str) -> list[int]:
     ("source", "found"),
     [
         ("from claude_vm.fleet import paths\nshutil.rmtree(paths.state(home))", [2]),
+        # A remover under a name of the module's own, and a Home's state (review/code/C24.md 1).
+        ("from shutil import rmtree as wipe\nfrom claude_vm.fleet import paths\nwipe(paths.state(home))", [3]),
+        ("from claude_vm.fleet import paths\nwipe = shutil.rmtree\nwipe(paths.state(home))", [3]),
+        ("from claude_vm.fleet import paths\ndef clean(home: paths.Home):\n    shutil.rmtree(home.state)", [3]),
+        ("from claude_vm.fleet.paths import Home\ndef clean(where: Home | None):\n    os.rmdir(where.state)", [3]),
+        ("from claude_vm.fleet import paths\nwhere = paths.home(root)\nshutil.rmtree(where.state)", [3]),
+        ("from claude_vm.fleet.paths import home\nshutil.rmtree(home(root).state)", [2]),
+        ("from claude_vm.fleet import paths\nwhere = paths.home(root)\nthere = where.state\nthere.rmdir()", [4]),
+        ("shutil.rmtree(record.state)", []),
+        ("def clean(home):\n    shutil.rmtree(home.state)", []),
         ("from ..fleet import paths\nshutil.rmtree(paths.state(home))", [2]),
         ("from ..fleet.paths import locks_dir\nos.rmdir(locks_dir(home))", [2]),
         ("from claude_vm.fleet import paths\nwhere = paths.state(home)\nshutil.rmtree(where)", [3]),
