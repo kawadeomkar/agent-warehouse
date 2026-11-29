@@ -169,7 +169,8 @@ record alone, a golden's or a build's naming its own UUID (16.5's `aged`): one w
 or a copy is never selected, collected or deleted, whatever its age. `build(ctx, host, route, want)` never raises but
 the run's own cancellation: it returns a `Built` whose lines say how it ended. Another run's build of the key under way
 (started within 30 minutes) leaves the VMs on the base; a node without the build VM's memory free builds none; a
-stale build VM is deleted. Then the base is cloned in full into the pool, named `<label>-build-<key>` and carrying the
+stale build VM is deleted (one stamped by a clock up to those 30 minutes ahead of the run's is fresh, today's
+function left as it is). Then the base is cloned in full into the pool, named `<label>-build-<key>` and carrying the
 one tag `<label>-build`, never the label, so no fleet command reaches it; its first write is the build's record
 (`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
 golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its

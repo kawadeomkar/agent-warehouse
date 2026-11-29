@@ -269,17 +269,28 @@ def _images(host: Any) -> list[tuple[fleet.Target, fleet.Owned]]:
     return found
 
 
+def _ahead(found: record.Record, at: str) -> record.Record:
+    """found, its built made at where it is ahead of at by FRESH seconds or less: a build another computer's clock
+    stamped, fresh, which today's build_leftovers would take for stale."""
+    try:
+        ahead = (datetime.strptime(found.built, STAMP) - datetime.strptime(at, STAMP)).total_seconds()
+    except ValueError:
+        return found
+    return dataclasses.replace(found, built=at) if 0 < ahead <= FRESH else found
+
+
 def leftovers(host: Any, key: str, *, at: str | None = None) -> Collected:
     """The build VMs this engine's runs left on host, by proxmox.build_leftovers: busy where one of key started within
     FRESH seconds, another run's; each stale one deleted, whatever its run, by its record alone."""
+    when = at or now()
     images = [(target, owned) for target, owned in _images(host) if not target.template and target.record is not None]
     builds = [
-        {"vmid": str(target.vmid), "config": _today(target.record, target.name, target.node, False)}
+        {"vmid": str(target.vmid), "config": _today(_ahead(target.record, when), target.name, target.node, False)}
         for target, _ in images
         if target.record is not None
     ]
     found = proxmox.build_leftovers(
-        builds, key, at or now(), FRESH, build_name(host, ""), golden_name(host, ""), build_tag(host)
+        builds, key, when, FRESH, build_name(host, ""), golden_name(host, ""), build_tag(host)
     )
     return _deleted(host, images, found["stale"], busy=found["busy"])
 
