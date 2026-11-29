@@ -26,7 +26,8 @@ a sentence. The mark says a configuration was read, not that the pool was, so in
 Member.read, engine/fleet.py's (and status's, card G16): a workflow owns a VM again through that reader, never through
 Member.read of one configuration (tests/unit/test_aw_ownership.py's scan).
 
-`owned(member)` returns an `Owned`, which nothing else makes: the VM a change may be made on, by its node and VMID, with
+`owned(member)` returns an `Owned`, which nothing else makes but card E18's two roads below, each marking its own
+(`Owned.road`): the VM a change may be made on, by its node and VMID, with
 its name, its SMBIOS UUID and the digest of the configuration the decision was made from. Made by hand it is a
 TypeError, and so is a copy made by `dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
 The client's writes of a VM (pve/client.py) and engine/record.py's writer take an Owned and refuse anything else, a
@@ -71,6 +72,7 @@ from .answers import Task, VmConfig
 __all__ = [
     "IDENTITY",
     "KIND",
+    "ROADS",
     "Building",
     "Member",
     "NotOwned",
@@ -95,9 +97,10 @@ GOLDEN = "golden"
 IDENTITY = "agent-warehouse-"
 # What an Owned made by anything but owned() is told.
 MADE_BY_OWNED = (
-    "an Owned is made by ownership.owned alone, from a member the one check passed: never by hand, nor by"
+    "an Owned is made by ownership.owned, built or aged alone, from a member its check passed: never by hand, nor by"
     " dataclasses.replace of one"
 )
+ROADS = ("owned", "built", "aged")
 # What a Building made by anything but building() is told.
 MADE_BY_BUILDING = (
     "a Building is made by ownership.building alone, from a build VM of the asking run's own: never by hand, nor by"
@@ -197,20 +200,22 @@ class Member:
 
 @dataclasses.dataclass(frozen=True, init=False)
 class Owned:
-    """A VM of the fleet a change may be made on, which owned() alone makes: its name, its node and VMID, its SMBIOS
-    UUID and the digest of the configuration the one check passed it on. Every write of a VM's takes one (the module's
-    docstring)."""
+    """A VM a change may be made on, which owned() makes, or built() or aged() for a golden image's: its name, node,
+    VMID, SMBIOS UUID, the digest of the configuration its check passed it on, and road, the one that made it. Every
+    write of a VM's takes one; the record's and the label's an owned() one alone, an aged() one deletion alone."""
 
     name: str
     node: str
     vmid: int
     uuid: str
     digest: str
+    _road: str
 
     def __init__(self, *made: object, **given: object) -> None:
-        if given or len(made) != 2 or made[1] is not _MINT or not isinstance(made[0], Member):
+        if given or len(made) != 3 or made[1] is not _MINT or not isinstance(made[0], Member) or made[2] not in ROADS:
             raise TypeError(MADE_BY_OWNED)
         member = made[0]
+        object.__setattr__(self, "_road", made[2])
         for field, value in (
             ("name", member.name),
             ("node", member.node),
@@ -229,6 +234,11 @@ class Owned:
     def said(self) -> str:
         """The VM as a sentence names it: its name and VMID."""
         return f"{self.name} (VMID {self.vmid})" if self.name else f"the VM with no name (VMID {self.vmid})"
+
+    @property
+    def road(self) -> str:
+        """The function that made it, one of ROADS: owned for a VM of the fleet, built and aged for an image's."""
+        return self._road
 
 
 @dataclasses.dataclass(frozen=True, init=False)
@@ -363,7 +373,7 @@ def owned(member: Member, *, job: str = "", clone: Task | None = None, unrecorde
     asking run's own job and its own clone's task, which own the first form of the clone it made (refusal());
     unrecorded, destroy's override alone (refusal()), whose Owned is a deletion's: engine/destroy.py asks for it, and
     engine/fleet.py carries it here, the one road in lib/ (tests/unit/test_aw_destroy.py's scan). The one gate every
-    change passes, and the one maker of an Owned."""
+    change passes, and the one maker of an Owned of the fleet's (built() and aged() make an image's)."""
     if not isinstance(member, Member):
         raise TypeError("owned() judges a Member, what a reader read of a member of the pool")
     why = refusal(member, job, clone, unrecorded=unrecorded)
@@ -371,7 +381,7 @@ def owned(member: Member, *, job: str = "", clone: Task | None = None, unrecorde
         raise NotOwned(why)
     if not member._read:
         raise TypeError(NOT_READ)
-    return Owned(member, _MINT)
+    return Owned(member, _MINT, "owned")
 
 
 def build_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
@@ -469,7 +479,7 @@ def built(member: Member, *, job: str, clone: Task) -> Owned:
         raise NotOwned(why)
     if not member._read:
         raise TypeError(NOT_READ)
-    return Owned(member, _MINT)
+    return Owned(member, _MINT, "built")
 
 
 def aged_refusal(member: Member) -> str:
@@ -501,4 +511,4 @@ def aged(member: Member) -> Owned:
         raise NotOwned(why)
     if not member._read:
         raise TypeError(NOT_READ)
-    return Owned(member, _MINT)
+    return Owned(member, _MINT, "aged")
