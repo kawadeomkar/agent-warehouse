@@ -1,7 +1,9 @@
 # The Claude terminal of a task the user starts in an editor's window (playbooks/code.yml): fixed text, copied to
-# the VM unchanged into the helpers' directory of just code's own directory there, and run by just code's task, or
-# by a task of the user's own, as `bash <this file>`, with no arguments, in the folder the terminal opens in. Any
-# editor's: nothing in it is one editor's, and a task of the user's own names its path, so the path stays.
+# the VM unchanged into the helpers' directory of code's own directory there, and run by code's task, or by a task
+# of the user's own, as `bash <this file>`, with no arguments, in the folder the terminal opens in. Any editor's:
+# nothing in it is one editor's, and a task of the user's own names its path, so the path stays. The line without
+# claude names the program AGENT_WAREHOUSE_PROGRAM says, which the new engine's task sets; just where it is unset,
+# as today's code.yml and a task of the user's own leave it.
 #
 # Each run is a terminal of its own, so several can run side by side, and none starts a second claude on a
 # conversation a claude already has open: two processes would write one transcript. Claude Code keeps a registry
@@ -30,7 +32,7 @@
 #
 # No exec, so the script ends with exit 0 whatever claude did.
 if ! command -v claude >/dev/null 2>&1; then
-  printf '%s\n' 'Claude Code is not installed on this VM yet: on your machine, just deploy <vm> --only configure.'
+  printf '%s\n' "Claude Code is not installed on this VM yet: on your machine, ${AGENT_WAREHOUSE_PROGRAM:-just} deploy <vm> --only configure."
   exit 0
 fi
 python3 -I - "$PWD" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" >/dev/null 2>&1 <<'EOF'
