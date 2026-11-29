@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import contextlib
 import json
 import os
 import shutil
@@ -29,7 +28,6 @@ import subprocess
 import sys
 import threading
 import time
-import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -725,10 +723,11 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
 
 def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_hold(made) -> None:
     """A Ctrl-Z's handler (the terminal's hold) and a kill's or a second Ctrl-C's (the ladder's, whose end of the tree
-    remembers it first: children.opening, children.outliving and the process table, as a stand-in ladder's remember
-    does, and the watch's children.watched) run in the run's thread wherever it is, inside route.py's lock too, which
-    the watch once took every ASKING_POLL. One that took the lock there waited for itself for good, its machine's lock
-    held (C39, B33). Here a SIGTERM lands while this thread holds the lock; an alarm ends a wait for good."""
+    remembers it first inside its own hold of the interrupts: _held, children.opening, children.outliving and the
+    process table, as the ladder's remember does on one made without its loop, and the watch's children.watched) run in
+    the run's thread wherever it is, inside route.py's lock too, which the watch once took every ASKING_POLL. One that
+    took the lock there waited for itself for good, its machine's lock held (C39, B33, review 120). Here a SIGTERM
+    lands while this thread holds the lock; an alarm ends a wait for good."""
 
     class WaitedForItself(Exception):
         pass
@@ -736,11 +735,12 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
     def alarm(_signum: int, _frame: object) -> None:
         raise WaitedForItself
 
-    ladder = types.SimpleNamespace(remembered={}, blind=[], _held=contextlib.nullcontext)
+    ladder = object.__new__(attached._Ladder)
+    ladder.remembered, ladder.blind, ladder.holding, ladder.noted = {}, [], 0, []
     handled: list[tuple[list[int], list[children.Child]]] = []
 
     def killed(_signum: int, _frame: object) -> None:
-        attached._Ladder.remember(ladder)
+        ladder.remember()
         handled.append((children.opening(), children.watched(made)))
 
     taken = ((signal.SIGTERM, killed), (signal.SIGALRM, alarm))
