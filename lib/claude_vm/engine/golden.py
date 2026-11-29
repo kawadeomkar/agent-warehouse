@@ -303,8 +303,12 @@ def _deleted(
         if str(target.vmid) not in stale:
             continue
         try:
-            _delete(host, owned)
-        except (ProxmoxError, TransportError) as error:
+            again = {each.vmid: made for each, made in _images(host)}.get(target.vmid)
+            if again is None or (again.uuid, again.digest) != (owned.uuid, owned.digest):
+                said.append(f"{target.said} was not deleted: it changed, or left the pool, since its age was judged")
+                continue
+            _delete(host, again)
+        except (fleet.Refused, ProxmoxError, TransportError) as error:
             said.append(f"{target.said} was not deleted: {one_line(fleet.sentence(error), 300)}")
             continue
         deleted.append(target.vmid)

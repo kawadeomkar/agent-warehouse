@@ -441,6 +441,22 @@ def test_a_build_another_computer_stamped_ahead_of_this_clock_is_fresh(lab) -> N
     assert {9320, 9321} <= set(lab.vms()) and 9322 not in lab.vms()
 
 
+def test_each_deletion_of_an_old_golden_reads_the_pool_again(lab, monkeypatch) -> None:
+    old = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "built": LONG_AGO, "build": "1"}
+    lab.plant(9300, PREFIX + "e" * 12, {**old, "key": "e" * 64}, template=True)
+    lab.plant(9301, PREFIX + "f" * 12, {**old, "key": "f" * 64}, template=True)
+    deleting = golden._delete
+
+    def then_leaves(host, owned):
+        deleting(host, owned)
+        _pve(lab.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9301", delete=1)
+
+    monkeypatch.setattr(golden, "_delete", then_leaves)
+    found = golden.collect(lab.host, at=NOW)
+    assert found.deleted == (9300,) and 9301 in lab.vms(), found
+    assert any("left the pool" in line for line in found.said), found.said
+
+
 def test_images_with_no_record_of_this_engine_s_older_than_every_limit_are_left_with_nothing_but_gets(lab) -> None:
     """A golden or a build VM is this engine's by its record alone (the clean slate's decision 4): today's records, no
     record, and a copy of an engine golden's record on a VM it was cloned to are never selected, collected or deleted,
