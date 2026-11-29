@@ -19,8 +19,8 @@ the disks deleted with the VM (destroy-unreferenced-disks, no purge) and the pro
 From tests/unit/test_destroy_live.py: the declined deletion said in today's words, and a VM Proxmox would not delete
 said not deleted while the other is. Its own: `aw destroy alpha --confirm=alpha` deleting the VM and its disks, the stop
 before; `--confirm` with a name that differs refused, naming it, in the command's own process too; the names typed under
-destroy_confirm: names; the refusal while destroy_save_sessions or destroy_release is on, before anything is sent; the
-refusal while a member of the pool cannot be read; a VM outside the pool refused, naming the pool; a stop that met
+destroy_confirm: names; the refusal while a member of the pool cannot be read; a VM outside the pool refused,
+naming the pool; a stop that met
 Proxmox's file lock sent once more; a VM owned again after its stop, whose configuration the stop changed, and held to
 the VM confirmed; and a Ctrl-C during the deletion, which finishes it and says so.
 """
@@ -60,7 +60,7 @@ from claude_vm.schema.words import EXITS, VERBS
 DESTROY = REPO / "lib" / "claude_vm" / "engine" / "destroy.py"
 ALPHA, BETA, GAMMA = 9010, 9011, 9012
 TOKEN = f"{ENGINE_USER}!{ENGINE_TOKEN}"
-# The two settings whose work cards G13 and G14 build, off for a run of this card's.
+# The save and the release off: a run of the deletion alone (tests/unit/test_aw_release.py holds the release).
 OFF = ("--set", "destroy_save_sessions=false", "--set", "destroy_release=false")
 UNRECORDED = ("--set", "destroy_allow_unrecorded=true")
 FILE_LOCK = "can't lock file '/var/lock/qemu-server/lock-{vmid}.conf' - got timeout"
@@ -328,21 +328,6 @@ def test_a_stopped_vm_is_deleted_with_no_stop(fake) -> None:
     _ok(fake.destroy("gamma", "--confirm=gamma"))
     assert [entry["method"] for entry in fake.writes()] == ["DELETE"]
     assert GAMMA not in fake.listed()
-
-
-@pytest.mark.parametrize(
-    "settings",
-    [(), ("--set", "destroy_save_sessions=false")],
-    ids=["both", "release"],
-)
-def test_while_destroy_release_is_on_the_run_is_refused_naming_its_card_and_nothing_is_sent(fake, settings) -> None:
-    sent = len(fake.calls())
-    ran = fake.destroy("alpha", "--confirm=alpha", settings=settings)
-    _ok(ran, EXITS["refused"])
-    for word in ("card G14", "and destroy_release is on", "nothing was deleted", "set destroy_release to false"):
-        assert word in _flat(ran.stderr), ran.stderr
-    assert "G13" not in ran.stderr and "destroy_save_sessions" not in ran.stderr
-    assert len(fake.calls()) == sent and ALPHA in fake.listed()
 
 
 def test_with_no_terminal_and_no_confirm_the_answer_is_no_said_as_the_person_s(fake) -> None:

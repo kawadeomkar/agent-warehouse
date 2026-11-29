@@ -186,12 +186,13 @@ class Requested:
     """What requested found: the targets, in the pool's order, each with its Owned where the read was a changing one;
     the names a deploy would create, which no member carries; every line said and passed (a member left out and why, an
     address two report, a host that did not answer, the outside not looked at), in order; and whether a VM of each name
-    to create was looked for outside the pool."""
+    to create was looked for outside the pool; and the name of every member of the pool the read listed (names)."""
 
     targets: tuple[Target, ...]
     new: tuple[str, ...] = ()
     said: tuple[str, ...] = ()
     outside: bool = True
+    names: tuple[str, ...] = ()
 
 
 # ------------------------------------------------------------------------------------------ the one check ----
@@ -782,4 +783,5 @@ def requested(
         lines += more
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
-    return Requested(addressed, tuple(new), tuple(lines), outside)
+    listed = tuple(each.name for each in everyone if each.name)
+    return Requested(addressed, tuple(new), tuple(lines), outside, listed)
