@@ -152,7 +152,7 @@ PROXMOX_ELSEWHERE = {
     # The golden image (card E18): the base, the goldens and the build VM read and written by node and VMID, today's
     # golden_choice, build_leftovers and golden_collectable given the listing by VMID, each deletion's fresh read found
     # at its VMID (review 118's L2), and each sentence naming a VMID.
-    "lib/claude_vm/engine/golden.py": 27,
+    "lib/claude_vm/engine/golden.py": 28,
     "lib/claude_vm/mcp/confirm.py": 4,
     "lib/claude_vm/refs.py": 3,
     "lib/claude_vm/run/model.py": 4,
