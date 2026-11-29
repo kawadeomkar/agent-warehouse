@@ -984,15 +984,32 @@ one there keeping its mode), the helpers it names (`playbooks/files/`, unchanged
 beside it and renamed into place where its bytes or its mode differ; every one of those paths is looked at first, and a
 link at any stops them all, as each write refuses a link at its own path. Last the registry's command, started to outlive the
 run (`runs/children.py`'s `outlive`), and the plan's report, with what the handoff copied said before its end; the handoff's writes come after `code`'s own
-directory and before the window. No trust is set and no question of VS Code's, Zed's or
+directory, and after them the session notes (card G19), where code.yml writes them (`editor_session_notes`, with the
+Claude terminal or for an editor whose window runs no task): the notes there read (a regular file alone) for their live
+section, which is carried as it is, the rest rendered from today's `playbooks/templates/vm_session.md.j2` by `jinja2`
+alone (`notes_text`, with Ansible's `bool` filter, its `vars` lookup and its undefined, which an attribute of extends),
+from the fleet's read of the VM (its VMID, node, sizes, address and identity) and the engine's own list of the writes
+on this computer (`controller_writes.py`'s rows that are built), and written as `session/<name>-session.md` (0600, its
+directory 0700 where new), the window's own task rewriting the live section later. Every command line the notes and
+the plan's files give says `aw` (`PRODUCT`, the product's name as text, as `controller_writes.py`'s list says it:
+files a person reads on the VM later, never this run's own lines, which are the printer's): the template takes it
+(`code_program`), the editors' plans take it (`OpenInputs.program`) and hand it on - to the Claude terminal's helper
+as one more argument, before `--session`, and to the shared helper, which takes no arguments
+(`test_code_session.py`), in Zed's task's environment (`AGENT_WAREHOUSE_PROGRAM`) - and `session_notes.py` reads it
+from the notes' "written by" line; today's `code.yml`
+gives none, and each says `just` by default, so what today's product writes does not change by a byte; Zed's marker
+keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
 as arguments, run by one function (`Opening.on_machine`); every command here one of `HERE`'s, by `Opening.here`. The
-steps are `deploy`'s editor stage's, but the notes' (G19); inside `deploy` (`window(...,
+steps are `deploy`'s editor stage's; inside `deploy` (`window(...,
 in_deploy=True)`, which G10 composes) every failure is said under matter `editor` with the `code` line that opens it
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
-and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal.
+and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
+the notes, `test_session_notes.py`'s cases rendered by `notes_text` as Ansible renders them and, with `aw`, today's but
+for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
+its helpers saying `just` before a verb.
 
 **The session handoff: `handoff.py`.** `aw code` (card G18) carries this computer's recent Claude Code sessions to the
 VM, and `--session <id>` continues one there: today's `tasks/session_read.yml` and `session_write.yml` in plain code,

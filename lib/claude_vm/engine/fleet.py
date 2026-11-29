@@ -156,10 +156,11 @@ class Target:
     address ("" for none: stopped, not answering, or one another member reports too), its record (None for none), and
     whether it runs, from its own endpoint. Beside them, what refusal() reads: whether it is a template; why its
     configuration or record could not be read ("" where they were); the VMIDs of the other members that carry its UUID;
-    the MAC of its own network card, which its address is read on; the address another member reported too; and the
-    digest of the configuration it was read from. It is for reading: a change is made on its Owned, which a changing
-    read gives it (owned, None in any other read) and owned() makes (built() and aged() an image's), from the Member its
-    read made (member, which no constructor takes and dataclasses.replace leaves None: see the module's docstring)."""
+    the MAC of its own network card, which its address is read on; the address another member reported too; the digest
+    of the configuration it was read from; and its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None
+    where it gives none). It is for reading: a change is made on its Owned, which a changing read gives it (owned, None
+    in any other read) and owned() makes (built() and aged() an image's), from the Member its read made (member, which
+    no constructor takes and dataclasses.replace leaves None: see the module's docstring)."""
 
     kind: str
     name: str
@@ -177,6 +178,9 @@ class Target:
     mac: str = ""
     shared: str = ""
     digest: str = ""
+    maxcpu: int | None = None
+    maxmem: int | None = None
+    maxdisk: int | None = None
     owned: Owned | None = None
     member: ownership.Member | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
 
@@ -331,6 +335,9 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
             template=entry.template,
             unread=unread,
             twins=twins,
+            maxcpu=entry.maxcpu,
+            maxmem=entry.maxmem,
+            maxdisk=entry.maxdisk,
         )
         unknown = ownership.Member(entry.name, entry.node, entry.vmid, template=entry.template, unread=unread)
         object.__setattr__(target, "member", unknown)
@@ -358,6 +365,9 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
         twins=twins,
         mac=config.mac,
         digest=config.digest,
+        maxcpu=entry.maxcpu,
+        maxmem=entry.maxmem,
+        maxdisk=entry.maxdisk,
     )
     object.__setattr__(target, "member", ownership.Member.read(config, unread=unread, twins=twins))
     return target

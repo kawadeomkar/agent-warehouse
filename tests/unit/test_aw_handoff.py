@@ -429,7 +429,7 @@ def test_session_resumes_in_the_claude_terminal_and_the_checkout_reaches_its_com
     [workspace] = world.ours.rglob("*.code-workspace")
     assert ID in workspace.read_text()
     assert f"The Claude Terminal resumes session {ID}".lower() in said.lower(), said
-    assert f"on feat/x at {world.commit[:12]}, where code moved it" in said.replace("just code", "code")
+    assert f"on feat/x at {world.commit[:12]}, where aw code moved it" in said
 
 
 def test_session_refusals_write_nothing(world) -> None:

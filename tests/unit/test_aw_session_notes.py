@@ -37,12 +37,14 @@ from claude_vm.engine import code
 from claude_vm.schema import printer
 from claude_vm.schema.words import VERBS
 
-AW = printer.PROGRAM
+AW = code.PRODUCT
 JUST = re.compile(rf"\bjust (?:{'|'.join(map(re.escape, sorted(VERBS)))})\b")
 SPAN = re.compile(r"`(aw [^`\n]*)`")
 WRITTEN = "## Written on your machine"
 # The one form the notes give that the printer writes otherwise: its placeholder is <project> there.
 FORM = f"{AW} code alpha --project <repo>"
+# The commands the notes name, as who wrote them, not as a line to run.
+NAMED = (f"{AW} code", f"{AW} deploy")
 GIB = 1024**3
 
 
@@ -61,6 +63,10 @@ def _aw(name: str, **given: object) -> str:
 
 
 # ---------------------------------------------------------------- without the fake ----
+
+
+def test_the_notes_name_the_program_the_printer_names() -> None:
+    assert code.PRODUCT == printer.PROGRAM
 
 
 def test_each_of_today_s_sets_of_facts_renders_by_jinja2_alone_as_ansible_renders_it(tmp_path) -> None:
@@ -83,11 +89,12 @@ def test_every_command_line_of_the_notes_is_the_printer_s_read_back_by_the_one_c
     assert spans and FORM.replace(" alpha", " alpha" + VARIANTS[name].get("code_editor_flag", "")) in spans
     host = " --host nuc" if name == "on nuc" else ""
     for span in spans:
-        if span.startswith(f"{AW} code alpha") and span.endswith(" --project <repo>"):
+        if span in NAMED or (span.startswith(f"{AW} code alpha") and span.endswith(" --project <repo>")):
             continue
         reading = parse.read(shlex.split(span)[1:])
-        flag = None if "host" in reading.values else ""
-        assert printer.line(reading.verb, reading.values, refused=False, host_flag=flag) == span, span
+        values = dict(reading.values)
+        flag = str(values.pop("host", ""))
+        assert printer.line(reading.verb, values, refused=False, host_flag=flag) == span, span
         if span.split()[1] not in ("status", "logs") and "alpha" in span.split():
             assert span.endswith(host) and (host or "--host" not in span), span
     for line in (
@@ -102,15 +109,15 @@ def test_every_command_line_of_the_notes_is_the_printer_s_read_back_by_the_one_c
         assert line in text.splitlines(), line
 
 
-def test_the_start_helper_names_the_program_it_is_given_and_just_where_it_is_given_none(tmp_path) -> None:
+def test_the_start_helper_names_the_program_its_task_sets_and_just_where_it_sets_none(tmp_path) -> None:
     empty = tmp_path / "bin"
     empty.mkdir()
     said = "Claude Code is not installed on this VM yet: on your machine, {} deploy <vm> --only configure.\n"
-    for words, program in (([AW], AW), ([], "just")):
+    for given, program in (({common.PROGRAM_ENV: AW}, AW), ({}, "just")):
         ran = subprocess.run(
-            ["/bin/bash", str(code.FILES / code.START_HELPER), *words],
+            ["/bin/bash", str(code.FILES / code.START_HELPER)],
             cwd=tmp_path,
-            env={"PATH": str(empty), "HOME": str(tmp_path)},
+            env={"PATH": str(empty), "HOME": str(tmp_path), **given},
             capture_output=True,
             text=True,
             check=False,
@@ -191,11 +198,15 @@ def _json(path: Path) -> dict | list:
     return json.loads("\n".join(line for line in path.read_text().splitlines() if not line.startswith("//")))
 
 
-def _task(args: list[str], cwd: Path, path: Path) -> str:
-    """A task's helper run as its task runs it, but in a shell that reads no profile: what it printed and said."""
+def _task(task: dict, cwd: Path, path: Path) -> str:
+    """A task's helper run as its task runs it, its environment too, but in a shell that reads no profile: what it
+    printed and said."""
+    args = task["args"]
     words = args[1:] if args[:1] == ["-l"] else args
-    ran = subprocess.run(["/bin/bash", *words], cwd=cwd, env={"PATH": str(path), "HOME": str(cwd)},
-                         capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    env = {"PATH": str(path), "HOME": str(cwd), **task.get("env", {})}
+    ran = subprocess.run(
+        ["/bin/bash", *words], cwd=cwd, env=env, capture_output=True, text=True, check=False, timeout=60
+    )
     assert ran.returncode == 0, ran
     return ran.stdout + ran.stderr
 
@@ -209,13 +220,14 @@ def test_nothing_aw_code_writes_on_the_machine_nor_its_helpers_print_says_just_a
     path = _stand_ins(tmp_path / "tools")
     _ok(_code(made, Editors(tmp_path / "zed", extension=True), "delta", "--editor", "zed"))
     [task] = _json(ours / ".zed" / "tasks.json")
-    assert task["label"] == f"Claude ({AW} code)" and task["args"][1:] == [AW]
-    printed = [_task(task["args"], root, path)]
+    assert task["label"] == f"Claude ({AW} code)" and task["env"] == {common.PROGRAM_ENV: AW}
+    assert task["args"] == [str(ours / common.HELPERS / code.START_HELPER)]
+    printed = [_task(task, root, path)]
     _ok(_code(made, Editors(tmp_path / "vscode", extension=True), "delta", "--editor", "vscode"))
     [workspace] = ours.rglob("*.code-workspace")
     tasks = {each["label"]: each for each in _json(workspace)["tasks"]["tasks"]}
     assert tasks["Claude"]["args"][-2:] == [AW, ""]
-    printed += [_task(tasks[label]["args"], root, path) for label in ("Claude", "Session notes")]
+    printed += [_task(tasks[label], root, path) for label in ("Claude", "Session notes")]
     assert f"run {AW} deploy delta --only configure" in printed[1], printed
     notes = ours / "session" / "delta-session.md"
     live = _live(notes.read_bytes())
