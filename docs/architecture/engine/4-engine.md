@@ -179,8 +179,9 @@ generalise play on it over the run's route, its host key taken into the run's sc
 what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
 read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
-and says so; a clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK, else
-its VMID is named for a person to look at and nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
+and says so; a clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
+to fail, it says so and nothing is deleted at its VMID; never seen to end, its VMID is named for a person to look at and
+nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
 
 **What `init` makes on a host: `access.py`.** One list names every object a first `init` makes on a Proxmox host with
 its administrator's authority, and one check tells what is there of each; the script that makes them is their one
