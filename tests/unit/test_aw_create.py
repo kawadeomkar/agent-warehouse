@@ -141,8 +141,9 @@ def test_need_configuration_reads_no_ownership() -> None:
 
 def test_no_runner_call_of_the_engine_but_step_8_s_takes_the_first_use_mode() -> None:
     """The first-use mode (a Target taken through first_use, or one whose first_use is read) is named in engine/ only
-    by create.py's step 8 and the Route's method that hands it out."""
-    allowed = {("create.py", "_key"), ("routes.py", "first_use")}
+    by create.py's step 8, the Route's method that hands it out, and golden.py's bake, whose build VM's key is taken
+    into the run's scratch file and never filed (card E18)."""
+    allowed = {("create.py", "_key"), ("routes.py", "first_use"), ("golden.py", "bake")}
     found = set()
     for path in sorted((REPO / "lib" / "claude_vm" / "engine").glob("*.py")):
         tree = ast.parse(path.read_text())

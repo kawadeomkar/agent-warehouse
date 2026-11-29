@@ -332,7 +332,14 @@ asking run's own clone made; `build_refusal` says why not, as `refusal` does for
 golden among the copies, since its record names the golden's UUID. E18's order is today's: the golden's record
 written on the build VM, read back as a clone would read it, the `Building` made from that read, then the conversion,
 which holds the digest of the configuration that holds the golden's record. An `Owned` is never a `Building`, nor the
-other way.
+other way. Two roads beside `owned` make an `Owned` of an image, never by loosening it: `built(member, job=, clone=)`,
+the asking run's own build VM, at the VMID its own clone made, with no record yet (its clone carries a line of notes and
+no record, so its base's never reaches it) or a build's or a golden's naming its own UUID and the run's job, for its
+writes, its stop and its deletion where the build fails; and `aged(member)`, an image of this engine's that its age
+alone may delete, a template whose record is a golden's or a VM whose record is a build's or a golden's, each naming
+its own UUID and carrying it alone; `built_refusal` and `aged_refusal` say why not. The age is judged by the caller,
+from the same read, whose digest the deletion holds. `Member.read` reads a template's record too, which these alone
+read: `refusal` and `build_refusal` refuse a template first.
 `tests/unit/test_aw_ownership.py` holds each refusal, a record judged alike whichever reader read it, the records the
 typed reader refuses among them, the first form owned by its run's job and clone's task alone, an `Owned` made by
 `owned` alone and a `Building` by `building` alone of the asking run's own build VM, its record the build's or the

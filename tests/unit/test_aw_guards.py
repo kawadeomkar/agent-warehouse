@@ -106,6 +106,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     " starts nothing and reaches nothing",
     "test_aw_engine_template.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Proxmox: it starts nothing and reaches nothing",
+    "test_aw_engine_golden.py::pki": "a certificate authority made in process with cryptography, for the fake"
+    " Proxmox: it starts nothing and reaches nothing",
     "test_aw_engine_template.py::signer": "an RSA key made in process with cryptography, the image vendor's stand-in"
     " that signs the build's checksum list: it starts nothing and reaches nothing",
     "test_aw_transport.py::pki": "a certificate authority made in process with cryptography: it starts nothing and"

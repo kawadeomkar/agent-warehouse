@@ -965,6 +965,8 @@ SSHKEYS = {
     "lib/claude_vm/pve/client.py": "how the client encodes the value a write is given, percent-encoded whole",
     "lib/claude_vm/pve/privileges.py": "the privilege a settings call needs, in the one table",
     "lib/claude_vm/cli/status_inputs.py": "status's own read of what a VM should hold, compared and never written",
+    "lib/claude_vm/engine/golden.py": "the build VM's settings call, and the keys a golden is stripped of before it is"
+    " a template (card E18): never a VM of the fleet's",
 }
 NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
