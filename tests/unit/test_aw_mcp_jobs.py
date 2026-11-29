@@ -9,13 +9,13 @@ by files in the test's control folder, since a run's environment is the server's
 
 What it holds: a deploy returns its job's ID at the record's wait for the person, and job reads on from the offset it
 returned to the run's end, its outcome, each machine's and NEXT STEPS; the run's starter is this server, by an ID no
-child of the run carries and no read is given; the job outlives its call and its server, a second server lists it
-and follows it from the offset, and refuses to cancel it; a run whose machine another holds is refused with the
-program's sentence; job, cancel and jobs refuse a jobs store newer than the
-program reads; cancel stops a run this server started, a worker it left
-under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost; a person's
-stop of a call stops the run and any other end of it leaves it; install, code and init each start a detached run; and
-deploy's refusals and the branch guard come before anything runs.
+child of the run carries and no read is given; the job outlives its call and its server, a second server lists it and
+follows it from the offset, and refuses to cancel it; a run whose machine another holds is refused with the program's
+sentence; job, cancel and jobs refuse a jobs store newer than the program reads; cancel stops a run this server started,
+a worker it left under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost;
+a failed run's error stays under the result's limit; a person's stop of a call stops the run and any other end of it
+leaves it; install, code and init each start a detached run; and deploy's refusals and the branch guard come before
+anything runs.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ from claude_vm.cli import mcp_runs, mcp_serve
 from claude_vm.fleet import paths
 from claude_vm.fleet import record as fleet_record
 from claude_vm.mcp import cancels
+from claude_vm.mcp.results import LIMIT, NOTE
 from claude_vm.mcp.server import Server
 from claude_vm.runs import detached
 from claude_vm.runs import job as jobs
@@ -123,9 +124,12 @@ def handler(verb):
             if wait.exists():
                 ctx.job.emit("waiting", IDENTITY, "")
             ctx.job.emit("report", IDENTITY, "after the wait")
+            if (CONTROL / "loud").exists():
+                print("\n".join("a line the run said, " * 3 for _ in range(2000)), flush=True)
             ctx.job.emit("next", IDENTITY, @NEXT@, matter="code")
-            ctx.job.emit("end", IDENTITY, "provisioned", outcome="succeeded")
-            return 0
+            failed = (CONTROL / "fail").exists()
+            ctx.job.emit("end", IDENTITY, "provisioned", outcome="failed" if failed else "succeeded")
+            return 1 if failed else 0
 
         draft = runs.Draft(
             paths.jobs_dir(home), verb, f"standin {verb} {name}", "pve", [IDENTITY], {"kind": "terminal"}, True,
@@ -458,6 +462,15 @@ def test_job_cancel_and_jobs_read_no_jobs_store_newer_than_the_program_reads(wor
             assert result.is_error and "its jobs in format 2" in _text(result), _text(result)
     finally:
         jobs.drop(made)
+
+
+def test_a_failed_run_s_error_stays_under_the_limit_with_the_sdk_s_words_before_it(world) -> None:
+    # Review 119, 4: the SDK puts "Error executing tool deploy: " before an error's text.
+    world.told("loud", "fail")
+    (result,) = _calls(world, ("deploy", {"names": ["alpha"]}))
+    text = _text(result)
+    assert result.is_error and ": failed" in text and "characters cut from the middle" in text, text[:2000]
+    assert len(text) <= LIMIT and text.endswith(NOTE), len(text)
 
 
 def test_a_run_killed_with_sigkill_reads_lost(world) -> None:
