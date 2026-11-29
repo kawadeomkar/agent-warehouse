@@ -1410,7 +1410,7 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
 
 
 # What removes a file or a folder, takes it from its name or puts another file at a name, or writes another over it: a
-# lock file is never removed (C6.md 1), nor moved (review/code/C7.md 4).
+# lock file is never removed (C6.md 1), nor moved (review/code/C7.md 4), nor copied over (review/code/C24.md 2).
 REMOVES = {
     "unlink",
     "remove",
@@ -1422,6 +1422,8 @@ REMOVES = {
     "replace",
     "move",
     "copyfile",
+    "copy",
+    "copy2",
 }
 # The modules a function of REMOVES may be imported from under a name of a module's own.
 REMOVERS_FROM = ("os", "shutil", "pathlib")
@@ -1486,6 +1488,8 @@ def _removing(source: str) -> list[tuple[int, str]]:
         ("os.replace(other, path)", [(1, "os.replace")]),
         ("shutil.move(path, elsewhere)", [(1, "shutil.move")]),
         ("from shutil import copyfile\ncopyfile(other, path)", [(2, "copyfile")]),
+        ("shutil.copy(other, path)", [(1, "shutil.copy")]),
+        ("shutil.copy2(other, path)", [(1, "shutil.copy2")]),
         # A remover under a name of the module's own (review/code/C24.md 1).
         ("from os import unlink as drop\ndrop(path)", [(2, "drop")]),
         ("drop = os.unlink\ndrop(path)", [(2, "drop")]),
