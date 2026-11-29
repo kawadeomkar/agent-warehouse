@@ -28,6 +28,7 @@ SIZE = "256M"
 NO_BOUND = ("", "0", "false", "none")
 UNIT = "claude-remote-control"
 FOLDER_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
+EXCEPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
 PARTIAL = (23, 24)
 READING = runner.Limits(seconds=600.0, silent=None)
 QUICK = runner.Limits(seconds=30.0, silent=None)
@@ -205,10 +206,16 @@ class Handoff:
 
     @staticmethod
     def _failed(verb: str, document: dict[str, Any], where: str, written: str = "") -> dict[str, Any]:
-        if document.get("failed"):
+        if not document.get("failed"):
+            return document
+        error = str(document.get("error") or "")
+        if error:
+            sentence = f"{verb} failed on {where}, raising {error if EXCEPTION.fullmatch(error) else 'an exception'}"
+        else:
             sentence = f"{plain_text(str(document.get('msg') or verb + ' failed')).rstrip('.')} (on {where})"
-            raise Stopped(f"{sentence}, after {written}." if written else f"{sentence}.", refused=not written)
-        return document
+        if written:
+            raise Stopped(f"{sentence}, after {written}.", refused=False)
+        raise Stopped(f"{sentence}.", refused=not error)
 
     async def on_machine(self, name: str, words: Sequence[str], limits: runner.Limits = QUICK) -> runner.Result:
         """The command COMMANDS names, its SUBCOMMANDS' words and words after it, run on the VM as its account."""

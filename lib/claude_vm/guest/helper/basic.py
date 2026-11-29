@@ -74,7 +74,13 @@ class AnsibleModule:
 
 
 def run(main, asked):
-    """main, a module's own, run with asked as its parameters."""
+    """main, a module's own, run with asked as its parameters; an exception it raises one document that names the
+    exception's type alone, never its text, then exit 1."""
     ASKED.clear()
     ASKED.update(asked)
-    main()
+    try:
+        main()
+    except Exception as error:
+        sys.stdout.write(json.dumps({"failed": True, "error": type(error).__name__, "warnings": []}) + "\n")
+        sys.stdout.flush()
+        raise SystemExit(1) from None
