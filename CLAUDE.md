@@ -1172,7 +1172,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Things that have bitten this repo
 
-- **ansible-core 2.21**: a non-boolean conditional is a fatal error, not a warning.
+- **ansible-core 2.22**: a non-boolean conditional is a fatal error, not a warning.
 - **`$` lets a trailing newline through.** A pattern that holds a value to a shape ends with `\Z` (or is used with
   `fullmatch`): `'^[a-z]+$'` takes `"web\n"` under Ansible's `match`, `search` and `regex` tests and Python's
   `re.match` and `re.search`, and a VM supplies some of these values - `--session`'s folder, Tailscale's page, what
@@ -1207,7 +1207,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `requirements.yml` and the collections installed: in the recipe it would hold back the outline.
 - **ansible-galaxy's response cache turns one failed request into a failed install.** It writes an empty
   entry before each request to Galaxy, and the retry after one that failed (a 502, a timeout) reads that
-  entry and stops with `Missing expected 'results' in ansible-galaxy cache` (ansible-core 2.21), never asking
+  entry and stops with `Missing expected 'results' in ansible-galaxy cache` (ansible-core 2.22), never asking
   Galaxy again; a first `just init` ended there. `just install` runs it with `--no-cache`, so its retries
   reach Galaxy; `tests/unit/test_galaxy_install.py` runs it against a stand-in Galaxy that fails once.
 - **uv writes the environment's path, as it was given, into every command it installs.** `make venv`
@@ -1252,7 +1252,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   buffers about 64 KB without blocking the run, so a run can end before its test reads the frame it acts on.
   Filed upstream as ansible/ansible#87812. A Ctrl-C can still hang a run there now and then (CI's deploy
   Ctrl-C test once sat in a browser wait for two minutes after one), so that test runs a hung run once more,
-  until the pinned ansible-core has the fix.
+  until the pinned ansible-core has the fix (2.22.0 has none).
 - **pytest-xdist's groups are made in xdist's own `pytest_collection_modifyitems`.** The hook in
   `tests/unit/conftest.py` that marks them must stay `tryfirst`: run after xdist's, it marked nothing, and loadgroup
   quietly became plain load, rebuilding every module-scoped fixture test by test (37.5 minutes against 9.8). It
@@ -1265,7 +1265,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   a suite started with `&` or under nohup has SIGINT, SIGQUIT and SIGHUP ignored in every child
   ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
 - **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a playbook's group leaves the task in flight.**
-  `WorkerProcess._detach` (2.21) `setsid`s the forked worker, so `killpg(SIGKILL)` on a playbook's group left it
+  `WorkerProcess._detach` (2.22) `setsid`s the forked worker, so `killpg(SIGKILL)` on a playbook's group left it
   reparented to PID 1, idle for good: 46 of them after a suite hung. End the whole tree, found by `ps` before
   anything is signalled (`lib/claude_vm/proc.py`), as `harness._end` and a part's second Ctrl-C
   (`lib/claude_vm/ansible/parts.py`) do; every pytest process takes SIGTERM and SIGHUP as a Ctrl-C, once

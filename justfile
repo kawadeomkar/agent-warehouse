@@ -434,7 +434,7 @@ init ADDRESS='' ON='' TOKEN_USER='' TOKEN_ID='' TOKEN_SECRET_FILE='' GITHUB_USER
 # with --no-cache: its response cache writes an empty entry before each request,
 # and the retry after one that failed (a 502, a timeout) reads that entry and
 # stops with "Missing expected 'results' in ansible-galaxy cache" (ansible-core
-# 2.21), never asking Galaxy again. Both change nothing when they are
+# 2.22), never asking Galaxy again. Both change nothing when they are
 # current, so this is also the command to run after a pull, and what CI runs.
 [arg('LOCK', long='lock', value='lock', help='Update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from PATH)')]
 [doc("Install the locked Python packages and the Galaxy collections: into your virtualenv, or this checkout's own")]
@@ -468,7 +468,7 @@ install LOCK='':
       version=$("$named" --version 2>&1 | sed -n 1p)
       case "$version" in
       "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
-        echo "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw does: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv." >&2
+        echo "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw and ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv." >&2
         exit 1
         ;;
       esac

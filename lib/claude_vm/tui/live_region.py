@@ -14,7 +14,7 @@ What it does, once started:
   good. A route function, given the call's keyword arguments, may send it to the log only (log_only), which leaves
   the screen alone.
 - Wraps Display.prompt_until and Display.do_var_prompt: a pause prints with display() and only then takes Display's
-  lock to read the keys (ansible-core 2.21), and a vars_prompt reads with input(), so the region is erased before
+  lock to read the keys (ansible-core 2.22), and a vars_prompt reads with input(), so the region is erased before
   either and drawn again only once it returns, and the run has worked half a second more: questions one after
   another show no frame between them. The spinner takes the same lock, and draws nothing while a prompt is up. A
   program's own question steps the region aside the same way, inside aside().
