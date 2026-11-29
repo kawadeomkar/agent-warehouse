@@ -1,0 +1,532 @@
+"""The agents' server's tools that change something, over the program: each starts aw <verb> --detach as a child and
+follows the job's record and text log, and jobs, job and cancel reach the state folder's jobs (engine.md §16.3).
+
+Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
+"""
+
+import contextlib
+import json
+import os
+import signal
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from claude_vm.cli import mcp_backend
+from claude_vm.mcp import cancels
+from claude_vm.mcp.results import text_result
+from claude_vm.runs import job as jobs
+from claude_vm.schema import printer
+from claude_vm.schema.patterns import full
+from claude_vm.schema.words import Line
+
+JOBS = "jobs"
+SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
+RUNNING = ("running", "cancelling")
+SUCCEEDED = "succeeded"
+POLL = 0.5
+HEARTBEAT = 60
+PROGRESS_CHARACTERS = 200
+MOST = 1 << 20
+STARTING = 600
+CANCEL_FOLLOWED = 45
+RUN_TOOLS = ("deploy", "login", "code", "install", "init")
+GATED_TOOLS = ("install", "init")
+BUSY = "A run whose machines another run holds is refused at once, naming that run, which jobs lists."
+DESCRIBED = {
+    "deploy": "Minutes, longer with a template build. Say first that pages will open in the user's browser to "
+    "approve. Name every VM to create: there is no default VM here. A VM for a repository X: status first, and if a "
+    "VM's work lists X, code(name, project=X) alone; else name the VM after X (lowercase, - for _, no dots), "
+    "deploy(names=[name], repos=X) so that it clones X alone, then code(name, project=X). Size a new VM with cores, "
+    "memory and disk in place of the settings - read status(only='capacity') first - and never ask for one the node "
+    "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
+    f"{BUSY}",
+    "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
+    "code": "To move this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then "
+    f"stop working here, where it would diverge. {BUSY}",
+    "install": f"The Python environment every run and this server use, from uv.lock. {BUSY}",
+    "init": "With the values given, asking nothing, and never a secret: the vault, the token's secret and the "
+    f"Tailscale key stay the user's, at a terminal. {BUSY}",
+    "jobs": "",
+    "job": "",
+    "cancel": "Only a run this server started: it ends as Ctrl-C ends it at a terminal.",
+}
+
+
+def jobs_dir(server: Any) -> Path:
+    """The state folder's jobs, as the registration names the state folder."""
+    return Path(server.backend.registered.state) / JOBS
+
+
+def mine(record: dict, own: str) -> bool:
+    """Whether a job's record says this server, by its own ID, started its run."""
+    return record.get("starter") == {"kind": "mcp", "server": own}
+
+
+def awaited(record: dict) -> dict | None:
+    """What the run waits for the person to do, from its record: a wait with a text and no lock's section."""
+    waiting = record.get("waiting")
+    if isinstance(waiting, dict) and waiting.get("text") and "section" not in waiting:
+        return waiting
+    return None
+
+
+def logged(record: dict, since: int) -> tuple[str, int]:
+    """The whole lines of the record's text log from byte since, and the byte after them: none where it has no log."""
+    path = record.get("log")
+    if not isinstance(path, str) or not path:
+        return "", since
+    try:
+        with open(path, "rb") as log:
+            log.seek(since)
+            data = log.read(MOST)
+    except OSError:
+        return "", since
+    whole = data[: data.rfind(b"\n") + 1]
+    return whole.decode("utf-8", "replace"), since + len(whole)
+
+
+def named(record: dict, key: object) -> str:
+    """A machine of the record by the name a person chose, else its key."""
+    names = {}
+    for field in ("making", "names"):
+        kept = record.get(field)
+        if isinstance(kept, dict):
+            names.update(kept)
+    found = names.get(key, key)
+    return found if isinstance(found, str) else "a machine"
+
+
+def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced: bool) -> str:
+    """Why a deploy goes no further, or "": one that would create a VM names it, and with more than one host where
+    no alias places it, its host."""
+    if check or only not in ("", "provision"):
+        return ""
+    if not names:
+        made = Line("deploy", {"only": only} if only else {}, host_flag="")
+        return printer.said(
+            "deploy creates the VMs named, and none were: name them. The default VM is never implied through this "
+            "server: at a terminal, {made} makes it. Without names, only='configure' or 'ssh-config' and check reach "
+            "every VM this project created, and only='template' builds the template.",
+            {"made": made},
+        )
+    if unplaced and not host:
+        return printer.said(
+            "this fleet has more than one Proxmox host, and deploy may create a VM: name the host it goes on, "
+            "host='<name>' (hosts lists them). The current host is never implied through this server: at a terminal, "
+            "{made} uses it. A VM that exists is found where it is, and needs no host.",
+            {"made": Line("deploy", {"names": names}, host_flag="")},
+        )
+    return ""
+
+
+def branch_refusal(server: Any) -> str:
+    """Why a run may not start from the checkout as it is, or "": the branch guard of today's server, said with aw."""
+    from claude_vm.mcp import checkout
+
+    config = server.config
+    at = checkout.head(config, server.env())
+    if not checkout.run_refusal(config, at):
+        return ""
+    return printer.said(
+        "The checkout {checkout} is {at}: these tools run only main, with no tracked change, since the program and "
+        "its fleet are that checkout's. Switch it back, or run {mcp} to allow any branch.",
+        {"checkout": config.checkout, "at": at.said(), "mcp": Line("mcp", {"any_branch": True})},
+    )
+
+
+def _child(server: Any, argv: list[str], env: dict[str, str], out: int) -> Any:
+    """argv started as one of the server's children: in a session of its own, standard input /dev/null, the signals
+    at their defaults, its standard output and error out."""
+    import subprocess
+
+    from claude_vm.mcp.jobs import default_signals
+
+    return subprocess.Popen(
+        argv,
+        cwd=server.config.checkout,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=out,
+        stderr=out,
+        start_new_session=True,
+        preexec_fn=default_signals,
+    )
+
+
+def _signalled(process: Any, signum: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signum)
+
+
+def _decoded(process: Any, said: tuple[bytes, bytes]) -> tuple[int, str, str]:
+    return process.returncode, said[0].decode(errors="replace"), said[1].decode(errors="replace")
+
+
+def _said_job(server: Any, rc: int, out: str) -> jobs.Job | None:
+    """The job a starter said, its ID the first line of its output where it ended 0."""
+    found = next((line for line in out.splitlines() if full("job_id", line)), None) if rc == 0 else None
+    return jobs.find(jobs_dir(server), found) if found else None
+
+
+async def asked(server: Any, argv: list[str]) -> tuple[int, str, str]:
+    """A read the server asks for itself, ended with its session at any end of the call but its own."""
+    import asyncio
+    import subprocess
+
+    process = _child(server, argv, server.env(), subprocess.PIPE)
+    try:
+        return _decoded(process, await asyncio.to_thread(process.communicate, None, STARTING))
+    except BaseException:
+        _signalled(process, signal.SIGTERM)
+        raise
+
+
+async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job:
+    """The job aw <verb> --detach started, once the run holds its locks, its starter this server by its ID. Read in a
+    thread, which reads on past a call that ends: a person's stop meanwhile is the starter's Ctrl-C, which ends a run
+    not yet under way, and aw cancel for one it said; any other end of the call leaves the run."""
+    import asyncio
+    import subprocess
+
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    process = _child(server, argv, {**server.env(), SERVER: server.backend.server_id}, subprocess.PIPE)
+    held = threading.Lock()
+    kept: dict[str, Any] = {}
+
+    def answered() -> tuple[int, str, str]:
+        said = _decoded(process, process.communicate(None, STARTING))
+        with held:
+            kept["said"] = said
+            stopping = "stopped" in kept
+        if stopping:
+            stopped(said)
+        return said
+
+    def stopped(said: tuple[int, str, str]) -> None:
+        with contextlib.suppress(Exception):
+            job = _said_job(server, said[0], said[1])
+            if job is not None:
+                stop(server, job)
+
+    try:
+        rc, out, err = await asyncio.to_thread(answered)
+    except subprocess.TimeoutExpired as error:
+        _signalled(process, signal.SIGINT)
+        raise ToolError(f"{server.backend.said(tool)} said no job within {STARTING} s, and was stopped") from error
+    except BaseException:
+        if cancels.reason(ctx.request_id) in cancels.STOPS:
+            with held:
+                kept["stopped"] = True
+                said = kept.get("said")
+            if said is None:
+                _signalled(process, signal.SIGINT)
+            else:
+                stopped(said)
+        raise
+    job = _said_job(server, rc, out)
+    if job is None:
+        raise ToolError(text_result(f"{server.head()} · {server.backend.said(tool)}: exit {rc}, no run", err + out))
+    return job
+
+
+def stop(server: Any, job: jobs.Job) -> None:
+    """aw cancel <job> started and left to end the run as Ctrl-C ends it, whatever becomes of the call or the server."""
+    import subprocess
+
+    argv = server.backend.command(server, "cancel", {"job": job.id})
+    process = _child(server, argv, server.env(), subprocess.DEVNULL)
+    threading.Thread(target=process.wait, daemon=True).start()
+
+
+def _head(server: Any, record: dict) -> str:
+    return f"{server.head()} · {record.get('command') or record.get('verb') or 'a run'}"
+
+
+def _next_call(job: jobs.Job, since: int) -> str:
+    return f'job(id="{job.id}", since={since})'
+
+
+def waits(server: Any, job: jobs.Job, record: dict, waiting: dict, since: int) -> str:
+    """A call's result at a wait for the person: what it waits for, and how to follow the run past it."""
+    where = " in the browser" if waiting.get("page") else ""
+    machine = named(record, waiting.get("machine"))
+    first = f"{_head(server, record)}: waiting for the user{where} ({machine}), job {job.id}"
+    body = (
+        f"{waiting.get('text')}\n\nThe run goes on. Tell the user now what it waits for, then call "
+        f"{_next_call(job, since)} to follow it to its next wait or its end."
+    )
+    return text_result(first, body)
+
+
+def ended(server: Any, job: jobs.Job, record: dict, state: str, lines: list[str], fine: tuple[str, ...]) -> str:
+    """A call's result at the run's end: what its log said in the call, each machine's outcome and NEXT STEPS; an end
+    not in fine is the call's error."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from claude_vm.mcp.runs import duration
+
+    first = f"{_head(server, record)}: {state}"
+    began, end = record.get("started"), record.get("ended")
+    if all(isinstance(each, (int, float)) and not isinstance(each, bool) for each in (began, end)):
+        first += f" in {duration(end - began)}"
+    status = record.get("exit")
+    if isinstance(status, int) and not isinstance(status, bool):
+        first += f" (exit {status})"
+    if isinstance(record.get("log"), str) and record["log"]:
+        first += f", log {record['log']}"
+    first += f", job {job.id}"
+    outcomes = record.get("machine_outcomes")
+    said = [
+        f"{named(record, key)}: {each.get('outcome')}" + (f" ({each['why']})" if each.get("why") else "")
+        for key, each in (outcomes.items() if isinstance(outcomes, dict) else ())
+        if isinstance(each, dict)
+    ]
+    steps = [step["line"] for step in record.get("next") or [] if isinstance(step, dict) and step.get("line")]
+    parts = ["\n".join(lines), "\n".join(said)]
+    parts.append("NEXT STEPS\n" + "\n".join(f"  {step}" for step in steps) if steps else "")
+    if state == "lost":
+        parts.append("Its run ended without saying how: it was killed, or its computer stopped.")
+    result = text_result(first, "\n\n".join(part for part in parts if part))
+    if state in fine:
+        return result
+    raise ToolError(result)
+
+
+def _state(job: jobs.Job) -> str | None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    try:
+        return jobs.state(job)
+    except OSError as error:
+        raise ToolError(f"job {job.id}'s lock cannot be read: {error.strerror or error}") from None
+
+
+async def follow(
+    server: Any, ctx: Any, job: jobs.Job, since: int, wait_seconds: int | None, fine: tuple[str, ...] = (SUCCEEDED,)
+) -> str:
+    """job followed from byte since of its log, each line it adds sent as progress, to its first wait for the person
+    this server has not said, its end, or wait_seconds. A person's stop of the call stops a run this server started;
+    any other end of the call leaves it."""
+    import asyncio
+
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    began = last = time.monotonic()
+    count, lines, at = 0, [], since
+    try:
+        while True:
+            state = _state(job)
+            record = job.read()
+            text, at = logged(record, at)
+            for line in text.splitlines():
+                lines.append(line)
+                if line.strip():
+                    count += 1
+                    last = time.monotonic()
+                    await ctx.report_progress(count, None, line.strip()[:PROGRESS_CHARACTERS])
+            if text:
+                continue
+            if state is None:
+                raise ToolError(f"job {job.id} is gone: its folder was removed")
+            if state not in RUNNING:
+                return ended(server, job, record, state, lines, fine)
+            waiting = awaited(record)
+            seen = server.backend.said_waits
+            if waiting is not None and (job.id, waiting.get("since")) not in seen:
+                seen.add((job.id, waiting.get("since")))
+                return waits(server, job, record, waiting, at)
+            now = time.monotonic()
+            if wait_seconds is not None and now - began >= wait_seconds:
+                first = f"{_head(server, record)}: still running, job {job.id}"
+                return text_result(first, f"Call {_next_call(job, at)} to follow it.")
+            if now - last >= HEARTBEAT:
+                last = now
+                await ctx.report_progress(count, None, f"still running, {int(now - began) // 60} min in")
+            await asyncio.sleep(POLL)
+    except asyncio.CancelledError:
+        if cancels.reason(ctx.request_id) in cancels.STOPS and mine(job.read(), server.backend.server_id):
+            stop(server, job)
+        raise
+
+
+def tools(server: Any) -> list:
+    """The run tools, each with the table's schema, and jobs, job and cancel."""
+    from mcp.server.mcpserver import Context
+    from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.server.mcpserver.tools.base import Tool
+
+    from claude_vm.mcp import server as today
+
+    made = {tool.name: tool for tool in mcp_backend.tools()}
+
+    def command(tool: str, arguments: dict[str, Any]) -> list[str]:
+        try:
+            return server.backend.command(server, tool, arguments)
+        except ValueError as error:
+            raise ToolError(str(error)) from error
+
+    def ready(tool: str, ctx: Context) -> Any:
+        config = server.check(vault=False)
+        if tool in GATED_TOOLS:
+            terminal = printer.line(mcp_backend.runs()[tool], {}, refused=True, host_flag="")
+            refusal = today.client_refusal(ctx, tool, terminal)
+            if refusal:
+                raise ToolError(refusal)
+        refusal = branch_refusal(server)
+        if refusal:
+            raise ToolError(refusal)
+        return config
+
+    async def run(tool: str, argv: list[str], wait_seconds: int | None, ctx: Context) -> str:
+        job = await started(server, tool, argv, ctx)
+        return await follow(server, ctx, job, 0, wait_seconds)
+
+    async def deploy(
+        ctx: Context,
+        names: list[str] | None = None,
+        only: str = "",
+        check: bool = False,
+        tags: str = "",
+        start: bool = False,
+        cores: str = "",
+        memory: str = "",
+        disk: str = "",
+        repos: str = "",
+        host: str = "",
+        wait_seconds: int | None = None,
+    ) -> str:
+        ready("deploy", ctx)
+        arguments = {"names": names or [], "only": only, "check": check, "tags": tags, "start": start}
+        arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "host": host}
+        argv = command("deploy", arguments)
+        unplaced = False
+        if names and not host and not check and only in ("", "provision"):
+            named = ",".join(name.replace("_", "-") for name in names)
+            words = printer.argv("host", {"json": True, "for_": named}, refused=False, host_flag="")
+            rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+            try:
+                listed = json.loads(out) if rc == 0 else None
+            except ValueError:
+                listed = None
+            if not isinstance(listed, dict):
+                raise ToolError(text_result(f"{server.head()} · {server.backend.said('hosts')}: exit {rc}", err + out))
+            unplaced = today.many_hosts(listed) and bool((listed.get("where") or {}).get("unplaced"))
+        refusal = deploy_refusal(names or [], only, check, host, unplaced)
+        if refusal:
+            raise ToolError(refusal)
+        return await run("deploy", argv, wait_seconds, ctx)
+
+    async def login(
+        ctx: Context, names: list[str] | None = None, host: str = "", only: str = "", wait_seconds: int | None = None
+    ) -> str:
+        ready("login", ctx)
+        argv = command("login", {"names": names or [], "host": host, "only": only})
+        return await run("login", argv, wait_seconds, ctx)
+
+    async def code(
+        ctx: Context,
+        name: str = "",
+        project: str = "",
+        editor: str = "",
+        host: str = "",
+        session: str = "",
+        wait_seconds: int | None = None,
+    ) -> str:
+        config = ready("code", ctx)
+        refusal = today.session_refusal(config, server.environ, session)
+        if refusal:
+            raise ToolError(refusal)
+        arguments = {"name": name, "project": project, "editor": editor, "host": host, "session": session}
+        return await run("code", command("code", arguments), wait_seconds, ctx)
+
+    async def install(ctx: Context, wait_seconds: int | None = None) -> str:
+        ready("install", ctx)
+        return await run("install", command("install", {}), wait_seconds, ctx)
+
+    async def init(
+        ctx: Context,
+        address: str = "",
+        host: str = "",
+        token_user: str = "",
+        token_id: str = "",
+        github_user: str = "",
+        storage: str = "",
+        bridge: str = "",
+        tailscale: str = "",
+        certificate: str = "",
+        check: bool = False,
+        pool: str = "",
+        machines: bool = False,
+        wait_seconds: int | None = None,
+    ) -> str:
+        ready("init", ctx)
+        arguments = {"address": address, "host": host, "token_user": token_user, "token_id": token_id}
+        arguments |= {"github_user": github_user, "storage": storage, "bridge": bridge, "tailscale": tailscale}
+        arguments |= {"certificate": certificate, "check": check, "pool": pool, "machines": machines}
+        return await run("init", command("init", arguments), wait_seconds, ctx)
+
+    async def jobs_() -> str:
+        server.check(vault=False, changed=False)
+        rc, out, err, _ = await server.just("logs", {})
+        if rc:
+            raise ToolError(text_result(f"{server.head()} · the jobs", err + out))
+        return text_result(f"{server.head()} · the jobs, newest first: follow one with job", out)
+
+    def found(job_id: str) -> jobs.Job:
+        try:
+            job = jobs.find(jobs_dir(server), job_id) if full("job_id", job_id) else None
+        except OSError as error:
+            raise ToolError(f"job {job_id} cannot be read: {error.strerror or error}") from None
+        if job is None:
+            raise ToolError(f"{job_id!r} is no job of the state folder's: jobs lists them")
+        return job
+
+    async def job(ctx: Context, id: str, since: int = 0, wait_seconds: int | None = None) -> str:
+        server.check(vault=False, changed=False)
+        return await follow(server, ctx, found(id), max(since, 0), wait_seconds)
+
+    async def cancel(ctx: Context, job: str = "") -> str:
+        server.check(vault=False, changed=False)
+        one = found(job)
+        record = one.read()
+        if not mine(record, server.backend.server_id):
+            starter = record.get("starter")
+            kind = starter.get("kind") if isinstance(starter, dict) else None
+            by = "by another agents' server" if kind == "mcp" else "at a terminal"
+            raise ToolError(
+                printer.said(
+                    "job {job} was started {by}, and this server stops only the runs it started: the user stops it "
+                    "at a terminal, {cancel}",
+                    {"job": one.id, "by": by, "cancel": Line("cancel", {"job": one.id})},
+                )
+            )
+        state = _state(one)
+        if state not in RUNNING:
+            return text_result(f"{_head(server, record)}, job {one.id}", f"It is not running: {state or 'gone'}.")
+        _, end = logged(record, 0)
+        rc, out, err, _ = await server.just("cancel", {"job": one.id})
+        if rc:
+            raise ToolError(text_result(f"{server.head()} · {server.backend.said('cancel')}: exit {rc}", err + out))
+        return await follow(server, ctx, one, end, CANCEL_FOLLOWED, (SUCCEEDED, "cancelled"))
+
+    built = []
+    for fn, name in (
+        (deploy, "deploy"),
+        (login, "login"),
+        (code, "code"),
+        (install, "install"),
+        (init, "init"),
+        (jobs_, "jobs"),
+        (job, "job"),
+        (cancel, "cancel"),
+    ):
+        annotations = today.CHANGES if name in (*RUN_TOOLS, "cancel") else today.READ_ONLY
+        meta = today.GATED if name in GATED_TOOLS else None
+        tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=False)
+        extra = DESCRIBED[name]
+        described = f"{made[name].description.rstrip('.')}. {extra}" if extra else made[name].description
+        built.append(tool.model_copy(update={"parameters": made[name].schema, "description": described}))
+    return built

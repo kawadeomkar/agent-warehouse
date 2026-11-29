@@ -600,8 +600,10 @@ own limit.
   time, or at a Ctrl-C of the starter's, the run is ended with everything under it (`proc.end`, never its group
   alone), and the starter says so and exits 1, or 130.
 - **The run.** `--detached-run` has the dispatch call `begin()` before the handler, and the handler's run goes through
-  `runs.run` as any run does, which reads `running()`: the job is made with the starter `detach` (an MCP server's own
-  where the server named itself) and `attached` false, whatever the verb gave; its locks are taken by the run itself
+  `runs.run` as any run does, which reads `running()`: the job is made with the starter `starter()` gives and
+  `attached` false, whatever the verb gave: `detach`, or `{"kind": "mcp", "server": <id>}` where the agents' server
+  named itself in `AGENT_WAREHOUSE_MCP_SERVER`, a job's ID's sixteen hex digits, which `begin()` takes out of the
+  environment, so that no child of the run carries it and a value of another form is no server's; its locks are taken by the run itself
   (C6), so a second run on its machine is refused while it lives and proceeds once it has ended; its text log is opened
   (16.8's text log: `LOG_DIR`'s, or the job's own folder where `LOG_DIR` is empty or the verb gave none), the prune's
   lines said before it, on the pipe; and then `under_way(job)` writes `started <id>` on a line of its own (a newline

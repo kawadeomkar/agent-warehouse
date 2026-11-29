@@ -7,13 +7,14 @@ what each run was given (its words, its environment, its standard input, its ses
 prints the same canned reports as test_mcp_server.py's engine; the just and uv the registration names are stand-ins
 that say when they were reached, which no read does. Nothing reaches a real aw, Ansible, Proxmox or Claude Code.
 
-What it holds: the tools are the reads, each with the table's schema; a JSON read returns today's result for the same
-report, the head and the data note inside it; a run's words are on its command line, its environment the allow list
-with the fleet's home and the key file the registration names and nothing of the session's (ANSIBLE_ARGS and the
-proxies among it), its standard input /dev/null, its session its own and its signals at their defaults; logs and log
-read a job's log by its ID and by its log's name, a part at a time; a warning on standard error reaches the result;
-the server never exits early, and answers a command line aw mcp would not write, and a change to what it runs, per
-call; and the server's own process imports nothing of the engine, the Proxmox client or the fleet's files.
+What it holds: the tools are the reads, the run tools, jobs and job, each with the table's schema; a JSON read returns
+today's result for the same report, the head and the data note inside it; a run's words are on its command line, its
+environment the allow list with the fleet's home and the key file the registration names and nothing of the session's
+(ANSIBLE_ARGS and the proxies among it), its standard input /dev/null, its session its own and its signals at their
+defaults; logs and log read a job's log by its ID and by its log's name, a part at a time; a warning on standard error
+reaches the result; the server never exits early, and answers a command line aw mcp would not write, and a change to
+what it runs, per call; and the server's own process imports nothing of the engine, the Proxmox client or the fleet's
+files.
 """
 
 from __future__ import annotations
@@ -43,6 +44,9 @@ from claude_vm.schema.patterns import PATTERNS
 SERVER = REPO / "tools" / "aw-mcp"
 LIB = REPO / "lib"
 READS = {"status", "settings", "hosts", "logs", "log"}
+# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py).
+RUNS = {"deploy", "login", "code", "install", "init", "cancel"}
+SERVED = READS | RUNS | {"jobs", "job"}
 # test_mcp_server.py's report, with a line a VM could have written.
 REPORT = {
     "exit": 1,
@@ -280,11 +284,11 @@ def _never_reached(world: dict) -> None:
 def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     talked = _talk(_args(world), _env(world))
     tools = talked["tools"]
-    assert set(tools) == READS
+    assert set(tools) == SERVED
     made = {tool.name: tool for tool in mcp_backend.tools()}
     for name, tool in tools.items():
         assert tool.input_schema == made[name].schema, name
-        assert tool.annotations.read_only_hint, name
+        assert tool.annotations.read_only_hint == (name not in RUNS), name
     status = tools["status"].input_schema
     assert status["properties"]["names"]["items"]["pattern"] == f"^(?:{PATTERNS['vm_name'].text})$"
     assert "json" not in status["properties"]
@@ -457,7 +461,7 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
     }
     started = time.monotonic()
     talked = _talk(lines[which], _env(world), ("status", {}), ("logs", {}), ("log", {"job": JOB}))
-    assert set(talked["tools"]) == READS
+    assert set(talked["tools"]) == SERVED
     for result in talked["results"]:
         assert result.is_error and said in _text(result), _text(result)
         assert "just mcp" not in _text(result)
@@ -528,7 +532,7 @@ def test_the_server_imports_nothing_of_the_engine_the_proxmox_client_or_the_flee
     )
     assert out.returncode == 0, out.stderr[-2000:]
     found = json.loads(out.stdout.splitlines()[-1])
-    assert set(found["listed"]) == READS and found["errors"] == [False] * len(calls)
+    assert set(found["listed"]) == SERVED and found["errors"] == [False] * len(calls)
     # Each read ran aw: the engine's modules were the children's to load.
     assert len(_runs(world)) == len(calls) + 1
     assert all(run["stdin_null"] for run in _runs(world))
@@ -645,7 +649,8 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
     registered, config, refusal = mcp_serve.configured(_args(world))
     server = Server(config, refusal, _env(world), backend=mcp_serve.Program(registered))
     for tool in mcp_serve.tools(server):
-        assert set(inspect.signature(tool.fn).parameters) == set(tool.parameters["properties"]), tool.name
+        taken = set(inspect.signature(tool.fn).parameters) - {tool.context_kwarg}
+        assert taken == set(tool.parameters["properties"]), tool.name
     # Over stdio: an argument the schema has no property for, a fate the table refuses among them, is said with the
     # table's own sentence, and nothing runs.
     calls = [

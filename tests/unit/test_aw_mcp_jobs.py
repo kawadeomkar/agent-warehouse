@@ -1,0 +1,510 @@
+"""The agents' server's run tools over the program (lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine.md
+§16.3): each starts aw <verb> --detach as a child, follows the job's record and text log, and returns when a page
+waits.
+
+test_mcp_jobs.py's cases and the run cases of test_mcp_server.py, carried against a stand-in aw (STANDIN: tools/aw's
+own main, each changing verb's handler a scripted run through runs.run, host's a canned list, logs and cancel the
+program's own), driven over stdio by the SDK's own client as Claude Code drives it. What the stand-in run does is told
+by files in the test's control folder, since a run's environment is the server's allow list.
+
+What it holds: a deploy returns its job's ID at the record's wait for the person, and job reads on from the offset it
+returned to the run's end, its outcome, each machine's and NEXT STEPS; the run's starter is this server, by an ID no
+child of the run carries and no read is given; the job outlives its call and its server, a second server lists it
+and follows it from the offset, and refuses to cancel it; cancel stops a run this server started, a worker it left
+under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost; a person's
+stop of a call stops the run and any other end of it leaves it; install, code and init each start a detached run; and
+deploy's refusals and the branch guard come before anything runs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import harness
+import pytest
+from aw_kit import environment
+from harness import GIT_ENV, REPO
+
+from claude_vm.cli import mcp_runs, mcp_serve
+from claude_vm.fleet import paths
+from claude_vm.mcp import cancels
+from claude_vm.mcp.server import Server
+from claude_vm.runs import detached
+from claude_vm.runs import job as jobs
+from claude_vm.schema import printer
+from claude_vm.schema.patterns import full
+from claude_vm.schema.words import Line
+
+SERVER = REPO / "tools" / "aw-mcp"
+IDENTITY = "agent-warehouse-4c4c4544-0042-3510-8051-b4c04f4e4b33"
+OTHER = "0123456789abcdef"
+PAGE = "Approve this machine at the sign-in page the browser opened"
+NEXT = "open it with the code tool"
+ONE_HOST = {"hosts": [{"name": "lab", "first": True, "current": True}], "where": {"unplaced": []}}
+TWO_HOSTS = {
+    "hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}],
+    "where": {"unplaced": ["alpha"]},
+}
+FOLLOW = re.compile(r'job\(id="([0-9a-f]{16})", since=([0-9]+)\)')
+
+STANDIN = r"""
+import asyncio, dataclasses, json, os, sys, time
+sys.path.insert(0, @LIB@)
+from pathlib import Path
+from claude_vm import runs
+from claude_vm.cli import dispatch, main
+from claude_vm.fleet import paths
+from claude_vm.runs import children, textlog
+from claude_vm.schema import words
+
+IDENTITY = @IDENTITY@
+SERVER = @SERVER@
+CONTROL = Path(@CONTROL@)
+ONE_HOST = @ONE_HOST@
+ORPHAN = (
+    "import signal, subprocess, sys, time\n"
+    "signal.signal(signal.SIGINT, signal.SIG_DFL)\n"
+    "left = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True)\n"
+    "print(left.pid, flush=True)\n"
+    "time.sleep(600)\n"
+)
+
+
+def note(kind, **said):
+    with open(CONTROL / "runs" / f"{time.time_ns()}-{os.getpid()}.json", "w") as out:
+        json.dump({"kind": kind, **said}, out)
+
+
+note("program", argv=sys.argv[1:], server=os.environ.get(SERVER))
+
+
+def handler(verb):
+    def standing_in(run, **values):
+        note("run", verb=verb, server=os.environ.get(SERVER), attended=run.attended)
+        home = paths.home(Path(__file__))
+        names = values.get("names") or ([values["name"]] if values.get("name") else [])
+        name = names[0] if names else "alpha"
+
+        async def body(ctx):
+            print(f"standin {verb}: hello", flush=True)
+            ctx.job.emit("stage", IDENTITY, "provision", name=name)
+            if (CONTROL / "orphan").exists():
+                worker = await children.start(
+                    ctx.job,
+                    [sys.executable, "-c", ORPHAN],
+                    children.GROUP,
+                    dict(os.environ),
+                    asyncio.subprocess.DEVNULL,
+                    asyncio.subprocess.PIPE,
+                    asyncio.subprocess.DEVNULL,
+                    children.PROGRAM,
+                )
+                (CONTROL / "orphan.pid").write_text((await worker.stdout.readline()).decode().strip())
+            wait = CONTROL / "wait"
+            if wait.exists():
+                ctx.job.emit("waiting", IDENTITY, wait.read_text().strip(), page="tailscale")
+            if wait.exists() or (CONTROL / "hold").exists():
+                while not (CONTROL / "go").exists():
+                    await asyncio.sleep(0.1)
+            if wait.exists():
+                ctx.job.emit("waiting", IDENTITY, "")
+            ctx.job.emit("report", IDENTITY, "after the wait")
+            ctx.job.emit("next", IDENTITY, @NEXT@, matter="code")
+            ctx.job.emit("end", IDENTITY, "provisioned", outcome="succeeded")
+            return 0
+
+        draft = runs.Draft(
+            paths.jobs_dir(home), verb, f"standin {verb} {name}", "pve", [IDENTITY], {"kind": "terminal"}, True,
+            values=values, lock_machines=[("pve", each) for each in names], names={IDENTITY: name},
+            logs=textlog.logs(home, run),
+        )
+        return runs.run(draft, body)
+
+    return standing_in
+
+
+def host(run, **values):
+    note("host", server=os.environ.get(SERVER))
+    given = CONTROL / "host.json"
+    print(given.read_text() if given.exists() else json.dumps(ONE_HOST))
+    return 0
+
+
+for each in list(words.VERBS):
+    if words.VERBS[each].changes:
+        words.VERBS[each] = dataclasses.replace(words.VERBS[each], handler=f"standin:{each}")
+words.VERBS["host"] = dataclasses.replace(words.VERBS["host"], handler="standin:host")
+real = dispatch._load
+
+
+def load(named):
+    if named == "standin:host":
+        return host
+    return handler(named.partition(":")[2]) if named.startswith("standin:") else real(named)
+
+
+dispatch._load = load
+sys.exit(main.main([__file__, *sys.argv[1:]]))
+"""
+
+
+@dataclass
+class World:
+    root: Path
+    home: Path
+    checkout: Path
+    program: Path
+    control: Path
+    jobs_dir: Path
+    path: str
+
+    def args(self) -> list[str]:
+        """The command line aw mcp registers, the stand-in its program."""
+        fleet = paths.home(REPO)
+        reached = self.root / "bin" / "reached"
+        return [
+            f"--checkout={self.checkout}",
+            f"--python={sys.executable}",
+            f"--just={reached}",
+            f"--uv={reached}",
+            f"--path={self.path}",
+            f"--home={self.home}",
+            f"--program={self.program}",
+            f"--fleet-home={fleet.root}",
+            f"--state={fleet.state}",
+        ]
+
+    def env(self) -> dict[str, str]:
+        """The server's own environment: an interactive Claude Code session's, here."""
+        return {"HOME": str(self.home), "LANG": "C.UTF-8", "PATH": self.path, "CLAUDE_CODE_ENTRYPOINT": "cli"}
+
+    def notes(self, kind: str) -> list[dict]:
+        """What the stand-in noted of each process of the kind, oldest first."""
+        found = sorted((self.control / "runs").glob("*.json"), key=lambda path: int(path.name.split("-")[0]))
+        return [said for said in (json.loads(path.read_text()) for path in found) if said["kind"] == kind]
+
+    def told(self, *names: str) -> None:
+        for name in names:
+            (self.control / name).touch()
+
+
+@pytest.fixture
+def world(home: Path, tmp_path: Path):
+    fleet = paths.home(REPO)
+    paths.fleet_dir(fleet).mkdir(parents=True)
+    checkout = tmp_path / "checkout"
+    (checkout / "lib" / "claude_vm").mkdir(parents=True)
+    (checkout / "justfile").write_text("# a checkout's justfile\n")
+    (checkout / "lib" / "claude_vm" / "module.py").write_text("STATE = 1\n")
+    env = {**os.environ, **GIT_ENV}
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "a checkout"]):
+        subprocess.run(["git", *args], cwd=checkout, env=env, check=True, capture_output=True)
+    control = tmp_path / "control"
+    (control / "runs").mkdir(parents=True)
+    (tmp_path / "bin").mkdir()
+    reached = tmp_path / "bin" / "reached"
+    reached.write_text("#!/bin/sh\nexit 1\n")
+    reached.chmod(0o755)
+    program = tmp_path / "bin" / "aw"
+    filled = {
+        "@LIB@": repr(str(REPO / "lib")),
+        "@IDENTITY@": repr(IDENTITY),
+        "@SERVER@": repr(mcp_runs.SERVER),
+        "@CONTROL@": repr(str(control)),
+        "@ONE_HOST@": repr(ONE_HOST),
+        "@NEXT@": repr(NEXT),
+    }
+    text = STANDIN
+    for mark, value in filled.items():
+        text = text.replace(mark, value)
+    program.write_text(f"#!{sys.executable} -I\n{text}")
+    program.chmod(0o755)
+    made = World(tmp_path, home, checkout, program, control, paths.jobs_dir(fleet), environment(home)["PATH"])
+    try:
+        yield made
+    finally:
+        made.told("go")
+        _left(made)
+
+
+def _left(world: World) -> None:
+    """Every run the test left, and every worker one left, ended with its tree."""
+    end = time.monotonic() + 15
+    listed = jobs.listed(world.jobs_dir) if world.jobs_dir.exists() else []
+    while any(jobs.lock_held(job) for job in listed) and time.monotonic() < end:
+        time.sleep(0.2)
+    for job in listed:
+        pid = job.read().get("pid")
+        if jobs.lock_held(job) and isinstance(pid, int):
+            _gone(pid)
+    orphan = world.control / "orphan.pid"
+    if orphan.exists() and orphan.read_text().strip().isdigit():
+        _gone(int(orphan.read_text()))
+
+
+def _gone(pid: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, 0)
+        harness._processes().end(pid, signum=signal.SIGKILL)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _until(done, within: float = 60, what: str = "it") -> None:
+    end = time.monotonic() + within
+    while not done():
+        if time.monotonic() > end:
+            pytest.fail(f"{what} did not come within {within} seconds")
+        time.sleep(0.1)
+
+
+def _ended(job: jobs.Job, within: float = 60) -> dict:
+    _until(lambda: not jobs.lock_held(job), within, f"the end of job {job.id}")
+    return job.read()
+
+
+async def _client(world: World, script):
+    from mcp import Client, StdioServerParameters
+    from mcp_types import Implementation
+
+    params = StdioServerParameters(command=sys.executable, args=["-I", str(SERVER), *world.args()], env=world.env())
+    async with Client(params, client_info=Implementation(name="claude-code", version="2.1.319")) as client:
+        return await script(client)
+
+
+def _serve(world: World, script, within: float = 170):
+    """script(client) against a server of its own, over one connection, which ends with it."""
+    return asyncio.run(asyncio.wait_for(_client(world, script), within))
+
+
+def _calls(world: World, *calls: tuple[str, dict]) -> list:
+    async def script(client):
+        return [await client.call_tool(name, arguments) for name, arguments in calls]
+
+    return _serve(world, script)
+
+
+def _text(result) -> str:
+    return "".join(part.text for part in result.content if getattr(part, "text", None))
+
+
+def _next(result) -> tuple[str, int]:
+    """The job a result names and the offset it says to follow it from."""
+    found = FOLLOW.search(_text(result))
+    assert found, _text(result)
+    return found[1], int(found[2])
+
+
+def _said(line: Line) -> str:
+    return printer.said("{line}", {"line": line})
+
+
+class Ctx:
+    """What a tool's body reads of the SDK's Context: its request's ID, and its progress, kept."""
+
+    def __init__(self, request_id: str):
+        self.request_id = request_id
+        self.progress: list[str] = []
+
+    async def report_progress(self, progress: float, total: float | None = None, message: str | None = None) -> None:
+        self.progress.append(message or "")
+
+
+def test_a_deploy_returns_at_the_record_s_wait_and_job_reads_on_to_the_end(world) -> None:
+    (world.control / "wait").write_text(PAGE + "\n")
+
+    async def script(client):
+        waited = await client.call_tool("deploy", {"names": ["alpha"]})
+        world.told("go")
+        job_id, since = _next(waited)
+        return waited, await client.call_tool("job", {"id": job_id, "since": since})
+
+    waited, ended = _serve(world, script)
+    text = _text(waited)
+    assert not waited.is_error, text
+    assert "waiting for the user in the browser (alpha)" in text and PAGE in text, text
+    job_id, _ = _next(waited)
+    job = jobs.find(world.jobs_dir, job_id)
+    assert job is not None
+    record = _ended(job)
+    starter = record["starter"]
+    assert starter["kind"] == "mcp" and full("job_id", starter["server"]), record
+    said = _text(ended)
+    assert not ended.is_error, said
+    assert "standin deploy alpha: succeeded" in said and f"job {job_id}" in said, said
+    assert "alpha: succeeded" in said and "after the wait" in said and f"NEXT STEPS\n  {NEXT}" in said, said
+    # The wait and what came before it were the first call's, and are not said again.
+    assert PAGE not in said and "hello" not in said, said
+    (started,) = [each for each in world.notes("program") if "--detach" in each["argv"]]
+    assert started["server"] == starter["server"] and "deploy" in started["argv"], started
+    (run,) = world.notes("run")
+    assert run["server"] is None and run["attended"] is True, run
+    assert [each["server"] for each in world.notes("host")] == [None]
+
+
+def test_a_job_outlives_its_call_and_its_server_and_a_second_server_follows_it_from_its_offset(world) -> None:
+    world.told("hold")
+    (first,) = _calls(world, ("deploy", {"names": ["alpha"], "wait_seconds": 2}))
+    assert not first.is_error and "still running" in _text(first), _text(first)
+    job_id, since = _next(first)
+    job = jobs.find(world.jobs_dir, job_id)
+    assert job is not None
+    time.sleep(1)
+    assert jobs.state(job) == "running"
+
+    async def second(client):
+        listed = await client.call_tool("jobs", {})
+        refused = await client.call_tool("cancel", {"job": job_id})
+        held = jobs.state(job)
+        world.told("go")
+        return listed, refused, held, await client.call_tool("job", {"id": job_id, "since": since})
+
+    listed, refused, held, ended = _serve(world, second)
+    assert job_id in _text(listed) and "running" in _text(listed), _text(listed)
+    text = _text(refused)
+    assert refused.is_error and "by another agents' server" in text, text
+    assert _said(Line("cancel", {"job": job_id})) in text and held == "running"
+    said = _text(ended)
+    assert not ended.is_error and "succeeded" in said and "after the wait" in said and "hello" not in said, said
+
+
+def test_cancel_stops_a_run_this_server_started_and_the_worker_it_left_under_pid_1(world) -> None:
+    world.told("hold", "orphan")
+
+    async def script(client):
+        started = await client.call_tool("deploy", {"names": ["alpha"], "wait_seconds": 2})
+        for _ in range(200):
+            if (world.control / "orphan.pid").exists():
+                break
+            await asyncio.sleep(0.1)
+        return started, await client.call_tool("cancel", {"job": _next(started)[0]})
+
+    started, stopped = _serve(world, script)
+    job = jobs.find(world.jobs_dir, _next(started)[0])
+    assert job is not None
+    left = int((world.control / "orphan.pid").read_text())
+    text = _text(stopped)
+    assert not stopped.is_error and ": cancelled" in text, text
+    assert _ended(job)["outcome"] == "cancelled"
+    _until(lambda: not _alive(left), 60, f"the end of the worker {left}")
+
+
+def test_cancel_refuses_a_terminal_s_job_and_another_server_s_by_name(world) -> None:
+    made = [
+        jobs.create(world.jobs_dir, "deploy", "aw deploy alpha", "pve", [], starter, kind == "terminal")
+        for kind, starter in (
+            ("terminal", {"kind": "terminal"}),
+            ("detach", {"kind": "detach"}),
+            ("mcp", {"kind": "mcp", "server": OTHER}),
+        )
+    ]
+    try:
+        results = _calls(world, *[("cancel", {"job": job.id}) for job in made], ("cancel", {"job": "nothing"}))
+        refused = zip(made, results[:3], ("at a terminal", "at a terminal", "by another agents' server"), strict=True)
+        for job, result, by in refused:
+            text = _text(result)
+            assert result.is_error and f"job {job.id} was started {by}" in text, text
+            assert _said(Line("cancel", {"job": job.id})) in text, text
+            assert jobs.state(job) == "running"
+        assert results[-1].is_error and "is no job" in _text(results[-1]), _text(results[-1])
+        assert not any("cancel" in each["argv"] for each in world.notes("program"))
+    finally:
+        for job in made:
+            jobs.drop(job)
+
+
+def test_a_run_killed_with_sigkill_reads_lost(world) -> None:
+    world.told("hold")
+    (first,) = _calls(world, ("deploy", {"names": ["alpha"], "wait_seconds": 2}))
+    job = jobs.find(world.jobs_dir, _next(first)[0])
+    assert job is not None
+    os.kill(job.read()["pid"], signal.SIGKILL)
+    _ended(job)
+    (result,) = _calls(world, ("job", {"id": job.id}))
+    text = _text(result)
+    assert result.is_error and ": lost" in text and "without saying how" in text, text
+
+
+def test_a_person_s_stop_of_a_call_ends_the_run_and_any_other_end_of_it_leaves_it(world) -> None:
+    world.told("hold")
+    registered, config, refusal = mcp_serve.configured(world.args())
+    server = Server(config, refusal, world.env(), backend=mcp_serve.Program(registered))
+    argv = server.backend.command(server, "deploy", {"names": ["alpha"]})
+
+    async def script() -> tuple[jobs.Job, list[str]]:
+        ctx = Ctx("41")
+        job = await mcp_runs.started(server, "deploy", argv, ctx)
+        states = []
+        for reason in ("SdkError: Request timed out", "AbortError: user-cancel"):
+            followed = asyncio.create_task(mcp_runs.follow(server, ctx, job, 0, None))
+            await asyncio.sleep(1)
+            params = {"requestId": ctx.request_id, "reason": reason}
+            cancels.note(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": params}).encode())
+            followed.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await followed
+            await asyncio.sleep(2)
+            states.append(jobs.state(job) or "")
+        return job, states
+
+    job, states = asyncio.run(asyncio.wait_for(script(), 120))
+    assert states[0] == "running", states
+    assert _ended(job)["outcome"] == "cancelled"
+
+
+@pytest.mark.parametrize(("tool", "arguments"), [("install", {}), ("code", {"name": "alpha"}), ("init", {})])
+def test_install_code_and_init_each_start_a_detached_run(world, tool, arguments) -> None:
+    (result,) = _calls(world, (tool, arguments))
+    text = _text(result)
+    assert not result.is_error and ": succeeded" in text, text
+    job = jobs.find(world.jobs_dir, re.findall(r"job ([0-9a-f]{16})", text)[-1])
+    assert job is not None
+    record = _ended(job)
+    assert record["verb"] == tool and record["starter"]["kind"] == "mcp", record
+    assert [each["verb"] for each in world.notes("run")] == [tool]
+
+
+def test_deploy_s_refusals_and_the_branch_guard_come_before_anything_runs(world) -> None:
+    (world.control / "host.json").write_text(json.dumps(TWO_HOSTS))
+    nameless, unplaced = _calls(world, ("deploy", {}), ("deploy", {"names": ["alpha"]}))
+    assert nameless.is_error and _said(Line("deploy", {}, host_flag="")) in _text(nameless), _text(nameless)
+    assert unplaced.is_error and "more than one Proxmox host" in _text(unplaced), _text(unplaced)
+    env = {**os.environ, **GIT_ENV}
+    subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=world.checkout, env=env, check=True)
+    (branched,) = _calls(world, ("login", {"names": ["alpha"]}))
+    text = _text(branched)
+    assert branched.is_error and "on side at" in text and _said(Line("mcp", {"any_branch": True})) in text, text
+    assert world.notes("run") == []
+    assert not any("--detach" in each["argv"] for each in world.notes("program"))
+
+
+def test_the_server_s_variable_and_its_jobs_are_the_detached_run_s_own(monkeypatch) -> None:
+    assert mcp_runs.SERVER == detached.SERVER and mcp_runs.JOBS == paths.JOBS
+    monkeypatch.setattr(detached, "_RUNNING", False)
+    monkeypatch.setattr(detached, "_SERVER", None)
+    for given, starter in (
+        (OTHER, {"kind": "mcp", "server": OTHER}),
+        ("a server", {"kind": "detach"}),
+        (f"{OTHER}\n", {"kind": "detach"}),
+    ):
+        monkeypatch.setenv(detached.SERVER, given)
+        detached.begin()
+        assert detached.SERVER not in os.environ and detached.starter() == starter, given
+    detached.begin()
+    assert detached.starter() == {"kind": "detach"}

@@ -263,7 +263,8 @@ lib/claude_vm/cli/                aw, the program: the command line read against
                                   in a checkout, the launcher's install_env as a run; help.py, aw help's two
                                   levels from the table; reference.py, the command reference's tables from it;
                                   mcp_backend.py, the agents' tools' schemas and command lines, from the table;
-                                  mcp_serve.py, the agents' server over the program, which tools/aw-mcp starts
+                                  mcp_serve.py, the agents' server over the program, which tools/aw-mcp starts;
+                                  mcp_runs.py, its tools that change something, each aw <verb> --detach followed
 lib/claude_vm/engine/             the workflows, one module a verb, in place of the playbooks; record.py, a VM's record,
                                   typed, read from its notes and written there under Proxmox's digest; certificate.py,
                                   the API's certificate worked out with no credential: an anchor where the computer's
