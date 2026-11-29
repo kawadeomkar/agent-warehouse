@@ -845,7 +845,8 @@ had before the run, a report and a failure said above and left there, the stoppi
 saying so, the summary and then NEXT STEPS once; 300 reports said above with nobody reading and a Ctrl-C typed before
 the terminal has read any, each still on the screen; a SIGTERM or a SIGHUP at a random moment while events flow, no
 frame's remains left and no line said above lost; a
-question asked aside, and one that ends with the echo and the line mode off, the terminal as found after the run; piped, a line as each step ends, and into a reader that leaves after the first line, the run's
+question asked aside, and one that ends with the echo and the line mode off, the terminal as found after the run but
+`PENDIN`, which macOS's kernel sets as the line mode comes back on and only a read clears; piped, a line as each step ends, and into a reader that leaves after the first line, the run's
 own status; with `-v`, each event a line; in its own process, with a clock of its own, that what a run says off a
 terminal is exactly what the view gives after each event, a refused event said once with the run going on, a person's
 stop reaching the model, what an event says and standard error's lines said whole with a signal meanwhile delivered

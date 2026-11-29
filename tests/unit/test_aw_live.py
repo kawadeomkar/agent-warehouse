@@ -466,18 +466,27 @@ sys.exit(runs.run(draft, body))
 
 # At a pseudo-terminal: the run as a child in the terminal's foreground group, and once it has ended, whether the
 # terminal echoes, how the run ended, and whether the terminal's settings are those it had before the run, as one line
-# of JSON. A Ctrl-C typed reaches both: this one takes it with a handler that does nothing, never SIG_IGN, which the run
-# would inherit (as tests/unit/test_aw_attached.py's).
+# of JSON, with the fields that differ. A Ctrl-C typed reaches both: this one takes it with a handler that does nothing,
+# never SIG_IGN, which the run would inherit (as tests/unit/test_aw_attached.py's).
+# The settings are compared but PENDIN, the kernel's own mark on macOS: a change that turns the line mode back on sets
+# it, whatever the settings made say, and only a read of the terminal clears it, so a run that puts back the settings
+# it found after a question left the line mode off reads back with it; Linux never sets it.
 WATCHES = r"""
 import json, signal, subprocess, sys, termios
 signal.signal(signal.SIGINT, lambda *_: None)
-before = termios.tcgetattr(0)
+def read():
+    settings = termios.tcgetattr(0)
+    settings[3] &= ~termios.PENDIN
+    return settings
+before = read()
 run = subprocess.Popen(sys.argv[1:])
 status = run.wait()
-after = termios.tcgetattr(0)
-print(json.dumps({"echo": bool(after[3] & termios.ECHO), "status": status, "same": after == before}), flush=True)
+after = read()
+apart = [[field, repr(was), repr(now)] for field, (was, now) in enumerate(zip(before, after)) if was != now]
+said = {"echo": bool(after[3] & termios.ECHO), "status": status, "same": after == before, "apart": apart}
+print(json.dumps(said), flush=True)
 """
-WATCHED = re.compile(rb'\{"echo": (true|false), "status": (-?\d+), "same": (true|false)\}')
+WATCHED = re.compile(rb'\{"echo": (true|false), "status": (-?\d+), "same": (true|false), "apart": ')
 # The run's Python: isolated, as every run of the engine's is, and in UTF-8 whatever the locale (-I ignores PYTHONUTF8).
 CHILD = [sys.executable, "-I", "-X", "utf8", "-c", RUN]
 # A canned run's pauses: a moment between two events, and a longer one where the run would be at work, for the
@@ -825,7 +834,8 @@ def test_a_question_has_the_region_aside_found_by_the_runs_job(home, tmp_path) -
 def test_a_question_that_ends_with_the_echo_off_leaves_the_terminal_as_found_after_the_run(home, tmp_path) -> None:
     # The view's end puts back the settings the region read once the question ended, which such a question left
     # changed; the ladder puts the terminal back as the run found it after the run's end is said, so its are the last
-    # (review/code/C11.md, "For C10"). _at_a_terminal holds every setting to those before the run.
+    # (review/code/C11.md, "For C10"). _at_a_terminal holds every setting to those before the run, but macOS's PENDIN,
+    # which its kernel sets as the line mode comes back on (WATCHES).
     _events(tmp_path, canned.ONE_TO_CONFIGURE)
     seen = _at_a_terminal(home, tmp_path, "aside-quiet")
     ran, kept = seen.ran, seen.kept
