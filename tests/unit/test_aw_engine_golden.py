@@ -430,6 +430,17 @@ def test_an_aged_owned_is_deleted_and_never_written_and_a_built_one_never_writes
     assert 9300 not in lab.vms()
 
 
+def test_a_build_another_computer_stamped_ahead_of_this_clock_is_fresh(lab) -> None:
+    ahead, far = "2026-11-28T12:00:05Z", "2026-11-28T13:00:00Z"
+    build = {"kind": "build", "uuid": "{uuid}", "job": ANOTHER_JOB, "built": ahead}
+    lab.plant(9320, BUILD_PREFIX + "a" * 12, {**build, "key": "a" * 64}, tags="agent-warehouse-build")
+    lab.plant(9321, BUILD_PREFIX + "b" * 12, {**build, "key": "b" * 64}, tags="agent-warehouse-build")
+    lab.plant(9322, BUILD_PREFIX + "c" * 12, {**build, "key": "c" * 64, "built": far}, tags="agent-warehouse-build")
+    found = golden.leftovers(lab.host, "b" * 64, at=NOW)
+    assert found.busy and found.deleted == (9322,), found
+    assert {9320, 9321} <= set(lab.vms()) and 9322 not in lab.vms()
+
+
 def test_images_with_no_record_of_this_engine_s_older_than_every_limit_are_left_with_nothing_but_gets(lab) -> None:
     """A golden or a build VM is this engine's by its record alone (the clean slate's decision 4): today's records, no
     record, and a copy of an engine golden's record on a VM it was cloned to are never selected, collected or deleted,
