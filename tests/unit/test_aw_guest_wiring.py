@@ -141,7 +141,7 @@ def test_each_setting_is_the_row_today_s_wiring_reaches_the_variable_from_and_no
         assert source.kind == SETTING and registry.row(str(source.setting)).home == "run"
     assert set(PLAY) == {"configure_wait_for_cloud_init"}
     # Each setting's row is read for the whole fleet: one value for every machine of the run.
-    for _name, row in ours:
+    for _, row in ours:
         assert registry.row(row).scope == "global", row
 
 

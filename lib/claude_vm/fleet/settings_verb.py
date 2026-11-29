@@ -901,7 +901,7 @@ def _changes(
 def _moved(read: Read, layers: overrides.Layers, now: overrides.Layers, changes: Sequence[tuple]) -> list[str]:
     """Each file the changes are written in that another write changed since layers was read, as a sentence names it."""
     moved = []
-    for row, _value in changes:
+    for row, _ in changes:
         file, digest = _file(read, layers, row)
         if digest != _file(read, now, row)[1] and file not in moved:
             moved.append(file)

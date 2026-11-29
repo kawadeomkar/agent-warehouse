@@ -737,7 +737,7 @@ class _Ladder:
 
         while True:
             try:
-                for child, _signum in children.asking(self.job):
+                for child, _ in children.asking(self.job):
                     if child in self.asked:
                         continue
                     self.asked.add(child)

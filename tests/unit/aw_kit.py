@@ -628,7 +628,7 @@ def _files(path: Path) -> Iterator[Path]:
     if path.is_file() and not path.is_symlink():
         yield path
     elif path.is_dir() and not path.is_symlink():
-        for root, _dirs, files in os.walk(path):
+        for root, _, files in os.walk(path):
             for name in sorted(files):
                 file = Path(root) / name
                 if file.is_file() and not file.is_symlink():

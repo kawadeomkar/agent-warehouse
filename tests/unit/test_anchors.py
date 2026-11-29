@@ -209,7 +209,7 @@ def _literals(source: str, escaping: bool) -> list[tuple[int, str, bool]]:
     """Each string literal of ``source`` as Jinja's lexer finds it: where it starts in ``source``, its text, and whether
     Ansible escapes it first - with ``escaping``, the rule of a value Ansible templates, one inside {{ }}."""
     found, at, inside = [], 0, False
-    for _lineno, token, raw in JINJA.lexer.tokeniter(source, None):
+    for _, token, raw in JINJA.lexer.tokeniter(source, None):
         at = source.index(raw, at)
         if token == "variable_begin":
             inside = True
@@ -268,7 +268,7 @@ def _escape_findings(path: Path, root: Path = REPO) -> list[str]:
         ]
     found = []
     for line, source, escaping in sources:
-        for _at, raw, escaped in _literals(source, escaping):
+        for _, raw, escaped in _literals(source, escaping):
             if not escaped and set(re.findall(r"\\(.)", raw[1:-1], re.S)) - KEPT:
                 found.append(f"{line}: {raw[:100]}")
     return found

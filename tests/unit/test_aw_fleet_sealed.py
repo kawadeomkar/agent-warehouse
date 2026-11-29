@@ -85,7 +85,7 @@ def _where() -> paths.Home:
 
 def _nowhere(root: Path, values: list[str]) -> None:
     """No file under root holds any of values in clear."""
-    for folder, _dirs, names in os.walk(root):
+    for folder, _, names in os.walk(root):
         for name in names:
             found = Path(folder) / name
             if found.is_symlink() or not found.is_file():
