@@ -72,8 +72,9 @@ def awaited(record: dict) -> dict | None:
     return None
 
 
-def logged(record: dict, since: int) -> tuple[str, int]:
-    """The whole lines of the record's text log from byte since, and the byte after them: none where it has no log."""
+def logged(record: dict, since: int, ended: bool = False) -> tuple[str, int]:
+    """The whole lines of the record's text log from byte since, and the byte after them: none where it has no log. A
+    line with no newline within MOST is cut there, and where the run has ended its last line is said without one."""
     path = record.get("log")
     if not isinstance(path, str) or not path:
         return "", since
@@ -83,8 +84,10 @@ def logged(record: dict, since: int) -> tuple[str, int]:
             data = log.read(MOST)
     except OSError:
         return "", since
-    whole = data[: data.rfind(b"\n") + 1]
-    return whole.decode("utf-8", "replace"), since + len(whole)
+    cut = data.rfind(b"\n") + 1
+    whole = data if ended or (not cut and len(data) >= MOST) else data[:cut]
+    text = whole.decode("utf-8", "replace")
+    return text if text.endswith("\n") or not text else text + "\n", since + len(whole)
 
 
 def named(record: dict, key: object) -> str:
@@ -320,7 +323,7 @@ async def follow(
         while True:
             state = _state(job)
             record = job.read()
-            text, at = logged(record, at)
+            text, at = logged(record, at, state not in (None, *RUNNING))
             for line in text.splitlines():
                 lines.append(line)
                 if line.strip():

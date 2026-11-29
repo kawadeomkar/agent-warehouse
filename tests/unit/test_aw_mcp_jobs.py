@@ -13,9 +13,9 @@ child of the run carries and no read is given; the job outlives its call and its
 follows it from the offset, and refuses to cancel it; a run whose machine another holds is refused with the program's
 sentence; job, cancel and jobs refuse a jobs store newer than the program reads; cancel stops a run this server started,
 a worker it left under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost;
-a failed run's error stays under the result's limit; a person's stop of a call stops the run and any other end of it
-leaves it; install, code and init each start a detached run; and deploy's refusals and the branch guard come before
-anything runs.
+a failed run's error stays under the result's limit; the log's last line is said at the run's end, and a line past the
+most read at once cut; a person's stop of a call stops the run and any other end of it leaves it; install, code and init
+each start a detached run; and deploy's refusals and the branch guard come before anything runs.
 """
 
 from __future__ import annotations
@@ -536,6 +536,20 @@ def test_deploy_s_refusals_and_the_branch_guard_come_before_anything_runs(world)
     assert branched.is_error and "on side at" in text and _said(Line("mcp", {"any_branch": True})) in text, text
     assert world.notes("run") == []
     assert not any("--detach" in each["argv"] for each in world.notes("program"))
+
+
+def test_the_log_s_last_line_is_said_at_the_end_and_a_line_past_most_is_cut(tmp_path, monkeypatch) -> None:
+    # Review 119, Later 1: a last line with no newline, and a line longer than the most read at once.
+    monkeypatch.setattr(mcp_runs, "MOST", 16)
+    log = tmp_path / "run.log"
+    record = {"log": str(log)}
+    log.write_bytes(b"first\nTAIL-NO-NEWLINE")
+    assert mcp_runs.logged(record, 0) == ("first\n", 6)
+    assert mcp_runs.logged(record, 6) == ("", 6)
+    assert mcp_runs.logged(record, 6, ended=True) == ("TAIL-NO-NEWLINE\n", 21)
+    log.write_bytes(b"x" * 40 + b"\nafter\n")
+    assert mcp_runs.logged(record, 0) == ("x" * 16 + "\n", 16)
+    assert mcp_runs.logged(record, 32) == ("x" * 8 + "\nafter\n", 47)
 
 
 def test_the_server_s_variable_and_its_jobs_are_the_detached_run_s_own(monkeypatch) -> None:
