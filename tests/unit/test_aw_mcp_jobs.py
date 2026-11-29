@@ -60,6 +60,9 @@ TWO_HOSTS = {
     "hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}],
     "where": {"unplaced": ["alpha"]},
 }
+# How long one call may take: a cancel follows its run for up to mcp_runs.CANCEL_FOLLOWED, after aw cancel's own wait.
+CALL_WITHIN = 30
+CANCEL_WITHIN = 90
 FOLLOW = re.compile(r'job\(id="([0-9a-f]{16})", since=([0-9]+)\)')
 
 STANDIN = r"""
@@ -301,9 +304,17 @@ def _serve(world: World, script, within: float = 170):
     return asyncio.run(asyncio.wait_for(_client(world, script), within))
 
 
+async def _call(client, name: str, arguments: dict, within: float = CALL_WITHIN):
+    """One tool call, bounded: a call that hangs fails the test naming the call."""
+    try:
+        return await asyncio.wait_for(client.call_tool(name, arguments), within)
+    except TimeoutError:
+        pytest.fail(f"the call {name}({arguments}) did not answer within {within} s")
+
+
 def _calls(world: World, *calls: tuple[str, dict]) -> list:
     async def script(client):
-        return [await client.call_tool(name, arguments) for name, arguments in calls]
+        return [await _call(client, name, arguments) for name, arguments in calls]
 
     return _serve(world, script)
 
@@ -338,10 +349,10 @@ def test_a_deploy_returns_at_the_record_s_wait_and_job_reads_on_to_the_end(world
     (world.control / "wait").write_text(PAGE + "\n")
 
     async def script(client):
-        waited = await client.call_tool("deploy", {"names": ["alpha"]})
+        waited = await _call(client, "deploy", {"names": ["alpha"]})
         world.told("go")
         job_id, since = _next(waited)
-        return waited, await client.call_tool("job", {"id": job_id, "since": since})
+        return waited, await _call(client, "job", {"id": job_id, "since": since})
 
     waited, ended = _serve(world, script)
     text = _text(waited)
@@ -371,8 +382,8 @@ def test_a_run_whose_machine_another_run_holds_is_refused_with_the_program_s_sen
     world.told("hold")
 
     async def script(client):
-        first = await client.call_tool("deploy", {"names": ["alpha"], "wait_seconds": 2})
-        return first, await client.call_tool("deploy", {"names": ["alpha"]})
+        first = await _call(client, "deploy", {"names": ["alpha"], "wait_seconds": 2})
+        return first, await _call(client, "deploy", {"names": ["alpha"]})
 
     first, second = _serve(world, script)
     job_id, _ = _next(first)
@@ -392,11 +403,11 @@ def test_a_job_outlives_its_call_and_its_server_and_a_second_server_follows_it_f
     assert jobs.state(job) == "running"
 
     async def second(client):
-        listed = await client.call_tool("jobs", {})
-        refused = await client.call_tool("cancel", {"job": job_id})
+        listed = await _call(client, "jobs", {})
+        refused = await _call(client, "cancel", {"job": job_id})
         held = jobs.state(job)
         world.told("go")
-        return listed, refused, held, await client.call_tool("job", {"id": job_id, "since": since})
+        return listed, refused, held, await _call(client, "job", {"id": job_id, "since": since})
 
     listed, refused, held, ended = _serve(world, second)
     assert job_id in _text(listed) and "running" in _text(listed), _text(listed)
@@ -411,12 +422,12 @@ def test_cancel_stops_a_run_this_server_started_and_the_worker_it_left_under_pid
     world.told("hold", "orphan")
 
     async def script(client):
-        started = await client.call_tool("deploy", {"names": ["alpha"], "wait_seconds": 2})
+        started = await _call(client, "deploy", {"names": ["alpha"], "wait_seconds": 2})
         for _ in range(200):
             if (world.control / "orphan.pid").exists():
                 break
             await asyncio.sleep(0.1)
-        return started, await client.call_tool("cancel", {"job": _next(started)[0]})
+        return started, await _call(client, "cancel", {"job": _next(started)[0]}, CANCEL_WITHIN)
 
     started, stopped = _serve(world, script)
     job = jobs.find(world.jobs_dir, _next(started)[0])
