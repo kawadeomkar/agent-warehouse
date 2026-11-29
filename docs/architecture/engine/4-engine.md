@@ -996,8 +996,9 @@ files a person reads on the VM later, never this run's own lines, which are the 
 (`code_program`), the editors' plans take it (`OpenInputs.program`) and hand it on - to the Claude terminal's helper
 as one more argument, before `--session`, and to the shared helper, which takes no arguments
 (`test_code_session.py`), in Zed's task's environment (`AGENT_WAREHOUSE_PROGRAM`) - and `session_notes.py` reads it
-from the notes' "written by" line; today's `code.yml`
-gives none, and each says `just` by default, so what today's product writes does not change by a byte; Zed's marker
+from the notes' "written by" line, these two taking `aw` or `just`, the word whole, and `just` for any other value
+(`test_aw_session_notes.py`); today's `code.yml` gives none, and each says `just` by default, so what today's product
+writes does not change by a byte; Zed's marker
 keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
 as arguments, run by one function (`Opening.on_machine`); every command here one of `HERE`'s, by `Opening.here`. The
