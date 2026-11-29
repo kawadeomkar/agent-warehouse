@@ -220,9 +220,9 @@ def test_the_build_vm_never_carries_the_label_and_no_password_reaches_it(lab, mo
     assert tagged and all(call["params"]["tags"] == "agent-warehouse-build" for call in tagged), tagged
     assert not [call for call in lab.asked() if "cipassword" in call["params"]]
     clones = [call for call in lab.asked() if call["path"].endswith("/clone")]
-    assert [call["params"]["description"] for call in clones] == [golden.CLONE_NOTES]
+    assert [call["params"]["description"] for call in clones] == [ownership.build_notes(JOB)]
     assert [(call["params"]["full"], call["params"]["pool"]) for call in clones] == [("1", ENGINE_POOL)]
-    assert block.parse(golden.CLONE_NOTES) is None
+    assert block.parse(ownership.build_notes(JOB)) is None
     noted = [block.parse(call["params"].get("description", "")) for call in lab.asked() if call["method"] == "PUT"]
     assert [fields["kind"] for fields in noted if fields] == ["build", "golden"]
 
@@ -380,19 +380,52 @@ def test_a_pool_that_cannot_be_read_is_a_line_and_never_a_raise(lab, monkeypatch
     assert any("could not be built" in line for line in built.said) and not lab.named(PREFIX, BUILD_PREFIX)
 
 
-def test_a_clone_whose_task_is_lost_is_deleted_all_the_same(lab, monkeypatch) -> None:
+def _lose_the_clone(lab: Lab, monkeypatch, *, always: bool = False, then=None) -> None:
+    """The clone's follow made to fail once its clone has ended, the first time or every time, then run first."""
     following = Proxmox.follow
+    lost: list[int] = []
 
-    def lost(self, task, *args, **kwargs):
+    def losing(self, task, *args, **kwargs):
         ended = following(self, task, *args, **kwargs)
-        if task.kind == "clone":
+        if task.kind == "clone" and (always or not lost):
+            lost.append(task.vmid)
+            if then is not None:
+                then(task.vmid)
             raise TaskTimedOut(task, 1.0)
         return ended
 
-    monkeypatch.setattr(Proxmox, "follow", lost)
+    monkeypatch.setattr(Proxmox, "follow", losing)
+
+
+def test_a_clone_whose_task_is_lost_is_deleted_all_the_same(lab, monkeypatch) -> None:
+    _lose_the_clone(lab, monkeypatch)
     built = _build(lab, monkeypatch, _select(lab))
     assert built.made is None and any(line.endswith("is deleted.") for line in built.said), built.said
     assert not lab.named(PREFIX, BUILD_PREFIX)
+
+
+def test_a_clone_never_seen_to_end_is_left_named_and_nothing_is_deleted(lab, monkeypatch) -> None:
+    """A clone whose task is followed again and still not seen to end OK is no VM the run knows it made: it is left,
+    its VMID named for a person to look at."""
+    _lose_the_clone(lab, monkeypatch, always=True)
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and [vm["vmid"] for vm in lab.named(BUILD_PREFIX)] == [9001], built.said
+    assert any("VMID 9001" in line and "nothing is deleted" in line for line in built.said), built.said
+    assert not [path for method, path in lab.writes() if method == "DELETE"]
+
+
+def test_a_person_s_vm_at_the_lost_clone_s_vmid_is_never_deleted(lab, monkeypatch) -> None:
+    """Review 118b's p9: the VM at the lost clone's VMID is a person's, with no record and not the line the run's clone
+    carries: built() never owns it, so it is left."""
+
+    def a_person_s(vmid: int) -> None:
+        _pve(lab.base, "DELETE", f"nodes/pve/qemu/{vmid}")
+        lab.plant(vmid, "persons-vm")
+
+    _lose_the_clone(lab, monkeypatch, then=a_person_s)
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and lab.vms()[9001]["name"] == "persons-vm", built.said
+    assert any("(VMID 9001) was not deleted" in line for line in built.said), built.said
 
 
 def test_an_aged_owned_is_deleted_and_never_written_and_a_built_one_never_writes_a_fleet_s_record(lab) -> None:
@@ -416,7 +449,9 @@ def test_an_aged_owned_is_deleted_and_never_written_and_a_built_one_never_writes
         with pytest.raises(TypeError):
             write()
     assert lab.writes() == before
-    clone = client.clone("pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=golden.CLONE_NOTES)
+    clone = client.clone(
+        "pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=ownership.build_notes(JOB)
+    )
     client.follow(clone)
     built = fleet.built(next(each for each in fleet.members(lab.host) if each.vmid == 9401), job=JOB, clone=clone)
     since = lab.writes()
@@ -484,10 +519,19 @@ def test_the_roads_a_build_takes_are_ownership_s_and_owned_still_refuses_a_build
     each judged of what was read: owned() still refuses a build VM and a golden, and none of the three takes a VM of the
     fleet, another run's build VM where its own is asked for, or a copy."""
     client = lab.host.client
-    clone = client.clone("pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=golden.CLONE_NOTES)
+    clone = client.clone(
+        "pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=ownership.build_notes(JOB)
+    )
     client.follow(clone)
+    another = client.clone("pve", 9000, 9402, "another", ENGINE_POOL, description=ownership.build_notes(ANOTHER_JOB))
+    client.follow(another)
+    words = client.clone("pve", 9000, 9403, "words", ENGINE_POOL, description="a person's words")
+    client.follow(words)
     fresh = {member.vmid: member for member in _members(lab)}
     assert ownership.built(fresh[9401], job=JOB, clone=clone).vmid == 9401
+    for vmid, task in ((9402, another), (9403, words), (9401, clone)):
+        with pytest.raises(ownership.NotOwned, match="nor the one line the asking run's clone gave"):
+            ownership.built(fresh[vmid], job=JOB if vmid != 9401 else ANOTHER_JOB, clone=task)
     with pytest.raises(ownership.NotOwned, match="no record of a golden's or a build's"):
         ownership.aged(fresh[9401])
     uuid = lab.config(9401)["smbios1"].removeprefix("uuid=")
@@ -520,7 +564,9 @@ def test_the_image_writer_writes_a_build_s_or_a_golden_s_record_alone(lab) -> No
     """engine/record.py's image writes a build's or a golden's record naming the VM's own UUID as its whole notes: a
     VM's record, or one naming another UUID, is refused with nothing sent."""
     client = lab.host.client
-    clone = client.clone("pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=golden.CLONE_NOTES)
+    clone = client.clone(
+        "pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=ownership.build_notes(JOB)
+    )
     client.follow(clone)
     target = next(each for each in fleet.members(lab.host) if each.vmid == 9401)
     owned = fleet.built(target, job=JOB, clone=clone)

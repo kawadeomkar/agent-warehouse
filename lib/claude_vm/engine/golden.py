@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from .. import proxmox
 from ..pve.answers import ProxmoxError, Task, VmConfig
 from ..pve.client import Denied, Exists
-from ..pve.ownership import BUILD, GOLDEN
+from ..pve.ownership import BUILD, GOLDEN, build_notes
 from ..schema.patterns import full
 from ..text import one_line
 from ..vendors.transport import TransportError
@@ -58,7 +58,7 @@ SSHD = 180.0
 PAUSE = 2.0
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 GIB = 1024**3
-CLONE_NOTES = "A golden image's build VM, which no fleet command reaches."
+LANDING = 120.0
 
 
 class Failed(Exception):
@@ -349,7 +349,8 @@ def _room(host: Any, node: str) -> str:
 
 @dataclasses.dataclass
 class _Building:
-    """One build in one run: its run, host, route and what it builds; the clone's task and the Owned once made."""
+    """One build in one run: its run, host, route and what it builds; the clone's task, whether its follow ended OK
+    (landed), and the Owned once made."""
 
     ctx: Any
     host: Any
@@ -357,6 +358,7 @@ class _Building:
     want: Wanted
     at: Callable[[], str]
     task: Task | None = None
+    landed: bool = False
     owned: fleet.Owned | None = None
 
     async def call(self, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -397,10 +399,11 @@ class _Building:
                         self.host.pool,
                         full=True,
                         storage=storage,
-                        description=CLONE_NOTES,
+                        description=build_notes(self.ctx.job.id),
                     )
                     self.task = task
                     await self.call(self.client.follow, task, None, None)
+                    self.landed = True
                 except Exists:
                     self.task = None
                     continue
@@ -490,6 +493,16 @@ class _Building:
         if self.task is None:
             return ""
         vmid = self.task.vmid
+        if not self.landed:
+            try:
+                await self.call(self.client.follow, self.task, LANDING, None)
+            except (ProxmoxError, TransportError) as error:
+                return (
+                    f"The build VM's clone at VMID {vmid} was not seen to end ({one_line(fleet.sentence(error), 300)}):"
+                    " nothing is deleted. A person looks at it in Proxmox and deletes it once its clone has ended,"
+                    " where it is this run's build VM."
+                )
+            self.landed = True
         try:
             target = await self._target()
             if target.template:
