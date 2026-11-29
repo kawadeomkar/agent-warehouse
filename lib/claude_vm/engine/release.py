@@ -64,6 +64,9 @@ HAND = (
     " valid until revoked - at https://github.com/settings/tokens if it is a personal access token, or under GitHub CLI"
     " at https://github.com/settings/applications, which signs out every gh you have"
 )
+UNREAD = (
+    "its node could not be read ({why}), so it was not logged out: delete its device {where}, or its login stays valid"
+)
 GONE = (
     "logged out; Tailscale had no such device (HTTP 404) - it was gone already, or is in a tailnet the API credential"
     " does not reach"
@@ -141,6 +144,11 @@ def _why(result: object) -> str:
     return said or (ts_step.failure(result) if not isinstance(result, runner.Done) else "no reason given")
 
 
+def _unread(result: runner.Result | None, said: str) -> str:
+    """Why a read failed: said where its command ended well yet answered nothing readable, else how it ended."""
+    return said if result is None or _done(result) else ts_step.failure(result).rstrip(".")
+
+
 def left(api: Api, hostname: str) -> str:
     """What is left of a VM deleted unreleased, for the person to remove by hand."""
     return LEFT.format(where=api.where, hostname=hostname)
@@ -167,12 +175,18 @@ async def claude(machine: Machine, stopped: Sequence[str], service: str, method:
     (remote_control.py's AUTH), signed out as the machine's user."""
     clauses = [STOPPED] if f"{service}.service" in stopped else []
     found = await machine.run(_sh(CLAUDE_AUTH, method, "status"))
-    lines = getattr(found, "lines", ()) if isinstance(found, runner.Done) else ()
+    lines = found.lines if isinstance(found, runner.Done) else ()
+    if lines == ("absent",) and _done(found):
+        return Released(CLAUDE, "; ".join(clauses))
     try:
-        status = json.loads("\n".join(lines)) if lines and lines[0].startswith("{") else {}
+        status = json.loads("\n".join(lines)) if lines and lines[0].startswith("{") else None
     except ValueError:
-        status = {}
-    if isinstance(status, dict) and status.get("loggedIn") is True:
+        status = None
+    if not (isinstance(status, dict) and isinstance(status.get("loggedIn"), bool)):
+        why = _unread(found, "it gave no JSON")
+        clauses.append(f"its login could not be read ({why}), so claude was not signed out")
+        return Released(CLAUDE, "; ".join(clauses), True)
+    if status["loggedIn"]:
         out = await machine.run(_sh(CLAUDE_AUTH, method, "logout"))
         clauses.append("signed out" if _done(out) else f"could not sign out ({_why(out).rstrip('.')})")
     return Released(CLAUDE, "; ".join(clauses))
@@ -188,7 +202,10 @@ async def github(machine: Machine, vault_token: Secret | None) -> Released:
     held = await machine.run(_sh(gh_step.STORED))
     words = dict(line.split(" ", 1) for line in getattr(held, "lines", ()) if " " in line) if _done(held) else {}
     stored = words.get("digest", "")
-    if not DIGEST.fullmatch(stored):
+    if set(words) != {"kind", "digest"} or not (stored == "none" or DIGEST.fullmatch(stored)):
+        why = _unread(held, "its digest is not one")
+        return Released(GITHUB, f"the token gh holds could not be read ({why}), so gh was not signed out", True)
+    if stored == "none":
         return Released(GITHUB, "")
     marker = await machine.run(_sh(READ, DEVICE_MARKER))
     mark = marker.lines[0].strip() if _done(marker) and marker.lines else ""
@@ -224,10 +241,14 @@ async def tailscale(machine: Machine, api: Api, others: Sequence[str]) -> Releas
     import asyncio
 
     daemon = await machine.run(_sh(START_DAEMON, UNIT), as_root=True)
-    unit = _done(daemon) and daemon.lines == ("present",)
+    if not (_done(daemon) and daemon.lines in (("present",), ("absent",))):
+        why = _unread(daemon, "it said neither present nor absent")
+        return Released(TAILSCALE, UNREAD.format(why=why, where=api.where), True)
     result, state = await _settled(machine)
     if state is None:
-        if unit:
+        if not isinstance(result, runner.Done) or result.status == 0:
+            return Released(TAILSCALE, UNREAD.format(why=_unread(result, "it gave no JSON"), where=api.where), True)
+        if daemon.lines == ("present",):
             return Released(TAILSCALE, DAEMON_DOWN.format(where=api.where), True)
         return Released(TAILSCALE, "")
     joined = state.get("HaveNodeKey") is True
