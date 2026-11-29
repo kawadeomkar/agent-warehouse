@@ -543,6 +543,7 @@
       vars:
         init_setting_key: github_username
         init_setting_value: "{{ init_answers.github_user }}"
+        init_setting_unset: ["", "{{ init_github_placeholder }}"]
       when: (init_ask | bool or init_given.github_user is defined) and init_answers.github_user is defined
 
     # -------------------------------------------------------------- Tailscale ---

@@ -525,6 +525,43 @@ def test_given_values_that_differ_from_set_ones_fail_and_write_nothing(tmp_path:
     assert _snapshot(files) == before
 
 
+@pytest.mark.parametrize(
+    "line",
+    ["github_username: your-github-username\n", 'github_username: ""\n', "github_username:\n"],
+    ids=["the-example", "empty", "nothing"],
+)
+def test_a_username_still_the_examples_is_asked_and_written_over_on_its_line(tmp_path: Path, line: str) -> None:
+    """local.yml's github_username line, uncommented but still unset, is replaced: never a second line."""
+    files = _files(tmp_path)
+    local = Path(files["init_local_file"])
+    local.write_text(local.read_text().replace(GITHUB_EXAMPLE, line))
+    before = local.read_text()
+    report = _init(tmp_path, files, {"init_given": _every_value_given(tmp_path)})
+    assert report["rc"] == 0, _failures(report)
+    assert local.read_text() == before.replace(line, GITHUB_LINE)
+    (tmp_path / "asked").mkdir()
+    asked = _files(tmp_path / "asked")
+    Path(asked["init_local_file"]).write_text(before)
+    given = {"host": "pve.lan", "token_secret_file": str(_secret_file(tmp_path))}
+    steps = [(GITHUB_PROMPT, b"octocat\n"), (TAILSCALE_PROMPT, b"\n")]
+    rc, output, _ = _init_at_a_terminal(tmp_path, asked, steps, {"init_given": given})
+    assert rc == 0, output
+    assert "USER INPUT REQUIRED" in output
+    assert Path(asked["init_local_file"]).read_text() == before.replace(line, GITHUB_LINE)
+
+
+def test_a_username_truly_set_is_never_written_over(tmp_path: Path) -> None:
+    files = _files(tmp_path)
+    local = Path(files["init_local_file"])
+    local.write_text(local.read_text().replace(GITHUB_EXAMPLE, 'github_username: "monalisa"\n'))
+    before = _snapshot(files)
+    report = _init(tmp_path, files, {"init_given": _every_value_given(tmp_path)})
+    assert report["rc"] != 0
+    failure = "\n".join(_failures(report).values())
+    assert "--github-user octocat, but inventory/group_vars/all/local.yml already sets monalisa." in failure
+    assert _snapshot(files) == before
+
+
 def test_a_scripted_run_given_some_values_writes_them_and_fails_naming_the_rest(tmp_path: Path) -> None:
     files = _files(tmp_path)
     given = {"token_user": "ansible@pve", "token_name": "claude", "token_secret_file": str(_secret_file(tmp_path))}
