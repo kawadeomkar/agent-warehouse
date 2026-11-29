@@ -774,6 +774,9 @@ STARTERS = {
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
     " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
+    " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
+    " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, the standard

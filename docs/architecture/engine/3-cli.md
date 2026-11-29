@@ -327,7 +327,7 @@ Python's, `just`'s or Claude Code's, no `LOG_DIR`, and no proxy (`HTTPS_PROXY`, 
 case), since any project's settings set the session's environment and a proxy named there would carry the run's every
 request, the token's among them: a run of the server's reaches the network as `network_proxy` says, and a proxy that
 needs a user and password is a terminal's alone. Its standard input is `/dev/null`, its session its own, its signals at
-their defaults. It lists the reads alone: `status`, `settings` and `hosts`, today's tools with their bodies unchanged
+their defaults. It lists the reads, and the run tools below: `status`, `settings` and `hosts`, today's tools with their bodies unchanged
 and the table's schemas; `logs`, which takes the table's job; and `log`, which reads one job's text log through `aw
 logs <job>`, by the job's ID or by its log's name, whose job the list `aw logs` prints names (`job_of_log`), a part at
 a time as today's `log` does. Every result is today's `results.py`'s, under 40 000 characters with the note that text
@@ -339,3 +339,25 @@ could set, `ANSIBLE_ARGS` and the proxies among them, its standard input, sessio
 job and by a name, a part at a time, and the names refused; a warning on standard error; a change to what the server
 runs; the refusals of a command line; the variables equal to the engine's own; and, in a process of its own, that
 building the server and answering each read loads none of the engine's modules.
+
+**The run tools: `cli/mcp_runs.py`.** `deploy`, `login`, `code`, `install` and `init`, each with the table's schema,
+start `aw <verb> --detach` with the call's words as a child of the server's (standard input `/dev/null`, a session of
+its own, the signals at their defaults, today's allow list), `--attended` as today's server works it out, and one
+variable more, `AGENT_WAREHOUSE_MCP_SERVER`: the server's own ID, sixteen hex digits `Program` makes at the server's
+start, which the run takes out of its environment and writes as its job's starter, `{"kind": "mcp", "server": <id>}`
+(16.8's detached run). No person's command line gives it: `--detach` at a terminal writes `detach`. The starter says the
+job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s `jobs/`:
+each line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait for the
+person that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or
+`wait_seconds`. A wait returns the job's ID and the offset to go on from, `job(id, since)`; the end returns what the
+log said in the call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the
+call's error. A person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a run this server started
+by `aw cancel <job>` run as a child and left to end it, and a stop before the job is said is the starter's Ctrl-C;
+any other end of the call leaves the run, which outlives the call and the server. `jobs` is `aw logs`'s list, and
+`job` follows any job of the state folder; `cancel` stops only a job whose starter is this server by its ID, a
+terminal's or another server's refused by name with the line that stops it at a terminal, and follows it to its end.
+Before any child starts, the refusals of today's server hold, said with `aw`'s lines: the branch guard (`main` with no
+tracked change, unless `aw mcp --any-branch`), a change to what the server runs, `deploy`'s names and its host where
+more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and `init`'s
+human gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main with
+each changing verb's handler a scripted run through `runs.run`.
