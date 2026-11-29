@@ -1090,12 +1090,9 @@ def test_the_scan_of_runs_sees_each_way_to_read_a_process(source, found) -> None
 def test_importing_the_job_module_loads_no_pydantic_and_nothing_heavy(home) -> None:
     # logs, logs <job>, --follow and cancel read a job with the standard library alone.
     loaded = imports_of(module="claude_vm.runs.job", home=home)
-    assert {
-        "claude_vm.store",
-        "claude_vm.text",
-        "claude_vm.secret",
-        "claude_vm.fleet.paths",
-        "claude_vm.schema.patterns",
-    } <= loaded
+    assert {"claude_vm.store", "claude_vm.text", "claude_vm.secret", "claude_vm.schema.patterns"} <= loaded
+    # Nor anything of fleet/, which only a job's making and its changes import: the agents' server reads jobs, and
+    # loads none of fleet/ (test_aw_mcp_server.py's FORBIDDEN).
+    assert not {name for name in loaded if name.startswith("claude_vm.fleet")}, sorted(loaded)
     heavy = {name for name in loaded if name.split(".")[0] in ("pydantic", "ansible", "yaml", "asyncio", "subprocess")}
     assert heavy == set()
