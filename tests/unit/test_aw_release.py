@@ -30,6 +30,8 @@ from claude_vm.runs import job as jobs
 from claude_vm.runs import model, rundir
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
+from claude_vm.vendors.tailscale import Tailscale
 
 FAKE_API = FAKES / "fake_tailscale_api.py"
 NODE = "nALPHA1CNTRL"
@@ -170,8 +172,17 @@ def _nowhere_holds(root: Path, *secrets: str) -> None:
 def test_a_vm_signed_in_to_all_three_is_released_from_each_then_deleted(fake, stand, api, job, heard, monkeypatch):
     """test_release.py's whole release: Remote Control paused, claude signed out, gh signed out with github_token's
     token never revoked, the node logged out and its device deleted here by the API token, which never reaches the
-    machine; nothing left, so no NEXT STEPS line; the release a stage of its own, with the save off."""
+    machine; nothing left, so no NEXT STEPS line; the release a stage of its own, with the save off. The runner is
+    never given Tailscale's client or the credential, in a command's words or on its standard input."""
     alpha = _signed_in(stand, monkeypatch)
+    given: list[object] = []
+    real = runner.run
+
+    async def recording(job, target, words, stdin, *rest, **kwargs):
+        given.extend([*words, stdin])
+        return await real(job, target, words, stdin, *rest, **kwargs)
+
+    monkeypatch.setattr(runner, "run", recording)
     secrets = {"tailscale_api_token": API_TOKEN, "github_token": GH_TOKEN}
     assert _released(("alpha",), job, secrets) == EXITS["done"], _ends(heard)
     assert ALPHA not in fake.listed()
@@ -190,6 +201,7 @@ def test_a_vm_signed_in_to_all_three_is_released_from_each_then_deleted(fake, st
     assert "status --json" in calls["tailscale"] and "logout" in calls["tailscale"].splitlines(), calls
     assert ("stop", UNITS[1], True) in _systemctl(alpha)
     _nowhere_holds(stand.root, API_TOKEN)
+    assert given and not [each for each in given if isinstance(each, Tailscale) or API_TOKEN in str(each)]
     _fed(heard, destroy.How(release=True))
 
 
