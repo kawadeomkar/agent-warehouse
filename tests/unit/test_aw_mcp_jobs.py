@@ -10,7 +10,8 @@ by files in the test's control folder, since a run's environment is the server's
 What it holds: a deploy returns its job's ID at the record's wait for the person, and job reads on from the offset it
 returned to the run's end, its outcome, each machine's and NEXT STEPS; the run's starter is this server, by an ID no
 child of the run carries and no read is given; the job outlives its call and its server, a second server lists it
-and follows it from the offset, and refuses to cancel it; cancel stops a run this server started, a worker it left
+and follows it from the offset, and refuses to cancel it; job, cancel and jobs refuse a jobs store newer than the
+program reads; cancel stops a run this server started, a worker it left
 under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost; a person's
 stop of a call stops the run and any other end of it leaves it; install, code and init each start a detached run; and
 deploy's refusals and the branch guard come before anything runs.
@@ -27,6 +28,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +39,7 @@ from harness import GIT_ENV, REPO
 
 from claude_vm.cli import mcp_runs, mcp_serve
 from claude_vm.fleet import paths
+from claude_vm.fleet import record as fleet_record
 from claude_vm.mcp import cancels
 from claude_vm.mcp.server import Server
 from claude_vm.runs import detached
@@ -427,6 +430,18 @@ def test_cancel_refuses_a_terminal_s_job_and_another_server_s_by_name(world) -> 
     finally:
         for job in made:
             jobs.drop(job)
+
+
+def test_job_cancel_and_jobs_read_no_jobs_store_newer_than_the_program_reads(world) -> None:
+    newer = fleet_record.FleetRecord(1, str(uuid.uuid4()), {**fleet_record.KNOWN, "jobs": 2})
+    fleet_record.write(paths.home(REPO), newer)
+    made = jobs.create(world.jobs_dir, "deploy", "aw deploy alpha", "pve", [], {"kind": "mcp", "server": OTHER}, False)
+    try:
+        results = _calls(world, ("job", {"id": made.id}), ("cancel", {"job": made.id}), ("jobs", {}))
+        for result in results:
+            assert result.is_error and "its jobs in format 2" in _text(result), _text(result)
+    finally:
+        jobs.drop(made)
 
 
 def test_a_run_killed_with_sigkill_reads_lost(world) -> None:
