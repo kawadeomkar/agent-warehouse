@@ -36,7 +36,7 @@ from claude_vm.fleet.overrides import Value
 from claude_vm.guest import image
 from claude_vm.pve import ownership, pin, privileges
 from claude_vm.pve import record as block
-from claude_vm.pve.client import Proxmox, Token
+from claude_vm.pve.client import Proxmox, TaskTimedOut, Token
 from claude_vm.secret import Secret
 
 EACH_WORKER = {"pki"}
@@ -378,6 +378,21 @@ def test_a_pool_that_cannot_be_read_is_a_line_and_never_a_raise(lab, monkeypatch
     built = _build(lab, monkeypatch, choice)
     assert built.made is None and any("could not be read" in line for line in built.said), built.said
     assert any("could not be built" in line for line in built.said) and not lab.named(PREFIX, BUILD_PREFIX)
+
+
+def test_a_clone_whose_task_is_lost_is_deleted_all_the_same(lab, monkeypatch) -> None:
+    following = Proxmox.follow
+
+    def lost(self, task, *args, **kwargs):
+        ended = following(self, task, *args, **kwargs)
+        if task.kind == "clone":
+            raise TaskTimedOut(task, 1.0)
+        return ended
+
+    monkeypatch.setattr(Proxmox, "follow", lost)
+    built = _build(lab, monkeypatch, _select(lab))
+    assert built.made is None and any(line.endswith("is deleted.") for line in built.said), built.said
+    assert not lab.named(PREFIX, BUILD_PREFIX)
 
 
 def test_images_with_no_record_of_this_engine_s_older_than_every_limit_are_left_with_nothing_but_gets(lab) -> None:
