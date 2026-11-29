@@ -242,6 +242,8 @@ def test_a_machine_s_command_line_is_the_product_s_options_then_the_place_then_t
         "-o",
         "ForwardAgent=no",
         "-o",
+        "GlobalKnownHostsFile=/dev/null",
+        "-o",
         f"ControlPath={CONTROL}/{checks.vm_control_name(IDENTITY, ADDRESS)}-%r-%p",
         "-o",
         "ControlMaster=no",
@@ -471,6 +473,17 @@ def test_forward_x11_and_local_commands_are_pinned_off_whatever_a_person_s_confi
     for name, target in _forms(tmp_path):
         shown = _shown(runner.argv(target, ["true"])[1:-1], config)
         assert (shown["forwardx11"], shown["permitlocalcommand"]) == (["no"], ["no"]), name
+
+
+def test_a_machine_s_key_is_checked_in_no_global_known_hosts_file_whatever_a_person_s_config_says(tmp_path) -> None:
+    """A global known-hosts file a Host * names, the person's or the computer's, would hand the strict check a key the
+    product's file does not hold: every machine's line names none, first use included, and the Proxmox host's keeps
+    the person's own files, where its key is."""
+    config = tmp_path / "config"
+    config.write_text(f"Host *\n  GlobalKnownHostsFile {tmp_path / 'global_known_hosts'}\n")
+    for name, target in _forms(tmp_path):
+        shown = _shown(runner.argv(target, ["true"])[1:-1], config)["globalknownhostsfile"]
+        assert shown == ([str(tmp_path / "global_known_hosts")] if target.is_host else ["/dev/null"]), name
 
 
 @pytest.mark.parametrize(
