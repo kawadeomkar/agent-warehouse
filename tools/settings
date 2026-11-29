@@ -416,8 +416,8 @@ class Settings:
         self.where = where_roles_run()
         self.run_sets = run_sets()
         self.contexts: dict[str, dict] = {}
-        # Lock 5's list: what the vault holds but the identifiers, the GitHub username and an OAuth client's ID, which
-        # are masked in their own rows and never looked for elsewhere - a username that is a common word would
+        # Lock 5's list: what the vault holds but the identifiers, a GitHub username someone keeps there and the like,
+        # which are masked in their own rows and never looked for elsewhere - a username that is a common word would
         # otherwise refuse every report. Inline !vault values and no_log values join it as they are templated.
         self.hunted = {
             str(value)

@@ -165,13 +165,13 @@ Proxmox - its tags, in the VM's summary in the web UI - and keep the ownership t
 
 A logged-out device stays in the admin console until it is deleted, and
 holds its name: a VM built again as `alpha` joins as `alpha-1`, for good. With an API credential the
-project deletes the device itself when `just destroy` deletes the VM. Put either credential below in the vault and that is all: it is used as soon as it
+project deletes the device itself when `just destroy` deletes the VM. Put either credential below in the vault, an OAuth client's ID in `local.yml`, and that is all: it is used as soon as it
 is there, and every call is made from this machine, so it never reaches a VM.
 
-| Credential | In the vault | Made in the admin console |
+| Credential | Where | Made in the admin console |
 |---|---|---|
 | An API access token | `vault_tailscale_api_token` | Settings, Keys, *Generate access token*: a `tskey-api-` token, which lasts at most 90 days and can delete any device you can |
-| An OAuth client | `vault_tailscale_oauth_client_id`, `vault_tailscale_oauth_client_secret` | Settings, OAuth clients, with the `devices:core` scope: it never expires, but Tailscale scopes it to the tags you give it, which may keep it from deleting a device without them, such as one joined by the web login |
+| An OAuth client | `tailscale_oauth_client_id` in `local.yml`, `vault_tailscale_oauth_client_secret` in the vault | Settings, OAuth clients, with the `devices:core` scope: it never expires, but Tailscale scopes it to the tags you give it, which may keep it from deleting a device without them, such as one joined by the web login |
 
 With neither, the device is only logged out, and the run names it to delete by hand. With both, the API
 access token is used, since it can delete every device this project makes. `tailscale_api_auth_method` in

@@ -229,8 +229,8 @@ pytest over `tests/unit/`, file by file:
   settings; each run with a `HOME` of its own and the collections' path pinned beside it. Every role's rows
   are its `argument_specs`; every line within 100 columns. The attacks: a `pipe` lookup behind a group
   variable in `hosts.yml` (refused, never run), an executable in `inventory/` (never run), a secret vaulted
-  inline in `local.yml` and a setting reading `vault_vm_password` (masked), a GitHub username of `local` (no report
-  refused), a secret copied in under a computed name (nothing printed, exit 1), a control sequence in a
+  inline in `local.yml` and a setting reading `vault_vm_password` (masked), a GitHub username of `local` kept in the vault (no
+  report refused), a secret copied in under a computed name (nothing printed, exit 1), a control sequence in a
   value; a write started while another holds `local.yml`'s lock waits for it, then writes. Where values come
   from: `proxmox_vm` evaluated on `claude_vm_pending`, `proxmox_template` on the
   Proxmox host with its host variable, a short setting followed to the role variable it feeds, what `just
@@ -408,7 +408,10 @@ pytest over `tests/unit/`, file by file:
   step per VM - starting by itself, and asking first with `github_login_auto_start: false`: Enter and `n`
   at a pseudo-terminal, and with no terminal (`claude_vm_login_terminal: false`) no question and no flow,
   each VM told why - every task that renders a token held to `no_log`, and the whole output, module arguments
-  injected (`ansible_inject_invocation`), searched for every canned token; and two device flows with the desktop steps on, against recorders of the test's own
+  injected (`ansible_inject_invocation`), searched for every canned token and for the `$REDACTED$` ansible-core
+  prints in place of a value it registered, which a run with no `no_log` taken off holds none of (a copy of the
+  role with one taken off is caught by it); the role run beside the product's own inventory files and a vault
+  encrypted whole, naming the GitHub account; and two device flows with the desktop steps on, against recorders of the test's own
   first on PATH, opening GitHub's own page whether gh named it or another, which is said and never shown,
   nor quoted where a failure quotes gh's own lines - gh's status page among them.
 - **The sign-in playbooks** (`test_sign_in_plays.py`): `claude_login.yml`, `github_login.yml` and
