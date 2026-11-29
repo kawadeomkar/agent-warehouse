@@ -31,8 +31,9 @@ replication and HA as well. The VMID a workflow asks for is its own to choose, t
 and a sequence of calls is its own to make: none of them is this module's.
 
 A write of a VM the fleet has - its configuration's, a resize, a start, a shutdown, a stop, a deletion - is made on an
-Owned (pve/ownership.py), which the one check alone makes, and on nothing else: a target a read gave, a configuration
-or a VMID is a TypeError, before anything is sent. Each holds the VM at the Owned's VMID to the Owned, since between the
+Owned (pve/ownership.py), which the one check alone makes (and, for a golden image's, built and aged: an aged one is
+deleted and never written), and on nothing else: a target a read gave, a configuration or a VMID is a TypeError,
+before anything is sent. Each holds the VM at the Owned's VMID to the Owned, since between the
 read ownership was decided on and the write that VMID can be another VM's (a VM deleted and another cloned there):
 write_config sends the Owned's own digest, so that Proxmox writes nothing, in the call itself, where the configuration
 is no longer the one the decision was made on, another VM's above all; every other first reads the configuration and
@@ -483,13 +484,18 @@ def _vmid(vmid: int) -> int:
     return vmid
 
 
-def _owned(vm: Owned) -> tuple[str, int]:
-    """The node and VMID of vm, where it is an Owned, which pve/ownership.py's owned alone makes: TypeError for anything
-    else, a target a read gave, a configuration or a VMID among them, before anything is sent."""
+def _owned(vm: Owned, *, deleting: bool = False) -> tuple[str, int]:
+    """The node and VMID of vm, where it is an Owned, which pve/ownership.py's owned, built and aged alone make, an
+    aged() one for a deletion alone (deleting): TypeError for anything else, a target a read gave, a configuration or a
+    VMID among them, before anything is sent."""
     if not isinstance(vm, Owned):
         raise TypeError(
             "a VM is written to only as an Owned, which the one check alone makes (pve/ownership.py's owned): never a"
             " target a read gave, a configuration or a VMID"
+        )
+    if vm.road == "aged" and not deleting:
+        raise TypeError(
+            f"{vm.said} was judged an image its age may delete (pve/ownership.py's aged): it is deleted, never written"
         )
     return _node(vm.node), _vmid(vm.vmid)
 
@@ -1073,7 +1079,7 @@ class Proxmox:
         purge, which is sent only where a caller asks for it, Proxmox leaves its backup jobs, replication and HA as they
         are, and refuses to delete a VM a person put under HA or replication, as it refuses today's deletion; with it,
         the VMID is taken out of each of them too, a change outside the VM."""
-        node, vmid = _owned(vm)
+        node, vmid = _owned(vm, deleting=True)
         if not isinstance(purge, bool):
             raise TypeError("purge is True or False")
         self._held(vm, node, vmid, undone="deletion")

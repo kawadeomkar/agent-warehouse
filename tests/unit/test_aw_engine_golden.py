@@ -395,6 +395,41 @@ def test_a_clone_whose_task_is_lost_is_deleted_all_the_same(lab, monkeypatch) ->
     assert not lab.named(PREFIX, BUILD_PREFIX)
 
 
+def test_an_aged_owned_is_deleted_and_never_written_and_a_built_one_never_writes_a_fleet_s_record(lab) -> None:
+    """aged()'s Owned is taken by the client's delete alone, so no old golden is changed through it; built()'s by
+    engine/record.py's image alone, never its write or its label, so no build VM is made a VM of the fleet's."""
+    old = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "e" * 64, "built": LONG_AGO, "build": "1"}
+    lab.plant(9300, PREFIX + "e" * 12, old, template=True)
+    client = lab.host.client
+    aged = fleet.aged(next(each for each in fleet.members(lab.host) if each.vmid == 9300))
+    before = lab.writes()
+    for write in (
+        lambda: client.write_config(aged, {"cores": 7}),
+        lambda: client.edit_config(aged, lambda _: {"cores": 7}),
+        lambda: client.resize(aged, "scsi0", "+1G"),
+        lambda: client.start(aged),
+        lambda: client.shutdown(aged),
+        lambda: client.stop(aged),
+        lambda: engine_record.write(client, aged, lambda found: found),
+        lambda: engine_record.label(client, aged, "agent-warehouse"),
+    ):
+        with pytest.raises(TypeError):
+            write()
+    assert lab.writes() == before
+    clone = client.clone("pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=golden.CLONE_NOTES)
+    client.follow(clone)
+    built = fleet.built(next(each for each in fleet.members(lab.host) if each.vmid == 9401), job=JOB, clone=clone)
+    since = lab.writes()
+    vm = engine_record.Record(kind="vm", uuid=built.uuid, stage="finished", job=JOB)
+    with pytest.raises(TypeError, match="ownership.built"):
+        engine_record.write(client, built, lambda found: vm)
+    with pytest.raises(TypeError, match="ownership.built"):
+        engine_record.label(client, built, "agent-warehouse")
+    assert lab.writes() == since and lab.config(9300).get("cores") != 7
+    client.follow(client.delete(aged))
+    assert 9300 not in lab.vms()
+
+
 def test_images_with_no_record_of_this_engine_s_older_than_every_limit_are_left_with_nothing_but_gets(lab) -> None:
     """A golden or a build VM is this engine's by its record alone (the clean slate's decision 4): today's records, no
     record, and a copy of an engine golden's record on a VM it was cloned to are never selected, collected or deleted,
