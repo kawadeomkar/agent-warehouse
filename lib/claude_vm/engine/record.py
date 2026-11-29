@@ -188,12 +188,17 @@ def _whose(config: VmConfig) -> str:
     return f"VM {config.vmid}'s"
 
 
-def _owned(vm: Owned) -> Owned:
-    """vm, where it is an Owned: TypeError for anything else, before anything is sent."""
+def _owned(vm: Owned, road: str = "owned") -> Owned:
+    """vm, where it is an Owned made by road, owned() for a VM of the fleet's and built() for a build VM's image record:
+    TypeError for anything else, an Owned of another road among it, before anything is sent."""
     if not isinstance(vm, Owned):
         raise TypeError(
             "a VM's record and label are written only to an Owned, which the one check alone makes (pve/ownership.py's"
             " owned): never a target a read gave, a configuration or a VMID"
+        )
+    if vm.road != road:
+        raise TypeError(
+            f"{vm.said} was made an Owned by ownership.{vm.road}, and this write takes one ownership.{road} made"
         )
     return vm
 
@@ -254,9 +259,9 @@ def write(client: Proxmox, vm: Owned, change: Callable[[Record | None], Record |
                 f"the record would name a UUID that is not {_whose(config)} own: a record is written only for the VM"
                 " it names"
             )
-        # An Owned is a VM of the fleet, made of a record of kind vm alone, so the record read is a VM's (or none, where
-        # its notes lost it since): what is written keeps that kind. A build VM's or a golden's record written here
-        # would make the VM a Building (pve/ownership.py's building) that no build cloned as one (card G28).
+        # An Owned here is owned()'s, a VM of the fleet made of a record of kind vm alone (_owned refuses built()'s and
+        # aged()'s), so the record read is a VM's or none: what is written keeps that kind. A build VM's or a golden's
+        # record written here would make the VM a Building (pve/ownership.py's building) no build cloned (card G28).
         had = KIND if current is None else current.kind
         if new.kind != had or had != KIND:
             raise ValueError(
@@ -285,7 +290,7 @@ def image(client: Proxmox, vm: Owned, made: Record, *, name: str | None = None) 
     given, under the digest of the read: nothing sent where both are so already. ValueError, nothing sent, where made is
     of another kind, or names another UUID, or the notes hold a record of a kind but IMAGES'; Unreadable and Copy as
     read raises them; TypeError where vm is no Owned."""
-    _owned(vm)
+    _owned(vm, "built")
     if not isinstance(made, Record) or made.kind not in IMAGES:
         raise ValueError(f"an image's record is of kind {' or '.join(IMAGES)}")
 

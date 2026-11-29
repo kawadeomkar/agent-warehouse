@@ -158,8 +158,8 @@ class Target:
     configuration or record could not be read ("" where they were); the VMIDs of the other members that carry its UUID;
     the MAC of its own network card, which its address is read on; the address another member reported too; and the
     digest of the configuration it was read from. It is for reading: a change is made on its Owned, which a changing
-    read gives it (owned, None in any other read) and owned() alone makes, from the Member its read made (member, which
-    no constructor takes and dataclasses.replace leaves None: see the module's docstring)."""
+    read gives it (owned, None in any other read) and owned() makes (built() and aged() an image's), from the Member its
+    read made (member, which no constructor takes and dataclasses.replace leaves None: see the module's docstring)."""
 
     kind: str
     name: str

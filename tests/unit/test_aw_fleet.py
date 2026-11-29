@@ -429,7 +429,7 @@ def test_an_owned_is_made_by_owned_alone_and_never_by_hand_or_a_copy_s_change(fa
         lambda: dataclasses.replace(alpha.owned, vmid=BETA),
         lambda: copy.replace(alpha.owned, vmid=BETA),
     ):
-        with pytest.raises(TypeError, match="made by ownership.owned alone"):
+        with pytest.raises(TypeError, match="made by ownership.owned, built or aged alone"):
             made()
     with pytest.raises(dataclasses.FrozenInstanceError):
         alpha.owned.vmid = BETA
