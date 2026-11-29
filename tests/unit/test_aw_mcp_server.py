@@ -480,7 +480,7 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
 
 
 @pytest.mark.parametrize("changed", ["justfile", "lib/claude_vm/module.py"])
-def test_a_change_to_what_the_server_runs_makes_every_read_say_restart(world, changed) -> None:
+def test_a_change_to_what_the_server_runs_makes_every_read_and_run_say_restart(world, changed) -> None:
     async def calls() -> list:
         from mcp import Client, StdioServerParameters
         from mcp_types import Implementation
@@ -489,6 +489,9 @@ def test_a_change_to_what_the_server_runs_makes_every_read_say_restart(world, ch
         params = StdioServerParameters(command=command[0], args=command[1:], env=_env(world))
         path = world["checkout"] / changed
         reads = [("status", {}), ("settings", {}), ("hosts", {}), ("logs", {}), ("log", {"job": JOB})]
+        # Review 119, 2: and each run tool, before anything starts.
+        reads += [("deploy", {"names": ["alpha"]}), ("login", {"names": ["alpha"]}), ("code", {"name": "alpha"})]
+        reads += [("install", {}), ("init", {})]
         async with Client(params, client_info=Implementation(name="claude-code", version="2.1.319")) as client:
             await client.list_tools()
             path.write_text(path.read_text() + "\n# changed\n")

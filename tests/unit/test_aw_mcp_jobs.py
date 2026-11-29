@@ -14,8 +14,10 @@ follows it from the offset, and refuses to cancel it; a run whose machine anothe
 sentence; job, cancel and jobs refuse a jobs store newer than the program reads; cancel stops a run this server started,
 a worker it left under PID 1 among it; a terminal's job and another server's are refused by name; a SIGKILL reads lost;
 a failed run's error stays under the result's limit; the log's last line is said at the run's end, and a line past the
-most read at once cut; a person's stop of a call stops the run and any other end of it leaves it; install, code and init
-each start a detached run; and deploy's refusals and the branch guard come before anything runs.
+most read at once cut; a person's stop of a call stops the run and any other end of it leaves it; install, code, init
+and a deploy that names no VM but configures each start a detached run; install and init ask in Claude Code's own prompt
+and run for no other client; code's session is checked; a change to what the server runs is answered with a restart
+(test_aw_mcp_server.py); and deploy's refusals and the branch guard come before anything runs.
 """
 
 from __future__ import annotations
@@ -62,6 +64,8 @@ TWO_HOSTS = {
 }
 # How long one call may take: a cancel follows its run for up to mcp_runs.CANCEL_FOLLOWED, after aw cancel's own wait.
 CALL_WITHIN = 30
+# The client every session is but where a test names another: the one whose prompt for a gated tool was seen.
+CLAUDE_CODE = ("claude-code", "2.1.319")
 CANCEL_WITHIN = 90
 FOLLOW = re.compile(r'job\(id="([0-9a-f]{16})", since=([0-9]+)\)')
 
@@ -195,9 +199,10 @@ class World:
             f"--state={fleet.state}",
         ]
 
-    def env(self) -> dict[str, str]:
-        """The server's own environment: an interactive Claude Code session's, here."""
-        return {"HOME": str(self.home), "LANG": "C.UTF-8", "PATH": self.path, "CLAUDE_CODE_ENTRYPOINT": "cli"}
+    def env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        """The server's own environment: an interactive Claude Code session's, here, and extra."""
+        own = {"HOME": str(self.home), "LANG": "C.UTF-8", "PATH": self.path, "CLAUDE_CODE_ENTRYPOINT": "cli"}
+        return own | (extra or {})
 
     def notes(self, kind: str) -> list[dict]:
         """What the stand-in noted of each process of the kind, oldest first."""
@@ -290,18 +295,21 @@ def _ended(job: jobs.Job, within: float = 60) -> dict:
     return job.read()
 
 
-async def _client(world: World, script):
+async def _client(world: World, script, client: tuple[str, str], env: dict[str, str] | None):
     from mcp import Client, StdioServerParameters
     from mcp_types import Implementation
 
-    params = StdioServerParameters(command=sys.executable, args=["-I", str(SERVER), *world.args()], env=world.env())
-    async with Client(params, client_info=Implementation(name="claude-code", version="2.1.319")) as client:
-        return await script(client)
+    args = ["-I", str(SERVER), *world.args()]
+    params = StdioServerParameters(command=sys.executable, args=args, env=world.env(env))
+    async with Client(params, client_info=Implementation(name=client[0], version=client[1])) as session:
+        return await script(session)
 
 
-def _serve(world: World, script, within: float = 170):
+def _serve(
+    world: World, script, within: float = 170, client: tuple[str, str] = CLAUDE_CODE, env: dict[str, str] | None = None
+):
     """script(client) against a server of its own, over one connection, which ends with it."""
-    return asyncio.run(asyncio.wait_for(_client(world, script), within))
+    return asyncio.run(asyncio.wait_for(_client(world, script, client, env), within))
 
 
 async def _call(client, name: str, arguments: dict, within: float = CALL_WITHIN):
@@ -312,11 +320,11 @@ async def _call(client, name: str, arguments: dict, within: float = CALL_WITHIN)
         pytest.fail(f"the call {name}({arguments}) did not answer within {within} s")
 
 
-def _calls(world: World, *calls: tuple[str, dict]) -> list:
+def _calls(world: World, *calls: tuple[str, dict], env: dict[str, str] | None = None) -> list:
     async def script(client):
         return [await _call(client, name, arguments) for name, arguments in calls]
 
-    return _serve(world, script)
+    return _serve(world, script, env=env)
 
 
 def _text(result) -> str:
@@ -523,8 +531,11 @@ def test_a_person_s_stop_of_a_call_ends_the_run_and_any_other_end_of_it_leaves_i
     assert _ended(job)["outcome"] == "cancelled"
 
 
-@pytest.mark.parametrize(("tool", "arguments"), [("install", {}), ("code", {"name": "alpha"}), ("init", {})])
-def test_install_code_and_init_each_start_a_detached_run(world, tool, arguments) -> None:
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("install", {}), ("code", {"name": "alpha"}), ("init", {}), ("deploy", {"only": "configure"})],
+)
+def test_install_code_init_and_a_nameless_configure_each_start_a_detached_run(world, tool, arguments) -> None:
     (result,) = _calls(world, (tool, arguments))
     text = _text(result)
     assert not result.is_error and ": succeeded" in text, text
@@ -533,6 +544,43 @@ def test_install_code_and_init_each_start_a_detached_run(world, tool, arguments)
     record = _ended(job)
     assert record["verb"] == tool and record["starter"]["kind"] == "mcp", record
     assert [each["verb"] for each in world.notes("run")] == [tool]
+
+
+@pytest.mark.parametrize(
+    ("client", "said"), [(("claude-ai", "1.0"), "claude-ai 1.0"), (("claude-code", "2.1.308"), "claude-code 2.1.308")]
+)
+def test_install_and_init_ask_in_claude_code_s_own_prompt_and_run_for_no_other_client(world, client, said) -> None:
+    # Review 119, 2: today's gate (test_mcp_jobs.py), carried; I4 builds on it.
+    async def script(session):
+        listed = {tool.name: tool for tool in (await session.list_tools()).tools}
+        return listed, [await _call(session, tool, {}) for tool in ("install", "init")]
+
+    listed, results = _serve(world, script, client=client)
+    for tool, result in zip(("install", "init"), results, strict=True):
+        assert (listed[tool].meta or {}).get("anthropic/requiresUserInteraction") is True, tool
+        text = _text(result)
+        line = printer.line(tool, {}, refused=True, host_flag="")
+        assert result.is_error and f"this client is {said}" in text, text
+        assert f"Ask the user to run it at a terminal: {line}" in text, text
+    assert not (listed["deploy"].meta or {}).get("anthropic/requiresUserInteraction")
+    assert world.notes("program") == []
+
+
+def test_code_s_session_is_a_transcript_of_the_calling_project_written_just_now(world) -> None:
+    # Review 119, 2: today's session check (mcp/server.py's session_refusal) before code starts anything.
+    project = world.root / "project"
+    stale, missing = str(uuid.uuid4()), str(uuid.uuid4())
+    folder = world.home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(project))
+    transcript = folder / f"{stale}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("{}\n")
+    long_ago = time.time() - 600
+    os.utime(transcript, (long_ago, long_ago))
+    calls = [("code", {"name": "alpha", "session": stale}), ("code", {"name": "alpha", "session": missing})]
+    old, none = _calls(world, *calls, env={"CLAUDE_PROJECT_DIR": str(project)})
+    assert old.is_error and "has not been written to in the last minute" in _text(old), _text(old)
+    assert none.is_error and "is no conversation of this project's" in _text(none), _text(none)
+    assert world.notes("program") == []
 
 
 def test_deploy_s_refusals_and_the_branch_guard_come_before_anything_runs(world) -> None:
