@@ -356,6 +356,22 @@ def test_a_golden_already_gone_when_it_is_deleted_fails_nothing(lab, monkeypatch
     assert any("was not deleted" in line for line in found.said), found.said
 
 
+def test_a_golden_of_the_key_with_no_record_of_this_engine_s_is_never_selected(lab) -> None:
+    """Of the goldens of the very key a new VM asks for, fresh and of the golden's size, today's record, none, and a
+    copy of the engine's record naming another UUID are never selected: the engine's own golden of that key alone is."""
+    choice = _select(lab)
+    name = PREFIX + choice.key[:12]
+    today = {"key": choice.key, "build": 1, "base": "x", "node": "pve", "built": JUST_NOW, "disk": "12G"}
+    lab.plant(9310, name, proxmox.golden_record(today), template=True)
+    lab.plant(9311, name, "", template=True)
+    mine = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": choice.key, "built": JUST_NOW, "build": "1"}
+    copy = {**mine, "uuid": "0f0e0d0c-0b0a-4908-8706-050403020100", "disk": "12G"}
+    lab.plant(9312, name, copy, template=True)
+    assert _select(lab).golden is None
+    lab.plant(9313, name, {**mine, "disk": "12G"}, template=True)
+    assert _select(lab).golden == 9313
+
+
 def test_a_pool_that_cannot_be_read_is_a_line_and_never_a_raise(lab, monkeypatch) -> None:
     choice = _select(lab)
     _pve(lab.base, "PUT", "fake/refuse", suffix="pools", methods="GET")
