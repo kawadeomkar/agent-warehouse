@@ -53,7 +53,7 @@ import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, interfaces, machine, ssh_stand_in
 from fleet_fixture import STORAGE, pinned, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, REPO, _pve, _pve_requests, engine_grant, fake_fleet
+from harness import ENGINE_POOL, ENGINE_TOKEN, REPO, _pve, engine_grant, fake_fleet
 from pki import proxmox_pki
 
 from claude_vm import proxmox
@@ -448,8 +448,12 @@ class Made:
         return _pve(self.base, "GET", f"nodes/pve/qemu/{vmid}/status/current")["data"]["status"]
 
     def sent(self) -> list[dict]:
-        """Every request the engine's client sent the fake, in order."""
-        return [entry for entry in _pve_requests(self.directory) if entry["agent"] == pin.USER_AGENT]
+        """Every request the engine's client sent the fake, in order: a line the fake is still writing, read torn while
+        a run goes on (card G39), is not one yet."""
+        log = self.directory / "pve" / "calls.log"
+        written = log.read_text().split("\n")[:-1] if log.exists() else []
+        entries = [json.loads(line) for line in written]
+        return [entry for entry in entries if entry["agent"] == pin.USER_AGENT]
 
     def writes(self, since: int = 0) -> list[dict]:
         return [entry for entry in self.sent()[since:] if entry["method"] != "GET"]
@@ -936,8 +940,10 @@ def test_a_stop_during_a_write_s_own_read_sends_nothing_after_it(made, before, s
 
 @pytest.mark.parametrize("end", ["a second Ctrl-C", "a SIGTERM"])
 def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end) -> None:
-    # Review 83's finding 2: a second Ctrl-C right after the run says it stops, or a SIGTERM, raises the ladder's
-    # Abandoned wherever the loop's thread is, so the VM's own handler may never run: the ladder's end ends it.
+    """Review 83's finding 2: a second Ctrl-C right after the run says it stops, or a SIGTERM, raises the ladder's
+    Abandoned wherever the loop's thread is, so the VM's own handler may never run: the ladder's end ends it. The stop
+    ends the agent's wait at once and sends nothing, so a second Ctrl-C sent on `aw: stopping` may come once the body
+    has ended: it then ends nothing more, and the record keeps `Ctrl-C` and the VM's own end (§16.8; card G39)."""
     made.stand_in("one", FIRST)
     _pve(made.base, "PUT", "fake/agent-ready-after", polls=10**6)
     seconds: list[int] = []
@@ -957,7 +963,10 @@ def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end)
     else:
         rc, said, _ = _stopped_at(made, polled, again)
         assert seconds and rc == EXITS["cancelled"], said
-        assert (_last_job()["outcome"], _last_job()["why"]) == ("cancelled", "Ctrl-C twice"), said
+        outcome, why = _last_job()["outcome"], _last_job()["why"]
+        assert outcome == "cancelled" and why in ("Ctrl-C twice", "Ctrl-C"), said
+        if why == "Ctrl-C":
+            assert [each["why"] for each in _last_job()["machine_outcomes"].values()] == ["stopped"], _last_job()
     assert _ends() == [("cancelled", "provision")], _last_job()
     assert not made.record(FIRST).provisioned
 
