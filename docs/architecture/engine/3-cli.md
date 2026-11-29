@@ -356,9 +356,10 @@ person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a r
 the call leaves the run, which outlives the call and the server. `jobs` is `aw logs`'s list, and `job` follows any job
 of the state folder, once `aw logs` has read the store, which it refuses where it is newer than the program reads
 (`record.refuse_newer`), as `cancel` does; `cancel` stops only a job whose starter is this server by its ID, a
-terminal's or another server's refused by name with the line that stops it at a terminal, and follows it to its end.
-Before any child starts, the refusals of today's server hold, said with `aw`'s lines: the branch guard (`main` with no
-tracked change, unless `aw mcp --any-branch`), a change to what the server runs, `deploy`'s names and its host where
-more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and `init`'s human
-gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main with each
-changing verb's handler a scripted run through `runs.run`.
+terminal's or another server's refused by name with the line that stops it at a terminal, and follows it from the log's
+end for 45 s (`CANCEL_FOLLOWED`): to the run's end, or else the answer that it is still running, with the `job` call
+that follows it on. Before any child starts, the refusals of today's server hold, said with `aw`'s lines: the branch
+guard (`main` with no tracked change, unless `aw mcp --any-branch`), a change to what the server runs, `deploy`'s names
+and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
+`init`'s human gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
+with each changing verb's handler a scripted run through `runs.run`.
