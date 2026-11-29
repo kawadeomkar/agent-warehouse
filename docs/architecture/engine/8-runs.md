@@ -382,9 +382,9 @@ tenth of a second; with scans that the module keeps no pid, removes, moves or co
 record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
 `flock` (by any import of it) or a POSIX lock, and only it names the locks' folder (by `paths`' names, the literal
 `locks` or a constant of a module's own that holds it), that no module of the new engine removes the state folder or
-the locks' folder, which hold every lock file, that nothing of the new engine asks `F_GETLK`, which does not see a
-`flock` on Linux, and that no module of the new engine but `cli/before.py` and `schema/words.py` names `RUN_LOCK` or
-`ATTENDED` in code.
+the locks' folder, which hold every lock file (a `Home`'s `state` among them, and a remover by any name the module
+has for it), that nothing of the new engine asks `F_GETLK`, which does not see a `flock` on Linux, and that no module
+of the new engine but `cli/before.py` and `schema/words.py` names `RUN_LOCK` or `ATTENDED` in code.
 
 **Each verb's locks: `lock_sets.py`.** Which locks a run of a verb takes is a column of the table of verbs (16.2,
 `locks`), one of four words: three are the kinds `take` acts on (`KINDS`), and `words` says the kind is worked out from
