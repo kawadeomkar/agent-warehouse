@@ -62,7 +62,7 @@ program=just
 n=0
 for word; do
   n=$((n + 1))
-  if [ "$#" -ge 14 ] && [ "$n" -eq 13 ]; then program=$word; fi
+  if [ "$#" -ge 14 ] && [ "$n" -eq 13 ] && [ "$word" = aw ]; then program=aw; fi
 done
 if ! command -v claude >/dev/null 2>&1; then
   printf '%s\n' "$1"
