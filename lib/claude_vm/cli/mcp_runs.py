@@ -468,11 +468,16 @@ def tools(server: Any) -> list:
         arguments |= {"certificate": certificate, "check": check, "pool": pool, "machines": machines}
         return await run("init", command("init", arguments), wait_seconds, ctx)
 
-    async def jobs_() -> str:
-        server.check(vault=False, changed=False)
+    async def listed(what: str) -> str:
+        """aw logs's list: the program's refusal, of a jobs store newer than it reads among them, the call's error."""
         rc, out, err, _ = await server.just("logs", {})
         if rc:
-            raise ToolError(text_result(f"{server.head()} · the jobs", err + out))
+            raise ToolError(text_result(f"{server.head()} · {what}", err + out))
+        return out
+
+    async def jobs_() -> str:
+        server.check(vault=False, changed=False)
+        out = await listed("the jobs")
         return text_result(f"{server.head()} · the jobs, newest first: follow one with job", out)
 
     def found(job_id: str) -> jobs.Job:
@@ -486,10 +491,12 @@ def tools(server: Any) -> list:
 
     async def job(ctx: Context, id: str, since: int = 0, wait_seconds: int | None = None) -> str:
         server.check(vault=False, changed=False)
+        await listed(f"job {id}")
         return await follow(server, ctx, found(id), max(since, 0), wait_seconds)
 
     async def cancel(ctx: Context, job: str = "") -> str:
         server.check(vault=False, changed=False)
+        await listed(f"job {job}")
         one = found(job)
         record = one.read()
         if not mine(record, server.backend.server_id):

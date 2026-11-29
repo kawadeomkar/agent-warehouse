@@ -346,18 +346,19 @@ its own, the signals at their defaults, today's allow list), `--attended` as tod
 variable more, `AGENT_WAREHOUSE_MCP_SERVER`: the server's own ID, sixteen hex digits `Program` makes at the server's
 start, which the run takes out of its environment and writes as its job's starter, `{"kind": "mcp", "server": <id>}`
 (16.8's detached run). No person's command line gives it: `--detach` at a terminal writes `detach`. The starter says the
-job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s `jobs/`:
-each line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait for the
-person that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or
-`wait_seconds`. A wait returns the job's ID and the offset to go on from, `job(id, since)`; the end returns what the
-log said in the call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the
-call's error. A person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a run this server started
-by `aw cancel <job>` run as a child and left to end it, and a stop before the job is said is the starter's Ctrl-C;
-any other end of the call leaves the run, which outlives the call and the server. `jobs` is `aw logs`'s list, and
-`job` follows any job of the state folder; `cancel` stops only a job whose starter is this server by its ID, a
+job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s `jobs/`: each
+line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait for the person
+that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or `wait_seconds`.
+A wait returns the job's ID and the offset to go on from, `job(id, since)`; the end returns what the log said in the
+call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the call's error. A
+person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a run this server started by `aw cancel
+<job>` run as a child and left to end it, and a stop before the job is said is the starter's Ctrl-C; any other end of
+the call leaves the run, which outlives the call and the server. `jobs` is `aw logs`'s list, and `job` follows any job
+of the state folder, once `aw logs` has read the store, which it refuses where it is newer than the program reads
+(`record.refuse_newer`), as `cancel` does; `cancel` stops only a job whose starter is this server by its ID, a
 terminal's or another server's refused by name with the line that stops it at a terminal, and follows it to its end.
 Before any child starts, the refusals of today's server hold, said with `aw`'s lines: the branch guard (`main` with no
 tracked change, unless `aw mcp --any-branch`), a change to what the server runs, `deploy`'s names and its host where
-more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and `init`'s
-human gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main with
-each changing verb's handler a scripted run through `runs.run`.
+more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and `init`'s human
+gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main with each
+changing verb's handler a scripted run through `runs.run`.
