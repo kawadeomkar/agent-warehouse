@@ -126,6 +126,27 @@ def test_the_start_helper_names_the_program_its_task_sets_and_just_where_it_sets
         assert (ran.returncode, ran.stdout) == (0, said.format(program)), ran
 
 
+@pytest.mark.parametrize(
+    "planted", [f"{AW}; touch planted", f"\x1b[2J{AW}", f"{AW}\x1b]0;x\x07", f" {AW}", f"{AW} ", "AW", "aws"]
+)
+def test_the_start_helper_names_just_for_any_value_of_its_variable_but_aw_itself(tmp_path, planted) -> None:
+    """The line is a command the person runs on their own machine: a value the VM's environment holds, a `;` or an
+    escape sequence in it, is never printed there (review 125, finding 1)."""
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    ran = subprocess.run(
+        ["/bin/bash", str(code.FILES / code.START_HELPER)],
+        cwd=tmp_path,
+        env={"PATH": str(empty), "HOME": str(tmp_path), common.PROGRAM_ENV: planted},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    said = "Claude Code is not installed on this VM yet: on your machine, just deploy <vm> --only configure.\n"
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, said, ""), ran
+
+
 @pytest.mark.parametrize("program", [AW, None])
 def test_the_claude_terminal_s_github_line_names_the_program_given_before_session(tmp_path, program) -> None:
     argv, env = _terminal(tmp_path, status_rc=0, gh_status_rc=1, gh_login_rc=1)
@@ -152,6 +173,19 @@ def test_the_notes_python_names_the_program_the_notes_say_wrote_them(tmp_path, n
             assert f"| Tailscale | NeedsLogin: {AW} login alpha --only tailscale{host} signs it in |" in live
         else:
             assert f"`octocat`, but its token is refused: {AW} login alpha --only github{host} |" in live
+
+
+@pytest.mark.parametrize("word", ["rmrf", "aws"])
+def test_the_notes_python_names_just_where_the_notes_say_another_word_wrote_them(tmp_path, word) -> None:
+    """The notes are the VM's own file: a header naming another program than aw or just makes no row name it
+    (review 125)."""
+    text = _aw("default").replace(f"written by `{AW} code`", f"written by `{word} code`", 1)
+    assert f"written by `{word} code`" in text
+    result, _, after, _, _ = _helper(tmp_path, answers=SIGNED_OUT, text=text)
+    live = _live(after)
+    assert result.returncode == 0 and word not in live, live
+    assert "| Claude Code | not signed in: just login alpha --only claude on your machine |" in live
+    assert "| GitHub (`gh`) | not signed in: just login alpha --only github on your machine |" in live
 
 
 def test_the_notes_are_on_with_the_claude_terminal_or_in_an_editor_whose_window_runs_no_task_and_off_by_setting():
