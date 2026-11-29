@@ -875,13 +875,18 @@ def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_
     }
     assert "owned" in called
     # The one check is pve/ownership.py's refusal, which owned raises: nothing here holds a record to the VM it is in,
-    # and there no function but refusal reads the UUID a record names (and build_refusal, which judges a build VM by
-    # the same rule), nor makes an Owned but owned, nor a Building but building, each through its own type's
-    # constructor alone.
-    assert _reading("uuid") == set() and _reading("record_uuid", OWNERSHIP) == {"refusal", "build_refusal"}
+    # and there no function but refusal reads the UUID a record names (and build_refusal, built_refusal and
+    # aged_refusal, which judge a build VM and an image by the same rule), nor makes an Owned but owned, built and
+    # aged (card E18), nor a Building but building, each through its own type's constructor alone.
+    assert _reading("uuid") == set() and _reading("record_uuid", OWNERSHIP) == {
+        "refusal",
+        "build_refusal",
+        "built_refusal",
+        "aged_refusal",
+    }
     tree = ast.parse(OWNERSHIP.read_text())
     scopes = [("", tree.body), *((node.name, node.body) for node in tree.body if isinstance(node, ast.ClassDef))]
-    for key, maker, made in (("_MINT", "owned", "Owned"), ("_BUILDING", "building", "Building")):
+    for key, makers, made in (("_MINT", ("owned", "built", "aged"), "Owned"), ("_BUILDING", ("building",), "Building")):
         making = {
             (scope, function.name)
             for scope, body in scopes
@@ -889,7 +894,7 @@ def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_
             if isinstance(function, ast.FunctionDef)
             and any(isinstance(node, ast.Name) and node.id == key for node in ast.walk(function))
         }
-        assert making == {(made, "__init__"), ("", maker)}, (key, making)
+        assert making == {(made, "__init__"), *(("", maker) for maker in makers)}, (key, making)
 
 
 def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> None:

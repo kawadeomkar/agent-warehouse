@@ -27,6 +27,11 @@ no write makes a VM of the fleet a build VM or a golden, which building() would 
 their own, card E18), nor rewrites a block it cannot read, nor sends notes past Proxmox's 8192 characters (`TooLong`),
 each said before anything is sent.
 
+`image(client, vm, made, name=)` is that road, card E18's: the record of a build VM or a golden (`IMAGES`) written on
+the run's own build VM, an Owned that pve/ownership.py's `built` alone makes of one, as the whole of its notes, its new
+name with it where one is given, under the digest of the read; never on a VM whose notes hold a VM's or a template's
+record, nor one that names another VM's UUID.
+
 `label(client, vm, value)` writes the one label a VM carries in Proxmox's list, the setting `vm_label`'s value, beside
 whatever tags a person gave it, under the same digest; nothing decides anything from it.
 
@@ -45,11 +50,11 @@ from collections.abc import Callable, Mapping
 from ..pve import record as block
 from ..pve.answers import VmConfig
 from ..pve.client import TAG, Proxmox
-from ..pve.ownership import KIND, Owned
+from ..pve.ownership import BUILD, GOLDEN, KIND, Owned
 from ..pve.record import BUILD_FORM, Copy, TooLong, Unreadable
 from ..schema.patterns import full
 
-__all__ = ["Copy", "Record", "TooLong", "Unreadable", "label", "read", "write"]
+__all__ = ["IMAGES", "Copy", "Record", "TooLong", "Unreadable", "image", "label", "read", "write"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,9 +63,9 @@ class Record:
     whether its first start went well (provisioned), whether its SSH host key was filed (keyed), its own list of
     repositories (None where it follows the fleet's setting, () where its list names none), the size it was created with
     (cores, memory, disk, each where the run gave one), a template's build, the digest of the image it was made from, a
-    template's image's URL and the packages put into it, the VPNs a login of which was seen on it (joined), the digest
-    it last converged to, whether an agent's run made it, and the run on it now (job). A text left "" is not written,
-    nor a build left None or a list left ()."""
+    template's image's URL and the packages put into it, a golden's or a build VM's key and when it was built, the VPNs
+    a login of which was seen on it (joined), the digest it last converged to, whether an agent's run made it, and the
+    run on it now (job). A text left "" is not written, nor a build left None or a list left ()."""
 
     kind: str
     uuid: str = ""
@@ -76,6 +81,8 @@ class Record:
     image: str = ""
     image_url: str = ""
     packages: tuple[str, ...] = ()
+    key: str = ""
+    built: str = ""
     joined: tuple[str, ...] = ()
     converged: str = ""
     made_by_agent: bool = False
@@ -127,6 +134,8 @@ class Record:
             "image": self.image or None,
             "image_url": self.image_url or None,
             "packages": self.packages or None,
+            "key": self.key or None,
+            "built": self.built or None,
             "joined": self.joined or None,
             "converged": self.converged or None,
             "made_by_agent": block.YES if self.made_by_agent else None,
@@ -157,6 +166,8 @@ class Record:
             image=str(fields.get("image", "")),
             image_url=str(fields.get("image_url", "")),
             packages=_names(fields.get("packages")) or (),
+            key=str(fields.get("key", "")),
+            built=str(fields.get("built", "")),
             joined=_names(fields.get("joined")) or (),
             converged=str(fields.get("converged", "")),
             made_by_agent=fields.get("made_by_agent") == block.YES,
@@ -264,6 +275,34 @@ def write(client: Proxmox, vm: Owned, change: Callable[[Record | None], Record |
 
     _edit(client, vm, edit)
     return outcome[0]
+
+
+IMAGES = (BUILD, GOLDEN)
+
+
+def image(client: Proxmox, vm: Owned, made: Record, *, name: str | None = None) -> None:
+    """Write made, a build's or a golden's record naming vm's own UUID, as the whole of vm's notes, and name where
+    given, under the digest of the read: nothing sent where both are so already. ValueError, nothing sent, where made is
+    of another kind, or names another UUID, or the notes hold a record of a kind but IMAGES'; Unreadable and Copy as
+    read raises them; TypeError where vm is no Owned."""
+    _owned(vm)
+    if not isinstance(made, Record) or made.kind not in IMAGES:
+        raise ValueError(f"an image's record is of kind {' or '.join(IMAGES)}")
+
+    def edit(config: VmConfig) -> dict[str, str] | None:
+        current = read(config)
+        if current is not None and current.kind not in IMAGES:
+            raise ValueError(f"{_whose(config)} notes hold a {current.kind}'s record, never made an image's")
+        if made.uuid != config.identity:
+            raise ValueError(f"the record would name a UUID that is not {_whose(config)} own")
+        changes = {"description": block.render("", made.fields())}
+        if changes["description"] == config.description:
+            changes.pop("description")
+        if name is not None and name != config.name:
+            changes["name"] = name
+        return changes or None
+
+    _edit(client, vm, edit)
 
 
 def label(client: Proxmox, vm: Owned, value: str) -> None:

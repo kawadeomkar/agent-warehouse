@@ -71,6 +71,8 @@ WHOLE = Record(
     image=DIGEST,
     image_url="https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img",
     packages=("qemu-guest-agent", "libc6"),
+    key="e" * 64,
+    built="2026-11-28T12:00:00Z",
     joined=("tailscale",),
     converged="0" * 64,
     made_by_agent=True,
@@ -794,6 +796,8 @@ NAMES_A_DESCRIPTION = {
     " it: no VM's, and nothing sent",
     "lib/claude_vm/fleet/settings_verb.py": "the settings verb's reads, which print what a setting or an option does as"
     " its description, for a person to read: no VM's, and nothing sent",
+    "lib/claude_vm/engine/golden.py": "the build VM's clone, which carries a line of notes and no record, so that it"
+    " never carries its base's: its first write is engine/record.py's image (card E18)",
     "lib/claude_vm/engine/create.py": "the clone, which carries the record's first form, rendered by pve/record.py,"
     " as its notes from the call on (card G24): the first write of the new VM's is engine/record.py's",
     "lib/claude_vm/pve/template.py": "a template's record handed to today's proxmox_template_drift as the line of notes"
