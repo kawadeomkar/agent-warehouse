@@ -99,9 +99,11 @@
 # vm_ipconfig: "ip=192.0.2.60/24,gw=192.0.2.1"
 
 # ----------------------------------------------------------------- GitHub ---
-# Which of your GitHub repositories to clone. The username itself lives in vault.yml.
-# Leave github_projects empty to clone every repository of that user; list names
-# to clone only those.
+# The GitHub account whose repositories get cloned onto the VM: just init asks
+# for it and writes it here. It is no secret, so it stays out of vault.yml.
+# github_username: your-github-username
+# Which of its repositories to clone. Leave github_projects empty to clone
+# every repository of that user; list names to clone only those.
 # github_projects: [personal-website, homeserver]
 # github_projects_include_forks: false
 # github_projects_include_archived: false
@@ -364,12 +366,15 @@
 # just deploy starts the web login by itself; false asks first, VM by VM.
 # tailscale_login_auto_start: true
 # Delete a VM's device from your tailnet when just destroy deletes the VM. auto
-# uses whichever credential the vault holds - vault_tailscale_api_token first,
-# else vault_tailscale_oauth_client_id and vault_tailscale_oauth_client_secret
+# uses whichever credential is set - vault_tailscale_api_token first, else
+# an OAuth client, tailscale_oauth_client_id with vault_tailscale_oauth_client_secret
 # (devices:core) - and only logs the VM out with neither; none only logs it
 # out; token and oauth use that one only. An OAuth client reaches only the
 # devices with its tags, so it may not delete one joined by the web login.
 # tailscale_api_auth_method: auto
+# The OAuth client's ID, which is no secret: its secret is in vault.yml
+# (vault_tailscale_oauth_client_secret).
+# tailscale_oauth_client_id: ""
 # Tailscale SSH on the tailnet address (needs an ssh rule in your tailnet policy).
 # tailscale_ssh: false
 # Use the subnet routes other devices on your tailnet advertise.

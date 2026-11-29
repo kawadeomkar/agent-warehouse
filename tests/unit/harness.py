@@ -69,6 +69,8 @@ ANSIBLE_PLAYBOOK = Path(sys.executable).with_name("ansible-playbook")
 # ansible_facts, as ansible.cfg has it (test_gathered_facts.py), so the plays only
 # these tests run read facts as just's runs do.
 ANSIBLE_CFG = "[defaults]\ninject_facts_as_vars = false\n"
+# What ansible-core 2.22 prints in place of a secret it registered: a vaulted value, a no_log argument's.
+MASKED = "$REDACTED$"
 
 
 def ansible_config(directory: Path, extra: str = "") -> str:
@@ -860,11 +862,12 @@ def _init_next(report: dict) -> dict:
 
 
 def _leaked(report: dict, secrets) -> list:
-    """Each of `secrets` the report holds. Module arguments reach a report only with ansible_inject_invocation on,
-    and a search of a run without them would find nothing whatever its tasks logged: the report must hold them."""
+    """Each of `secrets` the report holds, and MASKED where ansible-core masked a value it registered: nothing of a
+    test's run is vaulted, so a no_log value reached the output. Module arguments reach a report only with
+    ansible_inject_invocation on, and a search of a run without them would find nothing: the report must hold them."""
     text = json.dumps(report)
     assert '"invocation"' in text, "no module arguments in the report: run it with ansible_inject_invocation"
-    return [secret for secret in secrets if secret in text]
+    return [secret for secret in (*secrets, MASKED) if secret in text]
 
 
 # ------------------------------------------------------ the files themselves ---

@@ -128,6 +128,7 @@ LEFT_OUT = MappingProxyType(
         "proxmox_vm_tags": "is no setting: a VM is the fleet's by its pool and its record, never by a tag",
         "proxmox_vm_tags_1x": "is no setting: a VM is the fleet's by its pool and its record, never by a tag",
         "tailscale_enabled": "is set by the run from vpn, the setting that chooses the VPN",
+        "tailscale_oauth_client_id": SECRET,
         "tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN",
         "tailscale_off_setting": "is set by the run: the setting its messages name is vpn, which chooses the VPN",
         "proxmox_vm_template_name": "is chosen by the run: the template a VM is cloned from follows the template's"

@@ -48,7 +48,7 @@ runs before every recipe that runs a playbook, and refuses to run while that fil
 can hold a secret carries `no_log: true` in its `argument_specs`.
 
 `just init` writes the vault encrypted, never in plaintext: `playbooks/init_settings.yml` puts the token
-secret and the GitHub username into the vault's text in memory and pipes it into `ansible-vault encrypt`'s
+secret into the vault's text in memory and pipes it into `ansible-vault encrypt`'s
 stdin under `no_log`, which shreds the old file and writes the new one `0600`. Nothing renders the secret
 outside `no_log` tasks, and init's inventory turns pipelining on, so even the module arguments that carry
 it never land in `~/.ansible/tmp`; a run with `ANSIBLE_KEEP_REMOTE_FILES`, which turns pipelining off and
@@ -81,7 +81,8 @@ Every task that hands the GitHub token on is `no_log`, which also keeps it out o
 logs the arguments its spec does not mark `no_log`, stdin included. `github_repos` strips the token from what it
 returns and masks the stripped form as well ([§7.2](custom-code.md#72-rolesgithub_projectslibrarygithub_repospy)).
 `tests/unit/test_github_auth.py` holds each such task to `no_log` and greps every run, module arguments
-injected, for every canned token.
+injected, for every canned token and for the `$REDACTED$` ansible-core 2.22 prints in place of a value it
+registered from a `no_log` argument, which would hide a token from that search.
 
 The Claude sign-in's one-time code (`roles/claude_code/tasks/browser_login.yml`) is read at a `pause` under
 `no_log`, or given as `claude_code_login_code`, and travels to the VM on stdin into a `0600` named pipe only that

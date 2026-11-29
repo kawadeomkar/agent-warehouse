@@ -252,9 +252,10 @@ def test_a_password_script_given_by_its_bare_name_is_run_from_here_not_found_on_
 
 
 def test_a_github_username_in_the_settings_still_lets_them_be_kept(tmp_path, fake_pve) -> None:
-    # A vm_user named as the GitHub account: the username is no secret, and just settings never looks for it either.
+    # A vm_user named as the GitHub account, the username kept in the vault though it is no secret: just settings never
+    # looks for it either.
     root = status_root(tmp_path, fake_pve, {"vm_user": "octocat-dev"})
-    cache, vault = tmp_path / "cache", _plain_vault(root, vault_github_username="octocat-dev")
+    cache, vault = tmp_path / "cache", _plain_vault(root, github_username="octocat-dev")
     done = _run_with_cache(root, cache, vault)
     assert done.returncode in (0, 1, 2), done.stderr[-2000:]
     assert (cache / "settings.json").is_file()
@@ -306,8 +307,9 @@ def test_a_password_file_that_can_ask_holds_the_outline_back_wherever_it_is_name
 def test_what_the_vault_holds_that_is_no_secret_is_one_rule_for_settings_and_status() -> None:
     specs, (_, feeds) = wiring.specs(), wiring.wiring()
     names = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "vault.yml.example").read_text())
-    identifiers = {name for name in names if wiring.identifier(name, feeds, specs)}
-    assert identifiers == {"vault_github_username", "vault_tailscale_oauth_client_id"}
+    # Review 124, 1: ansible-core 2.22 masks every value of the vault wherever it prints, so it holds secrets alone.
+    assert {name for name in names if wiring.identifier(name, feeds, specs)} == set()
+    assert wiring.identifier("github_username", feeds, specs)
     assert "wiring.identifier(vault_name, self.feeds, self.specs)" in (REPO / "tools" / "settings").read_text()
     assert (
         "wiring.identifier(name, feeds, specs)" in (REPO / "lib" / "claude_vm" / "status" / "settings.py").read_text()

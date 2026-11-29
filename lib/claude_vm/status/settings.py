@@ -7,9 +7,9 @@ tests/check_no_local_files.sh), keyed by the name, size and time of every file i
 without importing Ansible at all.
 
 What is kept holds no secret. The API token is a mark there, and read from the vault at each run; every secret-derived
-setting is kept only as whether it is set. A snapshot that would hold anything else the vault holds, but for its two
-identifiers, is not kept, and the run's log says which name held it back. A run given extra vars by hand (-e) neither
-reads nor writes one: it asks Ansible.
+setting is kept only as whether it is set. A snapshot that would hold anything else the vault holds, but for an
+identifier (wiring.identifier), is not kept, and the run's log says which name held it back. A run given extra vars by
+hand (-e) neither reads nor writes one: it asks Ansible.
 
 A setting per VM - Ansible applies inventory/host_vars/<name>.yml to the VM of that name - is rendered for that VM and
 kept with the rest. Everything else is rendered once for a placeholder host, and its name replaced in what comes back.

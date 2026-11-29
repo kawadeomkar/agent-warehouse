@@ -416,6 +416,15 @@ ROWS: tuple[Row, ...] = (
     ),
     # GitHub.
     _fleet(
+        "github_username",
+        "str",
+        "",
+        "github_projects",
+        "The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its "
+        "--github-user. Empty: none given yet.",
+        form=GITHUB_USER,
+    ),
+    _fleet(
         "github_projects",
         "list[str]",
         (),
@@ -1041,8 +1050,8 @@ ROWS: tuple[Row, ...] = (
 # ---------------------------------------------------------------- the settings the new engine adds ----
 
 # Settings today's example does not document: the new engine's own, the rows that keep today's behaviour where the
-# design had none (the owner's answers to O15), the label on a VM, a setting today's vault held that is no secret, and
-# two that the repository prints or documents for one run, which are kept in no file.
+# design had none (the owner's answers to O15), the label on a VM, and two that the repository prints or documents
+# for one run, which are kept in no file.
 ADDED: tuple[Row, ...] = (
     # The vault's key.
     _client(
@@ -1185,16 +1194,6 @@ ADDED: tuple[Row, ...] = (
         "Let destroy delete a member of the fleet's pool that has no record of the fleet's, never a template, nor a VM "
         "another fleet's record names; a VM outside the pool stays out of reach and is refused, naming the pool. Off, "
         "such a VM is refused, so that a name collision cannot destroy a VM this fleet never made.",
-    ),
-    # GitHub.
-    _fleet(
-        "github_username",
-        "str",
-        "",
-        "github_projects",
-        "The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its "
-        "--github-user. Empty: none given yet.",
-        form=GITHUB_USER,
     ),
     # For one run alone.
     _run(

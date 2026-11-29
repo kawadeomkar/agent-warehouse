@@ -2,7 +2,7 @@
 registry.py; docs/architecture/engine.md §16.9).
 
 Every setting today's example documents (inventory/group_vars/all/local.yml.example, read by its own rule,
-lib/claude_vm/wiring.py's parse_example) has exactly one row, but the five older names and the four the engine keeps
+lib/claude_vm/wiring.py's parse_example) has exactly one row, but the five older names and the five the engine keeps
 elsewhere or has no use for, which have none, each named with where it went: a setting added to the example without a
 row fails here by its name. Each row's type and choices are the argument spec's of the role variable it feeds
 (lib/claude_vm/wiring.py's set_by), or, for a setting that feeds none, its literal default's type and the choices
@@ -11,7 +11,7 @@ default that is an expression today is the literal or the function this file nam
 role today's just settings gives it; and a setting each host sets for itself today (lib/claude_vm/hosts/kinds.py) is
 each host's own. A row names a secret where the role variable it feeds is no_log today, and is made from the machine's
 name where today's default is; the rows an agent may change are today's server's ALLOWED, with VALUES' rule, and every
-name of ALLOWED and REFUSED is a row but the nine (lib/claude_vm/mcp/confirm.py); and the settings the engine adds
+name of ALLOWED and REFUSED is a row but the ten (lib/claude_vm/mcp/confirm.py); and the settings the engine adds
 that stand for today's variables keep their types, defaults and groups, run_forks ansible.cfg's forks.
 """
 
@@ -38,20 +38,20 @@ ANSIBLE_CFG = REPO / "ansible.cfg"
 # tailscale role's own variable, set from vpn, and is no setting a person writes.
 OLDER = ("vscode_claude_terminal", "vscode_workspaces_dir", "vscode_session_notes", "vscode_claude_sessions")
 OLDER_VPN = "tailscale_enabled"
-# Four documented settings with no row, and where each went: the API's port, the token's user and its ID are fields of
-# each host's host.yml (D6), and the new client always checks the API's certificate, so there is no switch to turn it
-# off.
+# Five documented settings with no row, and where each went: the API's port, the token's user and its ID are fields of
+# each host's host.yml (D6), the new client always checks the API's certificate, so there is no switch to turn it off,
+# and an OAuth client's ID is the fleet's sealed store's, beside its secret.
 LEFT = {
     "proxmox_api_user": "a field of each host's host.yml",
     "proxmox_api_token_id": "a field of each host's host.yml",
     "proxmox_api_port": "a field of each host's host.yml",
     "proxmox_validate_certs": "no setting: the new client always checks the API's certificate",
+    "tailscale_oauth_client_id": "the fleet's sealed store's, beside the client's secret",
 }
 NO_ROW = (*OLDER, OLDER_VPN, *LEFT)
-# The settings the engine adds that stand for a variable of today's, by that variable's name: one that today's vault
-# held and is no secret, one today's role takes, and two the repository prints for one run.
+# The settings the engine adds that stand for a variable of today's, by that variable's name: one today's role takes,
+# and two the repository prints for one run.
 STANDS_FOR = {
-    "github_username": "github_username",
     "destroy_allow_unrecorded": "proxmox_vm_allow_untagged_delete",
     "proxmox_vm_force_update": "proxmox_vm_force_update",
     "configure_wait_for_cloud_init": "configure_wait_for_cloud_init",
@@ -154,9 +154,9 @@ def _expression(value: object) -> bool:
     return isinstance(value, str) and "{{" in value
 
 
-def test_every_documented_setting_has_exactly_one_row_but_nine_each_named() -> None:
+def test_every_documented_setting_has_exactly_one_row_but_ten_each_named() -> None:
     documented = _documented()
-    assert set(NO_ROW) <= set(documented), "the nine are still documented today"
+    assert set(NO_ROW) <= set(documented), "the ten are still documented today"
     assert all(where.strip() for where in LEFT.values())
     rows = [each.name for each in ROWS]
     wanted = [name for name in documented if name not in NO_ROW]
@@ -164,7 +164,7 @@ def test_every_documented_setting_has_exactly_one_row_but_nine_each_named() -> N
         "give each a row in lib/claude_vm/fleet/registry.py"
     )
     assert sorted(name for name in rows if name not in wanted) == [], "a row of no setting the example documents"
-    assert len(rows) == len(wanted) == 93
+    assert len(rows) == len(wanted) == 94
 
 
 @pytest.mark.parametrize("name", NO_ROW)
@@ -262,8 +262,8 @@ def test_a_setting_each_host_sets_for_itself_today_is_each_host_s_own() -> None:
     # The computer's own of them is kept in client.yml's map of hosts: a name this computer's resolver knows, and how
     # this computer reaches the host's VMs (review 12, D3.md 3); the rest in the host's settings.yml.
     assert sorted(name for name in own if rows[name].home == "client") == ["claude_ssh_host_domain", "vm_ssh_route"]
-    # The four with no row are each a setting a host sets for itself today.
-    assert sorted(name for name in kind.always if name in LEFT) == sorted(LEFT)
+    # The four with no row but the OAuth client's ID are each a setting a host sets for itself today.
+    assert sorted(name for name in kind.always if name in LEFT) == sorted(set(LEFT) - {"tailscale_oauth_client_id"})
 
 
 # ---------------------------------------------------------------- a secret, a machine's own, an agent's ----
@@ -295,7 +295,7 @@ def test_the_rows_an_agent_may_change_are_today_s_allowed_with_today_s_rule() ->
 
 
 def test_the_column_covers_both_of_today_s_lists() -> None:
-    # Every name today's server allows or refuses is a row, but the nine with none, which it refuses.
+    # Every name today's server allows or refuses is a row, but the ten with none, which it refuses.
     listed = set(confirm.ALLOWED) | confirm.REFUSED
     assert set(NO_ROW) <= confirm.REFUSED
     assert sorted(listed - {each.name for each in ROWS} - set(NO_ROW)) == []
@@ -321,10 +321,6 @@ def test_an_added_row_that_stands_for_today_s_variable_keeps_its_type_default_an
         assert each.type in {_spec_type(spec) for _var, spec in fed}
     else:
         assert each.type == _literal_type(defaults[today])
-    if _expression(defaults[today]):
-        # Today's vault's value, '' where the vault holds none.
-        assert defaults[today] == "{{ vault_github_username | default('', true) }}" and each.default == ""
-    else:
-        assert each.default == defaults[today]
+    assert each.default == defaults[today]
     roles = [wiring.role_of(var, specs) for var in wiring.set_by(today, feeds, specs)]
     assert each.group == next((role for role in roles if role), wiring.role_of(today, specs) or "common")

@@ -1125,6 +1125,13 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 ## Things that have bitten this repo
 
 - **ansible-core 2.22**: a non-boolean conditional is a fatal error, not a warning.
+- **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: each value of an
+  encrypted `vault.yml` and each value a module's `no_log` argument received prints as `$REDACTED$`, inside other
+  words too, the JSON report a test reads included. So the vault holds secrets alone (the GitHub username and an
+  OAuth client's ID are `local.yml`'s), and a token search also fails on the placeholder: `harness._leaked`.
+  `test_github_auth.py::test_the_github_username_prints_beside_a_whole_file_vault` and
+  `::test_a_no_log_taken_off_a_task_that_prints_a_token_is_caught_though_ansible_masks_it` hold both;
+  `test_status_settings.py` holds that `vault.yml.example` feeds no role variable that is not `no_log`.
 - **`$` lets a trailing newline through.** A pattern that holds a value to a shape ends with `\Z` (or is used with
   `fullmatch`): `'^[a-z]+$'` takes `"web\n"` under Ansible's `match`, `search` and `regex` tests and Python's
   `re.match` and `re.search`, and a VM supplies some of these values - `--session`'s folder, Tailscale's page, what
