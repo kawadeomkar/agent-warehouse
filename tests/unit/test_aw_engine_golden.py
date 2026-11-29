@@ -356,6 +356,14 @@ def test_a_golden_already_gone_when_it_is_deleted_fails_nothing(lab, monkeypatch
     assert any("was not deleted" in line for line in found.said), found.said
 
 
+def test_a_pool_that_cannot_be_read_is_a_line_and_never_a_raise(lab, monkeypatch) -> None:
+    choice = _select(lab)
+    _pve(lab.base, "PUT", "fake/refuse", suffix="pools", methods="GET")
+    built = _build(lab, monkeypatch, choice)
+    assert built.made is None and any("could not be read" in line for line in built.said), built.said
+    assert any("could not be built" in line for line in built.said) and not lab.named(PREFIX, BUILD_PREFIX)
+
+
 def test_images_with_no_record_of_this_engine_s_older_than_every_limit_are_left_with_nothing_but_gets(lab) -> None:
     """A golden or a build VM is this engine's by its record alone (the clean slate's decision 4): today's records, no
     record, and a copy of an engine golden's record on a VM it was cloned to are never selected, collected or deleted,

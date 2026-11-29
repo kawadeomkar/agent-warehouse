@@ -486,14 +486,15 @@ class _Building:
     async def run(self) -> Built:
         key = self.want.key[:SHOWN]
         vms = ", ".join(self.want.vms)
-        found = await self.call(leftovers, self.host, self.want.key, at=self.at())
-        if found.busy:
-            line = f"Another run is building a golden template of key {key}: {vms} cloned the base template."
-            return Built(None, "", (*found.said, line))
-        room = await self.call(_room, self.host, self.want.node)
-        if room:
-            return Built(None, "", (*found.said, f"No golden template of key {key} is built: {room}."))
+        found = Collected()
         try:
+            found = await self.call(leftovers, self.host, self.want.key, at=self.at())
+            if found.busy:
+                line = f"Another run is building a golden template of key {key}: {vms} cloned the base template."
+                return Built(None, "", (*found.said, line))
+            room = await self.call(_room, self.host, self.want.node)
+            if room:
+                return Built(None, "", (*found.said, f"No golden template of key {key} is built: {room}."))
             await self._clone()
             machine = await self._up()
             await bake(self.ctx, self.host, self.route, machine, self.want.key)
