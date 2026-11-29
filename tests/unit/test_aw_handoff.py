@@ -606,3 +606,28 @@ def test_a_verb_that_reads_transcripts_and_fails_says_its_exit_status_alone(worl
     assert ran.failed is not None and not ran.failed.refused
     assert ran.failed.sentence == f"claude_sessions_info failed on {said} (exit 1).", ran.failed.sentence
     assert MARKER not in ran.failed.sentence and not world.copy_of().exists()
+
+
+@pytest.mark.parametrize(
+    ("verb", "where"),
+    [
+        ("claude_sessions_info", "this computer"),
+        ("git_checkouts_info", "this computer"),
+        ("claude_sessions_copy", "delta"),
+    ],
+)
+def test_a_module_that_raises_says_the_exception_s_type_and_never_its_text(world, monkeypatch, verb, where) -> None:
+    world.session()
+    sources = bundle.sources
+
+    def raising(name="probe"):
+        packed = sources(name)
+        if name == verb:
+            packed[verb] = f"def main():\n    raise PermissionError(13, '{MARKER} in a transcript')\n"
+        return packed
+
+    monkeypatch.setattr(bundle, "sources", raising)
+    ran = _code(world)
+    assert ran.failed is not None and not ran.failed.refused
+    assert ran.failed.sentence.startswith(f"{verb} failed on {where}, raising PermissionError"), ran.failed.sentence
+    assert MARKER not in ran.failed.sentence
