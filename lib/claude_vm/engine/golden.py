@@ -384,10 +384,11 @@ class _Building:
                         storage=storage,
                         description=CLONE_NOTES,
                     )
+                    self.task = task
                     await self.call(self.client.follow, task, None, None)
                 except Exists:
+                    self.task = None
                     continue
-                self.task = task
                 owned = await self._own()
                 job = self.ctx.job.id
                 made = record.Record(kind=BUILD, uuid=owned.uuid, job=job, key=self.want.key, built=self.at())
