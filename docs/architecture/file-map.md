@@ -293,6 +293,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   system layer run by layer 1, its home read, its stage written; deploy.py, deploy's
                                   handler, each stage refused but those built; destroy.py, destroy's handler: the names
                                   confirmed, each VM read again and deleted with its disks, its alias removed;
+                                  release.py, a VM released from Claude Code, gh and Tailscale before its deletion,
+                                  each step caught and said;
                                   confirm.py, the one validator of the names that confirm a deletion; report.py, what a
                                   run says of a machine and, straight after, its NEXT STEPS record; aliases.py, the
                                   managed SSH config: each VM's alias written, validated and swapped, the Include added
