@@ -49,7 +49,8 @@ converted, and a Building is never written as a VM of the fleet is.
 
 Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for card E18 alone and never by loosening
 `owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own clone made, with no record
-yet (its clone is sent with notes of no record, so its first write is the build's record) or a build's or a golden's
+yet but the one line its clone was sent with, naming the run's job (`build_notes`), so its first write is the build's
+record, or a build's or a golden's
 record naming its own UUID and the run's job, for the build's writes, its stop and its deletion where the build fails;
 and `aged(member)`, an image of this engine's whose age alone may delete it: a golden, a template whose record is a
 golden's, or a build VM a run left, whose record is a build's or a golden's, each naming its own UUID and carrying it
@@ -70,6 +71,7 @@ from . import record as block
 from .answers import Task, VmConfig
 
 __all__ = [
+    "BUILD_NOTES",
     "IDENTITY",
     "KIND",
     "ROADS",
@@ -79,6 +81,7 @@ __all__ = [
     "Owned",
     "aged",
     "aged_refusal",
+    "build_notes",
     "build_refusal",
     "building",
     "built",
@@ -101,6 +104,7 @@ MADE_BY_OWNED = (
     " dataclasses.replace of one"
 )
 ROADS = ("owned", "built", "aged")
+BUILD_NOTES = "A golden image's build VM of the job {job}, which no fleet command reaches."
 # What a Building made by anything but building() is told.
 MADE_BY_BUILDING = (
     "a Building is made by ownership.building alone, from a build VM of the asking run's own: never by hand, nor by"
@@ -131,8 +135,9 @@ class Member:
     SMBIOS UUID as its configuration gives it ("" for none) and that configuration's digest ("" where it was not read);
     its kind (vm, a Proxmox VM) and whether it is a template; why its configuration or record could not be read (""
     where they were); what its record names - its kind ("" where its notes hold no record of this engine's), its UUID,
-    stage and job; and the VMIDs of the other members that carry its UUID. Whether a reader made it (Member.read) is
-    its mark, which no constructor takes and a copy's change leaves unset: owned() and building() ask it."""
+    stage and job; the VMIDs of the other members that carry its UUID; and its notes where they hold no record (built()
+    alone reads them). Whether a reader made it (Member.read) is its mark, which no constructor takes and a copy's
+    change leaves unset: owned() and building() ask it."""
 
     name: str
     node: str
@@ -147,6 +152,7 @@ class Member:
     stage: str = ""
     job: str = ""
     twins: tuple[int, ...] = ()
+    notes: str = ""
     _read: bool = dataclasses.field(default=False, init=False, repr=False, compare=False)
 
     @classmethod
@@ -188,6 +194,7 @@ class Member:
             stage=str(fields.get("stage") or ""),
             job=str(fields.get("job") or ""),
             twins=twins,
+            notes=str(config.description or "") if found is None and not unread else "",
         )
         object.__setattr__(member, "_read", True)
         return member
@@ -444,6 +451,14 @@ def building(member: Member, *, job: str, clone: Task) -> Building:
     return Building(member, _BUILDING)
 
 
+def build_notes(job: str) -> str:
+    """The one line of notes a build VM's clone is sent with for the run of job, which built() holds a VM with no
+    record to: ValueError for a job that is not one line of plain words."""
+    if not isinstance(job, str) or not job.strip() or job != job.strip() or any(not each.isprintable() for each in job):
+        raise ValueError("a build VM's notes name the run's job, one line of plain text")
+    return BUILD_NOTES.format(job=job)
+
+
 def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
     """Why member is not the asking run's own build VM to write, stop or delete, "" where it is: no template, at the
     VMID its own clone made (job and clone, as refusal() takes them), with no record yet, or a build's or a golden's
@@ -459,6 +474,11 @@ def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> s
         return f"{said} is not the VM the asking run's own clone made: no build writes it"
     if not member.uuid:
         return f"{said} has no SMBIOS UUID in its configuration, which is a VM's identity here"
+    if not member.recorded and not (job and member.notes.strip() == build_notes(job)):
+        return (
+            f"{said} holds no record, nor the one line the asking run's clone gave its build VM: it is no build VM of"
+            " this run's, and no build writes or deletes it"
+        )
     if member.recorded:
         if member.recorded not in (BUILD, GOLDEN):
             return f"{said} holds a {member.recorded}'s record, which is no build's: no build writes it"
