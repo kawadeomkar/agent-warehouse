@@ -31,11 +31,13 @@ directory: what a changing verb's first connection to a machine calls, and `stat
 The route is `route.py`'s, called as it stands: `route` settles it by today's rule, `target_for` gives a machine the
 hop's `ProxyCommand` to its own address (`-W <address>:%p`) unless it brings a jump of its own, `held` asks the
 machine's own `ssh` which proxy it would take and refuses any other before anything connects, and `ensure_hop` makes
-sure of the hop's shared connection, the one place the hop's master is opened; `forward` makes the one forward of its
-own through the hop to a machine that takes it, which says whether the host forwards there (`route.hop_forward`). Those
-run `route.py`'s `ssh` children in a process group of their own (`process_group=0`), so that a terminal's first Ctrl-C,
-which the run takes as "finish the step", never kills one and has its silence read as an answer, and off the event loop
-(`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on while one waits; `route`
+sure of the hop's shared connection, the one place the engine opens the hop's master itself (a machine's `ProxyCommand`
+through the hop may open it too, `ControlMaster=auto`, so neither opens one where the route is direct); `forward` makes
+the one forward of its own through the hop to a machine that takes it, which says whether the host forwards there
+(`route.hop_forward`). Those run `route.py`'s `ssh` children in a process group of their own (`process_group=0`), so
+that a terminal's first Ctrl-C, which the run takes as "finish the step", never kills one and has its silence read as an
+answer, and off the event loop (`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on
+while one waits; `route`
 settles nothing where its `ssh -G` gave no answer (ended by a signal, out of its time, or exited with an error), and
 refuses the route through the host from a home so long that the hop's socket could not be bound; and every line the
 hop's own `ssh` is run with pins `ForwardX11=no` and `PermitLocalCommand=no` first (`route.hop_settings`' `pinned`), as
@@ -314,9 +316,10 @@ class Connections:
         and off the loop: `-O check` first, a dead socket file removed, the open of its master or nothing. Unusable,
         with route.login_said's sentence in the new engine's names, where it cannot be made: the run stops, and nothing
         dials a machine. None where the route is direct: no master is used, and none is made sure of. The one place
-        the hop's master is opened, so only where the route goes through the host. route.py
-        starts the hop's ssh with this process's own environment, which carries no job's marker: a run marks only its
-        children (children.start); while its open runs a run remembers nothing of its tree (children.opening)."""
+        the engine opens the hop's master itself, only where the route goes through the host, as a ProxyCommand through
+        the hop may. route.py starts the hop's ssh with this process's own environment, which carries no job's marker:
+        a run marks only its children (children.start); while its open runs a run remembers nothing of its tree
+        (children.opening)."""
         import asyncio
 
         if not isinstance(settled, Mapping) or settled.get("route") not in route.ROUTES:

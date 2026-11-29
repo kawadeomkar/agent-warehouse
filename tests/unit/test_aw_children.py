@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -28,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -40,7 +42,7 @@ from test_aw_locks import _flocks_and_lock_folders
 from claude_vm import proc, route
 from claude_vm.cli import main
 from claude_vm.fleet import paths
-from claude_vm.runs import children
+from claude_vm.runs import attached, children
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns
 
@@ -722,12 +724,11 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
 
 
 def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_hold(made) -> None:
-    # A Ctrl-Z's handler (the terminal's hold) and a kill's (the ladder's, whose end of the tree reads route.py's ssh:
-    # children.opening, and the watch's children.watched) run in the run's thread wherever it is - inside route.py's
-    # lock too, where the watch read them under it every ASKING_POLL. One that took the lock there waited for itself
-    # for good, its machine's lock held: the shell's kill of a question stopped at a Ctrl-Z, under load (C39). Here a
-    # SIGTERM lands while this thread holds the lock, and its handler reads them. An alarm ends a wait for good, as a
-    # Python handler ends a lock's wait.
+    """A Ctrl-Z's handler (the terminal's hold) and a kill's or a second Ctrl-C's (the ladder's, whose end of the tree
+    remembers it first: children.opening, children.outliving and the process table, as a stand-in ladder's remember
+    does, and the watch's children.watched) run in the run's thread wherever it is, inside route.py's lock too, which
+    the watch once took every ASKING_POLL. One that took the lock there waited for itself for good, its machine's lock
+    held (C39, B33). Here a SIGTERM lands while this thread holds the lock; an alarm ends a wait for good."""
 
     class WaitedForItself(Exception):
         pass
@@ -735,9 +736,11 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
     def alarm(_signum: int, _frame: object) -> None:
         raise WaitedForItself
 
+    ladder = types.SimpleNamespace(remembered={}, blind=[], _held=contextlib.nullcontext)
     handled: list[tuple[list[int], list[children.Child]]] = []
 
     def killed(_signum: int, _frame: object) -> None:
+        attached._Ladder.remember(ladder)
         handled.append((children.opening(), children.watched(made)))
 
     taken = ((signal.SIGTERM, killed), (signal.SIGALRM, alarm))
@@ -752,7 +755,7 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
         signal.setitimer(signal.ITIMER_REAL, 0)
         for signum, handler in found.items():
             signal.signal(signum, handler)
-    assert handled == [([], [])], handled
+    assert handled == [([], [])] and ladder.blind == [], (handled, ladder.blind)
 
 
 # ---------------------------------------------------------------- the rules ----
