@@ -542,6 +542,7 @@ def test_session_s_checkout_on_a_detached_head_no_ref_holds_is_never_moved(world
     _untouched(world, loose, "HEAD")
 
 
+@pytest.mark.skipif(not Path("/proc/self").is_dir(), reason="a claude working in a checkout is read from Linux's /proc")
 def test_session_s_checkout_with_a_claude_working_in_it_is_never_moved(world) -> None:
     world.session()
     head = _git(world.checkout, "rev-parse", "HEAD")
