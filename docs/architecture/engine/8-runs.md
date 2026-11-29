@@ -267,9 +267,9 @@ before it reads, which stops an `ssh` in the terminal's background before any re
 taking no lock: the run's watch reads it in the run's thread every `ASKING_POLL`, and a Ctrl-Z's or a kill's handler
 runs in that thread wherever it is, inside that read too, and reads it again for the tree's end (`children.opening`);
 a lock taken there waited for the lock its own thread held, for good, its machine's lock held (C39). So nothing the
-ladder's handler reaches at a second Ctrl-C, a SIGHUP or a SIGTERM to remember the tree - `children.opening`,
-`children.outliving`, the process table's read - takes a lock its own thread may hold, which
-`tests/unit/test_aw_children.py` holds with the signal raised inside route.py's lock.
+ladder's handler reaches at a second Ctrl-C, a SIGHUP or a SIGTERM to remember the tree - its own hold of the
+interrupts (`_held`), `children.opening`, `children.outliving`, the process table's read - takes a lock its own thread
+may hold, which `tests/unit/test_aw_children.py` holds with the signal raised inside route.py's lock.
 
 Nothing is written to a file, and nothing reads the process table. `tests/unit/test_aw_children.py` holds it, with real
 children that report what they were given (on Linux, a program that is not Python shows the kernel's own masks of the
