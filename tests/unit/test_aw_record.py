@@ -801,6 +801,8 @@ NAMES_A_DESCRIPTION = {
     " (tests/unit/test_aw_engine_template.py)",
     "lib/claude_vm/cli/mcp_serve.py": "the agents' server's tools, each with the description a model reads, sent to"
     " no VM",
+    "lib/claude_vm/cli/mcp_runs.py": "the agents' server's run tools, each with the description a model reads, sent"
+    " to no VM",
     "lib/claude_vm/cli/mcp_backend.py": "the agents' tools' JSON Schemas, each property with the description a model"
     " reads: no VM's, and nothing sent",
     "lib/claude_vm/pve/commands.py": "qm create of the base template over root SSH, the record its build made as its"
