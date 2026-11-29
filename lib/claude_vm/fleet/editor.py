@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import signal
 import threading
 from collections.abc import Iterator, Mapping, Sequence
@@ -22,7 +23,8 @@ NOT_A_COMMAND = "error: {variable} cannot be read as a command ({why}): nothing 
 STOPPED = "The command was stopped while the editor was open: nothing was written."
 LEFT_TO_IT = (signal.SIGINT, signal.SIGQUIT)
 PASSED_ON = (signal.SIGTERM, signal.SIGHUP)
-VIMS = ("vi", "vim", "nvim", "view", "vim.basic", "vim.tiny")
+VIMS = re.compile(r"(?:[gmr]?vim(?:x|diff)?|[gmr]?view|vim\.[A-Za-z0-9_]+|nvim(?:-qt)?)\Z")
+FOREGROUND = re.compile(r"[gm](?:vim|view)\Z")
 KEEPS_NOTHING = ("-i", "NONE", "-n", "-c", "setlocal noundofile nobackup")
 
 
@@ -51,11 +53,28 @@ def command(environ: Mapping[str, str] | None = None) -> list[str]:
         raise Refused(NOT_A_COMMAND.format(variable=variable, why=error)) from None
 
 
+def _vim(program: str) -> str | None:
+    """The name of vim's or neovim's that program is, by the name given or by the file it resolves to; None for any
+    other."""
+    import shutil
+
+    resolved = os.path.realpath(shutil.which(program) or program)
+    for name in (os.path.basename(program), os.path.basename(resolved)):
+        if VIMS.match(name):
+            return name
+    return None
+
+
 def private(words: Sequence[str]) -> list[str]:
-    """words, with KEEPS_NOTHING after the program where it is one of VIMS by its name: for a document of secrets."""
-    if words and os.path.basename(words[0]) in VIMS:
-        return [words[0], *KEEPS_NOTHING, *words[1:]]
-    return list(words)
+    """words with KEEPS_NOTHING where the program is vim or neovim (_vim): for a document of secrets. nvim-qt passes
+    them on to nvim and keeps the foreground, gvim and mvim keep it; any other program, a vi that is no vim among
+    them, is run as given."""
+    if not words or (name := _vim(words[0])) is None:
+        return list(words)
+    program, rest = words[0], list(words[1:])
+    if name == "nvim-qt":
+        return [program, *rest, "--nofork", "--", *KEEPS_NOTHING]
+    return [program, *(["-f"] if FOREGROUND.match(name) else []), *KEEPS_NOTHING, *rest]
 
 
 class Held:

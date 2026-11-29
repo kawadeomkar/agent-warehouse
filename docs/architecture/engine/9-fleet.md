@@ -474,12 +474,15 @@ has ended, so that its caller deletes what it wrote for it before it ends. `held
 block, from before it writes the file to after it deletes it, so that no stop ends the program between; it does not
 block them, since a child inherits a blocked signal and the editor would never see one. An editor that cannot be run,
 ends with another status or by a signal, or leaves no UTF-8 text is a `Refused`, one sentence, with nothing written.
-`private(words)` is the words for a document of secrets: where the program, by its name, is `vi`, `vim`, `nvim`, `view`,
-`vim.basic` or `vim.tiny`, it is run with `-i NONE -n -c 'setlocal noundofile nobackup'`, so that it keeps no viminfo or
+`private(words)` is the words for a document of secrets: where the program is vim or neovim, by the name given or by
+the file it resolves to (`shutil.which`, then `os.path.realpath`: a `vi` or Debian's `editor` linked to a vim), each
+name held by one pattern (`VIMS`: `vim`, `gvim`, `mvim`, `rvim`, `vimx`, `view`, `vim.<build>`, `nvim`, `nvim-qt` and
+their kin), it is run with `-i NONE -n -c 'setlocal noundofile nobackup'` (gvim and mvim with `-f` too, nvim-qt with
+`--nofork --` before them), so that it keeps no viminfo or
 ShaDa file (whose registers and history would hold a line taken out or a value changed, in the clear, in the person's
 home), no swap file, no undo file and no backup. Another editor's own history, backup or recovery files (emacs's
 backups, VS Code's hot exit) are the person's to turn off; `settings edit`, whose document holds no secret, runs the
-editor as given.
+editor as given. A `vi` that resolves to no vim (nvi, busybox), which refuses `-i`, is run as given too.
 
 **The vault verb: `vault_verb.py`.** `vault` is `vault`'s handler; it is no run, makes no job and takes no lock of a
 run, as today's `just vault` takes none: each write is one write of the whole vault through `sealed.py`, under the short
