@@ -1,0 +1,354 @@
+"""Card G14: a destroy releases a VM from Claude Code, GitHub and Tailscale, and a failed release never stops its
+deletion (docs/architecture/engine.md §16.4): on F30's stand-in machines planted on the fake Proxmox's VMs, the fake
+Tailscale API over TLS, as tests/unit/test_release.py holds today's release."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import hashlib
+import os
+import shutil
+import tempfile
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from aw_machine import Machine, ssh_stand_in
+from harness import FAKES, REPO, _executable, _pve, _start
+from pki import proxmox_pki
+from test_aw_destroy import ALPHA, Fake, _fleet, _ok
+from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _reports, _systemctl
+from test_aw_tailscale_api import API_TOKEN, CLIENT_ID, CLIENT_SECRET, DENIED_TOKEN, _certifi
+from test_aw_tailscale_api import Fake as Api
+
+from claude_vm.engine import destroy, fleet, release
+from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.hosts.model import Request
+from claude_vm.runs import job as jobs
+from claude_vm.runs import model, rundir
+from claude_vm.schema.words import EXITS
+from claude_vm.secret import Secret
+
+FAKE_API = FAKES / "fake_tailscale_api.py"
+NODE = "nALPHA1CNTRL"
+GH_TOKEN = "gho_unittestreleasetoken0000"
+RELEASED = "Released - Claude Code: Remote Control stopped (its session stays in the Claude app, offline); signed out"
+LEFT = "its Tailscale device, if it was on your tailnet, stays until you delete it at"
+
+
+@pytest.fixture
+def pki(tmp_path):
+    return proxmox_pki(tmp_path / "pki", key_usage=True)
+
+
+@pytest.fixture
+def fake(home, tmp_path, pki) -> Iterator[Fake]:
+    for found, _ in _fleet(home, tmp_path, pki):
+        yield found
+
+
+@pytest.fixture
+def job(fake) -> Iterator[jobs.Job]:
+    made = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "destroy", "destroy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
+    )
+    rundir.make(made)
+    yield made
+    rundir.remove(made)
+    jobs.drop(made)
+
+
+@pytest.fixture
+def heard(job) -> list[jobs.Event]:
+    found: list[jobs.Event] = []
+    job.listen(found.append)
+    return found
+
+
+@pytest.fixture
+def stand(fake, tmp_path, monkeypatch, engine_guard) -> Stand:
+    root = tmp_path / "machines"
+    engine_guard.first_on_path(ssh_stand_in(root, []))
+    monkeypatch.setattr(destroy, "SUDO", "sudo")
+    monkeypatch.setattr(destroy, "PYTHON", "python3")
+    monkeypatch.setattr(destroy, "SSHD", 5.0)
+    monkeypatch.setattr(destroy, "PAUSE", 0.2)
+    monkeypatch.setattr(release, "PAUSE", 0.1)
+    return Stand(fake, root, monkeypatch)
+
+
+@pytest.fixture
+def api(tmp_path, pki, monkeypatch) -> Iterator[Api]:
+    _certifi(monkeypatch, tmp_path, pki["ca"])
+    server, port = _start(FAKE_API, "--tls", str(pki["cert"]), str(pki["key"]), f"{NODE}=alpha", "nBETA2CNTRL=beta")
+    monkeypatch.setattr(release, "API", f"https://127.0.0.1:{port}")
+    try:
+        yield Api(f"https://127.0.0.1:{port}", pki)
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+def _signed_in(stand: Stand, monkeypatch, node: str = NODE, **given: object) -> Machine:
+    """alpha's stand-in signed in to all three: Claude Code, gh with GH_TOKEN, and Tailscale joined as node, its
+    tailscaled's unit there and its fake's state read the same under sudo's home as under the account's."""
+    seeded = {"gh": {"fake-token": GH_TOKEN}, "ts": {"joined": "", "node-id": node}}
+    made = stand.on(ALPHA, "alpha", login=True, **seeded, **given)
+    (made.root_home / ".tailscale-fake").symlink_to(made.home / ".tailscale-fake")
+    unit = made.system / "lib" / "systemd" / "system" / "tailscaled.service"
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Service]\nExecStart=/bin/true\n")
+    monkeypatch.setattr(release, "UNIT", str(unit))
+    return made
+
+
+def _failing(made: Machine, tool: str, verb: str, said: str) -> None:
+    """made's tool failing at verb, saying said, and every other call its stand-in's."""
+    real = os.readlink(made.bin / tool)
+    (made.bin / tool).unlink()
+    script = f'for w; do [ "$w" = {verb} ] && {{ echo "{said}" >&2; exit 1; }}; done\nexec "{real}" "$@"\n'
+    _executable(made.bin / tool, f"#!/bin/sh\n{script}")
+
+
+def _released(
+    names: tuple[str, ...], job: jobs.Job, secrets: dict | None = None, values: dict | None = None, **how: object
+) -> int:
+    """destroy.delete run in this process against the fleet's host, confirmed, released and unsaved but where how
+    says, the vault's secrets those given and the settings changed by values: Claude Code installed by npm, so that
+    the stand-in's claude on its PATH is the one found; HOME a short folder, which ssh's sockets are bound under."""
+    where = paths.home(REPO)
+    short = tempfile.mkdtemp(prefix="aw-", dir="/tmp")
+
+    async def body() -> int:
+        ctx = Ctx(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            given = {"claude_code_install_method": "npm", **(values or {})}
+            changed = {**opened.values, **{k: overrides.Value(k, v, overrides.RUN) for k, v in given.items()}}
+            vault = {name: Secret(value) for name, value in (secrets or {}).items()}
+            environ = {**opened.environ, "HOME": short}
+            host = dataclasses.replace(opened, environ=environ, values=changed, secrets={**opened.secrets, **vault})
+            asked = {"confirmed": ",".join(names), "save": False, "release": True, **how}
+            return await destroy.delete(ctx, host, names, destroy.How(**asked))
+
+    try:
+        return asyncio.run(body())
+    finally:
+        shutil.rmtree(short, ignore_errors=True)
+
+
+def _fed(heard: list[jobs.Event], how: destroy.How) -> None:
+    """heard fed to the live view's model over the stages the run declared: every stage and step it names declared."""
+    run = model.Run(destroy.declared(how), 0.0)
+    for event in heard:
+        run.feed(event, 1.0)
+
+
+def _next(heard: list[jobs.Event]) -> list[str]:
+    return [event.text for event in heard if event.kind == "next" and event.data.get("matter") == destroy.MATTER]
+
+
+def _calls(made: Machine) -> dict[str, str]:
+    logs = {
+        "claude": made.home / ".claude" / "fake" / "calls.log",
+        "gh": made.home / ".config" / "gh" / "calls.log",
+        "tailscale": made.home / ".tailscale-fake" / "calls.log",
+    }
+    return {tool: (log.read_text() if log.exists() else "") for tool, log in logs.items()}
+
+
+def _nowhere_holds(root: Path, *secrets: str) -> None:
+    """No file under root - the stand-ins, their logs, every command they were sent - holds any of secrets."""
+    for path in root.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            data = path.read_bytes()
+            for secret in secrets:
+                assert secret.encode() not in data, path
+
+
+def test_a_vm_signed_in_to_all_three_is_released_from_each_then_deleted(fake, stand, api, job, heard, monkeypatch):
+    """test_release.py's whole release: Remote Control paused, claude signed out, gh signed out with github_token's
+    token never revoked, the node logged out and its device deleted here by the API token, which never reaches the
+    machine; nothing left, so no NEXT STEPS line; the release a stage of its own, with the save off."""
+    alpha = _signed_in(stand, monkeypatch)
+    secrets = {"tailscale_api_token": API_TOKEN, "github_token": GH_TOKEN}
+    assert _released(("alpha",), job, secrets) == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    said = _reports(heard)
+    assert (
+        f"{RELEASED}; GitHub: gh signed out (github_token is every VM's, so it is not revoked); Tailscale: removed from"
+        " your tailnet." in said
+    ), said
+    assert said.index("Released - ") < said.index("deleted, with its disks.")
+    assert _next(heard)[-1] == "", _next(heard)
+    assert api.deleted() == [NODE] and api.asked() == [f"/api/v2/device/{NODE}"] * 2
+    calls = _calls(alpha)
+    assert "auth status" in calls["claude"] and "auth logout" in calls["claude"], calls
+    assert not (alpha.home / ".claude" / ".credentials.json").exists()
+    assert "auth logout --hostname github.com" in calls["gh"], calls
+    assert "status --json" in calls["tailscale"] and "logout" in calls["tailscale"].splitlines(), calls
+    assert ("stop", UNITS[1], True) in _systemctl(alpha)
+    _nowhere_holds(stand.root, API_TOKEN)
+    _fed(heard, destroy.How(release=True))
+
+
+@pytest.mark.parametrize("fails", ["claude", "gh", "tailscale", "api"])
+def test_each_release_that_fails_is_said_and_never_stops_the_deletion(fake, stand, api, job, heard, monkeypatch, fails):
+    """claude's logout, gh's, tailscale's, and the API's 403 each failing alone: said under its part, the others
+    released, and the VM deleted all the same; what is left is the VM's NEXT STEPS line."""
+    alpha = _signed_in(stand, monkeypatch)
+    token = DENIED_TOKEN if fails == "api" else API_TOKEN
+    if fails == "gh":
+        (alpha.home / ".config" / "gh" / "fake-two-accounts").write_text("")
+    elif fails != "api":
+        _failing(alpha, fails, "logout", f"{fails} would not log out")
+    assert _released(("alpha",), job, {"tailscale_api_token": token}) == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    said = _reports(heard)
+    expected = {
+        "claude": "Claude Code: Remote Control stopped (its session stays in the Claude app, offline); could not sign"
+        " out (claude would not log out)",
+        "gh": "GitHub: gh could not sign out (",
+        "tailscale": "Tailscale: its node could not be logged out (tailscale would not log out): delete its device at"
+        " https://login.tailscale.com/admin/machines",
+        "api": "Tailscale: logged out, but its device was not deleted - Tailscale refused the call (HTTP 403): the API"
+        " access token may not delete this device - an OAuth client only those with its tags: delete it at",
+    }[fails]
+    assert expected in said, said
+    assert ("Tailscale: removed from your tailnet" in said) == (fails in ("claude", "gh")), said
+    assert ("signed out; GitHub" in said) == (fails != "claude"), said
+    assert "GitHub: gh signed out; its token is not one this project recorded making" in said or fails == "gh", said
+    assert _next(heard)[-1].startswith("Released - "), _next(heard)
+
+
+def test_a_token_the_device_flow_made_is_said_to_stay_valid_and_never_revoked(
+    fake, stand, api, job, heard, monkeypatch
+):
+    """gh's token whose digest the device flow's marker holds: signed out, said valid until revoked under GitHub CLI,
+    which signs out every gh, and the VM's NEXT STEPS line; nothing sent to GitHub."""
+    alpha = _signed_in(stand, monkeypatch)
+    marker = alpha.home / release.DEVICE_MARKER
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(hashlib.sha256(GH_TOKEN.encode()).hexdigest() + "\n")
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["done"], _ends(heard)
+    said = _reports(heard)
+    assert (
+        "GitHub: gh signed out; the token this project signed it in with stays valid until revoked at"
+        " https://github.com/settings/applications, under GitHub CLI - which signs out every gh you have, so destroy"
+        " does not; Tailscale: removed from your tailnet." in said
+    ), said
+    assert "github.com/settings/applications" in _next(heard)[-1] and ALPHA not in fake.listed()
+
+
+@pytest.mark.parametrize(
+    ("named", "deleted", "why"),
+    [
+        ("alpha-2", True, "removed from your tailnet"),
+        ("beta", False, 'named "beta", the name another VM of yours joins as, so it may be that VM\'s; find'),
+        ("zeta", False, 'named "zeta", not "alpha", so it is not this VM\'s; find this VM\'s own device at'),
+    ],
+)
+def test_a_device_is_deleted_only_under_the_vm_s_name_or_tailscale_s_n_of_it(
+    fake, stand, pki, tmp_path, job, heard, monkeypatch, named, deleted, why
+):
+    """The device under the node's ID named alpha-2 is alpha's; one named beta, the pool's other VM, or zeta, is
+    left, said, and never deleted."""
+    _certifi(monkeypatch, tmp_path, pki["ca"])
+    server, port = _start(FAKE_API, "--tls", str(pki["cert"]), str(pki["key"]), f"{NODE}={named}")
+    try:
+        monkeypatch.setattr(release, "API", f"https://127.0.0.1:{port}")
+        _signed_in(stand, monkeypatch)
+        assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["done"], _ends(heard)
+        assert why in _reports(heard), _reports(heard)
+        assert Api(f"https://127.0.0.1:{port}", pki).deleted() == ([NODE] if deleted else [])
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    assert ALPHA not in fake.listed()
+
+
+@pytest.mark.parametrize("node", ["n/../../tailnet/-/keys", "n" + "x/" * 300])
+def test_a_node_id_tailscale_does_not_give_is_never_sent(fake, stand, api, job, heard, monkeypatch, node):
+    """Self.ID held to NODE_ID before anything is sent: the API never asked, the ID shown as JSON, cut at 200."""
+    _signed_in(stand, monkeypatch, node=node)
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["done"], _ends(heard)
+    said = _reports(heard)
+    assert "is not one Tailscale gives (letters and digits), so Tailscale's API was not asked" in said, said
+    assert node[:200] in said and (len(node) <= 200 or node[:201] not in said), said
+    assert api.asked() == [] and api.deleted() == []
+
+
+@pytest.mark.parametrize("half", [False, True])
+def test_the_oauth_client_is_exchanged_here_and_half_of_one_is_said(fake, stand, api, job, heard, monkeypatch, half):
+    """Under auto with no token, the OAuth client: exchanged for an access token and the device deleted; half of one
+    sends nothing and says what is missing. Its secret never reaches the machine."""
+    _signed_in(stand, monkeypatch)
+    secrets = {"tailscale_oauth_client_secret": CLIENT_SECRET}
+    if not half:
+        secrets["tailscale_oauth_client_id"] = CLIENT_ID
+    assert _released(("alpha",), job, secrets) == EXITS["done"], _ends(heard)
+    said = _reports(heard)
+    if half:
+        assert "the OAuth client needs both tailscale_oauth_client_id and tailscale_oauth_client_secret" in said, said
+        assert api.asked() == []
+    else:
+        assert "Tailscale: removed from your tailnet" in said and api.exchanged() == [CLIENT_ID], said
+        assert api.deleted() == [NODE]
+    _nowhere_holds(stand.root, CLIENT_SECRET)
+
+
+def test_with_no_credential_or_a_control_server_the_device_is_left_and_where_said(
+    fake, stand, api, job, heard, monkeypatch
+):
+    """tailscale_api_auth_method none: logged out, the device left to delete by hand, on the control server
+    tailscale_login_server names; Tailscale's API never asked."""
+    _signed_in(stand, monkeypatch)
+    values = {"tailscale_api_auth_method": "none", "tailscale_login_server": "https://headscale.example"}
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, values) == EXITS["done"], _ends(heard)
+    said = _reports(heard)
+    assert (
+        "Tailscale: logged out; its device stays in your tailnet until you delete it on your control server, or a VM"
+        " built again under its name joins as alpha-1" in said
+    ), said
+    assert api.asked() == []
+
+
+@pytest.mark.parametrize("save", [False, True])
+def test_a_vm_whose_sudo_fails_is_saved_then_deleted_unreleased(
+    fake, stand, api, job, heard, monkeypatch, tmp_path, save
+):
+    """sudo -n refused: with the save on the VM is saved, then deleted unreleased, said with what stays; nothing is
+    signed out and Tailscale's API is never asked."""
+    alpha = _signed_in(stand, monkeypatch, sudo_password="pw")
+    given = {"save": True, "sessions": tmp_path / "saved", "most": 1024**3} if save else {}
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, **given) == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    said = _reports(heard)
+    assert "Not released - sudo on it failed (" in said and f"- so {LEFT}" in said, said
+    assert ("Claude Code sessions: none on it to save." in said) == save, said
+    assert "auth logout" not in _calls(alpha)["claude"] and api.asked() == []
+    assert _next(heard)[-1].startswith("Not released - sudo on it failed ("), _next(heard)
+    _fed(heard, destroy.How(save=save, release=True))
+
+
+def test_with_destroy_release_off_the_vm_is_deleted_unreleased_and_said(fake, stand, api, job, heard, monkeypatch):
+    """destroy_release false: nothing asked of the machine, the VM deleted, and what stays said and its NEXT STEPS."""
+    alpha = _signed_in(stand, monkeypatch)
+    assert _released(("alpha",), job, release=False) == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    off = f"Not released (destroy_release: false), so {LEFT} https://login.tailscale.com/admin/machines (or a VM built"
+    assert off in _reports(heard), _reports(heard)
+    assert _next(heard)[-1].startswith("Not released (destroy_release: false)") and "alpha-1" in _next(heard)[-1]
+    assert _calls(alpha) == {"claude": "", "gh": "", "tailscale": ""} and api.asked() == []
+
+
+def test_a_destroy_with_destroy_release_on_runs_and_a_vm_with_no_address_is_deleted_unreleased(fake) -> None:
+    """G5's refusal while destroy_release is on is gone: `aw destroy` runs, and a VM its guest agent gives no address
+    for is deleted, said unreleased with what stays."""
+    _pve(fake.base, "PUT", "fake/agent-answer", vmid=ALPHA, result="[]")
+    ran = fake.destroy("alpha", "--confirm=alpha", settings=("--set", "destroy_save_sessions=false"))
+    _ok(ran, EXITS["done"])
+    said = " ".join((ran.stdout + ran.stderr).split())
+    assert "card G14" not in said and ALPHA not in fake.listed()
+    assert f"Not released - it had no address to reach it at - so {LEFT}" in said, said

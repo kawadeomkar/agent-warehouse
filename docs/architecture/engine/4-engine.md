@@ -679,8 +679,7 @@ stage refused by its card.
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:
 `--confirm=<names>` is held to the VMs given again in the command's own process, by `confirm.names`, the one validator
 of a confirmation by names, which takes both as sets, each name with - for _, and says which name differs (the parse's
-rule destroy.2 refused it first); the run is refused while `destroy_release` is on (it is by default), naming card G14,
-which releases a VM, and the setting, so that no run leaves a VM's logins; while `destroy_save_sessions` is on (it is
+rule destroy.2 refused it first); while `destroy_save_sessions` is on (it is
 by default) `destroy_sessions_max_size` must be a size and `destroy_sessions_dir` an absolute path or one that starts
 with `~` (the settings' `path` type expands it and refuses a relative one), else the run is refused before any VM is
 started, its empty value `.sessions/` at the top of a checkout (git-ignored) or `sessions/` under the installed
@@ -693,8 +692,8 @@ line that answers it, exit 1. In the run, the live view made first:
   carry, a name no member carries (naming the pool: a VM outside it is out of the token's reach) and a VM the fleet does
   not own are refused; `whole`, refused while any member of the pool cannot be read, since one unread may carry a
   target's UUID (a member that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion
-  that ended between the listing and its configuration's read); and `addresses` only for a save, no guest agent asked
-  otherwise.
+  that ended between the listing and its configuration's read); and `addresses` only for a save or a release, no guest
+  agent asked otherwise. The read gives the name of every member it listed (`Requested.names`), the release's others.
   `destroy_allow_unrecorded` is `unrecorded`, which lifts pve/ownership.py's one refusal of a member with no record,
   said for each such VM before the question, and no other: never a template, a VM whose record names another UUID or is
   of another kind, one with no SMBIOS UUID, which its deletion is held to, or twins. Only `engine/destroy.py` asks for
@@ -729,6 +728,26 @@ line that answers it, exit 1. In the run, the live view made first:
   run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused, for 10 s at
   most; a body the run cancels, at its grace's end or at a signal, sends that stop within the `SETTLE` seconds it is
   given. The hop's forward and its connection made again are not raced: each is held to its own limit.
+- **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
+  stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
+  have: one route, one reach and one `sudo -n` serve both). A release never stops the deletion: each step is caught
+  (`release.caught`) and said as `<part>: <what became of it>`, in one line `Released - ...` before the deletion's (or
+  `it had nothing signed in to end`). **Claude Code**: Remote Control's units stopped by the pause, said (its session
+  stays in the Claude app, offline); `claude auth status`, and where it is signed in `claude auth logout`, as the
+  machine's user. **GitHub**: gh signed out (`gh auth logout`) where it holds a token, and no token revoked, since
+  revoking one ends every GitHub CLI sign-in of the account; said by whose token it was, from the stored token's digest
+  alone: `github_token`'s (every VM's), the device flow's marker's (`~/.config/agent-warehouse/gh-device-login`), or one
+  this product did not make. **Tailscale**: `tailscaled` started where its unit is; `tailscale status --json` as root,
+  read again a second apart while it says `NoState`; the node logged out (a web sign-in under way, `AuthURL` and no node
+  key, ended too); then, on this computer and never through the machine, the device deleted through Tailscale's API by
+  the `Self.ID` the node reported, held to `vendors/tailscale.py`'s `NODE_ID` before anything is sent, by the
+  credential `tailscale_api_auth_method` chooses (auto: the token, else the OAuth client, exchanged for an hour's
+  token), and only where its name is the VM's machine name (`tailscale_hostname`) or Tailscale's `-<n>` of it that no
+  other VM joins as (`vpn/tailscale.py`'s `tailscale_sibling_labels` of the pool's other names and those the aliases
+  record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
+  deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM with no
+  address, unreached or whose `sudo -n` fails is saved where the save is on, then deleted unreleased, said with what
+  stays; so is one deleted with `destroy_release: false`. A Ctrl-C ends a release step as it ends the save's.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -747,11 +766,11 @@ Every VM is said in one line, which the view draws under its name: `deleted, wit
 so it is still there: run aw destroy <name> again once that is fixed.` The run exits 0 where every VM was deleted, 2
 (`EXITS`' `failed`) where one was not, the others gone on, and 130 where a person stopped it. Each report goes
 through `report.py`'s `say`, matter `destroy`: a VM a stopped run left records `aw destroy <name>`, with the host's
-flag, as its NEXT STEPS line; every other report, none. The VM's line in the
+flag, as its NEXT STEPS line; a VM deleted with something of its logins left, the release's line; every other
+report, none. The VM's line in the
 product's known-hosts file stays, the tombstone of its identity; nothing here writes a record.
 `tests/unit/test_aw_destroy.py` holds it on a whole fleet folder against the fake: a VM and its disks deleted
-after its stop, a stopped one with none; the refusal while `destroy_release` is on, and the declined deletion with no
-terminal, each before anything is sent; `--confirm` naming another VM refused, in the handler too; an unrecorded member
+after its stop, a stopped one with none; the declined deletion with no terminal, before anything is sent; `--confirm` naming another VM refused, in the handler too; an unrecorded member
 refused and deleted under the override, and a template, a VM outside the pool and another's record refused whatever is
 given; a name two VMs carry; a member the token may not read; one VM of two failing, both lines and exit 2; a stop the
 file lock refused sent once more, and one that failed otherwise never; the question at a terminal, yes and no, and the
@@ -765,6 +784,11 @@ during its start or its sshd's wait, under a shield that refuses as the run's do
 60 s would outlast the grace by, and where the run ends its body at once; a VM unreached under `direct` deleted unsaved,
 and under `host` deleted or kept by the hop's forward; the road's table, a changed host key never waited for, and
 through the hop decided by the forward, and the folder and size refused before anything is sent.
+`tests/unit/test_aw_release.py` holds the release on those stand-ins and the fake Tailscale API over TLS: a VM signed in
+to all three released and deleted, the credential never in a command line; each release failing alone, the deletion
+going on; a device named as another VM's, or not the VM's, left; a node ID Tailscale does not give, the API never asked;
+the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased; `destroy_release: false`
+said with what stays; and the release's stage alone, with the save off.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
