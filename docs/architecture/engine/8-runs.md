@@ -190,8 +190,9 @@ free for the ladder's grace and its settle, 35 seconds (`GRACE` and `SETTLE`, he
 comes first, and says the job's state and exit. Where the run still lives it says so and sends it a second SIGINT, by
 the same rule, which the ladder takes as a second Ctrl-C and ends at once from the signal's handler: the tree under it
 ended but what it meant to outlive it (`children.outlive`'s `outliving`, `aw code`'s editor), its end written,
-`cancelled`, `Ctrl-C twice`, its terminal put back, even where its loop is blocked, since the first Ctrl-C is the loop's
-to take. Where the run has written its end and is closing still, its state its outcome, it is sent nothing more and has
+`cancelled`, `Ctrl-C twice` (`Ctrl-C` where the body had ended first, as the ladder's row says), its terminal put
+back, even where its loop is blocked, since the first Ctrl-C is the loop's to take. Where the run has written its end
+and is closing still, its state its outcome, it is sent nothing more and has
 `SETTLE` more to close, as the ladder's own end of its grace and the cancel's wait end together. Only where the lock is
 still held `SETTLE` after that does it say so, with what it was sent (`KILLED` after a second Ctrl-C, `CLOSING` after an
 end written), and end the run with everything under it by SIGKILL: the run is stopped first (SIGSTOP), so that it starts
