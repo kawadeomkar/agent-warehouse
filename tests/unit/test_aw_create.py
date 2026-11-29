@@ -66,8 +66,8 @@ from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
 from claude_vm.pve.client import Denied, Proxmox
+from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
-from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.secret import Secret
 from claude_vm.vendors.transport import Unknown
@@ -519,6 +519,26 @@ def pooled(home, tmp_path, pki):
 
 def _ok(ran: subprocess.CompletedProcess[str], status: int = 0) -> None:
     assert ran.returncode == status, f"exit {ran.returncode}\n--- stdout\n{ran.stdout}\n--- stderr\n{ran.stderr}"
+
+
+def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(made) -> None:
+    # Card I3: the mark is the job's starter's, mcp only where the agents' server named itself to the detached run.
+    made.stand_in("one", FIRST)
+    folder = made.root / SSH_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    server = "0123456789abcdef"
+    words = ("deploy", "delta", "--only", "provision", "--detach")
+    ran = run_aw(*words, home=made.home, env={detached.SERVER: server}, first_on_path=(folder,), timeout=180)
+    _ok(ran)
+    job = jobs.find(paths.jobs_dir(paths.home(REPO)), ran.stdout.splitlines()[0])
+    assert job is not None, ran.stdout
+    end = time.monotonic() + 180
+    while jobs.lock_held(job) and time.monotonic() < end:
+        time.sleep(0.2)
+    record = job.read()
+    assert record["starter"] == {"kind": "mcp", "server": server}, record
+    assert record.get("outcome") == "succeeded", (record, Path(record["log"]).read_text()[-3000:])
+    assert made.record(FIRST).made_by_agent is True
 
 
 def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(made) -> None:

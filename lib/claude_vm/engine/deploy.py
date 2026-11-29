@@ -181,7 +181,7 @@ def deploy(run: Any, **values: object) -> int:
         chosen = names or (str(settings["vm_default_name"].value),)
     terminal = templating and ask.terminal() is not None
     away = getattr(run, "detached_run", False) is True
-    starter = {"kind": "detach" if away else "terminal"}
+    starter = detached.starter() if away else {"kind": "terminal"}
     # The agent's mark is the job's starter's (runs/job.py's STARTERS): mcp, which only card I's server starts.
     plan = create.Plan(
         size=size, repos=repos, start=values.get("start") is True, made_by_agent=starter["kind"] == "mcp"
