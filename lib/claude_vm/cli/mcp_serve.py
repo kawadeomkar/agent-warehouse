@@ -194,7 +194,7 @@ class Program:
         return [self.registered.program, *argv[1:]]
 
     def said(self, tool: str) -> str:
-        return printer.line(mcp_backend.runs()[tool], {}, refused=True)
+        return printer.line(mcp_backend.runs()[tool], {}, refused=True, host_flag="")
 
     def vault_refusal(self, config: Config) -> str:
         """None of the server's own: aw opens the sealed store itself, with no terminal, and says why it cannot."""
