@@ -28,8 +28,9 @@ START_1X, END_1X = "<!-- claude-on-proxmox:live -->", "<!-- /claude-on-proxmox:l
 # with it, as the notes' own lines do. A host's name, and nothing else.
 ON = re.compile(r"^<!-- agent-warehouse:on --host ([a-z0-9][a-z0-9-]{0,30}) -->$", re.M)
 on = ""
-# The program the notes were written by, as their line under the heading says it: every command here starts with it.
-WRITER = re.compile(r"^VM [0-9]+ on .* · written by `([a-z]{1,16}) code` on your machine · ", re.M)
+# The program the notes were written by, as their line under the heading says it, aw or just and nothing else, the
+# word whole between its backtick and " code`": every command here starts with it; just where the line names another.
+WRITER = re.compile(r"^VM [0-9]+ on .* · written by `(aw|just) code` on your machine · ", re.M)
 program = "just"
 # What plain_text removes (filter_plugins/text.py): whole escape sequences, then every control character.
 SEQUENCES = re.compile(

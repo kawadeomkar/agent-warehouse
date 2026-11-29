@@ -18,8 +18,9 @@
 {%- set editor_name = code_editor_name | default('VS Code') -%}
 {%- set window_tasks = code_editor_tasks | default(true) | bool -%}
 {%- set claude_terminal = code_editor_claude | default('started' if window_tasks else 'none') -%}
-{#- The just code line that opens this run's editor's window again: code.yml's code_editor_flag, the --editor where
-    that is not the setting's, whose bare line opens the setting's. -#}
+{#- The program's code line (just for today's code.yml, aw for the new engine's) that opens this run's editor's
+    window again: code.yml's code_editor_flag, the --editor where that is not the setting's, whose bare line opens
+    the setting's. -#}
 {%- set again = program ~ ' code ' ~ name ~ code_editor_flag | default('') -%}
 {#- With more than one host, the host the VM is on, ending every line that names it (claude_host_flag). -#}
 {%- set on = claude_host_flag | default('') -%}
