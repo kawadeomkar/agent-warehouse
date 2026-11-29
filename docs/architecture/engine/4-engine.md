@@ -166,7 +166,8 @@ goldens of the pool on the base's node, its key `golden_key` of the build number
 digest (`digest`, `guest/image.py`'s key); `wanted` is `golden_targets`; `leftovers` is `build_leftovers`, and
 `collect` is `golden_collectable`, past 14 days, twice the 7 a golden is selected for. An image is this engine's by its
 record alone, a golden's or a build's naming its own UUID (16.5's `aged`): one with none, today's records among them,
-or a copy is never selected, collected or deleted, whatever its age. `build(ctx, host, route, want)` never raises but
+or a copy is never selected, collected or deleted, whatever its age; each deletion reads the pool again just before it, and leaves an image that
+changed or left the pool since. `build(ctx, host, route, want)` never raises but
 the run's own cancellation: it returns a `Built` whose lines say how it ended. Another run's build of the key under way
 (started within 30 minutes) leaves the VMs on the base; a node without the build VM's memory free builds none; a
 stale build VM is deleted (one stamped by a clock up to those 30 minutes ahead of the run's is fresh, today's
