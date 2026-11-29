@@ -419,6 +419,17 @@ async def body(ctx):
         asked.extend([echoes(), time.monotonic()])
         await asyncio.sleep(1.0)
         return 0
+    if way == "aside-quiet":
+        # A question that ends with the echo and the line mode off, as one would that never put them back.
+        view = live.Live.of(ctx.job)
+        with view.aside():
+            settings = termios.tcgetattr(0)
+            settings[3] &= ~(termios.ECHO | termios.ICANON)
+            termios.tcsetattr(0, termios.TCSANOW, settings)
+            asked.append(echoes())
+        asked.append(echoes())
+        await asyncio.sleep(1.0)
+        return 0
     if way == "burst":
         # Once the test says go, a report said above the region each turn with no pause, while the test reads nothing;
         # then the Ctrl-C it types, and the run stopped as for "stop".
@@ -809,6 +820,18 @@ def test_a_question_has_the_region_aside_found_by_the_runs_job(home, tmp_path) -
     later = [then for then in again if then > ended]
     assert later and later[0] - ended >= live.live_region.SETTLE_SECONDS - 0.05, (later[:1], ended)
     assert "Go on? yes" in ran.transcript.split("\n")
+
+
+def test_a_question_that_ends_with_the_echo_off_leaves_the_terminal_as_found_after_the_run(home, tmp_path) -> None:
+    # The view's end puts back the settings the region read once the question ended, which such a question left
+    # changed; the ladder puts the terminal back as the run found it after the run's end is said, so its are the last
+    # (review/code/C11.md, "For C10"). _at_a_terminal holds every setting to those before the run.
+    _events(tmp_path, canned.ONE_TO_CONFIGURE)
+    seen = _at_a_terminal(home, tmp_path, "aside-quiet")
+    ran, kept = seen.ran, seen.kept
+    assert seen.watched == {"echo": True, "status": 0}, ran.text
+    ran.assert_drawn_and_gone()
+    assert kept is not None and kept["asked"] == [False, False], kept
 
 
 def test_piped_into_a_reader_that_leaves_early_a_run_ends_with_its_own_status(home, tmp_path) -> None:

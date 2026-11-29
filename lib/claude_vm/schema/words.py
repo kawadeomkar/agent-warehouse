@@ -605,6 +605,7 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.6",
             "deploy.7",
             "deploy.8",
+            "deploy.13",
             "deploy.9",
             "deploy.10",
             "deploy.11",

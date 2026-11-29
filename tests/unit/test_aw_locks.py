@@ -137,6 +137,16 @@ def after(module, name, then):
     setattr(module, name, wrapped)
 
 
+def before(module, name, first):
+    real = getattr(module, name)
+
+    def wrapped(*args, **kwargs):
+        first(*args)
+        return real(*args, **kwargs)
+
+    setattr(module, name, wrapped)
+
+
 signum = getattr(signal, spec.get("signal", "SIGINT"))
 if spec.get("signal_at") == "made":
     after(jobs, "create", lambda *_: os.kill(os.getpid(), signum))
@@ -154,6 +164,9 @@ after(jobs, "drop", lambda left, job: say(dropped=job.id, left=left))
 if spec.get("pause_after_write"):
     # A pause after each lock held exclusively and its record written, so that two runs started together interleave.
     after(locks, "_write", lambda *_: time.sleep(spec["pause_after_write"]))
+if spec.get("pause_before_let_go"):
+    # A pause before a run lets go of what it took, so that a run refused part way holds its first lock a while too.
+    before(locks, "_let_go", lambda *_: time.sleep(spec["pause_before_let_go"]))
 if spec.get("stuck") == "refused":
     # The job's folder read-only once its directory is made: the drop of a refused run cannot unlink its record.
     after(rundir, "make", lambda made, job: os.chmod(job.folder, 0o500))
@@ -792,12 +805,22 @@ def test_twenty_runs_at_once_on_one_machine_let_exactly_one_through(start, state
 
 def test_two_runs_over_the_same_machines_in_opposite_orders_never_both_refuse(start, state, tmp_path) -> None:
     # Taken in the order of the files' names, whatever order they were given in, so that of two runs over overlapping
-    # machines one always goes on (C6.md 2). A pause after each lock held lets the two interleave: taken in the order
-    # given, each would take its first machine and both be refused at their second.
+    # machines one always goes on (C6.md 2). A pause after each lock held lets the two interleave, and a pause before a
+    # refused run lets go keeps its first lock held while the other tries it: taken in the order given, each takes its
+    # first machine and both are refused at their second, every round (review/code/C7.md 3). The outcome, one through
+    # and one refused, holds the order by itself; the taken run's list of locks holds it again, in the order taken.
     for at in range(5):
         go = tmp_path / f"start{at}"
         pair = [
-            start(f"{tag}{at}", machines=given, start_at=str(go), pause_after_write=0.3, steps=[{}], command=command)
+            start(
+                f"{tag}{at}",
+                machines=given,
+                start_at=str(go),
+                pause_after_write=0.3,
+                pause_before_let_go=0.3,
+                steps=[{}],
+                command=command,
+            )
             for tag, given, command in (
                 ("ab", [("pve", "a"), ("pve", "b")], "aw deploy a b"),
                 ("ba", [("pve", "b"), ("pve", "a")], "aw deploy b a"),
@@ -1281,6 +1304,8 @@ FOLDER_NAMES = ("LOCKS", "locks_dir")
 FOLDER = "locks"
 # What joins a path from its parts, of which the folder's literal name may be one.
 JOINS = ("join", "joinpath", "Path", "PurePath", "PosixPath")
+# The module that names the state folder's parts, the locks' folder among them, by their own constants.
+PATHS_PY = "fleet/paths.py"
 # What takes a POSIX lock, which nothing of the new engine takes: every lock is a flock.
 POSIX_LOCKS = re.compile(r"F_(OFD_)?SETLKW?(64)?|lockf")
 
@@ -1315,7 +1340,7 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
             found.add("a POSIX lock")
         if isinstance(node, ast.Attribute) and node.attr in FOLDER_NAMES and ast.unparse(node.value) in modules:
             found.add("the locks' folder")
-        if isinstance(node, ast.Name) and (node.id in names or (rel.endswith("fleet/paths.py") and node.id == "LOCKS")):
+        if isinstance(node, ast.Name) and (node.id in names or (rel.endswith(PATHS_PY) and node.id == "LOCKS")):
             found.add("the locks' folder")
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             if _the_folder(node.left) or _the_folder(node.right):
@@ -1327,6 +1352,8 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skipped:
             if re.search(rf"(^|/){FOLDER}(/|\Z)", node.value) and "/" in node.value:
                 found.add("the locks' folder")
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and _the_folder(node.value) and not rel.endswith(PATHS_PY):
+            found.add("the locks' folder")
     return found
 
 
@@ -1353,8 +1380,12 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
         ("os.path.join(state, 'locks')", {"the locks' folder"}),
         ("Path(state, 'locks', 'fleet')", {"the locks' folder"}),
         ("path = f'{state}/locks/fleet'", {"the locks' folder"}),
+        # The folder by a constant of a module's own, which only paths.py may hold (review/code/C7.md 4).
+        ("_FOLDER = 'locks'\nfolder = Path(state) / _FOLDER", {"the locks' folder"}),
+        ("FOLDER: str = 'locks'", {"the locks' folder"}),
         # A record's field and a docstring are no folder.
         ("held = record.get('locks')", set()),
+        ("record = {'locks': []}", set()),
         ('"""The state folder\'s locks/ holds them."""', set()),
     ],
 )
@@ -1378,19 +1409,160 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
     assert posix == set(), "every lock is a flock: a POSIX lock is the process's, and a close of any descriptor ends it"
 
 
-# What removes a file or a folder, or puts another file at a name: a lock file is never removed (C6.md 1).
-REMOVES = {"unlink", "remove", "rmtree", "rmdir", "removedirs", "rename", "renames", "replace"}
+# What removes a file or a folder, takes it from its name or puts another file at a name, or writes another over it: a
+# lock file is never removed (C6.md 1), nor moved (review/code/C7.md 4).
+REMOVES = {"unlink", "remove", "rmtree", "rmdir", "removedirs", "rename", "renames", "replace", "move", "copyfile"}
+
+
+def _removing(source: str) -> list[tuple[int, str]]:
+    """Each call of source that removes, moves or writes over a file, by its line and what it calls."""
+    return [
+        (node.lineno, ast.unparse(node.func))
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in REMOVES
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("os.unlink(path)", [(1, "os.unlink")]),
+        ("path.unlink(missing_ok=True)", [(1, "path.unlink")]),
+        ("shutil.rmtree(folder)", [(1, "shutil.rmtree")]),
+        ("os.replace(other, path)", [(1, "os.replace")]),
+        ("shutil.move(path, elsewhere)", [(1, "shutil.move")]),
+        ("from shutil import copyfile\ncopyfile(other, path)", [(2, "copyfile")]),
+        ("os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)", []),
+    ],
+)
+def test_the_scan_sees_a_file_removed_moved_or_written_over(source, found) -> None:
+    assert _removing(source) == found
 
 
 def test_the_locks_remove_no_file() -> None:
-    # A flock is held on the file, not on its name: a file unlinked under its holder lets the next run create one
-    # and take the same lock beside the first. Only this module names the locks' folder, so nothing else reaches one.
-    removing = [
-        (node.lineno, ast.unparse(node.func))
-        for node in ast.walk(ast.parse(LOCKS_PY.read_text()))
-        if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in REMOVES
-    ]
-    assert removing == []
+    # A flock is held on the file, not on its name: a file unlinked or moved under its holder lets the next run create
+    # one and take the same lock beside the first. Only this module names the locks' folder, so nothing else reaches
+    # one.
+    assert _removing(LOCKS_PY.read_text()) == []
+
+
+# What paths.py makes the folders that hold every lock file by: the state folder, and the locks' folder beneath it.
+HOLDING = ("state", "locks_dir")
+# What a path is wrapped in, or a method of it gives, that still names the same folder.
+SAME_FOLDER = ("Path", "PurePath", "PosixPath", "str", "fspath", "realpath", "abspath", "resolve", "absolute")
+
+
+def _imported_from(rel: str, node: ast.ImportFrom) -> str:
+    """The module an import of the file rel (lib/claude_vm/...) names, a relative one made absolute."""
+    if not node.level:
+        return node.module or ""
+    package = rel.removesuffix(".py").split("/")[1:-1]
+    return ".".join([*package[: len(package) - node.level + 1], *([node.module] if node.module else [])])
+
+
+def _removes_a_folder_of_the_locks(rel: str, source: str) -> list[int]:
+    """The lines of each call of the file rel that removes, moves or writes over the state folder or the locks' folder
+    as paths.py makes them (an attribute of the module, however it is imported, or a name imported from it), given
+    whole, wrapped as a path or a string, or by a name the module binds to one."""
+    tree = ast.parse(source)
+    modules, names = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and _imported_from(rel, node) == "claude_vm.fleet":
+            modules |= {alias.asname or alias.name for alias in node.names if alias.name == "paths"}
+        if isinstance(node, ast.ImportFrom) and _imported_from(rel, node) == "claude_vm.fleet.paths":
+            names |= {alias.asname or alias.name for alias in node.names if alias.name in HOLDING}
+        if isinstance(node, ast.Import):
+            modules |= {alias.asname or alias.name for alias in node.names if alias.name == "claude_vm.fleet.paths"}
+    bound: set[str] = set()
+
+    def holding(node: ast.AST | None) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in bound
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr in HOLDING and ast.unparse(func.value) in modules:
+            return True
+        if isinstance(func, ast.Name) and func.id in names:
+            return True
+        if getattr(func, "attr", getattr(func, "id", "")) not in SAME_FOLDER:
+            return False
+        if isinstance(func, ast.Attribute) and not node.args:
+            return holding(func.value)
+        return bool(node.args) and holding(node.args[0])
+
+    assigned = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            assigned += [(target.id, node.value) for target in node.targets if isinstance(target, ast.Name)]
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and isinstance(node.target, ast.Name):
+            assigned.append((node.target.id, node.value))
+    grown = True
+    while grown:
+        grown = False
+        for name, value in assigned:
+            if name not in bound and holding(value):
+                bound.add(name)
+                grown = True
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or getattr(node.func, "attr", getattr(node.func, "id", "")) not in REMOVES:
+            continue
+        given = [*node.args, *(keyword.value for keyword in node.keywords)]
+        if isinstance(node.func, ast.Attribute):
+            given.append(node.func.value)
+        if any(holding(each) for each in given):
+            found.append(node.lineno)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("from claude_vm.fleet import paths\nshutil.rmtree(paths.state(home))", [2]),
+        ("from ..fleet import paths\nshutil.rmtree(paths.state(home))", [2]),
+        ("from ..fleet.paths import locks_dir\nos.rmdir(locks_dir(home))", [2]),
+        ("from claude_vm.fleet import paths\nwhere = paths.state(home)\nshutil.rmtree(where)", [3]),
+        ("from claude_vm.fleet import paths\nwhere = paths.state(home)\nthere = Path(where)\nthere.rmdir()", [4]),
+        ("from claude_vm.fleet import paths as p\nPath(p.state(home)).resolve().rmdir()", [2]),
+        ("import claude_vm.fleet.paths\nos.rmdir(claude_vm.fleet.paths.locks_dir(home))", [2]),
+        ("from claude_vm.fleet.paths import locks_dir\nshutil.move(str(locks_dir(home)), elsewhere)", [2]),
+        ("from claude_vm.fleet.paths import state as s\nos.replace(other, s(home))", [2]),
+        # A folder beneath them is no folder of the locks: a job's, the logs'.
+        ("from claude_vm.fleet import paths\nshutil.rmtree(paths.jobs_dir(home) / job_id)", []),
+        ("from claude_vm.fleet import paths\nshutil.rmtree(paths.state(home) / 'logs')", []),
+        ("from claude_vm.fleet import paths\nwhere = paths.state(home)\nprint(where)", []),
+        ("shutil.rmtree(state)", []),
+    ],
+)
+def test_the_scan_sees_the_state_folder_or_the_locks_folder_removed(source, found) -> None:
+    assert _removes_a_folder_of_the_locks("lib/claude_vm/engine/x.py", source) == found
+
+
+def test_a_relative_import_is_read_from_the_file_s_own_package() -> None:
+    def imported(rel: str, line: str) -> str:
+        [node] = ast.parse(line).body
+        assert isinstance(node, ast.ImportFrom)
+        return _imported_from(rel, node)
+
+    assert imported("lib/claude_vm/engine/x.py", "from ..fleet import paths") == "claude_vm.fleet"
+    assert imported("lib/claude_vm/fleet/x.py", "from . import paths") == "claude_vm.fleet"
+    assert imported("lib/claude_vm/fleet/x.py", "from .paths import state") == "claude_vm.fleet.paths"
+    assert imported("lib/claude_vm/fleet/__init__.py", "from .paths import state") == "claude_vm.fleet.paths"
+    assert imported("lib/claude_vm/guest/helper/x.py", "from ...fleet import paths") == "claude_vm.fleet"
+
+
+def test_no_module_of_the_new_engine_removes_the_state_folder_or_the_locks_folder() -> None:
+    # The rule's second half (C6.md 1, review/code/C7.md 4): a lock file is never removed, nor locks/, nor the state
+    # folder that holds it, from any module, since a flock is held on the file and a run beside a removed one makes a
+    # new file of the same name and takes the same lock.
+    found = {}
+    for path in _new_modules():
+        rel = path.relative_to(REPO).as_posix()
+        lines = _removes_a_folder_of_the_locks(rel, path.read_text())
+        if lines:
+            found[rel] = lines
+    assert found == {}
 
 
 def test_a_machine_s_lock_is_named_from_its_host_and_its_name_alone() -> None:
