@@ -118,7 +118,7 @@ def _inventory_of(
             "vm_ssh_route": "direct",
             "proxmox_api_port": _port(base),
             "vault_proxmox_api_token_secret": PVE_SECRET,
-            "vault_github_username": "octocat",
+            "github_username": "octocat",
             "vm_ssh_public_keys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyDoNotUse test@example"],
         }
         local.write_text(LOCAL_EXAMPLE.read_text() + yaml.safe_dump(test_settings | (settings or {})))
@@ -663,7 +663,7 @@ def test_every_check_passes_on_proxmox_ve_9_and_just_deploy_waits_for_the_userna
     # empty, as vault.yml.example had it, sets nothing and is no problem.
     _pve(fake_pve, "PUT", "fake/version", version="9.2.13")
     root = tmp_path / "run"
-    report = _check(root, fake_pve, "ssh", {"vault_github_username": "your-github-username", "vm_password": ""})
+    report = _check(root, fake_pve, "ssh", {"github_username": "your-github-username", "vm_password": ""})
     assert report["rc"] == 0, _failures(report)
     said = _said(report)
     assert "ok   Proxmox VE 9.2.13" in said and "!!" not in said

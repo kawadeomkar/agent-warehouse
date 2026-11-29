@@ -78,13 +78,13 @@ followed. `tests/unit/test_aw_fleet_paths.py` holds the homes, the pointer, the 
 the scans for who names the folders and the key, and the guard, a child `pytest` among its tests.
 
 **The settings table: `registry.py`.** One typed row for every setting a person may write, written by hand as literals,
-standard library only: `ROWS`, the 93 settings today's `local.yml.example` documents that the engine keeps as settings
+standard library only: `ROWS`, the 94 settings today's `local.yml.example` documents that the engine keeps as settings
 (not its five older names - the four 1.0 names of the editor's settings, and `tailscale_enabled`, the old form of
 `vpn` - nor the API's port, the token's user and its ID, which are fields of each host's `host.yml`, nor whether the
-API's certificate is checked, which it always is); `ADDED`, counted apart, the settings the engine adds: the vault's key
+API's certificate is checked, which it always is, nor an OAuth client's ID, the sealed store's); `ADDED`, counted apart, the settings the engine adds: the vault's key
 file and command, `tls_ca_file`, `network_proxy`, `run_lock`, `run_forks`, `run_detached_limit`, `machine_claims`,
 `agents_vm_cap`, `proxmox_audit_scope`, `vm_label`, `vm_first_boot_upgrade`, `destroy_confirm`,
-`destroy_allow_unrecorded`, `github_username`, and two for one run alone; and `CONNECTION`, counted apart, this
+`destroy_allow_unrecorded`, and two for one run alone; and `CONNECTION`, counted apart, this
 computer's own SSH that today's guides document outside the example (`ssh_identity_file`, `ssh_executable`,
 `vm_ssh_options`). A `Row` is the setting's name; its type (`TYPES`: `bool`, `int`, `str`, `path`, `list[str]`, `dict`,
 `size`, `text`; a `text`, no row's but a role's option of several lines alone (`passthrough.py`'s `TEXT`, below), a
@@ -123,10 +123,10 @@ playbook, today's `local.yml` or `hosts.yml`, nor a vault variable: a name with 
 it, and nothing is generated from it into a tracked file. `tests/unit/test_aw_fleet_registry.py` holds the table, with
 the place of each of today's settings in two literal sets (this computer's, by scope, and each host's, by home), every
 other one the fleet's; `tests/unit/test_aw_fleet_registry_today.py`, the cutover's check, which goes with today's files,
-holds it to them: every documented setting has exactly one row but the nine, each named, and the four that left with
+holds it to them: every documented setting has exactly one row but the ten, each named, and the five that left with
 where each went, each type, choice, literal default and group as today's, a secret where the role variable is `no_log`,
 the rows an agent may change today's `ALLOWED` with `VALUES`' rule, every name of `ALLOWED` and `REFUSED` a row but the
-nine, `run_forks` as many as `ansible.cfg`'s `forks`, and a setting added to the example without a row fails by its
+ten, `run_forks` as many as `ansible.cfg`'s `forks`, and a setting added to the example without a row fails by its
 name.
 
 **The overrides: `overrides.py`.** What a person sets is kept in plain files of literals, written by hand or by the
@@ -184,14 +184,15 @@ role, the entry point that first lists it (main first), the spec's type, choices
 description, and `refused`: none for one passed through, else why it is no setting, as today's `tools/settings` refuses
 it, in the words a refusal says after its name. The vault's is one the spec marks `no_log` or that a name the vault
 holds reaches, so no secret is ever passed through; each machine's own is one made from the machine's name; a run's own
-is one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT` names twenty-three with their reasons, each held elsewhere: the
+is one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT` names twenty-four with their reasons, each held elsewhere: the
 host's connection, a field of each host's `host.yml` or the anchor beside it, and the certificate's switch the client
 has not (the four options today's connection settings fed, the address and the anchor's path); the client's own bound
 on a call; the ownership tags, since a VM is the fleet's by its pool and its record; the two the run sets from `vpn` and
 the one that names it in the VPN's messages; the template a run chooses and the golden's build VM a role sets for
 itself; a folder of this computer's; each machine's own repositories and whether its Tailscale had a login, which its
 record keeps; the three lines that name a machine's host and the two routes to it, the run's; and one a row of another
-name stands for (`destroy_allow_unrecorded`). `options()` lists too each option a row's setting reaches, refused as set
+name stands for (`destroy_allow_unrecorded`); and an OAuth client's ID, a secret of the sealed store though its
+spec marks it none. `options()` lists too each option a row's setting reaches, refused as set
 through that row alone, with the row's name (`through`), and the one whose spec takes any value, which has no type: so a
 role's every option is there for the settings verb to list beside its rows. `refusal(name)` says the same why by name,
 `default(option)` gives the role's own default, which applies where an option is set nowhere, and `described()` each
@@ -223,7 +224,7 @@ each refusal's reason; a value held to its spec typed and in a file; each `text`
 the vendored key among them, a control character but the line's end and an expression refused by its line, and neither
 typed; and, against today's `tools/settings` run
 as a child over an inventory made from the example files, every name it lets a person set taken here as a row or an
-option, but the nine of today's settings with no row and the options left out by name, which the test names; every
+option, but the ten of today's settings with no row and the options left out by name, which the test names; every
 option it writes through another setting refused here through that setting's row; and every name it refuses no option
 here, refused for today's reason, role by role.
 

@@ -564,8 +564,8 @@ deleted at any time:
   from, the vault's password files, and the
   environment's `ANSIBLE_*`, `HOME`, `PATH` and `REQUESTS_CA_BUNDLE`. It holds no secret: the API token is a mark
   there, read from the vault at each run, and every other secret-derived setting is kept only as whether it is set.
-  A snapshot that would hold anything else the vault holds - looked for as JSON writes it, but for the GitHub
-  username and an OAuth client's ID, which `just settings` does not look for either - is not kept, and the run's log
+  A snapshot that would hold anything else the vault holds - looked for as JSON writes it, but for a value that
+  only identifies, which `just settings` does not look for either (a GitHub username someone keeps there) - is not kept, and the run's log
   names what held it back. A run given extra vars by hand (`-e`, through `ANSIBLE_ARGS`) neither reads nor writes
   one: it asks Ansible.
 - **`upgrades.json`.** apt's simulation takes one to two seconds, the slowest read of a VM, and its answer depends

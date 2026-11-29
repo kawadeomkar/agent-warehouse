@@ -7,7 +7,7 @@
 #
 # Four values have no default that works: the Proxmox host's address
 # (inventory/hosts.yml), the API token's ID when it is not ansible@pve!ansible
-# (local.yml), the token's secret and the GitHub username (the vault). Each is
+# and the GitHub username (local.yml), and the token's secret (the vault). Each is
 # asked only while it is still what the example file ships with, or not set,
 # and Enter leaves it for the next just init. hosts.yml and local.yml are each
 # changed by one validated lineinfile on the example's own line; the vault is
@@ -195,8 +195,7 @@
     # a plaintext one at a terminal always, as there is no leaving it plaintext.
     init_secret_answered: "{{ init_hidden_answers.secret is defined }}"
     init_tailscale_key_answered: "{{ init_hidden_answers.tailscale_key is defined }}"
-    init_vault_answered: >-
-      {{ init_secret_answered or init_answers.github_user is defined or init_tailscale_key_answered | bool }}
+    init_vault_answered: "{{ init_secret_answered or init_tailscale_key_answered | bool }}"
     # Whether this run wrote the vault, once the last write has run or been skipped.
     init_vault_wrote: "{{ init_vault_reread is not skipped }}"
     init_vault_writes: >-
@@ -208,13 +207,13 @@
     init_vault_with_secret: >-
       {{ init_vault_text | with_setting(init_secret_var, init_hidden_answers.secret, init_secret_placeholder)
          if init_hidden_answers.secret is defined else init_vault_text }}
-    init_vault_with_github: >-
-      {{ init_vault_with_secret | with_setting('vault_github_username', init_answers.github_user,
-                                               init_github_placeholder)
-         if init_answers.github_user is defined else init_vault_with_secret }}
     init_vault_new_text: >-
-      {{ (init_vault_with_github | with_setting('vault_tailscale_auth_key', init_hidden_answers.tailscale_key)
-          if init_tailscale_key_answered | bool else init_vault_with_github) | regex_replace('\n+$', '') }}
+      {{ (init_vault_with_secret | with_setting('vault_tailscale_auth_key', init_hidden_answers.tailscale_key)
+          if init_tailscale_key_answered | bool else init_vault_with_secret) | regex_replace('\n+$', '') }}
+    # The GitHub username local.yml sets, the example's placeholder being none.
+    init_github_set: >-
+      {{ init_local_settings.github_username | default('', true) | string
+         | regex_replace('^' ~ init_github_placeholder ~ '$', '') }}
 
     # The token's secret, given: from --token-secret-file's file (a path relative
     # to the checkout, or ~; just init makes a relative one absolute, from where
@@ -254,8 +253,8 @@
     # deletes it and fails the run otherwise.
     init_wrote_any: >-
       {{ init_answers.host is defined or init_token_settings | length > 0 or init_vault_wrote | bool
-         or init_tailscale_writes | bool or init_access_wrote | default({}) | length > 0
-         or init_access_made | default(false) | bool }}
+         or init_tailscale_writes | bool or init_answers.github_user is defined
+         or init_access_wrote | default({}) | length > 0 or init_access_made | default(false) | bool }}
 
     # Each required value still missing at the end, and how it is set.
     init_missing: >-
@@ -266,8 +265,9 @@
          + ([{'what': 'the API token secret', 'flag': '--token-secret-file or AGENT_WAREHOUSE_TOKEN_SECRET',
               'how': 'just init asks again, or just vault' ~ init_host_flag}]
             if init_vault_readable and not init_secret_set and not init_secret_answered else [])
-         + ([{'what': 'the GitHub username', 'flag': '--github-user', 'how': 'just init asks again, or just vault'}]
-            if init_vault_readable and init_github_set | length == 0 and init_answers.github_user is not defined
+         + ([{'what': 'the GitHub username', 'flag': '--github-user',
+              'how': 'just init asks again, or set github_username in ' ~ init_local_said}]
+            if init_github_set | length == 0 and init_answers.github_user is not defined
                and init_host_name | length == 0
             else []) }}
     # What is left to do at the end, as the report says it and NEXT STEPS
@@ -372,8 +372,7 @@
           {{ init_vault_decrypted.stderr | plain_text | trim }}
       when: init_vault_decrypted is not skipped and init_vault_decrypted.rc != 0
 
-    # Only whether the secret is set, and the username, which is no secret: the
-    # vault's text stays in the registers, read by no_log tasks alone, so a
+    # Only whether the secret is set: the vault's text stays in the registers, read by no_log tasks alone, so a
     # vault that does not parse is said here in words of the run's own.
     - name: Read what the vault sets
       block:
@@ -381,9 +380,6 @@
           ansible.builtin.set_fact:
             init_secret_set: >-
               {{ init_vault_settings[init_secret_var] | default('', true) | string not in ['', init_secret_placeholder] }}
-            init_github_set: >-
-              {{ init_vault_settings.vault_github_username | default('', true) | string
-                 | regex_replace('^' ~ init_github_placeholder ~ '$', '') }}
             init_secret_held: "{{ init_vault_settings[init_secret_var] | default('', true) | string | lower }}"
             init_tailscale_key_set: "{{ init_vault_settings.vault_tailscale_auth_key | default('', true) | length > 0 }}"
           vars:
@@ -496,7 +492,7 @@
                  ~ init_local_settings.proxmox_api_token_id ~ '.']
                 if init_given.token_name is defined and init_local_settings.proxmox_api_token_id is defined
                    and init_given.token_name != init_local_settings.proxmox_api_token_id else [])
-             + (['--github-user ' ~ init_given.github_user ~ ', but inventory/group_vars/all/vault.yml already sets '
+             + (['--github-user ' ~ init_given.github_user ~ ', but ' ~ init_local_said ~ ' already sets '
                  ~ init_github_set ~ '.']
                 if init_given.github_user is defined and init_github_set | length > 0
                    and init_given.github_user | lower != init_github_set | lower else [])
@@ -524,10 +520,9 @@
       ansible.builtin.fail:
         msg: >-
           {{ init_vault_file }} is encrypted, and there is neither {{ init_vault_pass_file }} nor an
-          ANSIBLE_VAULT_PASSWORD_FILE to open it with, so just init cannot write
-          {{ init_secret_flag if init_secret_given else '--github-user' }} into it. Put its password in .vault_pass,
-          or set ANSIBLE_VAULT_PASSWORD_FILE, and run it again.
-      when: not init_vault_readable and (init_secret_given or init_given.github_user is defined)
+          ANSIBLE_VAULT_PASSWORD_FILE to open it with, so just init cannot write {{ init_secret_flag }} into it.
+          Put its password in .vault_pass, or set ANSIBLE_VAULT_PASSWORD_FILE, and run it again.
+      when: not init_vault_readable and init_secret_given
 
     # ------------------------------------------------------- 1. GitHub username ---
     - name: Ask for the GitHub username
@@ -541,7 +536,14 @@
         init_ask_flag: --github-user
         init_ask_text:
           - The GitHub account whose repositories are cloned onto each VM. Enter to decide later.
-      when: init_vault_readable and init_github_set | length == 0 and init_host_name | length == 0
+      when: init_github_set | length == 0 and init_host_name | length == 0
+
+    - name: Write github_username into local.yml
+      ansible.builtin.include_tasks: tasks/init_local_setting.yml
+      vars:
+        init_setting_key: github_username
+        init_setting_value: "{{ init_answers.github_user }}"
+      when: (init_ask | bool or init_given.github_user is defined) and init_answers.github_user is defined
 
     # -------------------------------------------------------------- Tailscale ---
     # Which VPN the VMs use, none or tailscale - a choice, picked with the arrow
@@ -734,9 +736,8 @@
             - name: Stop at a vault line the answer cannot replace
               ansible.builtin.fail:
                 msg: >-
-                  {{ init_vault_file }}'s {{ init_secret_var }}, vault_github_username or
-                  vault_tailscale_auth_key line cannot take the answer in place (a value over several lines?): set it
-                  with just vault{{ init_host_flag }}.
+                  {{ init_vault_file }}'s {{ init_secret_var }} or vault_tailscale_auth_key line cannot take the answer
+                  in place (a value over several lines?): set it with just vault{{ init_host_flag }}.
 
         # Only when there is no password anywhere: a .vault_pass of the person's
         # own is never read as text, rewritten or re-moded. One made here is made
@@ -844,6 +845,9 @@
           {% for key, value in (init_access_wrote | default({})).items() %}
             {{ '%-37s' | format(init_local_said) }}{{ key }}: {{ value | to_json }}
           {% endfor %}
+          {% if init_answers.github_user is defined %}
+            {{ '%-37s' | format(init_local_said) }}github_username: {{ init_answers.github_user | to_json }}
+          {% endif %}
           {% if init_tailscale_writes | bool %}
             {{ '%-37s' | format(init_local_said) }}vpn: {{ init_tailscale_value | to_json }}
           {% endif %}
@@ -852,7 +856,6 @@
           {% endif %}
           {% if init_vault_wrote %}
           {% set init_vault_said_values = (['the token secret'] if init_secret_answered else [])
-                                   + (['the GitHub username'] if init_answers.github_user is defined else [])
                                    + (['the Tailscale auth key'] if init_tailscale_key_answered | bool else []) %}
             {{ '%-37s' | format(init_vault_said) }}{{ init_vault_said_values | and_list
                                                     ~ (', ' if init_vault_answered else '') }}encrypted
