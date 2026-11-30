@@ -58,6 +58,7 @@ DIFFERENT = {
     "title": "names the moment each run read at",
     "known_at": "aw's document alone has it: the run's own time, a control VM's age of what it shows",
     "unapplied": "aw's rows alone have it: an unapplied change, not known while the record keeps no digest (F28)",
+    "made_by_agent": "aw's rows alone have it: the record's mark that an agent's run made the VM (I5)",
     "tags": "the tags taken off for aw status, which reads none",
     "uptime": "grows between the two runs",
     "created_ago": "grows between the two runs",
