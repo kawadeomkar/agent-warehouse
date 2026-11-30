@@ -423,17 +423,32 @@ def test_at_error_each_read_of_it_fails_its_task(made, tmp_path, monkeypatch) ->
         assert "untrusted template" in str(results[name].get("message", "")).lower(), results[name]
 
 
-# ---------------------------------------------------------------------------- what the engine cannot serve yet ----
+# ------------------------------------------------------------------------------- what the run cannot serve ----
 
 
-@pytest.mark.parametrize("value", [False, "false", 0, 1, None])
-def test_passwordless_sudo_turned_off_is_refused_by_name_before_anything_is_written(made, value) -> None:
+@pytest.mark.parametrize("become", [False, True])
+@pytest.mark.parametrize("value", ["false", 0, 1, None])
+def test_passwordless_sudo_that_is_no_boolean_is_refused_by_name_before_anything_is_written(made, value, become):
     path = rundir.path_for(made, "vars.json")
-    with pytest.raises(system.Refused, match="^common_user_passwordless_sudo is served as true alone for now: "):
-        system.variables(path, {"common_user_passwordless_sudo": value, "common_user": "dev"}, secrets=())
+    with pytest.raises(system.Refused, match="^common_user_passwordless_sudo is true or false\\Z"):
+        system.variables(path, {"common_user_passwordless_sudo": value}, secrets=(), become=become)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("become", [False, None, 1, "yes"])
+def test_passwordless_sudo_off_with_no_password_to_become_root_with_is_refused_by_name(made, become) -> None:
+    path = rundir.path_for(made, "vars.json")
+    with pytest.raises(system.Refused, match="^common_user_passwordless_sudo is false, so sudo asks the VM user's"):
+        system.variables(path, {"common_user_passwordless_sudo": False}, secrets=(), become=become)
     assert not path.exists()
     # Said as the variables file's own refusal, which a caller of layer 1 already reads.
     assert issubclass(system.Refused, play_variables.Refused)
+
+
+def test_passwordless_sudo_off_is_served_where_the_run_holds_the_password(made) -> None:
+    document = {"common_user_passwordless_sudo": False, "common_user": "dev"}
+    path = system.variables(rundir.path_for(made, "vars.json"), document, secrets=(), become=True)
+    assert json.loads(path.read_text()) == play_variables.wrap(document)
 
 
 @pytest.mark.parametrize("document", [{"common_user_passwordless_sudo": True}, {"common_user": "dev"}, {}])

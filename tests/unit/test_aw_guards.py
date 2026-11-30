@@ -71,6 +71,9 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/fleet/vault_verb.py": "the vault's values, read in _plain alone: written into the editor's document,"
     " the one file that holds them in the clear, at 0600 in a folder of its own and deleted once the editor ends, and"
     " compared with what the editor left (card D11): never sent on, in a command's words or said",
+    "lib/claude_vm/guest/layer1.py": "the become password of a machine whose sudo asks (card F24), read in _become"
+    " alone to hold it to one line, and in _serve's answer alone, written on the socket of the run's directory to the"
+    " run's own user, for a name the run declared for the child: never in a file, a command's words or said",
     "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in _forms alone, once a run at its first ask,"
     " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
     " machine said (card F33): never sent on, written or said",

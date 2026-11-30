@@ -471,6 +471,13 @@ LOOKUPS = {
         "playbooks/system.yml",
         "{{ (lookup('ansible.builtin.file', ansible_inventory_sources | first) | from_json)['all']['hosts'] }}",
     ): "the inventory layer 1 wrote, read back by its own source, for the check of the connection",
+    ("playbooks/system.yml", "{% raw %}{{ lookup('aw_secret', 'become') }}{% endraw %}"): "the run's lookup of the"
+    " become password as layer 1 writes it in the inventory (layer1.ASKED), its text and never a call, for the check",
+    (
+        "playbooks/system.yml",
+        "{{ lookup('aw_secret', 'become') if system_asked_by else '' }}",
+    ): "the run's answer, asked of the run over its own socket where the inventory names the lookup, for the check of"
+    " the connection (F24)",
     (
         "playbooks/tasks/remote_tmp.yml",
         "{{ lookup('ansible.builtin.config', 'remote_tmp', plugin_type='shell', plugin_name='sh') }}",

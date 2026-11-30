@@ -66,7 +66,7 @@
   "lib/claude_vm/guest/npm.py": 5,
   "lib/claude_vm/guest/remote.py": 25,
   "lib/claude_vm/guest/states.py": 6,
-  "lib/claude_vm/guest/system.py": 5,
+  "lib/claude_vm/guest/system.py": 4,
   "lib/claude_vm/guest/variables.py": 24,
   "lib/claude_vm/guest/wiring.py": 17,
   "lib/claude_vm/pve/__init__.py": 1,
