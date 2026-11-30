@@ -285,9 +285,11 @@ class Job:
 
     def unended(self) -> list[str]:
         """The machines this run's events gave a stage that no end of its has named, by the key their events name them
-        by now (a stand-in joined, by its identity), in the order of their first stage: what the run's end at once
-        leaves without an end of its own (runs/attached.py)."""
-        return [machine for machine in self._stages if machine not in self._ended]
+        by now (a stand-in joined, by its identity), and whose end the record does not hold, in the order of their first
+        stage: what the run's end at once leaves without an end of its own (runs/attached.py)."""
+        outcomes = self.read().get("machine_outcomes")
+        kept = outcomes if isinstance(outcomes, dict) else {}
+        return [machine for machine in self._stages if machine not in self._ended and machine not in kept]
 
     def listen(self, listener: Listener) -> None:
         """listener is handed every event this job's run emits from now on, after those registered before it."""
@@ -325,7 +327,8 @@ class Job:
         """One event of this run: checked, made plain, handed to each listener in order, then kept in the record
         where its kind is one an agent or `logs` reads (`waiting`, `next`, an `end`, a `join`, and the first event of a
         machine not yet made) whatever a listener raised, every secret of the run's redaction list struck from its text
-        and its data, and the first error of a listener raised once the record keeps it. Refused
+        and its data, and the first error of a listener raised once the record keeps it (from the write's own, where
+        that fails). Refused
         before anything is written or heard: a kind not in KINDS, a Secret anywhere in
         it, an end with no outcome, a machine not yet made first named with no name, an event that names a stand-in
         joined already, and a join the module refuses."""
@@ -358,7 +361,12 @@ class Job:
                         failed = error
         finally:
             if change is not None:
-                self._change(change)  # §16.8
+                try:
+                    self._change(change)  # §16.8
+                except BaseException as error:
+                    if failed is None:
+                        raise
+                    raise failed from error
             self._noted(event)
         if failed is not None:
             raise failed
