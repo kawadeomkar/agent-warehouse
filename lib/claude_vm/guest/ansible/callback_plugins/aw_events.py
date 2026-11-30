@@ -21,7 +21,8 @@ vanishes unseen, which Ansible's default of a warning for a failing callback wou
 A result's message, its item and its output are written as the values they are: a string as a string, and a mapping or
 a list as one, never as JSON text inside a string, whose escaping (a quote, a backslash, a line break, a character
 outside ASCII) would hide a secret in it from the run's strike by its exact text. Each string, a mapping's keys among
-them, passes through `masked`, the one place F5a puts ansible-core 2.22's mask_secrets(): until then the identity. A
+them, passes through `masked`, ansible-core's mask_secrets(), which puts MASK for every secret Ansible registered (a
+become password, a value a module's no_log argument received, a value given register_secret), wherever it is. A
 string longer than STRING_MOST keeps its end from the first line break inside it, never a part of a line, so that no
 secret is cut in two before the run strikes it by its exact value; one with no line break there is left out, said by its
 length. The run strikes every string of the structure of every secret it opened and makes it plain, and only then makes
@@ -51,6 +52,7 @@ import os
 import threading
 
 from ansible import context
+from ansible.module_utils.secrets import mask_secrets
 from ansible.plugins.callback import CallbackBase
 
 # The variable that names the events pipe's descriptor: layer1.py's EVENTS_VARIABLE, which tests hold equal.
@@ -62,12 +64,16 @@ STRING_MOST = 256 * 1024
 # The most warnings of one result written, and the most links of an error's chain followed.
 WARNINGS_MOST = 20
 CHAIN_MOST = 10
+MASK = "$REDACTED$"
 
 
 def masked(text):
-    """text as it may leave this process: F5a passes it through ansible-core 2.22's mask_secrets(); until then, as it
-    is."""
-    return text
+    """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK; MASK alone
+    where the masking fails."""
+    try:
+        return mask_secrets(text, mask_placeholder=MASK)
+    except Exception:
+        return MASK
 
 
 def _bounded(text):
