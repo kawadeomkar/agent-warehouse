@@ -58,8 +58,8 @@ BYTES = runner.Limits(line=64, most=256, seconds=30, silent=30, said=64)
 SILENCE = runner.Limits(seconds=30, silent=1)
 DEADLINE = runner.Limits(seconds=3, silent=None)
 # The leader's state as the second signal goes (_state): exited and not yet reaped, but on macOS under Python 3.13,
-# whose child watcher reaps on a thread of its own at once, so the signal goes after the reap under the fallback's
-# checks (§16.6). One state per system, never either: a look (_caught) that found nothing would pass on Linux.
+# where _caught does not look (its child watcher reaps on a thread of its own) and the signal always goes after the
+# reap under the fallback's checks (§16.6). One state per system, never either: a look that found nothing would pass.
 SECOND = "reaped" if sys.platform == "darwin" and sys.version_info < (3, 14) else "exited"
 
 # The stand-in ssh: what it was given, a call a line in calls.jsonl beside it; its standard input in stdin.bin where it
@@ -223,6 +223,11 @@ def _state(pid: int) -> str:
     except ChildProcessError:
         return "reaped"
     return "running" if exited is None else "exited"
+
+
+def _system(platform: str, version: tuple[int, ...]):
+    """A stand-in for the runner's sys, as _caught reads it to decide whether it looks (§16.6)."""
+    return dataclasses.make_dataclass("System", ["platform", "version_info"])(platform, version)
 
 
 def _missing_the_first(monkeypatch, leaders: list[int]) -> tuple[list[int], list[tuple[int, str]]]:
@@ -1146,8 +1151,8 @@ def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is
     tmp_path, stand_in, made, monkeypatch
 ) -> None:
     """The first signal to the group reaches its leader alone, as macOS's killpg can miss a child forked while it goes
-    out: the group is signalled again at its leader's exit, before its reap (after it, under the fallback's checks, on
-    macOS under Python 3.13: SECOND), and the child left in it ends."""
+    out: the group is signalled again at its leader's exit, before its reap (on macOS under Python 3.13, where _caught
+    does not look, always after it under the fallback's checks: SECOND), and the child left in it ends."""
     marker, leaders = _marker(), []
     missed, sent = _missing_the_first(monkeypatch, leaders)
 
@@ -1267,9 +1272,10 @@ def test_a_child_the_group_s_signal_missed_ends_once_a_held_child_s_cut_has_reap
 def test_a_group_is_signalled_again_before_its_ssh_s_reap_or_after_it_only_where_its_id_is_still_the_call_s(
     monkeypatch, found, a_process, a_member, events
 ) -> None:
-    """A killed ssh found exited and not yet reaped is a zombie whose pid no new process takes: its group is signalled
-    then. Once it is reaped the group's id is a pid: a process that has it took it anew, and an empty group's id is
-    free for a new group to take, so the second SIGKILL goes only to a group a member of the call's still holds."""
+    """On a system where _caught looks, a killed ssh found exited and not yet reaped is a zombie whose pid no new
+    process takes: its group is signalled then. Once it is reaped the group's id is a pid: a process that has it took
+    it anew, and an empty group's id is free for a new group to take, so the second SIGKILL goes only to a group a
+    member of the call's still holds."""
     seen = []
 
     def kill(pid: int, signum: int) -> None:
@@ -1301,12 +1307,36 @@ def test_a_group_is_signalled_again_before_its_ssh_s_reap_or_after_it_only_where
     monkeypatch.setattr(os, "kill", kill)
     monkeypatch.setattr(os, "killpg", killpg)
     monkeypatch.setattr(runner, "UNREAPED_GRACE", 0.05)
+    monkeypatch.setattr(runner, "sys", _system("linux", (3, 14, 0)))
     if found == "no waitid":
         monkeypatch.delattr(os, "waitid")
     else:
         monkeypatch.setattr(os, "waitid", waitid)
     asyncio.run(runner._reaped(Reaped()))
     assert seen == events
+
+
+@pytest.mark.parametrize(
+    ("platform", "version", "looks"),
+    [("darwin", (3, 13, 9), False), ("darwin", (3, 14, 0), True), ("linux", (3, 13, 9), True)],
+)
+def test_the_look_before_the_reap_is_never_taken_on_macos_under_python_3_13(
+    monkeypatch, platform, version, looks
+) -> None:
+    """Python 3.13's watcher on macOS reaps on a thread of its own, so a look there finds the ssh exited or reaped by
+    the scheduler's timing and could be reaped between the look and the signal: _caught takes none, and the second
+    signal goes after the reap alone; where the loop reaps, it looks."""
+    looked, sent = [], []
+
+    def waitid(idtype: int, pid: int, options: int):
+        looked.append(pid)
+        return dataclasses.make_dataclass("Exited", ["si_code"])(os.CLD_KILLED)
+
+    monkeypatch.setattr(runner, "sys", _system(platform, version))
+    monkeypatch.setattr(os, "waitid", waitid)
+    monkeypatch.setattr(os, "killpg", lambda group, signum: sent.append((group, signum)))
+    caught = runner._caught(type("Killed", (), {"pid": 4242, "returncode": None})())
+    assert (caught, looked, sent) == ((True, [4242], [(4242, signal.SIGKILL)]) if looks else (False, [], []))
 
 
 @pytest.mark.parametrize(
