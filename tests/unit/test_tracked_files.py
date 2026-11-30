@@ -136,6 +136,7 @@ MUST_BLOCK = [
     ".claude/worktrees/a39-repo-settings/CLAUDE.md",
     ".claude/worktrees/a39-repo-settings/.claude/settings.json",
     "lib/.claude/settings.local.json",
+    "lib/.claude/worktrees/a39-repo-settings/CLAUDE.md",
     # Working documents beside the wiki name the Proxmox host and the VMs,
     # whatever they are called, and so does a review's source directory.
     "docs/plan-github-auth-2026-10-08.md",
@@ -297,16 +298,20 @@ def test_the_shared_settings_deny_reading_the_vaults_and_ask_before_a_push_or_a_
     assert json.loads((REPO / ".claude" / "settings.json").read_text()) == {
         "permissions": {
             "deny": [
-                "Read(vault.yml)",
-                "Read(vault.age)",
-                "Read(vault-key)",
-                "Read(.vault_pass*)",
-                "Read(~/.config/agent-warehouse/fleet/vault.age)",
-                "Read(~/.local/share/agent-warehouse/vault-key)",
+                "Read(//**/vault.yml)",
+                "Read(//**/vault.age)",
+                "Read(//**/vault-key)",
+                "Read(//**/.vault_pass*)",
             ],
             "ask": ["Bash(git push *)", "Bash(gh pr create *)", "Bash(gh release *)"],
         }
     }
+
+
+def test_the_file_map_names_the_shared_settings_by_its_path():
+    """The file map's own test names a file by its name alone, and settings.json is named there for another file."""
+    text = (REPO / "docs" / "architecture" / "file-map.md").read_text()
+    assert re.search(r"^\.claude/settings\.json +\S", text, re.M)
 
 
 GITLEAKS = tomllib.loads((REPO / ".gitleaks.toml").read_text())
@@ -348,6 +353,11 @@ def test_the_session_rules_are_gitleaks_own_and_its_default_rules_stay():
             id="a-message-s-trailer",
         ),
         pytest.param(f"0123abcd\nfix: as {LINK} said\n", {"claude-code-session-link"}, id="a-message-s-link"),
+        pytest.param(
+            "see https://Claude.AI/Code/" + "Session_01SampleOnlyNotReal\n",
+            {"claude-code-session-link"},
+            id="a-link-in-capitals",
+        ),
         pytest.param(
             "0123abcd\nfix: a change\n\n  claude-session : 01SampleOnlyNotReal\n",
             {"claude-session-trailer"},

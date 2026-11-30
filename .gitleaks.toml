@@ -30,7 +30,7 @@ paths = [
 [[rules]]
 id = "claude-code-session-link"
 description = "A link to a Claude Code session"
-regex = '''claude\.ai/code/session_[0-9A-Za-z]'''
+regex = '''(?i)claude\.ai/code/session_[0-9a-z]'''
 keywords = ["claude.ai/code/session_"]
 
 [[rules]]
