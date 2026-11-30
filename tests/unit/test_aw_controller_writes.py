@@ -86,7 +86,8 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out() -> None:
     today = ["known_hosts", "vm_known_hosts", "ssh_config", "ssh_include", "data", "vscode_extension"]
     today += ["editor_records", "mcp", "sessions_dir"]
     assert ids[: len(today)] == today
-    ours = ["fleet", "vault_key", "jobs", "logs", "locks", "run_dir", "settings_edit", "vault_edit", "control_dir"]
+    ours = ["fleet", "vault_key", "jobs", "computer", "logs", "locks", "run_dir", "settings_edit", "vault_edit"]
+    ours += ["control_dir"]
     assert ids[len(today) :] == ours
     assert controller_writes.ALSO
 

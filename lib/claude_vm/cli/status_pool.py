@@ -26,10 +26,11 @@ difference (today's), a deep diff (deploy --check's, card G20), and an unapplied
 
 **Lines.** Every command a line names says aw: the model's and Tailscale's through the program they are given, and
 each of this module's through the printer (schema/printer.py), a whole line or a sentence `said` writes. New lines: a
-member not this fleet's; a VM whose record names a job this computer has no record of, which a run on another computer
-left; a job of this computer's that ended without its outcome (lost); a VM this computer has filed no host key for,
-whose SSH sections are not read, since status takes none, and which the first run that reaches it from here files; the
-node's other VMs not read under proxmox_audit_scope: pool. A storage's figure of its disks says what it counts where it
+member not this fleet's; a VM whose record names another computer's run, a run from <computer> since <time> (card
+G22), or a job alone this computer has no record of, which a run on another computer left; a job of this computer's
+that ended without its outcome (lost); a VM this computer has filed no host key for, whose SSH sections are not read,
+since status takes none, and which the first run that reaches it from here files; the node's other VMs not read under
+proxmox_audit_scope: pool. A storage's figure of its disks says what it counts where it
 counts less than every VM's.
 
 **The other VMs' disks.** Under proxmox_audit_scope: node a storage lists a VM's disk only where the token holds
@@ -40,8 +41,8 @@ counts the storage's figure as it does today. The figure is then a floor: an unu
 configuration names (a deleted VM's, a snapshot's state) is never seen. Under pool they are not read at all.
 
 It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, runs/job.py,
-schema/, ssh/hostkeys.py and today's text.py: none of claude_vm.engine, today's status, pydantic, Ansible
-or the MCP SDK (card G15's boundary, tests/unit/test_aw_cli_imports.py).
+runs/computer.py's read, schema/, ssh/hostkeys.py and today's text.py: none of claude_vm.engine, today's status,
+pydantic, Ansible or the MCP SDK (card G15's boundary, tests/unit/test_aw_cli_imports.py).
 """
 
 from __future__ import annotations
@@ -50,13 +51,14 @@ import re
 from collections.abc import Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Final
 
 from claude_vm.pve import answers, ownership, template
 from claude_vm.pve import record as block
+from claude_vm.runs import computer
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
-from claude_vm.schema.patterns import full
 from claude_vm.schema.words import Line
 from claude_vm.ssh import hostkeys
 from claude_vm.text import one_line
@@ -392,36 +394,37 @@ class Pool:
         return shown
 
     def _jobs(self, vms: Sequence[Mapping[str, Any]]) -> list[dict]:
-        """A line for each VM whose record names a job this computer has no record of, which a run on another computer
-        left, for each whose job here ended without saying how (lost), and for each whose record names a job that is
-        no job's ID (runs/job.py's pattern), which no logs line can name: anyone who may set the VM's notes writes
-        it."""
+        """A line for each VM whose record names another computer's run (a run from <computer> since <time>, its job
+        line's: pve/record.py's claim), or a job alone that this computer has no record of, which a run on another
+        computer left; and for each whose job here ended without saying how (lost)."""
+        here_id = computer.read(Path(self.jobs).parent)
         items = []
         for vm in vms:
-            job = str(self._fields(vm).get("job") or "")
             name = str(vm.get("name") or "")
-            if not job or not name:
+            try:
+                held = block.claim(self._fields(vm).get("job"))
+            except ValueError:
                 continue
-            if not full("job_id", job):
-                text = f"its record names a job that is no job's ID ({_plain(job)}), so no run's logs can be named"
-                items.append(_item("problem", _plain(name), text))
+            if held is None or not name:
                 continue
+            job = held.job
             logs = Line("logs", {"job": job})
+            elsewhere = printer.said("{logs} on that computer says how it went", {"logs": logs})
+            if held.computer and held.computer_id != here_id:
+                text = f"{held.said()} is changing it (job {job}), or ended before it took its line away"
+                items.append(_item("todo", name, text, elsewhere))
+                continue
             try:
                 here = jobs.find(self.jobs, job)
                 state = jobs.state(here) if here is not None else None
             except (OSError, ValueError):
                 continue
-            if here is None:
-                items.append(
-                    _item(
-                        "todo",
-                        name,
-                        f"its record names job {job}, which a run on another computer left: that run may be changing"
-                        " it now, or ended before it took its line away",
-                        printer.said("{logs} on that computer says how it went", {"logs": logs}),
-                    )
+            if here is None and not held.computer:
+                text = (
+                    f"its record names job {job}, which a run on another computer left: that run may be changing it"
+                    " now, or ended before it took its line away"
                 )
+                items.append(_item("todo", name, text, elsewhere))
             elif state == "lost":
                 items.append(
                     _item(

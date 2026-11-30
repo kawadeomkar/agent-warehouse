@@ -76,7 +76,7 @@ WHOLE = Record(
     joined=("tailscale",),
     converged="0" * 64,
     made_by_agent=True,
-    job="3f9a0c1e7b2d4a58 pid 4242 on laptop since 2026-11-23T10:00:00Z",
+    job="3f9a0c1e7b2d4a58 from laptop (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-23T10:00:00Z",
 )
 # Today's record line, as the fake's template carries it and every clone of it inherits: a person's text here.
 TODAY = proxmox.TEMPLATE_RECORD_1X + " build=1; sha256=" + "0" * 64
@@ -339,6 +339,7 @@ def test_writing_the_list_changes_that_line_alone() -> None:
         ({"joined": ("wireguard",)}, "names each VPN once"),
         ({"joined": ("tailscale", "tailscale")}, "names each VPN once"),
         ({"job": "a‮b"}, "job"),
+        ({"job": "3f9a0c1e7b2d4a58 pid 4242 on laptop"}, "job is a job's ID, with the run's computer"),
         ({"repositories": ("../x",)}, "repositories"),
     ],
 )

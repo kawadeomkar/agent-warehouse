@@ -409,7 +409,9 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert (done.home, done.workspace) == (str(machine.home), f"{machine.home}/projects")
     # Every part ran, so the stage is finished, in one write, its digest still empty; no line says a part was not run.
     assert not [line for line in _reports(heard) if "were not run" in line], _reports(heard)
-    assert len(made.writes(sent)) == 1 and made.record(vmid).stage == "finished" and made.record(vmid).converged == ""
+    # Between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
+    assert len(made.writes(sent)) == 3 and made.record(vmid).stage == "finished" and made.record(vmid).converged == ""
+    assert made.record(vmid).job == ""
     # Every connection to it by its identity, its key checked strictly in the product's file, with the person's own
     # options.
     words = [call["argv"] for call in machine.calls()[calls:] if call["outcome"] == "ran"]
@@ -501,7 +503,8 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert outcome == "failed" and why == 'delta: the task "Check the disk" failed: delta: the disk is full', why
     assert machine.identity not in why
     assert _fed(heard).outcomes[machine.identity].outcome == "failed"
-    assert made.writes(sent) == []
+    # The run's line on it and its clearing alone (card G22: tests/unit/test_aw_claims.py).
+    assert len(made.writes(sent)) == 2 and made.record(vmid).job == "" and made.record(vmid).stage != "finished"
     # cloud-init's failure, in this engine's lines: no just, no ANSIBLE_ARGS.
     heard.clear()
     swapped.write(
@@ -563,7 +566,8 @@ def test_a_stopped_vm_is_started_first_where_the_plan_says(made, job, heard, swa
     [done] = _configured(("delta",), configure.Plan.read(None, True), job)
     assert done.outcome == "succeeded" and made.status(vmid) == "running"
     written = [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)]
-    assert written == [["status", "start"], [str(vmid), "config"]]
+    # The start, after the run's line on it, and the record written, then cleared (card G22).
+    assert written == [[str(vmid), "config"], ["status", "start"], [str(vmid), "config"], [str(vmid), "config"]]
 
 
 def test_a_stop_during_the_agent_s_wait_of_a_vm_it_starts_ends_that_vm_stopped(made, job, heard, swapped) -> None:

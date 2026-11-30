@@ -899,9 +899,28 @@ connection, a configure through the stand-in hop, and a hop
 refused that stops before the VM. `tests/unit/test_aw_configure_parts.py` holds layer 2's parts the same way, the
 steps of `claude_code` and `github_projects` stand-ins of the test's own and Tailscale's join the real step on the
 stand-in's `tailscale`: every part in today's order, `finished`, `keyed` and `joined` in the fake's notes and the alias
-written; a second configure changing nothing and writing nothing; Tailscale's failure, its package's or its join's, said
-with its line and the VM still `finished` and aliased; `vpn` none running neither; `--tags` naming layer 2's parts
-alone; a failed step of Claude Code's failing the VM before the rest.
+written; a second configure changing nothing and writing nothing but its line on the VM and its clearing;
+Tailscale's failure, its package's or its join's, said with its line and the VM still `finished` and aliased; `vpn`
+none running neither; `--tags` naming layer 2's parts alone; a failed step of Claude Code's failing the VM before the
+rest.
+
+**A run's line on a machine: `claims.py`** (card G22). Against two computers nothing of the product's guards a machine,
+as today: Proxmox's `digest`, its task locks and the engine's re-reads are what hold. While a provision or a configure
+changes a VM, its record's `job` names the run: `this(job)` makes the line, the job's ID, this computer's name and an ID
+of its own, which the state folder keeps (`runs/computer.py`, made at its first use, so that two state folders are two
+computers and two computers of one name are told apart), and the pid and start `job.json` records, as information that
+nothing reads to decide (`pve/record.py`'s `JOB` holds its form, `claim` reads it, and `job_of` gives the job's ID
+alone, which is what a first form is owned by). `take(client, vm, mine, rule, take_over)` writes it, under the digest of
+the read, just before the first change the run makes on a VM it did not clone (a clone's first form carries it from the
+start), so a provision that changes nothing writes nothing, while a configure, which runs its play, writes it;
+`give_back` clears it at that VM's end where it is still the run's, but after a stop, which sends nothing more and
+leaves the line for the next run. A line of this computer's own is replaced, since the kernel's locks keep this
+computer's runs apart. Another computer's is met by the setting `machine_claims`: `inform`, the default, goes on, says
+so, and leaves that line in place, so that `status` on any computer shows the other run (`a run from <computer> since
+<time>`); `refuse` stands back, the VM failed with nothing sent and the line that takes it over; and `--take-over` on
+that one command puts this run's line in its place, said, which is how a line a computer left behind is cleared. Under
+refuse the check and the write are one write under the digest, so of two computers that begin at once the second reads
+the first's line and stands back. `tests/unit/test_aw_claims.py` holds it with two state folders against one fake.
 
 **The aliases: `aliases.py`.** `aw deploy --only ssh-config` gives each VM named, or every VM of the pool the fleet
 owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse.conf` under the run's home,

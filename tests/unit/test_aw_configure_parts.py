@@ -6,13 +6,13 @@ Without the fake: layer 2's steps by part, each of its part, in the order they r
 machines, each VM made first by G3's `aw deploy --only provision`, in this process with the system play swapped for a
 play of one task a part over F3's local connection (test_aw_configure.py's Swapped), the steps of claude_code and
 github_projects stand-ins of the test's own that record their order and change a machine once, and Tailscale's join the
-real step on the stand-in's tailscale: a configure with no --tags runs every part in today's order and reaches
-finished, keyed, its join recorded in the VM's notes from the login the step saw and its alias written; a second
-configure changes nothing and writes nothing; Tailscale's failure, its package's or its join's, leaves the VM finished
-and aliased, said with the line that retries it once the alias is written, and still said and kept where the alias
-then fails; a node logged out by hand whose record says it joined is never sent the key again, since "joined before"
-is the record's; the vault's fleet secrets struck from a run of layer 2's parts alone; with vpn none, neither
-Tailscale's package nor its join runs, and nothing is recorded joined.
+real step on the stand-in's tailscale: a configure with no --tags runs every part in today's order and reaches finished,
+keyed, its join recorded in the VM's notes from the login the step saw and its alias written; a second configure changes
+nothing and writes nothing but the run's line on the VM and its clearing (card G22); Tailscale's failure, its package's
+or its join's, leaves the VM finished and aliased, said with the line that retries it once the alias is written, and
+still said and kept where the alias then fails; a node logged out by hand whose record says it joined is never sent the
+key again, since "joined before" is the record's; the vault's fleet secrets struck from a run of layer 2's parts alone;
+with vpn none, neither Tailscale's package nor its join runs, and nothing is recorded joined.
 """
 
 from __future__ import annotations
@@ -224,14 +224,15 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     record = made.record(vmid)
     assert (record.stage, record.keyed, record.joined) == ("finished", True, ("tailscale",))
     assert parts.joins[-1].seen == {machine.identity: True}
-    assert len(made.writes(sent)) == 1
+    # The record's one write, between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
+    assert len(made.writes(sent)) == 3 and made.record(vmid).job == ""
     assert "Host delta" in config.read_text()
     again = len(heard)
     sent = len(made.sent())
     done, _ = _configured(job, machine, configure.Plan.read())
     assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", "")
     changed = [event.text for event in _steps(heard, again) if event.text in ORDER and event.data.get("changed")]
-    assert changed == [] and made.writes(sent) == []
+    assert changed == [] and len(made.writes(sent)) == 2 and made.record(vmid).job == ""
 
 
 @pytest.mark.parametrize("where", ["package", "join"])

@@ -135,9 +135,9 @@ class Member:
     SMBIOS UUID as its configuration gives it ("" for none) and that configuration's digest ("" where it was not read);
     its kind (vm, a Proxmox VM) and whether it is a template; why its configuration or record could not be read (""
     where they were); what its record names - its kind ("" where its notes hold no record of this engine's), its UUID,
-    stage and job; the VMIDs of the other members that carry its UUID; and its notes where they hold no record (built()
-    alone reads them). Whether a reader made it (Member.read) is its mark, which no constructor takes and a copy's
-    change leaves unset: owned() and building() ask it."""
+    stage and the job its job line names; the VMIDs of the other members that carry its UUID; and its notes where they
+    hold no record (built() alone reads them). Whether a reader made it (Member.read) is its mark, which no constructor
+    takes and a copy's change leaves unset: owned() and building() ask it."""
 
     name: str
     node: str
@@ -192,7 +192,7 @@ class Member:
             recorded=str(fields.get("kind") or ""),
             record_uuid=str(fields.get("uuid") or ""),
             stage=str(fields.get("stage") or ""),
-            job=str(fields.get("job") or ""),
+            job=block.job_of(fields.get("job")),
             twins=twins,
             notes=str(config.description or "") if found is None and not unread else "",
         )

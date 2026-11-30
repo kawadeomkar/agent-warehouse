@@ -294,7 +294,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   copied to the VM, and --session's checkout fast-forwarded there;
                                   controller_writes.py, the one list of what the engine writes on this computer outside
                                   the checkout; mcp.py, aw mcp's handler: the agents' server registered with
-                                  Claude Code, every value an argument
+                                  Claude Code, every value an argument; claims.py, a run's line on each VM it
+                                  changes, written, met by machine_claims and cleared
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
                                   Proxmox, the one class that sends the token, and its reads and writes; answers.py,
                                   each answer's frozen record and its parsing function; pin.py, the connection the token
