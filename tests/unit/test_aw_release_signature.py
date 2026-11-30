@@ -1,0 +1,232 @@
+"""A release's signed tag, checked with git verify-tag (lib/claude_vm/cli/release.py; docs/architecture/engine.md
+§16.3).
+
+With Ed25519 keys and repositories the test makes in its own directory, and the system's own git and ssh-keygen: a tag
+signed by a key the signers file allows under git's namespace passes; a lightweight tag, an unsigned annotated one, a
+key the file does not name, a line whose valid-before has passed and one that allows only another namespace are each
+refused in one sentence with git's own words. A second release whose signers file names a new key passes against the
+first release's file only where the first release's key signed it. A signed tag under another tag's name, a ref of the
+tag's name outside refs/tags, a name that is no release's, a GIT_DIR or a gpg.ssh.program of the person's, and a check
+past its time limit are refused or not followed; the tracked release_signers allows git on every key line it has.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import re
+import signal
+import subprocess
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from harness import GIT_ENV, REPO
+
+from claude_vm.cli import release
+from claude_vm.fleet import paths
+from claude_vm.runs import job as jobs
+
+PRINCIPAL = "releases@agent-warehouse"
+
+
+@pytest.fixture
+def made() -> Iterator[jobs.Job]:
+    """A job of this process's own, as the run that checks a release has; dropped after the test."""
+    job = jobs.create(paths.jobs_dir(paths.home(REPO)), "install", "aw install", None, [], {"kind": "terminal"}, True)
+    yield job
+    jobs.drop(job)
+
+
+def _key(where: Path, name: str) -> Path:
+    key = where / name
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)], check=True, timeout=60)
+    return key
+
+
+def _line(key: Path, namespaces: str = "git", more: str = "") -> str:
+    public = Path(f"{key}.pub").read_text().strip()
+    return f'{PRINCIPAL} namespaces="{namespaces}"{more} {public}\n'
+
+
+def _signers(where: Path, *lines: str) -> Path:
+    path = where / "signers"
+    path.write_text("# the test's own\n" + "".join(lines))
+    return path
+
+
+def _git(tree: Path, *words: str) -> str:
+    done = subprocess.run(
+        ["git", *words], cwd=tree, env={**os.environ, **GIT_ENV}, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+def _repo(where: Path) -> Path:
+    tree = where / "tree"
+    tree.mkdir()
+    _git(tree, "init", "-q")
+    _git(tree, "commit", "-q", "--allow-empty", "-m", "one")
+    return tree
+
+
+def _signed(tree: Path, tag: str, key: Path) -> None:
+    _git(tree, "-c", "gpg.format=ssh", "-c", f"user.signingkey={key}", "tag", "-s", "-m", f"release {tag}", tag)
+
+
+def _check(job: jobs.Job, tree: Path, tag: str, signers: Path, env: dict[str, str] | None = None) -> str | None:
+    return asyncio.run(release.verify(job, str(tree), tag, str(signers), dict(os.environ) if env is None else env))
+
+
+def _refused(said: str | None, *words: str) -> None:
+    assert said is not None, "refused"
+    assert "\n" not in said and said.strip() == said, said
+    for each in words:
+        assert each in said, said
+
+
+def test_a_tag_signed_by_an_allowed_key_passes(made, tmp_path) -> None:
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    assert _check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))) is None
+
+
+def test_a_lightweight_tag_is_refused(made, tmp_path) -> None:
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _git(tree, "tag", "v1.0.0")
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "cannot verify a non-tag object")
+
+
+def test_an_unsigned_annotated_tag_is_refused(made, tmp_path) -> None:
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _git(tree, "tag", "-a", "-m", "unsigned", "v1.0.0")
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "no signature found")
+
+
+def test_a_tag_signed_by_a_key_the_file_does_not_name_is_refused(made, tmp_path) -> None:
+    owner, other, tree = _key(tmp_path, "owner"), _key(tmp_path, "other"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", other)
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(owner))), "No principal matched")
+
+
+def test_a_key_whose_line_s_valid_before_has_passed_is_refused(made, tmp_path) -> None:
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    signers = _signers(tmp_path, _line(key, more=',valid-before="20200101"'))
+    _refused(_check(made, tree, "v1.0.0", signers), "key has expired")
+
+
+def test_a_line_that_allows_only_another_namespace_is_refused(made, tmp_path) -> None:
+    """O4's line was recorded under agent-warehouse-release; git signs a tag under git, so that line passes nothing."""
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    signers = _signers(tmp_path, _line(key, namespaces="agent-warehouse-release"))
+    _refused(_check(made, tree, "v1.0.0", signers), 'not permitted for use in signature namespace "git"')
+
+
+def test_a_new_key_passes_against_the_release_before_only_where_its_key_signed(made, tmp_path) -> None:
+    """Each release carries the signers for the next: a change of key is signed by the old one."""
+    first, second, tree = _key(tmp_path, "first"), _key(tmp_path, "second"), _repo(tmp_path)
+    before = _signers(tmp_path, _line(first))
+    (tree / "release_signers").write_text(_line(second))
+    _git(tree, "add", "release_signers")
+    _git(tree, "commit", "-q", "-m", "the second key")
+    _signed(tree, "v2.0.0", first)
+    _signed(tree, "v2.0.1", second)
+    assert _check(made, tree, "v2.0.0", before) is None
+    _refused(_check(made, tree, "v2.0.1", before), "No principal matched")
+    assert _check(made, tree, "v2.0.1", tree / "release_signers") is None
+
+
+def test_a_signed_tag_under_another_tag_s_name_is_refused(made, tmp_path) -> None:
+    """An older release offered as a newer one: its signature is good, its object names the older tag."""
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    _git(tree, "update-ref", "refs/tags/v9.9.9", _git(tree, "rev-parse", "refs/tags/v1.0.0"))
+    _refused(_check(made, tree, "v9.9.9", _signers(tmp_path, _line(key))), "a signed tag named v1.0.0")
+
+
+def test_the_tag_is_read_among_the_tags_alone(made, tmp_path) -> None:
+    """git takes refs/<name> ahead of refs/tags/<name>: the tag a clone checks out is the one checked."""
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    _git(tree, "update-ref", "refs/v1.0.0", _git(tree, "rev-parse", "refs/tags/v1.0.0"))
+    _git(tree, "tag", "-d", "v1.0.0")
+    _git(tree, "tag", "-a", "-m", "unsigned", "v1.0.0")
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "no signature found")
+
+
+@pytest.mark.parametrize("tag", ["", "--raw", "main", "refs/tags/v1.0.0", "v1.0.0\n"])
+def test_a_name_that_is_no_release_s_tag_is_refused_before_git(made, tmp_path, tag) -> None:
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    _refused(_check(made, tree, tag, _signers(tmp_path, _line(key))), "is no release's tag")
+
+
+def test_git_reads_the_tree_named_whatever_git_dir_says(made, tmp_path) -> None:
+    key, elsewhere = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(elsewhere, "v1.0.0", key)
+    tree = tmp_path / "release"
+    tree.mkdir()
+    _git(tree, "init", "-q")
+    _git(tree, "commit", "-q", "--allow-empty", "-m", "unsigned")
+    env = {**os.environ, "GIT_DIR": str(elsewhere / ".git")}
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key)), env), "not found")
+
+
+def test_the_person_s_git_configuration_chooses_no_other_verifier(made, tmp_path) -> None:
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    (Path(os.environ["HOME"]) / ".gitconfig").write_text('[gpg "ssh"]\n\tprogram = false\n')
+    assert _check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))) is None
+
+
+def test_a_check_past_its_time_limit_is_refused_and_its_children_ended(
+    made, tmp_path, engine_guard, monkeypatch
+) -> None:
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    signers = _signers(tmp_path, _line(key))
+    stand_in = tmp_path / "bin"
+    stand_in.mkdir()
+    keygen = stand_in / "ssh-keygen"
+    keygen.write_text(f'#!/bin/sh\necho $$ > "{keygen}.pid"\nexec sleep 300\n')
+    keygen.chmod(0o755)
+    engine_guard.first_on_path(stand_in)
+    monkeypatch.setattr(release, "SECONDS", 2.0)
+    started = time.monotonic()
+    said = _check(made, tree, "v1.0.0", signers)
+    pid = int(Path(f"{keygen}.pid").read_text())
+    try:
+        _refused(said, "took longer than 2 s")
+        assert time.monotonic() - started < 30
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and _alive(pid):
+            time.sleep(0.1)
+        assert not _alive(pid), "the verifier outlived its check"
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = Path(f"/proc/{pid}/stat")
+    return not (stat.exists() and stat.read_text().rsplit(")", 1)[-1].split()[0] == "Z")
+
+
+def test_the_tracked_signers_file_allows_git_on_every_key_line_and_no_test_key(made, tmp_path) -> None:
+    lines = [each for each in (REPO / "release_signers").read_text().splitlines() if each.strip()]
+    keys = [each for each in lines if not each.lstrip().startswith("#")]
+    for each in keys:
+        found = re.search(r'namespaces="([^"]*)"', each)
+        assert found and "git" in found.group(1).split(","), each
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", key)
+    _refused(_check(made, tree, "v1.0.0", REPO / "release_signers"), "No principal matched")

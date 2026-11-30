@@ -16,6 +16,8 @@ README.md                         getting started; everything else is in docs/
 CONTRIBUTING.md                   setting up, testing a change, the conventions, releasing
 SECURITY.md                       the security policy: how to report, the scope, the known trade-offs
 LICENSE                           MIT
+release_signers                   the keys a release's signed tag is checked against, one allowed-signers line each,
+                                  allowing git's namespace (lib/claude_vm/cli/release.py, §16.3)
 Vagrantfile                       configure.yml on a real VirtualBox VM (just vagrant), with no real credentials
 docs/                             the wiki (docs/development/docs.md): getting-started/, guides/, reference/
                                   (generated in part), architecture/ (these pages), development/
@@ -277,7 +279,8 @@ lib/claude_vm/cli/                aw, the program: the command line read against
                                   main.py, the entry tools/aw runs; parse.py, the words read with argparse; habits.py,
                                   today's habits, deploy's question among them; before.py, RunWords, the run's own
                                   words; dispatch.py, a verb handed to its handler or refused; install.py, aw install
-                                  in a checkout, the launcher's install_env as a run; help.py, aw help's two
+                                  in a checkout, the launcher's install_env as a run; release.py, a release's signed
+                                  tag checked with git verify-tag; help.py, aw help's two
                                   levels from the table; reference.py, the command reference's tables from it;
                                   mcp_backend.py, the agents' tools' schemas and command lines, from the table;
                                   mcp_serve.py, the agents' server over the program, which tools/aw-mcp starts;
