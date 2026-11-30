@@ -1,7 +1,7 @@
 """A release's check (card H13; docs/architecture/engine.md §16.3): its tag, signed by a key a signers file allows.
 
-`verify` runs `git verify-tag` in the release's tree as a child of the run, under a time limit, and returns nothing
-where the tag passes, or one refusing sentence."""
+`verify` reads the tag's object and runs `git verify-tag` in the release's tree, each a child of the run under a time
+limit, and returns nothing where the tag passes, or one refusing sentence."""
 
 from __future__ import annotations
 
@@ -21,10 +21,14 @@ if TYPE_CHECKING:
 
 SECONDS = 60.0
 SAID = 600
+REFUSING = "/usr/bin/false"
+SSH_ARMOUR = b"-----BEGIN SSH SIGNATURE-----"
+ARMOUR = b"-----BEGIN "
 
 
-def argv(tag: str, signers: str) -> list[str]:
-    """The line that checks the tag `tag` against the signers file `signers`, an absolute path."""
+def git(signers: str, *words: str) -> list[str]:
+    """git with words, its verifiers pinned: SSH's to ssh-keygen and the file `signers`, an absolute path; every other
+    format's to REFUSING."""
     return [
         "git",
         "-c",
@@ -33,62 +37,94 @@ def argv(tag: str, signers: str) -> list[str]:
         f"gpg.ssh.allowedSignersFile={signers}",
         "-c",
         "gpg.ssh.program=ssh-keygen",
-        "verify-tag",
-        "-v",
-        f"refs/tags/{tag}",
+        "-c",
+        f"gpg.program={REFUSING}",
+        "-c",
+        f"gpg.openpgp.program={REFUSING}",
+        "-c",
+        f"gpg.x509.program={REFUSING}",
+        *words,
     ]
 
 
 async def verify(job: Job, tree: str, tag: str, signers: str, env: Mapping[str, str]) -> str | None:
-    """None where the annotated tag `tag` of the git tree `tree` carries that name and is signed by a key the file
-    `signers` allows under git's namespace (`git`), by `git verify-tag`, a child of job's run, within SECONDS; one
-    refusing sentence otherwise, with git's own words through text.one_line where git said why."""
+    """None where the annotated tag `tag` of the git tree `tree` carries that name and an SSH signature by a key the
+    file `signers` allows under git's namespace (`git`), by `git verify-tag`; each child is job's run's, within
+    SECONDS. One refusing sentence otherwise, git's own words and every value through text.one_line."""
+    if not tag or not patterns.full("release", tag):
+        return f"{_plain(repr(tag))} is no release's tag: {patterns.form('release')}."
+    cwd, allowed = os.path.abspath(tree), os.path.abspath(signers)
+    name, ref = f"The tag {tag} of {_plain(cwd)}", f"refs/tags/{tag}"
+    read = await _run(job, git(allowed, "cat-file", "tag", ref), cwd, env, f"{name} was not read: git cat-file")
+    if isinstance(read, str):
+        return read
+    status, payload, err = read
+    if status != 0:
+        return _said(f"{name} is no annotated tag there: git cat-file said", status, err)
+    block = _block(payload)
+    if block != SSH_ARMOUR:
+        found = _plain(block.decode(errors="replace")) if block else "none"
+        return f"{name} carries no SSH signature (its signature block: {found}): a release is signed with an SSH key."
+    checking = git(allowed, "verify-tag", "-v", ref)
+    checked = await _run(job, checking, cwd, env, f"{name} was not checked: git verify-tag")
+    if isinstance(checked, str):
+        return checked
+    status, out, err = checked
+    if status != 0:
+        return _said(f"{name} is no release signed by a key {_plain(allowed)} allows: git verify-tag said", status, err)
+    named = _named(out.decode(errors="replace"))
+    if named != tag:
+        return (
+            f"{name} is a signed tag named {_plain(named) or 'nothing'}: a release is checked under the name it was"
+            " signed with."
+        )
+    return None
+
+
+async def _run(
+    job: Job, argv: list[str], cwd: str, env: Mapping[str, str], step: str
+) -> tuple[int, bytes, bytes] | str:
+    """argv's exit status, standard output and error, run in cwd as a child of job's run within SECONDS, with no GIT_
+    variable of env; where it did not start or end in time, the refusing sentence that begins with step."""
     import asyncio
 
     from claude_vm.runs import children
 
-    if not tag or not patterns.full("release", tag):
-        return f"{tag!r} is no release's tag: {patterns.form('release')}."
-    where, allowed = os.path.abspath(tree), os.path.abspath(signers)
     # §16.3
-    kept = {name: value for name, value in env.items() if not name.startswith("GIT_")}
+    kept = {each: value for each, value in env.items() if not each.startswith("GIT_")}
     pipe = asyncio.subprocess.PIPE
     try:
         process = await children.start(
-            job,
-            argv(tag, allowed),
-            children.GROUP,
-            kept,
-            asyncio.subprocess.DEVNULL,
-            pipe,
-            pipe,
-            children.PROGRAM,
-            cwd=where,
+            job, argv, children.GROUP, kept, asyncio.subprocess.DEVNULL, pipe, pipe, children.PROGRAM, cwd=cwd
         )
     except OSError as error:
-        return f"The tag {tag} of {where} was not checked: git did not start ({error.strerror or error})."
+        return f"{step} did not start ({_plain(error.strerror or str(error))})."
     try:
         out, err = await asyncio.wait_for(process.communicate(), SECONDS)
     except TimeoutError:
         _end(process)
         await process.wait()
-        return f"The tag {tag} of {where} was not checked: git verify-tag took longer than {SECONDS:g} s."
+        return f"{step} took longer than {SECONDS:g} s."
     except BaseException:
         _end(process)
         raise
-    said = text.one_line(err.decode(errors="replace"), SAID)
-    if process.returncode != 0:
-        return text.full_stop(
-            f"The tag {tag} of {where} is no release signed by a key {allowed} allows: git verify-tag said:"
-            f" {said or f'nothing, and ended with exit {process.returncode}'}"
-        )
-    named = _named(out.decode(errors="replace"))
-    if named != tag:
-        return (
-            f"The tag {tag} of {where} is a signed tag named {named or 'nothing'}: a release is checked under the name"
-            " it was signed with."
-        )
-    return None
+    return process.returncode if process.returncode is not None else -1, out, err
+
+
+def _said(sentence: str, status: int, err: bytes) -> str:
+    said = _plain(err.decode(errors="replace"))
+    return text.full_stop(f"{sentence}: {said or f'nothing, and ended with exit {status}'}")
+
+
+def _plain(value: str) -> str:
+    return text.one_line(value, SAID)
+
+
+def _block(payload: bytes) -> bytes:
+    """The last line of payload that opens an armoured block, where git finds a signature's (the last that opens
+    one); b"" where none."""
+    opened = [each for each in payload.split(b"\n") if each.startswith(ARMOUR)]
+    return opened[-1] if opened else b""
 
 
 def _named(payload: str) -> str:

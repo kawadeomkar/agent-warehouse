@@ -4,10 +4,13 @@
 With Ed25519 keys and repositories the test makes in its own directory, and the system's own git and ssh-keygen: a tag
 signed by a key the signers file allows under git's namespace passes; a lightweight tag, an unsigned annotated one, a
 key the file does not name, a line whose valid-before has passed and one that allows only another namespace are each
-refused in one sentence with git's own words. A second release whose signers file names a new key passes against the
-first release's file only where the first release's key signed it. A signed tag under another tag's name, a ref of the
-tag's name outside refs/tags, a name that is no release's, a GIT_DIR or a gpg.ssh.program of the person's, and a check
-past its time limit are refused or not followed; the tracked release_signers allows git on every key line it has.
+refused in one sentence, git's own words where git said why. A tag armoured for OpenPGP or X.509, whose verifier the
+repository's configuration, an include or the person's own names, is refused before git checks it, and git's own
+verifiers for those are pinned to one that refuses. A second release whose signers file names a new key passes against
+the first release's file only where the first release's key signed it. A signed tag under another tag's name, a ref of
+the tag's name outside refs/tags, a name that is no release's, a GIT_DIR or a gpg.ssh.program of the person's, and a
+check past its time limit are refused or not followed; every value a refusal names is one line of plain text; the
+tracked release_signers allows git on every key line it has.
 """
 
 from __future__ import annotations
@@ -83,7 +86,7 @@ def _check(job: jobs.Job, tree: Path, tag: str, signers: Path, env: dict[str, st
 
 def _refused(said: str | None, *words: str) -> None:
     assert said is not None, "refused"
-    assert "\n" not in said and said.strip() == said, said
+    assert "\n" not in said and "\x1b" not in said and said.strip() == said, said
     for each in words:
         assert each in said, said
 
@@ -97,13 +100,14 @@ def test_a_tag_signed_by_an_allowed_key_passes(made, tmp_path) -> None:
 def test_a_lightweight_tag_is_refused(made, tmp_path) -> None:
     key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
     _git(tree, "tag", "v1.0.0")
-    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "cannot verify a non-tag object")
+    signers = _signers(tmp_path, _line(key))
+    _refused(_check(made, tree, "v1.0.0", signers), "is no annotated tag there: git cat-file said")
 
 
 def test_an_unsigned_annotated_tag_is_refused(made, tmp_path) -> None:
     key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
     _git(tree, "tag", "-a", "-m", "unsigned", "v1.0.0")
-    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "no signature found")
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "carries no SSH signature", "block: none")
 
 
 def test_a_tag_signed_by_a_key_the_file_does_not_name_is_refused(made, tmp_path) -> None:
@@ -156,7 +160,7 @@ def test_the_tag_is_read_among_the_tags_alone(made, tmp_path) -> None:
     _git(tree, "update-ref", "refs/v1.0.0", _git(tree, "rev-parse", "refs/tags/v1.0.0"))
     _git(tree, "tag", "-d", "v1.0.0")
     _git(tree, "tag", "-a", "-m", "unsigned", "v1.0.0")
-    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "no signature found")
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "carries no SSH signature")
 
 
 @pytest.mark.parametrize("tag", ["", "--raw", "main", "refs/tags/v1.0.0", "v1.0.0\n"])
@@ -174,7 +178,7 @@ def test_git_reads_the_tree_named_whatever_git_dir_says(made, tmp_path) -> None:
     _git(tree, "init", "-q")
     _git(tree, "commit", "-q", "--allow-empty", "-m", "unsigned")
     env = {**os.environ, "GIT_DIR": str(elsewhere / ".git")}
-    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key)), env), "not found")
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key)), env), "is no annotated tag there")
 
 
 def test_the_person_s_git_configuration_chooses_no_other_verifier(made, tmp_path) -> None:
@@ -182,6 +186,104 @@ def test_the_person_s_git_configuration_chooses_no_other_verifier(made, tmp_path
     _signed(tree, "v1.0.0", key)
     (Path(os.environ["HOME"]) / ".gitconfig").write_text('[gpg "ssh"]\n\tprogram = false\n')
     assert _check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))) is None
+
+
+# A verifier that says any signature is good, as gpg and gpgsm say it to git on --status-fd=1.
+FORGER = """#!/bin/sh
+cat > /dev/null
+echo "[GNUPG:] NEWSIG"
+echo "[GNUPG:] GOODSIG 0123456789ABCDEF forger"
+echo "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 2024-01-01 1700000000 0 4 0 22 10 00 0123456789ABCDEF"
+echo "[GNUPG:] TRUST_ULTIMATE 0 pgp"
+exit 0
+"""
+BLOCKS = {
+    "gpg.program": b"-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----\n",
+    "gpg.openpgp.program": b"-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----\n",
+    "gpg.x509.program": b"-----BEGIN SIGNED MESSAGE-----\nAAAA\n-----END SIGNED MESSAGE-----\n",
+}
+PLACES = ("repository", "include", "home")
+
+
+def _payload(tree: Path, name: str) -> bytes:
+    """The unsigned part of a tag object named name on HEAD."""
+    commit = _git(tree, "rev-parse", "HEAD")
+    return f"object {commit}\ntype commit\ntag {name}\ntagger t <t@example.com> 1700000000 +0000\n\nrelease\n".encode()
+
+
+def _object(tree: Path, payload: bytes, block: bytes, ref: str = "v1.0.0") -> None:
+    """payload with block for its signature, written as a tag object as it is (no check of git's), at ref."""
+    done = subprocess.run(
+        ["git", "hash-object", "-t", "tag", "-w", "--literally", "--stdin"],
+        cwd=tree,
+        env={**os.environ, **GIT_ENV},
+        input=payload + block,
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+    _git(tree, "update-ref", f"refs/tags/{ref}", done.stdout.decode().strip())
+
+
+def _forged(tmp_path: Path, setting: str, place: str) -> Path:
+    """A tree whose v1.0.0 carries setting's armour around no signature, and FORGER named for setting in place."""
+    tree = _repo(tmp_path)
+    _object(tree, _payload(tree, "v1.0.0"), BLOCKS[setting])
+    forger = tmp_path / "forger"
+    forger.write_text(FORGER)
+    forger.chmod(0o755)
+    files = {
+        "repository": tree / ".git" / "config",
+        "include": tmp_path / "included",
+        "home": Path(os.environ["HOME"]) / ".gitconfig",
+    }
+    _git(tree, "config", "-f", str(files[place]), setting, str(forger))
+    if place == "include":
+        _git(tree, "config", "include.path", str(files[place]))
+    person = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    plain = subprocess.run(["git", "verify-tag", "v1.0.0"], cwd=tree, env=person, capture_output=True, timeout=60)
+    assert plain.returncode == 0, "the forged tag passes a git verify-tag that pins nothing"
+    return tree
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("setting", sorted(BLOCKS))
+def test_a_tag_armoured_for_another_verifier_is_refused_before_git_checks_it(made, tmp_path, setting, place) -> None:
+    """git chooses the verifier by the signature's armour, never by gpg.format, which is read when signing alone."""
+    key, tree = _key(tmp_path, "owner"), _forged(tmp_path, setting, place)
+    armour = BLOCKS[setting].split(b"\n")[0].decode()
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "carries no SSH signature", armour)
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize("setting", sorted(BLOCKS))
+def test_every_other_verifier_is_pinned_to_one_that_refuses(made, tmp_path, monkeypatch, setting, place) -> None:
+    """With the armour's check taken away, git's own verifiers still pass nothing but an SSH signature."""
+    key, tree = _key(tmp_path, "owner"), _forged(tmp_path, setting, place)
+    monkeypatch.setattr(release, "_block", lambda payload: release.SSH_ARMOUR)
+    _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "git verify-tag said")
+
+
+def test_every_value_a_refusal_names_is_one_line_of_plain_text(made, tmp_path) -> None:
+    """A tree's or a signers file's path, and a signed tag's own name, are the signer's and the person's text."""
+    owner, other = _key(tmp_path, "owner"), _key(tmp_path, "other")
+    where = tmp_path / "re\x1b[31mlease\nx"
+    where.mkdir()
+    tree = _repo(where)
+    _signed(tree, "v1.0.0", other)
+    signers = where / "sign\x1b[0mers"
+    signers.write_text(_line(owner))
+    _refused(_check(made, tree, "v1.0.0", signers), "No principal matched", "release x")
+    payload = _payload(tree, "v1.0.0\x1b[31m")
+    block = subprocess.run(
+        ["ssh-keygen", "-Y", "sign", "-q", "-f", str(owner), "-n", "git"],
+        input=payload,
+        capture_output=True,
+        timeout=60,
+        check=True,
+    ).stdout
+    _object(tree, payload, block, ref="v9.9.9")
+    _refused(_check(made, tree, "v9.9.9", _signers(tmp_path, _line(owner))), "a signed tag named v1.0.0")
 
 
 def test_a_check_past_its_time_limit_is_refused_and_its_children_ended(
