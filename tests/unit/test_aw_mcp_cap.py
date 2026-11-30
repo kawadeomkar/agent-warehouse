@@ -11,6 +11,8 @@ fake Proxmox of E4's whole fleet; and cap_refusal alone for what the fake cannot
 from __future__ import annotations
 
 import json
+import os
+import select
 import shutil
 import time
 import urllib.parse
@@ -20,11 +22,12 @@ from aw_kit import run_aw
 from fleet_fixture import HOST, NODE, recorded, refusing_ssh, whole_fleet
 from harness import _pve, _pve_vm, fake_fleet
 from pki import proxmox_pki
-from test_aw_mcp_jobs import _calls, _said, _text, made_world
+from test_aw_mcp_jobs import Raw, _calls, _said, _text, made_world
 
 from claude_vm.cli import mcp_runs
 from claude_vm.fleet import registry
 from claude_vm.runs import job as jobs
+from claude_vm.runs.locks import MACHINE
 from claude_vm.schema.words import PLACEHOLDER, Line
 
 # The fake's alpha, beta and gamma, and three more: five made by agents' runs, and zeta a person's.
@@ -32,6 +35,12 @@ MORE = ((9013, "delta"), (9014, "epsilon"), (9015, "zeta"))
 AGENTS = (9010, 9011, 9012, 9013, 9014)
 PERSON = 9015
 DEFAULT = 5
+# aw host --json's list, as the stand-in says it: the fleet's one host, the current one, as the stand-in's runs record.
+PVE = {"hosts": [{"name": HOST, "first": True, "current": True}], "where": {"unplaced": []}}
+TWO = {
+    "hosts": [{"name": HOST, "first": True, "current": True}, {"name": "attic", "first": False}],
+    "where": {"unplaced": [], "host": "attic"},
+}
 
 
 @pytest.fixture
@@ -50,6 +59,7 @@ def capped(home, tmp_path, engine_guard):
         engine_guard.first_on_path(refusing_ssh(home))
         with made_world(tmp_path, home) as world:
             (world.control / "settings.json").unlink()
+            (world.control / "host.json").write_text(json.dumps(PVE))
             yield world, base
 
 
@@ -82,7 +92,7 @@ def _status_hosts(world) -> list[str | None]:
 def _refused(result, made: int, cap: int) -> str:
     text = _text(result)
     assert result.is_error, text
-    assert f"agents' runs made {made} of the VMs there now, and agents_vm_cap is {cap}" in text, text
+    assert f"agents' runs made {made} of the VMs there now or are making them, and agents_vm_cap is {cap}" in text, text
     assert _said(Line("settings", {"name": "agents_vm_cap", "value": PLACEHOLDER})) in text, text
     return text
 
@@ -149,19 +159,56 @@ def test_an_agent_may_not_change_the_cap(capped) -> None:
     _refused(sixth, DEFAULT, DEFAULT)
 
 
+def _rows(marked: int, *others: str) -> dict:
+    """A report of host with marked VMs an agent's run made (m0, m1, ...) and others a person's."""
+    vms = [{"name": f"m{each}", "made_by_agent": True} for each in range(marked)]
+    return {"proxmox": {"unread": ""}, "vms": vms + [{"name": name, "made_by_agent": False} for name in others]}
+
+
 @pytest.mark.parametrize(
-    ("report", "names", "cap", "refused"),
+    ("report", "names", "cap", "going", "refused"),
     [
-        ({"proxmox": {"unread": ""}, "vms": [{"name": "a", "made_by_agent": True}] * 4}, ["b"], 5, False),
-        ({"proxmox": {"unread": ""}, "vms": [{"name": "a", "made_by_agent": True}] * 4}, ["b", "c"], 5, True),
-        ({"proxmox": {"unread": ""}, "vms": [{"name": "a", "made_by_agent": True}] * 5}, ["b", "b"], 6, False),
-        ({"proxmox": {"unread": ""}, "vms": [{"name": "a"}, {"name": "b", "made_by_agent": False}]}, ["c"], 1, False),
-        ({"proxmox": {"unread": ""}, "vms": [{"name": "dev-2", "made_by_agent": True}]}, ["dev_2"], 1, False),
+        (_rows(4), ["b"], 5, ((), ()), False),
+        (_rows(4), ["b", "c"], 5, ((), ()), True),
+        (_rows(0, "a", "b"), ["c"], 1, ((), ()), False),
+        (_rows(1), ["m0"], 1, ((), ()), False),
+        (_rows(4), ["b"], 5, ({"x"}, ()), True),
+        (_rows(4), ["b"], 5, ({"m0"}, ()), False),
+        (_rows(4, "p"), ["b"], 5, ((), {"p"}), False),
+        (_rows(4), ["b"], 5, ((), {"q"}), True),
+        (_rows(4), ["x"], 5, ({"x"}, ()), False),
     ],
-    ids=["under", "two-past", "one-name-twice", "a-person-s", "an-existing-name"],
+    ids=[
+        "under",
+        "two-past",
+        "a-person-s",
+        "an-existing-name",
+        "one-under-way",
+        "under-way-and-marked-once",
+        "a-person-s-vm-held",
+        "a-held-name-no-row-has",
+        "a-name-under-way-already",
+    ],
 )
-def test_the_count_and_each_name_a_deploy_would_create(report, names, cap, refused) -> None:
-    assert bool(mcp_runs.cap_refusal(report, names, cap, "")) is refused
+def test_the_count_and_each_name_a_deploy_would_create(report, names, cap, going, refused) -> None:
+    assert bool(mcp_runs.cap_refusal(report, names, cap, "", going)) is refused
+
+
+def test_the_names_are_taken_as_the_run_takes_them() -> None:
+    """A word holding commas is several VMs, and the run makes one of each (cli/habits.py), _ read as -, each once."""
+    assert mcp_runs.taken(["eta,theta", "a_b", "a-b", "eta"]) == ["eta", "theta", "a-b"]
+
+
+def test_the_runs_under_way_are_an_agent_s_running_deploys_on_the_host() -> None:
+    mcp = {"kind": "mcp", "server": "0123456789abcdef"}
+    records = [
+        {"verb": "deploy", "starter": mcp, "host": "pve", "making": {"k": "Eta"}, "locks": [f"{MACHINE}pve@iota:x"]},
+        {"verb": "deploy", "starter": mcp, "host": "attic", "making": {"k": "theta"}, "locks": []},
+        {"verb": "deploy", "starter": {"kind": "terminal"}, "host": "pve", "making": {"k": "kappa"}},
+        {"verb": "login", "starter": mcp, "host": "pve", "locks": [f"{MACHINE}pve@lambda:x", "fleet:shared"]},
+    ]
+    assert mcp_runs.under_way(records, "pve") == ({"eta"}, {"iota"})
+    assert mcp_runs.under_way(records, "") == ({"eta", "theta"}, {"iota"})
 
 
 @pytest.mark.parametrize(
@@ -183,3 +230,97 @@ def test_a_status_row_says_whether_an_agent_s_run_made_it(capped, home) -> None:
     assert ran.returncode in (0, 1, 2), ran
     rows = {row["name"]: row.get("made_by_agent") for row in json.loads(ran.stdout)["vms"]}
     assert rows == {"alpha": True, "beta": True, "gamma": True, "delta": True, "epsilon": True, "zeta": False}, rows
+
+
+def _six(home) -> None:
+    """agents_vm_cap set to 6 as a person sets it: room for one VM beside the five."""
+    ran = run_aw("settings", "agents_vm_cap", "--value", "6", home=home)
+    assert ran.returncode == 0, ran
+
+
+def test_a_word_holding_commas_is_counted_as_each_vm_it_names(capped, home) -> None:
+    world, _ = capped
+    _six(home)
+    (several,) = _calls(world, ("deploy", {"names": ["eta,theta"]}))
+    assert "eta, theta" in _refused(several, DEFAULT, 6)
+    assert _started(world) == []
+
+
+def test_a_create_under_way_counts_for_the_next_call(capped, home) -> None:
+    """Room for one: a deploy held under way, its VM not yet in Proxmox, and the next call refused while it runs."""
+    world, _ = capped
+    _six(home)
+    world.told("hold")
+    first, second = _calls(
+        world, ("deploy", {"names": ["eta"], "wait_seconds": 1}), ("deploy", {"names": ["theta"], "wait_seconds": 1})
+    )
+    assert not first.is_error and "still running" in _text(first), _text(first)
+    assert "theta" in _refused(second, 6, 6)
+    assert len(_started(world)) == 1
+
+
+def test_calls_made_at_once_are_counted_one_after_the_other(capped, home) -> None:
+    """Room for one, two deploys sent at once over stdio, each status read ending at one moment so that the two would
+    count side by side: the server's one lock lets one start, and the other sees it."""
+    world, _ = capped
+    _six(home)
+    world.told("hold")
+    raw = Raw(world)
+    (world.control / "slow-status").write_text(str(time.time() + 15))
+    try:
+        asked = [raw.call("deploy", {"names": [name], "wait_seconds": 1}) for name in ("eta", "theta")]
+        found = _answers(raw, asked)
+    finally:
+        raw.close()
+    errors = sorted(bool(found[each]["result"].get("isError")) for each in asked)
+    assert errors == [False, True], found
+    said = [part.get("text", "") for each in asked for part in found[each]["result"].get("content") or []]
+    assert any("are making them, and agents_vm_cap is 6" in text for text in said), said
+    assert len(_started(world)) == 1
+
+
+def _answers(raw: Raw, asked: list[int], within: float = 120) -> dict[int, dict]:
+    """The answers to each request asked, in whatever order they come, read within seconds."""
+    assert raw.process.stdout is not None
+    found: dict[int, dict] = {}
+    end = time.monotonic() + within
+    while set(found) != set(asked):
+        line, newline, rest = raw.read.partition(b"\n")
+        if newline:
+            raw.read = rest
+            message = json.loads(line)
+            if message.get("id") in asked:
+                found[message["id"]] = message
+            continue
+        left = end - time.monotonic()
+        assert left > 0 and select.select([raw.process.stdout], [], [], left)[0], f"no answer to {asked} in {within} s"
+        more = os.read(raw.process.stdout.fileno(), 65536)
+        assert more, "the server ended before it answered"
+        raw.read += more
+    return found
+
+
+def test_a_cap_that_is_no_whole_number_refuses_naming_the_line_that_shows_it(capped) -> None:
+    world, _ = capped
+    (world.control / "settings.json").write_text(json.dumps({"settings": [{"name": "agents_vm_cap", "value": "x"}]}))
+    (refused,) = _calls(world, ("deploy", {"names": ["eta"]}))
+    text = _text(refused)
+    assert refused.is_error and _said(Line("settings", {"name": "agents_vm_cap"})) in text, text
+    assert _started(world) == [] and _status_hosts(world) == []
+
+
+def test_only_provision_is_capped_as_a_whole_deploy_is(capped) -> None:
+    world, _ = capped
+    (provision,) = _calls(world, ("deploy", {"names": ["eta"], "only": "provision"}))
+    _refused(provision, DEFAULT, DEFAULT)
+    assert _started(world) == []
+
+
+def test_the_host_aw_host_places_the_names_on_is_the_one_read(capped) -> None:
+    """Two hosts, and the names placed on the second: the VMs read are that host's, never the current one's."""
+    world, _ = capped
+    (world.control / "host.json").write_text(json.dumps(TWO))
+    (placed,) = _calls(world, ("deploy", {"names": ["eta"]}))
+    assert placed.is_error and "attic" in _text(placed), _text(placed)
+    assert _status_hosts(world) == ["attic"]
+    assert _started(world) == []

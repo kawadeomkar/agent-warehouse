@@ -3,8 +3,10 @@
 waits.
 
 test_mcp_jobs.py's cases and the run cases of test_mcp_server.py, carried against a stand-in aw (STANDIN: tools/aw's
-own main, each changing verb's handler a scripted run through runs.run, host's a canned list, settings' a canned cap of
-none unless the control folder's settings.json is taken away, logs and cancel the program's own), driven over stdio
+own main, each changing verb's handler a scripted run through runs.run, host's a canned list, settings' --json read
+of agents_vm_cap the program's own with the value canned, none, unless the control folder's settings.json is taken away
+(every other settings the program's own), logs and cancel the program's own, a verb's own handler
+ending no sooner than the moment its control file slow-<verb> holds), driven over stdio
 by the SDK's own client as Claude Code drives it. What the stand-in run does is told
 by files in the test's control folder, since a run's environment is the server's allow list.
 
@@ -75,7 +77,7 @@ CANCEL_WITHIN = 90
 FOLLOW = re.compile(r'job\(id="([0-9a-f]{16})", since=([0-9]+)\)')
 
 STANDIN = r"""
-import asyncio, dataclasses, json, os, sys, time
+import asyncio, contextlib, dataclasses, io, json, os, sys, time
 sys.path.insert(0, @LIB@)
 from pathlib import Path
 from claude_vm import runs
@@ -168,8 +170,17 @@ real = dispatch._load
 
 
 def settings(run, **values):
-    print((CONTROL / "settings.json").read_text())
-    return 0
+    found = real(words.VERBS["settings"].handler)
+    if values.get("name") != "agents_vm_cap" or values.get("value") is not None or not values.get("json"):
+        return found(run, **values)
+    shown = io.StringIO()
+    with contextlib.redirect_stdout(shown):
+        done = found(run, **values)
+    said = json.loads(shown.getvalue())
+    for row in said.get("settings") or []:
+        row["value"] = json.loads((CONTROL / "settings.json").read_text())["settings"][0]["value"]
+    print(json.dumps(said))
+    return done
 
 
 def load(named):
@@ -177,7 +188,20 @@ def load(named):
         return host
     if named == words.VERBS["settings"].handler and (CONTROL / "settings.json").exists():
         return settings
-    return handler(named.partition(":")[2]) if named.startswith("standin:") else real(named)
+    if named.startswith("standin:"):
+        return handler(named.partition(":")[2])
+    found = real(named)
+    slow = CONTROL / f"slow-{next((verb for verb, row in words.VERBS.items() if row.handler == named), '')}"
+    if not slow.exists():
+        return found
+
+    def slowed(*args, **values):
+        done = found(*args, **values)
+        sys.stdout.flush()
+        time.sleep(max(0.0, float(slow.read_text()) - time.time()))
+        return done
+
+    return slowed
 
 
 dispatch._load = load
