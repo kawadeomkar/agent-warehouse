@@ -179,7 +179,8 @@ hands to `started_as` (16.3); with nothing said, as for `tools/aw` run directly 
 that is no UTF-8 among them, or a leading `-`). Every line and every sentence says it quoted, as one word a shell reads
 back: a line's first word, the field `program` of a sentence, which only the printer fills and only the check's `command`
 names, and the program help's usage lines and closing paragraph name, which they take from `command`. `program()` gives
-it unquoted, for a child's environment, never for a line.
+it unquoted, for a child's environment, never for a line. `as_aw` writes a `Line` with `aw` first however the program
+was started, for what an agent types in any project, which `aw mcp`'s permission rules match (16.4).
 
 A line that gives a value or a verb's words as `PLACEHOLDER` is a form: it shows a command's shape, each placeholder
 written as `placeholder` writes it and never quoted (`aw destroy <name>... --confirm <names>`), and so is a line made

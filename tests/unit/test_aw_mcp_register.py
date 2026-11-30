@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
-from test_aw_mcp_server import _session
+from test_aw_mcp_server import _session, _text
 
 from claude_vm.cli import mcp_serve
 from claude_vm.engine import mcp
@@ -365,6 +365,53 @@ def test_a_word_after_the_options_or_remove_with_show_is_refused(home, checkout,
     assert _calls(home) == []
 
 
+def test_the_permission_rules_say_aw_however_aw_was_started(home, checkout, fleet):
+    # Started as ./aw, with no aw on PATH, its lines say ./aw; the rules say aw, which an agent in any project types.
+    lost = run_launcher("mcp", home=home, launcher="./aw", cwd=checkout, first_on_path=(_claude(home, keeps=False),))
+    assert lost.returncode == 1 and lost.stderr.endswith(" Run ./aw mcp again.\n"), lost.stderr
+    result = run_launcher("mcp", home=home, launcher="./aw", cwd=checkout, first_on_path=(_claude(home),))
+    assert result.returncode == 0, result.stderr
+    rules = ('"Bash(aw destroy:*)"', '"Bash(aw settings:*)"', "runs aw destroy or aw settings itself")
+    assert all(word in result.stdout for word in rules), result.stdout
+    assert "./aw" not in result.stdout, result.stdout
+
+
+def _deploy_said(command: list[str], home: Path) -> str:
+    """What the server started from command answers a deploy that names nothing: past the branch guard, deploy's own
+    refusal, before any child."""
+    env = {"HOME": str(home), "LANG": "C.UTF-8", "PATH": f"/usr/bin{os.pathsep}/bin"}
+    [result] = asyncio.run(asyncio.wait_for(_session(command, env, [("deploy", {})]), 120))["results"]
+    said = _text(result)
+    assert result.is_error and said.startswith("Error executing tool deploy: "), said
+    return said.removeprefix("Error executing tool deploy: ")
+
+
+def test_a_registered_release_runs_a_changing_tool_past_the_branch_guard_and_a_checkout_off_main_is_refused(
+    home, checkout, fleet
+):
+    # A release is a clone of its tag, so its HEAD is detached; the guard, and --any-branch, are a checkout's.
+    _git(checkout, "tag", "v3.0.0")
+    _git(home.parent, "clone", "-q", "--depth", "1", "--branch", "v3.0.0", f"file://{checkout}", "release")
+    release = (home.parent / "release").resolve()
+    (release / "release.json").write_text("{}\n")
+    assert paths.kind(release) == "installed" and _git(release, "rev-parse", "--abbrev-ref", "HEAD").stdout == "HEAD\n"
+    environ = {"PATH": f"{_claude(home)}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(home)}
+    environ[paths.VARIABLE] = str(home)
+    out, err = io.StringIO(), io.StringIO()
+    assert mcp.register(mcp.Asked(), root=release, python=sys.executable, environ=environ, out=out, err=err) == 0
+    [add] = _adds(home)
+    command = _registered(add)
+    assert command[1:4] == ["-I", str(release / "tools" / "aw-mcp"), f"--checkout={release}"], command
+    said = _deploy_said(command, home)
+    assert said.startswith("deploy creates the VMs named, and none were: name them."), said
+    assert _mcp(home, checkout).returncode == 0
+    _git(checkout, "checkout", "-q", "-b", "topic")
+    said = _deploy_said(_registered(_adds(home)[-1]), home)
+    assert said.startswith(f"The checkout {checkout} is on topic at "), said
+    assert "these tools run only main" in said, said
+    assert said.endswith(" Switch it back, or run aw mcp --any-branch to allow any branch."), said
+
+
 # ---------------------------------------------------------------- in process: what no run of the kit can give ----
 
 
@@ -415,7 +462,10 @@ def test_any_branch_is_taken_only_from_a_checkout(home, checkout, fleet):
     (checkout / "release.json").write_text("{}\n")
     environ = {"PATH": f"/usr/bin{os.pathsep}/bin", "HOME": str(home), paths.VARIABLE: str(home)}
     assert paths.kind(checkout) == "installed"
-    said = _register(checkout, environ, show=True, any_branch=True)
-    assert said.startswith("error: --any-branch ") and said.endswith(": this is a release's"), said
+    sentence = (
+        "error: --any-branch lets the server run a checkout on any branch: this is a release's, which the server runs"
+        " at its tag with no branch guard. Run aw mcp without it"
+    )
+    assert _register(checkout, environ, show=True, any_branch=True) == sentence
     out = io.StringIO()
     assert mcp.register(mcp.Asked(show=True), root=checkout, python=sys.executable, environ=environ, out=out) == 0

@@ -28,6 +28,7 @@ SUCCEEDED = "succeeded"
 POLL = 0.5
 HEARTBEAT = 60
 PROGRESS_CHARACTERS = 200
+RELEASE = "release.json"
 MOST = 1 << 20
 STARTING = 600
 CANCEL_FOLLOWED = 45
@@ -125,10 +126,13 @@ def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced
 
 
 def branch_refusal(server: Any) -> str:
-    """Why a run may not start from the checkout as it is, or "": the branch guard of today's server, said with aw."""
+    """Why a run may not start from the checkout as it is, or "": the branch guard of today's server, said with aw; none
+    for a release, a clone of its tag, told by its RELEASE as fleet/paths.py's kind tells it (§16.4)."""
     from claude_vm.mcp import checkout
 
     config = server.config
+    if (Path(config.checkout) / RELEASE).is_file():
+        return ""
     at = checkout.head(config, server.env())
     if not checkout.run_refusal(config, at):
         return ""
