@@ -22,7 +22,7 @@ from aw_machine import Machine, ssh_stand_in
 from harness import FAKES, REPO, _executable, _pve, _start
 from pki import proxmox_pki
 from test_aw_destroy import ALPHA, Fake, _fleet, _ok
-from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _reports, _status, _systemctl
+from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _remote_control_next, _reports, _status, _systemctl
 from test_aw_tailscale_api import API_TOKEN, CLIENT_ID, CLIENT_SECRET, DENIED_TOKEN, _certifi
 from test_aw_tailscale_api import Fake as Api
 
@@ -30,12 +30,14 @@ from claude_vm.engine import destroy, fleet, release
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest.layer2 import github as gh_step
 from claude_vm.hosts.model import Request
+from claude_vm.pve.client import TaskTimedOut
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model, rundir
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 from claude_vm.vendors.tailscale import Tailscale
+from claude_vm.vendors.transport import TransportError, Unknown
 
 FAKE_API = FAKES / "fake_tailscale_api.py"
 NODE = "nALPHA1CNTRL"
@@ -496,10 +498,6 @@ PAUSED_AND_BACK = [
 ]
 
 
-def _remote_control_next(heard: list[jobs.Event]) -> list[str]:
-    return [event.text for event in heard if event.kind == "next" and event.data.get("matter") == "remote_control"]
-
-
 @pytest.mark.parametrize(
     ("during", "save"), [("claude", False), ("github", False), ("tailscale", False), ("claude", True)]
 )
@@ -694,3 +692,31 @@ def test_a_ctrl_c_during_the_stop_after_the_release_starts_nothing_again(fake, s
     assert ALPHA in fake.listed() and _units_started(alpha) == [], _systemctl(alpha)
     assert [entry["path"].rpartition("/")[2] for entry in fake.writes(written) if entry["method"] == "POST"] == ["stop"]
     assert _remote_control_next(heard) == []
+
+
+@pytest.mark.parametrize("lost", ["its deadline", "a poll", "its request"])
+def test_a_stop_after_the_release_whose_end_is_not_known_is_never_followed_by_a_resume_but_said(
+    fake, stand, api, job, heard, monkeypatch, lost
+):
+    """Review 171's medium (probe E): the stop sent and its end not read (its task past its deadline, a poll that
+    failed, or the stop's request answered by none): the VM may be stopped, so nothing is started again on it; said,
+    with the configure."""
+    alpha = _signed_in(stand, monkeypatch)
+    real_call = destroy._call
+
+    async def calling(function, *args, **kwargs):
+        done = await real_call(function, *args, **kwargs)
+        named = getattr(function, "__name__", "")
+        if named == "follow" and lost != "its request":
+            raise TaskTimedOut(args[0], 600.0) if lost == "its deadline" else TransportError("the poll was refused")
+        if named == "stop" and lost == "its request":
+            raise Unknown("the stop was sent and no answer came")
+        return done
+
+    monkeypatch.setattr(destroy, "_call", calling)
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["failed"], _ends(heard)
+    assert ALPHA in fake.listed() and "auth logout" in _calls(alpha)["claude"]
+    assert _units_started(alpha) == [], _systemctl(alpha)
+    said = _reports(heard)
+    assert f"{NOT_RESUMED} ({destroy.STOP_UNKNOWN}): run {CONFIGURE} to start it." in said, said
+    assert _remote_control_next(heard) == [CONFIGURE], _remote_control_next(heard)

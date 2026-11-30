@@ -742,9 +742,12 @@ line that answers it, exit 1. In the run, the live view made first:
   **Every end that keeps a VM whose units the pause stopped starts them again**, in reverse: a save that fails, a
   Ctrl-C during the save or the release, a release or a stop that fails, and a body ended at once. A VM this run
   started is stopped again first, and only a VM still running is resumed; a VM stopped, by that or by a stop sent
-  before the run was stopped, gets them back at its next boot. A resume that fails, a pause a Ctrl-C cut short and
-  still running 10 s on (what it stopped then not known), and a resume or a pause the run was ended during, are said
-  with `aw deploy <name> --only configure`, which starts Remote Control, as the VM's `remote_control` NEXT STEPS line.
+  before the run was stopped, gets them back at its next boot, and nothing of them is said. Where it cannot be resumed
+  it is said, with `aw deploy <name> --only configure`, which starts Remote Control, as the VM's `remote_control` NEXT
+  STEPS line: a resume that fails; a pause a Ctrl-C cut short and still running 10 s on, or one the run was ended
+  during (what it stopped then not known: `Paused.unknown`); a stop whose end is not known (its deadline passed, a poll
+  failed, or its request went unanswered), never followed by a resume; and a run ended during the resume, or during
+  the stop again before it was sent, which says the VM was not stopped again too.
   Then `guest/export.py`'s `save`, as the machine's user, into
   `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
   changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
@@ -833,7 +836,10 @@ never asked; the OAuth client exchanged, and half of one; a sudo that fails, sav
 release step and during its pause, a stop that fails after the release, and a body ended at once after the pause, the
 VM kept with Remote Control started again and no warning of work never awaited; none started again after a stop has
 ended or was sent before a Ctrl-C; a resume that fails, a pause cut short, and a body ended during the resume or the
-pause, said with the configure.
+pause, said with the configure; a body ended at the stop again's read, after a Ctrl-C, in a kept VM's stop again, or
+on the at-once path with a read slower than its seconds, said with both; a stop whose end is not known, after a whole
+release and as the stop again, said and not resumed; and a body ended during the pause of a VM this run started,
+stopped again and nothing said of Remote Control.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
