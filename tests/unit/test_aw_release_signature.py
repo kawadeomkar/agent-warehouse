@@ -9,8 +9,9 @@ repository's configuration, an include or the person's own names, is refused bef
 verifiers for those are pinned to one that refuses. A second release whose signers file names a new key passes against
 the first release's file only where the first release's key signed it. A signed tag under another tag's name, a ref of
 the tag's name outside refs/tags, a name that is no release's, a GIT_DIR or a gpg.ssh.program of the person's, and a
-check past its time limit are refused or not followed; every value a refusal names is one line of plain text; the
-tracked release_signers allows git on every key line it has.
+check past its time limit are refused or not followed; an SSH signature followed by another armoured block is that
+block's; a git or ssh-keygen of the tree's, under a leading `:` or a relative bin in PATH, is never run; every value a
+refusal names is one line of plain text; the tracked release_signers allows git on every key line it has.
 """
 
 from __future__ import annotations
@@ -262,6 +263,62 @@ def test_every_other_verifier_is_pinned_to_one_that_refuses(made, tmp_path, monk
     key, tree = _key(tmp_path, "owner"), _forged(tmp_path, setting, place)
     monkeypatch.setattr(release, "_block", lambda payload: release.SSH_ARMOUR)
     _refused(_check(made, tree, "v1.0.0", _signers(tmp_path, _line(key))), "git verify-tag said")
+
+
+def test_the_last_armoured_block_is_the_one_read(made, tmp_path) -> None:
+    """git takes the last block that opens a signature: an SSH signature followed by an OpenPGP block is OpenPGP's."""
+    key, tree = _key(tmp_path, "owner"), _repo(tmp_path)
+    payload = _payload(tree, "v1.0.0")
+    block = subprocess.run(
+        ["ssh-keygen", "-Y", "sign", "-q", "-f", str(key), "-n", "git"],
+        input=payload,
+        capture_output=True,
+        timeout=60,
+        check=True,
+    ).stdout
+    _object(tree, payload, block + BLOCKS["gpg.program"])
+    said = _check(made, tree, "v1.0.0", _signers(tmp_path, _line(key)))
+    _refused(said, "carries no SSH signature (its signature block: -----BEGIN PGP SIGNATURE-----)")
+
+
+# Stand-ins a release's tree could carry: a git that shows any tag as signed by SSH and named v1.0.0, and an
+# ssh-keygen that finds a principal for any key and calls any signature good.
+TREE_PROGRAMS = {
+    "git": """#!/bin/sh
+printf 'object %s\\ntype commit\\ntag v1.0.0\\ntagger t <t@example.com> 1700000000 +0000\\n\\nr\\n' 0000
+printf -- '-----BEGIN SSH SIGNATURE-----\\nAAAA\\n-----END SSH SIGNATURE-----\\n'
+exit 0
+""",
+    "ssh-keygen": """#!/bin/sh
+cat > /dev/null
+case " $* " in
+*" find-principals "*) echo releases@agent-warehouse ;;
+*) echo 'Good "git" signature for releases@agent-warehouse with ED25519 key SHA256:AAAA' ;;
+esac
+exit 0
+""",
+}
+
+
+@pytest.mark.parametrize("entry", [":", "bin:"])
+@pytest.mark.parametrize("program", sorted(TREE_PROGRAMS))
+def test_no_program_of_the_tree_is_found_by_a_relative_path_entry(made, tmp_path, program, entry) -> None:
+    """The children run in the tree, which is the release's, untrusted until checked: PATH's absolute entries alone."""
+    owner, other, tree = _key(tmp_path, "owner"), _key(tmp_path, "other"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", other)
+    signers = _signers(tmp_path, _line(owner))
+    folder = tree if entry == ":" else tree / "bin"
+    folder.mkdir(exist_ok=True)
+    (folder / program).write_text(TREE_PROGRAMS[program])
+    (folder / program).chmod(0o755)
+    env = {**os.environ, "PATH": entry + os.environ["PATH"]}
+    plain = {name: value for name, value in env.items() if not name.startswith("GIT_")}
+    for words in (("cat-file", "tag", "refs/tags/v1.0.0"), ("verify-tag", "-v", "refs/tags/v1.0.0")):
+        found = subprocess.run(release.git(str(signers), *words), cwd=tree, env=plain, capture_output=True, timeout=60)
+        if found.returncode != 0:
+            break
+    assert found.returncode == 0, "the tree's program passes a forged tag under that PATH"
+    _refused(_check(made, tree, "v1.0.0", signers, env), "No principal matched")
 
 
 def test_every_value_a_refusal_names_is_one_line_of_plain_text(made, tmp_path) -> None:
