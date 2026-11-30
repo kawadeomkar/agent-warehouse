@@ -1,10 +1,11 @@
 """`aw code`'s carry beside the sessions: lib/claude_vm/engine/carry.py, and the helper's verbs that run today's
 claude_config_info and claude_config_carry (card G18a; docs/architecture/engine.md §16.4, §16.10).
 
-test_claude_config.py's cases, carried unchanged against the modules as the helper's script defines them (`PACKED`):
-the 2.x file stays as it is. test_code_session.py's cases of the carry, carried through `code.window` in this process
-against the fake, the VM reached at F30's stand-in machine: this computer's Claude Code directory and checkouts, and the
-VM's home, each in the test's own directory, a stand-in claude beside the VM's, git under GIT_CONFIG_GLOBAL=/dev/null.
+test_claude_config.py's cases, re-collected from that file by its path and run against the modules as the helper's
+script defines them (`PACKED`): they move into this file before K24 deletes it. test_code_session.py's cases of the
+carry, carried through `code.window` in this process against the fake, the VM reached at F30's stand-in machine: this
+computer's Claude Code directory and checkouts, and the VM's home, each in the test's own directory, a stand-in claude
+beside the VM's, git under GIT_CONFIG_GLOBAL=/dev/null.
 """
 
 from __future__ import annotations
@@ -143,6 +144,10 @@ def test_the_claude_code_step_s_keys_are_never_carried() -> None:
     assert set(written) <= set(carry.managed(given)) and carry.managed({}) == ["autoUpdatesChannel", "env"]
     plan = claude_config.claude_settings_plan({"values": {"model": "x"}, "present": ["model"]}, carry.managed(given))
     assert plan["values"] == {} and plan["left"]["role"] == ["model"]
+
+
+def test_the_plugin_commands_run_under_gnu_timeout_on_the_vm() -> None:
+    assert carry.COMMANDS["plugin"] == ("/usr/bin/timeout", "-k", "30", "300")
 
 
 def test_the_module_runs_each_command_through_one_function_of_its_kind() -> None:
@@ -486,6 +491,46 @@ def test_a_link_where_the_carry_s_directory_goes_is_never_written_through(world,
     assert list(elsewhere.iterdir()) == [] and not _memory(world).exists()
     assert not (world.there / "CLAUDE.md").exists() and not (world.there / "settings.json").exists()
     assert f"Nothing was carried: {world.ours}/claude-config on delta, or its mirror, is a link or no folder." in said
+
+
+def test_a_mirror_that_is_a_link_is_never_written_through(world, tmp_path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (world.ours / "claude-config").mkdir(parents=True)
+    (world.ours / "claude-config" / "mirror").symlink_to(elsewhere)
+    said = _done(_code(world))
+    assert list(elsewhere.iterdir()) == [] and not _memory(world).exists()
+    assert not (world.there / "CLAUDE.md").exists() and not (world.there / "agents").exists()
+    assert f"Nothing was carried: {world.ours}/claude-config on delta, or its mirror, is a link or no folder." in said
+
+
+def test_a_session_left_on_the_vm_keeps_its_new_prompts_here(world) -> None:
+    source = world.folder(world.demo) / f"{ID}.jsonl"
+    _done(_code(world))
+    with world.copy_of().open("ab") as handle:
+        handle.write(b'{"type":"user","message":{"role":"user","content":"there"}}\n')
+    with source.open("ab") as handle:
+        handle.write(b'{"type":"user","message":{"role":"user","content":"here"}}\n')
+    line = {"display": "new", "pastedContents": {}, "timestamp": 4, "project": str(world.demo), "sessionId": ID}
+    with (world.here / "history.jsonl").open("a") as handle:
+        handle.write(json.dumps(line) + "\n")
+    before = (world.there / "history.jsonl").read_text()
+    said = _done(_code(world))
+    assert "Left as they are, changed both there and here since they were copied" in said
+    assert (world.there / "history.jsonl").read_text() == before and "of their prompts added" not in said
+
+
+def test_a_writer_s_answer_code_cannot_read_is_said_and_the_run_goes_on(world, monkeypatch) -> None:
+    there = handoff.Handoff.helper_there
+
+    async def malformed(self, verb, asked, limits, written=""):
+        answer = await there(self, verb, asked, limits, written)
+        return {**answer, "history": "many"} if verb == "claude_config_carry" else answer
+
+    monkeypatch.setattr(handoff.Handoff, "helper_there", malformed)
+    said = _done(_code(world))
+    assert "What the writer on delta answered is no answer code reads, so what it carried there is not said." in said
+    assert "of their prompts added" not in said
 
 
 def test_every_command_on_the_vm_is_the_helper_rsync_s_server_or_one_the_module_names(world) -> None:
