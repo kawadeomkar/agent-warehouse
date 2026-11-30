@@ -14,7 +14,7 @@ from claude_vm.fleet import paths
 ID = re.compile(r"[0-9a-f]{16}")
 
 
-def read(state: str | os.PathLike) -> str:
+def read(state: str | os.PathLike[str]) -> str:
     """The ID the state folder state keeps, "" where it keeps none or what it keeps is no ID."""
     try:
         text = (Path(state) / paths.COMPUTER).read_text(encoding="ascii")
@@ -24,7 +24,7 @@ def read(state: str | os.PathLike) -> str:
     return found if ID.fullmatch(found) else ""
 
 
-def own(state: str | os.PathLike) -> str:
+def own(state: str | os.PathLike[str]) -> str:
     """The ID state keeps, made and written there under its folder's lock where it keeps none. OSError where the
     folder cannot take it; ValueError where it holds a file of that name that is no ID, which a person removes."""
     from claude_vm import store
