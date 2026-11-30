@@ -1191,6 +1191,19 @@ does, which is how both verifies tell the two apart. `tests/molecule/prepare_pve
 `tests/molecule/prepare_github.yml` start the fake APIs in a scenario's container, once `tests/molecule/boot_wait.yml`
 has waited for its boot (§11.2).
 
+The fake answers what the new engine's Proxmox client asks; whether a real host would take it is Proxmox's own
+schema's to say. `tests/unit/pve_schema.py` holds every request a test of the client's own files
+(`tests/unit/test_aw_pve_*.py`) sends on the API's transport to Proxmox VE 9.2's schema, and fails the test that sent
+one it does not define: its path (a `{name}` of the schema standing for one segment, a literal one first), its method,
+each parameter (a name and a number, such as `ipconfig7`, read as the schema lists it, `ipconfig[n]`), and each value
+to its parameter's `maxLength` (`digest` is 40 characters; a configuration write's `description` 8192, a clone's
+unbounded). The schema is an extract of the API viewer's file, apidoc.js in the `pve-docs` package, which a host also
+serves under its pve-docs/api-viewer/ to a request that carries no token: `tools/env-run python
+tests/unit/pve_schema.py <apidoc.js>` writes it beside the script as pve_schema.json, fetching nothing, and
+`.gitignore` keeps it out of git, since Proxmox's schema is not committed here. Where the extract is absent the
+recorder holds nothing, and its own tests (`tests/unit/test_aw_pve_schema.py`) are skipped by its mark,
+`NEEDS_EXTRACT`, whose reason names the extract and the script.
+
 Beside these, the `proxmox_template` scenario serves a "cloud image" locally, with a real `SHA256SUMS`
 file, and a fake `/etc/pve/.vmlist` that places a VMID on a second node. The `tailscale` role scenario
 and the `configure` scenario install the real Tailscale package and daemon - log upload off from its
