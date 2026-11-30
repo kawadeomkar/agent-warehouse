@@ -879,13 +879,17 @@ def test_a_stop_while_the_settings_call_s_answer_is_outstanding_sends_nothing_af
 
 def _holding(state: Path, let_through: str, hold: str):
     """reached for _stopped_at: the request held first, of method let_through, answered at once; true once the one held
-    after it, of method hold, is held."""
+    after it, of method hold, is held. The fake removes held as it lets an answer through, so it is read once, a file
+    gone read as nothing held: a look for it first can find it there and the read after it find it gone (card G38, CI's
+    macOS engine job)."""
 
     let: list[str] = []
 
     def reached() -> bool:
-        held = state / "held"
-        now = held.read_text() if held.is_file() else ""
+        try:
+            now = (state / "held").read_text()
+        except FileNotFoundError:
+            now = ""
         if now.startswith(f"{let_through} ") and not let:
             # Once: a release made again after the fake took the first would answer the next hold at once.
             let.append(now)
