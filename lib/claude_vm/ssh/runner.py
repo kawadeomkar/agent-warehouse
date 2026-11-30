@@ -73,6 +73,7 @@ import os
 import re
 import shlex
 import signal
+import sys
 import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
@@ -846,7 +847,10 @@ def _kill(process: Process, signum: int = signal.SIGKILL) -> None:
 
 def _caught(process: Process) -> bool:
     """Whether process exits within UNREAPED_GRACE and is found not yet reaped, its pid and so its group's id no new
-    process's: its group then sent SIGKILL once more where a signal ended it (§16.6)."""
+    process's: its group then sent SIGKILL once more where a signal ended it. Never on macOS under Python 3.13, whose
+    child watcher reaps on a thread of its own (§16.6)."""
+    if sys.platform == "darwin" and sys.version_info < (3, 14):
+        return False
     try:
         waitid = os.waitid
     except AttributeError:
