@@ -140,12 +140,12 @@ def _nothing(value: object) -> bool:
     return value is None or value is False or (isinstance(value, (str, Sequence)) and not value)
 
 
-def given(asked: Mapping[str, object]) -> tuple[str, ...]:
-    """The settings the run's --set gave (asked's set, its words), by name alone, each once: what again leaves out, but
-    machine_claims, which --take-over goes on past under either rule."""
+def given(asked: Mapping[str, object], over: bool = True) -> tuple[str, ...]:
+    """The settings the run's --set gave (asked's set, its words), by name alone, each once: what a line leaves out,
+    but, for a line with --take-over (over), machine_claims, which --take-over goes on past under either rule."""
     words = asked.get("set") or ()
     names = [str(word).partition("=")[0] for word in words] if isinstance(words, (list, tuple)) else []
-    return tuple(dict.fromkeys(name for name in names if name and name != "machine_claims"))
+    return tuple(dict.fromkeys(name for name in names if name and not (over and name == "machine_claims")))
 
 
 def said(
