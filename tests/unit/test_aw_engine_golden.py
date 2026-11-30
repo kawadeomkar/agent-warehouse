@@ -359,6 +359,36 @@ def test_a_build_vm_s_stop_the_file_lock_refused_is_sent_once_more(lab, monkeypa
     assert not lab.named(PREFIX, BUILD_PREFIX)
 
 
+def test_a_build_vm_whose_stop_outlasts_its_bound_is_left_undeleted_and_said(lab, monkeypatch) -> None:
+    """The stop's task is followed for golden.STOPPING alone, not the client's own bound for a stop: one still running
+    then leaves the build VM, no deletion sent, and the run says so."""
+    sent, following, bounds = Proxmox.stop, Proxmox.follow, []
+
+    def bounded(self: Proxmox, task, deadline=None, stop=None):
+        if task.kind == "stop":
+            bounds.append(deadline)
+            deadline = min(deadline or 5.0, 5.0)
+        return following(self, task, deadline, stop)
+
+    def held(self: Proxmox, vm: fleet.Owned) -> object:
+        _pve(lab.base, "PUT", "fake/task-polls", polls=10**6)
+        try:
+            return sent(self, vm)
+        finally:
+            _pve(lab.base, "PUT", "fake/task-polls", polls=0)
+
+    async def failing():
+        raise golden.Failed("its install did not go well")
+
+    monkeypatch.setattr(Proxmox, "stop", held)
+    monkeypatch.setattr(Proxmox, "follow", bounded)
+    monkeypatch.setattr(golden, "STOPPING", 0.5)
+    built = _build(lab, monkeypatch, _select(lab), bake=failing)
+    assert bounds == [0.5] and golden.STOPPING == 0.5
+    assert any("(VMID 9001) was not deleted" in line and "still ran" in line for line in built.said), built.said
+    assert lab.named(PREFIX, BUILD_PREFIX)
+
+
 def test_a_cleanup_that_cannot_read_the_vm_says_so(lab, monkeypatch) -> None:
     _pve(lab.base, "PUT", "fake/refuse", suffix="/template")
     _pve(lab.base, "PUT", "fake/refuse", suffix="qemu/9001/config", methods="GET")
@@ -399,9 +429,9 @@ def test_a_golden_already_gone_when_it_is_deleted_fails_nothing(lab, monkeypatch
     lab.plant(9300, PREFIX + "e" * 12, old, template=True)
     deleting = golden._delete
 
-    def gone_first(host, owned, again):
+    def gone_first(host, owned, running):
         _pve(lab.base, "DELETE", f"nodes/pve/qemu/{owned.vmid}")
-        deleting(host, owned, again)
+        deleting(host, owned, running)
 
     monkeypatch.setattr(golden, "_delete", gone_first)
     found = golden.collect(lab.host, at=NOW)
@@ -554,8 +584,8 @@ def test_each_deletion_of_an_old_golden_reads_the_pool_again(lab, monkeypatch) -
     lab.plant(9301, PREFIX + "f" * 12, {**old, "key": "f" * 64}, template=True)
     deleting = golden._delete
 
-    def then_leaves(host, owned, again):
-        deleting(host, owned, again)
+    def then_leaves(host, owned, running):
+        deleting(host, owned, running)
         _pve(lab.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9301", delete=1)
 
     monkeypatch.setattr(golden, "_delete", then_leaves)
