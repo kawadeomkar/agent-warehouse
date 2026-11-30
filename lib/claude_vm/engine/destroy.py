@@ -169,6 +169,7 @@ NOT_RESUMED = (
 )
 PAUSE_CUT = "its pause outlasted the run's stop by {seconds:g} s, so what it stopped is not known"
 ENDED = "the run was ended before it"
+STOP_UNKNOWN = "its stop's end could not be read, so whether it still runs is not known"
 
 
 class Failed(Exception):
@@ -195,6 +196,19 @@ class Kept(Exception):
     def __init__(self, sentence: str, road: bool = False) -> None:
         super().__init__(sentence)
         self.sentence, self.road = sentence, road
+
+
+@dataclasses.dataclass
+class Paused:
+    """Remote Control's units this run's pause stopped on a VM, in that order, and why what is left of them is not
+    known, where it is not: started again, or said, on an end that keeps the VM running (§16.4)."""
+
+    units: list[str] = dataclasses.field(default_factory=list)
+    unknown: str = ""
+
+    def forget(self) -> None:
+        self.units.clear()
+        self.unknown = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -508,11 +522,13 @@ def _warned(ctx: Context, key: str, status: object) -> None:
         report.say(ctx, key, MATTER, ended + (f": {lines}" if lines else ""), "")
 
 
-async def _stop(ctx: Context, host: fleet.Host, owned: fleet.Owned, key: str) -> None:
+async def _stop(ctx: Context, host: fleet.Host, owned: fleet.Owned, key: str, paused: Paused) -> None:
     """owned stopped, as pulling its power would, its task followed with the run's stopping event: sent once more where
-    Proxmox's file lock of its configuration refused it, as a stop sent seconds after a start may meet (X6)."""
+    Proxmox's file lock of its configuration refused it, as a stop sent seconds after a start may meet (X6). A stop
+    whose end is not known marks paused so (_unsure)."""
     client = host.client
     for attempt in (1, 2):
+        task = None
         try:
             task = await _call(client.stop, owned)
             _warned(ctx, key, await _call(client.follow, task, None, ctx.stopping))
@@ -520,6 +536,17 @@ async def _stop(ctx: Context, host: fleet.Host, owned: fleet.Owned, key: str) ->
         except Locked as locked:
             if locked.lock != FILE or attempt == 2:
                 raise
+        except (ProxmoxError, TransportError) as error:
+            _unsure(paused, error, task)
+            raise
+
+
+def _unsure(paused: Paused, error: Exception, task: object) -> None:
+    """paused marked not known where a stop's end is not (TaskTimedOut, a poll's error, a POST answered by none):
+    never resumed then, but said (§16.4)."""
+    unknown = task is not None or isinstance(error, Unknown)
+    if paused.units and unknown and not isinstance(error, (TaskFailed, Locked, Stopped)):
+        paused.unknown = STOP_UNKNOWN
 
 
 def _again(host: fleet.Host, target: fleet.Target, how: How, after: str = "its stop", addresses: bool = False):
@@ -559,7 +586,7 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
     key, name, client = target.identity, target.name, host.client
     again = _its(how, name, host.host_flag, how.take_over)
     started: list[fleet.Owned] = []
-    paused: list[str] = []
+    paused = Paused()
     reached: runner.Target | str | None = None
 
     def step(which: str, outcome: str | None = None, why: str = "", stage: str = DELETE) -> None:
@@ -606,12 +633,12 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
         if running:
             step(STOP_STEP)
             try:
-                await _stop(ctx, host, owned, key)
+                await _stop(ctx, host, owned, key, paused)
             except (Stopped, asyncio.CancelledError):
-                paused.clear()
+                paused.forget()
                 raise
             started.clear()
-            paused.clear()
+            paused.forget()
             step(STOP_STEP, "done")
             now = await _call(_again, host, target, how)
             if seen is not None:
@@ -716,9 +743,9 @@ async def _raced(ctx: Context, work, what: str):
 
 async def _as_found(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused, started) -> None:
     """A VM kept left as this run found it (§16.4): stopped again where this run started it (_stopped_again), then
-    Remote Control started again where paused (_resumed), on a VM still running alone."""
-    if await _stopped_again(ctx, host, started, target.identity, target.name):
-        paused.clear()
+    Remote Control started again where paused (_resumed), or said where whether it runs is not known."""
+    if await _stopped_again(ctx, host, target, paused, started):
+        paused.forget()
     await _resumed(ctx, host, target, reached, paused)
 
 
@@ -734,17 +761,21 @@ async def _as_found_at_once(ctx: Context, host: fleet.Host, target: fleet.Target
         await asyncio.wait_for(_as_found(ctx, host, target, reached, paused, started), attached.SETTLE - 1)
 
 
-async def _resumed(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused: list[str]) -> None:
+async def _resumed(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused: Paused) -> None:
     """The units paused started again, in reverse, and forgotten; held to RESUMED seconds once the run is stopping. A
-    resume that fails fails nothing, and is said with the configure that starts Remote Control."""
+    resume that fails fails nothing, and is said with the configure that starts Remote Control; so is paused.unknown."""
     import asyncio
 
     from ..guest.layer2 import tailscale as ts_step
 
-    if not paused or not isinstance(reached, runner.Target):
+    unknown, units = paused.unknown, list(paused.units)
+    paused.forget()
+    if unknown:
+        _not_resumed(ctx, host, target, unknown)
         return
-    resume = [*_root(), "/bin/sh", "-c", RESUME_UNITS, "resume", *reversed(paused)]
-    paused.clear()
+    if not units or not isinstance(reached, runner.Target):
+        return
+    resume = [*_root(), "/bin/sh", "-c", RESUME_UNITS, "resume", *reversed(units)]
     try:
         ran = await asyncio.wait_for(
             runner.run(ctx.job, reached, resume, None, QUICK, dict(host.environ)),
@@ -767,27 +798,39 @@ def _not_resumed(ctx: Context, host: fleet.Host, target: fleet.Target, why: str)
     report.say(ctx, target.identity, MATTER, text, "", also={"remote_control": left})
 
 
-async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> bool:
+async def _stopped_again(ctx: Context, host: fleet.Host, target: fleet.Target, paused: Paused, started: list) -> bool:
     """A VM this run started for its save and did not stop stopped again, as the run found it, and said: best effort,
     its failure said with the way to stop it by hand. In the run's shield, but once the run is stopping, which the
-    shield refuses, without it, within the grace. Whether the VM is now known stopped."""
+    shield refuses, without it, within the grace. Whether the VM is now known stopped; a run ended before the stop
+    was sent says both it and Remote Control, paused, left (§16.4)."""
+    import asyncio
     import contextlib
 
     if not started:
         return False
-    owned = started.pop()
+    owned, key, name = started.pop(), target.identity, target.name
     reason = f"the stop of {name}, which this run started"
     held = contextlib.nullcontext() if ctx.cancelled.is_set() else ctx.shield(reason)
+    begun, task = False, None
     try:
         async with held:
             current = await _call(host.client.current, owned.node, owned.vmid)
             if current.status != RUNNING:
                 return True
+            begun = True
             task = await _call(host.client.stop, owned)
             await _call(host.client.follow, task, None, None)
+    except asyncio.CancelledError:
+        if not begun:
+            report.say(ctx, key, MATTER, NOT_STOPPED_AGAIN.format(name=name, why=ENDED), "")
+            if paused.units or paused.unknown:
+                _not_resumed(ctx, host, target, ENDED)
+        paused.forget()
+        raise
     except (ProxmoxError, TransportError) as error:
         why = one_line(fleet.sentence(error), 300).rstrip(".")
         report.say(ctx, key, MATTER, NOT_STOPPED_AGAIN.format(name=name, why=why), "")
+        _unsure(paused, error, task)
         return False
     report.say(ctx, key, MATTER, STOPPED_AGAIN.format(name=name), "")
     return True
@@ -841,7 +884,7 @@ async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, 
     env = dict(host.environ)
     if not sudo:
         step(PAUSE_STEP, stage=SAVE)
-        await _paused(ctx, host, reached, target, env, paused)
+        await _paused(ctx, host, reached, env, paused)
         step(PAUSE_STEP, "done", stage=SAVE)
     step(SAVE_STEP, stage=SAVE)
     import time
@@ -883,13 +926,13 @@ async def _release(
     env = dict(host.environ)
     if pause:
         step(PAUSE_STEP, stage=RELEASE)
-        await _paused(ctx, host, reached, target, env, paused, BEFORE_RELEASED)
+        await _paused(ctx, host, reached, env, paused, BEFORE_RELEASED)
         step(PAUSE_STEP, "done", stage=RELEASE)
     machine = release.Machine(ctx.job, reached, env, tuple(_root()), name, hostname)
     vault = host.secrets.get("github_token")
     listed = [each for each in (*others, *_elsewhere(host)) if each and each != name]
     steps = (
-        (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused, _service(host), _method(host))),
+        (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, _service(host), _method(host))),
         (GITHUB_STEP, release.GITHUB, lambda: release.github(machine, vault)),
         (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, list(dict.fromkeys(listed)))),
     )
@@ -958,17 +1001,11 @@ def _service(host: fleet.Host) -> str:
 
 
 async def _paused(
-    ctx: Context,
-    host: fleet.Host,
-    reached: runner.Target,
-    target: fleet.Target,
-    env: dict,
-    paused: list,
-    before: str = BEFORE_SAVED,
+    ctx: Context, host: fleet.Host, reached: runner.Target, env: dict, paused: Paused, before: str = BEFORE_SAVED
 ) -> None:
     """Remote Control's path unit and service stopped as root, each where it is active, those stopped added to paused,
     in that order; none where the stop could not be run (§16.4: a pause that fails fails nothing). Once the run is
-    stopping, the pause is waited for RESUMED seconds more, then said where what it stopped is not known."""
+    stopping, the pause is waited for RESUMED seconds more; where what it stopped is not known, paused says why."""
     import asyncio
 
     service = _service(host)
@@ -980,19 +1017,22 @@ async def _paused(
         try:
             ran = await asyncio.wait_for(work, RESUMED)
         except TimeoutError:
-            _not_resumed(ctx, host, target, PAUSE_CUT.format(seconds=RESUMED))
+            paused.unknown = PAUSE_CUT.format(seconds=RESUMED)
             raise stopped from None
         except asyncio.CancelledError:
-            _not_resumed(ctx, host, target, ENDED)
+            paused.unknown = ENDED
             raise
-        paused.extend(_stopped_units(ran, service))
+        paused.units.extend(_stopped_units(ran, service))
         raise
     except asyncio.CancelledError:
         work.cancel()
         await asyncio.wait({work})
-        _not_resumed(ctx, host, target, ENDED)
+        if work.cancelled() or work.exception() is not None:
+            paused.unknown = ENDED
+        else:
+            paused.units.extend(_stopped_units(work.result(), service))
         raise
-    paused.extend(_stopped_units(ran, service))
+    paused.units.extend(_stopped_units(ran, service))
 
 
 def _stopped_units(ran: runner.Result, service: str) -> list[str]:
