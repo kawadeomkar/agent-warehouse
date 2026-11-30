@@ -106,9 +106,9 @@ class Words:
     """The words a verb takes after its options: name is what the usage calls one (deploy [<name>...]), plural whether
     it takes several, field the name the handler receives them by, pattern the pattern each is held to (None where the
     verb refuses any word: init's), help its sentence, agent its fate for an agent's tool. value_words and example are
-    what a word may be in words and an example of one, their own in place of the pattern's, as an option's are
-    (release's one machine, not a VM's name): None for the pattern's. needed and refused say, side by side, what the
-    number does not: needed, that the verb needs its one word (code's VM, release's machine), which a usage line then
+    what a word may be in words and an example of one, their own in place of the pattern's, as an option's are: None
+    for the pattern's. needed and refused say, side by side, what the number does not: needed, that the verb needs its
+    one word (code's VM), which a usage line then
     shows without brackets (aw code <name>); refused, that the words are no word to give, as today's EXTRA is (init's
     and mcp's, which each refuse any): help leaves them out of a usage line and the command reference out of its rows,
     and says no form for them, nor does the refusal of one outside its pattern, and the one check refuses no
@@ -261,7 +261,6 @@ SET_REFUSED = (
     "setting through settings_set alone"
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
-ADOPT_REFUSED = "an agent never adopts a machine: the person's, at a terminal or by --adopt in a script of their own"
 REMOVE_KEY_REFUSED = "it takes a key off each VM's account: the person's, at a terminal"
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
 PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: the administrator's, by hand"
@@ -278,12 +277,6 @@ ATTENDED = fixed(
 # starts each such run detached and follows its job.
 DETACH = "Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends"
 DETACH_AGENT = fixed(True, "the server starts every run that is a job detached, and follows the job")
-
-# What an adopted machine's name may be, for release's word and its --confirm: one name, where the patterns they are
-# held to are a VM's, and several joined by commas.
-_MACHINE = (
-    "an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit"
-)
 
 # ---------------------------------------------------------------- the words several verbs share ----
 
@@ -422,11 +415,6 @@ _VERBS: tuple[Verb, ...] = (
                 "pool",
                 "The Proxmox pool that holds the fleet's VMs, when it is not aw-fleet",
                 example="dev-vms",
-            ),
-            _flag(
-                "machines",
-                "Answer init's first question with machines: a fleet of the machines machines.yml lists, with no "
-                "Proxmox host",
             ),
             SET,
             VERBOSE,
@@ -583,11 +571,6 @@ _VERBS: tuple[Verb, ...] = (
                 "project",
                 "Open one project folder of the one VM in the editor rather than the whole projects directory, as "
                 "{code_project} does",
-            ),
-            _flag(
-                "adopt",
-                "Adopt each machine named that this fleet has not adopted, with nobody there to answer the question",
-                refused(ADOPT_REFUSED),
             ),
             _value(
                 "remove-key",
@@ -808,41 +791,6 @@ _VERBS: tuple[Verb, ...] = (
         locks="machines",
         changes=True,
         tools=("destroy",),
-    ),
-    Verb(
-        name="release",
-        group="use",
-        doc="End the logins this project made on an adopted machine, remove its alias and this fleet's marker, and "
-        "uninstall nothing",
-        words=Words(
-            "machine",
-            False,
-            "name",
-            "vm_name",
-            "The one adopted machine to release",
-            PROPERTY,
-            value_words=_MACHINE,
-            needed=True,
-        ),
-        options=(
-            _value(
-                "confirm",
-                "vm_names",
-                "name",
-                "Release without asking, this machine only: the same name as given",
-                fixed(None, CONFIRMED),
-                value_words=_MACHINE,
-                example="alpha",
-            ),
-            SET,
-            VERBOSE,
-        ),
-        rules=(),
-        handler=None,
-        card="J13",
-        locks="machines",
-        changes=True,
-        tools=("release",),
     ),
     Verb(
         name="host",

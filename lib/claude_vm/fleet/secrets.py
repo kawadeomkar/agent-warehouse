@@ -3,28 +3,26 @@
 `ROWS` is the list, as literals: each `Row(name, scope, kind, description)` names one secret the vault may keep, the
 scope it is kept at, the kind its value must be (`KINDS`) and what a person reads of it. The list is closed: a name
 outside it is never kept, and a secret under a name of the person's own has no place in it. A secret of scope `global`
-is one for the fleet, kept under its name; one of scope `host` is each host's own, kept as `<name>@<host>`; and one of
-scope `machine` is each adopted machine's own, kept as `<name>@<machine>`. That key, the secret's entry, is what the
-vault's map is keyed by (fleet/sealed.py): `entry(name, host=..., machine=...)` makes it and `parsed(entry)` reads one
-back, each refusing a name outside the list, an owner the row's scope does not take or lacks, and an owner that is no
-name of a host's or a machine's. `held(row, value)` says whether a value is of its row's kind.
+is one for the fleet, kept under its name; and one of scope `host` is each host's own, kept as `<name>@<host>`. That
+key, the secret's entry, is what the vault's map is keyed by (fleet/sealed.py): `entry(name, host=...)` makes it and
+`parsed(entry)` reads one back, each refusing a name outside the list, an owner the row's scope does not take or lacks,
+and an owner that is no name of a host's. `held(row, value)` says whether a value is of its row's kind.
 
 The row is not called `Secret`: `claude_vm.secret.Secret` is the value's wrapper, which the vault hands back.
 
 Every refusal is a `Refused`, one sentence that names a name only where it has the shape of one (`secret_name`'s
-pattern, a host's or a machine's), and never a value: a secret pasted where a name goes would be on the screen.
+pattern, a host's), and never a value: a secret pasted where a name goes would be on the screen.
 
 Standard library only, with the patterns and the settings table's `ValueRule`.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from claude_vm.fleet.registry import SCOPES, ValueRule
+from claude_vm.fleet.registry import ValueRule
 from claude_vm.schema import patterns
 
 # What a secret's value must be, by its row's kind. A value is never empty: a secret not set is not in the vault.
@@ -53,11 +51,9 @@ KINDS: Mapping[str, ValueRule] = MappingProxyType(
         ),
     }
 )
-# An adopted machine's name in an entry, after its secret's name and an @: as the overrides take one after a host's
-# (fleet/overrides.py's MACHINE, held equal by the same test).
-MACHINE = r"[A-Za-z0-9][A-Za-z0-9._-]*"
-# What joins a secret's name to its owner's in an entry: no name of a secret's, a host's or a machine's holds it.
+# What joins a secret's name to its owner's in an entry: no name of a secret's or a host's holds it.
 AT = "@"
+SCOPES = ("global", "host")
 # The longest name a refusal says back, where it has the shape of a secret's name.
 SAID_MOST = 64
 
@@ -68,7 +64,7 @@ class Refused(ValueError):
 
 @dataclass(frozen=True)
 class Row:
-    """One secret of the closed list: its name, its scope (`global`, `host` or `machine`), its kind (a key of KINDS)
+    """One secret of the closed list: its name, its scope (one of SCOPES), its kind (a key of KINDS)
     and its description. Each field is held as the row is made: a ValueError says which."""
 
     name: str
@@ -103,12 +99,6 @@ ROWS: tuple[Row, ...] = (
         "A password for the VMs' user: the Proxmox console's, sent when a VM is created, and the one sudo asks for "
         "where it asks. SSH stays key-only either way. Every VM gets the same one, and each VM can read its hash: use "
         "it nowhere else.",
-    ),
-    Row(
-        "become_password",
-        "machine",
-        "password",
-        "The password sudo asks for on this adopted machine, given to sudo there alone where it asks.",
     ),
     Row(
         "anthropic_api_key",
@@ -186,52 +176,37 @@ def _row(name: object) -> Row:
     return found
 
 
-def _owner(each: Row, host: str | None, machine: str | None) -> str | None:
-    """The owner's name an entry of each joins its name to: the host's, the machine's, or None for the fleet's."""
+def _owner(each: Row, host: str | None) -> str | None:
+    """The owner's name an entry of each joins its name to: the host's, or None for the fleet's."""
     if each.scope == "global":
-        if host is not None or machine is not None:
-            raise Refused(f"error: {each.name} is one for the whole fleet, never a host's or a machine's own")
+        if host is not None:
+            raise Refused(f"error: {each.name} is one for the whole fleet, never a host's own")
         return None
-    if each.scope == "host":
-        if machine is not None:
-            raise Refused(f"error: {each.name} is each host's own, never a machine's: name the host it is for")
-        if host is None:
-            raise Refused(f"error: {each.name} is each host's own: name the host it is for")
-        if not isinstance(host, str) or not patterns.full("current_host", host):
-            raise Refused(f"error: the host {each.name} is for is not {patterns.PATTERNS['current_host'].words}")
-        return host
-    if host is not None:
-        raise Refused(f"error: {each.name} is each adopted machine's own, never a host's: name the machine it is for")
-    if machine is None:
-        raise Refused(f"error: {each.name} is each adopted machine's own: name the machine it is for")
-    if not isinstance(machine, str) or re.fullmatch(MACHINE, machine) is None:
-        raise Refused(
-            f"error: the machine {each.name} is for is no machine's name: letters, digits, dots, underscores and"
-            " hyphens, starting with a letter or a digit"
-        )
-    return machine
+    if host is None:
+        raise Refused(f"error: {each.name} is each host's own: name the host it is for")
+    if not isinstance(host, str) or not patterns.full("current_host", host):
+        raise Refused(f"error: the host {each.name} is for is not {patterns.PATTERNS['current_host'].words}")
+    return host
 
 
-def entry(name: str, *, host: str | None = None, machine: str | None = None) -> str:
-    """The key the vault keeps a secret under: its name for the fleet's, `<name>@<host>` for a host's own and
-    `<name>@<machine>` for an adopted machine's. Refused where the list has no such name, or where the owner its scope
-    asks for is missing, of another scope, or no name of a host's or a machine's."""
+def entry(name: str, *, host: str | None = None) -> str:
+    """The key the vault keeps a secret under: its name for the fleet's, `<name>@<host>` for a host's own. Refused
+    where the list has no such name, or where the owner its scope asks for is missing, of another scope, or no name of
+    a host's."""
     each = _row(name)
-    owner = _owner(each, host, machine)
+    owner = _owner(each, host)
     return each.name if owner is None else f"{each.name}{AT}{owner}"
 
 
 def parsed(key: object) -> tuple[Row, str | None]:
-    """An entry read back: its row and its owner (a host's or a machine's name, None for the fleet's), with the same
-    refusals as entry's."""
+    """An entry read back: its row and its owner (a host's name, None for the fleet's), with the same refusals as
+    entry's."""
     if not isinstance(key, str):
         raise Refused("error: a secret's entry is a string")
     name, at, owner = key.partition(AT)
     each = _row(name)
     if not at:
-        return each, _owner(each, None, None)
+        return each, _owner(each, None)
     if each.scope == "host":
-        return each, _owner(each, owner, None)
-    if each.scope == "machine":
-        return each, _owner(each, None, owner)
-    raise Refused(f"error: {each.name} is one for the whole fleet, never a host's or a machine's own")
+        return each, _owner(each, owner)
+    raise Refused(f"error: {each.name} is one for the whole fleet, never a host's own")

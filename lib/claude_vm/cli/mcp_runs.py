@@ -463,13 +463,12 @@ def tools(server: Any) -> list:
         certificate: str = "",
         check: bool = False,
         pool: str = "",
-        machines: bool = False,
         wait_seconds: int | None = None,
     ) -> str:
         ready("init", ctx)
         arguments = {"address": address, "host": host, "token_user": token_user, "token_id": token_id}
         arguments |= {"github_user": github_user, "storage": storage, "bridge": bridge, "tailscale": tailscale}
-        arguments |= {"certificate": certificate, "check": check, "pool": pool, "machines": machines}
+        arguments |= {"certificate": certificate, "check": check, "pool": pool}
         return await run("init", command("init", arguments), wait_seconds, ctx)
 
     async def listed(what: str) -> str:

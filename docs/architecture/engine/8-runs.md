@@ -395,7 +395,7 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 
 | Verb | Kind |
 |---|---|
-| `login`, `code`, `destroy`, `release` | `machines` |
+| `login`, `code`, `destroy` | `machines` |
 | `init` (every mode), `install` | `fleet` |
 | `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as today's one lock refuses it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
@@ -404,8 +404,8 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 
 The one job of kind `none`, `deploy --check`, writes nothing on a machine or in the fleet's files (the other verbs of
 that kind are no jobs, and a `settings` write is a short section under `store.locked`): it holds neither a machine's
-lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes none of `--adopt`,
-`--take-over` and `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.
+lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes neither
+`--take-over` nor `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.
 
 `host` and `vault` are no runs (the table's `changes`): where their kind is `fleet`, their own handler holds the fleet's
 lock for its one write through `exclusive`, and makes no job; `runs.run` refuses a verb whose run is no job before
@@ -577,7 +577,7 @@ controlling one, whose child of kind `ssh`, in a group of its own in the run's s
 starts no `ps`, counted by a stand-in first on its `PATH`.
 
 **A detached run: `detached.py`.** `--detach` is the parser's for every verb whose row says `changes` (16.3), `deploy`,
-`login`, `code`, `destroy`, `release`, `init` and `install`, and this module serves them all alike, with nothing of one
+`login`, `code`, `destroy`, `init` and `install`, and this module serves them all alike, with nothing of one
 verb's: a verb the table marks changing is detachable with no change here. There is no supervisor (T5): the run is the
 same program in a session of its own, which makes its own job, takes its own locks, writes its own record and keeps its
 own limit.

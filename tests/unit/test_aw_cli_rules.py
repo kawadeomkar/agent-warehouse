@@ -103,16 +103,11 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --check is a dry run of configuration, which --only configure is not: aw deploy --check",
     ),
     "deploy.13-1": (
-        ["deploy", "--check", "--adopt", "box"],
-        1,
-        "error: --check is a dry run, which writes nothing, and --adopt writes on a machine: aw deploy --check",
-    ),
-    "deploy.13-2": (
         ["deploy", "--check", "--take-over", "alpha"],
         1,
         "error: --check is a dry run, which writes nothing, and --take-over writes on a machine: aw deploy --check",
     ),
-    "deploy.13-3": (
+    "deploy.13-2": (
         ["deploy", "--check", f"--remove-key={FINGERPRINT}", "alpha"],
         1,
         "error: --check is a dry run, which writes nothing, and --remove-key writes on a machine: aw deploy --check",
@@ -496,9 +491,9 @@ def test_the_rules_run_in_the_order_the_row_names_them_and_stop_at_the_first() -
 
 
 def test_a_dry_run_takes_no_option_that_writes_on_a_machine_and_each_is_taken_without_it(monkeypatch) -> None:
-    # deploy --check takes no lock (runs/lock_sets.py), so nothing beside it may write on a machine: --adopt writes the
-    # fleet's marker, --take-over clears another computer's job line and --remove-key takes a key off an account
-    # (review/code/C7.md 1). Each is an option of deploy's by the field the rule reads it by.
+    # deploy --check takes no lock (runs/lock_sets.py), so nothing beside it may write on a machine: --take-over clears
+    # another computer's job line and --remove-key takes a key off an account (review/code/C7.md 1). Each is an option
+    # of deploy's by the field the rule reads it by.
     monkeypatch.setattr(printer, "_program", printer.PROGRAM)
     rule = rules.RULES["deploy.13"]
     options = {option.field: f"--{option.long}" for option in DEPLOY.options}
@@ -510,15 +505,16 @@ def test_a_dry_run_takes_no_option_that_writes_on_a_machine_and_each_is_taken_wi
             f"error: --check is a dry run, which writes nothing, and {option} writes on a machine: aw deploy --check"
         )
     assert rule.check({"check": True, "names": ["alpha"]}) is None
-    assert rule.check({"check": True, "remove_key": "", "adopt": False}) is None
+    assert rule.check({"check": True, "remove_key": "", "take_over": False}) is None
 
 
 def test_a_word_beyond_what_a_verb_takes_is_refused_once_its_rules_had_their_say() -> None:
-    # No rule of today's is a second word's for release: the check's own sentence, after the rules.
-    assert checks.check("release", {"name": ["alpha", "beta"]}) == checks.one_word("release", VERBS["release"].words)
+    # No rule of today's is a second word's for logs: the check's own sentence, after the rules.
+    jobs = ["0123456789abcdef", "fedcba9876543210"]
+    assert checks.check("logs", {"job": jobs}) == checks.one_word("logs", VERBS["logs"].words)
     with pytest.raises(parse.Refused) as refused:
-        parse.read(["release", "alpha", "beta"])
-    assert refused.value.sentence == checks.one_word("release", VERBS["release"].words)
+        parse.read(["logs", *jobs])
+    assert refused.value.sentence == checks.one_word("logs", VERBS["logs"].words)
 
 
 # ---------------------------------------------------------------- deploy's question, in process ----
@@ -857,7 +853,7 @@ SPLIT = [
 
 
 def test_the_verbs_whose_names_the_habit_splits_are_those_named() -> None:
-    assert SPLIT == ["deploy", "login", "status", "destroy", "release"]
+    assert SPLIT == ["deploy", "login", "status", "destroy"]
     assert checks.check("code", {"name": "alpha,-b"}) == rules.RULES["code.2"].check({"name": "alpha,-b"})
 
 

@@ -229,13 +229,18 @@ def test_set_s_row_names_the_placeholder_it_prints_and_never_name_equals_value()
     assert "name=value" not in reference.commands() and "name=value" not in helps.listing()
 
 
-def test_release_s_rows_say_one_adopted_machine_never_a_vm() -> None:
-    # Its words and --confirm are held to a VM's patterns, which take several names: their form says one machine
-    # (review/code/H29.md 2).
-    rows = [row for row in _joined(helps.of("release")) if row.startswith("  ")]
-    formed = [row for row in rows if row.lstrip().startswith(("--confirm ", "<machine> "))]
-    assert len(formed) == 2 and all(f"[{WORDS_OF['release', '<machine>']}, e.g. alpha]" in row for row in formed)
-    assert [row for row in rows if "VM" in row or "commas" in row] == []
+ADOPTED = re.compile(r"(?i)adopt|--machines\b|machines\.yml|become_password|aw release\b")
+
+
+def test_help_and_the_reference_name_no_adopted_machine() -> None:
+    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none: release,
+    deploy --adopt and init --machines are rows J7, J13 and J14 put back."""
+    assert "release" not in VERBS
+    assert not [(name, option.long) for name, verb in VERBS.items() for option in verb.options
+                if option.long in ("adopt", "machines")]  # fmt: skip
+    pages = {"aw help": helps.listing(), "the reference": reference.commands()}
+    pages |= {f"aw help {name}": helps.of(name) for name in VERBS}
+    assert {page: found.group(0) for page, text in pages.items() if (found := ADOPTED.search(text))} == {}
 
 
 def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card() -> None:
@@ -270,7 +275,6 @@ USAGE_WORDS = {
     "status": ["[<name>...]"],
     "settings": ["[<name>]"],
     "destroy": ["[<name>...]"],
-    "release": ["<machine>"],
     "host": ["[<name>]"],
     "logs": ["[<job>]"],
     "cancel": ["[<job>]"],
@@ -290,7 +294,7 @@ def test_a_verb_that_needs_its_word_refuses_none_once_built() -> None:
     # Help shows <name> without brackets only where the verb needs it: once its handler is built, the one check refuses
     # it given none. code's is refused today, built or not, by its rule code.1, as today's page shows it.
     needed = [name for name, verb in VERBS.items() if verb.words is not None and verb.words.needed]
-    assert needed == ["code", "release"]
+    assert needed == ["code"]
     for name in needed:
         if VERBS[name].handler is not None:
             assert checks.check(name, {}) is not None, name

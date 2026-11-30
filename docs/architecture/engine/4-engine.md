@@ -368,7 +368,7 @@ its grants where the role is, the user or token is the engine's own and the path
 person gave or `host.yml` sets, which may be an object of the person's own that a
 cleanup by `made` would then remove; the run's report names the fleet the pool's mark gives wherever the secret was
 given, though `made` may then record nothing. A run stopped after any write goes on from what it wrote, and the same
-run again writes nothing. The mode another card builds (`--machines`) is refused by name until it lands.
+run again writes nothing.
 
 **`init` at a terminal: `attended`.** With standard input a terminal whose foreground the run is, as `runs/ask.py`'s
 `terminal()` decides for each question (16.8), and no `--no-prompt`, the same steps run drawn live (`INIT`, one stage
@@ -627,7 +627,7 @@ named, the default VM where none is (`vm_default_name`), side by side, under eac
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
 it names no machine; every other stage of `deploy` but `--only configure` (`configure.py`, below) and `--only
 ssh-config` (`aliases.py`, below: under the fleet's lock where it names no VM, each VM's where it does), and
-`--check`, `--adopt` and `--take-over`, is refused naming the card that builds it; `--remove-key` is a configure's
+`--check` and `--take-over`, is refused naming the card that builds it; `--remove-key` is a configure's
 alone (below). Before anything is created, the run reads the fleet (`fleet.requested`, a changing read, so a VM it may not
 change refuses the run), settles the route (`routes.settle`, whose hop that cannot be used stops the run), refuses a VM
 with no key in `vm_ssh_public_keys` and no console password in the vault (`vm_password`), and compares the base template

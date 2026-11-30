@@ -552,12 +552,10 @@ def load(
             "reach": _reach(own, known_hosts, control_dir),
         }
     password = found.get(("vm_password", None))
-    passwords = {one: found[("become_password", one)] for one in machines if ("become_password", one) in found}
 
     def password_of(machine: str = "") -> str:
         """The VM user's password on machine, for a sudo that asks for one: read only then."""
-        held = passwords.get(machine, password)
-        return "" if held is None else held.reveal()
+        return "" if password is None else password.reveal()
 
     return {
         "fleet": _fleet(layout, reached, values, token, host_flag, known_hosts),

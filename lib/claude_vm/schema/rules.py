@@ -155,7 +155,7 @@ def _check_stage(values: Values) -> Filled | None:
     return {"stage": stage} if _on(values, "check") and stage else None
 
 
-_WRITES_ON_A_MACHINE = (("adopt", "--adopt"), ("take_over", "--take-over"), ("remove_key", "--remove-key"))
+_WRITES_ON_A_MACHINE = (("take_over", "--take-over"), ("remove_key", "--remove-key"))
 
 
 def _check_writes(values: Values) -> Filled | None:

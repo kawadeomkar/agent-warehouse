@@ -333,11 +333,11 @@ settings and its host's address, and the public half is never kept: `_seal` alon
 one call that seals, and no module writes or prints it.
 The names are a closed list, `secrets.ROWS`, each a `Row(name, scope, kind, description)`: each host's `token`, the
 secret of the engine's one token there; `vm_password`, the VMs' user's, the console's at a create and sudo's where it
-asks; an adopted machine's `become_password`; `anthropic_api_key`; and the optional `github_token`,
+asks; `anthropic_api_key`; and the optional `github_token`,
 `tailscale_auth_key`, and the credential that deletes a VM's device at a destroy, `tailscale_api_token` or an OAuth
 client's `tailscale_oauth_client_id` and `tailscale_oauth_client_secret`. No name is a setting's, and each is a secret
 the program is built to read: a name comes into the list with what reads it. A secret of the fleet's is kept under its
-name, a host's own as `<name>@<host>` and an adopted machine's as `<name>@<machine>` (`entry` makes the key, `parsed`
+name and a host's own as `<name>@<host>` (`entry` makes the key, `parsed`
 reads one back); a name outside the list is refused, by its name only where it has a name's shape, and no refusal says
 a value. Each value is held to its row's kind (`KINDS`): a token's secret a UUID as Proxmox prints one, a password one
 line with no control character, a vendor's token one word, and Tailscale's auth key as today's `init` holds one, never
@@ -496,7 +496,7 @@ anything is read, then puts one value, read from `--file` (one line's end taken 
 accounts can read said in a warning, the file never named back, since a secret pasted there would be on the screen) or
 typed at the terminal with its echo off, through `tui/live_region.py`'s `change` and `put_back` as `runs/ask.py`'s
 hidden answer is, since the verb is no run and `ask` needs one; with neither it is refused. `vault <name> --remove`
-takes one out, and one not there is said. A name of an adopted machine's is refused: this version adopts none.
+takes one out, and one not there is said.
 `--rotate` is card D13's, and refused as not built. The rules between its options are `vault.2` to `vault.4` (a name for
 `--file` and `--remove`, one of the two, `--list` alone). With no name, and only at a terminal, refused before anything
 is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
