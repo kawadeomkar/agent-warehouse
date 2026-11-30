@@ -45,6 +45,7 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 | ansible-core | the playbooks and roles |
 | ansible-lint, yamllint | `just lint`, with ruff |
 | ruff | Python lint and format; no name but `_` is one kept unused on purpose (`dummy-variable-rgx`), so F811 says a helper defined twice in a module |
+| pyrefly | `just lint types`, the one type checker: its `strict` preset over the new engine's code (the ten packages of `lib/claude_vm/` that [§16](engine.md) lays out, `lib/claude_vm/secret.py` and `tools/aw`) at the floor's Python, 3.13, configured in `pyproject.toml`'s `[tool.pyrefly]` alone. A new file is held from its first commit; the files that failed when the gate came are its `project-excludes`, a list that only shrinks, each leaving it in the change that makes it pass, as `tests/unit/test_aw_types.py` holds. Pinned exactly: a new release may find what the last did not |
 | molecule, with molecule-plugins' Docker driver and the `docker` package | the role and playbook scenarios |
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
