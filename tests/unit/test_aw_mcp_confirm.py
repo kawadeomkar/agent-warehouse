@@ -57,6 +57,16 @@ def status(run, **values):
 words.VERBS["status"] = dataclasses.replace(words.VERBS["status"], handler="standin:status")
 seen = dispatch._load
 dispatch._load = lambda named: status if named == "standin:status" else seen(named)
+given_host = host
+
+
+def host(run, **values):
+    # As aw host --json --for --host reads: the host given is where the run goes.
+    if not values.get("host"):
+        return given_host(run, **values)
+    note("host", server=os.environ.get(SERVER))
+    print(json.dumps(json.loads((CONTROL / "host.json").read_text()) | {"where": {"host": values["host"]}}))
+    return 0
 """
 GATED = ("destroy", "settings_set", "init", "install")
 # The rows the card names that no agent may change, each a row of the table.
@@ -170,6 +180,28 @@ def test_destroy_runs_with_confirm_only_once_the_person_typed_the_code_and_the_n
     assert not result.is_error and ": succeeded" in _text(result), _text(result)
     (started,) = _started(world, "destroy")
     assert started[started.index("--confirm") + 1] == "alpha" and "--detach" in started
+    assert [each["verb"] for each in world.notes("run")] == ["destroy"]
+
+
+def test_with_two_hosts_the_dialog_names_the_host_its_code_carries_it_and_the_run_reaches_it(world) -> None:
+    """aw host --json --for alpha puts alpha on attic, where no host is given: the same names on another host are
+    another question, with another code, and a run where no host was given is given the one its dialog named."""
+    placed = {"hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}]}
+    (world.control / "host.json").write_text(json.dumps(placed | {"where": {"host": "attic"}}))
+    said = "This deletes alpha and their disks on the Proxmox host {}. It cannot be undone."
+
+    def answer(message: str) -> tuple[str, dict | None]:
+        return ("decline", None) if message.startswith(said.format("lab")) else _accept(message)
+
+    steps = [("destroy", {"names": ["alpha"], "host": "lab"}), ("destroy", {"names": ["alpha"]})]
+    _, asked, (declined, result) = _talk(world, steps, answer)
+    lab, attic = asked
+    assert lab.startswith(said.format("lab")) and attic.startswith(said.format("attic")), asked
+    assert declined.is_error and "Nothing was deleted" in _text(declined), _text(declined)
+    assert _typed(attic) != _typed(lab) and _typed(attic).endswith(" alpha"), asked
+    assert not result.is_error and ": succeeded" in _text(result), _text(result)
+    (started,) = _started(world, "destroy")
+    assert started[started.index("--host") + 1] == "attic" and started[started.index("--confirm") + 1] == "alpha"
     assert [each["verb"] for each in world.notes("run")] == ["destroy"]
 
 

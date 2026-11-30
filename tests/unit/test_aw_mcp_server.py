@@ -470,7 +470,9 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
         "vault password": _args(world, vault_password_file="/nonexistent/pass"),
     }
     started = time.monotonic()
-    talked = _talk(lines[which], _env(world), ("status", {}), ("logs", {}), ("log", {"job": JOB}))
+    # Review 159, 3: and the two gated tools, whose words are checked only once the registration is.
+    gated = ("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "3"})
+    talked = _talk(lines[which], _env(world), ("status", {}), ("logs", {}), ("log", {"job": JOB}), *gated)
     assert set(talked["tools"]) == SERVED
     for result in talked["results"]:
         assert result.is_error and said in _text(result), _text(result)
@@ -681,6 +683,9 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
         ("status", {"json": False}),
         ("settings", {"name": "vm_cores", "value": "3"}),
         ("logs", {"follow": True, "job": JOB}),
+        # Review 159, 2: destroy's confirm is the server's to give, yet the sentence is the table's, not the server's.
+        ("destroy", {"names": ["alpha"], "confirm": "alpha"}),
+        ("destroy", {"names": ["alpha"], "bogus": 1}),
     ]
     results = _talk(_args(world), _env(world), *calls)["results"]
     for (name, arguments), result in zip(calls, results, strict=True):
@@ -688,6 +693,7 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
         with pytest.raises(mcp_backend.Refused) as refused:
             mcp_backend.command(name, extra, {"attended": "0"})
         assert result.is_error and str(refused.value) in _text(result), (name, _text(result))
+        assert "TypeError" not in _text(result) and "where the table asks for" not in _text(result), _text(result)
     assert _runs(world) == []
     _never_reached(world)
 

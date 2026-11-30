@@ -235,10 +235,10 @@ def command(tool: str, arguments: Mapping[str, object], given: Mapping[str, obje
     """The command line of aw that a call of tool with arguments runs, as its words, the program first: each property
     given, each fixed value the table writes, and given, the values the server works out for this call by their field
     (each fate fixed with no value: destroy's --confirm, --attended). Refused, before any child starts, with the
-    sentence said to the agent: an argument the tool does not take, with the table's reason; a verb's word that starts
-    with -; what the one check refuses; a line the printer will not write. The server's wait is not aw's, and is left
-    out. A given value the table does not ask for, or one it asks for and is not given, is the server's fault:
-    TypeError."""
+    sentence said to the agent: an argument the tool does not take, with the table's reason, before anything given is
+    looked at; a verb's word that starts with -; what the one check refuses; a line the printer will not write. The
+    server's wait is not aw's, and is left out. A given value the table does not ask for, or one it asks for and is not
+    given, is the server's fault: TypeError."""
     if tool in OWN_TOOLS or tool not in runs():
         raise Refused(f"error: {_named(tool)} is no tool that runs a command")
     row = VERBS[runs()[tool]]
@@ -247,14 +247,6 @@ def command(tool: str, arguments: Mapping[str, object], given: Mapping[str, obje
     before_fates = _before(tool)
     asked = {field for each in (fates, before_fates) for field, one in each.items() if one.kind == FIXED_KIND}
     asked = {field for field in asked if (fates.get(field) or before_fates[field]).value is None}
-    given = dict(given or {})
-    if set(given) != asked:
-        raise TypeError(f"the {tool} tool's call is given {sorted(given)}, where the table asks for {sorted(asked)}")
-    # An empty value would be written --long= or left out, so a destroy's --confirm with no names would reach the
-    # default VM: what the server gives for a call is a value, or the call is not made.
-    empty = sorted(field for field, value in given.items() if value is None or value == "" or value == [])
-    if empty:
-        raise TypeError(f"the {tool} tool's call is given no value for {empty}: the server gives one, or no call")
     values: dict[str, object] = {}
     for name, value in arguments.items():
         if row.changes and name == WAIT:
@@ -266,6 +258,14 @@ def command(tool: str, arguments: Mapping[str, object], given: Mapping[str, obje
             raise Refused(_not_taken(tool, name, one))
         if not _off(offered.get(name), value):
             values[name] = value
+    given = dict(given or {})
+    if set(given) != asked:
+        raise TypeError(f"the {tool} tool's call is given {sorted(given)}, where the table asks for {sorted(asked)}")
+    # An empty value would be written --long= or left out, so a destroy's --confirm with no names would reach the
+    # default VM: what the server gives for a call is a value, or the call is not made.
+    empty = sorted(field for field, value in given.items() if value is None or value == "" or value == [])
+    if empty:
+        raise TypeError(f"the {tool} tool's call is given no value for {empty}: the server gives one, or no call")
     before: dict[str, object] = {}
     for each, into in ((fates, values), (before_fates, before)):
         for field, one in each.items():
