@@ -3,8 +3,9 @@
 waits.
 
 test_mcp_jobs.py's cases and the run cases of test_mcp_server.py, carried against a stand-in aw (STANDIN: tools/aw's
-own main, each changing verb's handler a scripted run through runs.run, host's a canned list, logs and cancel the
-program's own), driven over stdio by the SDK's own client as Claude Code drives it. What the stand-in run does is told
+own main, each changing verb's handler a scripted run through runs.run, host's a canned list, settings' a canned cap of
+none unless the control folder's settings.json is taken away, logs and cancel the program's own), driven over stdio
+by the SDK's own client as Claude Code drives it. What the stand-in run does is told
 by files in the test's control folder, since a run's environment is the server's allow list.
 
 What it holds: a deploy returns its job's ID at the record's wait for the person, and job reads on from the offset it
@@ -166,9 +167,16 @@ words.VERBS["host"] = dataclasses.replace(words.VERBS["host"], handler="standin:
 real = dispatch._load
 
 
+def settings(run, **values):
+    print((CONTROL / "settings.json").read_text())
+    return 0
+
+
 def load(named):
     if named == "standin:host":
         return host
+    if named == words.VERBS["settings"].handler and (CONTROL / "settings.json").exists():
+        return settings
     return handler(named.partition(":")[2]) if named.startswith("standin:") else real(named)
 
 
@@ -244,7 +252,7 @@ def made_world(tmp_path: Path, home: Path, standin: str = STANDIN) -> Iterator[W
     """A checkout on main, the control folder and the stand-in aw, standin's text; every run the test left ended after
     it (test_aw_mcp_confirm.py's adds a stand-in status)."""
     fleet = paths.home(REPO)
-    paths.fleet_dir(fleet).mkdir(parents=True)
+    paths.fleet_dir(fleet).mkdir(parents=True, exist_ok=True)
     checkout = tmp_path / "checkout"
     (checkout / "lib" / "claude_vm").mkdir(parents=True)
     (checkout / "justfile").write_text("# a checkout's justfile\n")
@@ -254,6 +262,7 @@ def made_world(tmp_path: Path, home: Path, standin: str = STANDIN) -> Iterator[W
         subprocess.run(["git", *args], cwd=checkout, env=env, check=True, capture_output=True)
     control = tmp_path / "control"
     (control / "runs").mkdir(parents=True)
+    (control / "settings.json").write_text(json.dumps({"settings": [{"name": "agents_vm_cap", "value": 0}]}))
     (tmp_path / "bin").mkdir()
     reached = tmp_path / "bin" / "reached"
     reached.write_text("#!/bin/sh\nexit 1\n")
