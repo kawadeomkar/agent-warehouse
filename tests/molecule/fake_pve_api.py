@@ -1205,7 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
     def _params(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = decode_urlencoded(self.rfile.read(length).decode() if length else "")
-        query = decode_urlencoded(self.path.partition("?")[2])
+        query = decode_urlencoded(self.path.partition("#")[0].partition("?")[2])
         params = {k: v for k, v in body.items() if v}
         params.update({k: v for k, v in query.items() if v})
         # The form as Proxmox reads it, a key sent with an empty value kept: what a made token's write is held by
@@ -1632,7 +1632,7 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, method):
         # A handler answers every request of its connection: a hold is one request's (HOLD_NEXT).
         self.holding = False
-        path = self.path.partition("?")[0]
+        path = self.path.partition("#")[0].partition("?")[0]
         params = self._params()
         token = TOKEN_RE.match(self.headers.get("Authorization", ""))
         with STATE_DIR.joinpath("calls.log").open("a") as log:
