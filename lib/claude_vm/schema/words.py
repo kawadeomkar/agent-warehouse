@@ -281,6 +281,11 @@ DETACH_AGENT = fixed(True, "the server starts every run that is a job detached, 
 
 # --host on deploy, code, login, status and destroy.
 HOST = _value("host", "host_name", "host", "Run against this host rather than the current one ({hosts} lists them)")
+TAKE_OVER_PAST = _flag(
+    "take-over",
+    "Under machine_claims: refuse, go on where another computer's run is recorded on a machine",
+    refused(TAKE_OVER_REFUSED),
+)
 # A setting's value for one run, on every verb that reads the fleet's settings to do its work.
 SET = Option(
     "set",
@@ -627,6 +632,7 @@ _VERBS: tuple[Verb, ...] = (
                 "Continue one of this machine's Claude Code sessions there, by its ID as /resume lists it: its "
                 "checkout brought to the session's pushed commit, ready for claude --resume",
             ),
+            TAKE_OVER_PAST,
             SET,
             VERBOSE,
         ),
@@ -771,6 +777,7 @@ _VERBS: tuple[Verb, ...] = (
                 fixed(None, CONFIRMED),
             ),
             HOST,
+            TAKE_OVER_PAST,
             SET,
             VERBOSE,
         ),

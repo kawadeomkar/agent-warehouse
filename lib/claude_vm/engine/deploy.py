@@ -27,6 +27,7 @@ holds is refused by cli/main.py, in runs/locks.py's Held's sentence.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 from collections.abc import Mapping
@@ -142,6 +143,7 @@ def deploy(run: Any, **values: object) -> int:
         configuring = configure.Plan.read(
             values.get("tags"), values.get("start"), values.get("remove_key"), values.get("take_over")
         )
+        configuring = dataclasses.replace(configuring, asked=values)
         repos = tuple(name for name in str(values.get("repos") or "").split(",") if name)
         home = paths.home(PROGRAM_ROOT, environ)
         asked = model.Request(host=str(values.get("host") or ""), names=names)
@@ -185,6 +187,7 @@ def deploy(run: Any, **values: object) -> int:
         start=values.get("start") is True,
         made_by_agent=starter["kind"] == "mcp",
         take_over=values.get("take_over") is True,
+        asked=values,
     )
     verbosity = getattr(run, "verbosity", 0)
     # The host the run reaches, named on its line where the fleet has more than one and --host did not name it.

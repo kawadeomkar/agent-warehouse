@@ -917,10 +917,20 @@ start), so a provision that changes nothing writes nothing, while a configure, w
 leaves the line for the next run. A line of this computer's own is replaced, since the kernel's locks keep this
 computer's runs apart. Another computer's is met by the setting `machine_claims`: `inform`, the default, goes on, says
 so, and leaves that line in place, so that `status` on any computer shows the other run (`a run from <computer> since
-<time>`); `refuse` stands back, the VM failed with nothing sent and the line that takes it over; and `--take-over` on
-that one command puts this run's line in its place, said, which is how a line a computer left behind is cleared. Under
-refuse the check and the write are one write under the digest, so of two computers that begin at once the second reads
-the first's line and stands back. `tests/unit/test_aw_claims.py` holds it with two state folders against one fake.
+<time>`); `refuse` stands back, the VM failed with nothing sent and the line that takes it over, which is the run's
+own line, every option it was given (`--start`, `--repos`, the size, `--tags`, `--remove-key`) with `--take-over`
+added (`again`), but `--set`, whose values the printer never prints; and `--take-over` on that one command puts this run's line in its place, said, which is
+how a line a computer left behind is cleared. Under refuse the check and the write are one write under the digest, so
+of two computers that begin at once the second reads the first's line and stands back; under inform it leaves the
+first's line in place. `give_back` clears only a line that still names this run's job, so a run whose line another
+computer took over leaves that computer's line at its end.
+
+Every verb that changes a VM is held by the same rule: `deploy` (provision and configure, which write the line),
+`destroy` and `code`, which write none (`stand_back`): under refuse another computer's line refuses them, destroy
+before its question and code before it reaches the VM, with the run's own line and `--take-over`, which on them goes
+on past the line; under inform it is said and they go on. Each takes `--take-over`, a row of its own in the table,
+refused to an agent's tool as deploy's is. `tests/unit/test_aw_claims.py` holds it with two state folders against one
+fake.
 
 **The aliases: `aliases.py`.** `aw deploy --only ssh-config` gives each VM named, or every VM of the pool the fleet
 owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse.conf` under the run's home,
