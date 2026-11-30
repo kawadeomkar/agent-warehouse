@@ -207,11 +207,15 @@ past NOTES_MOST characters, or whose digest is past DIGEST_MOST, is refused, not
 digest and the lock again when it ends, as Proxmox's worker does under the VM's lock, and fails, writing nothing, where
 a write made since changed the one or set the other; a resize's task checks the VM's lock and a digest it was sent so,
 and a start's, stop's or shutdown's the lock, a start's then that the VM is not running already. A deletion of a running
-VM is refused at the call. While a clone or a deletion runs, the VM's configuration holds lock ("clone", "destroyed"),
-and a write to it is refused as locked (locks/new-vm-during-clone); a write to a clone's source, which Proxmox has wait
-on the worker's file lock until the clone ends (locks/during-clone), is taken at once, the fake answering one request at
-a time; a deletion of a VM whose configuration holds one starts a task that fails so. A description is kept as sent, but
-for its trailing white space, which Proxmox drops when it reads one back, and given back by GET. A clone takes
+VM is refused at the call. While a clone or a deletion runs, the VM's configuration holds lock ("clone", "destroyed"). A
+configuration write to a clone's new VM, which Proxmox has wait on the worker's file lock until the clone ends and then
+takes, ends that clone's task first and is then taken, its digest checked against the configuration the clone left: the
+source's reading (qemu-server's update_vm_api under lock_config), as experiment 6 wrote to the new VM only once its
+clone had ended (locks/during-clone), and a clone past lock_config's ten seconds is not modelled. A write to a VM a
+deletion locks is refused as locked; a write to a clone's source, which Proxmox has wait the same way
+(locks/during-clone), is taken at once, the fake answering one request at a time; a deletion of a VM whose configuration
+holds one starts a task that fails so. A description is kept as sent, but for its trailing white space, which Proxmox
+drops when it reads one back, and given back by GET. A clone takes
 description, over its source's and held to no limit, pool, which it joins when its task ends, target - another node,
 where the source's disk is on a storage shared there - and storage, its disk's storage, one the node has; it never lands
 on a VMID that is taken. One onto a VMID this node's VM holds is refused at the call; one onto a VMID a container or
@@ -565,6 +569,8 @@ NEXTID_TAKEN = []
 # lost a race: its call's checks passed before the winner's change landed, and its task fails.
 # PUT /api2/json/fake/clone-race?clone=&config=, each 1 unless given 0
 RACE = {"clone": 0, "config": 0}
+# The task of each clone this fake made, by its new VM: a configuration write to that VM ends it first.
+CLONING = {}
 # VMs whose rrddata answers RRD_MISSING, as a VM pvestatd has not yet seen: PUT /api2/json/fake/rrd-missing?vmid=
 RRD_MISSING_VMS = set()
 # The guest agent is not up the moment a VM starts. Fail this many polls first
@@ -2085,6 +2091,13 @@ class Handler(BaseHTTPRequestHandler):
             # As update_vm_api, before the digest is read, to a token made through /access: a write of no key.
             if self._no_options():
                 return self._reply(NO_OPTIONS_STATUS, None, NO_OPTIONS)
+            # As Proxmox: a write waits on the file lock a running clone of this VM holds, and is then taken (the
+            # source's reading, as the module's docstring says).
+            if (cloning := CLONING.get(vmid)) and TASK_RECORDS[cloning]["status"] == "running":
+                end_task(cloning)
+                if VMS.get(vmid) is not vm:
+                    gone = f"Configuration file 'nodes/{node}/qemu-server/{vmid}.conf' does not exist"
+                    return self._reply(500, None, gone)
             # As Proxmox: a digest sent is the one a GET gives now, or nothing is written; it is never kept. A POST
             # that lost a race (RACE) passed this check before the winner's write, and its task fails instead.
             digest = params.pop("digest", None)
@@ -2209,7 +2222,7 @@ class Handler(BaseHTTPRequestHandler):
                 save_state()
 
             save_state()
-            upid = new_task("qmclone", vmid, self.owner, cloned, polled=configured)
+            upid = CLONING[newid] = new_task("qmclone", vmid, self.owner, cloned, polled=configured)
             return self._reply(200, upid)
         if sub == ["template"] and method == "POST":
             # Only the tests' fixtures call this, to build a template that
