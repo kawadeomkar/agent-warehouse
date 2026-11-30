@@ -1088,9 +1088,9 @@ run, one continued on the VM never written over, the bound, the sync off, a link
 packs.
 
 **The carry beside the sessions: `carry.py`.** `aw code` (card G18a) carries the rest of this computer's Claude Code
-beside the sessions, each part behind a switch of its own, on by default: the auto memory of each repository the VM
-has a checkout of, told by GitHub origin (`claude_memory_sync`), with its one generated note; the global instructions
-and `rules/` (`claude_instructions_sync`); the settings of an allowlist (`claude_settings_sync`, with
+beside the sessions, each part behind a switch of its own, on by default: the auto memory of each repository the VM has
+a checkout of, told by GitHub origin (`claude_memory_sync`), with its one generated note; the global instructions and
+`rules/` (`claude_instructions_sync`); the settings of an allowlist (`claude_settings_sync`, with
 `claude_settings_sync_keys`), never a key the `claude_code` step writes (`managed`: `claude_code_settings`' keys,
 `autoUpdatesChannel` and `env`); the user-scope plugins enabled here (`claude_plugins_sync`); the copied sessions'
 prompt history (`claude_history_sync`, with the sessions alone); and the user-level skills, subagents, commands, output
@@ -1100,19 +1100,22 @@ styles, workflows, themes and keybindings (`claude_extensions_sync`). The decisi
 computer's Claude Code read by `claude_config_info` through the handoff's `helper_here`, the VM's checkouts the
 handoff's reading where it ran and the carry's own `git_checkouts_info` where it did not, and on the VM
 `claude_config_carry`, the one writer, through `helper_there`. A `claude_settings_sync_keys` that names a setting code
-never carries (`SETTINGS_NEVER`, `env` above all) is refused before anything is read (`refused`, in `code.before`).
-The reads come after the handoff's; the writes after its copies: `claude-config` in `code`'s own directory (0700),
-looked at first by `CONFIG_DIR` and never written through a link, nor a mirror that is one; the plan's files sent by
-the handoff's `rsync` into its `mirror/`; the writer run whenever a part is on, so that what left the plan goes while
-it is still as written; then, where a plugin enabled here is missing there, the VM's own `claude`, at the installers'
-paths alone, asked what it has and running `plugin marketplace add` and `plugin install` under `TIMEOUT`, never with
-`-y` or `--accept-command`. What fails there is said, never the run's end. The window's report says each part in a
-sentence of its own, with counts, IDs, folders and setting names, never a file's content. Every command on the VM is
-the helper, `rsync`'s server, or one of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py`
-holds it: `tests/unit/test_claude_config.py`'s cases run again on the modules as the helper's script defines them,
-and through `code.window` on F30's stand-in machine each part arriving from the test's own Claude Code, a second run
-writing nothing, each switch off reading and writing nothing of its part, a file changed on the VM left, a link where
-the carry goes, and a missing Claude Code directory here carrying and removing nothing.
+never carries (`SETTINGS_NEVER`, `env` above all) is refused before anything is read (`refused`, in `code.before`). The
+reads come after the handoff's; the writes after its copies: `claude-config` in `code`'s own directory (0700), looked at
+first by `CONFIG_DIR` and never written through a link, nor a mirror that is one; the plan's files sent by the handoff's
+`rsync` into its `mirror/`; the writer run whenever a part is on, so that what left the plan goes while it is still as
+written; then, where a plugin enabled here is missing there, the VM's own `claude`, at the installers' paths alone,
+asked what it has and running `plugin marketplace add` and `plugin install` under `TIMEOUT` (GNU `timeout -k 30 300`),
+never with `-y` or `--accept-command`. What fails there is said, never the run's end, and so is a writer's answer of a
+shape the sentences cannot read (`shaped`). The window's report says each part in a sentence of its own, with counts,
+IDs, folders and setting names, never a file's content. Every command on the VM is the helper, `rsync`'s server, or one
+of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py` holds it:
+`tests/unit/test_claude_config.py`'s cases run again on the modules as the helper's script defines them (re-collected
+from that file, they move into the test before K24 deletes it), and through `code.window` on F30's stand-in machine each
+part arriving from the test's own Claude Code, a second run writing nothing, each switch off reading and writing nothing
+of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
+VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
+carrying and removing nothing.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
