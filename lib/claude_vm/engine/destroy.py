@@ -59,7 +59,7 @@ from .. import route as hop_words
 from ..fleet import hosts, overrides, paths, registry, sealed
 from ..guest import bundle, remote
 from ..hosts import model
-from ..pve.client import FILE, Locked, ProxmoxError, TaskFailed
+from ..pve.client import FILE, Locked, ProxmoxError, Stopped, TaskFailed
 from ..runs.stages import Declared, Stage, Step
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
@@ -168,6 +168,7 @@ NOT_RESUMED = (
     " {line} to start it."
 )
 PAUSE_CUT = "its pause outlasted the run's stop by {seconds:g} s, so what it stopped is not known"
+ENDED = "the run was ended before it"
 
 
 class Failed(Exception):
@@ -604,7 +605,11 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
             ctx.emit("stage", key, DELETE, name=name)
         if running:
             step(STOP_STEP)
-            await _stop(ctx, host, owned, key)
+            try:
+                await _stop(ctx, host, owned, key)
+            except (Stopped, asyncio.CancelledError):
+                paused.clear()
+                raise
             started.clear()
             paused.clear()
             step(STOP_STEP, "done")
@@ -710,10 +715,11 @@ async def _raced(ctx: Context, work, what: str):
 
 
 async def _as_found(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused, started) -> None:
-    """A VM kept left as this run found it (§16.4): Remote Control started again where paused (_resumed), then the
-    VM stopped again where this run started it (_stopped_again)."""
+    """A VM kept left as this run found it (§16.4): stopped again where this run started it (_stopped_again), then
+    Remote Control started again where paused (_resumed), on a VM still running alone."""
+    if await _stopped_again(ctx, host, started, target.identity, target.name):
+        paused.clear()
     await _resumed(ctx, host, target, reached, paused)
-    await _stopped_again(ctx, host, started, target.identity, target.name)
 
 
 async def _as_found_at_once(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused, started) -> None:
@@ -747,6 +753,9 @@ async def _resumed(ctx: Context, host: fleet.Host, target: fleet.Target, reached
     except TimeoutError:
         _not_resumed(ctx, host, target, f"it took longer than {RESUMED:g} s")
         return
+    except asyncio.CancelledError:
+        _not_resumed(ctx, host, target, ENDED)
+        raise
     if not (isinstance(ran, runner.Done) and ran.status == 0):
         _not_resumed(ctx, host, target, ts_step.failure(ran).rstrip("."))
 
@@ -758,14 +767,14 @@ def _not_resumed(ctx: Context, host: fleet.Host, target: fleet.Target, why: str)
     report.say(ctx, target.identity, MATTER, text, "", also={"remote_control": left})
 
 
-async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> None:
+async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> bool:
     """A VM this run started for its save and did not stop stopped again, as the run found it, and said: best effort,
     its failure said with the way to stop it by hand. In the run's shield, but once the run is stopping, which the
-    shield refuses, without it, within the grace."""
+    shield refuses, without it, within the grace. Whether the VM is now known stopped."""
     import contextlib
 
     if not started:
-        return
+        return False
     owned = started.pop()
     reason = f"the stop of {name}, which this run started"
     held = contextlib.nullcontext() if ctx.cancelled.is_set() else ctx.shield(reason)
@@ -773,14 +782,15 @@ async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str
         async with held:
             current = await _call(host.client.current, owned.node, owned.vmid)
             if current.status != RUNNING:
-                return
+                return True
             task = await _call(host.client.stop, owned)
             await _call(host.client.follow, task, None, None)
     except (ProxmoxError, TransportError) as error:
         why = one_line(fleet.sentence(error), 300).rstrip(".")
         report.say(ctx, key, MATTER, NOT_STOPPED_AGAIN.format(name=name, why=why), "")
-        return
+        return False
     report.say(ctx, key, MATTER, STOPPED_AGAIN.format(name=name), "")
+    return True
 
 
 def _kept(
@@ -972,11 +982,15 @@ async def _paused(
         except TimeoutError:
             _not_resumed(ctx, host, target, PAUSE_CUT.format(seconds=RESUMED))
             raise stopped from None
+        except asyncio.CancelledError:
+            _not_resumed(ctx, host, target, ENDED)
+            raise
         paused.extend(_stopped_units(ran, service))
         raise
     except asyncio.CancelledError:
         work.cancel()
         await asyncio.wait({work})
+        _not_resumed(ctx, host, target, ENDED)
         raise
     paused.extend(_stopped_units(ran, service))
 
