@@ -1315,17 +1315,17 @@ def fake_fleet(
 
 def digestless(directory: Path) -> list[dict]:
     """Every PUT or POST to a VM's configuration that the new engine's client (its user agent, pve/pin.py's) sent the
-    fake in directory with no digest: none may be (card B22). The fake's log keeps each path as it was sent, so it is
-    read here with its %-escapes decoded, as the fake's routing reads it and Proxmox does: .../confi%67 is a
-    configuration's path too (card B28)."""
-    from claude_vm.pve import pin
+    fake in directory with no digest: none may be (card B22). The fake's log keeps each path as it was sent, its query
+    and fragment cut off, and it is read here by the client's own rule, client._config_path, as Proxmox reads a path
+    (cards B28 and B32)."""
+    from claude_vm.pve import client, pin
 
     return [
         entry
         for entry in _pve_requests(directory)
         if entry["agent"] == pin.USER_AGENT
         and entry["method"] in ("PUT", "POST")
-        and urllib.parse.unquote(entry["path"]).rstrip("/").endswith("/config")
+        and client._config_path(entry["path"])
         and "digest" not in entry["params"]
     ]
 

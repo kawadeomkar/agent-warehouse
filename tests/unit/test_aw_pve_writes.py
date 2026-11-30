@@ -27,14 +27,14 @@ Proxmox, unfollowed, and a poll that fails once the run has stopped is Stopped o
 ended is read within what is left of the same deadline and never decides the outcome: where it cannot be read, a success
 is a success with no lines and a failure TaskFailed with none, the run's stop among what cuts the read. A deletion sends
 destroy-unreferenced-disks alone, and purge only where it is asked for. The rules with a test of their own: a PUT or a
-POST to a configuration's path with no digest, or with one that is not a digest, is refused before it is sent, the path
-read with its %-escapes decoded and sent as it was given, every one the fake was sent carried it (harness.fake_fleet's
-end, for every test of the new engine, reading the path decoded too), and every method that sends one sends digest (a
-syntax-tree test of the module); a configuration's write sends only the keys the table covers for it; both ways, every
-row of the table is one the fake decided a request of the client's by and every call the client makes has its rows, each
-method of the client driven against the fake under enforcement, its requests read from the fake's log and the rows each
-was decided by from its decided.log; and no error of a write, nor of a read, says the token's secret, even where
-Proxmox's words echo it.
+POST to a configuration's path with no digest, or with one that is not a digest, is refused before it is sent, and so
+is any path with a %, a ? or a #; every one the fake was sent carried it (harness.fake_fleet's end, for every test of
+the new engine); every method that sends one sends digest (a syntax-tree test of the module), and the three read a path
+by one function, as Proxmox reads it; a configuration's write sends only the keys the table covers for it; both ways,
+every row of the table is one the fake decided a request of the client's by and every call the client makes has its
+rows, each method of the client driven against the fake under enforcement, its requests read from the fake's log and
+the rows each was decided by from its decided.log; and no error of a write, nor of a read, says the token's secret,
+even where Proxmox's words echo it.
 """
 
 from __future__ import annotations
@@ -70,6 +70,7 @@ from test_aw_pve_agent import _holding
 from test_aw_transport import _said, _Tunnel
 
 from claude_vm.pve import answers, ownership, pin, privileges
+from claude_vm.pve import client as pve_client
 from claude_vm.pve import record as block
 from claude_vm.pve.client import (
     DEADLINES,
@@ -1480,9 +1481,8 @@ def _config_puts_without_digest(source: str) -> tuple[list[str], list[str]]:
         if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
         sent = [_sends(node) for node in ast.walk(function) if isinstance(node, ast.Call)]
-        # The path's text read as Proxmox reads a path, its %-escapes decoded (card B28).
         configs = [found for found in sent if found and found[0] in ("PUT", "POST")]
-        if any(urllib.parse.unquote(found[1]).rstrip("/").endswith("/config") for found in configs):
+        if any(pve_client._config_path(found[1]) for found in configs):
             putting.append(function.name)
             if not _says_digest(function):
                 without.append(function.name)
@@ -1500,11 +1500,9 @@ def test_every_method_that_sends_a_put_or_a_post_to_a_config_path_sends_digest()
     [
         "nodes/pve/qemu/9010/config",
         "nodes/pve/qemu/9010/config/",
-        # A configuration's path as Proxmox reads one, its %-escapes decoded (review/code/B22.md 7, card B28).
-        "nodes/pve/qemu/9010/confi%67",
-        "nodes/pve/qemu/9010/%63%6F%6e%66%69%67/",
-        # Decoded whole, an escaped / among them: the reading that refuses more.
-        "nodes/pve/qemu/9010%2Fconfig",
+        # Proxmox splits a path on runs of / (review/code/B28.md 3).
+        "nodes/pve/qemu/9010/config//",
+        "nodes/pve/qemu/9010//config",
     ],
 )
 def test_a_write_to_a_configuration_s_path_with_no_digest_is_refused_before_it_is_sent(fleet, method, path) -> None:
@@ -1534,28 +1532,135 @@ def test_every_configuration_write_the_client_sent_the_fake_carried_its_digest_a
             with Proxmox(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as client:
                 header = {"Authorization": (f"PVEAPIToken={token_id}=", Secret(secret))}
                 client._transport.request("PUT", "nodes/pve/qemu/9010/config", headers=header, form={"cores": "3"})
-                # A configuration's path %-escaped is one too, as the fake's routing and Proxmox read it (card B28).
-                for method in ("PUT", "POST"):
-                    client._transport.request(
-                        method, "nodes/pve/qemu/9010/confi%67", headers=header, form={"cores": "3"}
-                    )
+                # Spellings Proxmox routes to a configuration's write (review/code/B28.md 1 and 3, card B32).
+                for path in ("confi%67", "config%0A", "config?x=1", "config#x", "config//"):
+                    client._transport.request("PUT", f"nodes/pve/qemu/9010/{path}", headers=header, form={"cores": "3"})
+                client._transport.request("POST", "nodes/pve/qemu/9010/confi%67", headers=header, form={"cores": "3"})
                 # A write that is no configuration's is not one of them.
                 client._transport.request("POST", "nodes/pve/qemu/9012/status/start", headers=header)
     assert [(bare["method"], bare["path"], bare["params"]) for bare in digestless(tmp_path)] == [
         ("PUT", "/api2/json/nodes/pve/qemu/9010/config", {"cores": "3"}),
         ("PUT", "/api2/json/nodes/pve/qemu/9010/confi%67", {"cores": "3"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config%0A", {"cores": "3"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config", {"cores": "3", "x": "1"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config", {"cores": "3"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config//", {"cores": "3"}),
         ("POST", "/api2/json/nodes/pve/qemu/9010/confi%67", {"cores": "3"}),
     ]
 
 
-def test_a_path_with_a_percent_is_sent_as_it_was_given_and_a_write_there_with_its_digest_is_taken(fleet) -> None:
-    """The digest rule reads the path decoded, and only reads it: a path goes as it was given, never decoded and never
-    escaped again, so a % is no refusal of its own (card B28). The fake routes it as Proxmox does."""
+# Spellings of a configuration's path Proxmox routes to its write, and of others it does not, run as Perl from its own
+# source on a lane (review/code/B28.md 1 and 2).
+PROXMOX_CONFIG = [
+    "9010%2Fconfig",
+    "9010//config",
+    "9010/config",
+    "9010/config/",
+    "9010/config//",
+    "9010/confi%67",
+    "9010/%63onfig",
+    "9010/%63%6F%6e%66%69%67/",
+    "9010/config%2F",
+    "9010/config%0A",
+    "9010/config%0a",
+    "9010/confi%67%0A",
+    "9010/config/%0A",
+    "9010/config%2F%0A",
+    "9010/config?x=1",
+    "9010/config?",
+    "9010/config#x",
+    "9010/config#",
+]
+PROXMOX_OTHER = [
+    "9010/config/.",
+    "9010/config%252F",
+    "9010/config%00",
+    "9010/config;x",
+    "9010/CONFIG",
+    "9010/%C3%A7onfig",
+    "9010/config%0D",
+    "9010/config%20",
+    "9010/config%0A%0A",
+    "9010/resize",
+    "9010/status/start",
+]
+
+
+@pytest.mark.parametrize(
+    ("path", "config"), [(path, True) for path in PROXMOX_CONFIG] + [(path, False) for path in PROXMOX_OTHER]
+)
+def test_the_digest_rule_reads_a_path_as_proxmox_routes_it(path, config) -> None:
+    """Proxmox ends a path at its first ? or #, decodes it whole, drops one last newline (its pattern's bare $) and
+    splits it on runs of /: each spelling it routes to a configuration's write is one, and no other."""
+    assert pve_client._config_path(f"nodes/pve/qemu/{path}") is config
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT", "POST", "DELETE"])
+@pytest.mark.parametrize(
+    ("path", "held"),
+    [
+        ("nodes/pve/qemu/9010/config%0A", "'%'"),
+        ("nodes/pve/qemu/9010/config?x=1", "'?'"),
+        ("nodes/pve/qemu/9010/config#x", "'#'"),
+        ("nodes/pve/qemu/9010/config%2F", "'%'"),
+        ("nodes/pve/qemu/9010/confi%67", "'%'"),
+        ("nodes/pve/qemu/9010%2Fconfig", "'%'"),
+        ("nodes/pve/qemu/9010/status/current?", "'?'"),
+        ("nodes/pve/qemu/9010/config%3F?x#", "'%' and '?' and '#'"),
+    ],
+)
+def test_a_path_with_a_percent_a_question_mark_or_a_hash_is_refused_by_name_with_nothing_sent(
+    fleet, method, path, held
+) -> None:
+    """Proxmox reads such a path otherwise than it is written, and a write there may reach a configuration's with no
+    digest (review/code/B28.md 1): refused whatever the method, with a digest or without, naming what it held and no
+    value. No path the client builds holds one."""
     with fleet.client() as client:
         digest = client.config("pve", 9010).digest
-        client._send("PUT", "nodes/pve/qemu/9010/confi%67", 9010, form={"description": "escaped", "digest": digest})
-        assert client.config("pve", 9010).description == "escaped"
-    assert fleet.writes() == [("PUT", "nodes/pve/qemu/9010/confi%67")]
+        before = len(fleet.asked())
+        for form in (None, {"description": "late"}, {"description": "late", "digest": digest}):
+            with pytest.raises(ValueError) as refused:
+                client._request(method, path, form=form)
+            assert str(refused.value) == (
+                "a path sent to Proxmox holds no '%', '?' or '#', which Proxmox reads otherwise than it is written:"
+                f" this one held {held}, and nothing was sent"
+            )
+            if method in ("PUT", "POST"):
+                with pytest.raises(ValueError, match="holds no '%'"):
+                    client._send(method, path, 9010, form=form)
+        assert len(fleet.asked()) == before
+        assert client.config("pve", 9010).description != "late"
+    assert fleet.writes() == []
+
+
+def test_the_digest_rule_is_one_function_every_reader_of_it_calls(fleet, monkeypatch, tmp_path) -> None:
+    """The client's refusal, the fleet's end (harness.digestless) and the scan of client.py each ask
+    client._config_path, and restate none of it: a reading changed there is changed in all three (review/code/B28.md
+    2). Here the rule is made to take a resize's path for a configuration's alone."""
+    asked = []
+
+    def rule(path: str) -> bool:
+        asked.append(path)
+        return path.rstrip("/").endswith("/resize")
+
+    monkeypatch.setattr(pve_client, "_config_path", rule)
+    with fleet.client() as client:
+        with pytest.raises(ValueError, match="sends the digest"):
+            client._request("PUT", "nodes/pve/qemu/9010/resize", form={"disk": "scsi0", "size": "+1G"})
+    assert "nodes/pve/qemu/9010/resize" in asked
+    log = tmp_path / "read" / "pve"
+    log.mkdir(parents=True)
+    sent = [
+        {"method": "PUT", "path": f"/api2/json/nodes/pve/qemu/9010/{last}", "params": {}, "agent": pin.USER_AGENT}
+        for last in ("config", "resize")
+    ]
+    log.joinpath("calls.log").write_text("".join(json.dumps(entry) + "\n" for entry in sent))
+    assert digestless(tmp_path / "read") == [sent[1]]
+    for source, found in (
+        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/resize", v)', (["w"], ["w"])),
+        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/config", v)', ([], [])),
+    ):
+        assert _config_puts_without_digest(source) == found
 
 
 @pytest.mark.parametrize(
