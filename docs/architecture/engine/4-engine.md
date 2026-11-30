@@ -738,8 +738,12 @@ line that answers it, exit 1. In the run, the live view made first:
   started waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in
   this engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
   forward's verdict decides, as below. `sudo -n` is asked in a step of its own; where it works Remote Control's path
-  unit, then its service, are stopped where active (`systemctl` as root), and started again in reverse on a VM kept; a
-  sudo or a pause that fails fails nothing. Then `guest/export.py`'s `save`, as the machine's user, into
+  unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails fails nothing.
+  **Every end that keeps a VM whose units the pause stopped starts them again**, in reverse, before a VM this run
+  started is stopped again: a save that fails, a Ctrl-C during the save or the release, and a release, a stop or a
+  deletion that fails before the VM's stop has ended (a VM stopped gets them back at its next boot). A resume that
+  fails, and a pause a Ctrl-C cut short and still running 10 s on (what it stopped then not known), are said with `aw
+  deploy <name> --only configure`, which starts Remote Control, as the VM's `remote_control` NEXT STEPS line. Then `guest/export.py`'s `save`, as the machine's user, into
   `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
   changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
   memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted, with
@@ -776,7 +780,9 @@ line that answers it, exit 1. In the run, the live view made first:
   record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
   deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM with no
   address, unreached or whose `sudo -n` fails is saved where the save is on, then deleted unreleased, said with what
-  stays; so is one deleted with `destroy_release: false`. A Ctrl-C ends a release step as it ends the save's.
+  stays; so is one deleted with `destroy_release: false`. A Ctrl-C ends a release step as it ends the save's, and
+  Remote Control is started again as above; each step's work is made only when the step runs, so a Ctrl-C leaves none
+  unawaited.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -821,7 +827,9 @@ going on; each step's read lost, timed out or exiting 1, said could not be read 
 VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one already gone said so, and one whose
 `DELETE` met a 503 or no answer read again, deleted where it is then gone; a node ID Tailscale does not give, the API
 never asked; the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased;
-`destroy_release: false` said with what stays; and the release's stage alone, with the save off.
+`destroy_release: false` said with what stays; the release's stage alone, with the save off; and a Ctrl-C during each
+release step and during its pause, and a stop that fails after the release, the VM kept with Remote Control started
+again and no warning of work never awaited, a resume that fails and a pause cut short said with the configure.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
