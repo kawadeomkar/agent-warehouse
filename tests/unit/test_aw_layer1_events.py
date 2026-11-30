@@ -14,12 +14,13 @@ name and split by an escape sequence, is in no event, no text log, no record and
 holding what JSON escapes, in a message or a loop's item that is a mapping or a list, is struck in every form; of two
 secrets one inside the other the longer is struck whole; a value Ansible itself holds secret, in no redaction list, is
 masked by ansible-core's mask_secrets() in a play's and a task's name, a message and an exception, on the pipe, in
-emit's events and in the run's own text log, and is the mask alone where the masking fails; one machine's steps and its
-end carry the one key, its identity, that the run's record names, with the name a person chose beside it; a control
-sequence reaches the text log as plain text; a diff is written only in a run given --diff, and never for a no_log task;
-the pipe closed by its reader ends the writing and the play goes on without a traceback; a listener that fails ends the
-child; and the reader's own rules - a line that is no event, one too long, a line cut at the pipe's end, the counts, the
-fields kept - on lines of the test's own."""
+emit's events and in the run's own text log, and is the mask alone where the masking fails, said once; the callback's
+own words are never masked, so a short registered value leaves every event and the recap's counts whole; one machine's
+steps and its end carry the one key, its identity, that the run's record names, with the name a person chose beside it;
+a control sequence reaches the text log as plain text; a diff is written only in a run given --diff, and never for a
+no_log task; the pipe closed by its reader ends the writing and the play goes on without a traceback; a listener that
+fails ends the child; and the reader's own rules - a line that is no event, one too long, a line cut at the pipe's end,
+the counts, the fields kept - on lines of the test's own."""
 
 from __future__ import annotations
 
@@ -776,6 +777,7 @@ def test_the_callback_and_the_reader_agree_on_the_variable_and_the_kinds() -> No
     callback = _callback_module()
     assert callback.VARIABLE == layer1.EVENTS_VARIABLE
     assert callback.KINDS == events.KINDS
+    assert callback.MASKING == events.MASKING and callback.MASK in events.NOT_MASKED
     assert CALLBACK_FILE.is_file() and callback.CallbackModule.CALLBACK_NAME == layer1.CALLBACK
 
 
@@ -815,13 +817,13 @@ def _drained(reading: int) -> list[dict]:
     return [json.loads(line) for line in data.splitlines() if line]
 
 
-def test_every_string_the_callback_writes_passes_through_masked(monkeypatch) -> None:
+def test_every_string_ansible_hands_the_callback_passes_through_masked_and_its_own_words_do_not(monkeypatch) -> None:
     callback, made_callback, reading, writing = _in_process(monkeypatch)
     try:
         assert callback.masked(VISIBLE) == VISIBLE
         monkeypatch.setattr(callback, "masked", lambda text: text.upper())
         made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
-        assert _drained(reading) == [{"event": "PLAY", "name": VISIBLE.upper()}]
+        assert _drained(reading) == [{"event": "play", "name": VISIBLE.upper()}]
     finally:
         os.close(reading)
         os.close(writing)
@@ -844,9 +846,31 @@ def test_masked_is_the_locked_ansible_core_s_mask_secrets_over_every_secret_it_r
         os.close(writing)
 
 
-def test_a_string_the_masking_fails_on_is_written_as_the_mask_alone(monkeypatch) -> None:
-    """mask_secrets() raises where its matching fails, never saying the value: the string is written as the mask
-    alone, so that what Ansible holds secret is never written unmasked and the event is still written."""
+class _Stats:
+    """Ansible's stats of one host, as the recap hook reads them."""
+
+    processed = {IDENTITY: 1}
+
+    def summarize(self, host: str) -> dict:
+        return {"ok": 2, "changed": 1, "unreachable": 0, "failures": 1, "skipped": 0, "rescued": 0, "ignored": 0}
+
+
+def _read_back(made: jobs.Job, lines: list[dict]) -> tuple[list[jobs.Event], events.Heard]:
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    reader = events.Heard(made, IDENTITY, "alpha")
+    for line in lines:
+        reader.hand(json.dumps(line).encode() + b"\n")
+    return heard, reader
+
+
+def test_a_masking_that_fails_writes_the_mask_is_said_once_and_leaves_the_kinds_and_the_recap_whole(
+    made, monkeypatch
+) -> None:
+    """mask_secrets() raises where its matching fails, never saying the value: each string Ansible handed over is
+    written as the mask alone, so that nothing it holds secret is written unmasked; the callback's own words (the kind,
+    the recap's count names) stay whole, so the reader still hears the recap and configure, which says NO_RECAP only
+    where no recap was heard, does not blame a look-alike callback; and the failure is said once, as itself."""
     callback, made_callback, reading, writing = _in_process(monkeypatch)
 
     def fails(text, **given):
@@ -854,12 +878,61 @@ def test_a_string_the_masking_fails_on_is_written_as_the_mask_alone(monkeypatch)
 
     try:
         monkeypatch.setattr(callback, "mask_secrets", fails)
-        assert callback.masked(VISIBLE) == callback.MASK
         made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
-        assert _drained(reading) == [{"event": callback.MASK, "name": callback.MASK}]
+        made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
+        made_callback.v2_playbook_on_stats(_Stats())
+        lines = _drained(reading)
     finally:
         os.close(reading)
         os.close(writing)
+    mask = callback.MASK
+    assert lines == [
+        {"event": "fault", "hook": callback.MASKING, "error": "RuntimeError"},
+        {"event": "play", "name": mask},
+        {"event": "play", "name": mask},
+        {"event": "stats", "hosts": {mask: _Stats().summarize(IDENTITY)}},
+    ]
+    heard, reader = _read_back(made, lines)
+    assert [(event.text, event.data["status"]) for event in heard[:3]] == [
+        (events.NOT_MASKED.format(hook=callback.MASKING, error="RuntimeError"), "fault"),
+        (mask, "play"),
+        (mask, "play"),
+    ]
+    assert reader.counts == events.Counts(failed=1, unreachable=0, changed=1, recap=True)
+
+
+def test_a_short_registered_value_in_the_callback_s_own_words_leaves_the_kinds_and_the_recap_whole(
+    made, root, tmp_path
+) -> None:
+    """ansible-core masks a registered value wherever it is, inside a word too: a value as short as "e" is in every
+    kind of event and every count's name, which are the callback's own words and are written whole, so the reader
+    hears every event and reads the recap's counts right; a name Ansible handed over is masked."""
+    alpha = _alpha(root)
+    play = tmp_path / "play.yml"
+    play.write_text(
+        json.dumps(
+            [
+                {
+                    "name": "plays {{ 'e' | register_secret }}",
+                    "hosts": "all",
+                    "gather_facts": False,
+                    "tasks": [
+                        _command("changes", alpha, "true"),
+                        {"name": "stops", "ansible.builtin.fail": {"msg": "stopped"}},
+                    ],
+                }
+            ]
+        )
+    )
+    heard = _heard(made, tmp_path / "text.log")
+    ended = _run(made, alpha, play)
+    assert ended.status != 0
+    assert ended.counts == events.Counts(failed=1, unreachable=0, changed=1, recap=True)
+    statuses = _statuses(heard)
+    assert "unreadable" not in statuses and statuses[0] == "play" and statuses[-1] == "recap", statuses
+    assert statuses.count("task") == 2 and statuses.count("failed") == 1, statuses
+    mask = _callback_module().MASK
+    assert heard[0].text == f"plays {mask}" and heard[-1].data["counts"]["changed"] == 1
 
 
 def test_a_fault_of_a_hook_is_written_as_an_event_and_a_closed_pipe_ends_the_writing(monkeypatch) -> None:

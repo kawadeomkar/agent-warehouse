@@ -18,15 +18,18 @@ only in a run given --diff (F21's --check --diff), never for a task's own `diff:
 written as an event of its own (`fault`, the hook and the error's type, no words of it), so that a result never
 vanishes unseen, which Ansible's default of a warning for a failing callback would let happen.
 
-A result's message, its item and its output are written as the values they are: a string as a string, and a mapping or
-a list as one, never as JSON text inside a string, whose escaping (a quote, a backslash, a line break, a character
-outside ASCII) would hide a secret in it from the run's strike by its exact text. Each string, a mapping's keys among
-them, passes through `masked`, ansible-core's mask_secrets(), which puts MASK for every secret Ansible registered (a
-become password, a value a module's no_log argument received, a value given register_secret), wherever it is. A
-string longer than STRING_MOST keeps its end from the first line break inside it, never a part of a line, so that no
-secret is cut in two before the run strikes it by its exact value; one with no line break there is left out, said by its
-length. The run strikes every string of the structure of every secret it opened and makes it plain, and only then makes
-the structure text (events.py): this module writes, and decides nothing of what a person reads.
+A result's message, its item and its output are written as the values they are: a string as a string, and a mapping or a
+list as one, never as JSON text inside a string, whose escaping (a quote, a backslash, a line break, a character outside
+ASCII) would hide a secret in it from the run's strike by its exact text. Each string Ansible handed over, a mapping's
+keys among them, passes through `masked`, ansible-core's mask_secrets(), which puts MASK for every secret Ansible
+registered (a become password read by the command line, a value a module's no_log argument received, a value given
+register_secret), wherever it is; this module's own words (OWN: an event's kind, a recap's count names, a fault's
+fields) are written as they are. A masking that fails writes MASK for that string, and is said once as a fault of its
+own (hook MASKING). A string longer than STRING_MOST keeps its end from the first line break inside it, never a part of
+a line, so that no secret is cut in two before the run strikes it by its exact value; one with no line break there is
+left out, said by its length. The run strikes every string of the structure of every secret it opened and makes it
+plain, and only then makes the structure text (events.py): this module writes, and decides nothing of what a person
+reads.
 
 Writing is under a lock, since Ansible calls a callback from its main thread and its results thread. A pipe whose
 reader has gone (EPIPE) ends the writing, and the play goes on, unheard and without a traceback; any other error writing
@@ -65,14 +68,18 @@ STRING_MOST = 256 * 1024
 WARNINGS_MOST = 20
 CHAIN_MOST = 10
 MASK = "$REDACTED$"
+MASKING = "mask_secrets"
+OWN = ("event", "hook", "error", "hosts")
+_UNMASKED = []
 
 
 def masked(text):
     """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK; MASK alone
-    where the masking fails."""
+    where the masking fails, the error's type kept in _UNMASKED for the callback to say."""
     try:
         return mask_secrets(text, mask_placeholder=MASK)
-    except Exception:
+    except Exception as error:
+        _UNMASKED.append(type(error).__name__)
         return MASK
 
 
@@ -202,17 +209,22 @@ class CallbackModule(CallbackBase):
         os.set_inheritable(self._fd, False)
         self._lock = threading.Lock()
         self._diff = bool(context.CLIARGS.get("diff", False))
+        self._unmasked_said = False
 
     # ---------------------------------------------------------------- the pipe ----
 
     def _write(self, event):
-        # The event's own fields as they are; every value written as JSON keeps it, its strings masked.
-        written = {field: _written(value) for field, value in event.items()}
+        # What Ansible handed over masked, this module's own words (OWN) as they are.
+        written = {field: value if field in OWN else _written(value) for field, value in event.items()}
         line = json.dumps(written, ensure_ascii=True, separators=(",", ":"), default=str) + "\n"
-        data = memoryview(line.encode("ascii"))
         with self._lock:
             if self._fd is None:
                 return
+            if _UNMASKED and not self._unmasked_said:
+                self._unmasked_said = True
+                said = {"event": "fault", "hook": MASKING, "error": _UNMASKED[0]}
+                line = json.dumps(said, ensure_ascii=True, separators=(",", ":")) + "\n" + line
+            data = memoryview(line.encode("ascii"))
             try:
                 while data:
                     data = data[os.write(self._fd, data) :]
@@ -332,5 +344,5 @@ class CallbackModule(CallbackBase):
     def v2_playbook_on_stats(self, stats):
         hosts = {}
         for host in sorted(stats.processed):
-            hosts[host] = {key: int(value) for key, value in stats.summarize(host).items()}
+            hosts[_key(host)] = {key: int(value) for key, value in stats.summarize(host).items()}
         self._write({"event": "stats", "hosts": hosts})
