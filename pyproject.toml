@@ -92,6 +92,7 @@ markers = [
 preset = "strict"
 python-version = "3.13"
 search-path = ["lib"]
+enabled-ignores = ["pyrefly"]
 project-includes = [
     "lib/claude_vm/schema",
     "lib/claude_vm/cli",
@@ -105,6 +106,10 @@ project-includes = [
     "lib/claude_vm/control",
     "lib/claude_vm/secret.py",
     "tools/aw",
+    "tools/aw-mcp",
+    "tools/comments",
+    # The modules the new engine reuses in place that pass the preset: a list that only grows.
+    "lib/claude_vm/store.py",
 ]
 # The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
 # that makes it pass. tests/unit/test_aw_types.py holds it.
