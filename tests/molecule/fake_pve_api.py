@@ -80,7 +80,8 @@ the same way. A pool a guest is a member of exists too, made or not, as it did
 before these routes. A refusal is a 500 with Proxmox's sentence, after the
 label Proxmox gives it ("update pools failed: VM 9010 is already a pool
 member"). One difference, on purpose: the fake keeps a guest's pool on the
-guest, so it refuses a VMID it holds no guest for, which Proxmox would take.
+guest, so it refuses a VMID it holds no guest for, which Proxmox's source would
+take (experiment 6 put no such VMID in a pool).
 
 Users, roles, ACL entries and tokens are made as pve-access-control's API2
 modules make them: POST /access/users (userid, expire), POST /access/roles
@@ -279,7 +280,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote
+from urllib.parse import unquote, unquote_plus
 
 # What Proxmox VE 9.2 answered in experiment 6 (VE 9.2.21, 2026-11-22), each constant with the case of the result it
 # came from (card A21); where the host did not settle one, it is the reading of Proxmox's source - qemu-server's
@@ -346,6 +347,10 @@ NO_SUCH_STORAGE = "storage '{storage}' does not exist"
 STORAGE_NOT_ON_NODE = "storage '{storage}' is not available on node '{node}'"
 STORAGE_NOT_SHARED = "can't clone to non-shared storage '{storage}'"
 DISK_NOT_SHARED = "can't clone VM to node '{node}' (VM uses local storage)"
+# A linked clone that names a storage, which clone_vm dies on before it checks a storage: a 500, the source's reading,
+# as experiment 6 sent a linked clone no storage (outside/two-storages), and the words a VE 8 host said to today's
+# proxmox_vm_full_clone: false before present.yml left the storage out.
+LINKED_STORAGE = "parameter 'storage' not allowed for linked clones"
 # A request of a token made through /access that lacks a privilege, under enforcement (PUT /api2/json/fake/enforce):
 # the path and the privilege, or each of two that would do joined by "|" (reads/full's content of local); and for the
 # or of two paths, a clone's VM.Allocate on its pool's or on its new VM's, and for a token's call on tokens, the words
@@ -718,6 +723,22 @@ def privileges(token_id, path):
 def split_list(raw):
     """A list parameter as Proxmox splits one (PVE::Tools::split_list): on commas, semicolons and white space."""
     return [item for item in re.split(r"[,;\s]+", raw or "") if item]
+
+
+def decode_urlencoded(data):
+    """A form as pve-http-server's decode_urlencoded reads a body or a query (review 12, A28.md): its fields split on
+    & or ;, each value cut at its next =, then decoded; a key sent twice, its first value."""
+    form = {}
+    for field in filter(None, re.split(r"[&;]", data)):
+        key, _, value = field.partition("=")
+        form.setdefault(unquote_plus(key), unquote_plus(value.partition("=")[0]))
+    return form
+
+
+def deleted_keys(raw):
+    """The keys a configuration write's delete names, none where Perl reads it false, "0" too (update_vm_api's
+    !$delete_str: review 12, A28.md)."""
+    return [] if raw == "0" else split_list(raw)
 
 
 def truthy(raw):
@@ -1178,15 +1199,13 @@ def on_storage(volume, storage):
 class Handler(BaseHTTPRequestHandler):
     def _params(self):
         length = int(self.headers.get("Content-Length") or 0)
-        # As pve-http-server reads a form, & or ; between its fields.
-        body = (self.rfile.read(length).decode() if length else "").replace(";", "&")
-        query = self.path.partition("?")[2].replace(";", "&")
-        params = {k: v[0] for k, v in parse_qs(body).items()}
-        params.update({k: v[0] for k, v in parse_qs(query).items()})
+        body = decode_urlencoded(self.rfile.read(length).decode() if length else "")
+        query = decode_urlencoded(self.path.partition("?")[2])
+        params = {k: v for k, v in body.items() if v}
+        params.update({k: v for k, v in query.items() if v})
         # The form as Proxmox reads it, a key sent with an empty value kept: what a made token's write is held by
         # (_keys, NO_OPTIONS). Every other answer reads params, whose blank values are dropped, as it always did.
-        self.form = {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items()}
-        self.form.update({k: v[0] for k, v in parse_qs(query, keep_blank_values=True).items()})
+        self.form = body | query
         return params
 
     def _held(self):
@@ -1337,12 +1356,12 @@ class Handler(BaseHTTPRequestHandler):
         """The configuration's keys a write sends or deletes, as Proxmox checks them: every key of the form but digest
         and delete, one sent with an empty value too, and each key delete names (qemu-server's update_vm_api, which
         checks every key of %$param)."""
-        return {key for key in form if key not in ("digest", "delete")} | set(split_list(form.get("delete")))
+        return {key for key in form if key not in ("digest", "delete")} | set(deleted_keys(form.get("delete")))
 
     def _no_options(self):
         """Whether a configuration's write of a made token sends no key and deletes none, digest aside, which
-        update_vm_api refuses (NO_OPTIONS) whatever the token holds: an empty delete is none."""
-        return self.made and not set(self.form) - {"digest", "delete"} and not self.form.get("delete")
+        update_vm_api refuses (NO_OPTIONS) whatever the token holds: an empty delete is none, and delete=0."""
+        return self.made and not set(self.form) - {"digest", "delete"} and not deleted_keys(self.form.get("delete"))
 
     @staticmethod
     def _named(kind, parts, params):
@@ -1686,7 +1705,7 @@ class Handler(BaseHTTPRequestHandler):
             ENFORCE["on"] = int(truthy(params.get("on", "1")))
             return self._reply(200, dict(ENFORCE))
         # The first node makes a call's declared check before it sends the request on, to a node that is down too,
-        # which then answers 595 (review 12, A28.md 1).
+        # which then answers 595 (review 12, A28.md 1): the source's reading, as experiment 6's host had one node.
         if self.enforced and parts[:1] != ["fake"]:
             refused = self._refusal(method, parts, params)
             if refused:
@@ -2078,7 +2097,7 @@ class Handler(BaseHTTPRequestHandler):
 
             def written():
                 # PVE removes a setting through `delete`, a comma-separated list of
-                # keys - not by sending it blank. parse_qs drops blank values, so a
+                # keys - not by sending it blank. params drops blank values, so a
                 # fixture that sent `net0=` used to leave the NIC in place and pass
                 # as if it had removed it.
                 for key in filter(None, (k.strip() for k in params.pop("delete", "").split(","))):
@@ -2127,7 +2146,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(500, None, CLONE_EXISTS.format(newid=newid))
             # As Proxmox: a linked clone shares its template's storage, and names none.
             if str(params.get("full", "")) == "0" and "storage" in params:
-                return self._reply(400, None, "Parameter verification failed")
+                return self._reply(500, None, LINKED_STORAGE)
             if refused := clone_refusal(vm, node, params):
                 return self._reply(500, None, refused)
             if held is not None:
