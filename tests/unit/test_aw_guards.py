@@ -871,15 +871,16 @@ def test_the_scan_for_a_run_of_tools_aw_sees_each_way(source, runs) -> None:
 # run_module or pytester's runs, in the test's own process or a -c program's. A start the scan cannot see: a program's
 # name built in pieces, one passed to a helper of another file that does not name pytest, or `just test` run by a test.
 RUNS_PYTEST = re.compile(r"(?<![\w-])-m\s*py\.?test(?![\w.-])")
-# pytest as a command line's program: its first word, or the word after a line break or a shell's ;, &, |, (, `, {
-# or !, or after exec, env, nohup, command, env-run, then, do, else, time, xargs or timeout and its time, with any
-# variables set before it.
+# pytest as a command line's program, quoted or not: its first word, or the word after a line break or a shell's ;,
+# &, |, (, `, { or !, or after a shell's -c, or after if, elif, while, until, then, do, else, exec, env, nohup, nice,
+# command, env-run, time, xargs or timeout, each with its options and timeout its time, with any variables set before.
 PYTEST_FIRST = re.compile(
-    r"(?:\A|[\n;&|(`{!]|(?<![\w-])(?:exec|env|nohup|command|env-run|then|do|else|time|xargs|timeout\s+\S+)(?=\s))"
-    r"\s*(?:\w+=\S*\s+)*(?:\S*/)?py\.?test(?=[\s;&|)`}]|\Z)"
+    r"(?:\A|[\n;&|(`{!]|(?<![\w-])(?:-c|if|elif|while|until|then|do|else|exec|env|nohup|nice|command|env-run|time"
+    r"|xargs|timeout)(?=\s)(?:\s+-\S+(?:\s+[^\s-]\S*)?)*(?:\s+\d\S*)?)"
+    r"\s*(?:\w+=\S*\s+)*[\"']?(?:\S*/)?py\.?test(?=[\"'](?!\w)|[\s;&|)`}]|\Z)"
 )
 # pytest run in a Python program a string holds, a -c program's.
-IN_TEXT = re.compile(r"(?<![\w.])(?:pytest\.main|console_main)\(|\brun_module\(\s*[\"']py\.?test[\"']")
+IN_TEXT = re.compile(r"(?<![\w.])(?:pytest\.(?:console_)?main|console_main)\(|\brun_module\(\s*[\"']py\.?test[\"']")
 # A word that would give a child a --basetemp or the cache of its own, past the helper's.
 OWN_FOLDER = re.compile(
     r"(?<![\w-])--basetemp(?![\w-])|(?<![\w-])-p\s*=?\s*(?!no:)[\w.]*cacheprovider\b|\A[\w.]*cacheprovider\Z"
@@ -923,7 +924,7 @@ def _in_process(node: ast.Call, bound: set[str]) -> bool:
     module = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "mod_name")]
     return (
         _callee(node) in IN_PROCESS
-        or (_callee(node) == "main" and getattr(on, "id", "") == "pytest")
+        or (_callee(node) in ("main", "console_main") and getattr(on, "id", "") == "pytest")
         or (_callee(node) == "run_module" and any(_names_pytest(word, bound) for word in module))
     )
 
@@ -1088,6 +1089,26 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
         ('subprocess.run(harness.pytest_command(tmp_path, "-p", "cacheprovider"))', True),
         ('subprocess.run(harness.pytest_command(tmp_path, "-pcacheprovider"))', True),
         ('subprocess.run(harness.pytest_command(tmp_path, "-p", "no:cacheprovider"))', False),
+        ('subprocess.run("if pytest -q; then :; fi", shell=True)', True),
+        ('subprocess.run("if false; then :; elif pytest -q; then :; fi", shell=True)', True),
+        ('subprocess.run("while pytest -q; do :; done", shell=True)', True),
+        ('subprocess.run("until pytest -q; do :; done", shell=True)', True),
+        ('subprocess.run("env -i PATH=/usr/bin pytest -q", shell=True)', True),
+        ('subprocess.run("nice pytest -q", shell=True)', True),
+        ('subprocess.run("timeout -k 5 60 pytest -q", shell=True)', True),
+        ('subprocess.run("exec -a x pytest -q", shell=True)', True),
+        ('subprocess.run("xargs -n1 pytest < tests.txt", shell=True)', True),
+        ('_stand_in(bin, "pytest", "#!/bin/sh\\nif pytest -q; then exit 0; fi")', True),
+        ('_stand_in(bin, "pytest", \'exec "pytest" "$@"\')', True),
+        ('_stand_in(bin, "pytest", \'exec "/venv/bin/pytest" "$@"\')', True),
+        ('_stand_in(bin, "pytest", f\'exec "{venv}/bin/pytest" "$@"\')', True),
+        ("subprocess.run(\"sh -c 'pytest -q'\", shell=True)", True),
+        ("subprocess.run('sh -c \"pytest -q\"', shell=True)", True),
+        ('subprocess.run([sys.executable, "-c", "import pytest; pytest.console_main()"])', True),
+        ("pytest.console_main()", True),
+        ('assert ran, "if the run fails, pytest says why"', False),
+        ('NOTE = "nice to have: pytest-xdist, if pytests run"', False),
+        ('assert counted, "pytest\'s count"', False),
         ('runpy.run_module("json.tool")', False),
         (r'OWN = re.compile(r"(?<![\w-])--basetemp(?![\w-])|pytest\.main\(")', False),
         ('message = "the suite\\npytest-xdist runs it, as we do pytests"', False),
@@ -1117,23 +1138,36 @@ def test_the_scan_leaves_out_the_harness_s_one_way_alone() -> None:
 
 
 @pytest.mark.parametrize(
-    ("folder", "words"),
+    ("folder", "words", "refused"),
     [
-        ("the test's", ("--basetemp", "/tmp/shared")),
-        ("the test's", ("--basetemp=/tmp/shared",)),
-        ("the test's", ("-p", "cacheprovider")),
-        ("the test's", ("-pcacheprovider",)),
-        ("the test's", ("-p=_pytest.cacheprovider",)),
-        ("the checkout", ()),
-        ("the checkout's .cache", ("-q",)),
+        ("the test's", ("--basetemp", "/tmp/shared"), "--basetemp"),
+        ("the test's", ("--basetemp=/tmp/shared",), "--basetemp=/tmp/shared"),
+        ("the test's", ("-p", "cacheprovider"), "cacheprovider"),
+        ("the test's", ("-pcacheprovider",), "cacheprovider"),
+        ("the test's", ("-p=_pytest.cacheprovider",), "_pytest.cacheprovider"),
+        ("the test's", ("@words.txt",), "@words.txt"),
+        ("the checkout", (), ""),
+        ("the checkout's .cache", ("-q",), ""),
+        ("a link to the checkout", (), ""),
+        ("a way up to the checkout", (), ""),
     ],
 )
-def test_the_helper_refuses_a_folder_not_the_test_s_own_and_the_cache(tmp_path, folder, words) -> None:
-    """A --basetemp among the words wins over the helper's and deletes what it names, a cacheprovider brings the cache
-    back, and a folder in the checkout leaves a child's files there."""
-    where = {"the test's": tmp_path, "the checkout": REPO, "the checkout's .cache": REPO / ".cache"}[folder]
-    with pytest.raises(ValueError, match="its test's own"):
+def test_the_helper_refuses_a_folder_not_the_test_s_own_and_the_cache(tmp_path, folder, words, refused) -> None:
+    """A --basetemp among the words, or in an @file pytest reads words from, wins over the helper's and deletes what
+    it names, a cacheprovider brings the cache back, and a folder in the checkout, however it is reached, leaves a
+    child's files there. The refusal names what it refused, never the test's own folder."""
+    (tmp_path / "link").symlink_to(REPO)
+    where = {
+        "the test's": tmp_path,
+        "the checkout": REPO,
+        "the checkout's .cache": REPO / ".cache",
+        "a link to the checkout": tmp_path / "link",
+        "a way up to the checkout": tmp_path / os.path.relpath(REPO, tmp_path),
+    }[folder]
+    with pytest.raises(ValueError) as refusal:
         harness.pytest_command(where, *words)
+    said = str(refusal.value)
+    assert (refused in said and str(tmp_path) not in said) if refused else str(where) in said, said
     assert [*tmp_path.glob("basetemp-*"), *where.glob("basetemp-*")] == []
 
 
@@ -1147,9 +1181,10 @@ def test_says_its_folder(tmp_path):
 """
 
 
-def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path) -> None:
+@pytest.mark.parametrize("plugins", ["_pytest.cacheprovider"])
+def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path, plugins) -> None:
     """pytest deletes the folder --basetemp names, so each child's is new, made in the test's own; and it reads and
-    writes no cache."""
+    writes no cache, the cache blocked by both its names, so PYTEST_PLUGINS naming it in the child's env brings none."""
     (tmp_path / "test_child.py").write_text(CHILD_TEMP)
     (tmp_path / "kept").write_text("another's")
     first, second = (harness.pytest_command(tmp_path, "-q") for _ in range(2))
@@ -1160,7 +1195,7 @@ def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path
     ran = subprocess.run(
         [*first, "--rootdir", str(tmp_path), str(tmp_path / "test_child.py")],
         cwd=tmp_path,
-        env={**env, "SEEN": str(tmp_path / "seen")},
+        env={**env, "SEEN": str(tmp_path / "seen"), "PYTEST_PLUGINS": plugins},
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

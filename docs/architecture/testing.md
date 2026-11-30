@@ -178,13 +178,15 @@ pytest over `tests/unit/`, file by file:
   itself; only the modules `REVEALS` names, the transport and the SSH runner, read `reveal`, called or kept as an attribute, or named to
   `getattr` or `methodcaller`. And every pytest a test of the suite starts, an engine test's or one of today's, is
   started through `harness.pytest_command`, which gives it no cache and `--basetemp`, a new folder made in the test's
-  own, and refuses a folder in the checkout and words that name a `--basetemp` or bring the cache back. A syntax-tree
-  scan of every test file sees the helper's own start and refuses the others it can see: a call, an argv written out,
-  a command line in a string on any line of a script, a `-c` program's `pytest.main`, `run_module` or pytester's runs,
-  and a `--basetemp` or cache word past the helper. It cannot see a program's name built in pieces, one passed to a
-  helper of another file that does not name pytest, or `just test` run by a test. A pytest left to the temporary
-  folder every pytest of the account shares cleans it as it ends, beside every other test's child, and a race lost
-  there adds a warning to its summary; and pytest deletes the folder `--basetemp` names as it starts.
+  own, blocks the cache by both its names, and refuses a folder in the checkout however it is reached and words that
+  name a `--basetemp`, an `@file` of words or the cache. A syntax-tree scan of every test file sees the helper's own
+  start and refuses the others it can see: a call, an argv written out, a command line in a string on any line of a
+  script, quoted or not, after a shell's keyword or a command's options, a `-c` program's `pytest.main`,
+  `console_main` or `run_module`, pytester's runs, and a `--basetemp` or cache word past the helper. It cannot see a
+  program's name built in pieces, one passed to a helper of another file that does not name pytest, or `just test` run
+  by a test. A pytest left to the temporary folder every pytest of the account shares cleans it as it ends, beside
+  every other test's child, and a race lost there adds a warning to its summary; and pytest deletes the folder
+  `--basetemp` names as it starts.
 - **The hosts core** (`test_hosts_core.py`): the core in-process - which host, in its order, the names hyphenated, a
   refusal carrying the notes said before it; choosing and listing never open a vault or run a password script;
   `resolve` reads the environment it is given; the vault check decides and writes nothing; init, the switch and the
