@@ -286,8 +286,9 @@ changed, and gives the `destroy` line that deletes it under `destroy_allow_unrec
 token may not read is not read. A record's job that is no job's line (`pve/record.py`'s `JOB`, 16.4's `claims.py`)
 leaves the record unread, a problem line, never a `logs` line; another computer's run on a VM is said as a run from
 that computer since its start, with the `logs` line to run there. Its record gives what today's tags gave: its stage,
-its own repositories, whether it joined the tailnet, whether it was made with a size of its own; an unapplied change
-is shown "not known" while the record keeps no digest to compare, and the template
+its own repositories, whether it joined the tailnet, whether it was made with a size of its own, and whether an agent's
+run made it, each JSON row's `made_by_agent`; an unapplied change is shown "not known" while the record keeps no digest
+to compare, and the template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
 none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
 has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw
@@ -400,7 +401,18 @@ that follows it on. Before any child starts, the refusals of today's server hold
 guard (`main` with no tracked change, unless `aw mcp --any-branch`; none for a release, a clone of its tag, told by
 its `release.json` as `fleet/paths.py`'s `kind` tells it, 16.4), a change to what the server runs, `deploy`'s names
 and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
-`init`'s human gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
+`init`'s human gate. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
+default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
+call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts the rows
+whose `made_by_agent` is true: the mark the create writes in the VM's record from a job whose starter is a server's.
+Each name no row has is one the run would create, and where the count and those pass the cap the call is refused with
+the count, the cap and the setting's name, asking no one and starting nothing. The count is Proxmox's, so pruning the
+job folders leaves it, a VM destroyed lowers it, and one whose notes a person edited so that the mark is gone is a
+person's; it is the named host's alone, so another host that does not answer stops nothing, and a host whose VMs
+cannot be read refuses only a deploy that may create a VM there, saying why. The setting is one no agent may change
+(its row's `agent` is false). It guards the tools alone: an agent with a shell runs `aw deploy`
+as the person, and two calls read at once may each pass, since the count is read before the run takes its locks. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
 with each changing verb's handler a scripted run through `runs.run`.
 
 **The two gates: `destroy` and `settings_set`.** Today's two gates, over the program (`mcp/confirm.py`'s code and

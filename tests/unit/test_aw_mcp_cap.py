@@ -1,0 +1,185 @@
+"""The cap on the VMs agents' runs may create on a host (lib/claude_vm/cli/mcp_runs.py's cap_refusal;
+docs/architecture/engine/3-cli.md, "The cap on what agents create").
+
+Before the agents' server starts a deploy that may create a VM, it reads agents_vm_cap (aw settings) and the named
+host's VMs (aw status --json --only vms), each a child, and counts the rows whose record says an agent's run made them:
+past the cap it refuses, naming the setting, the count and the cap, before any job is made. Held here through
+tools/aw-mcp, with test_aw_mcp_jobs.py's stand-in aw, whose status and settings are the program's own, against the
+fake Proxmox of E4's whole fleet; and cap_refusal alone for what the fake cannot easily say (a host not read).
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+import urllib.parse
+
+import pytest
+from aw_kit import run_aw
+from fleet_fixture import HOST, NODE, recorded, refusing_ssh, whole_fleet
+from harness import _pve, _pve_vm, fake_fleet
+from pki import proxmox_pki
+from test_aw_mcp_jobs import _calls, _said, _text, made_world
+
+from claude_vm.cli import mcp_runs
+from claude_vm.fleet import registry
+from claude_vm.runs import job as jobs
+from claude_vm.schema.words import PLACEHOLDER, Line
+
+# The fake's alpha, beta and gamma, and three more: five made by agents' runs, and zeta a person's.
+MORE = ((9013, "delta"), (9014, "epsilon"), (9015, "zeta"))
+AGENTS = (9010, 9011, 9012, 9013, 9014)
+PERSON = 9015
+DEFAULT = 5
+
+
+@pytest.fixture
+def capped(home, tmp_path, engine_guard):
+    """E4's whole fleet against the fake with five VMs an agent's run made and one a person's, and the agents' server's
+    world over it: (world, the fake's address)."""
+    pki = proxmox_pki(tmp_path / "pki", key_usage=True)
+    directory = tmp_path / "fake"
+    directory.mkdir()
+    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
+        whole_fleet(home, base, directory, pki)
+        for vmid, name in MORE:
+            _pve_vm(base, vmid, name)
+        recorded(base, AGENTS, made_by_agent=True)
+        recorded(base, (PERSON,))
+        engine_guard.first_on_path(refusing_ssh(home))
+        with made_world(tmp_path, home) as world:
+            (world.control / "settings.json").unlink()
+            yield world, base
+
+
+def _destroyed(base: str, vmid: int) -> None:
+    """vmid deleted in the fake, once its task has ended."""
+    upid = _pve(base, "DELETE", f"nodes/{NODE}/qemu/{vmid}")["data"]
+    path = f"nodes/{NODE}/tasks/{urllib.parse.quote(upid, safe='')}/status"
+    end = time.monotonic() + 30
+    while _pve(base, "GET", path)["data"].get("status") != "stopped":
+        assert time.monotonic() < end, f"VM {vmid}'s deletion did not end"
+        time.sleep(0.1)
+
+
+def _started(world) -> list[list[str]]:
+    """The command line of each detached run the server started."""
+    return [each["argv"] for each in world.notes("program") if "--detach" in each["argv"]]
+
+
+def _status_hosts(world) -> list[str | None]:
+    """The host each status read the server asked for itself names, None where it names none: each a VMs' JSON read."""
+    found = []
+    for each in world.notes("program"):
+        argv = each["argv"]
+        if argv[:1] == ["status"]:
+            assert {"--json", "--only", "vms"} <= set(argv) and len(argv) in (4, 6), argv
+            found.append(argv[argv.index("--host") + 1] if "--host" in argv else None)
+    return found
+
+
+def _refused(result, made: int, cap: int) -> str:
+    text = _text(result)
+    assert result.is_error, text
+    assert f"agents' runs made {made} of the VMs there now, and agents_vm_cap is {cap}" in text, text
+    assert _said(Line("settings", {"name": "agents_vm_cap", "value": PLACEHOLDER})) in text, text
+    return text
+
+
+def test_a_sixth_create_is_refused_before_any_job_and_neither_a_person_s_vm_nor_the_jobs_count(capped) -> None:
+    """Five VMs an agent's run made and a person's: a sixth is refused before any job folder is made, with the count,
+    the cap and the setting; a deploy of a VM that exists creates nothing and runs; the job folders pruned, the count is
+    Proxmox's and the next create is refused still. The status read is the current host's, or the one named."""
+    world, _ = capped
+    before = len(jobs.listed(world.jobs_dir))
+    (sixth,) = _calls(world, ("deploy", {"names": ["eta"]}))
+    assert "eta" in _refused(sixth, DEFAULT, DEFAULT)
+    assert len(jobs.listed(world.jobs_dir)) == before and _started(world) == []
+    (existing,) = _calls(world, ("deploy", {"names": ["alpha"]}))
+    assert not existing.is_error, _text(existing)
+    (started,) = _started(world)
+    assert "alpha" in started and "eta" not in started, started
+    assert [each["verb"] for each in world.notes("run")] == ["deploy"]
+    assert _status_hosts(world) == [None, None]
+    assert len(jobs.listed(world.jobs_dir)) == before + 1
+    shutil.rmtree(world.jobs_dir)
+    named, unknown = _calls(
+        world, ("deploy", {"names": ["eta"], "host": HOST}), ("deploy", {"names": ["eta"], "host": "attic"})
+    )
+    _refused(named, DEFAULT, DEFAULT)
+    assert _status_hosts(world)[2:] == [HOST, "attic"]
+    assert unknown.is_error and "attic" in _text(unknown), _text(unknown)
+    assert len(_started(world)) == 1 and not world.jobs_dir.exists()
+
+
+def test_a_vm_an_agent_made_destroyed_lets_the_next_create_run(capped) -> None:
+    """One of the five destroyed in Proxmox: four of the VMs there now, and the next create runs; the person's VM is
+    never one of them, or the cap would hold at five still."""
+    world, base = capped
+    _destroyed(base, AGENTS[-1])
+    (made,) = _calls(world, ("deploy", {"names": ["eta"]}))
+    assert not made.is_error, _text(made)
+    (started,) = _started(world)
+    assert "eta" in started, started
+    (beyond,) = _calls(world, ("deploy", {"names": ["eta", "theta"]}))
+    _refused(beyond, DEFAULT - 1, DEFAULT)
+
+
+def test_a_cap_of_0_is_no_cap_and_reads_no_vms(capped, home) -> None:
+    """agents_vm_cap at 0 is no cap (D4's reading, the report's "0 for none" as run_detached_limit's): the sixth create
+    runs, and the server asks status nothing."""
+    world, _ = capped
+    ran = run_aw("settings", "agents_vm_cap", "--value", "0", home=home)
+    assert ran.returncode == 0, ran
+    (made,) = _calls(world, ("deploy", {"names": ["eta"]}))
+    assert not made.is_error, _text(made)
+    assert len(_started(world)) == 1
+    assert _status_hosts(world) == []
+
+
+def test_an_agent_may_not_change_the_cap(capped) -> None:
+    """The cap's row is one no agent may change, and the agents' server, asked to set it, sets nothing: the cap reads
+    five after."""
+    world, _ = capped
+    assert registry.row("agents_vm_cap").agent is False
+    (asked,) = _calls(world, ("settings_set", {"name": "agents_vm_cap", "value": "50"}))
+    assert asked.is_error, _text(asked)
+    (sixth,) = _calls(world, ("deploy", {"names": ["eta"]}))
+    _refused(sixth, DEFAULT, DEFAULT)
+
+
+@pytest.mark.parametrize(
+    ("report", "names", "cap", "refused"),
+    [
+        ({"proxmox": {"unread": ""}, "vms": [{"name": "a", "made_by_agent": True}] * 4}, ["b"], 5, False),
+        ({"proxmox": {"unread": ""}, "vms": [{"name": "a", "made_by_agent": True}] * 4}, ["b", "c"], 5, True),
+        ({"proxmox": {"unread": ""}, "vms": [{"name": "a", "made_by_agent": True}] * 5}, ["b", "b"], 6, False),
+        ({"proxmox": {"unread": ""}, "vms": [{"name": "a"}, {"name": "b", "made_by_agent": False}]}, ["c"], 1, False),
+        ({"proxmox": {"unread": ""}, "vms": [{"name": "dev-2", "made_by_agent": True}]}, ["dev_2"], 1, False),
+    ],
+    ids=["under", "two-past", "one-name-twice", "a-person-s", "an-existing-name"],
+)
+def test_the_count_and_each_name_a_deploy_would_create(report, names, cap, refused) -> None:
+    assert bool(mcp_runs.cap_refusal(report, names, cap, "")) is refused
+
+
+@pytest.mark.parametrize(
+    "report",
+    [{"proxmox": {"unread": "Proxmox did not answer: timed out"}, "vms": []}, {"proxmox": {}}, None],
+    ids=["unread", "no-rows", "no-report"],
+)
+def test_a_host_not_read_refuses_a_create_there_and_says_it(report) -> None:
+    said = mcp_runs.cap_refusal(report, ["eta"], DEFAULT, "attic")
+    assert "on the host attic" in said and "agents_vm_cap" in said, said
+    assert "Only a deploy that may create a VM on the host attic is refused" in said, said
+    if report and report["proxmox"]:
+        assert "timed out" in said, said
+
+
+def test_a_status_row_says_whether_an_agent_s_run_made_it(capped, home) -> None:
+    """aw status --json's VM rows carry the record's mark: true for the five, false for the person's."""
+    ran = run_aw("status", "--json", "--only", "vms", home=home, first_on_path=(refusing_ssh(home),))
+    assert ran.returncode in (0, 1, 2), ran
+    rows = {row["name"]: row.get("made_by_agent") for row in json.loads(ran.stdout)["vms"]}
+    assert rows == {"alpha": True, "beta": True, "gamma": True, "delta": True, "epsilon": True, "zeta": False}, rows

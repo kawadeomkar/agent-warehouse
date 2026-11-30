@@ -19,10 +19,11 @@ pve/ownership.py's twins, the engine's rule. A template is never a VM of the rep
 
 **The record** gives what today's tags gave: whether its first deploy finished (its stage), its own list of
 repositories, whether it joined the tailnet before, and whether it was made with a size of its own (engine/record.py's
-`Record.sized`), against which its size is never drift. Drift is the three kinds the design names: an observed
-difference (today's), a deep diff (deploy --check's, card G20), and an unapplied change, whose digests differ, shown as
-"not known" while the record keeps no digest to compare (card F28). The template is judged by pve/template.py's
-`judge`, on the engine's record, never today's notes line.
+`Record.sized`), against which its size is never drift; and its mark that an agent's run made it, each JSON row's
+made_by_agent, which the agents' server counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the
+design names: an observed difference (today's), a deep diff (deploy --check's, card G20), and an unapplied change, whose
+digests differ, shown as "not known" while the record keeps no digest to compare (card F28). The template is judged by
+pve/template.py's `judge`, on the engine's record, never today's notes line.
 
 **Lines.** Every command a line names says aw: the model's and Tailscale's through the program they are given, and
 each of this module's through the printer (schema/printer.py), a whole line or a sentence `said` writes. New lines: a
@@ -356,6 +357,7 @@ class Pool:
                 row["unfinished"] = fields.get("stage") != "finished"
                 repositories = fields.get("repositories")
                 row["own_repos"] = list(repositories) if repositories is not None else None
+                row["made_by_agent"] = fields.get("made_by_agent") == block.YES
             row["unapplied"] = NOT_KNOWN
             rows.append(row)
         fleet["vms"] = rows

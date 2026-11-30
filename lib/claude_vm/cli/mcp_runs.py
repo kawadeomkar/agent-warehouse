@@ -36,6 +36,8 @@ CANCEL_FOLLOWED = 45
 RUN_TOOLS = ("deploy", "login", "code", "install", "init")
 GATED_TOOLS = ("install", "init", "destroy", "settings_set")
 BUSY = "A run whose machines another run holds is refused at once, naming that run, which jobs lists."
+CAP = "agents_vm_cap"
+CAP_LINE = Line("settings", {"name": CAP, "value": PLACEHOLDER})
 DESCRIBED = {
     "deploy": "Minutes, longer with a template build. Say first that pages will open in the user's browser to "
     "approve. Name every VM to create: there is no default VM here. A VM for a repository X: status first, and if a "
@@ -43,7 +45,7 @@ DESCRIBED = {
     "deploy(names=[name], repos=X) so that it clones X alone, then code(name, project=X). Size a new VM with cores, "
     "memory and disk in place of the settings - read status(only='capacity') first - and never ask for one the node "
     "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
-    f"{BUSY}",
+    f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. {BUSY}",
     "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
     "code": "To move this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then "
     f"stop working here, where it would diverge. {BUSY}",
@@ -128,6 +130,40 @@ def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced
             {"made": Line("deploy", {"names": names}, host_flag="")},
         )
     return ""
+
+
+def cap_refusal(report: object, names: list[str], cap: int, host: str) -> str:
+    """Why a deploy that may create names goes no further under agents_vm_cap's cap, or "": report is aw status --json
+    --only vms of host, "" the current one; its rows an agent's run made count, beside each name no row has. A report
+    that read no rows of the host refuses, saying why."""
+    where = f"the host {host}" if host else "the current host"
+    shown = report if isinstance(report, dict) else {}
+    proxmox = shown.get("proxmox")
+    unread = proxmox.get("unread") if isinstance(proxmox, dict) else "no report was read"
+    rows = shown.get("vms")
+    if unread or not isinstance(rows, list):
+        return printer.said(
+            "deploy may create a VM on {where}, and {status} could not read it to count the VMs agents' runs made "
+            "there ({cap}): {why}. Only a deploy that may create a VM on {where} is refused.",
+            {
+                "where": where,
+                "status": Line("status", {"json": True, "only": "vms"}, host_flag=host),
+                "cap": CAP,
+                "why": unread or "it listed no VMs",
+            },
+        )
+    rows = [row for row in rows if isinstance(row, dict)]
+    made = sum(1 for row in rows if row.get("made_by_agent") is True)
+    there = {str(row.get("name")).replace("_", "-") for row in rows}
+    new = [name for name in dict.fromkeys(names) if name.replace("_", "-") not in there]
+    if not new or made + len(new) <= cap:
+        return ""
+    return printer.said(
+        "deploy would create {new} on {where}, where agents' runs made {made} of the VMs there now, and {cap} is "
+        "{most}: refused, and nothing was started. A person may raise it at a terminal, {raise_it}, or destroy one of "
+        "those VMs; no agent may change it.",
+        {"new": ", ".join(new), "where": where, "made": made, "cap": CAP, "most": cap, "raise_it": CAP_LINE},
+    )
 
 
 def branch_refusal(server: Any) -> str:
@@ -415,6 +451,27 @@ def tools(server: Any) -> list:
             raise ToolError(error_result(first, err + out))
         return listed
 
+    async def read(verb: str, values: dict[str, Any], host_flag: str | None, exits: tuple[int, ...]) -> Any:
+        """aw <verb> --json's document, run as a read of the server's; its error the call's, where it said none."""
+        words = printer.argv(verb, values, refused=False, host_flag=host_flag)
+        rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+        with contextlib.suppress(ValueError):
+            if rc in exits:
+                return json.loads(out)
+        raise ToolError(error_result(f"{server.head()} · {server.backend.said(verb)}: exit {rc}", err + out))
+
+    async def capped(names: list[str], host: str) -> str:
+        """cap_refusal of a deploy that may create names on host, "" the current one, under the cap settings says."""
+        shown = await read("settings", {"name": CAP, "json": True}, None, (0,))
+        rows = shown.get("settings") if isinstance(shown, dict) else None
+        cap = rows[0].get("value") if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+        if type(cap) is not int or cap < 0:
+            raise ToolError(f"error: {CAP} could not be read, so no deploy that may create a VM is started")
+        if cap == 0:
+            return ""
+        values = {"json": True, "only": "vms"} | ({"host": host} if host else {})
+        return cap_refusal(await read("status", values, None if host else "", (0, 1, 2)), names, cap, host)
+
     async def run(tool: str, argv: list[str], wait_seconds: int | None, ctx: Context) -> str:
         job = await started(server, tool, argv, ctx)
         return await follow(server, ctx, job, 0, wait_seconds)
@@ -437,11 +494,13 @@ def tools(server: Any) -> list:
         arguments = {"names": names or [], "only": only, "check": check, "tags": tags, "start": start}
         arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "host": host}
         argv = command("deploy", arguments)
-        unplaced = False
+        unplaced, listed = False, None
         if names and not host and not check and only in ("", "provision"):
             listed = await hosts_for(names)
             unplaced = today.many_hosts(listed) and bool((listed.get("where") or {}).get("unplaced"))
         refusal = deploy_refusal(names or [], only, check, host, unplaced)
+        if not refusal and names and not check and only in ("", "provision"):
+            refusal = await capped(names, host or (today.run_host(listed) if listed else ""))
         if refusal:
             raise ToolError(refusal)
         return await run("deploy", argv, wait_seconds, ctx)
