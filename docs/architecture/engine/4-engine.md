@@ -920,20 +920,23 @@ so, and leaves that line in place, so that `status` on any computer shows the ot
 <time>`); `refuse` stands back, the VM failed with nothing sent and the line that takes it over, which is the run's own
 line, every option it was given (`--start`, `--repos`, the size, `--tags`, `--remove-key`) with `--take-over` added
 (`again`), but `--set`, whose values the printer never prints, so the refusal names each setting it leaves out, by name
-alone, to be given again (`given`); and `--take-over` on that one command puts this run's line in its place, said, which
-is how a line a computer left behind is cleared. Under refuse the check and the write are one write under the digest, so
-of two computers that begin at once the second reads the first's line and stands back; under inform it leaves the
-first's line in place. `give_back` clears only a line that still names this run's job, so a run whose line another
-computer took over leaves that computer's line at its end.
+alone, for the line to be given again (`given`), but `machine_claims`, which `--take-over` goes on past under either
+rule; and `--take-over` on that one command puts this run's line in its place, said, which is how a line a computer left
+behind is cleared. Under refuse the check and the write are one write under the digest, so of two computers that begin
+at once the second reads the first's line and stands back; under inform it leaves the first's line in place. `give_back`
+clears only a line that still names this run's job, so a run whose line another computer took over leaves that
+computer's line at its end.
 
 Every verb that changes a VM is held by the same rule: `deploy` (provision and configure, which write the line),
 `destroy` and `code`, which write none (`stand_back`): under refuse another computer's line refuses them, destroy before
 its question and code before it reaches the VM, with the run's own line and `--take-over`, which on them goes on past
 the line; under inform it is said and they go on. destroy reads the records again once its question is answered, so a
-run another computer began while it waited is met. Each takes `--take-over`, a row of its own in the table, refused to
-an agent's tool as deploy's is. `login`, which signs a VM in, changes it too: once card G12 builds its handler,
-`stand_back` holds it, with a row of its own. `tests/unit/test_aw_claims.py` holds it with two state folders against one
-fake.
+run another computer began while it waited is met, and a third time where it stopped the VM, at the read its deletion is
+held to, so a run begun while it saved, released or stopped the VM is met: that VM fails, not deleted; a line written
+after that read changes the digest the deletion is held to, and the deletion is refused. Each takes `--take-over`, a row
+of its own in the table, refused to an agent's tool as deploy's is. `login`, which signs a VM in, changes it too: once
+card G12 builds its handler, `stand_back` holds it, with a row of its own. `tests/unit/test_aw_claims.py` holds it with
+two state folders against one fake.
 
 **The aliases: `aliases.py`.** `aw deploy --only ssh-config` gives each VM named, or every VM of the pool the fleet
 owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse.conf` under the run's home,

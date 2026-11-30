@@ -46,7 +46,7 @@ GOES_ON = (
     " it"
 )
 PASSED = "{name}: {met} is recorded on it, and --take-over goes on past it"
-GIVEN_AGAIN = ", with its --set values given again ({settings})"
+GIVEN_AGAIN = "; give it its --set values again: {settings}"
 UNASKED = ("names", "name", "host", "set")
 
 
@@ -141,10 +141,11 @@ def _nothing(value: object) -> bool:
 
 
 def given(asked: Mapping[str, object]) -> tuple[str, ...]:
-    """The settings the run's --set gave (asked's set, its words), by name alone, each once: what again leaves out."""
+    """The settings the run's --set gave (asked's set, its words), by name alone, each once: what again leaves out, but
+    machine_claims, which --take-over goes on past under either rule."""
     words = asked.get("set") or ()
     names = [str(word).partition("=")[0] for word in words] if isinstance(words, (list, tuple)) else []
-    return tuple(dict.fromkeys(name for name in names if name))
+    return tuple(dict.fromkeys(name for name in names if name and name != "machine_claims"))
 
 
 def said(
