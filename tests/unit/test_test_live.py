@@ -16,11 +16,12 @@ import json
 import logging
 import os
 import re
+import shlex
 import subprocess
 import sys
 
 import pytest
-from harness import REPO
+from harness import REPO, pytest_command
 from test_justfile import _stand_in, _testing
 from test_lint_live import _drawn_just
 
@@ -100,7 +101,7 @@ done
 
 
 # The project's configuration - its pythonpath finds the plugin - over a suite outside the project.
-_SUITE_ARGS = f"-c {REPO / 'pyproject.toml'} --rootdir {REPO} -p no:cacheprovider"
+_SUITE_ARGS = f"-c {REPO / 'pyproject.toml'} --rootdir {REPO}"
 
 
 def _test(root, *args, fails_test=False, fails_scenario="", changes_scenario="", molecule=MOLECULE, pytest_run=""):
@@ -112,13 +113,12 @@ def _test(root, *args, fails_test=False, fails_scenario="", changes_scenario="",
     # recipe names: that word is dropped from its arguments and the rest kept (the plugin, a worker per CPU), so the
     # nested run is the recipe's own over three tests, never the whole suite inside a test of it, with a temporary
     # folder of its own.
-    basetemp = root / "basetemp"
     _stand_in(
         root / "bin",
         "pytest",
         pytest_run
         or 'for arg in "$@"; do shift; [ "$arg" = tests/unit ] || set -- "$@" "$arg"; done\n'
-        f'exec "{sys.executable}" -m pytest "$@" {_SUITE_ARGS} --basetemp "{basetemp}" "{suite}"',
+        f'exec {shlex.join(pytest_command(root))} "$@" {_SUITE_ARGS} "{suite}"',
     )
     _stand_in(root / "bin", "molecule", molecule.format(fails=fails_scenario, changes=changes_scenario))
     ran = _drawn_just(
@@ -339,8 +339,7 @@ def test_the_plugin_writes_nothing_without_its_file_and_each_event_with_it(tmp_p
     def pytest_run(**env):
         environment = {name: value for name, value in os.environ.items() if not name.startswith("CLAUDE_ON_")}
         return subprocess.run(
-            [sys.executable, "-m", "pytest", "-p", "live_pytest", *_SUITE_ARGS.split()]
-            + ["--basetemp", str(tmp_path / "basetemp"), str(suite)],
+            pytest_command(tmp_path, "-p", "live_pytest", *_SUITE_ARGS.split(), str(suite)),
             cwd=REPO,
             env={**environment, **env},
             capture_output=True,

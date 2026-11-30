@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
-from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes
+from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes, pytest_command
 
 processes = _processes()
 
@@ -308,18 +308,7 @@ def test_a_pytest_process_ended_by_a_kill_or_a_hangup_ends_its_run_whole(tmp_pat
     env = dict(os.environ, PYTHONPATH=str(REPO / "tests" / "unit"))
     process = subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-p",
-            "no:cacheprovider",
-            "-c",
-            str(REPO / "pyproject.toml"),
-            "--rootdir",
-            str(REPO),
-            "--basetemp",
-            str(tmp_path / "basetemp"),
-            "-q",
+            *pytest_command(tmp_path, "-c", str(REPO / "pyproject.toml"), "--rootdir", str(REPO), "-q"),
             *(["-n", str(workers)] if workers else []),
             str(suite),
         ],
