@@ -170,6 +170,25 @@ nothing but what the child writes (the environment and the checkout's hook) and 
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
 
+**A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
+under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.
+`verify(job, tree, tag, signers, env)` checks one: the tag, held first to the `release` pattern, is read as
+`refs/tags/<tag>`, so that no branch or other ref of that name stands in for it, by `git verify-tag -v` in the tree,
+with `gpg.ssh.allowedSignersFile` the signers file and `gpg.ssh.program` pinned to `ssh-keygen`, which git runs as
+`ssh-keygen -Y verify` under git's namespace, `git`. The child is the run's (`runs/children.py`, in a group of its own,
+on `/dev/null`), within `SECONDS`, past which its group is killed; it is handed the run's environment without any
+`GIT_` variable, so that no `GIT_DIR` points it at another repository and no `GIT_CONFIG_PARAMETERS` undoes its
+settings, and the person's own git configuration cannot choose another verifier. It returns nothing where git passes
+the tag and the tag's own object names it `<tag>`, and otherwise one refusing sentence, git's own words through
+`text.one_line` where git said why: a lightweight tag, an unsigned one, a key the file does not name, a line whose
+`namespaces` leaves out `git`, one whose `valid-after` is still to come or whose `valid-before` has passed. git checks
+those two dates at the tag's own date, which its signer writes, so a key is retired by taking its line out of the
+signers file a later release carries, never by `valid-before` alone. A signed tag under another tag's name (an older
+release offered as a newer one) is refused by its object's name. The tracked `release_signers` at the checkout's top
+is the file a release is checked against, one allowed-signers line a key, each allowing `git`; it holds no key line
+until the owner's is entered (H14). `tests/unit/test_aw_release_signature.py` holds it, with Ed25519 keys and
+repositories the test makes, the system's own `git` and `ssh-keygen`.
+
 `tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that
 none says a value or has a usage block, a negative number by 3.13's rule and `argparse`'s two exceptions each held to
 its pattern, `--detach`, `default_vm`, `RunWords`, in `run_words` and in the program, the
