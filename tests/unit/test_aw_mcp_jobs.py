@@ -235,6 +235,14 @@ class World:
 
 @pytest.fixture
 def world(home: Path, tmp_path: Path):
+    with made_world(tmp_path, home) as made:
+        yield made
+
+
+@contextlib.contextmanager
+def made_world(tmp_path: Path, home: Path, standin: str = STANDIN) -> Iterator[World]:
+    """A checkout on main, the control folder and the stand-in aw, standin's text; every run the test left ended after
+    it (test_aw_mcp_confirm.py's adds a stand-in status)."""
     fleet = paths.home(REPO)
     paths.fleet_dir(fleet).mkdir(parents=True)
     checkout = tmp_path / "checkout"
@@ -259,7 +267,7 @@ def world(home: Path, tmp_path: Path):
         "@ONE_HOST@": repr(ONE_HOST),
         "@NEXT@": repr(NEXT),
     }
-    text = STANDIN
+    text = standin
     for mark, value in filled.items():
         text = text.replace(mark, value)
     program.write_text(f"#!{sys.executable} -I\n{text}")

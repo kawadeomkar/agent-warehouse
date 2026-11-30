@@ -45,8 +45,9 @@ from claude_vm.schema.patterns import PATTERNS
 SERVER = REPO / "tools" / "aw-mcp"
 LIB = REPO / "lib"
 READS = {"status", "settings", "hosts", "logs", "log"}
-# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py).
-RUNS = {"deploy", "login", "code", "install", "init", "cancel"}
+# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py), destroy
+# and settings_set behind their dialog (test_aw_mcp_confirm.py).
+RUNS = {"deploy", "login", "code", "install", "init", "destroy", "settings_set", "cancel"}
 SERVED = READS | RUNS | {"jobs", "job"}
 # test_mcp_server.py's report, with a line a VM could have written.
 REPORT = {
@@ -657,11 +658,20 @@ def test_the_server_gives_the_variables_to_a_run_alone_and_opens_no_file() -> No
     assert sorted(given) == sorted(GIVEN)
 
 
+def _metadata(parameter: inspect.Parameter) -> tuple:
+    return getattr(parameter.annotation, "__metadata__", ())
+
+
 def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(world) -> None:
     registered, config, refusal = mcp_serve.configured(_args(world))
     server = Server(config, refusal, _env(world), backend=mcp_serve.Program(registered))
+    from mcp.server.mcpserver import Resolve
+
     for tool in mcp_serve.tools(server):
-        taken = set(inspect.signature(tool.fn).parameters) - {tool.context_kwarg}
+        # destroy's and settings_set's answer is the dialog's, resolved before the body: no argument of the call's.
+        parameters = inspect.signature(tool.fn).parameters.values()
+        resolved = {each.name for each in parameters if any(isinstance(meta, Resolve) for meta in _metadata(each))}
+        taken = set(inspect.signature(tool.fn).parameters) - {tool.context_kwarg} - resolved
         assert taken == set(tool.parameters["properties"]), tool.name
     # Over stdio: an argument the schema has no property for, a fate the table refuses among them, is said with the
     # table's own sentence, and nothing runs.
