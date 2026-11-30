@@ -47,7 +47,7 @@ PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # Each stage not built yet, by --only's value, and the card that builds it; a bare deploy's (None) is the whole chain.
 NOT_YET = {None: "G10"}
 # Each option of deploy's not built yet, by its field, the option as typed, and the card that builds it.
-OPTIONS_NOT_YET = {"adopt": ("adopt", "J7"), "take_over": ("take-over", "L25")}
+OPTIONS_NOT_YET = {"take_over": ("take-over", "L25")}
 # The card that builds deploy's dry run, --check.
 CHECK_CARD = "G20"
 STAGE = "provision"

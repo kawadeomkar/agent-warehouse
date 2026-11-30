@@ -34,8 +34,8 @@ values (`[one of template, provision, configure, ssh-config]`), where an example
 fingerprints, a session's ID) or where it would say nothing more than the words (a line of text). Where a pattern is
 shared with values of another kind, an option or a verb's words of the table give an example of their own, or words of
 their own, in its place (`form(name, words, example)`, from the table's `value_words` and `example`): `init --bridge`
-says `e.g. vmbr1` and `--pool` `e.g. dev-vms`, never a storage's `local-lvm`, `mcp --vault-key-file` a file and not a
-folder, and `release`'s word and `--confirm` one adopted machine's name, not VMs' joined by commas; an example only
+says `e.g. vmbr1` and `--pool` `e.g. dev-vms`, never a storage's `local-lvm`, and `mcp --vault-key-file` a file and not a
+folder; an example only
 where the pattern shows one, held by the pattern. It never shows the pattern itself, and nothing says "or empty": an
 option not given is not given. The words are prose, with none of a pattern's own characters, and may be narrower than
 the pattern, never wider, the table's own words too: they say the bounds of the digits ("from 1 to 9999999 with no
@@ -55,10 +55,10 @@ read them as taking refused and its words holding the clause, written there, tha
 module loads nothing outside the standard library.
 
 **The table: `words.py`.** `VERBS` is the one table of the command line: every verb a person types after `aw`, in the
-order help lists them, today's thirteen and `release` and `cancel`: the base's alone, since `control` is the add-on's,
+order help lists them, today's thirteen and `cancel`: the base's alone, since `control` is the add-on's,
 which adds its row when it is built. Each row is a `Verb`: its group and its sentence; its `Words`, what the usage calls
 one, whether it takes several, the name the handler receives them by, their pattern and help, and side by side whether
-the verb needs its one word (`needed`: `code`'s VM and `release`'s machine, which a usage line shows without brackets)
+the verb needs its one word (`needed`: `code`'s VM, which a usage line shows without brackets)
 and whether the words are no word to give (`refused`: `init`'s and `mcp`'s, which refuse any), and whether an agent's
 tool needs a word the terminal does not, where none would reach what nobody named (`agent_needed`: `destroy`'s names,
 the default VM, and `cancel`'s job, the one job that runs); its `Option`s; the codes
@@ -148,7 +148,7 @@ gives nothing or the sentence, said, so each command in it is the printer's line
 `host`, `help`, `init` and `mcp`, said before any check or tool, and the three argument checks of `tools/check` that are
 more than one pattern: `host --for`'s VM names, split at its commas and each held with `full` to the one pattern of a
 VM's name, the 2000 characters of `--repos`, and the `.` and `..` of `--project`. One is the new engine's own:
-`deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes none of `--adopt`, `--take-over` and
+`deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes neither `--take-over` nor
 `--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`. `RULES` holds them by code,
 and `run` runs the codes a row names in order and stops at the first sentence. No rule repeats a value's own pattern:
 `tools/check`'s other checks of one value (the size, the repositories' spelling, the project's characters and length,

@@ -500,7 +500,7 @@ def test_a_vm_an_adopted_machine_and_one_name_on_two_hosts_take_different_locks(
         "adopted": ["fleet:shared", "machine-machines@pi:exclusive"],
         "elsewhere": ["fleet:shared", "machine-nuc@alpha:exclusive"],
     }
-    again = start("again", machines=[("machines", "pi")], command="aw release pi")
+    again = start("again", machines=[("machines", "pi")], command="aw deploy pi")
     holder = started["adopted"].first("taken")["taken"]
     assert (
         again.first("refused")["refused"] == f"error: the adopted machine pi is {_named(holder, 'aw deploy pi', state)}"

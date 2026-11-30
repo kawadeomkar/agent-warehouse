@@ -39,7 +39,6 @@ NO_VALUE = (
     "error: {put} reads the value hidden at a terminal, and none is here: give it in a file, {from_file};"
     " nothing was written"
 )
-MACHINE = "error: {name} is each adopted machine's own, and this version adopts no machine: nothing was written"
 NO_HOST = "error: {name} is each host's own, and the fleet has no host yet to keep it: nothing was written"
 EMPTY = "error: nothing was typed, and a secret is never empty: nothing was written ({remove} takes one out)"
 TYPED_NOT_TEXT = "error: what was typed is not UTF-8 text: nothing was written"
@@ -157,8 +156,6 @@ def _row(name: str, host: str | None) -> secrets.Row:
     if each is None or each.scope == "global":
         secrets.entry(name, host=host)
     assert each is not None
-    if each.scope == "machine":
-        raise _Refused(MACHINE.format(name=each.name))
     return each
 
 
@@ -174,13 +171,10 @@ def _state(each: secrets.Row, opened: Opened) -> str:
     """Whether each is set, by the entries the vault holds, never a value."""
     if each.scope == "global":
         return "set" if secrets.entry(each.name) in opened.secrets_map else "not set"
-    if each.scope == "host":
-        if opened.host is None:
-            return "not set: the fleet has no host yet"
-        there = secrets.entry(each.name, host=opened.host) in opened.secrets_map
-        return f"{'set' if there else 'not set'} for the host {opened.host}"
-    owners = sorted(str(owner) for row, owner in map(secrets.parsed, opened.secrets_map) if row is each)
-    return f"set for {', '.join(owners)}" if owners else "not set"
+    if opened.host is None:
+        return "not set: the fleet has no host yet"
+    there = secrets.entry(each.name, host=opened.host) in opened.secrets_map
+    return f"{'set' if there else 'not set'} for the host {opened.host}"
 
 
 def listing(opened: Opened) -> int:

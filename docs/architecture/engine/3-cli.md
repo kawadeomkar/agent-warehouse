@@ -101,7 +101,7 @@ printer's line, the program at its start), an option and the word after it where
 or a form's example (`e.g. 8`): a line is longer than the width only where one such piece stands alone on it. What a row
 says does not change, only where its lines break. The usage line is not wrapped, a form of the command whole; nor is a
 refusal, one line on standard error that a script and an agent read whole, nor the reference. A usage line shows a
-verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code` and `release`), and
+verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code`), and
 none for the words of a verb that refuses any (`Words.refused`). `reference.py`'s `commands()` writes the tables of the
 command reference from the same functions, in the form `tools/docs.py` writes them from the `justfile` today: a table
 for each group of verbs, `help` aside, with a row for each verb, each of its options and its words, and one of the
@@ -199,7 +199,7 @@ its own rule; the form of every value the table holds to a pattern, in words, fo
 and of the maps `tests/unit/test_aw_cli_words.py` writes by hand, with the example and the words they name, in help's
 row and in the refusal of a value outside it alike, `--attended` before any verb among them, and none for the words of a
 verb that refuses any, never the pattern itself, and no empty default; `--set`'s row naming its placeholder, never
-`name=value`; `release`'s rows saying one adopted machine; an option of a later card's left out; `[options]` in the
+`name=value`; an option of a later card's left out; `[options]` in the
 listing; help as wide as its terminal, `COLUMNS` first, between 72 and `WIDTH`, and `WIDTH` with none; with no terminal
 and at 80 columns, every row of the listing and of every verb joined again equal to the row unwrapped, its lines after
 the first at its text's column, and at every width from 72 to `WIDTH` no line broken inside a piece and none longer
@@ -275,14 +275,14 @@ its own API, token and settings; `tests/unit/test_aw_status_live.py` runs `aw st
 
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
 `lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
-cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the sixteen
+cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the fifteen
 tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
 runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
 tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
 for each option and the verb's words whose fate for that tool is `property`, with exact JSON types (a string, a
 boolean, a list of strings for several words), the table's pattern as `^(?:<text>)$`, since a JSON Schema pattern is not
-anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s,
-`release`'s) or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
+anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s)
+or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
 given, so that no default is implied through an agent, and a tool whose verb's run is a job has the server's own `wait_seconds` beside them. The
 module holds no fate, reason or tool's name of its own: a fate the table does not write for a tool raises `Unfated`,
 naming the verb, the word and the tool. `command(tool, arguments, given)` is the command line a call runs, the
@@ -292,7 +292,7 @@ is a job), and in `given` those the server works out for each call (`--confirm`'
 (an empty one is the server's fault, `TypeError`, since `--confirm=` with no names would reach the default VM), the only
 words before the verb, since `aw` reads its settings from the fleet's files. A call is refused with `Refused`, before any
 child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set`,
-`-v`, `--adopt`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
+`-v`, `--take-over`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
 `-`, which `aw` would read as an option, while an option's value that does is written `--long=value`, one word; then
 what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings
 tools give, so neither opens an editor on the person's screen), so that the printer's words that the program is at fault are never
