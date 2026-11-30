@@ -291,7 +291,9 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   once, the prune by origin; code.py, code's handler: one VM's window, its alias
                                   refreshed and the editor's plan applied in code's own directory on the VM;
                                   handoff.py, code's session handoff: this computer's recent Claude Code sessions
-                                  copied to the VM, and --session's checkout fast-forwarded there;
+                                  copied to the VM, and --session's checkout fast-forwarded there; carry.py, code's
+                                  carry beside them: the auto memory, instructions, settings, plugins, prompt history
+                                  and extensions of this computer's Claude Code, each part behind its switch;
                                   controller_writes.py, the one list of what the engine writes on this computer outside
                                   the checkout; mcp.py, aw mcp's handler: the agents' server registered with
                                   Claude Code, every value an argument; claims.py, a run's line on each VM it

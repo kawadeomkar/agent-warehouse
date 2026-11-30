@@ -29,7 +29,7 @@ from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
 
 from claude_vm import sessions
-from claude_vm.engine import code, fleet, handoff
+from claude_vm.engine import carry, code, fleet, handoff
 from claude_vm.fleet import hosts, paths
 from claude_vm.guest import bundle
 from claude_vm.hosts.model import Request
@@ -381,7 +381,7 @@ def test_the_bound_sends_the_newest_that_fit_and_says_the_rest(world) -> None:
 def test_with_the_sync_off_nothing_is_read_or_copied(world) -> None:
     world.session()
     since = len(world.machine.calls())
-    said = _done(_code(world, "claude_sessions_sync=false"))
+    said = _done(_code(world, "claude_sessions_sync=false", *(f"{name}=false" for name in carry.SWITCHES.values())))
     assert not world.copy_of().exists() and not (world.ours / "claude-sessions").exists()
     assert "Claude Code sessions" not in said
     assert not [words for words in _vm_words(world.machine, since) if words[:1] == ["/usr/bin/python3"] or
@@ -403,7 +403,7 @@ def test_every_command_on_the_vm_is_the_helper_rsync_s_server_or_one_the_module_
     world.session()
     since = len(world.machine.calls())
     _done(_code(world, editor="zed"))
-    scripts = set(code.READS.values()) | set(code.WRITES.values()) | {handoff.SESSION_DIR}
+    scripts = set(code.READS.values()) | set(code.WRITES.values()) | {handoff.SESSION_DIR, carry.CONFIG_DIR}
     for words in _vm_words(world.machine, since):
         if words[:2] == ["sh", "-c"]:
             assert words[2] in scripts, words
