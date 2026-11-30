@@ -107,7 +107,8 @@ In the new engine a secret is a `Secret` (`lib/claude_vm/secret.py`), shown only
   `just lint comments` runs the check.
 - **The new engine's code is typed**: `just lint types` holds it to Pyrefly's strict preset, configured in
   `pyproject.toml`'s `[tool.pyrefly]`. A new file passes from its first commit; a file of the exemption list there
-  leaves it in the change that makes it pass, and none joins it ([Toolchain](docs/architecture/toolchain.md)).
+  leaves it, and `EXEMPT` in `tests/unit/test_aw_types.py`, in the change that makes it pass, and none joins it
+  ([Toolchain](docs/architecture/toolchain.md)).
 - **Idempotence** is not optional. A task that reports `changed` on a second run will fail CI.
 - **A pattern that holds a value to a shape ends at the end of the text**: `\Z`, or Python's `fullmatch`, never `$`,
   which also matches just before a newline that ends the text, so `'^[a-z]+$'` takes `"web\n"`. Ansible's `match`,

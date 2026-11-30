@@ -1,8 +1,8 @@
 """The type gate, `just lint types`: Pyrefly's strict preset over the new engine's code (toolchain.md, §13).
 
-pyproject.toml's [tool.pyrefly] is its one configuration. Its exemptions are the files that failed the preset when the
-gate came, a list that only shrinks: a file leaves it in the change that makes it pass, and a new file is held from its
-first commit."""
+pyproject.toml's [tool.pyrefly] is its one configuration. Every file the comment rule calls new is held, from its first
+commit, and the reused modules that pass, a list that only grows. EXEMPT, the files that failed when the gate came,
+only shrinks: a file leaves it and the configuration in the change that makes it pass."""
 
 from __future__ import annotations
 
@@ -10,14 +10,19 @@ import ast
 import json
 import subprocess
 import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 import tomllib
 
 REPO = Path(__file__).resolve().parents[2]
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
-HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", "tools/aw")
-EXEMPT_AT_THE_START = frozenset(
+PROGRAMS = ("tools/aw", "tools/aw-mcp", "tools/comments")
+REUSED = ("lib/claude_vm/store.py",)
+HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
+KEYS = {"preset", "python-version", "search-path", "enabled-ignores", "project-includes", "project-excludes"}
+EXEMPT = frozenset(
     {
         "lib/claude_vm/cli/mcp_backend.py",
         "lib/claude_vm/cli/mcp_runs.py",
@@ -125,12 +130,49 @@ def _failing(paths: list[str]) -> set[str]:
     return {error["path"] for error in json.loads(ran.stdout)["errors"]}
 
 
+def _python(path: str) -> bool:
+    if path.endswith(".py"):
+        return True
+    if not path.startswith("tools/") or "." in path.rsplit("/", 1)[-1]:
+        return False
+    with (REPO / path).open("rb") as program:
+        return b"python" in program.readline()
+
+
 def test_the_gate_is_the_strict_preset_over_the_new_code_at_the_floor_s_python():
+    """A key the test does not name (an errors table, a sub-config, permissive-ignores) loosens the preset unseen."""
     config = _config()
+    assert set(config) == KEYS, set(config) ^ KEYS
     assert config["preset"] == "strict"
     assert config["python-version"] == "3.13"
     assert config["search-path"] == ["lib"]
+    assert config["enabled-ignores"] == ["pyrefly"], "a type: ignore of any code would hide any finding"
     assert tuple(config["project-includes"]) == HELD
+
+
+def test_the_reused_modules_that_pass_stay_held():
+    """The reused modules that passed the preset when the gate came: a list that only grows, never exempted."""
+    held = _config()["project-includes"]
+    assert set(REUSED) <= set(held), set(REUSED) - set(held)
+    assert not set(REUSED) & set(_config()["project-excludes"])
+    assert {"lib/claude_vm/store.py"} <= set(REUSED)
+
+
+def test_every_file_the_comment_rule_calls_new_is_held():
+    """The comment rule's is_new is the one word on which files are the new engine's; each of them is the gate's."""
+    spec = spec_from_loader("comments_tool", SourceFileLoader("comments_tool", str(REPO / "tools" / "comments")))
+    assert spec and spec.loader
+    tool = module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    is_new = tool.is_new
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=REPO, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True
+    ).stdout.split("\0")
+    new = [path for path in listed if path and is_new(path) and _python(path)]
+    assert "tools/comments" in new and "lib/claude_vm/schema/words.py" in new, new
+    held = _config()["project-includes"]
+    left = [path for path in new if not any(path == top or path.startswith(f"{top}/") for top in held)]
+    assert not left, f"held by no pattern of [tool.pyrefly]'s project-includes: {left}"
 
 
 def test_the_new_code_s_packages_are_every_package_the_gate_holds():
@@ -146,11 +188,14 @@ def test_the_new_code_s_packages_are_every_package_the_gate_holds():
     assert said == NEW, "the comment rule's new code and the type gate's are one list"
 
 
-def test_an_exemption_is_one_of_the_files_that_failed_at_the_start_and_still_exists():
+def test_the_exemptions_are_exempt_and_every_one_still_exists():
+    """A path leaves both lists in one change, so a return to the configuration alone fails here."""
     exempt = _config()["project-excludes"]
     assert exempt == sorted(set(exempt)), "the exemptions are sorted, each once"
-    added = set(exempt) - EXEMPT_AT_THE_START
+    added = set(exempt) - EXEMPT
     assert not added, f"a file is held from its first commit: fix it rather than exempt it: {sorted(added)}"
+    taken = EXEMPT - set(exempt)
+    assert not taken, f"a file off [tool.pyrefly]'s project-excludes leaves EXEMPT in the same change: {sorted(taken)}"
     gone = [path for path in exempt if not (REPO / path).is_file()]
     assert not gone, f"take a file that no longer exists off [tool.pyrefly]'s project-excludes: {gone}"
 
