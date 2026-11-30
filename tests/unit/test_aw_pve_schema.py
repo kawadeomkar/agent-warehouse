@@ -1,11 +1,8 @@
 """The oracle of the Proxmox client's requests (tests/unit/pve_schema.py; docs/architecture/testing.md §11.4).
 
-Every test of the client's own files, tests/unit/test_aw_pve_*.py, this one among them, runs under the recorder, which
-fails a test that sent the API a path, a method or a parameter Proxmox VE 9.2's schema does not define, or a value
-longer than its parameter's maxLength. The schema is an extract of the API viewer's apidoc.js that nothing commits
-(O16, item 1): the tests that read it are skipped by NEEDS_EXTRACT where it is absent, which names it and the script
-that makes it. The extract's own reader is held here on a schema of a few made-up paths, which needs no extract.
-"""
+Every test of tests/unit/test_aw_pve_*.py, this one among them, runs under the recorder. The tests that read the
+schema's extract, which nothing commits (O16, item 1), are skipped by NEEDS_EXTRACT where it is absent; the extract's
+own reader is held on a schema of a few made-up paths, which needs no extract."""
 
 from __future__ import annotations
 
@@ -16,6 +13,7 @@ import pytest
 from pve_schema import NEEDS_EXTRACT, Schema, extract, recording, schema
 
 from claude_vm.pve import pin
+from claude_vm.secret import Secret
 from claude_vm.vendors import transport
 from claude_vm.vendors.transport import Unreachable
 
@@ -73,6 +71,15 @@ def test_a_path_is_its_schemas_path_by_its_segments_a_literal_first():
     assert made_up.route("nodes/pve/config/more") is None
     assert made_up.faults("POST", "nodes/local", []) == []
     assert made_up.faults("PUT", "nodes/pve/config", [("note", "four"), ("net3", "x")]) == []
+
+
+def test_each_value_of_a_list_is_held_to_its_maxlength_and_a_secrets_is_not_read():
+    """A Secret's str is its mark, whose length is not its value's, and only REVEALS' modules reveal it."""
+    made_up = _made_up()
+    assert made_up.faults("PUT", "nodes/pve/config", [("note", ["four", "fives"])]) == [
+        "PUT nodes/pve/config: note is 5 characters, past the schema's maxLength 4"
+    ]
+    assert made_up.faults("PUT", "nodes/pve/config", [("note", Secret("longer than four"))]) == []
 
 
 def test_the_mark_names_the_extract_and_the_script_that_makes_it():
