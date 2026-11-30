@@ -125,15 +125,15 @@ def _released(
     values: dict | None = None,
     kept: list | None = None,
     **how: object,
-) -> int:
+) -> int | str:
     """destroy.delete run in this process against the fleet's host, confirmed, released and unsaved but where how
     says, the vault's secrets those given and the settings changed by values: Claude Code installed by npm, so that
-    the stand-in's claude on its PATH is the one found; HOME a short folder, which ssh's sockets are bound under. The
-    run's context put in kept, where given."""
+    the stand-in's claude on its PATH is the one found; HOME a short folder, which ssh's sockets are bound under. As a
+    task of its own: its context and the task put in kept, where given; "cancelled at once" where it was cancelled."""
     where = paths.home(REPO)
     short = tempfile.mkdtemp(prefix="aw-", dir="/tmp")
 
-    async def body() -> int:
+    async def body() -> int | str:
         ctx = Ctx(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit)
         if kept is not None:
             kept.append(ctx)
@@ -144,7 +144,11 @@ def _released(
             environ = {**opened.environ, "HOME": short}
             host = dataclasses.replace(opened, environ=environ, values=changed, secrets={**opened.secrets, **vault})
             asked = {"confirmed": ",".join(names), "save": False, "release": True, **how}
-            return await destroy.delete(ctx, host, names, destroy.How(**asked))
+            run = asyncio.ensure_future(destroy.delete(ctx, host, names, destroy.How(**asked)))
+            if kept is not None:
+                kept.append(run)
+            await asyncio.wait({run})
+            return "cancelled at once" if run.cancelled() else run.result()
 
     try:
         return asyncio.run(body())
@@ -598,3 +602,95 @@ def test_a_resume_that_fails_or_a_pause_cut_short_is_said_with_the_configure_tha
     assert f"{sentence} ({why}" in said, said
     assert "): run aw deploy alpha --only configure to start it." in said, said
     assert _remote_control_next(heard) == ["aw deploy alpha --only configure"], _remote_control_next(heard)
+
+
+NOT_RESUMED = "Could not start Remote Control again on alpha, paused by this run for the save or the release"
+CONFIGURE = "aw deploy alpha --only configure"
+
+
+def _units_started(made: Machine) -> list[tuple[str, str, bool]]:
+    return [each for each in _systemctl(made) if each[0] == "start" and each[1] in UNITS]
+
+
+@pytest.mark.parametrize("during", ["resume", "pause's wait", "pause"])
+def test_a_body_ended_at_once_during_the_resume_or_the_pause_says_remote_control_was_not_started_again(
+    fake, stand, api, job, heard, monkeypatch, during
+):
+    """Review 169's high: the run ended at once (a second Ctrl-C, a signal, the grace's end) while the resume runs, or
+    while the pause runs or is waited for after the Ctrl-C, can leave Remote Control stopped on a running VM it keeps:
+    said, with the configure that starts it as its NEXT STEPS line."""
+    alpha = _signed_in(stand, monkeypatch)
+    kept: list = []
+    real = runner.run
+
+    async def held(*args: object, **kwargs: object) -> None:
+        kept[0].cancelled.set()
+        await asyncio.sleep(60)
+
+    async def ending(job, target, words, *rest, **kwargs):
+        if during == "resume" and destroy.RESUME_UNITS in words:
+            kept[1].cancel()
+            await asyncio.sleep(60)
+        if during != "resume" and destroy.PAUSE_UNITS in words:
+            if during == "pause's wait":
+                kept[0].cancelled.set()
+                asyncio.get_running_loop().call_later(0.3, kept[1].cancel)
+            else:
+                kept[1].cancel()
+            await asyncio.sleep(60)
+        return await real(job, target, words, *rest, **kwargs)
+
+    monkeypatch.setattr(release, "github", held)
+    monkeypatch.setattr(runner, "run", ending)
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, kept=kept) == "cancelled at once"
+    assert ALPHA in fake.listed() and _units_started(alpha) == []
+    said = _reports(heard)
+    assert f"{NOT_RESUMED} ({destroy.ENDED}): run {CONFIGURE} to start it." in said, said
+    assert _remote_control_next(heard) == [CONFIGURE], _remote_control_next(heard)
+
+
+def test_a_body_ended_at_once_after_the_pause_starts_remote_control_again(fake, stand, api, job, heard, monkeypatch):
+    """A body the run ends at once with no Ctrl-C before it, during a release step: within the SETTLE seconds it is
+    given, Remote Control is started again on the VM it keeps."""
+    alpha = _signed_in(stand, monkeypatch)
+    kept: list = []
+
+    async def held(*args: object, **kwargs: object) -> None:
+        kept[1].cancel()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(release, "github", held)
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, kept=kept) == "cancelled at once"
+    assert ALPHA in fake.listed() and _systemctl(alpha) == PAUSED_AND_BACK, _systemctl(alpha)
+    assert _remote_control_next(heard) == []
+
+
+def test_a_deletion_that_fails_after_the_stop_starts_nothing_again(fake, stand, api, job, heard, monkeypatch):
+    """Released and stopped, then its deletion refused: the VM is kept, stopped, so its units come back at its next
+    boot and none is started now."""
+    alpha = _signed_in(stand, monkeypatch)
+    _pve(fake.base, "PUT", "fake/task-fail", type="qmdestroy", error="delete failed: the storage is busy")
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["failed"], _ends(heard)
+    assert ALPHA in fake.listed() and _status(fake, ALPHA) == "stopped"
+    assert "auth logout" in _calls(alpha)["claude"]
+    assert ("stop", UNITS[1], True) in _systemctl(alpha) and _units_started(alpha) == [], _systemctl(alpha)
+
+
+def test_a_ctrl_c_during_the_stop_after_the_release_starts_nothing_again(fake, stand, api, job, heard, monkeypatch):
+    """Review 169: the stop sent and left unfollowed at the Ctrl-C, the VM is being stopped: no resume is sent to
+    it, and no configure is asked for."""
+    alpha = _signed_in(stand, monkeypatch)
+    real = destroy._stop
+
+    async def stopping(ctx, *args: object):
+        ctx.cancelled.set()
+        ctx.stopping.set()
+        return await real(ctx, *args)
+
+    monkeypatch.setattr(destroy, "_stop", stopping)
+    _pve(fake.base, "PUT", "fake/task-polls", polls=10**6)
+    written = len(fake.writes())
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["cancelled"], _ends(heard)
+    assert ALPHA in fake.listed() and _units_started(alpha) == [], _systemctl(alpha)
+    assert [entry["path"].rpartition("/")[2] for entry in fake.writes(written) if entry["method"] == "POST"] == ["stop"]
+    assert _remote_control_next(heard) == []

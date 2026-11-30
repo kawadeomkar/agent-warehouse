@@ -322,7 +322,8 @@ def test_a_ctrl_c_the_save_would_outlast_ends_it_at_once_and_stops_the_vm_again(
     fake, stand, job, heard, tmp_path, monkeypatch, during
 ):
     """Review 109b's q1 and q2: a reach of 60 s, or an export of 60 s, outlasts the run's 30 s grace; each is raced
-    against the Ctrl-C, its ssh ended, Remote Control started again where it was paused, and the VM stopped again."""
+    against the Ctrl-C, its ssh ended, and the VM stopped again; then Remote Control, paused, is never started again
+    (review 169): the VM, stopped, gets it back at its next boot."""
     gamma = stand.on(GAMMA, "gamma")
     _sessions(gamma.home)
     kept: list = []
@@ -349,7 +350,7 @@ def test_a_ctrl_c_the_save_would_outlast_ends_it_at_once_and_stops_the_vm_again(
     assert _status(fake, GAMMA) == "stopped" and GAMMA in fake.listed() and children.live(job) == []
     assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
     if during == "export":
-        assert _systemctl(gamma)[-2:] == [("start", UNITS[1], True), ("start", UNITS[0], True)]
+        assert _systemctl(gamma) == [("stop", UNITS[0], True), ("stop", UNITS[1], True)], _systemctl(gamma)
 
 
 def test_a_body_the_run_ends_at_once_still_stops_again_the_vm_it_started(

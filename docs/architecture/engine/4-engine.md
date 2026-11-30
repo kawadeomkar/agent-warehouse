@@ -739,11 +739,13 @@ line that answers it, exit 1. In the run, the live view made first:
   this engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
   forward's verdict decides, as below. `sudo -n` is asked in a step of its own; where it works Remote Control's path
   unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails fails nothing.
-  **Every end that keeps a VM whose units the pause stopped starts them again**, in reverse, before a VM this run
-  started is stopped again: a save that fails, a Ctrl-C during the save or the release, and a release, a stop or a
-  deletion that fails before the VM's stop has ended (a VM stopped gets them back at its next boot). A resume that
-  fails, and a pause a Ctrl-C cut short and still running 10 s on (what it stopped then not known), are said with `aw
-  deploy <name> --only configure`, which starts Remote Control, as the VM's `remote_control` NEXT STEPS line. Then `guest/export.py`'s `save`, as the machine's user, into
+  **Every end that keeps a VM whose units the pause stopped starts them again**, in reverse: a save that fails, a
+  Ctrl-C during the save or the release, a release or a stop that fails, and a body ended at once. A VM this run
+  started is stopped again first, and only a VM still running is resumed; a VM stopped, by that or by a stop sent
+  before the run was stopped, gets them back at its next boot. A resume that fails, a pause a Ctrl-C cut short and
+  still running 10 s on (what it stopped then not known), and a resume or a pause the run was ended during, are said
+  with `aw deploy <name> --only configure`, which starts Remote Control, as the VM's `remote_control` NEXT STEPS line.
+  Then `guest/export.py`'s `save`, as the machine's user, into
   `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
   changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
   memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted, with
@@ -756,9 +758,9 @@ line that answers it, exit 1. In the run, the live view made first:
   (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and that is
   not deleted is stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the shield
   refuses. A Ctrl-C ends at once the save's tries of `true`, its sudo, its pause and its export, each raced against the
-  run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused, for 10 s at
-  most; a body the run cancels, at its grace's end or at a signal, sends that stop within the `SETTLE` seconds it is
-  given. The hop's forward and its connection made again are not raced: each is held to its own limit.
+  run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused and the VM
+  runs, for 10 s at most; a body the run cancels, at its grace's end or at a signal, sends that stop, then that resume,
+  within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced: each is held to its own limit.
 - **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
   have: one route, one reach and one `sudo -n` serve both). A release never stops the deletion: each step is caught
@@ -828,8 +830,10 @@ VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one a
 `DELETE` met a 503 or no answer read again, deleted where it is then gone; a node ID Tailscale does not give, the API
 never asked; the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased;
 `destroy_release: false` said with what stays; the release's stage alone, with the save off; and a Ctrl-C during each
-release step and during its pause, and a stop that fails after the release, the VM kept with Remote Control started
-again and no warning of work never awaited, a resume that fails and a pause cut short said with the configure.
+release step and during its pause, a stop that fails after the release, and a body ended at once after the pause, the
+VM kept with Remote Control started again and no warning of work never awaited; none started again after a stop has
+ended or was sent before a Ctrl-C; a resume that fails, a pause cut short, and a body ended during the resume or the
+pause, said with the configure.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
