@@ -12,13 +12,14 @@ terminal; a no_log task that fails leaves its message and its exception text in 
 where the same task without no_log has both; a secret of the run's redaction list, printed by a task, named in a task's
 name and split by an escape sequence, is in no event, no text log, no record and nothing the child printed; a secret
 holding what JSON escapes, in a message or a loop's item that is a mapping or a list, is struck in every form; of two
-secrets one inside the other the longer is struck whole; one machine's steps and its end carry the one key, its
-identity, that the run's record names, with the name a person chose beside it; a control sequence reaches the text log
-as plain text; a diff is written only in a run given --diff, and never for a no_log task;
+secrets one inside the other the longer is struck whole; a value Ansible itself holds secret, in no redaction list, is
+masked by ansible-core's mask_secrets() in a play's and a task's name, a message and an exception, on the pipe, in
+emit's events and in the run's own text log, and is the mask alone where the masking fails; one machine's steps and its
+end carry the one key, its identity, that the run's record names, with the name a person chose beside it; a control
+sequence reaches the text log as plain text; a diff is written only in a run given --diff, and never for a no_log task;
 the pipe closed by its reader ends the writing and the play goes on without a traceback; a listener that fails ends the
 child; and the reader's own rules - a line that is no event, one too long, a line cut at the pipe's end, the counts, the
-fields kept - on lines of the test's own.
-"""
+fields kept - on lines of the test's own."""
 
 from __future__ import annotations
 
@@ -34,14 +35,14 @@ from pathlib import Path
 
 import pytest
 from aw_kit import searched_for
-from aw_machine import Machine, layer1_host, target
+from aw_machine import Machine, layer1_host, machine, target
 from harness import REPO
-from test_aw_layer1 import _alpha, _play, _still
+from test_aw_layer1 import _alpha, _filed, _play, _still
 
 from claude_vm import proc
 from claude_vm.fleet import paths
 from claude_vm.guest import events, layer1
-from claude_vm.runs import children, rundir
+from claude_vm.runs import children, rundir, textlog
 from claude_vm.runs import job as jobs
 from claude_vm.secret import MARK, Secret, struck_all
 
@@ -58,6 +59,41 @@ LINED = "f5-line\nbreak-BB"
 ACCENTED = "f5-\u00fcn\u00efc\u00f8d\u00e9-CC"
 MIXED = 'f5-"mix\\ed\n\u00e9-DD'
 ESCAPED = (QUOTED, LINED, ACCENTED, MIXED)
+# Made-up values Ansible itself holds secret, none of them in the run's redaction list: one given register_secret, one a
+# module's no_log argument receives, one the become password, and one registered in this process.
+HELD = "f5a-canned-held-by-ansible"
+TAKEN = "f5a-canned-taken-as-no-log"
+BECOME = "f5a-canned-become-password"
+IN_PROCESS = "f5a-canned-in-process"
+# A module beside a play whose one argument is no_log, as ansible.builtin.user's password is: Ansible registers what it
+# receives.
+TAKES = """#!/usr/bin/python
+from ansible.module_utils.basic import AnsibleModule
+
+
+def main():
+    module = AnsibleModule(argument_spec={"token": {"type": "str", "no_log": True}})
+    module.exit_json(changed=False)
+
+
+if __name__ == "__main__":
+    main()
+"""
+# A lookup beside a play whose value Ansible holds secret, as the one secret that reaches a play does (card F24): a
+# become password Ansible is given as a variable alone it does not register.
+HELD_LOOKUP = """from ansible.module_utils.secrets import register_secret
+from ansible.plugins.lookup import LookupBase
+from ansible.utils.unsafe_proxy import wrap_var
+
+
+class LookupModule(LookupBase):
+    def run(self, terms, variables=None, **kwargs):
+        found = []
+        for path in terms:
+            with open(path) as given:
+                found.append(wrap_var(register_secret(given.read())))
+        return found
+"""
 # A machine's identity, as the reader's own tests key its events.
 IDENTITY = "agent-warehouse-00000000-0000-4000-8000-00000000f005"
 # How long a play here may take.
@@ -628,6 +664,106 @@ def test_a_listener_that_fails_ends_the_child_with_its_tree_and_its_error_is_rai
 # ---------------------------------------------------------------- the callback, by itself ----
 
 
+# ---------------------------------------------------------------- what Ansible holds secret ----
+
+
+def _held_play(folder: Path, made_machine: Machine) -> Path:
+    """A play that gives Ansible a secret three ways, none of them in the run's redaction list, and names each in a
+    play's or a task's name, a message and an exception: HELD through register_secret, TAKEN as a module's no_log
+    argument, and BECOME as the become password, a lookup's value marked secret (HELD_LOOKUP); then fails without
+    no_log and with it, quoting all three."""
+    _raises_beside(folder)
+    (folder / "library").mkdir(parents=True, exist_ok=True)
+    (folder / "library" / "aw_takes.py").write_text(TAKES)
+    (folder / "lookup_plugins").mkdir(parents=True, exist_ok=True)
+    (folder / "lookup_plugins" / "aw_held.py").write_text(HELD_LOOKUP)
+    (folder / "become.txt").write_text(BECOME)
+    every = "{{ held }} {{ taken }} {{ ansible_become_password }}"
+    play = folder / "play.yml"
+    play.write_text(
+        json.dumps(
+            [
+                {
+                    "name": "plays {{ held }}",
+                    "hosts": "all",
+                    "gather_facts": False,
+                    "vars": {
+                        "held": "{{ '" + HELD + "' | register_secret }}",
+                        "taken": TAKEN,
+                        "ansible_become_password": "{{ lookup('aw_held', '" + str(folder / "become.txt") + "') }}",
+                    },
+                    "tasks": [
+                        {"name": "takes it", "aw_takes": {"token": "{{ taken }}"}},
+                        _command("becomes", made_machine, "id -u", become=True),
+                        {"name": "names {{ held }}", "ansible.builtin.debug": {"msg": "says {{ held }}"}},
+                        {"name": "names {{ taken }}", "ansible.builtin.debug": {"msg": "says {{ taken }}"}},
+                        {
+                            "name": "names {{ ansible_become_password }}",
+                            "ansible.builtin.debug": {"msg": "says {{ ansible_become_password }}"},
+                        },
+                        {"name": "raises them", "aw_raise": {"say": every}, "ignore_errors": True},
+                        {
+                            "name": "raises them hidden",
+                            "aw_raise": {"say": every},
+                            "no_log": True,
+                            "ignore_errors": True,
+                        },
+                    ],
+                }
+            ]
+        )
+    )
+    return play
+
+
+def test_a_name_templated_from_what_ansible_holds_secret_reaches_emit_and_the_text_log_masked(
+    made, root, tmp_path
+) -> None:
+    """What Ansible itself knows to be secret is masked by the callback before the pipe, beside the run's own strike
+    by value: none of the three is in the run's redaction list here, so masked is all that stands between each and
+    the events, the text log and the record. A no_log task that fails quotes them in no exception."""
+    alpha = _filed(machine(root, "alpha", sudo_password=BECOME))
+    log = textlog.start(made, textlog.Logs(tmp_path / "logs"), "deploy", True)
+    assert log is not None
+    heard = _heard(made, tmp_path / "text.log")
+    try:
+        ended = _run(made, alpha, _held_play(tmp_path, alpha), verbosity=1)
+    finally:
+        log.close()
+    assert ended.status == 0, ended.said
+    mask = _callback_module().MASK
+    [play] = [event for event in heard if event.data.get("status") == "play"]
+    assert play.text == f"plays {mask}"
+    named = [event for event in heard if event.data.get("status") == "task" and event.text.startswith("names ")]
+    assert [event.text for event in named] == [f"names {mask}"] * 3
+    said = [event for event in heard if event.data.get("status") == "ok" and str(event.text).startswith("names ")]
+    assert [(event.data["task"], event.data["message"]) for event in said] == [(f"names {mask}", f"says {mask}")] * 3
+    [raised] = [event for event in heard if event.data.get("status") == "failed" and event.text == "raises them"]
+    assert f"{mask} {mask} {mask}" in raised.data["message"] and f"{mask} {mask} {mask}" in raised.data["exception"]
+    [hidden] = [event for event in heard if event.data.get("status") == "failed" and event.text == "raises them hidden"]
+    assert hidden.data.get("censored") is True and not {"message", "exception"} & set(hidden.data)
+    written = log.path.read_text()
+    assert f"names {mask}" in written and f"says {mask}" in written
+    dumped = _dumped(heard, tmp_path / "events.json")
+    assert searched_for([HELD, TAKEN, BECOME], dumped, log.path, tmp_path / "text.log", made.folder) == []
+    assert not [secret for secret in (HELD, TAKEN, BECOME) if secret in ended.said], ended.said
+
+
+def test_what_ansible_holds_secret_is_masked_on_the_pipe_as_the_child_wrote_it(made, root, tmp_path) -> None:
+    """The grep of every event for every canned secret, as F5's is, read raw from the pipe: the masking is the
+    callback's, before the run's reader strikes anything."""
+    alpha = _filed(machine(root, "alpha", sudo_password=BECOME))
+    raw = Raw(made, alpha, _held_play(tmp_path, alpha), tmp_path)
+    assert raw.read() is True
+    assert raw.ended() == 0, raw.printed.read_text()
+    assert not [secret for secret in (HELD, TAKEN, BECOME) if secret.encode() in raw.data]
+    mask = _callback_module().MASK
+    names = [line.get("task") or line.get("name") for line in raw.lines() if line["event"] in ("play", "task")]
+    assert names.count(f"names {mask}") == 3 and f"plays {mask}" in names, names
+    printed = raw.printed.read_text()
+    assert not [secret for secret in (HELD, TAKEN, BECOME) if secret in printed]
+
+
 def _callback_module():
     spec = importlib.util.spec_from_file_location("aw_events_under_test", CALLBACK_FILE)
     assert spec is not None and spec.loader is not None
@@ -680,13 +816,47 @@ def _drained(reading: int) -> list[dict]:
 
 
 def test_every_string_the_callback_writes_passes_through_masked(monkeypatch) -> None:
-    # F5a puts mask_secrets() there: until then the identity, and every string goes through it.
     callback, made_callback, reading, writing = _in_process(monkeypatch)
     try:
         assert callback.masked(VISIBLE) == VISIBLE
         monkeypatch.setattr(callback, "masked", lambda text: text.upper())
         made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
         assert _drained(reading) == [{"event": "PLAY", "name": VISIBLE.upper()}]
+    finally:
+        os.close(reading)
+        os.close(writing)
+
+
+def test_masked_is_the_locked_ansible_core_s_mask_secrets_over_every_secret_it_registered(monkeypatch) -> None:
+    """The pin's own check: the locked ansible-core has mask_secrets(), masked calls it, and a value registered in this
+    process is masked wherever it is, inside another word too, as Ansible masks it."""
+    from ansible.module_utils import secrets as ansible_secrets
+
+    callback, made_callback, reading, writing = _in_process(monkeypatch)
+    try:
+        assert callback.mask_secrets is ansible_secrets.mask_secrets
+        ansible_secrets.register_secret(IN_PROCESS)
+        assert callback.masked(f"x {IN_PROCESS} y{IN_PROCESS}z") == f"x {callback.MASK} y{callback.MASK}z"
+        made_callback.v2_playbook_on_play_start(_Named(f"plays {IN_PROCESS}"))
+        assert _drained(reading) == [{"event": "play", "name": f"plays {callback.MASK}"}]
+    finally:
+        os.close(reading)
+        os.close(writing)
+
+
+def test_a_string_the_masking_fails_on_is_written_as_the_mask_alone(monkeypatch) -> None:
+    """mask_secrets() raises where its matching fails, never saying the value: the string is written as the mask
+    alone, so that what Ansible holds secret is never written unmasked and the event is still written."""
+    callback, made_callback, reading, writing = _in_process(monkeypatch)
+
+    def fails(text, **given):
+        raise RuntimeError("secret masking failed")
+
+    try:
+        monkeypatch.setattr(callback, "mask_secrets", fails)
+        assert callback.masked(VISIBLE) == callback.MASK
+        made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
+        assert _drained(reading) == [{"event": callback.MASK, "name": callback.MASK}]
     finally:
         os.close(reading)
         os.close(writing)
