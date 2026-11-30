@@ -105,7 +105,7 @@ class Option:
 class Words:
     """The words a verb takes after its options: name is what the usage calls one (deploy [<name>...]), plural whether
     it takes several, field the name the handler receives them by, pattern the pattern each is held to (None where the
-    verb refuses any word: init's), help its sentence, agent its fate for an agent's tool. value_words and example are
+    verb refuses any word: refused), help its sentence, agent its fate for an agent's tool. value_words and example are
     what a word may be in words and an example of one, their own in place of the pattern's, as an option's are: None
     for the pattern's. needed and refused say, side by side, what the number does not: needed, that the verb needs its
     one word (code's VM), which a usage line then
@@ -879,7 +879,7 @@ _VERBS: tuple[Verb, ...] = (
             "extra",
             False,
             "extra",
-            "text",
+            None,
             "Nothing: any word after the options is refused",
             refused(NO_TOOL_MCP),
             refused=True,
@@ -929,7 +929,7 @@ _VERBS: tuple[Verb, ...] = (
             ),
         ),
         rules=("mcp.1", "mcp.2"),
-        handler=None,
+        handler="engine.mcp:mcp",
         card="I6",
         locks="none",
         changes=False,

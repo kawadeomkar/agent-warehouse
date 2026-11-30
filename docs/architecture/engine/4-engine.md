@@ -1072,3 +1072,25 @@ leaves them out, under NEXT STEPS ([§16.8](8-runs.md#168-runs--a-runs-record-an
 syntax-tree scan of `engine/` and `guest/` for a `report` or `next` event emitted any other way; a configure of two of
 the stand-in machines printing a summary line each and the NEXT STEPS block in today's order, each line ending with its
 host where the fleet has two; and the order of the engine's matters beside today's.
+
+**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) is today's `just mcp` in Python: it registers the
+agents' server over the program, `tools/aw-mcp` (16.3), through Claude Code's own command line, `claude mcp add
+--scope user --transport stdio agent-warehouse -- <python> -I tools/aw-mcp <arguments>` (local scope, that one
+project's, with `--project-dir`, from its repository's root), and the product writes nothing in `~/.claude.json`
+itself. Every value the server needs is an argument of the registered command, never an environment variable, which a
+project's `.claude/settings.json` could set: today's (the checkout, the interpreter `aw` runs on, `just` and `uv`, the
+shell's `PATH` and `HOME`, and where set `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `--attended`, `--any-branch` and
+`--browser`) and the server's own (the launcher as `--program`, the fleet's folder and its state folder, and where
+given `--vault-key-file`, and the terminal's config and state folders where they are not their defaults, as
+`fleet/paths.py`'s `installed` gives them).
+`--vault-key-file <path>` names the file that holds the vault's key, `~` taken as the home, and is refused where it is
+not a file; the server gives it to each run as `AGENT_WAREHOUSE_VAULT_KEY_FILE` (16.9), and one exported in the shell
+at registration is read for nothing. Its checks are today's, in today's order and in `aw`'s words: a folder for
+`--project-dir`, `claude` on `PATH` (but for `--show`), the MCP SDK in the interpreter's environment, Claude Code
+2.1.309 or later, a checkout on `main` with no tracked change unless `--any-branch`, which only a checkout takes; and
+one changed: where a run with no terminal could not open the vault (16.9's `vaultkey.open`, with `--vault-key-file` as
+its one override), it registers nothing, in one sentence that says the store's own and names `--vault-key-file`. A
+registration of the name is replaced, the entry read back with `claude mcp get`, and Claude Code's permission rules
+printed with `aw`'s commands; `--show` prints the command and an entry for Claude Desktop and registers nothing,
+`--remove` takes the entry out. `tests/unit/test_aw_mcp_register.py` carries `tests/unit/test_mcp_register.py`'s
+cases against a stand-in `claude`, each refusal by its sentence, and starts the server from the recorded command.
