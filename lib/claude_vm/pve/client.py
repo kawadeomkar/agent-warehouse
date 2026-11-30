@@ -688,14 +688,7 @@ class Proxmox:
             )
         failure: ProxmoxError | None = None
         try:
-            answer = (self._agent if agent else self._transport).request(
-                method,
-                path,
-                headers={"Authorization": (f"PVEAPIToken={self._token.id}=", self._token.secret)},
-                query=query,
-                form=form,
-                deadline=deadline,
-            )
+            answer = self._deliver(method, path, query, form, deadline, agent)
         except Untrusted as error:
             failure = Unverified(error.reason, error.code, self._anchored, self._address)
         except PeerRefused:
@@ -703,6 +696,23 @@ class Proxmox:
         if failure is not None:
             raise failure
         return answer
+
+    def _deliver(
+        self,
+        method: str,
+        path: str,
+        query: Mapping[str, Any] | None,
+        form: Mapping[str, Any] | None,
+        deadline: float | None,
+        agent: bool,
+    ) -> Answer:
+        """method path with query and form, carrying the token, on the guest agent's transport where agent says so,
+        else the API's: the transport's answer. Only _request calls it, past every refusal of its own."""
+        # test: tests/unit/test_aw_pve_schema.py::test_the_recorder_holds_the_client_past_its_refusals
+        headers = {"Authorization": (f"PVEAPIToken={self._token.id}=", self._token.secret)}
+        return (self._agent if agent else self._transport).request(
+            method, path, headers=headers, query=query, form=form, deadline=deadline
+        )
 
     def _words(self, text: str, most: int | None) -> str:
         """Proxmox's words as they may be said: one line of plain text, the token's secret struck from them before

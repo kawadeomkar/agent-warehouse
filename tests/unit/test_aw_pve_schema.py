@@ -13,8 +13,8 @@ import pytest
 from pve_schema import NEEDS_EXTRACT, Schema, extract, recording, schema
 
 from claude_vm.pve import pin
+from claude_vm.pve.client import Proxmox, Token
 from claude_vm.secret import Secret
-from claude_vm.vendors import transport
 from claude_vm.vendors.transport import Unreachable
 
 CONFIG = "nodes/pve/qemu/100/config"
@@ -35,7 +35,12 @@ MADE_UP = [
                             "GET": {},
                             "PUT": {
                                 "parameters": {
-                                    "properties": {"node": {"type": "string"}, "note": {"maxLength": 4}, "net[n]": {}}
+                                    "properties": {
+                                        "node": {"type": "string"},
+                                        "note": {"maxLength": 4},
+                                        "net[n]": {"description": "A network device (n is 0 to 3)."},
+                                        "ide[n]": {"description": "A disk."},
+                                    }
                                 }
                             },
                         },
@@ -58,7 +63,10 @@ def test_the_extract_reads_every_path_its_methods_and_their_parameters_maxlength
         "/nodes": {"GET": {}},
         "/nodes/local": {"POST": {}},
         "/nodes/{node}": {},
-        "/nodes/{node}/config": {"GET": {}, "PUT": {"net[n]": None, "node": None, "note": 4}},
+        "/nodes/{node}/config": {
+            "GET": {},
+            "PUT": {"ide[n]": {}, "net[n]": {"most": 3}, "node": {}, "note": {"maxLength": 4}},
+        },
         "/nodes/{node}/status": {"GET": {}},
     }
 
@@ -69,8 +77,23 @@ def test_a_path_is_its_schemas_path_by_its_segments_a_literal_first():
     assert made_up.route("nodes/local") == "/nodes/local"
     assert made_up.route("nodes/other") == "/nodes/{node}"
     assert made_up.route("nodes/pve/config/more") is None
+    assert made_up.route("nodes//config") is None
     assert made_up.faults("POST", "nodes/local", []) == []
     assert made_up.faults("PUT", "nodes/pve/config", [("note", "four"), ("net3", "x")]) == []
+
+
+def test_an_index_is_digits_with_no_leading_zero_held_to_the_schemas_most_n_where_it_states_one():
+    made_up = _made_up()
+    none = "PUT nodes/pve/config: the schema's PUT /nodes/{node}/config defines no parameter"
+    assert made_up.faults("PUT", "nodes/pve/config", [("net0", "x"), ("net3", "x"), ("ide99", "x")]) == []
+    assert made_up.faults("PUT", "nodes/pve/config", [("net03", "x"), ("net[n]", "x"), ("net", "x")]) == [
+        f"{none} net03",
+        f"{none} net[n]",
+        f"{none} net",
+    ]
+    assert made_up.faults("PUT", "nodes/pve/config", [("net4", "x")]) == [
+        "PUT nodes/pve/config: net4 is past the schema's net[n], n 0 to 3"
+    ]
 
 
 def test_each_value_of_a_list_is_held_to_its_maxlength_and_a_secrets_is_not_read():
@@ -89,21 +112,33 @@ def test_the_mark_names_the_extract_and_the_script_that_makes_it():
     assert "tests/unit/pve_schema.py <apidoc.js>" in reason
 
 
-def test_the_recorder_records_what_the_apis_transport_is_asked_before_it_is_sent():
-    api = pin.transport("https://127.0.0.1:9/api2/json", pin.kept(None))
-    other = pin.transport("https://127.0.0.1:9/elsewhere", pin.kept(None))
-    before = transport.Transport.request
+class _StandIn:
+    def request(self, method, path, **kwargs):
+        raise LookupError(path)
+
+
+def test_the_recorder_holds_the_client_past_its_refusals():
+    """Whatever transport the client holds, a test's stand-in among them, and before anything is sent."""
+    client = Proxmox("https://127.0.0.1:9", pin.kept(None), Token("aw@pve!aw", Secret("not-a-secret")))
+    agent = "nodes/pve/qemu/100/agent/network-get-interfaces"
+    before = Proxmox._deliver
     with recording() as sent:
-        for each in (api, other):
-            with pytest.raises(Unreachable):
-                each.request("GET", "cluster/resources", query=iter([("type", "vm")]), deadline=1)
-    assert sent == [("GET", "cluster/resources", [("type", "vm")])]
-    assert transport.Transport.request is before
+        with pytest.raises(Unreachable):
+            client.version(deadline=1)
+        with pytest.raises(Unreachable):
+            client._request("GET", agent, deadline=1, agent=True)
+        with pytest.raises(ValueError, match="sends the digest"):
+            client._request("PUT", CONFIG, form={"name": "one"})
+        client._transport = _StandIn()
+        with pytest.raises(LookupError):
+            client._request("GET", "cluster/resources", {"type": "vm"})
+    assert sent == [("GET", "version", []), ("GET", agent, []), ("GET", "cluster/resources", [("type", "vm")])]
+    assert Proxmox._deliver is before
 
 
 @NEEDS_EXTRACT
 def test_every_test_of_the_clients_files_runs_under_the_recorder():
-    assert hasattr(transport.Transport.request, "__wrapped__")
+    assert hasattr(Proxmox._deliver, "__wrapped__")
     assert pve_schema.CLIENTS == "test_aw_pve_"
 
 
@@ -131,9 +166,17 @@ def test_a_planted_path_the_schema_does_not_have_fails():
 
 @NEEDS_EXTRACT
 def test_ipconfig7_is_the_schemas_ipconfig_n_and_ipconfig_alone_fails():
-    assert schema().faults("PUT", CONFIG, [("ipconfig7", "ip=dhcp"), ("net0", "virtio,bridge=vmbr0")]) == []
-    assert schema().faults("PUT", CONFIG, [("ipconfig", "ip=dhcp")]) == [
-        f"PUT {CONFIG}: the schema's PUT /nodes/{{node}}/qemu/{{vmid}}/config defines no parameter ipconfig"
+    """The schema states no most n for ipconfig[n] or net[n], so ipconfig32 passes; scsi[n]'s is 30."""
+    none = f"PUT {CONFIG}: the schema's PUT /nodes/{{node}}/qemu/{{vmid}}/config defines no parameter"
+    sent = [("ipconfig7", "ip=dhcp"), ("net0", "virtio,bridge=vmbr0"), ("ipconfig32", "ip=dhcp"), ("scsi30", "x")]
+    assert schema().faults("PUT", CONFIG, sent) == []
+    assert schema().faults("PUT", CONFIG, [("ipconfig", "x"), ("ipconfig007", "x"), ("ipconfig[n]", "x")]) == [
+        f"{none} ipconfig",
+        f"{none} ipconfig007",
+        f"{none} ipconfig[n]",
+    ]
+    assert schema().faults("PUT", CONFIG, [("scsi31", "x")]) == [
+        f"PUT {CONFIG}: scsi31 is past the schema's scsi[n], n 0 to 30"
     ]
 
 

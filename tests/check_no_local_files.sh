@@ -48,6 +48,9 @@ patterns=(
   # The certificate just init trusts the Proxmox API's by, beside each host's
   # hosts.yml: it names the host and its address.
   '(^|/)proxmox-trust\.pem$'
+  # The extract of Proxmox's API schema tests/unit/pve_schema.py makes: Proxmox's
+  # own, never committed (§11.4).
+  '^tests/unit/pve_schema\.json$'
   # Credentials.
   '(^|/)\.vault_pass'
   '(^|/)\.env'
