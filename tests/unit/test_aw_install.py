@@ -542,11 +542,18 @@ def test_a_clone_whose_head_is_not_the_tag_s_commit_is_refused_and_removed(world
 
 
 def test_the_clone_and_the_sync_get_no_git_variable_and_no_relative_entry_of_path(world) -> None:
-    """With GIT_DIR exported and . first on PATH, so that the tree's own uv would run in the tree: neither does."""
+    """With GIT_DIR exported, and . and ../trap first on PATH, so that the tree's own uv would run in the tree and a
+    git beside releases/ would clone: neither does."""
     _installed_first(world)
+    trap = world.data / "trap"
+    trap.mkdir()
+    (trap / "git").write_text('#!/bin/sh\ntouch "$HOME/trap-git-ran"\nexit 9\n')
+    (trap / "git").chmod(0o755)
     elsewhere = world.top / "elsewhere.git"
-    result = _installed(world, "install", env={"GIT_DIR": str(elsewhere)}, relative=".")
+    relative = os.pathsep.join([".", "../trap"])
+    result = _installed(world, "install", env={"GIT_DIR": str(elsewhere)}, relative=relative)
     assert result.returncode == EXITS["done"], result.stderr
+    assert not (world.home / "trap-git-ran").exists()
     path, git_dir = (world.uv / "uv.more").read_text().splitlines()[-2:]
     entries = path.removeprefix("PATH=").split(os.pathsep)
     assert entries and all(os.path.isabs(each) for each in entries), path
