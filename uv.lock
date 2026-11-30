@@ -17,6 +17,7 @@ source = { virtual = "." }
 default-groups = ["dev", "docs", "mcp"]
 dependencies = [
     { name = "ansible-core" },
+    { name = "certifi" },
     { name = "proxmoxer" },
     { name = "pyrage" },
     { name = "requests" },
@@ -49,6 +50,7 @@ mcp = [
 [package.metadata]
 requires-dist = [
     { name = "ansible-core", specifier = "==2.22.0" },
+    { name = "certifi", specifier = "==2026.10.19" },
     { name = "proxmoxer", specifier = "==2.3.0" },
     { name = "pyrage", specifier = "==1.4.0" },
     { name = "requests", specifier = "==2.34.2" },
