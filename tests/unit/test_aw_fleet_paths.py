@@ -17,7 +17,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -1144,8 +1143,8 @@ def test_a_test_that_writes_in_the_checkouts_fleet_folder_fails_the_session(tmp_
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
     env.update({"HOME": str(tmp_path / "developer"), VARIABLE: str(exported)})
     ran = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-c", str(checkout / "pyproject.toml")]
-        + ["--basetemp", str(tmp_path / "basetemp"), "--rootdir", str(checkout), str(unit / "test_probe.py")],
+        harness.pytest_command(tmp_path, "-c", str(checkout / "pyproject.toml"), "--rootdir", str(checkout))
+        + [str(unit / "test_probe.py")],
         cwd=checkout,
         env=env,
         stdin=subprocess.DEVNULL,
