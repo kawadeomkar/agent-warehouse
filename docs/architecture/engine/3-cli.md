@@ -189,8 +189,9 @@ the tag's object, and a tag whose signature block (the last armoured block, as g
 its absolute entries (`os.defpath` where none is left): a child runs in the tree, where an empty or relative entry
 (a leading `:`, `bin`) would find the tree's own `git`, or git the tree's own `ssh-keygen`, and the pins name a program,
 not its file. The check still trusts the tree's own `.git/config` beyond the pins: one that makes the tree a partial
-clone has `git cat-file` fetch a missing object through a command of the config's choosing. The tree is therefore a
-fresh clone's, which writes no promisor remote (H14). It returns nothing where
+clone has `git cat-file` fetch a missing object through a command of the config's choosing. What holds is that the
+person's own git wrote that file, never the release: in both of H14's trees, the clone `install` makes of a release's
+tag and the checkout the person cloned for a first install's `--from .`. It returns nothing where
 git passes the tag and the tag's own object names it `<tag>`, and otherwise one refusing sentence, git's own words and
 every value it names (the tree's and the signers file's paths, the name the tag's object gives) through
 `text.one_line`: a lightweight tag, an unsigned one, a key the file does not name, a line whose `namespaces` leaves out
