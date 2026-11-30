@@ -63,7 +63,7 @@ FROM_ELSEWHERE = (
 )
 FROM_TAKES = "error: {flags} {are} not taken with --from, which installs the release its clone has checked out"
 NO_RECORD = "error: {file} is not a release's record (its version and its repository): {why}"
-NOT_A_LINK = "error: {current} is not a link, so aw install leaves it as it is: move it aside, and run {line} again"
+NOT_A_LINK = "error: {current} is not a link, which install switches by a rename: move it aside, and run {line} again"
 
 
 def _refused(sentence: str) -> int:
@@ -76,9 +76,9 @@ def _given(values: Mapping[str, object], field: str) -> bool:
     return values.get(field) not in (None, False)
 
 
-def _listed(flags: Sequence[str]) -> dict[str, str]:
+def _listed(flags: Sequence[str]) -> tuple[str, str, str]:
     one = len(flags) == 1
-    return {"flags": ", ".join(flags), "are": "is" if one else "are", "them": "it" if one else "them"}
+    return ", ".join(flags), "is" if one else "are", "it" if one else "them"
 
 
 def _draft(run: Any, home: paths.Home, values: Mapping[str, object], away: bool) -> Any:
@@ -142,14 +142,16 @@ def installed(run: Any, found: str, **values: object) -> int:
     again = Line("install", {})
     flags = [typed for field, typed in NOT_BUILT.items() if _given(values, field)]
     if flags:
-        return _refused(said(NOT_YET, _listed(flags)))
+        listed, are, them = _listed(flags)
+        return _refused(said(NOT_YET, {"flags": listed, "are": are, "them": them}))
     first = found == "checkout"
     if not first and _given(values, "from_"):
         return _refused(said(FROM_INSTALLED, {"line": again}))
     if first:
         flags = [typed for field, typed in NOT_WITH_FROM.items() if _given(values, field)]
         if flags:
-            return _refused(said(FROM_TAKES, _listed(flags)))
+            listed, are, _ = _listed(flags)
+            return _refused(said(FROM_TAKES, {"flags": listed, "are": are}))
         tree = Path(os.path.abspath(os.path.expanduser(str(values["from_"]) or ".")))
         if not (paths.inside(tree, PROGRAM_ROOT) and paths.inside(PROGRAM_ROOT, tree)):
             return _refused(said(FROM_ELSEWHERE, {"tree": tree, "root": PROGRAM_ROOT}))
