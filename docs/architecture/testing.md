@@ -98,6 +98,11 @@ refused for those of `main`'s: where its own change, against the branch below it
 runs without the check, `just lint` and then
 `tools/env-run pytest tests/unit -m "engine or tree" -n auto --dist loadgroup`.
 
+The trials of the runs layer, `tests/unit/test_aw_trials.py`, are marked `trial`, and `conftest.py`'s hook leaves
+each out of every run, before any `-m` or shard reads them, unless `--trials` names a folder for their findings: they
+are experiments run on the built code, with real children ([Testing](../development/testing.md#the-trials-of-the-runs-layer)),
+and no shard, no `-m engine` and no gate runs one (`tests/unit/test_aw_guards.py` holds it).
+
 Most of the new engine's code runs in the test's own process, so that process is guarded as a run is.
 `engine_guard`, a fixture of the kit's that no test asks for, holds every test the `engine` marker selects, and no
 other, from setup to teardown: `HOME` and the XDG folders in the test's own home, the directory `aw_home` names

@@ -483,7 +483,8 @@ a second Ctrl-C during an open ends that open, and the master it was making. A c
 (`children.outliving`, the editor, a page's opener) is left out of both, of what is remembered and of what is ended,
 with what is under it: no end of the run reaches it. No child subreaper and no systemd scope are adopted, since under a
 subreaper one run's end would cut another run's connection through the host. The ladder is built against stand-ins;
-experiment 37 tries it with real children, and if a foreground run cannot end its tree by itself, `runs.run` is where a
+experiment 37 tries it with real children, through the trials of `tests/unit/test_aw_trials.py` (which try the locks
+with several processes too, for experiment 40), and if a foreground run cannot end its tree by itself, `runs.run` is where a
 small watcher would go.
 
 **A child the terminal stopped.** While the run lives it looks, every 0.2 seconds, for a child the terminal has stopped
