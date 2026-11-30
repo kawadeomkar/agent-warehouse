@@ -7,6 +7,7 @@ build, which a workflow awaits; standard library, fleet/, pve/, engine/record.py
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -260,12 +261,11 @@ def _delete(
 ) -> None:
     """owned deleted, stopped first where it runs (running, its target's read), its stop followed for STOPPING seconds
     and sent once more where the file lock refused it, then owned again from a read after it (again): Proxmox refuses
-    to delete a running VM. With no again, an aged() Owned's, which stops nothing, a running one is Failed, nothing
-    sent."""
+    to delete a running VM. With no again, a golden's, which is never stopped, a running one is Failed, nothing sent."""
     client = host.client
     if running:
         if again is None:
-            raise Failed("it runs, and an image its age deletes is never stopped (pve/ownership.py's aged)")
+            raise Failed("it runs, and only a build VM is stopped on the way to its deletion (pve/ownership.py's aged)")
         for attempt in (1, 2):
             try:
                 client.follow(client.stop(owned), STOPPING)
@@ -322,6 +322,20 @@ def leftovers(host: Any, key: str, *, at: str | None = None) -> Collected:
     return _deleted(host, images, found["stale"], busy=found["busy"])
 
 
+def _now(host: Any, target: fleet.Target) -> tuple[fleet.Target, fleet.Owned] | None:
+    """The image of this engine's at target's place in host's pool, read now, with the Owned aged() made of it."""
+    return {each.vmid: (each, made) for each, made in _images(host)}.get(target.vmid)
+
+
+def _stopped(host: Any, target: fleet.Target, owned: fleet.Owned) -> fleet.Owned:
+    """owned, a build VM its age deletes, aged() again from a read of the pool after its stop: Failed where that read
+    finds no build VM of its UUID and its record at its place."""
+    read = _now(host, target)
+    if read is None or read[0].template or read[1].uuid != owned.uuid or read[0].record != target.record:
+        raise Failed("it changed, or left the pool, once stopped, and is judged again before it is deleted")
+    return read[1]
+
+
 def _deleted(
     host: Any, images: Sequence[tuple[fleet.Target, fleet.Owned]], stale: Sequence[str], *, busy: bool = False
 ) -> Collected:
@@ -330,11 +344,13 @@ def _deleted(
         if str(target.vmid) not in stale:
             continue
         try:
-            again = {each.vmid: made for each, made in _images(host)}.get(target.vmid)
-            if again is None or (again.uuid, again.digest) != (owned.uuid, owned.digest):
+            read = _now(host, target)
+            if read is None or (read[1].uuid, read[1].digest) != (owned.uuid, owned.digest):
                 said.append(f"{target.said} was not deleted: it changed, or left the pool, since its age was judged")
                 continue
-            _delete(host, again, target.running)
+            fresh, again = read
+            stopped = None if fresh.template else functools.partial(_stopped, host, fresh, again)
+            _delete(host, again, fresh.running, stopped)
         except (Failed, fleet.Refused, ProxmoxError, TransportError) as error:
             said.append(f"{target.said} was not deleted: {one_line(fleet.sentence(error), 300)}")
             continue
