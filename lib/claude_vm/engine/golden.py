@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import proxmox
 from ..pve.answers import ProxmoxError, Task, VmConfig
-from ..pve.client import Denied, Exists, Locked, TaskFailed
+from ..pve.client import FILE, Denied, Exists, Locked, TaskFailed
 from ..pve.ownership import BUILD, GOLDEN, build_notes
 from ..schema.patterns import full
 from ..text import one_line
@@ -59,6 +59,7 @@ PAUSE = 2.0
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 GIB = 1024**3
 LANDING = 120.0
+STOPPING = 120.0
 
 
 class Failed(Exception):
@@ -254,8 +255,34 @@ def wanted(choices: Sequence[Choice]) -> Wanted | None:
     return Wanted(found["key"], int(found["base"]), node, found["disk"], tuple(found["vms"]))
 
 
-def _delete(host: Any, owned: fleet.Owned) -> None:
-    host.client.follow(host.client.delete(owned))
+def _delete(
+    host: Any, owned: fleet.Owned, running: bool = False, again: Callable[[], fleet.Owned] | None = None
+) -> None:
+    """owned deleted, stopped first where it runs (running, its target's read), its stop followed for STOPPING seconds
+    and sent once more where the file lock refused it, then owned again from a read after it (again): Proxmox refuses
+    to delete a running VM. With no again, an aged() Owned's, which stops nothing, a running one is Failed, nothing
+    sent."""
+    client = host.client
+    if running:
+        if again is None:
+            raise Failed("it runs, and an image its age deletes is never stopped (pve/ownership.py's aged)")
+        for attempt in (1, 2):
+            try:
+                client.follow(client.stop(owned), STOPPING)
+                break
+            except Locked as locked:
+                if locked.lock != FILE or attempt == 2:
+                    raise
+        owned = again()
+    client.follow(client.delete(owned))
+
+
+def _member(host: Any, task: Task) -> fleet.Target:
+    """The member of host's pool that task's clone made, read now."""
+    found = [each for each in fleet.members(host) if each.vmid == task.vmid and each.node == task.node]
+    if not found:
+        raise Failed(f"the build VM at VMID {task.vmid} is no member of the pool {host.pool}")
+    return found[0]
 
 
 def _images(host: Any) -> list[tuple[fleet.Target, fleet.Owned]]:
@@ -307,8 +334,8 @@ def _deleted(
             if again is None or (again.uuid, again.digest) != (owned.uuid, owned.digest):
                 said.append(f"{target.said} was not deleted: it changed, or left the pool, since its age was judged")
                 continue
-            _delete(host, again)
-        except (fleet.Refused, ProxmoxError, TransportError) as error:
+            _delete(host, again, target.running)
+        except (Failed, fleet.Refused, ProxmoxError, TransportError) as error:
             said.append(f"{target.said} was not deleted: {one_line(fleet.sentence(error), 300)}")
             continue
         deleted.append(target.vmid)
@@ -372,11 +399,7 @@ class _Building:
 
     async def _target(self) -> fleet.Target:
         assert self.task is not None
-        members = await self.call(fleet.members, self.host)
-        found = [each for each in members if each.vmid == self.task.vmid and each.node == self.task.node]
-        if not found:
-            raise Failed(f"the build VM at VMID {self.task.vmid} is no member of the pool {self.host.pool}")
-        return found[0]
+        return await self.call(_member, self.host, self.task)
 
     async def _own(self) -> fleet.Owned:
         assert self.task is not None
@@ -509,7 +532,14 @@ class _Building:
             target = await self._target()
             if target.template:
                 return ""
-            await self.call(_delete, self.host, fleet.built(target, job=self.ctx.job.id, clone=self.task))
+            task = self.task
+            await self.call(
+                _delete,
+                self.host,
+                fleet.built(target, job=self.ctx.job.id, clone=task),
+                target.running,
+                lambda: fleet.built(_member(self.host, task), job=self.ctx.job.id, clone=task),
+            )
         except (Failed, fleet.NotOwned, fleet.Refused, ProxmoxError, TransportError) as error:
             return f"The build VM (VMID {vmid}) was not deleted: {one_line(fleet.sentence(error), 300)}"
         return f"The build VM (VMID {vmid}) is deleted."

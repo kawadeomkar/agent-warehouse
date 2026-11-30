@@ -179,7 +179,9 @@ generalise play on it over the run's route, its host key taken into the run's sc
 what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
 read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
-and says so; a clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
+and says so, a running one stopped first (its stop followed for 2 minutes, sent once more where the file lock refused
+it) and owned again from a read after the stop, since Proxmox refuses to delete a running VM; a stale build VM that
+runs is left and said, nothing sent, as 16.5's `aged` stops nothing; a clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
 to fail, it says so and nothing is deleted at its VMID; never seen to end, its VMID is named for a person to look at and
 nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
 
