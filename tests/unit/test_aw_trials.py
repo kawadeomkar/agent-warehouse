@@ -37,6 +37,7 @@ import pty
 import pwd
 import re
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -54,11 +55,11 @@ from aw_kit import environment
 from harness import REPO
 from test_processes import _by_argv, _until
 
-from claude_vm import proc
+from claude_vm import checks, proc
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
-from claude_vm.ssh import hostkeys
+from claude_vm.ssh import hostkeys, runner
 
 pytestmark = pytest.mark.trial
 
@@ -150,7 +151,7 @@ async def started(ctx):
     from claude_vm.ssh import runner
 
     pids, waits, kept = {}, [], []
-    kinds, words = config["kinds"], config.get("ssh", [])
+    kinds, words, there = config["kinds"], config.get("ssh", []), config.get("there", "")
     if "ansible" in kinds:
         from claude_vm.guest import layer1
 
@@ -168,7 +169,7 @@ async def started(ctx):
         )
         waits.append(asyncio.ensure_future(playing))
     if "ssh" in kinds:
-        command = [*words, "--", "127.0.0.1", "echo up; exec sleep " + str(config["asleep"])]
+        command = [*words, "--", "127.0.0.1", there + "echo up; exec sleep " + str(config["asleep"])]
         process = await children.start(
             ctx.job, command, children.GROUP, dict(os.environ), DEVNULL, PIPE, PIPE, children.SSH
         )
@@ -178,7 +179,7 @@ async def started(ctx):
         pids["ssh"] = process.pid
         waits.append(asyncio.ensure_future(process.wait()))
     if "held" in kinds:
-        command = [*words, "--", "127.0.0.1", "cat"]
+        command = [*words, "--", "127.0.0.1", there + "exec cat"]
         env = dict(os.environ)
         process = await children.start(ctx.job, command, children.GROUP, env, PIPE, PIPE, PIPE, children.SSH)
         held = runner.Held(process, runner.LIMITS, None)
@@ -191,8 +192,7 @@ async def started(ctx):
         kept += [held, lines]
     if "forward" in kinds:
         spec = "127.0.0.1:%d:127.0.0.1:%d" % (config["forward_port"], config["sshd_port"])
-        forward = [*words, "-o", "ExitOnForwardFailure=yes", "-o", "ClearAllForwardings=no", "-L", spec]
-        command = [*forward, "--", "127.0.0.1", "sleep " + str(config["asleep"])]
+        command = [*config["ssh_forward"], "-L", spec, "--", "127.0.0.1", there + "exec sleep " + str(config["asleep"])]
         process = await children.start(
             ctx.job, command, children.GROUP, dict(os.environ), DEVNULL, PIPE, PIPE, children.SSH
         )
@@ -320,11 +320,42 @@ def _marked(pid: int, job_id: str) -> bool | None:
     return (wanted in shown.split()) if shown else None
 
 
-def _looked(folder: Path, sshd: int | None = None, job_id: str | None = None) -> dict:
+def _sessions(port: int) -> list[int]:
+    """Every process of this account's that a session of the sshd on port started, whatever its parent is now: the
+    ones whose environment's SSH_CONNECTION names that port, read from /proc on Linux and from ps's environment on
+    macOS. A far end whose client has ended is handed to init, out of the sshd's tree, and is found here still."""
+    wanted = re.compile(rf"SSH_CONNECTION=127\.0\.0\.1 [0-9]+ 127\.0\.0\.1 {port}")
+    found = []
+    if sys.platform.startswith("linux"):
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                with contextlib.suppress(OSError):
+                    environ = (entry / "environ").read_bytes().split(b"\0")
+                    if any(wanted.fullmatch(each.decode(errors="replace")) for each in environ):
+                        found.append(int(entry.name))
+        return found
+    listed = subprocess.run(
+        ["ps", "-E", "-ww", "-o", "pid=,command=", "-U", str(os.getuid())], capture_output=True, text=True
+    ).stdout
+    for line in listed.splitlines():
+        pid, _, rest = line.strip().partition(" ")
+        if pid.isdigit() and re.search(wanted.pattern + "(?![0-9])", rest):
+            found.append(int(pid))
+    return found
+
+
+def _far(sshd: Sshd) -> list[int]:
+    """The far end of each connection to the sshd: what is under it, and every process its sessions started."""
+    under = set(proc.descendants(sshd.process.pid)) | set(_sessions(sshd.port))
+    return sorted(pid for pid in under if pid != sshd.process.pid and not _ended(pid))
+
+
+def _looked(folder: Path, sshd: Sshd | None = None, job_id: str | None = None) -> dict:
     """What runs now that the trial made: every process whose command line names its folder (the run, its children
-    and theirs, by their arguments), the sshd itself aside; and under the sshd, the far end of each connection."""
-    far = [pid for pid in proc.descendants(sshd) if not _ended(pid)] if sshd is not None else []
-    near = [pid for pid in _by_argv(str(folder)) if pid != sshd and pid not in far and not _ended(pid)]
+    and theirs, by their arguments), the sshd itself aside; and the far end of each connection to the sshd."""
+    far = _far(sshd) if sshd is not None else []
+    own = sshd.process.pid if sshd is not None else None
+    near = [pid for pid in _by_argv(str(folder)) if pid != own and pid not in far and not _ended(pid)]
     found: dict = {"left": _ps(near, folder)}
     if job_id is not None:
         found["marked"] = sorted(pid for pid in near if _marked(pid, job_id))
@@ -333,12 +364,19 @@ def _looked(folder: Path, sshd: int | None = None, job_id: str | None = None) ->
     return found
 
 
-def _end_left(folder: Path, sshd: int | None = None) -> None:
-    """Whatever a trial left, ended: every process that names its folder but the sshd, which its fixture ends."""
-    for pid in _by_argv(str(folder)):
-        if pid != sshd:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.kill(pid, signal.SIGKILL)
+def _kill(pids: list[int]) -> None:
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def _end_left(folder: Path, sshd: Sshd | None = None) -> None:
+    """Whatever a trial left, ended: every process that names its folder, and every far end of the sshd's, but the
+    sshd itself, which its fixture ends."""
+    own = sshd.process.pid if sshd is not None else None
+    _kill([pid for pid in _by_argv(str(folder)) if pid != own])
+    if sshd is not None:
+        _kill(_far(sshd))
 
 
 def _system() -> dict:
@@ -384,23 +422,37 @@ def state(home: Path) -> Path:
 
 
 class Sshd:
-    """An sshd of the test's own on loopback: its process, port and folder, and the words of an ssh that reaches it
-    with the test's own key, its host key checked against a known-hosts file of the test's own, and nothing of the
-    computer's or the person's configuration read (-F /dev/null)."""
+    """An sshd of the test's own on loopback: its process, port and folder (its sessions' home), the identity its host
+    key is filed under in a known-hosts file of the test's own, and the words of an ssh that reaches it as a machine's
+    ssh does (words), with the test's own key and nothing of the computer's or the person's configuration read."""
 
-    def __init__(self, process: subprocess.Popen, port: int, folder: Path, account: str) -> None:
+    def __init__(
+        self, process: subprocess.Popen, port: int, folder: Path, account: str, identity: str, known: Path
+    ) -> None:
         self.process = process
         self.port = port
         self.folder = folder
-        self.words = [
+        self.account = account
+        self.identity = identity
+        self.known = known
+        # Each remote command starts in the folder, where the session's HOME is too (SetEnv in its configuration).
+        self.there = f"cd {shlex.quote(str(folder))} && "
+
+    def words(self, forward: bool = False) -> list[str]:
+        """ssh's words to the sshd, as ssh/runner.py's options() builds a machine's alone (ControlPath=none), from its
+        own pieces, with the test's key and no configuration file (-F /dev/null) before them."""
+        pinned = [*runner.FIRST, "StrictHostKeyChecking=yes", *runner.THEN]
+        pinned += ["ClearAllForwardings=no"] if forward else ["ClearAllForwardings=yes"]
+        pinned += runner.LAST
+        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any"] if forward else []
+        mine = [f"IdentityFile={self.folder / 'user'}", "IdentitiesOnly=yes", "PasswordAuthentication=no"]
+        options = [*runner.MACHINE_FIRST, "ControlPath=none", *pinned, *mine]
+        return [
             str(SSH),
-            "-F",
-            "/dev/null",
-            *("-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "HostKeyAlias=trial-sshd"),
-            *("-o", f"UserKnownHostsFile={folder / 'known_hosts'}", "-o", "GlobalKnownHostsFile=/dev/null"),
-            *("-o", f"IdentityFile={folder / 'user'}", "-o", "IdentitiesOnly=yes", "-o", "PasswordAuthentication=no"),
-            *("-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "RequestTTY=no", "-o", "LogLevel=ERROR"),
-            *("-p", str(port), "-l", account),
+            *("-F", "/dev/null"),
+            *shlex.split(checks.vm_ssh_args(self.identity, self.known)),
+            *(word for option in options for word in ("-o", option)),
+            *("-p", str(self.port), "-l", self.account),
         ]
 
 
@@ -430,15 +482,18 @@ def _answers(port: int) -> bool:
 @pytest.fixture
 def sshd(tmp_path: Path) -> Iterator[Sshd]:
     """An sshd of the test's own, run as this account on a free loopback port, with a host key, a key to log in with
-    and a configuration in the test's folder: public keys alone, the account's own, no rc file and no environment of
-    the account's read, local forwards allowed. Ended with everything under it after the test."""
+    and a configuration in the test's folder: public keys alone, the account's own, its sessions' HOME the folder (so
+    the shell's rc files are the folder's, never the account's), no ~/.ssh/rc and no environment of the account's read,
+    local forwards allowed. Ended after the test, with everything under it and every process its sessions started."""
     if not (SSH and KEYGEN and SSHD):
         pytest.skip("this computer has no ssh, ssh-keygen or sshd in its system folders")
     folder = tmp_path / "sshd"
     folder.mkdir(mode=0o700)
     host = _keypair(folder, "host")
     (folder / "authorized_keys").write_text(_keypair(folder, "user") + "\n")
-    (folder / "known_hosts").write_text(f"trial-sshd {host}\n")
+    identity = f"agent-warehouse-{uuid.uuid4()}"
+    known = folder / "known_hosts"
+    hostkeys.file(known, identity, hostkeys.parse(host))
     account = pwd.getpwuid(os.getuid()).pw_name
     said = ""
     for _ in range(3):
@@ -452,6 +507,7 @@ def sshd(tmp_path: Path) -> Iterator[Sshd]:
                     f"AuthorizedKeysFile {folder / 'authorized_keys'}",
                     f"PidFile {folder / 'sshd.pid'}",
                     f"AllowUsers {account}",
+                    f"SetEnv HOME={folder}",
                     "PubkeyAuthentication yes",
                     "PasswordAuthentication no",
                     "KbdInteractiveAuthentication no",
@@ -486,10 +542,14 @@ def sshd(tmp_path: Path) -> Iterator[Sshd]:
         said = log.read_text(errors="replace")
     else:
         pytest.fail(f"the test's own sshd did not answer on loopback:\n{said}")
+    started = Sshd(process, port, folder, account, identity, known)
     try:
-        yield Sshd(process, port, folder, account)
+        yield started
     finally:
+        _kill(_far(started))
         harness._end(process)
+        _kill(_sessions(port))
+        _until(lambda: not [pid for pid in _sessions(port) if not _ended(pid)], "every far end of the sshd's ended")
 
 
 # ---------------------------------------------------------------- a run of the rig's ----
@@ -587,11 +647,13 @@ def _children(folder: Path, sshd: Sshd | None, tasks: list[tuple[str, float]], k
     where an sshd is given, the words of an ssh that reaches it and a free port for the forward."""
     hosts = harness._local_hosts(folder / "hosts", ["alpha"])
     connection = {**hosts["alpha"], "ansible_remote_tmp": str(folder / "remote-tmp")}
-    identity = f"agent-warehouse-{uuid.uuid4()}"
-    keys = folder / "keys"
-    keys.mkdir()
-    known = folder / "known_hosts"
-    hostkeys.file(known, identity, hostkeys.parse(_keypair(keys, "machine")))
+    if sshd is not None:
+        identity, known = sshd.identity, sshd.known
+    else:
+        identity, known = f"agent-warehouse-{uuid.uuid4()}", folder / "known_hosts"
+        keys = folder / "keys"
+        keys.mkdir()
+        hostkeys.file(known, identity, hostkeys.parse(_keypair(keys, "machine")))
     given = {
         "names": ["alpha"],
         "kinds": list(kinds),
@@ -603,7 +665,8 @@ def _children(folder: Path, sshd: Sshd | None, tasks: list[tuple[str, float]], k
         "asleep": ASLEEP,
     }
     if sshd is not None:
-        given.update(ssh=sshd.words, sshd_port=sshd.port, forward_port=_free_port())
+        given.update(ssh=sshd.words(), ssh_forward=sshd.words(forward=True), there=sshd.there)
+        given.update(sshd_port=sshd.port, forward_port=_free_port())
     return given
 
 
@@ -709,6 +772,51 @@ def _waited(until: float) -> None:
         time.sleep(left)
 
 
+# ---------------------------------------------------------------- the sshd's sessions ----
+
+
+@NEEDS_SSH
+def test_the_sshd_s_sessions_have_the_test_s_folder_for_their_home_and_start_there(home, sshd, findings) -> None:
+    # SetEnv HOME and each command's cd: the session's shell reads the rc files of the sshd's folder, never the
+    # account's own, and runs the trial's command there; a far end is found by its session, whatever its parent.
+    for name in (".bashrc", ".zshenv", ".profile"):
+        (sshd.folder / name).write_text(f'printf x >> "$HOME/{name}.read"\n')
+    asked = sshd.there + 'printf "%s|%s" "$HOME" "$(pwd -P)"'
+    said = subprocess.run(
+        [*sshd.words(), "--", "127.0.0.1", asked],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=environment(home, {}),
+        timeout=60,
+    )
+    client = subprocess.Popen(
+        [*sshd.words(), "--", "127.0.0.1", sshd.there + f"exec sleep {ASLEEP}"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=environment(home, {}),
+    )
+    asleep = f"sleep {ASLEEP}"
+    _until(lambda: any(row["command"] == asleep for row in _ps(_sessions(sshd.port), sshd.folder)), "the far end")
+    client.kill()
+    client.wait(30)
+    time.sleep(3)
+    left = _ps(_sessions(sshd.port), sshd.folder)
+    read = sorted(path.name for path in sshd.folder.glob(".*.read"))
+    findings(
+        {
+            "said": _shown(sshd.folder, said.stdout),
+            "its errors": said.stderr[-2000:],
+            "rc files read": read,
+            "3 s after its client's SIGKILL, the far end": left,
+            "the far end is under the sshd": bool(set(proc.descendants(sshd.process.pid)) & set(_sessions(sshd.port))),
+        }
+    )
+    assert said.returncode == 0, said.stderr
+    assert said.stdout == f"{sshd.folder}|{os.path.realpath(sshd.folder)}", said.stdout
+
+
 # ---------------------------------------------------------------- T-1: how an attached run ends ----
 
 
@@ -723,13 +831,13 @@ def test_t1_what_each_end_of_an_attached_run_leaves_of_its_real_children(
         terminal,
     ):
         said = _report(tmp_path, "run", process, within=180)
-        before = _looked(tmp_path, sshd.process.pid, said["job"])
+        before = _looked(tmp_path, sshd, said["job"])
         began = _end(ending, process, tmp_path, terminal)
         samples = {}
         for second in SAMPLES:
             _waited(began + second)
             samples[str(second)] = {
-                **_looked(tmp_path, sshd.process.pid, said["job"]),
+                **_looked(tmp_path, sshd, said["job"]),
                 "run lives": process.poll() is None,
                 "a changing run holds the fleet's lock": locks.changing_run_lives(state),
             }
