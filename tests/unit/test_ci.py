@@ -484,6 +484,28 @@ def test_nothing_at_the_workflow_s_level_narrows_or_skips_the_jobs_it_runs():
     assert WORKFLOW["on"]["pull_request"] is None, WORKFLOW["on"]["pull_request"]
 
 
+def test_the_commit_scan_reads_each_commit_s_message_under_the_session_rules():
+    """gitleaks' git scan reads a commit's patch and never its message, so a Claude-Session trailer or a session's
+    link in a message passed it (2026-11-29, v8.30.0 on a lane). The step pipes the messages of the range it scanned
+    to the pinned image's stdin, under every rule .gitleaks.toml holds of its own (test_tracked_files.py), a failure
+    of git log failing the step with it."""
+    (step,) = [step for step in JOBS["lint"]["steps"] if step.get("name") == "Secret scan (new commits)"]
+    script = step["run"]
+    rules = sorted(rule["id"] for rule in tomllib.loads((REPO / ".gitleaks.toml").read_text())["rules"])
+    pipe = re.search(
+        r"""^\s*set -o pipefail\n"""
+        r"""\s*git log --format='%H%n%B' "\$range" \| docker run -i --rm"""
+        r""" -v "\$PWD:/repo" -w /repo "\$GITLEAKS_IMAGE" \\\n"""
+        r"""\s*stdin --config \.gitleaks\.toml (?P<rules>(?:--enable-rule [\w-]+\s+(?:\\\n\s*)?)+)"""
+        r"""--redact --no-banner --exit-code 1\n\Z""",
+        script,
+        re.M,
+    )
+    assert pipe, script
+    assert sorted(re.findall(r"--enable-rule ([\w-]+)", pipe["rules"])) == rules
+    assert script.index("git . --log-opts=") < pipe.start()
+
+
 @pytest.mark.parametrize("runs_on", ["macos-latest", "macos-latest-large", "macos-26-xlarge", "macos-26\n", "macos"])
 def test_a_macos_runner_named_by_anything_but_its_version_is_not_taken(runs_on):
     # The names GitHub gives the runners that move under a workflow (latest) or are larger, paid ones.

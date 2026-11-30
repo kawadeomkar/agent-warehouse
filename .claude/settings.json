@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(vault.yml)",
+      "Read(vault.age)",
+      "Read(vault-key)",
+      "Read(.vault_pass*)",
+      "Read(~/.config/agent-warehouse/fleet/vault.age)",
+      "Read(~/.local/share/agent-warehouse/vault-key)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(gh pr create *)",
+      "Bash(gh release *)"
+    ]
+  }
+}

@@ -461,6 +461,7 @@ def test_every_repository_path_in_a_code_span_is_a_file_or_one_git_ignores():
 # pages are the new engine's sections, one a page, named with it.
 FILE_MAP_FOLDERS = {
     ".",
+    ".claude",
     ".config/ansible-lint-rules",
     ".config/molecule",
     ".github",
