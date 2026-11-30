@@ -7,7 +7,6 @@ signed release: its tag cloned, checked, its environment synced, the link `curre
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import shlex
@@ -40,7 +39,6 @@ CHUNK = 64 * 1024
 RELEASE_FILE = "release.json"
 SIGNERS = "release_signers"
 CURRENT = paths.CURRENT
-DATA_LOCK = ".lock"
 ENVIRONMENT = ".venv"
 MANAGED_PYTHON = "3.14"
 OPTIONAL = "mcp"
@@ -211,22 +209,18 @@ def installed(run: Any, found: str, **values: object) -> int:
             if not wanted and not _newer(tag, running):
                 step.say(f"{running} runs, and {release.plain(source)} has no newer release: nothing to install.")
                 return EXITS["done"]
+        from claude_vm.runs import locks
+
         releases = data / paths.RELEASES
         try:
-            held = _held(releases)
-        except OSError as error:
-            step.refuse(f"{releases / DATA_LOCK} cannot be taken: {error.strerror or error}.")
-            return EXITS["failed"]
-        if held is None:
-            step.say(said(BUSY, {"lock": releases / DATA_LOCK, "line": again}), err=True)
-            return EXITS["refused"]
-        try:
-            return await _brought(step, tag, source, repository, signers, releases, user, groups)
+            with locks.releases(releases) as taken:
+                if not taken:
+                    step.say(said(BUSY, {"lock": releases / locks.RELEASES_LOCK, "line": again}), err=True)
+                    return EXITS["refused"]
+                return await _brought(step, tag, source, repository, signers, releases, user, groups)
         except OSError as error:
             step.refuse(f"install stopped, nothing switched: {error}.")
             return EXITS["failed"]
-        finally:
-            os.close(held)
 
     async def _brought(
         step: _Steps,
@@ -310,19 +304,6 @@ def named(tags: Sequence[str], wanted: str) -> str | None:
     """The tag among tags that names the release wanted, with or without its v; None where none does."""
     spellings = [wanted, wanted.removeprefix("v") if wanted.startswith("v") else f"v{wanted}"]
     return next((each for each in spellings if each in tags), None)
-
-
-def _held(releases: Path) -> int | None:
-    """The lock of the installed program's releases, releases/.lock, taken: its descriptor; None where another holds
-    it."""
-    releases.mkdir(parents=True, exist_ok=True)
-    held = os.open(releases / DATA_LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(held)
-        return None
-    return held
 
 
 def _removed(path: Path) -> None:
