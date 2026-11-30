@@ -171,7 +171,13 @@ changed or left the pool since. `build(ctx, host, route, want)` never raises but
 the run's own cancellation: it returns a `Built` whose lines say how it ended. Another run's build of the key under way
 (started within 30 minutes) leaves the VMs on the base; a node without the build VM's memory free builds none; a
 stale build VM is deleted (one stamped by a clock up to those 30 minutes ahead of the run's is fresh, today's
-function left as it is). Then the base is cloned in full into the pool, named `<label>-build-<key>`, its notes one line naming
+function left as it is). **A build is bounded so that a build VM past that age is never a live one**: `FRESH` stays
+today's 30 minutes (`proxmox_template_build_fresh`, 1800 s), and a build is made a template within `BAKING`, 25
+minutes from its record's stamp, or gives itself up, deletes its build VM and says so (`_baked`). Today's build takes
+two to three minutes on the homelab ([§4.14](../lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone)),
+so 25 leaves room for a slow archive many times over, and the last 5 cover the give-up's own stop (2 minutes) and
+deletion; another run that takes a build VM past 30 minutes for left over, and stops it, never cuts a bake short. Then
+the base is cloned in full into the pool, named `<label>-build-<key>`, its notes one line naming
 the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; its first write is the build's record
 (`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
 golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
@@ -183,7 +189,7 @@ and says so, a running one stopped first (its stop followed for 2 minutes, sent 
 it) and owned again from a read after the stop, since Proxmox refuses to delete a running VM. A stale build VM that
 runs is stopped the same way on its way to its deletion, as today's `golden_collect` stops it, through its `aged`
 `Owned` (16.5), the one image's that may be stopped, the stop holding the digest its age was judged on, then judged
-again whole from a read of the pool after the stop (`aged`, its UUID and the same record) before it is deleted; a stop
+again whole from a read of the pool after the stop (`aged`, its UUID, its name and the same record) before it is deleted; a stop
 or a deletion that fails is said, never raised. A clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
 to fail, it says so and nothing is deleted at its VMID; never seen to end, its VMID is named for a person to look at and
 nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
