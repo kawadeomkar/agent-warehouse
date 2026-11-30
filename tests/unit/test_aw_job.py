@@ -552,6 +552,59 @@ def test_each_listener_hears_an_event_before_the_record_keeps_it_even_one_that_r
     assert seen == [None, waiting] and made.read()["waiting"] is None
 
 
+class _CutAfterTheLast(list):
+    """The job's listeners, iterated as a list is, then a KeyboardInterrupt where the loop over them turns past the
+    last: the ladder's Abandoned, which a second Ctrl-C raises from its handler wherever the run's thread is."""
+
+    def __iter__(self) -> Iterator[jobs.Listener]:
+        yield from super().__iter__()
+        raise KeyboardInterrupt
+
+
+def test_an_end_at_once_between_the_listeners_and_the_record_still_leaves_the_event_in_the_record(
+    made, monkeypatch
+) -> None:
+    """An end at once raised once every listener has heard an event, before the record keeps it, still lets the record
+    keep it, and the run remembers the end it keeps: the end the listeners heard is the record's own, and the run's end
+    at once gives the machine no second (I3a: CI's ubuntu 3.14 lost a VM's end from the record under a second Ctrl-C,
+    test_aw_create.py's test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped)."""
+    heard: list[str] = []
+    made.emit("stage", "alpha", "provision")
+    monkeypatch.setattr(made, "_listeners", _CutAfterTheLast([lambda event: heard.append(event.text)]))
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert heard == ["stopped"]
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "provision", "why": "stopped"}
+    }
+    assert made.unended() == []
+
+
+def test_an_end_at_once_inside_the_record_s_write_leaves_the_machine_unended_for_the_run_s_end(
+    made, monkeypatch
+) -> None:
+    """An end at once raised while the record is written, which then keeps nothing of the event, leaves the run
+    remembering nothing of it either: the machine is still unended, so the run's end at once ends it in the record
+    (runs/attached.py's `_end`), and the record loses no machine's end (I3a)."""
+    made.emit("stage", "alpha", "provision")
+    written = jobs.store.replace
+
+    def cut(*args, **kwargs) -> None:
+        monkeypatch.setattr(jobs.store, "replace", written)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(jobs.store, "replace", cut)
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {}
+    assert made.unended() == ["alpha"]
+    made.emit("end", "alpha", "stopped at once", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "provision", "why": "stopped at once"}
+    }
+    assert made.unended() == []
+
+
 def test_a_string_with_escape_sequences_is_plain_in_the_record_and_to_a_listener(jobs_dir) -> None:
     job = _made(jobs_dir, command="aw deploy \x1b[31malpha\x1b[0m")
     try:
