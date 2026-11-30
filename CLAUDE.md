@@ -1000,7 +1000,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [§16.3](docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.
     - A line is `lib/claude_vm/schema/printer.py`'s `line` or `argv`, from the one table; a sentence names a command as
       a `Line`, through `said`, never as text. A printer's line is never extended, cut or edited (`+`, `%`, `join`,
-      `print`, a `write` it does not end, a field after it, a slice, `textwrap`'s `fill`); a newline ends it. A form
+      `print`, a `write` it does not end, a field after it, a slice, `textwrap`'s `fill`); `'\n'.join` keeps it. A form
       (`<name>`) is never the command to run; every caller says `refused`. `tests/unit/test_aw_cli_printer.py` holds it;
       no scan sees an attribute, another module's function, a list or a mapping handed on or `getattr`: a reviewer does.
 - **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and
