@@ -15,13 +15,22 @@ from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 import tomllib
+from harness import repo_texts
 
 REPO = Path(__file__).resolve().parents[2]
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 PROGRAMS = ("tools/aw", "tools/aw-mcp", "tools/comments")
 REUSED = ("lib/claude_vm/store.py",)
 HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
-KEYS = {"preset", "python-version", "search-path", "enabled-ignores", "project-includes", "project-excludes"}
+KEYS = {
+    "preset",
+    "python-version",
+    "search-path",
+    "enabled-ignores",
+    "use-ignore-files",
+    "project-includes",
+    "project-excludes",
+}
 EXEMPT = frozenset(
     {
         "lib/claude_vm/cli/mcp_backend.py",
@@ -130,13 +139,37 @@ def _failing(paths: list[str]) -> set[str]:
     return {error["path"] for error in json.loads(ran.stdout)["errors"]}
 
 
-def _python(path: str) -> bool:
-    if path.endswith(".py"):
-        return True
-    if not path.startswith("tools/") or "." in path.rsplit("/", 1)[-1]:
-        return False
-    with (REPO / path).open("rb") as program:
-        return b"python" in program.readline()
+def _covered() -> set[str]:
+    """The files Pyrefly reads under the gate's configuration, as its own dump-config lists them."""
+    pyrefly = Path(sys.executable).parent / "pyrefly"
+    ran = subprocess.run(
+        [str(pyrefly), "dump-config", "--config", "pyproject.toml", "--python-interpreter-path", sys.executable]
+        + ["--max-files", "all"],
+        cwd=REPO,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+    assert ran.returncode == 0, ran.stdout
+    lines = ran.stdout.splitlines()
+    assert lines.count("  Covered files:") == 1, ran.stdout
+    covered = []
+    for line in lines[lines.index("  Covered files:") + 1 :]:
+        if not line.startswith("    /"):
+            break
+        covered.append(Path(line.strip()).resolve().relative_to(REPO).as_posix())
+    return set(covered)
+
+
+def _comments_tool():
+    spec = spec_from_loader("comments_tool", SourceFileLoader("comments_tool", str(REPO / "tools" / "comments")))
+    assert spec and spec.loader
+    tool = module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
 
 
 def test_the_gate_is_the_strict_preset_over_the_new_code_at_the_floor_s_python():
@@ -147,6 +180,7 @@ def test_the_gate_is_the_strict_preset_over_the_new_code_at_the_floor_s_python()
     assert config["python-version"] == "3.13"
     assert config["search-path"] == ["lib"]
     assert config["enabled-ignores"] == ["pyrefly"], "a type: ignore of any code would hide any finding"
+    assert config["use-ignore-files"] is False, "a file .gitignore names would leave the gate unseen"
     assert tuple(config["project-includes"]) == HELD
 
 
@@ -158,21 +192,21 @@ def test_the_reused_modules_that_pass_stay_held():
     assert {"lib/claude_vm/store.py"} <= set(REUSED)
 
 
-def test_every_file_the_comment_rule_calls_new_is_held():
-    """The comment rule's is_new is the one word on which files are the new engine's; each of them is the gate's."""
-    spec = spec_from_loader("comments_tool", SourceFileLoader("comments_tool", str(REPO / "tools" / "comments")))
-    assert spec and spec.loader
-    tool = module_from_spec(spec)
-    spec.loader.exec_module(tool)
-    is_new = tool.is_new
-    listed = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=REPO, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True
-    ).stdout.split("\0")
-    new = [path for path in listed if path and is_new(path) and _python(path)]
+def test_every_file_the_comment_rule_calls_new_is_one_pyrefly_reads():
+    """The comment rule's is_new and is_read are the one word on which files are the new engine's Python, a file before
+    its first commit too. Pyrefly skips a file an ignore file names, and one with no .py that a folder holds, so which
+    files it reads is asked of it, never matched against a pattern; a held file with no .py is an include of its own."""
+    tool = _comments_tool()
+    texts = [(path.relative_to(REPO).as_posix(), text) for path, text in repo_texts(untracked=True)]
+    new = sorted(path for path, text in texts if tool.is_new(path) and tool.is_read(path, text))
     assert "tools/comments" in new and "lib/claude_vm/schema/words.py" in new, new
     held = _config()["project-includes"]
-    left = [path for path in new if not any(path == top or path.startswith(f"{top}/") for top in held)]
-    assert not left, f"held by no pattern of [tool.pyrefly]'s project-includes: {left}"
+    bare = [path for path in new if not path.endswith(".py") and path not in held]
+    assert not bare, f"a held file with no .py is named in [tool.pyrefly]'s project-includes: {bare}"
+    covered = _covered()
+    assert "tools/aw" in covered and "lib/claude_vm/store.py" in covered, sorted(covered)
+    left = [path for path in new if path not in covered and path not in EXEMPT]
+    assert not left, f"files of the new engine Pyrefly does not read: {left}"
 
 
 def test_the_new_code_s_packages_are_every_package_the_gate_holds():
