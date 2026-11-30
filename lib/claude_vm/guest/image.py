@@ -42,6 +42,11 @@ OPENING = ("vars", "pre_tasks")
 FAILING = ("failed", "unreachable")
 WORDS = ("message", "stderr", "stdout")
 IMPORTS = ("ansible.builtin.import_tasks", "ansible.builtin.include_tasks")
+SUDO_ASKS = (
+    f"{system.PASSWORDLESS} is false, and an image is built with no VM's password, since it is every clone's: build it"
+    " with the setting true, its default, then set it false, which each VM's configure serves with the vault's"
+    " vm_password"
+)
 
 
 class Refused(ValueError):
@@ -200,8 +205,12 @@ def key(settings: Mapping[str, Value], *, secrets: Iterable[Secret] = (), repo: 
 
 
 def variables(path: str | Path, settings: Mapping[str, Value], *, secrets: Iterable[Secret]) -> Path:
-    """The image mode's variables written at path by system.variables, made from settings and no machine's name."""
-    return system.variables(path, _document(settings), secrets=secrets)
+    """The image mode's variables written at path by system.variables, made from settings and no machine's name;
+    refused by SUDO_ASKS, before anything is written, where passwordless sudo is off."""
+    document = _document(settings)
+    if document.get(system.PASSWORDLESS) is False:
+        raise system.Refused(SUDO_ASKS)
+    return system.variables(path, document, secrets=secrets)
 
 
 def _last(text: str) -> str:

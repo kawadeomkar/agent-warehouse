@@ -35,8 +35,8 @@ from test_aw_layer1_play import CHECK, SYSTEM, _results
 from claude_vm.fleet import paths
 from claude_vm.guest import layer1
 from claude_vm.runs import job as jobs
-from claude_vm.runs import rundir
-from claude_vm.secret import MARK, Secret
+from claude_vm.runs import rundir, textlog
+from claude_vm.secret import MARK, Secret, struck_all
 
 # A made-up password, with what a shell, JSON or a template would read as its own: a space, a quote, a brace.
 PASSWORD = 'f24 made-up "sudo" {{ password }}'
@@ -44,6 +44,18 @@ PLAY_MOST = 120
 # What a task that prints the password says in its place: the run's mark, or ansible-core 2.22's own, which masks a
 # become password it was handed (CLAUDE.md, "Things that have bitten this repo").
 MASKED = (MARK, "$REDACTED$")
+# Each form of it the run strikes (lib/claude_vm/secret.py's _forms): as given, as JSON writes it (the quotes escaped),
+# and as repr does. A file a JSON writer leaked it into holds the second alone (review 137, F24.md 1).
+FORMS = list(
+    dict.fromkeys(
+        [
+            PASSWORD,
+            json.dumps(PASSWORD)[1:-1],
+            json.dumps(PASSWORD, ensure_ascii=False)[1:-1],
+            repr(PASSWORD)[1:-1],
+        ]
+    )
+)
 
 
 @pytest.fixture
@@ -54,6 +66,7 @@ def made(home: Path):
     )
     rundir.make(job)
     yield job
+    textlog.finish(job)
     rundir.remove(job)
     jobs.drop(job)
 
@@ -62,17 +75,22 @@ def _asking(root: Path):
     return _filed(machine(root, "alpha", sudo_password=PASSWORD))
 
 
-def _heard(job: jobs.Job, log: Path) -> list[jobs.Event]:
-    """Every event the job emits from now on, and each written to log as a text log writes it, a line each."""
+def _heard(job: jobs.Job, folder: Path) -> tuple[list[jobs.Event], Path]:
+    """Every event the job emits from now on, and the run's own text log (runs/textlog.py) opened in folder for them."""
     heard: list[jobs.Event] = []
-
-    def text_log(event: jobs.Event) -> None:
-        with log.open("a", encoding="utf-8") as out:
-            out.write(json.dumps([event.text, dict(event.data)], ensure_ascii=False) + "\n")
-
     job.listen(heard.append)
-    job.listen(text_log)
-    return heard
+    log = textlog.start(job, textlog.Logs(folder), "deploy", True)
+    assert log is not None
+    return heard, log.path
+
+
+def _found(job: jobs.Job, heard: list[jobs.Event], tmp_path: Path, *paths: Path) -> list:
+    """Each file under paths, and the events heard dumped as JSON, that holds a form of the password (FORMS), once the
+    run's text log is closed."""
+    textlog.finish(job)
+    dumped = tmp_path / "events.json"
+    dumped.write_text(json.dumps([[event.kind, event.text, dict(event.data)] for event in heard]))
+    return searched_for(FORMS, dumped, *paths)
 
 
 def _run(job: jobs.Job, made_machine, play: Path, **given) -> layer1.Ended:
@@ -117,8 +135,7 @@ def test_a_play_with_become_reaches_root_by_the_password_the_run_answers_and_fin
             seen["environment"] = (proc / "environ").read_bytes()
         seen["sockets"] = _sockets(made)
 
-    log = tmp_path / "text.log"
-    heard = _heard(made, log)
+    heard, log = _heard(made, tmp_path / "logs")
     ended = _run(made, alpha, play, become=Secret(PASSWORD), started=started)
     assert ended.status == 0, ended.said
     # Root, by the stand-in's sudo, which read the password once.
@@ -135,13 +152,11 @@ def test_a_play_with_become_reaches_root_by_the_password_the_run_answers_and_fin
     [inventory] = [name for name in _written(made) if name.startswith(layer1.INVENTORY_PREFIX)]
     [host] = json.loads((directory / inventory).read_text())["all"]["hosts"].values()
     assert {name: host[name] for name in layer1.ASKED_BY} == dict.fromkeys(layer1.ASKED_BY, layer1.ASKED)
-    # In no file of the run, no event, no text log, and no word or variable of the child.
-    dumped = tmp_path / "events.json"
-    dumped.write_text(json.dumps([[event.kind, event.text, dict(event.data)] for event in heard]))
-    assert searched_for([PASSWORD], directory, made.folder, dumped, log) == []
-    assert PASSWORD not in ended.said
+    # In no file of the run, no event, no text log, and no word or variable of the child, in any form the run strikes.
+    assert _found(made, heard, tmp_path, directory, made.folder, log) == []
+    assert not [form for form in FORMS if form in ended.said]
     if "words" in seen:
-        assert PASSWORD.encode() not in seen["words"] + seen["environment"]
+        assert not [form for form in FORMS if form.encode() in seen["words"] + seen["environment"]]
         assert f"{layer1.SECRETS_VARIABLE}=".encode() in seen["environment"]
         # The child's real words (F3.md 4): no -e but before @ and a file, and no variable set as key=value.
         words = seen["words"].decode().split("\0")
@@ -157,13 +172,12 @@ def test_a_task_that_prints_the_password_has_it_struck_from_every_event_and_the_
         {"name": "says it", "ansible.builtin.debug": {"msg": "{{ ansible_become_password }}"}},
         {"name": "says the role's", "ansible.builtin.debug": {"msg": "role {{ common_user_password }}"}},
     )
-    log = tmp_path / "text.log"
-    heard = _heard(made, log)
+    heard, log = _heard(made, tmp_path / "logs")
     ended = _run(made, alpha, play, become=Secret(PASSWORD), verbosity=1)
     assert ended.status == 0, ended.said
-    dumped = tmp_path / "events.json"
-    dumped.write_text(json.dumps([[event.kind, event.text, dict(event.data)] for event in heard]))
-    assert searched_for([PASSWORD], dumped, log) == []
+    directory = rundir.made(made)
+    assert directory is not None
+    assert _found(made, heard, tmp_path, directory, made.folder, log) == []
     said = {event.data.get("task"): event.data.get("message") for event in heard if event.data.get("status") == "ok"}
     assert said["says it"] in MASKED and said["says the role's"] in {f"role {each}" for each in MASKED}, said
 
@@ -232,6 +246,13 @@ def _served(job: jobs.Job, *lines: bytes) -> tuple[list[dict | None], int]:
             await server.wait_closed()
 
     return asyncio.run(asked())
+
+
+def test_the_search_reads_each_form_the_run_strikes_a_json_writer_s_among_them() -> None:
+    """A JSON writer escapes the password's quotes, which the plain text alone never matches (review 137, F24.md 1):
+    the search's forms are the run's own, each struck whole, and the escaped one is among them."""
+    assert PASSWORD not in json.dumps(PASSWORD) and json.dumps(PASSWORD)[1:-1] in FORMS
+    assert {struck_all(form, [Secret(PASSWORD)]) for form in FORMS} == {MARK}
 
 
 def test_the_socket_answers_a_name_the_run_declared_alone_at_0600(made) -> None:
