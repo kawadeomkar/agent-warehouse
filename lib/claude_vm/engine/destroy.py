@@ -141,16 +141,19 @@ KEY_CHANGED = (
 )
 KEPT_UNSAVED = (
     "kept, neither released nor deleted - its Claude Code sessions could not be saved ({why}). Run {line} again once"
-    " that is fixed, or set destroy_save_sessions: false to delete it without them."
+    " that is fixed, or set destroy_save_sessions: false to delete it without them.{given}"
 )
 KEPT_UNRELEASED = (
     "kept, neither released nor deleted - it could not be released ({why}). Run {line} again once that is fixed, or"
-    " set destroy_release: false to delete it unreleased."
+    " set destroy_release: false to delete it unreleased.{given}"
 )
+NOT_DELETED = "not deleted - {why}, so it is still there: run {line} again once that is fixed.{given}"
+STOOD = "not deleted - {why}."
+SET_AGAIN = " Give that line its --set values again: {settings}."
 KEPT_ROAD = (
     "kept, neither released nor deleted - {why}. {status} says what the host reports for it; run {line} again once it"
     " answers, or set destroy_release: false and destroy_save_sessions: false, which delete it as it is, neither"
-    " released nor saved."
+    " released nor saved.{given}"
 )
 STOPPED_AGAIN = (
     "Stopped {name} again, as this run found it: started for the save or the release, the run then failed before it"
@@ -170,6 +173,15 @@ class Failed(Exception):
         self.sentence = sentence
 
 
+class Stood(Failed):
+    """One VM stood back from another computer's line at the read its deletion is held to: the refusal, which names
+    over, the one VM's own line with --take-over, and is said alone."""
+
+    def __init__(self, sentence: str, over: Line) -> None:
+        super().__init__(sentence)
+        self.over = over
+
+
 class Kept(Exception):
     """One VM kept by its save or its reach, neither released nor deleted: why, and whether the road through the host
     is what failed (road), not the save."""
@@ -185,7 +197,7 @@ class How:
     the question names ("" where the fleet has one), the save: whether (destroy_save_sessions), into which folder
     (sessions) and how much at most (destroy_sessions_max_size in bytes); whether each VM is released (release); and
     machine_claims' rule, --take-over, the line that takes over and the settings --set gave, which it leaves out
-    (claims.stand_back, claims.given)."""
+    (claims.stand_back, claims.given), and all of them (named), which a VM's own line run again leaves out."""
 
     confirmed: str = ""
     takes: str = "yes"
@@ -199,6 +211,7 @@ class How:
     take_over: bool = False
     over: Line | None = None
     given: tuple[str, ...] = ()
+    named: tuple[str, ...] = ()
 
 
 def declared(how: How) -> Declared:
@@ -319,6 +332,7 @@ def destroy(run: Any, **values: object) -> int:
         take_over=values.get("take_over") is True,
         over=claims.again("destroy", values, host_name if many else "", names=list(chosen)),
         given=claims.given({"set": list(words)}),
+        named=claims.given({"set": list(words)}, over=False),
     )
 
     from .. import runs
@@ -378,6 +392,16 @@ def destroy(run: Any, **values: object) -> int:
 
 
 # ---------------------------------------------------------------- the run ----
+
+
+def _its(how: How, name: str, host_flag: str, take_over: bool) -> Line:
+    """name's own line, as the run was asked: --confirm where it was given, and --take-over where take_over."""
+    values: dict[str, object] = {"names": [name]}
+    if how.confirmed:
+        values["confirm"] = name
+    if take_over:
+        values["take_over"] = True
+    return Line("destroy", values, host_flag=host_flag)
 
 
 async def _call(function, *args, **kwargs):
@@ -449,17 +473,21 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
 
 
 def _stood_back(
-    ctx: Context, targets: Sequence[fleet.Target], how: How, mine: claims.Claim, met: set[str], refused=fleet.Refused
+    ctx: Context, targets: Sequence[fleet.Target], how: How, mine: claims.Claim, met: set[str], one: Line | None = None
 ) -> None:
     """Another computer's line on each of targets met by machine_claims' rule (claims.stand_back): said once, or
-    refused (fleet.Refused, or the VM's Failed) with the line that takes over and the settings it leaves out."""
-    over = how.over or Line("destroy", {"names": [target.name for target in targets], "take_over": True}, host_flag="")
+    refused with the line that takes over and the settings it leaves out: the run's (fleet.Refused), or where one, the
+    line of one VM alone, is given, that one's (Stood), its siblings deleted or not."""
+    over = one or how.over
+    over = over or Line("destroy", {"names": [target.name for target in targets], "take_over": True}, host_flag="")
     for target in targets:
         try:
             sentence = claims.stand_back(target.name, target.record, mine, how.rule, how.take_over, over)
         except claims.Claimed as claimed:
             said_ = claims.said(target.name, claimed.met, how.rule, False, over, writes=False, settings=how.given)
-            raise refused(said_ if refused is fleet.Refused else said_.removeprefix(f"{target.name}: ")) from None
+            if one is None:
+                raise fleet.Refused(said_) from None
+            raise Stood(said_.removeprefix(f"{target.name}: "), one) from None
         if sentence and sentence not in met:
             met.add(sentence)
             report.say(ctx, None, MATTER, sentence, "")
@@ -523,7 +551,7 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
     import asyncio
 
     key, name, client = target.identity, target.name, host.client
-    again = Line("destroy", {"names": [name]}, host_flag=host.host_flag)
+    again = _its(how, name, host.host_flag, how.take_over)
     started: list[fleet.Owned] = []
 
     def step(which: str, outcome: str | None = None, why: str = "", stage: str = DELETE) -> None:
@@ -575,7 +603,7 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
             step(STOP_STEP, "done")
             now = await _call(_again, host, target, how)
             if seen is not None:
-                _stood_back(ctx, (now,), how, *seen, refused=Failed)
+                _stood_back(ctx, (now,), how, *seen, one=_its(how, name, host.host_flag, True))
             owned = now.owned or owned
         if ctx.cancelled.is_set():
             raise Failed("the run was stopped before its deletion was sent")
@@ -610,15 +638,18 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
         raise
     except Kept as kept:
         await _stopped_again(ctx, host, started, key, name)
-        return _kept(ctx, host, key, name, kept, at)
+        return _kept(ctx, host, key, name, kept, at, again, how.named)
+    except Stood as stood:
+        await _stopped_again(ctx, host, started, key, name)
+        return _not_deleted(ctx, key, stood.sentence, stood.over, at, told=True)
     except Failed as failed:
         await _stopped_again(ctx, host, started, key, name)
-        return _not_deleted(ctx, key, failed.sentence, again, at)
+        return _not_deleted(ctx, key, failed.sentence, again, at, how.named)
     except (ProxmoxError, TransportError, fleet.Refused) as error:
         await _stopped_again(ctx, host, started, key, name)
         what = {SAVE: "its save", RELEASE: "its release"}.get(at, "its deletion")
         why = f"{what} failed ({one_line(fleet.sentence(error), None).rstrip('.')})"
-        return _not_deleted(ctx, key, why, again, at)
+        return _not_deleted(ctx, key, why, again, at, how.named)
     ctx.emit("stage", key, DELETE, outcome="done")
     ctx.emit("stage", key, aliases.STAGE)
     ctx.emit("stage", key, aliases.STAGE, outcome=forgotten)
@@ -721,18 +752,20 @@ async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str
     report.say(ctx, key, MATTER, STOPPED_AGAIN.format(name=name), "")
 
 
-def _kept(ctx: Context, host: fleet.Host, key: str, name: str, kept: Kept, stage: str = SAVE) -> str:
+def _kept(
+    ctx: Context, host: fleet.Host, key: str, name: str, kept: Kept, stage: str, again: Line, settings: Sequence[str]
+) -> str:
     """The VM's one line where its save or its road kept it, neither released nor deleted, in stage, and its end:
-    failed, or cancelled as _not_deleted says one where the run was stopped."""
-    again = Line("destroy", {"names": [name]}, host_flag=host.host_flag)
+    failed, or cancelled as _not_deleted says one where the run was stopped; again and settings as _not_deleted's."""
     if ctx.cancelled.is_set():
-        return _not_deleted(ctx, key, kept.sentence.rstrip("."), again, stage)
+        return _not_deleted(ctx, key, kept.sentence.rstrip("."), again, stage, settings)
+    fields = {"why": kept.sentence.rstrip("."), "line": again, "given": _given_again(settings)}
     if kept.road:
         status = Line("status", {"names": [name]}, host_flag=host.host_flag)
-        text = said(KEPT_ROAD, {"why": kept.sentence.rstrip("."), "status": status, "line": again})
+        text = said(KEPT_ROAD, {**fields, "status": status})
     else:
         unsaved = KEPT_UNRELEASED if stage == RELEASE else KEPT_UNSAVED
-        text = said(unsaved, {"why": kept.sentence.rstrip("."), "line": again})
+        text = said(unsaved, fields)
     ctx.emit("stage", key, stage, outcome="failed", why=text)
     ctx.emit("end", key, text, outcome="failed")
     return "failed"
@@ -992,12 +1025,17 @@ async def _answer(ctx: Context, host: fleet.Host, reach, reached: runner.Target)
     return getattr(result, "said", "") or "it did not answer"
 
 
-def _not_deleted(ctx: Context, key: str, why: str, again: Line, stage: str = DELETE) -> str:
-    """The VM's one line where it was not deleted, and its end: cancelled where the run was stopped, else failed."""
-    text = said(
-        "not deleted - {why}, so it is still there: run {line} again once that is fixed.",
-        {"why": why, "line": again},
-    )
+def _given_again(settings: Sequence[str]) -> str:
+    """The sentence that names settings, the --set a VM's own line leaves out, by name alone: "" where none."""
+    return SET_AGAIN.format(settings=", ".join(settings)) if settings else ""
+
+
+def _not_deleted(
+    ctx: Context, key: str, why: str, again: Line, stage: str = DELETE, settings: Sequence[str] = (), told: bool = False
+) -> str:
+    """The VM's one line where it was not deleted, and its end: cancelled where the run was stopped, else failed.
+    again, its own line as the run was asked (_its), said with settings by name alone; told: why names its line."""
+    text = said(STOOD if told else NOT_DELETED, {"why": why, "line": again, "given": _given_again(settings)})
     if ctx.cancelled.is_set():
         report.say(ctx, key, MATTER, text, line(again.verb, again.values, refused=False, host_flag=again.host_flag))
         ctx.emit("end", key, "stopped", outcome="cancelled")

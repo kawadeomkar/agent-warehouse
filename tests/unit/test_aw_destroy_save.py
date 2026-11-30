@@ -253,7 +253,8 @@ def test_a_save_that_fails_keeps_the_vm_and_resumes_remote_control(fake, stand, 
     assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running" and fake.writes(written) == []
     [(_, text, outcome)] = _ends(heard)
     assert outcome == "failed" and text.startswith(f"{KEPT} - its Claude Code sessions could not be saved ("), text
-    assert "Run aw destroy alpha again once that is fixed, or set destroy_save_sessions: false" in text, text
+    again = "Run aw destroy alpha --confirm alpha again once that is fixed, or set destroy_save_sessions: false"
+    assert again in text, text
     assert _systemctl(alpha) == [
         ("stop", UNITS[0], True),
         ("stop", UNITS[1], True),

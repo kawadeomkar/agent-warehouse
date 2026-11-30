@@ -10,7 +10,8 @@ and leaving it in place, machine_claims: refuse standing back with nothing sent,
 printed taking it over, each --set it leaves out named, and --take-over putting this run's line in its place and
 clearing it; a run's end leaving a line another computer took over; two computers beginning at once, under either rule;
 destroy and code standing back under refuse, with --host too, and going on past it with --take-over, and destroy meeting
-a line put while its question waited or while it stopped the VM, and saying a line it met twice once; status saying
+a line put while its question waited or while it stopped the VM, that VM's line naming it alone, which runs as printed
+once a sibling is deleted, and saying a line it met twice once; status saying
 another computer's run, and none of this computer's own."""
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER
 from harness import REPO, _pve
 from pki import proxmox_pki
-from test_aw_create import FIRST, Made, _making, _ok
+from test_aw_create import FIRST, SECOND, Made, _making, _ok
 from test_aw_destroy import CSI, WINDOW
 from test_aw_status_pool import _given
 
@@ -366,7 +367,43 @@ def test_destroy_deletes_nothing_under_a_line_put_while_it_stopped_the_vm(made, 
     theirs = put["theirs"]
     assert rc == EXITS["failed"] and f"{theirs.said()} is recorded on it, and machine_claims is refuse" in said, said
     assert f"delta: not deleted - {theirs.said()}" in said and made.record(FIRST).job == theirs.line()
+    assert "so it is still there" not in said, said
     assert not [entry for entry in made.sent() if entry["method"] == "DELETE"]
+
+
+def test_destroy_s_third_check_offers_the_failed_vm_alone_whose_line_runs_once_its_sibling_is_deleted(
+    made, tmp_path
+) -> None:
+    """Of two VMs, the one met by a line put while destroy stopped it fails alone and its sibling is deleted: its
+    refusal's line names it alone, as the run was asked, so run as printed it is not refused for the sibling gone, and
+    takes the VM over under refuse (review 157, finding 1)."""
+    made.stand_in("one", FIRST)
+    made.stand_in("two", SECOND)
+    _ok(made.deploy("delta", "echo"))
+    _pve(made.base, "PUT", "fake/task-polls", polls=10**6)
+    put: dict[str, block.Claim] = {}
+
+    def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
+        if not put and [entry for entry in made.sent() if entry["path"].endswith(f"/qemu/{FIRST}/status/stop")]:
+            put["theirs"] = claims.this(_job(tmp_path / "second" / "state"))
+            _written(put["theirs"], claims.INFORM)
+            _pve(made.base, "PUT", "fake/task-polls", polls=0)
+            _pve(made.base, "PUT", "fake/task-end")
+
+    off = ("--set", "destroy_save_sessions=false", "--set", "destroy_release=false", "--set", "machine_claims=refuse")
+    rc, output = aw_at_a_terminal(
+        "destroy", "delta", "echo", "--confirm", "delta,echo", *off, home=made.home, act=act, size=WINDOW, timeout=180
+    )
+    said = " ".join(CSI.sub("", output.decode(errors="replace")).split())
+    listed = [vm["vmid"] for vm in _pve(made.base, "GET", "cluster/resources")["data"] if "vmid" in vm]
+    assert rc == EXITS["failed"] and FIRST in listed and SECOND not in listed, said
+    assert f"delta: not deleted - {put['theirs'].said()}" in said, said
+    printed = set(re.findall(r"left the line behind, (aw destroy \S.*?) takes it over", said))
+    assert printed == {"aw destroy delta --confirm delta --take-over"}, said
+    ran = _run(made, [*shlex.split(printed.pop())[1:], *off])
+    _ok(ran)
+    assert "is no VM of the pool" not in _said(ran)
+    assert FIRST not in [vm["vmid"] for vm in _pve(made.base, "GET", "cluster/resources")["data"] if "vmid" in vm]
 
 
 def test_destroy_goes_on_under_inform_and_says_the_other_run_once(made, tmp_path) -> None:

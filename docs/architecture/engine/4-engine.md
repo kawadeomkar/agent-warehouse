@@ -792,7 +792,9 @@ line that answers it, exit 1. In the run, the live view made first:
   is said with the fleet-wide `aw deploy --only ssh-config` that prunes it, and fails nothing: the VM is gone.
 
 Every VM is said in one line, which the view draws under its name: `deleted, with its disks.`, or `not deleted - <why>,
-so it is still there: run aw destroy <name> again once that is fixed.` The run exits 0 where every VM was deleted, 2
+so it is still there: run aw destroy <name> again once that is fixed.`, that VM's own line as the run was asked, with
+`--confirm <name>` and `--take-over` where the run had them, and each setting the run's `--set` gave named after it, by
+name alone, `machine_claims` among them, since the printer never prints a `--set` value. The run exits 0 where every VM was deleted, 2
 (`EXITS`' `failed`) where one was not, the others gone on, and 130 where a person stopped it. Each report goes
 through `report.py`'s `say`, matter `destroy`: a VM a stopped run left records `aw destroy <name>`, with the host's
 flag, as its NEXT STEPS line; a VM deleted with something of its logins left, the release's line; every other
@@ -932,7 +934,9 @@ Every verb that changes a VM is held by the same rule: `deploy` (provision and c
 its question and code before it reaches the VM, with the run's own line and `--take-over`, which on them goes on past
 the line; under inform it is said and they go on. destroy reads the records again once its question is answered, so a
 run another computer began while it waited is met, and a third time where it stopped the VM, at the read its deletion is
-held to, so a run begun while it saved, released or stopped the VM is met: that VM fails, not deleted; a line written
+held to, so a run begun while it saved, released or stopped the VM is met: that VM fails, not deleted, said with the
+refusal alone, whose line names that VM alone (`aw destroy <name> --confirm <name> --take-over`, `--confirm` where the
+run had it), since the others may be deleted by then; a line written
 after that read changes the digest the deletion is held to, and the deletion is refused. Each takes `--take-over`, a row
 of its own in the table, refused to an agent's tool as deploy's is. `login`, which signs a VM in, changes it too: once
 card G12 builds its handler, `stand_back` holds it, with a row of its own. `tests/unit/test_aw_claims.py` holds it with
