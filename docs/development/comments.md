@@ -22,7 +22,7 @@ and a comment points at one of them. That most prose goes is the rule's result, 
 | A section of the design | `§` and a section number a page of `docs/architecture/` or of its `engine/` has | `# §16.6` |
 | A test | `test:`, a file of `tests/`, and a test function or class in it, by pytest's node ID without parameters | `# test: tests/unit/test_aw_comments.py::test_a_pointer_to_nothing_is_refused` |
 | An upstream issue | `upstream:` and `owner/repo#N` | `# upstream: astral-sh/ruff#1234` |
-| A tool's directive, with its rule's code | ruff's `noqa` and `ruff: noqa`, `type: ignore[...]`, `pragma: no cover`, `fmt: off`, `on` or `skip`; several in one comment, each after a `#` of its own | `# noqa: E501`, `# type: ignore[attr-defined]` |
+| A tool's directive, with its rule's code | ruff's `noqa` and `ruff: noqa`, `type: ignore[...]` and Pyrefly's `pyrefly: ignore[...]`, `pragma: no cover`, `fmt: off`, `on` or `skip`; several in one comment, each after a `#` of its own | `# noqa: E501`, `# type: ignore[attr-defined]` |
 | A shebang, or a coding line | on the first line, or on one of the first two | `#!/usr/bin/env python3` |
 
 A comment is one of these whole, or one pointer with directives beside it, each after a `#` of its own, as a test
