@@ -211,10 +211,10 @@ def _words(verb: str, words: Words, value: object) -> str | None:
 
 def _number(verb: str, words: Words | None, values: Mapping[str, object]) -> str | None:
     """The sentence of words given beyond what the verb takes, once its rules have had their say: a second word where it
-    takes one, and any word where it refuses every one (init's, whose rule says so first), unsaid."""
+    takes one, and any word where it refuses every one (init's and mcp's, whose rules say so first), unsaid."""
     if words is None or values.get(words.field) is None:
         return None
-    if words.pattern is None:
+    if words.refused:
         return only_options(verb)
     if not words.plural and type(values[words.field]) is list:
         return one_word(verb, words)

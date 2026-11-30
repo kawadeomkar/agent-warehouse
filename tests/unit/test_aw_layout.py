@@ -276,7 +276,7 @@ def test_aw_version_names_this_checkout(tmp_path, home) -> None:
 @pytest.mark.parametrize(
     ("words", "said"),
     [
-        (("mcp",), not_built(VERBS["mcp"])),
+        (("login", "alpha"), not_built(VERBS["login"])),
         (("hunter2",), no_such_command()),
     ],
 )

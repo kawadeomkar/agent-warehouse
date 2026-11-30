@@ -774,6 +774,9 @@ STARTERS = {
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
     " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/engine/mcp.py": "aw mcp's children, which no run starts: claude mcp, git and the interpreter's"
+    " check of the MCP SDK, each on /dev/null and waited for, with no job or lock held"
+    " (tests/unit/test_aw_mcp_register.py)",
     "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
     " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",

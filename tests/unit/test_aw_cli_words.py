@@ -285,7 +285,6 @@ PATTERN_OF: dict[str, dict[str, str]] = {
     "logs": {"<job>": "job_id"},
     "cancel": {"<job>": "job_id"},
     "mcp": {
-        "<extra>": "text",
         "--attended": "attended",
         "--browser": "text",
         "--project-dir": "path",
@@ -347,7 +346,6 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
     "logs": {"<job>": "3f9a0c1e7b2d4a58"},
     "cancel": {"<job>": "3f9a0c1e7b2d4a58"},
     "mcp": {
-        "<extra>": None,
         "--attended": None,
         "--browser": None,
         "--project-dir": "~/projects/app",
@@ -495,6 +493,8 @@ def test_the_verbs_that_need_their_word_and_those_that_refuse_any_are_those_name
     assert {name for name, held in taking.items() if held.agent_needed} == AGENT_NEEDED
     # A verb needs one word, never several, and one that refuses any word takes none.
     assert all(not taking[name].plural for name in NEEDED | REFUSED) and NEEDED & REFUSED == set()
+    # Words refused whole have no pattern, and only they: the check's one mark is refused (review/code/H24.md 1).
+    assert {name for name, held in taking.items() if held.pattern is None} == REFUSED
 
 
 def test_no_verb_of_the_add_on_is_a_verb_of_the_base_s_table() -> None:

@@ -304,7 +304,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   handoff.py, code's session handoff: this computer's recent Claude Code sessions
                                   copied to the VM, and --session's checkout fast-forwarded there;
                                   controller_writes.py, the one list of what the engine writes on this computer outside
-                                  the checkout
+                                  the checkout; mcp.py, aw mcp's handler: the agents' server registered with
+                                  Claude Code, every value an argument
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
                                   Proxmox, the one class that sends the token, and its reads and writes; answers.py,
                                   each answer's frozen record and its parsing function; pin.py, the connection the token
