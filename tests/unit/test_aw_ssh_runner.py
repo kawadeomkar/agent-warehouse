@@ -57,6 +57,10 @@ CANARY = "unit-test-aw-ssh-runner-secret"
 BYTES = runner.Limits(line=64, most=256, seconds=30, silent=30, said=64)
 SILENCE = runner.Limits(seconds=30, silent=1)
 DEADLINE = runner.Limits(seconds=3, silent=None)
+# The leader's state as the second signal goes (_state): exited and not yet reaped, but on macOS under Python 3.13,
+# whose child watcher reaps on a thread of its own at once, so the signal goes after the reap under the fallback's
+# checks (§16.6). One state per system, never either: a look (_caught) that found nothing would pass on Linux.
+SECOND = "reaped" if sys.platform == "darwin" and sys.version_info < (3, 14) else "exited"
 
 # The stand-in ssh: what it was given, a call a line in calls.jsonl beside it; its standard input in stdin.bin where it
 # reads one; then what the command (the word after the address) asks.
@@ -1142,7 +1146,8 @@ def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is
     tmp_path, stand_in, made, monkeypatch
 ) -> None:
     """The first signal to the group reaches its leader alone, as macOS's killpg can miss a child forked while it goes
-    out: the group is signalled again at its leader's exit, before its reap, and the child left in it ends."""
+    out: the group is signalled again at its leader's exit, before its reap (after it, under the fallback's checks, on
+    macOS under Python 3.13: SECOND), and the child left in it ends."""
     marker, leaders = _marker(), []
     missed, sent = _missing_the_first(monkeypatch, leaders)
 
@@ -1164,7 +1169,7 @@ def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is
             await call
 
     asyncio.run(cancelled())
-    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, "exited")])
+    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, SECOND)])
     _gone(marker)
 
 
@@ -1197,7 +1202,7 @@ def test_a_child_the_group_s_signal_missed_ends_once_a_call_past_its_deadline_ha
     missed, sent = _missing_the_first(monkeypatch, leaders)
     result = _run(made, _machine(tmp_path), ["hang", marker], limits=DEADLINE, started=lambda p: leaders.append(p.pid))
     assert result == runner.TimedOut(("first",), "")
-    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, "exited")])
+    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, SECOND)])
     _gone(marker)
 
 
@@ -1217,7 +1222,7 @@ def test_a_child_the_group_s_signal_missed_ends_once_a_held_child_s_deadline_has
 
     result = asyncio.run(held())
     assert isinstance(result, runner.TimedOut) and result.said == "", result
-    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, "exited")])
+    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, SECOND)])
     _gone(marker)
 
 
@@ -1242,7 +1247,7 @@ def test_a_child_the_group_s_signal_missed_ends_once_a_held_child_s_cut_has_reap
         return child.process.returncode
 
     assert asyncio.run(held()) == -signal.SIGKILL
-    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, "exited")])
+    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, SECOND)])
     _gone(marker)
 
 
@@ -1304,6 +1309,39 @@ def test_a_group_is_signalled_again_before_its_ssh_s_reap_or_after_it_only_where
     assert seen == events
 
 
+@pytest.mark.parametrize(
+    ("found", "returncode", "signalled"),
+    [
+        ("running", None, True),
+        ("exited", None, True),
+        ("reaped", None, False),
+        ("no waitid", None, True),
+        ("running", -signal.SIGKILL, False),
+    ],
+)
+def test_the_first_signal_goes_only_to_a_group_whose_ssh_is_not_yet_reaped(
+    monkeypatch, found, returncode, signalled
+) -> None:
+    """Python 3.13 sets returncode a turn of the loop after the reap, later on macOS: until then an ssh os.waitid
+    finds reaped has a pid that is free or another's, and its group is sent nothing; one that runs, or has exited and
+    is not yet reaped, holds the id."""
+    sent = []
+
+    def waitid(idtype: int, pid: int, options: int):
+        assert (idtype, pid, options) == (os.P_PID, 4242, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if found == "reaped":
+            raise ChildProcessError
+        return None if found == "running" else dataclasses.make_dataclass("Exited", ["si_code"])(os.CLD_KILLED)
+
+    monkeypatch.setattr(os, "killpg", lambda group, signum: sent.append((group, signum)))
+    if found == "no waitid":
+        monkeypatch.delattr(os, "waitid")
+    else:
+        monkeypatch.setattr(os, "waitid", waitid)
+    runner._kill(type("Ending", (), {"pid": 4242, "returncode": returncode})(), signal.SIGTERM)
+    assert sent == ([(4242, signal.SIGTERM)] if signalled else [])
+
+
 def test_a_held_child_ended_after_its_deadline_and_before_its_reap_is_signalled_again_once(
     tmp_path, stand_in, made, monkeypatch
 ) -> None:
@@ -1321,7 +1359,7 @@ def test_a_held_child_ended_after_its_deadline_and_before_its_reap_is_signalled_
         await child.end()
 
     asyncio.run(held())
-    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, "exited")])
+    assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, SECOND)])
     _gone(marker)
 
 
