@@ -283,10 +283,11 @@ ROWS: tuple[Row, ...] = (
         " `$XDG_DATA_HOME` where it is set), and the link `current` beside them",
         what=(
             "each release's tree, a clone of its signed tag, with its `release.json` and its own Python environment"
-            " (`.venv`); `current` names the release the launcher starts"
+            " (`.venv`), staged beside it as `.<version>.<pid>` until whole; `current` names the release the launcher"
+            " starts; `releases/.lock` is the lock an install holds"
         ),
         writer="`aw install` of the installed program, and a first install's `aw install --from .` (git and uv)",
-        when="each of those runs; the release before is kept",
+        when="each of those runs; the release before is kept, and a kept one is switched to without a fetch",
         removed_by="you: nothing removes a release's folder yet, and never the one `current` names should go",
         sources=(f"{CLI}install.py",),
     ),

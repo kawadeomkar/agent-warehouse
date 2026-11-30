@@ -1049,12 +1049,14 @@ def test_the_footprint_watches_nothing_else_there(tmp_path) -> None:
 def test_a_checkouts_state_folder_and_the_installed_one_are_left_to_the_developers_own_runs(tmp_path) -> None:
     """The developer's own aw, run while a suite runs, writes its job into a state folder, which can be made again
     (review/code/D1.md, finding 11): a checkout's .aw/state/, or the installed program's, which H14 decided alike.
-    The fleet's files, client.yml and the key stay watched, the installed program's in its config and data folders."""
+    The fleet's files, client.yml and the key stay watched, the installed program's in its config and data folders,
+    with its releases and the link current."""
     config, state, data = _three(tmp_path)
     checkout = _checkout(tmp_path / "checkout")
     watched = conftest.developers_folders({"HOME": str(tmp_path / "developer")}, checkout)
     assert watched[checkout / ".aw"] == conftest.CHECKOUT == ("client.yml", "fleet", "vault-key")
-    assert state not in watched and [watched[folder] for folder in (config, data)] == [conftest.WHOLE] * 2
+    assert state not in watched and watched[config] == conftest.WHOLE and watched[data] == conftest.INSTALLED
+    assert conftest.INSTALLED[-2:] == ("releases", "current")
     (checkout / ".aw" / "fleet").mkdir(parents=True)
     (checkout / ".aw" / "vault-key").write_text("AGE-SECRET-KEY-1FAKE\n")
     before = _aged(watched)
@@ -1066,6 +1068,8 @@ def test_a_checkouts_state_folder_and_the_installed_one_are_left_to_the_develope
     for touch in (
         lambda: (data / "vault-key").write_text("AGE-SECRET-KEY-1FAKE\n"),
         lambda: (config / "fleet").mkdir(),
+        lambda: (data / "releases" / "v3.0.0").mkdir(parents=True),
+        lambda: os.symlink("releases/v3.0.0", data / "current"),
         lambda: (checkout / ".aw" / "client.yml").write_text("editor: zed\n"),
         lambda: (checkout / ".aw" / "fleet" / "settings.yml").write_text("a: 1\n"),
         lambda: (checkout / ".aw" / "vault-key").chmod(0o644),
@@ -1132,11 +1136,11 @@ def test_the_guard_watches_the_checkouts_fleet_the_main_worktrees_and_the_export
     # The home the developer exported, read as paths reads it; none it refuses, which the new engine never writes in.
     exported = conftest.developers_folders({**developer, VARIABLE: "~/fleets/work"}, main)
     assert _real(exported) == from_main + _real([tmp_path / "developer/fleets/work"])
-    assert list(exported.values()) == [conftest.WHOLE] * 2 + [conftest.CHECKOUT, conftest.CHECKOUT]
+    assert list(exported.values()) == [conftest.WHOLE, conftest.INSTALLED, conftest.CHECKOUT, conftest.CHECKOUT]
     # Exported as the checkout's own .aw/, it is that folder still, its state left to the developer's own runs.
     assert conftest.developers_folders({**developer, VARIABLE: str(main / ".aw")}, main) == {
         config: conftest.WHOLE,
-        data: conftest.WHOLE,
+        data: conftest.INSTALLED,
         main / ".aw": conftest.CHECKOUT,
     }
     for refused in ("relative/fleet", str(installed[1] / "inside")):
