@@ -728,9 +728,10 @@ one way Claude Code is installed. Nothing else is in an image: not the VPN (Tail
 editors' needs (`vscode_server`'s role runs under its own), not a login, a `ciuser` or anything read from one machine.
 Its play variables are written by `image.variables(path, settings, secrets=...)`: `wiring.role_variables` of the two
 roles, made with a fixed name in place of a machine's and every variable made from that name left out, so the variables
-file holds no machine's name, through `system.variables`, whose refusals hold, after `common_user_passwordless_sudo`
-false is refused in the image's own words (`image.SUDO_ASKS`): an image's build is handed no VM's password, since it
-is every clone's, and each clone's configure serves the setting with the vault's `vm_password`.
+file holds no machine's name, through `system.variables`, whose refusals hold. It holds no
+`common_user_passwordless_sudo` either: no image step reads it (`roles/common/tasks/image.yml` leaves sudo to
+configure) and it is no image option, so an image is built with it false as with it true, to the same key and with
+nothing of the password, and each clone's configure serves it with the vault's `vm_password`.
 `generalize(job, target, ...)` makes the machine one of no one by today's scrub,
 `playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
 temporary directory by a play of its own, `playbooks/generalize.yml`, run through `layer1.run` once the steps have run,
