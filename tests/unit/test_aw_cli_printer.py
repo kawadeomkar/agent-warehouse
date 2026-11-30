@@ -628,6 +628,16 @@ def test_a_value_the_one_check_refuses_is_never_printed() -> None:
         _argv("deploy", {}, before={"attended": "2"})
 
 
+def test_the_printer_refuses_any_word_of_a_verb_that_refuses_every_one_as_its_placeholder_too() -> None:
+    # init's and mcp's words alike, a placeholder among them, by the check's one mark for them (review/code/H24.md 1).
+    for verb in ("init", "mcp"):
+        for word in ("x", "<extra>", "a\x01b"):
+            for printing in (_line, _argv):
+                with pytest.raises(printer.Unwritten) as refused:
+                    printing(verb, {"extra": word})
+                assert str(refused.value) == checks.only_options(verb), (verb, word)
+
+
 def test_a_rule_between_options_is_the_run_s_to_say() -> None:
     # deploy's question names the stage before its answer meets the rules: --start starts nothing under --only
     # configure, which the check refuses and the printer prints.

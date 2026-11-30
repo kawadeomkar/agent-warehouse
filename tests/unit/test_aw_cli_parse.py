@@ -208,12 +208,18 @@ def test_a_word_outside_its_pattern_is_refused_unsaid(verb: Verb) -> None:
         sentence = _refused([verb.name, word])
         _said_nothing_typed(sentence)
         assert said(verb.words.help) in sentence, sentence
-        if verb.words.refused:
-            # mcp refuses any word: its refusal tells no form a word could take (review/code/H29.md 3).
-            assert sentence.endswith(f": {said(verb.words.help)}") and "[" not in sentence, sentence
-        else:
-            assert sentence.endswith(f" {checks.form_of(verb.words)}"), sentence
+        assert sentence.endswith(f" {checks.form_of(verb.words)}"), sentence
         assert PATTERNS[verb.words.pattern].text not in sentence and "[pattern: " not in sentence, sentence
+
+
+@pytest.mark.parametrize("verb", [verb for verb in VERBS.values() if verb.words and verb.words.refused])
+def test_any_word_of_a_verb_that_refuses_every_one_is_refused_by_its_own_rule_in_one_sentence(verb: Verb) -> None:
+    # init's and mcp's words have no pattern, so a control character is refused as any word is, by the verb's own rule,
+    # never in the check's sentence of a word outside its pattern (review/code/H24.md 1, H30.md 3).
+    assert verb.words is not None and verb.words.pattern is None
+    sentences = {_refused([verb.name, word]) for word in (TYPED, BAD, "a\x01b", f"<{verb.words.name}>")}
+    assert sentences == {checks.check(verb.name, {verb.words.field: TYPED})}, sentences
+    _said_nothing_typed(sentences.pop())
 
 
 @pytest.mark.parametrize(

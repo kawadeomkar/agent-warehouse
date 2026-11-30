@@ -133,7 +133,7 @@ ROWS: tuple[Row, ...] = (
         writer="Claude Code's own command line, when `aw mcp` runs it",
         when="only after `aw mcp`",
         removed_by="`aw mcp`'s removal, through the same command line",
-        card="I6",
+        sources=(f"{ENGINE}mcp.py",),
     ),
     Row(
         id="sessions_dir",
