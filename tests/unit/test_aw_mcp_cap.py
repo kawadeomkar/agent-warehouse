@@ -159,9 +159,9 @@ def test_an_agent_may_not_change_the_cap(capped) -> None:
     _refused(sixth, DEFAULT, DEFAULT)
 
 
-def _rows(marked: int, *others: str) -> dict:
-    """A report of host with marked VMs an agent's run made (m0, m1, ...) and others a person's."""
-    vms = [{"name": f"m{each}", "made_by_agent": True} for each in range(marked)]
+def _rows(marked: int, *others: str, made: tuple[str, ...] = ()) -> dict:
+    """A report of host with marked VMs an agent's run made (m0, m1, ..., and made) and others a person's."""
+    vms = [{"name": name, "made_by_agent": True} for name in (*(f"m{each}" for each in range(marked)), *made)]
     return {"proxmox": {"unread": ""}, "vms": vms + [{"name": name, "made_by_agent": False} for name in others]}
 
 
@@ -177,6 +177,13 @@ def _rows(marked: int, *others: str) -> dict:
         (_rows(4, "p"), ["b"], 5, ((), {"p"}), False),
         (_rows(4), ["b"], 5, ((), {"q"}), True),
         (_rows(4), ["x"], 5, ({"x"}, ()), False),
+        (_rows(3, made=("a", "A")), ["b"], 5, ((), ()), True),
+        (_rows(3, made=("eta", "Eta", "ETA")), ["x"], 5, ((), ()), True),
+        (_rows(4), ["M0"], 4, ((), ()), True),
+        (_rows(4), ["b"], 5, ({"M0"}, ()), True),
+        (_rows(4), ["b"], 5, ({"Eta", "eta"}, ()), True),
+        (_rows(4, "P"), ["b"], 5, ((), {"p"}), False),
+        (_rows(4), ["Eta"], 5, ({"eta"}, ()), False),
     ],
     ids=[
         "under",
@@ -188,6 +195,13 @@ def _rows(marked: int, *others: str) -> dict:
         "a-person-s-vm-held",
         "a-held-name-no-row-has",
         "a-name-under-way-already",
+        "two-names-differing-in-case-are-two-vms",
+        "three-names-differing-in-case-are-three",
+        "a-name-in-another-case-is-new",
+        "a-name-made-in-another-case-than-a-row-s",
+        "two-under-way-in-one-case-alike-are-one",
+        "a-held-lock-in-lower-case-of-a-row-s",
+        "a-name-under-way-in-another-case-is-not-new",
     ],
 )
 def test_the_count_and_each_name_a_deploy_would_create(report, names, cap, going, refused) -> None:
@@ -207,8 +221,8 @@ def test_the_runs_under_way_are_an_agent_s_running_deploys_on_the_host() -> None
         {"verb": "deploy", "starter": {"kind": "terminal"}, "host": "pve", "making": {"k": "kappa"}},
         {"verb": "login", "starter": mcp, "host": "pve", "locks": [f"{MACHINE}pve@lambda:x", "fleet:shared"]},
     ]
-    assert mcp_runs.under_way(records, "pve") == ({"eta"}, {"iota"})
-    assert mcp_runs.under_way(records, "") == ({"eta", "theta"}, {"iota"})
+    assert mcp_runs.under_way(records, "pve") == ({"Eta"}, {"iota"})
+    assert mcp_runs.under_way(records, "") == ({"Eta", "theta"}, {"iota"})
 
 
 @pytest.mark.parametrize(
@@ -232,9 +246,9 @@ def test_a_status_row_says_whether_an_agent_s_run_made_it(capped, home) -> None:
     assert rows == {"alpha": True, "beta": True, "gamma": True, "delta": True, "epsilon": True, "zeta": False}, rows
 
 
-def _six(home) -> None:
-    """agents_vm_cap set to 6 as a person sets it: room for one VM beside the five."""
-    ran = run_aw("settings", "agents_vm_cap", "--value", "6", home=home)
+def _six(home, value: int = 6) -> None:
+    """agents_vm_cap set to 6 (or value) as a person sets it: room for one VM beside the five."""
+    ran = run_aw("settings", "agents_vm_cap", "--value", str(value), home=home)
     assert ran.returncode == 0, ran
 
 
@@ -264,9 +278,23 @@ def test_calls_made_at_once_are_counted_one_after_the_other(capped, home) -> Non
     count side by side: the server's one lock lets one start, and the other sees it."""
     world, _ = capped
     _six(home)
+    _one_of_two(world, "slow-status")
+
+
+def test_the_lock_is_held_until_the_run_has_said_its_job(capped, home) -> None:
+    """Room for one, two deploys sent at once, and each run's job made no sooner than one moment: the second call's
+    reads wait for the first run to say its job, and see it."""
+    world, _ = capped
+    _six(home)
+    _one_of_two(world, "slow-start")
+
+
+def _one_of_two(world, slow: str) -> None:
+    """Two deploys of a held run sent at once over stdio, the stand-in's control slow ending 20 s on: one is admitted,
+    and the other refused, counting it."""
     world.told("hold")
     raw = Raw(world)
-    (world.control / "slow-status").write_text(str(time.time() + 15))
+    (world.control / slow).write_text(str(time.time() + 20))
     try:
         asked = [raw.call("deploy", {"names": [name], "wait_seconds": 1}) for name in ("eta", "theta")]
         found = _answers(raw, asked)
@@ -277,6 +305,24 @@ def test_calls_made_at_once_are_counted_one_after_the_other(capped, home) -> Non
     said = [part.get("text", "") for each in asked for part in found[each]["result"].get("content") or []]
     assert any("are making them, and agents_vm_cap is 6" in text for text in said), said
     assert len(_started(world)) == 1
+
+
+def test_an_agent_s_run_under_way_on_another_host_counts_there_alone(capped, home) -> None:
+    """A deploy held under way on attic, and room for one on the current host: a create here is admitted, the run on
+    attic being another host's."""
+    world, _ = capped
+    _six(home, 0)
+    world.told("hold")
+    (world.control / "run-host").write_text("attic")
+    (elsewhere,) = _calls(world, ("deploy", {"names": ["theta"], "wait_seconds": 1}))
+    assert not elsewhere.is_error and "still running" in _text(elsewhere), _text(elsewhere)
+    (world.control / "run-host").unlink()
+    records = [job.read() for job in jobs.listed(world.jobs_dir)]
+    assert [record["host"] for record in records if record["verb"] == "deploy"] == ["attic"], records
+    _six(home)
+    (here,) = _calls(world, ("deploy", {"names": ["eta"], "wait_seconds": 1}))
+    assert not here.is_error and "still running" in _text(here), _text(here)
+    assert len(_started(world)) == 2
 
 
 def _answers(raw: Raw, asked: list[int], within: float = 120) -> dict[int, dict]:

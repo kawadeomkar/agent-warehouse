@@ -6,9 +6,10 @@ test_mcp_jobs.py's cases and the run cases of test_mcp_server.py, carried agains
 own main, each changing verb's handler a scripted run through runs.run, host's a canned list, settings' --json read
 of agents_vm_cap the program's own with the value canned, none, unless the control folder's settings.json is taken away
 (every other settings the program's own), logs and cancel the program's own, a verb's own handler
-ending no sooner than the moment its control file slow-<verb> holds), driven over stdio
-by the SDK's own client as Claude Code drives it. What the stand-in run does is told
-by files in the test's control folder, since a run's environment is the server's allow list.
+ending no sooner than the moment its control file slow-<verb> holds; a scripted run made no sooner than slow-start's
+moment, on the host run-host names, else pve), driven over stdio by the SDK's own client as Claude Code drives it.
+What the stand-in run does is told by files in the test's control folder, since a run's environment is the server's
+allow list.
 
 What it holds: a deploy returns its job's ID at the record's wait for the person, and job reads on from the offset it
 returned to the run's end, its outcome, each machine's and NEXT STEPS; the run's starter is this server, by an ID no
@@ -145,9 +146,12 @@ def handler(verb):
             ctx.job.emit("end", IDENTITY, "provisioned", outcome="failed" if failed else "succeeded")
             return 1 if failed else 0
 
+        on = (CONTROL / "run-host").read_text().strip() if (CONTROL / "run-host").exists() else "pve"
+        if (CONTROL / "slow-start").exists():
+            time.sleep(max(0.0, float((CONTROL / "slow-start").read_text()) - time.time()))
         draft = runs.Draft(
-            paths.jobs_dir(home), verb, f"standin {verb} {name}", "pve", [IDENTITY], {"kind": "terminal"}, True,
-            values=values, lock_machines=[("pve", each) for each in names], names={IDENTITY: name},
+            paths.jobs_dir(home), verb, f"standin {verb} {name}", on, [IDENTITY], {"kind": "terminal"}, True,
+            values=values, lock_machines=[(on, each) for each in names], names={IDENTITY: name},
             logs=textlog.logs(home, run),
         )
         return runs.run(draft, body)

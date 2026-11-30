@@ -142,8 +142,8 @@ def taken(names: list[str]) -> list[str]:
 
 
 def under_way(records: list[dict], host: str) -> tuple[set[str], set[str]]:
-    """The names, in lower case, that the running deploys agents started on host ("" any host) are making, and those
-    they hold a machine's lock on."""
+    """The names that the running deploys agents started on host ("" any host) are making, as recorded, and those they
+    hold a machine's lock on, in lower case as the locks are."""
     from claude_vm.runs import locks
 
     making: set[str] = set()
@@ -155,7 +155,7 @@ def under_way(records: list[dict], host: str) -> tuple[set[str], set[str]]:
         if host and record.get("host") not in (None, host):
             continue
         made = record.get("making")
-        making |= {str(name).lower() for name in (made.values() if isinstance(made, dict) else ())}
+        making |= {str(name) for name in (made.values() if isinstance(made, dict) else ())}
         for each in record.get("locks") or []:
             lock = str(each).rpartition(":")[0]
             on, at, name = lock.removeprefix(locks.MACHINE).partition("@")
@@ -168,8 +168,9 @@ def cap_refusal(
     report: object, names: list[str], cap: int, host: str, going: tuple[Collection[str], Collection[str]] = ((), ())
 ) -> str:
     """Why a deploy that may create names (as taken gives them) goes no further under the cap, or "": report is aw
-    status --json --only vms of host, "" the current one, whose marked rows count with going (under_way's: each made,
-    each held not yet a row), and each name none of them has. A report with no VMs' list refuses, saying why."""
+    status --json --only vms of host, "" the current one, whose marked rows count one by one with going (under_way's:
+    each made that no row has exactly, each held that no row has in lower case), and each name none of them has. A
+    report with no VMs' list refuses, saying why."""
     where = f"the host {host}" if host else "the current host"
     shown = report if isinstance(report, dict) else {}
     proxmox = shown.get("proxmox")
@@ -189,11 +190,10 @@ def cap_refusal(
     rows = [row for row in rows if isinstance(row, dict)]
     there = {str(row.get("name")) for row in rows}
     lower = {name.lower() for name in there}
-    marked = {str(row.get("name")).lower() for row in rows if row.get("made_by_agent") is True}
     making, held = going
-    counted = marked | set(making) | {name for name in held if name not in lower}
-    made = len(counted)
-    new = [name for name in names if name not in there and name.lower() not in {*making, *held}]
+    coming = {name.lower() for name in making if name not in there} | {name for name in held if name not in lower}
+    made = sum(1 for row in rows if row.get("made_by_agent") is True) + len(coming)
+    new = [name for name in names if name not in there and name.lower() not in coming]
     if not new or made + len(new) <= cap:
         return ""
     return printer.said(
