@@ -527,7 +527,14 @@ def _default_signals() -> None:
 
 def pytest_command(folder: Path, *words: str) -> list[str]:
     """The command line of a pytest a test starts, the one way a test starts one: this Python's, with no cache and
-    --basetemp a new folder made in folder, the test's own, then words."""
+    --basetemp a new folder made in folder, the test's own, then words. Raises ValueError for a folder in the checkout,
+    or words that name a --basetemp or bring the cache back."""
+    plugins = [word[2:].lstrip("=") for word in words if word.startswith("-p") and word != "-p"]
+    plugins += [after for word, after in zip(words, words[1:], strict=False) if word == "-p"]
+    taken = [word for word in words if word == "--basetemp" or word.startswith("--basetemp=")]
+    taken += [plugin for plugin in plugins if "cacheprovider" in plugin and not plugin.startswith("no:")]
+    if taken or Path(folder).resolve().is_relative_to(REPO.resolve()):
+        raise ValueError(f"a child pytest's folder is its test's own, never {folder} nor {taken}")
     temp = tempfile.mkdtemp(prefix="basetemp-", dir=folder)
     return [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--basetemp", temp, *words]
 

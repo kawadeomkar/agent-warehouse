@@ -865,15 +865,24 @@ def test_the_scan_for_a_run_of_tools_aw_sees_each_way(source, runs) -> None:
 # A pytest left to /tmp/pytest-of-<user> cleans out the old folders there as it ends, beside every other test's child,
 # and a race lost there adds "1 warning" to its summary; and pytest deletes the folder --basetemp names as it starts, so
 # a child given one another test or the checkout holds deletes it. So a test starts pytest only through
-# harness.pytest_command, which gives it a new folder in the test's own and no cache. What starts one: a call that
-# starts a program, given anything that names pytest as one; an argv whose program is pytest, or that runs it with -m;
-# a command line in a string that runs it; and pytest.main or pytester's runs, in the test's own process.
+# harness.pytest_command, which gives it a new folder in the test's own and no cache, and names neither itself. What
+# starts one: a call that starts a program, given anything that names pytest as one; an argv whose program is pytest,
+# or that runs it with -m; a command line in a string that runs it, on any line of a script; pytest.main, its
+# run_module or pytester's runs, in the test's own process or a -c program's. A start the scan cannot see: a program's
+# name built in pieces, one passed to a helper of another file that does not name pytest, or `just test` run by a test.
 RUNS_PYTEST = re.compile(r"(?<![\w-])-m\s*py\.?test(?![\w.-])")
-# pytest as a command line's program: its first word, or the word after a shell's ;, &, | or (, or after exec, env,
-# nohup, command or env-run, with any variables set before it.
+# pytest as a command line's program: its first word, or the word after a line break or a shell's ;, &, |, (, `, {
+# or !, or after exec, env, nohup, command, env-run, then, do, else, time, xargs or timeout and its time, with any
+# variables set before it.
 PYTEST_FIRST = re.compile(
-    r"(?:\A|[;&|(]|(?<![\w-])(?:exec|env|nohup|command|env-run)(?=\s))"
-    r"\s*(?:\w+=\S*\s+)*(?:\S*/)?py\.?test(?=[\s;&|)]|\Z)"
+    r"(?:\A|[\n;&|(`{!]|(?<![\w-])(?:exec|env|nohup|command|env-run|then|do|else|time|xargs|timeout\s+\S+)(?=\s))"
+    r"\s*(?:\w+=\S*\s+)*(?:\S*/)?py\.?test(?=[\s;&|)`}]|\Z)"
+)
+# pytest run in a Python program a string holds, a -c program's.
+IN_TEXT = re.compile(r"(?<![\w.])(?:pytest\.main|console_main)\(|\brun_module\(\s*[\"']py\.?test[\"']")
+# A word that would give a child a --basetemp or the cache of its own, past the helper's.
+OWN_FOLDER = re.compile(
+    r"(?<![\w-])--basetemp(?![\w-])|(?<![\w-])-p\s*=?\s*(?!no:)[\w.]*cacheprovider\b|\A[\w.]*cacheprovider\Z"
 )
 IN_PROCESS = {"runpytest", "runpytest_subprocess", "runpytest_inprocess", "inline_run"}
 HELPER = "pytest_command"
@@ -909,9 +918,14 @@ def _argv_of_pytest(node: ast.AST, bound: set[str]) -> bool:
     )
 
 
-def _in_process(node: ast.Call) -> bool:
+def _in_process(node: ast.Call, bound: set[str]) -> bool:
     on = getattr(node.func, "value", None)
-    return _callee(node) in IN_PROCESS or (_callee(node) == "main" and getattr(on, "id", "") == "pytest")
+    module = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "mod_name")]
+    return (
+        _callee(node) in IN_PROCESS
+        or (_callee(node) == "main" and getattr(on, "id", "") == "pytest")
+        or (_callee(node) == "run_module" and any(_names_pytest(word, bound) for word in module))
+    )
 
 
 def _texts(tree: ast.AST, skipped: set[int]) -> list[tuple[int, str]]:
@@ -971,8 +985,8 @@ def _scopes_in(node: ast.AST) -> Iterator[ast.AST]:
 def _pytest_starts(source: str, but: str = "") -> list[int]:
     """The lines where source starts pytest, outside the function named but: a call that starts a program given
     anything that names pytest, a name bound to it in that scope or one around it among them; an argv written out
-    whose program is pytest or that runs it with -m; pytest.main or pytester's runs; a command line in a string that
-    runs it."""
+    whose program is pytest or that runs it with -m; pytest.main, its run_module or pytester's runs; a string that
+    runs it, as a command line or a Python program; and a word that names a --basetemp or brings the cache back."""
     tree = ast.parse(source)
     skipped = _skipped(tree, but)
     starts: set[int] = set()
@@ -986,13 +1000,15 @@ def _pytest_starts(source: str, but: str = "") -> list[int]:
             if isinstance(node, ast.Call) and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE)):
                 if any(_names_pytest(word, bound) for word in [*node.args, *(word.value for word in node.keywords)]):
                     starts.add(node.lineno)
-            if (isinstance(node, ast.Call) and _in_process(node)) or _argv_of_pytest(node, bound):
+            if (isinstance(node, ast.Call) and _in_process(node, bound)) or _argv_of_pytest(node, bound):
                 starts.add(node.lineno)
         for inner in _scopes_in(scope):
             look(inner, frozenset(bound))
 
     look(tree, frozenset())
-    starts |= {line for line, text in _texts(tree, skipped) if re.search(r"\s", text) and _is_pytest(text)}
+    for line, text in _texts(tree, skipped):
+        if IN_TEXT.search(text) or OWN_FOLDER.search(text) or (re.search(r"\s", text) and _is_pytest(text)):
+            starts.add(line)
     return sorted(starts)
 
 
@@ -1006,7 +1022,7 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
         for path in files
         if (lines := _pytest_starts(path.read_text(), HELPER if path == UNIT / "harness.py" else ""))
     }
-    assert found == {}, "start each pytest a test starts with harness.pytest_command(tmp_path, ...), its one way"
+    assert found == {}, "start each pytest with harness.pytest_command(tmp_path, ...), and give it no folder or cache"
 
 
 @pytest.mark.parametrize(
@@ -1047,6 +1063,30 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
         ('subprocess.check_output("python3 -m pytest -q tests", shell=True)', True),
         ('subprocess.run("pytest -q tests", shell=True)', True),
         ('subprocess.run("tools/env-run pytest -q", shell=True)', True),
+        ('_stand_in(bin, "pytest", \'set -e\\npytest "$@"\')', True),
+        ('subprocess.run("if true; then pytest -q; fi", shell=True)', True),
+        ('subprocess.run("for f in a b; do pytest $f; done", shell=True)', True),
+        ('subprocess.run("if false; then :; else pytest -q; fi", shell=True)', True),
+        ('subprocess.run("timeout 60 pytest -q", shell=True)', True),
+        ('subprocess.run("time pytest -q", shell=True)', True),
+        ('subprocess.run("xargs pytest < tests.txt", shell=True)', True),
+        ('subprocess.run("echo `pytest --version`", shell=True)', True),
+        ('subprocess.run("{ pytest -q; }", shell=True)', True),
+        ('subprocess.run("! pytest -q", shell=True)', True),
+        ('subprocess.run("true && pytest -q", shell=True)', True),
+        ('subprocess.run("false || pytest -q", shell=True)', True),
+        ('subprocess.run([sys.executable, "-c", "import pytest, sys; sys.exit(pytest.main([\'-q\']))"])', True),
+        ('subprocess.run([sys.executable, "-c", "from pytest import console_main; console_main()"])', True),
+        ('subprocess.run([sys.executable, "-c", "import runpy; runpy.run_module(\'pytest\')"])', True),
+        ('runpy.run_module("pytest", run_name="__main__")', True),
+        ('runpy.run_module(mod_name="pytest")', True),
+        ('subprocess.run(harness.pytest_command(tmp_path) + ["--basetemp", str(REPO / ".cache")])', True),
+        ('subprocess.run([*harness.pytest_command(tmp_path), f"--basetemp={REPO}"])', True),
+        ('subprocess.run(harness.pytest_command(tmp_path, "-p", "cacheprovider"))', True),
+        ('subprocess.run(harness.pytest_command(tmp_path, "-pcacheprovider"))', True),
+        ('subprocess.run(harness.pytest_command(tmp_path, "-p", "no:cacheprovider"))', False),
+        ('runpy.run_module("json.tool")', False),
+        ('message = "the suite\\npytest-xdist runs it, as we do pytests"', False),
         ('os.execv(sys.executable, [sys.executable, "-m", "pytest"])', True),
         ('harness._at_a_pseudo_terminal([sys.executable, "-m", "pytest", str(suite)], cwd, env)', True),
         ('_stand_in(bin, "pytest", f\'exec "{sys.executable}" -m pytest "$@" --basetemp "{temp}"\')', True),
@@ -1072,6 +1112,27 @@ def test_the_scan_leaves_out_the_harness_s_one_way_alone() -> None:
     assert (_pytest_starts(source), _pytest_starts(source, HELPER)) == ([2, 3], [3])
 
 
+@pytest.mark.parametrize(
+    ("folder", "words"),
+    [
+        ("the test's", ("--basetemp", "/tmp/shared")),
+        ("the test's", ("--basetemp=/tmp/shared",)),
+        ("the test's", ("-p", "cacheprovider")),
+        ("the test's", ("-pcacheprovider",)),
+        ("the test's", ("-p=_pytest.cacheprovider",)),
+        ("the checkout", ()),
+        ("the checkout's .cache", ("-q",)),
+    ],
+)
+def test_the_helper_refuses_a_folder_not_the_test_s_own_and_the_cache(tmp_path, folder, words) -> None:
+    """A --basetemp among the words wins over the helper's and deletes what it names, a cacheprovider brings the cache
+    back, and a folder in the checkout leaves a child's files there."""
+    where = {"the test's": tmp_path, "the checkout": REPO, "the checkout's .cache": REPO / ".cache"}[folder]
+    with pytest.raises(ValueError, match="its test's own"):
+        harness.pytest_command(where, *words)
+    assert list(tmp_path.iterdir()) == []
+
+
 CHILD_TEMP = """
 import os
 import pathlib
@@ -1088,7 +1149,7 @@ def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path
     (tmp_path / "test_child.py").write_text(CHILD_TEMP)
     (tmp_path / "kept").write_text("another's")
     first, second = (harness.pytest_command(tmp_path, "-q") for _ in range(2))
-    folders = [Path(argv[argv.index("--basetemp") + 1]) for argv in (first, second)]
+    folders = [next(Path(word) for word in argv if word.startswith(str(tmp_path))) for argv in (first, second)]
     assert folders[0] != folders[1] and [folder.parent for folder in folders] == [tmp_path] * 2, folders
     assert first[0] == sys.executable and first[3:5] == ["-p", "no:cacheprovider"], first
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
