@@ -208,14 +208,14 @@ digest and the lock again when it ends, as Proxmox's worker does under the VM's 
 a write made since changed the one or set the other; a resize's task checks the VM's lock and a digest it was sent so,
 and a start's, stop's or shutdown's the lock, a start's then that the VM is not running already. A deletion of a running
 VM is refused at the call. While a clone or a deletion runs, the VM's configuration holds lock ("clone", "destroyed"). A
-configuration write to a clone's new VM, which Proxmox has wait on the worker's file lock until the clone ends and then
+configuration PUT to a clone's new VM, which Proxmox has wait on the worker's file lock until the clone ends and then
 takes, ends that clone's task first and is then taken, its digest checked against the configuration the clone left: the
 source's reading (qemu-server's update_vm_api under lock_config), as experiment 6 wrote to the new VM only once its
-clone had ended (locks/during-clone), and a clone past lock_config's ten seconds is not modelled. A write to a VM a
-deletion locks is refused as locked; a write to a clone's source, which Proxmox has wait the same way
-(locks/during-clone), is taken at once, the fake answering one request at a time; a deletion of a VM whose configuration
-holds one starts a task that fails so. A description is kept as sent, but for its trailing white space, which Proxmox
-drops when it reads one back, and given back by GET. A clone takes
+clone had ended (locks/during-clone), and a clone past lock_config's ten seconds is not modelled. A POST to it, and a
+write to a VM a deletion locks, is refused as locked at the call (the source's reading); a write to a clone's source,
+which Proxmox has wait the same way (locks/during-clone), is taken at once, the fake answering one request at a time; a
+deletion of a VM whose configuration holds one starts a task that fails so. A description is kept as sent, but for its
+trailing white space, which Proxmox drops when it reads one back, and given back by GET. A clone takes
 description, over its source's and held to no limit, pool, which it joins when its task ends, target - another node,
 where the source's disk is on a storage shared there - and storage, its disk's storage, one the node has; it never lands
 on a VMID that is taken. One onto a VMID this node's VM holds is refused at the call; one onto a VMID a container or
@@ -2091,9 +2091,9 @@ class Handler(BaseHTTPRequestHandler):
             # As update_vm_api, before the digest is read, to a token made through /access: a write of no key.
             if self._no_options():
                 return self._reply(NO_OPTIONS_STATUS, None, NO_OPTIONS)
-            # As Proxmox: a write waits on the file lock a running clone of this VM holds, and is then taken (the
-            # source's reading, as the module's docstring says).
-            if (cloning := CLONING.get(vmid)) and TASK_RECORDS[cloning]["status"] == "running":
+            # As Proxmox: a PUT waits on the file lock a running clone of this VM holds, and is then taken; a POST
+            # meets the lock below at once (the source's reading, as the module's docstring says).
+            if method == "PUT" and (cloning := CLONING.get(vmid)) and TASK_RECORDS[cloning]["status"] == "running":
                 end_task(cloning)
                 if VMS.get(vmid) is not vm:
                     gone = f"Configuration file 'nodes/{node}/qemu-server/{vmid}.conf' does not exist"

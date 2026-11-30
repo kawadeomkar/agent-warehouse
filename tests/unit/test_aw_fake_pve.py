@@ -1001,12 +1001,17 @@ def test_of_requests_sent_at_once_each_race_has_one_winner(fleet: str) -> None:
 
 
 def test_while_a_clone_runs_its_vm_is_locked_and_a_write_to_it_waits_for_the_clone_and_is_taken(fleet: str) -> None:
-    """As locks/during-clone's write to the new VM: the write waits for the clone to end and is taken, the clone's
-    task OK, its lock gone and the clone in its pool."""
+    """A PUT to the new VM waits for the clone to end and is taken, the clone's task OK, its lock gone and the clone
+    in its pool; a POST is refused at the call. The source's reading: locks/during-clone wrote to it once it ended."""
     _ok(fleet, "POST", "pools", poolid="fleet")
     _pve(fleet, "PUT", "fake/task-polls", polls=2)
     upid = _ok(fleet, "POST", CLONE, newid=9020, name="cloning", pool="fleet")
     assert _ok(fleet, "GET", "nodes/pve/qemu/9020/config")["lock"] == SAID["CLONE_LOCK"] == "clone"
+    # A POST meets the clone's lock at the call (the source's reading): refused, the clone still running.
+    locked = (SAID["LOCKED_STATUS"], SAID["LOCKED"].format(lock="clone"))
+    assert _call(fleet, "POST", "nodes/pve/qemu/9020/config", cores=2) == locked
+    held = _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
+    assert held["lock"] == "clone" and held.get("cores") != "2"
     _ok(fleet, "PUT", "nodes/pve/qemu/9020/config", cores=4)
     assert (_task(fleet, upid)["status"], _task(fleet, upid)["exitstatus"]) == ("stopped", "OK")
     config = _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
@@ -1125,7 +1130,8 @@ def test_a_resize_sent_a_stale_digest_and_a_start_or_resize_of_a_locked_vm_fail_
     assert (answer["status"], answer["reason"]) == (400, SAID["PARAMETERS_REFUSED"])
     said = {"digest": SAID["DIGEST_TOO_LONG"].format(most=SAID["DIGEST_MOST"])}
     assert json.loads(answer["body"]) == {"data": None, "errors": said, "message": SAID["PARAMETERS_REFUSED"] + "\n"}
-    # A clone's new VM is locked while its task runs.
+    # A clone's new VM is locked while its task runs: a start's or resize's worker checks the lock and fails at once,
+    # as locked/backup's did. The source's reading: experiment 6 started and resized no VM under a clone.
     _pve(fleet, "PUT", "fake/task-polls", polls=1)
     clone = _ok(fleet, "POST", CLONE, newid=9020, name="locked")
     _pve(fleet, "PUT", "fake/task-polls", polls=0)
