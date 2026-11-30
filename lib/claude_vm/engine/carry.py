@@ -68,6 +68,23 @@ def managed(settings: Mapping[str, object]) -> list[str]:
     return [*(str(key) for key in given), *MANAGED] if isinstance(given, Mapping) else list(MANAGED)
 
 
+def shaped(answer: Mapping[str, Any]) -> bool:
+    """Whether the writer's answer is one the sentences read: lists of names, a count and yes-or-nos."""
+    settings = answer.get("settings", {})
+    return (
+        all(_names(answer.get(key, [])) for key in ("written", "left", "removed", "unreadable", "not_written"))
+        and type(answer.get("history", 0)) is int
+        and isinstance(answer.get("refused", False), bool)
+        and isinstance(settings, Mapping)
+        and all(_names(settings.get(key, [])) for key in ("written", "left", "removed"))
+        and isinstance(settings.get("unreadable", False), bool)
+    )
+
+
+def _names(given: object) -> bool:
+    return isinstance(given, list) and all(isinstance(each, str) for each in given)
+
+
 def _count(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
@@ -93,6 +110,7 @@ class Carry:
         self.sent: tuple[int, str] | None = None
         self.carried: dict[str, Any] = {}
         self.failure = ""
+        self.unread = False
         self.plugins: dict[str, Any] = {"install": [], "marketplaces": [], "left": [], "unread": False}
         self.installed: list[str] = []
         self.not_installed: list[str] = []
@@ -210,9 +228,12 @@ class Carry:
                 "unreadable": bool(settings.get("unreadable")),
             }
         try:
-            self.carried = await moving.helper_there("claude_config_carry", asked, handoff.READING)
+            answer = await moving.helper_there("claude_config_carry", asked, handoff.READING)
         except handoff.Stopped as stopped:
             self.failure = stopped.sentence
+            return
+        self.unread = not shaped(answer)
+        self.carried = {} if self.unread else answer
 
     async def _plugins(self) -> None:
         candidates = handoff.candidates(self.there)
@@ -388,6 +409,8 @@ class Carry:
         text = ""
         if self.failure:
             text += f" {vm}'s ~/.claude could not take what code carries there: {self.failure.rstrip('.')}."
+        if self.unread:
+            text += f" What the writer on {vm} answered is no answer code reads, so what it carried there is not said."
         if result.get("not_written"):
             text += f" Not written there, its write failed: {', '.join(result['not_written'])}."
         if result.get("unreadable"):
