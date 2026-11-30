@@ -23,6 +23,11 @@ The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
   `status` and `vpn` build their records; `run.model` and `run.recipes`, which `tui.run` draws; and `vault`, an
   ansible-vault file read without Ansible, which `hosts` and `status`'s settings read. None of them is `ansible`, by any
   road.
+- **No package the cutover removes, and no pydantic.** No module of the new subpackages, `secret.py`, `tools/aw` or
+  `tools/aw-mcp` imports `proxmoxer` or `requests`, which leave with today's product, or `httpx2`, which only the MCP
+  SDK brings; only `control/` imports pydantic, which the base does not use. `tests/unit/test_aw_guards.py` holds it.
+  Of the product's own dependencies `certifi` is imported by `vendors/trust.py` alone, and of the standard library
+  `urllib.request` by `vendors/proxy.py` alone (16.7).
 
 `tools/aw` is the program, on the model of `tools/mcp`. Run as `python -I`, it puts this checkout's `lib/` first on
 `sys.path`, checks with `plugin.own` that the `claude_vm` imported is this checkout's, and runs
