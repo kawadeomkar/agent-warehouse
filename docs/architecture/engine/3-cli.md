@@ -200,7 +200,8 @@ checkout. `--from` names the tree of the `aw` that runs and no other, takes no `
 to the installed program; `--newer` and `--rollback` are refused as not built (H15). A fleet's home inside the data
 folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install` replaces the one and a cleanup
 removes the other. `tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare
-repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case.
+repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case; and
+`tests/unit/test_aw_release_signers.py` holds the tracked `release_signers` to the owner's one key.
 
 **A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
 under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.
@@ -231,8 +232,8 @@ every value it names (the tree's and the signers file's paths, the name the tag'
 tag's own date, which its signer writes, so a key is retired by taking its line out of the signers file a later
 release carries, never by `valid-before` alone. A signed tag under another tag's name (an older release offered as a
 newer one) is refused by its object's name. The tracked `release_signers` at the checkout's top is the file a release
-is checked against, one allowed-signers line a key, each allowing `git`; it holds no key line until the owner's is
-entered (H14). `tests/unit/test_aw_release_signature.py` holds it, with Ed25519 keys and repositories the test makes,
+is checked against, one allowed-signers line a key, each allowing `git`; it holds the owner's one key (O4), entered
+by H14. `tests/unit/test_aw_release_signature.py` holds it, with Ed25519 keys and repositories the test makes,
 the system's own `git` and `ssh-keygen`, and a stand-in verifier that calls any OpenPGP or X.509 signature good.
 
 `tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that
