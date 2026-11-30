@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from .. import claude_config, sessions
 from ..ssh import runner
@@ -59,7 +59,7 @@ def refused(settings: Mapping[str, object]) -> str:
 
 def _keys(settings: Mapping[str, object]) -> list[str]:
     given = settings.get("claude_settings_sync_keys") or ()
-    return [str(each) for each in given] if isinstance(given, list | tuple) else []
+    return [str(each) for each in given] if isinstance(given, (list, tuple)) else []
 
 
 def managed(settings: Mapping[str, object]) -> list[str]:
@@ -238,6 +238,7 @@ class Carry:
     async def _plugins(self) -> None:
         candidates = handoff.candidates(self.there)
         asked = {"path": self.there, "plugins_there": True, "claude": candidates}
+        there: dict[str, Any]
         try:
             there = (await self.opening.handoff.helper_there("claude_config_info", asked, handoff.READING)).get(
                 "plugins"
@@ -247,7 +248,7 @@ class Carry:
         claude = str(there.get("claude") or "")
         if claude not in candidates:
             there = {}
-        self.plugins = claude_config.claude_plugins_plan(self.found.get("plugins"), there)
+        self.plugins = cast("dict[str, Any]", claude_config.claude_plugins_plan(self.found.get("plugins"), there))
         for repository in self.plugins["marketplaces"]:
             await self.on_machine("plugin", [claude, "plugin", "marketplace", "add", repository], INSTALLING)
         for plugin in self.plugins["install"]:
