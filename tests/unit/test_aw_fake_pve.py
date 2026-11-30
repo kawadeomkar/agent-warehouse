@@ -159,12 +159,13 @@ def test_a_clone_given_a_pool_is_listed_as_its_member(fleet: str) -> None:
     assert [m["vmid"] for m in _ok(fleet, "GET", "pools/unmade")["members"]] == [9021]
 
 
-def test_a_made_token_s_clone_into_a_pool_that_does_not_exist_is_refused_as_check_pool_exist_refuses_it(
+def test_a_made_token_s_clone_into_a_pool_that_does_not_exist_is_refused_before_check_pool_exist(
     tmp_path: Path,
 ) -> None:
+    """Experiment 6 (refuse/no-such-pool): the bare 403, as one with no pool."""
     for base in fake_fleet(tmp_path, engine=True):
         token = engine_token(tmp_path)
-        said = (SAID["PERMISSION_REFUSED_STATUS"], SAID["NO_SUCH_POOL"].format(pool="unmade"))
+        said = (SAID["PERMISSION_REFUSED_STATUS"], SAID["PERMISSION_REFUSED_ANY"])
         assert _call(base, "POST", CLONE, token, newid=9021, name="elsewhere", pool="unmade") == said
         assert _call(base, "GET", "nodes/pve/qemu/9021/config")[0] == 500
         # Into the pool POST /pools made, it is made.
@@ -228,7 +229,7 @@ def test_a_guest_of_another_pool_moves_only_with_allow_move_and_a_refusal_writes
             {"path": "/vms", "roles": "Engine", "tokens": "engine@pve!absent"},
             "ACL update failed: no such token 'absent' for user 'engine@pve'",
         ),
-        ("POST", "access/users/x@pve/token/t", {}, "generating token failed: no such user ('x@pve')"),
+        ("POST", "access/users/x@pve/token/tt", {}, "generating token failed: no such user ('x@pve')"),
         (
             "PUT",
             "access/users/engine@pve/token/absent",
@@ -464,15 +465,24 @@ def test_the_built_in_roles_are_there_to_grant_and_never_made_again(fleet: str) 
     whole = _token(fleet, "engine@pve", "whole", privsep=0)
     audited = {"VM.Audit", "Datastore.Audit", "SDN.Audit", "Sys.Audit"}
     assert set(_permissions(fleet, whole, "/vms/9010")["/vms/9010"]) == audited
-    for built_in in ("NoAccess", "PVEAuditor"):
+    for built_in in ("NoAccess", "Administrator"):
         refused = _call(fleet, "POST", "access/roles", roleid=built_in, privs="VM.Audit")
         assert refused == (500, f"create role failed: role '{built_in}' already exists")
+    # Experiment 6 (roles/namespace): a role ID starting PVE, in any case, is the schema's 400, before whether it is
+    # there; Administrator holds every privilege VE 9.2 defines.
+    for named in ("PVEAuditor", "pveMine"):
+        answer = _answer(fleet, "POST", "access/roles", roleid=named, privs="VM.Audit")
+        assert (answer["status"], json.loads(answer["body"])["errors"]) == (400, {"roleid": SAID["ROLE_NAMESPACE"]})
+    _ok(fleet, "PUT", "access/acl", path="/", roles="Administrator", users="engine@pve")
+    assert len(_permissions(fleet, whole, "/vms/9010")["/vms/9010"]) == 47
 
 
 @pytest.mark.parametrize("privilege", ["VM.Monitor", "VM.Audt", "Everything"])
 def test_a_role_takes_only_the_privileges_proxmox_ve_9_defines(fleet: str, privilege: str) -> None:
-    refused = _call(fleet, "POST", "access/roles", roleid="Typo", privs=f"VM.Audit,{privilege}")
-    assert refused == (500, "create role failed: " + SAID["INVALID_PRIVILEGE"].format(privilege=privilege))
+    """Experiment 6 (roles/privileges): the schema's 400 under privs."""
+    answer = _answer(fleet, "POST", "access/roles", roleid="Typo", privs=f"VM.Audit,{privilege}")
+    said = {"privs": SAID["INVALID_PRIVILEGE"].format(privilege=privilege)}
+    assert (answer["status"], json.loads(answer["body"])["errors"]) == (400, said)
     assert _call(fleet, "PUT", "access/acl", path="/vms", roles="Typo", users="root@pam")[1].endswith("does not exist")
 
 
@@ -486,7 +496,7 @@ def test_a_regenerated_token_s_old_secret_is_refused(fleet: str) -> None:
     }
     changed = _ok(fleet, "PUT", "access/users/engine@pve/token/aw", regenerate=1, delete="comment")
     assert changed["full-tokenid"] == full_id and changed["value"] != old and "comment" not in changed, changed
-    assert _call(fleet, "GET", "version", (full_id, old)) == (401, "authentication failure")
+    assert _call(fleet, "GET", "version", (full_id, old)) == (401, SAID["AUTH_FAILED"])
     assert _call(fleet, "GET", "version", (full_id, changed["value"]))[0] == 200
     # Today's secret is no secret of a token made through the API.
     assert _call(fleet, "GET", "version", (full_id, PVE_SECRET))[0] == 401
@@ -497,7 +507,96 @@ def test_a_token_past_its_expiry_is_refused(fleet: str) -> None:
     lasting = _token(fleet, "engine@pve", "lasting", expire=int(time.time()) + 3600)
     ended = _token(fleet, "engine@pve", "ended", expire=int(time.time()) - 1)
     assert _call(fleet, "GET", "version", lasting)[0] == 200
-    assert _call(fleet, "GET", "version", ended) == (401, "authentication failure")
+    assert _call(fleet, "GET", "version", ended) == (401, SAID["AUTH_FAILED"])
+
+
+def test_a_pool_s_id_comment_and_listing_are_answered_as_proxmox_answered_them(fleet: str) -> None:
+    """Experiment 6 (pools/*): a bad ID, a nested one under no parent and a type without poolid are the schema's 400 or
+    create_pool's 500; the deprecated POST is 501; an empty comment removes the key."""
+    for poolid in ("x6 bad", "x6:bad"):
+        answer = _answer(fleet, "POST", "pools", poolid=poolid)
+        errors = {"poolid": SAID["POOL_ID_REFUSED"].format(pool=poolid)}
+        assert (answer["status"], json.loads(answer["body"])["errors"]) == (400, errors), poolid
+    said = "create pool failed: " + SAID["POOL_NO_PARENT"].format(parent="x6", pool="x6/bad")
+    assert _call(fleet, "POST", "pools", poolid="x6/bad") == (500, said)
+    _ok(fleet, "POST", "pools", poolid="x6", comment="kept")
+    _ok(fleet, "POST", "pools", poolid="x6/nested")
+    answer = _answer(fleet, "GET", "pools", type="qemu")
+    assert (answer["status"], json.loads(answer["body"])["errors"]) == (400, {"poolid": SAID["POOL_TYPE_ALONE"]})
+    assert _call(fleet, "POST", "pools/x6") == (501, SAID["NOT_IMPLEMENTED"].format(method="POST", path="/pools/x6"))
+    _ok(fleet, "PUT", "pools", poolid="x6", comment="")
+    assert _ok(fleet, "GET", "pools", poolid="x6") == [{"poolid": "x6", "members": []}]
+
+
+def test_an_acl_path_a_token_id_and_another_s_permissions_are_refused_as_proxmox_refused_them(fleet: str) -> None:
+    """Experiment 6 (acl/path, token/regex, auth/permissions): an ACL path Proxmox does not know and a token ID its
+    pattern refuses are the schema's 400; a made token asking another user's permissions, or its own user's, is the
+    403 on /access; a made token is refused every call on tokens."""
+    _user(fleet, "engine@pve", "VM.Audit")
+    answer = _answer(fleet, "PUT", "access/acl", path="/x6bogus", roles="NoAccess", users="engine@pve")
+    errors = {"path": SAID["ACL_PATH_REFUSED"].format(path="/x6bogus")}
+    assert (answer["status"], json.loads(answer["body"])["errors"]) == (400, errors)
+    for name in ("9aw", "a", "a!b"):
+        answer = _answer(fleet, "POST", f"access/users/engine@pve/token/{name}")
+        assert (answer["status"], list(json.loads(answer["body"])["errors"])) == (400, ["tokenid"]), name
+    token = _token(fleet, "engine@pve", "aw")
+    for user in ("root@pam", "engine@pve"):
+        refused = _call(fleet, "GET", "access/permissions", token, userid=user)
+        assert refused == _refused("/access", SAID["DECLARED_AUDIT"]), user
+    for method, name in (("POST", "x6"), ("PUT", "aw")):
+        assert _call(fleet, method, f"access/users/engine@pve/token/{name}", token) == _refused_any(), method
+
+
+def test_a_made_token_is_refused_in_proxmox_s_words_while_its_user_is_expired_or_disabled(fleet: str) -> None:
+    """Experiment 6 (auth/expired-user, auth/disabled-user): 401 Authentication failed!, the body empty; no token at
+    all, 401 No ticket."""
+    _user(fleet, "engine@pve", "VM.Audit")
+    token = _token(fleet, "engine@pve", "aw")
+    for change, back in (({"expire": int(time.time()) - 1}, {"expire": 0}), ({"enable": 0}, {"enable": 1})):
+        _ok(fleet, "PUT", "access/users/engine@pve", **change)
+        answer = _answer(fleet, "GET", "version", auth=token)
+        assert (answer["status"], answer["reason"], answer["body"]) == (401, SAID["AUTH_FAILED"], ""), change
+        _ok(fleet, "PUT", "access/users/engine@pve", **back)
+        assert _call(fleet, "GET", "version", token)[0] == 200
+    tokenless = _answer(fleet, "GET", "version", auth=("", ""))
+    assert (tokenless["status"], tokenless["reason"]) == (401, SAID["NO_TICKET"])
+
+
+def test_a_refusal_s_body_says_its_words_again_as_its_message(fleet: str) -> None:
+    """Experiment 6 (bodies): reason and a newline; a 400's message Proxmox's own, its data null."""
+    answer = _answer(fleet, "DELETE", "pools", poolid="absent")
+    assert json.loads(answer["body"]) == {"data": None, "message": answer["reason"] + "\n"}
+    answer = _answer(fleet, "POST", "pools", poolid="x6 bad")
+    assert json.loads(answer["body"])["message"] == SAID["PARAMETERS_REFUSED"] + "\n"
+
+
+def test_a_deleted_vm_s_acl_entries_go_with_it(fleet: str) -> None:
+    """Experiment 6 (acl/deleted-vm): a VM made again at its VMID holds none of them; an entry on another VM's path
+    stays."""
+    _user(fleet, "engine@pve", "VM.Audit", path="/vms/9012")
+    _ok(fleet, "PUT", "access/acl", path="/vms/9010", roles="engine-role", users="engine@pve")
+    token = _token(fleet, "engine@pve", "aw", privsep=0)
+    assert _task(fleet, _ok(fleet, "DELETE", "nodes/pve/qemu/9012"))["exitstatus"] == "OK"
+    _ok(fleet, "POST", CLONE, newid=9012, name="again")
+    assert _permissions(fleet, token, "/vms/9012") == {"/vms/9012": {}}
+    assert _permissions(fleet, token, "/vms/9010") == {"/vms/9010": {"VM.Audit": 1}}
+
+
+def test_sdn_is_listed_empty_to_every_token(fleet: str) -> None:
+    """Experiment 6 (least/sdn): a host with no SDN zone."""
+    _user(fleet, "engine@pve", "VM.Audit")
+    assert _ok(fleet, "GET", "cluster/resources", type="sdn") == []
+    assert _ok(fleet, "GET", "cluster/resources", _token(fleet, "engine@pve", "aw"), type="sdn") == []
+
+
+def test_a_pool_is_read_by_its_poolid_to_any_token_with_every_member(fleet: str) -> None:
+    """Experiment 6 (auth/pool-read): GET /pools?poolid= is answered to a token that holds nothing on the pool, its
+    comment and every member listed."""
+    _ok(fleet, "POST", "pools", poolid="fleet", comment="kept")
+    _ok(fleet, "PUT", "pools", poolid="fleet", vms="9010,9011")
+    _user(fleet, "engine@pve", "VM.Audit", path="/vms/9012")
+    (pool,) = _ok(fleet, "GET", "pools", _token(fleet, "engine@pve", "aw"), poolid="fleet")
+    assert (pool["comment"], [member["vmid"] for member in pool["members"]]) == ("kept", [9010, 9011])
 
 
 def test_today_s_tokens_are_answered_by_the_fixture_table_and_the_whole_role_as_before(fleet: str) -> None:
@@ -571,6 +670,12 @@ def _task(base: str, upid: str, part: str = "status") -> object:
     return _ok(base, "GET", f"nodes/pve/tasks/{upid}/{part}")
 
 
+def _outcome(base: str, upid: str) -> dict:
+    """A task's status, its exit status once it has stopped, and its UPID, from one poll of its status."""
+    status = _task(base, upid)
+    return {key: status[key] for key in ("status", "exitstatus", "upid") if key in status}
+
+
 def _tasks(directory: Path) -> dict:
     """Every task the fake in directory made, by its UPID, as its tasks.json records them."""
     return json.loads((directory / "pve" / "tasks.json").read_text())
@@ -604,26 +709,24 @@ def test_of_two_writers_that_read_the_same_configuration_the_second_is_refused(f
     assert _ok(fleet, "GET", CONFIG)["description"] == "the first's"
 
 
-def test_a_description_is_kept_as_sent_and_refused_past_the_limit_a_fixture_sets(fleet: str) -> None:
+def test_a_description_is_kept_as_sent_and_refused_past_proxmox_s_8192_characters(fleet: str) -> None:
+    """Experiment 6 (notes/limit): counted in characters, not bytes; a clone's description is held to no limit, as
+    clone_vm's parameter has none."""
     record = "agent-warehouse: vm\nstage: finished"
     _ok(fleet, "PUT", CONFIG, description=record)
     assert _ok(fleet, "GET", CONFIG)["description"] == record
-    # Eight bytes: four two-byte letters fit, and one more byte is over.
-    assert _pve(fleet, "PUT", "fake/notes-limit", bytes=8)["data"] == {"bytes": 8}
-    _ok(fleet, "PUT", CONFIG, description="éééé")
-    said = {"description": SAID["NOTES_REFUSED"].format(limit=8)}
+    most = "é" * SAID["NOTES_MOST"]
+    assert SAID["NOTES_MOST"] == 8192
+    _ok(fleet, "PUT", CONFIG, description=most)
+    said = {"description": SAID["NOTES_REFUSED"].format(limit=8192)}
     for method in ("PUT", "POST"):
-        answer = _answer(fleet, method, CONFIG, description="éééé.")
-        assert (answer["status"], answer["reason"]) == (SAID["NOTES_REFUSED_STATUS"], "Parameter verification failed.")
-        assert json.loads(answer["body"]) == {"data": None, "errors": said}
-    assert _ok(fleet, "GET", CONFIG)["description"] == "éééé"
-    # A clone's description is held to no limit: clone_vm's parameter has none, unlike the configuration's.
-    _ok(fleet, "POST", CLONE, newid=9020, name="noted", description="éééé.")
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9020/config")["description"] == "éééé."
-    # No limit again: 8 KiB and more taken.
-    _pve(fleet, "PUT", "fake/notes-limit", bytes=0)
-    _ok(fleet, "PUT", CONFIG, description="x" * 9000)
-    assert len(_ok(fleet, "GET", CONFIG)["description"]) == 9000
+        answer = _answer(fleet, method, CONFIG, description=most + ".")
+        assert (answer["status"], answer["reason"]) == (SAID["NOTES_REFUSED_STATUS"], SAID["PARAMETERS_REFUSED"])
+        message = SAID["PARAMETERS_REFUSED"] + "\n"
+        assert json.loads(answer["body"]) == {"data": None, "errors": said, "message": message}
+    assert _ok(fleet, "GET", CONFIG)["description"] == most
+    _ok(fleet, "POST", CLONE, newid=9020, name="noted", description=most + ".")
+    assert _ok(fleet, "GET", "nodes/pve/qemu/9020/config")["description"] == most + "."
 
 
 def test_a_description_is_read_back_without_its_trailing_white_space(fleet: str) -> None:
@@ -643,10 +746,11 @@ def test_a_clone_carries_a_pool_and_a_description_and_by_default_its_source_s_ta
     config = _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
     assert (config["description"], config["tags"], "lock" in config) == (record, "agent-warehouse", False)
     assert [m["vmid"] for m in _ok(fleet, "GET", "pools", poolid="fleet")[0]["members"]] == [9020]
-    # Given none, its source's description, as the fake always had it.
-    _ok(fleet, "POST", CLONE, newid=9021, name="plain")
-    template = _ok(fleet, "GET", "nodes/pve/qemu/9000/config")["description"]
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9021/config")["description"] == template
+    # Given none, its source's description and tags, as the host's clone took them (clone/inherits).
+    _ok(fleet, "PUT", "nodes/pve/qemu/9010/config", description="the source's notes")
+    _ok(fleet, "POST", "nodes/pve/qemu/9010/clone", newid=9021, name="plain")
+    plain = _ok(fleet, "GET", "nodes/pve/qemu/9021/config")
+    assert (plain["description"], plain["tags"]) == ("the source's notes", "agent-warehouse")
     # A fixture's clone takes neither its source's tags nor its description; one given is still kept.
     assert _pve(fleet, "PUT", "fake/clone-inherits", tags=0, description=0)["data"] == {"tags": 0, "description": 0}
     _ok(fleet, "POST", "nodes/pve/qemu/9010/clone", newid=9022, name="bare")
@@ -664,7 +768,7 @@ def test_a_clone_never_lands_on_a_vmid_that_is_taken_nor_one_a_running_clone_hol
     _pve(fleet, "PUT", "fake/task-polls", polls=1)
     _ok(fleet, "POST", CLONE, newid=9021, name="running")
     assert _call(fleet, "POST", CLONE, newid=9021, name="behind") == (500, SAID["CLONE_EXISTS"].format(newid=9021))
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9021/config")["name"] == "running"
+    assert _ok(fleet, "GET", "nodes/pve/qemu/9021/config")["description"] == SAID["CLONE_PLACEHOLDER"]
 
 
 def _vms(base: str) -> dict:
@@ -681,8 +785,9 @@ def test_of_two_clones_onto_one_vmid_in_a_race_both_get_a_task_and_only_the_lose
     # While the winner's clone runs, the loser's worker waits for the new VM's lock, and gives up.
     timeout = SAID["CLONE_LOCK_TIMEOUT"].format(newid=9020)
     assert [_task(fleet, loser)["status"] for _ in range(2)] == ["running", "stopped"]
-    assert _task(fleet, loser) == {"status": "stopped", "exitstatus": timeout, "upid": loser}
-    assert _task(fleet, loser, "log") == [{"n": 1, "t": f"TASK ERROR: {timeout}"}]
+    assert _outcome(fleet, loser) == {"status": "stopped", "exitstatus": timeout, "upid": loser}
+    # Its worker waited for the winner's file lock first (experiment 6, race/vmid).
+    assert _task(fleet, loser, "log") == [{"n": 1, "t": SAID["LOCK_WAIT"]}, {"n": 2, "t": f"TASK ERROR: {timeout}"}]
     assert [_task(fleet, winner)["status"] for _ in range(2)] == ["running", "stopped"]
     assert _task(fleet, winner)["exitstatus"] == "OK"
     # Once the winner's clone has ended, the loser's worker finds its file: the call's words, in the task.
@@ -705,7 +810,7 @@ def test_a_clone_onto_a_vmid_a_container_or_another_node_s_vm_holds_passes_the_c
     for newid, kind, node in [(9003, "CT", "pve"), (8000, "VM", "pve2")]:
         upid = _ok(fleet, "POST", CLONE, newid=newid, name="elsewhere")
         taken = SAID["CLONE_TAKEN"].format(kind=kind, newid=newid, node=node)
-        assert _task(fleet, upid) == {"status": "stopped", "exitstatus": taken, "upid": upid}
+        assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": taken, "upid": upid}
         assert _tasks(tmp_path)[upid]["type"] == "qmclone"
     assert _vms(fleet) == before
     # The clone-race switch is no part of it, and stays for the clone it is for.
@@ -721,7 +826,13 @@ def test_a_post_that_lost_a_race_is_answered_a_task_that_fails_and_writes_nothin
     _ok(fleet, "PUT", CONFIG, cores=3)
     _pve(fleet, "PUT", "fake/clone-race")
     upid = _ok(fleet, "POST", CONFIG, digest=stale, cores=5)
-    assert _task(fleet, upid) == {"status": "stopped", "exitstatus": SAID["DIGEST_REFUSED"], "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": SAID["DIGEST_REFUSED"], "upid": upid}
+    # It took the VM's file lock before it read the digest (experiment 6, race/config).
+    assert [line["t"] for line in _task(fleet, upid, "log")] == [
+        SAID["LOCK_WAIT"],
+        SAID["LOCK_GOT"],
+        f"TASK ERROR: {SAID['DIGEST_REFUSED']}",
+    ]
     assert _ok(fleet, "GET", CONFIG)["cores"] == "3"
     # The switch is spent, and a PUT is never taken so: it is written in the call.
     refused = (SAID["DIGEST_REFUSED_STATUS"], SAID["DIGEST_REFUSED"])
@@ -751,7 +862,7 @@ def test_a_post_s_task_checks_the_digest_and_the_lock_again_when_it_ends_so_a_wr
     assert _ok(fleet, "GET", CONFIG)["digest"] == digest
     _ok(fleet, "PUT", CONFIG, digest=digest, description="the PUT's")
     assert _task(fleet, upid)["status"] == "running"
-    assert _task(fleet, upid) == {"status": "stopped", "exitstatus": SAID["DIGEST_REFUSED"], "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": SAID["DIGEST_REFUSED"], "upid": upid}
     assert _ok(fleet, "GET", CONFIG)["description"] == "the PUT's"
     # One that sends no digest meets a lock a deletion took since.
     cores = _ok(fleet, "GET", CONFIG)["cores"]
@@ -759,16 +870,19 @@ def test_a_post_s_task_checks_the_digest_and_the_lock_again_when_it_ends_so_a_wr
     _ok(fleet, "DELETE", "nodes/pve/qemu/9012")
     _task(fleet, unchecked)
     locked = SAID["LOCKED"].format(lock=SAID["DELETION_LOCK"])
-    assert _task(fleet, unchecked) == {"status": "stopped", "exitstatus": locked, "upid": unchecked}
+    assert _outcome(fleet, unchecked) == {"status": "stopped", "exitstatus": locked, "upid": unchecked}
     assert _ok(fleet, "GET", CONFIG)["cores"] == cores
-    # One whose VM was deleted while it ran: Proxmox's worker finds no configuration file, and says so.
+    # One whose VM was deleted while it ran: Proxmox's worker finds no configuration file, and says so. A running VM
+    # is never deleted, so alpha is stopped first.
+    _pve(fleet, "PUT", "fake/task-polls", polls=0)
+    _ok(fleet, "POST", "nodes/pve/qemu/9010/status/stop")
     _pve(fleet, "PUT", "fake/task-polls", polls=1)
     posted = _ok(fleet, "POST", "nodes/pve/qemu/9010/config", cores=8)
     deletion = _ok(fleet, "DELETE", "nodes/pve/qemu/9010")
     assert _pve(fleet, "PUT", "fake/task-end", upid=deletion)["data"] == [deletion]
     gone = "Configuration file 'nodes/pve/qemu-server/9010.conf' does not exist"
     assert [_task(fleet, posted)["status"] for _ in range(2)] == ["running", "stopped"]
-    assert _task(fleet, posted) == {"status": "stopped", "exitstatus": gone, "upid": posted}
+    assert _outcome(fleet, posted) == {"status": "stopped", "exitstatus": gone, "upid": posted}
     # With nothing in between, it writes when it ends, its digest still the configuration's.
     beta = "nodes/pve/qemu/9011/config"
     upid = _ok(fleet, "POST", beta, digest=_ok(fleet, "GET", beta)["digest"], cores=6)
@@ -804,7 +918,7 @@ def test_task_end_ends_running_tasks_nobody_polls_as_their_workers_would(fleet: 
     # The run that made it is gone; its clone ends on the host all the same, and its lock goes.
     assert _pve(fleet, "PUT", "fake/task-end", upid=clone)["data"] == [clone]
     assert "lock" not in _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
-    assert _task(fleet, clone) == {"status": "stopped", "exitstatus": "OK", "upid": clone}
+    assert _outcome(fleet, clone) == {"status": "stopped", "exitstatus": "OK", "upid": clone}
     assert _tasks(tmp_path)[clone]["polls"] == 0
     # With no upid, every running task: a start and a deletion, each with what it does when it ends.
     start = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
@@ -818,7 +932,7 @@ def test_task_end_ends_running_tasks_nobody_polls_as_their_workers_would(fleet: 
 def test_a_deletion_that_fails_lets_its_lock_go(fleet: str) -> None:
     _pve(fleet, "PUT", "fake/task-fail", error="disk busy", type="qmdestroy")
     upid = _ok(fleet, "DELETE", "nodes/pve/qemu/9012")
-    assert _task(fleet, upid) == {"status": "stopped", "exitstatus": "disk busy", "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": "disk busy", "upid": upid}
     assert "lock" not in _ok(fleet, "GET", CONFIG)
     _ok(fleet, "PUT", CONFIG, cores=4)
     assert _ok(fleet, "GET", CONFIG)["cores"] == "4"
@@ -903,11 +1017,11 @@ def test_while_a_deletion_runs_its_vm_is_locked_and_a_deletion_of_a_locked_vm_fa
     locked = SAID["LOCKED"].format(lock="destroyed")
     assert _call(fleet, "PUT", CONFIG, cores=4) == (SAID["LOCKED_STATUS"], locked)
     again = _ok(fleet, "DELETE", "nodes/pve/qemu/9012")
-    assert _task(fleet, upid) == {"status": "running", "upid": upid}
-    assert _task(fleet, upid) == {"status": "stopped", "exitstatus": "OK", "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "running", "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": "OK", "upid": upid}
     assert _call(fleet, "GET", CONFIG)[0] == 500
     _task(fleet, again)
-    assert _task(fleet, again) == {"status": "stopped", "exitstatus": locked, "upid": again}
+    assert _outcome(fleet, again) == {"status": "stopped", "exitstatus": locked, "upid": again}
     assert _task(fleet, again, "log") == [{"n": 1, "t": f"TASK ERROR: {locked}"}]
 
 
@@ -917,10 +1031,10 @@ def test_a_task_runs_for_the_polls_a_fixture_sets_and_its_change_is_made_when_it
     _pve(fleet, "PUT", "fake/task-polls", polls=3)
     upid = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
     for _ in range(3):
-        assert _task(fleet, upid) == {"status": "running", "upid": upid}
+        assert _outcome(fleet, upid) == {"status": "running", "upid": upid}
         assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "stopped"
         assert _task(fleet, upid, "log") == []
-    assert _task(fleet, upid) == {"status": "stopped", "exitstatus": "OK", "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": "OK", "upid": upid}
     assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "running"
     assert _task(fleet, upid, "log") == [{"n": 1, "t": "TASK OK"}]
     assert _ok(fleet, "GET", f"nodes/pve/tasks/{upid}/log", start=1) == []
@@ -935,7 +1049,7 @@ def test_a_task_runs_for_the_polls_a_fixture_sets_and_its_change_is_made_when_it
     }
     # A UPID the fake never made: stopped and OK, with an empty log, as it always was.
     never = "UPID:pve:0000FFFF:00000000:00000000:qmtask:65535:root@pam!ansible:"
-    assert _task(fleet, never) == {"status": "stopped", "exitstatus": "OK", "upid": never}
+    assert _outcome(fleet, never) == {"status": "stopped", "exitstatus": "OK", "upid": never}
     assert _task(fleet, never, "log") == []
 
 
@@ -946,7 +1060,7 @@ def test_a_task_ends_with_the_error_a_fixture_planted_and_changes_nothing(fleet:
     started = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
     assert _task(fleet, started)["exitstatus"] == "OK"
     upid = _ok(fleet, "POST", CLONE, newid=9020, name="failing")
-    assert _task(fleet, upid) == {"status": "stopped", "exitstatus": failed, "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": failed, "upid": upid}
     assert _task(fleet, upid, "log") == [{"n": 1, "t": f"TASK ERROR: {failed}"}]
     # A clone that failed leaves no VM, and the error is the next task's alone.
     assert _call(fleet, "GET", "nodes/pve/qemu/9020/config")[0] == 500
@@ -967,7 +1081,7 @@ def test_a_task_ends_with_the_warnings_a_fixture_planted_a_success_its_change_ma
     assert _task(fleet, other)["exitstatus"] == "OK" and "warnings" not in _tasks(tmp_path)[other]
     upid = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
     warned = SAID["TASK_WARNINGS_STATUS"].format(count=2)
-    assert _task(fleet, upid) == {"status": "stopped", "exitstatus": warned, "upid": upid}
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": warned, "upid": upid}
     assert [line["t"] for line in _task(fleet, upid, "log")] == [
         SAID["TASK_WARN"].format(warning="iothread is only valid with virtio"),
         SAID["TASK_WARN"].format(warning="second"),
@@ -986,15 +1100,138 @@ def test_a_task_ends_with_the_warnings_a_fixture_planted_a_success_its_change_ma
     assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "stopped"
 
 
-@pytest.mark.parametrize("agent", ["", "0", "enabled=0", "enabled=0,fstrim_cloned_disks=1", "fstrim_cloned_disks=1"])
-def test_a_vm_whose_configuration_turns_no_guest_agent_on_has_every_agent_call_refused_first(fleet: str, agent) -> None:
-    """As Proxmox's assert_agent_available: before whether the VM runs, and every agent call alike. beta runs, its
-    agent up; gamma is stopped."""
-    for vmid in (9011, 9012):
+def test_a_resize_sent_a_stale_digest_and_a_start_or_resize_of_a_locked_vm_fail_in_their_tasks(fleet: str) -> None:
+    """Experiment 6 (locked/backup): a resize with a stale digest is taken and its task fails with the mismatch, one
+    sent none checks none; a start and a resize of a VM whose configuration holds a lock are taken and fail in their
+    tasks with its words; a digest past the schema's 40 characters is its 400."""
+    resize = "nodes/pve/qemu/9012/resize"
+    stale = _ok(fleet, "GET", CONFIG)["digest"]
+    _ok(fleet, "PUT", CONFIG, cores=3)
+    before = _ok(fleet, "GET", CONFIG)
+    upid = _ok(fleet, "PUT", resize, disk="scsi0", size="+1G", digest=stale)
+    assert _task(fleet, upid)["exitstatus"] == SAID["DIGEST_REFUSED"]
+    assert _ok(fleet, "GET", CONFIG) == before
+    assert _task(fleet, _ok(fleet, "PUT", resize, disk="scsi0", size="+1G"))["exitstatus"] == "OK"
+    answer = _answer(fleet, "PUT", resize, disk="scsi0", size="+1G", digest="0" * 41)
+    assert (answer["status"], answer["reason"]) == (400, SAID["PARAMETERS_REFUSED"])
+    said = {"digest": SAID["DIGEST_TOO_LONG"].format(most=SAID["DIGEST_MOST"])}
+    assert json.loads(answer["body"]) == {"data": None, "errors": said, "message": SAID["PARAMETERS_REFUSED"] + "\n"}
+    # A clone's new VM is locked while its task runs.
+    _pve(fleet, "PUT", "fake/task-polls", polls=1)
+    clone = _ok(fleet, "POST", CLONE, newid=9020, name="locked")
+    _pve(fleet, "PUT", "fake/task-polls", polls=0)
+    locked = SAID["LOCKED"].format(lock=SAID["CLONE_LOCK"])
+    for endpoint, params in (("status/start", {}), ("resize", {"disk": "scsi0", "size": "+1G"})):
+        method = "POST" if endpoint.startswith("status") else "PUT"
+        assert _task(fleet, _ok(fleet, method, f"nodes/pve/qemu/9020/{endpoint}", **params))["exitstatus"] == locked
+    _pve(fleet, "PUT", "fake/task-end", upid=clone)
+    assert _ok(fleet, "GET", "nodes/pve/qemu/9020/status/current")["status"] == "stopped"
+
+
+def test_a_start_of_a_running_vm_fails_in_its_task_and_its_deletion_is_refused_at_the_call(fleet: str) -> None:
+    """Experiment 6 (power/start-then-shutdown): beta runs."""
+    upid = _ok(fleet, "POST", "nodes/pve/qemu/9011/status/start")
+    assert _task(fleet, upid)["exitstatus"] == SAID["ALREADY_RUNNING"].format(vmid=9011)
+    refused = (SAID["DESTROY_RUNNING_STATUS"], SAID["DESTROY_RUNNING"].format(vmid=9011))
+    assert _call(fleet, "DELETE", "nodes/pve/qemu/9011") == refused
+    assert _task(fleet, _ok(fleet, "POST", "nodes/pve/qemu/9011/status/stop"))["exitstatus"] == "OK"
+    assert _task(fleet, _ok(fleet, "DELETE", "nodes/pve/qemu/9011"))["exitstatus"] == "OK"
+
+
+def test_a_clone_s_new_vm_holds_proxmox_s_placeholder_until_its_worker_writes_what_was_sent(fleet: str) -> None:
+    """Experiment 6 (t9/killed-run): while its task runs, the new VM's configuration is the placeholder alone, under
+    lock: clone; by the task's first poll, the configuration sent, still locked; when it ends, unlocked."""
+    record = "agent-warehouse: vm\nstage: cloning"
+    _pve(fleet, "PUT", "fake/task-polls", polls=2)
+    upid = _ok(fleet, "POST", CLONE, newid=9020, name="placed", description=record)
+    config = "nodes/pve/qemu/9020/config"
+    placed = _ok(fleet, "GET", config)
+    assert set(placed) == {"description", "lock", "digest"}, placed
+    assert (placed["description"], placed["lock"]) == (SAID["CLONE_PLACEHOLDER"], SAID["CLONE_LOCK"])
+    assert _task(fleet, upid)["status"] == "running"
+    written = _ok(fleet, "GET", config)
+    assert (written["description"], written["lock"], written["name"]) == (record, SAID["CLONE_LOCK"], "placed")
+    assert [_task(fleet, upid)["status"] for _ in range(2)] == ["running", "stopped"]
+    done = _ok(fleet, "GET", config)
+    assert (done["description"], "lock" in done) == (record, False)
+    # A task ended unpolled writes it too.
+    second = _ok(fleet, "POST", CLONE, newid=9021, name="unpolled")
+    _pve(fleet, "PUT", "fake/task-end", upid=second)
+    assert _ok(fleet, "GET", "nodes/pve/qemu/9021/config")["name"] == "unpolled"
+
+
+def test_a_task_s_upid_and_status_are_proxmox_s_and_its_log_is_given_whole_for_a_limit_of_0(
+    fleet: str, tmp_path: Path
+) -> None:
+    """Experiment 6 (create/full, small/task-status): the UPID names the task's type, its VM - a clone's source - and
+    the token's full ID; a running task's status has every field of its UPID, the user and the token's ID apart, a
+    stopped one's its exitstatus too; limit=0 gives the whole log, and a start past its end none, each with the
+    total."""
+    _pve(fleet, "PUT", "fake/task-polls", polls=1)
+    upid = _ok(fleet, "POST", CLONE, newid=9020, name="tasked")
+    node, _, _, _, kind, vmid, owner = upid.split(":")[1:8]
+    assert (node, kind, vmid, owner) == ("pve", "qmclone", "9000", "ansible@pve!ansible"), upid
+    running = _task(fleet, upid)
+    fields = {"id", "node", "pid", "pstart", "starttime", "status", "tokenid", "type", "upid", "user"}
+    assert set(running) == fields, running
+    assert (running["id"], running["user"], running["tokenid"], running["type"]) == (
+        "9000",
+        "ansible@pve",
+        "ansible",
+        "qmclone",
+    )
+    stopped = _task(fleet, upid)
+    assert set(stopped) == fields | {"exitstatus"} and stopped["exitstatus"] == "OK", stopped
+    _pve(fleet, "PUT", "fake/task-polls", polls=0)
+    _pve(fleet, "PUT", "fake/task-warn", warning="one\ntwo")
+    warned = _ok(fleet, "POST", "nodes/pve/qemu/9020/status/start")
+    whole = _answer(fleet, "GET", f"nodes/pve/tasks/{warned}/log", limit=0)
+    assert json.loads(whole["body"]) == {
+        "data": [{"n": 1, "t": "WARN: one"}, {"n": 2, "t": "WARN: two"}, {"n": 3, "t": "TASK WARNINGS: 2"}],
+        "total": 3,
+    }
+    past = _answer(fleet, "GET", f"nodes/pve/tasks/{warned}/log", start=5)
+    assert json.loads(past["body"]) == {"data": [], "total": 3}
+    assert _tasks(tmp_path)[upid]["type"] == "qmclone"
+
+
+def test_a_new_vm_s_rrddata_is_proxmox_s_error_until_pvestatd_has_seen_it(fleet: str) -> None:
+    """Experiment 6 (least/full): a fixture's VM pvestatd has not yet seen."""
+    assert isinstance(_ok(fleet, "GET", "nodes/pve/qemu/9012/rrddata", timeframe="day"), list)
+    _pve(fleet, "PUT", "fake/rrd-missing", vmid=9012)
+    refused = (500, SAID["RRD_MISSING"].format(vmid=9012))
+    assert _call(fleet, "GET", "nodes/pve/qemu/9012/rrddata", timeframe="day") == refused
+
+
+def test_a_path_is_read_as_proxmox_reads_one_decoded_then_split(fleet: str) -> None:
+    """Card B28's spellings: a doubled /, an encoded / or a newline at the end reach the configuration, as Proxmox's
+    router reads them; ;params on the last part reaches nothing."""
+    for spelling in ("nodes/pve/qemu/9012//config", "nodes/pve/qemu/9012%2Fconfig", "nodes/pve/qemu/9012/config%0A"):
+        assert _ok(fleet, "GET", spelling)["name"] == "gamma", spelling
+    status, said = _call(fleet, "GET", "nodes/pve/qemu/9012/config;x")
+    assert (status, said) == (501, SAID["NOT_IMPLEMENTED"].format(method="GET", path="/nodes/pve/qemu/9012/config;x"))
+
+
+@pytest.mark.parametrize(
+    ("agent", "running", "stopped"),
+    [
+        ("0", "AGENT_NOT_RUNNING", "VM_NOT_RUNNING"),
+        ("enabled=0", "AGENT_NOT_RUNNING", "VM_NOT_RUNNING"),
+        ("enabled=0,fstrim_cloned_disks=1", "AGENT_NOT_RUNNING", "VM_NOT_RUNNING"),
+        ("fstrim_cloned_disks=1", "AGENT_NOT_RUNNING", "VM_NOT_RUNNING"),
+        ("", "NO_AGENT", "NO_AGENT"),
+    ],
+)
+def test_a_guest_agent_s_call_is_refused_as_assert_agent_available_refuses_it(fleet: str, agent, running, stopped):
+    """Experiment 6 (create/full, power/start-then-shutdown): no agent key is NO_AGENT, running or stopped, before
+    anything else; an agent turned off is the stopped VM's words, or, running, that the agent does not answer. beta
+    runs, its agent up; gamma is stopped."""
+    for vmid, said in ((9011, running), (9012, stopped)):
         _ok(fleet, "PUT", f"nodes/pve/qemu/{vmid}/config", **({"agent": agent} if agent else {"delete": "agent"}))
+        words = SAID[said].format(vmid=vmid)
         for call in ("network-get-interfaces", "get-osinfo", "get-fsinfo"):
             refused = _call(fleet, "GET", f"nodes/pve/qemu/{vmid}/agent/{call}")
-            assert refused == (SAID["AGENT_REFUSED_STATUS"], SAID["NO_AGENT"]), (vmid, call, refused)
+            assert refused == (SAID["AGENT_REFUSED_STATUS"], words), (vmid, call, refused)
     # Turned on again, as the template has it, the agent of the running VM answers.
     _ok(fleet, "PUT", "nodes/pve/qemu/9011/config", agent="1,fstrim_cloned_disks=1")
     assert _call(fleet, "GET", "nodes/pve/qemu/9011/agent/network-get-interfaces")[0] == 200
@@ -1076,6 +1313,11 @@ def _refused(path: str, *privileges: str) -> tuple[int, str]:
     return SAID["PERMISSION_REFUSED_STATUS"], SAID["PERMISSION_REFUSED"].format(path=path, privilege=said)
 
 
+def _declared(vmid: int) -> tuple[int, str]:
+    """A configuration write's declared check refused on VM vmid: any of CONFIG_ANY, as Proxmox says it."""
+    return _refused(f"/vms/{vmid}", *SAID["CONFIG_ANY"].split(SAID["PRIVILEGES_JOINED"]))
+
+
 def _refused_any() -> tuple[int, str]:
     """A 403 for want of what either of two checks asks, a clone's VM.Allocate on its pool's path or its new VM's."""
     return SAID["PERMISSION_REFUSED_STATUS"], SAID["PERMISSION_REFUSED_ANY"]
@@ -1102,7 +1344,7 @@ def test_the_engine_s_token_clones_into_its_pool_reads_and_writes_its_members_an
     other = "nodes/pve/qemu/9011/config"
     before = _ok(base, "GET", other)
     assert _call(base, "GET", other, token) == _refused("/vms/9011", "VM.Audit")
-    assert _call(base, "PUT", other, token, description="not ours") == _refused("/vms/9011", "VM.Config.Options")
+    assert _call(base, "PUT", other, token, description="not ours") == _declared(9011)
     assert _ok(base, "GET", other) == before
 
 
@@ -1112,7 +1354,7 @@ def test_with_vm_audit_on_vms_the_engine_s_token_reads_the_node_s_other_vms_and_
     assert _listed(base, token) == EVERY_GUEST
     other = "nodes/pve/qemu/9011/config"
     assert _ok(base, "GET", other, token)["name"] == "beta"
-    assert _call(base, "PUT", other, token, description="not ours") == _refused("/vms/9011", "VM.Config.Options")
+    assert _call(base, "PUT", other, token, description="not ours") == _declared(9011)
     cloned = _call(base, "POST", "nodes/pve/qemu/9011/clone", token, newid=9020, name="beta-2", pool=ENGINE_POOL)
     assert cloned == _refused("/vms/9011", "VM.Clone")
     # A guest of another pool is listed with no pool named: the token may not audit that pool (PVE/API2/Cluster.pm).
@@ -1332,11 +1574,12 @@ def test_a_listing_of_a_type_proxmox_s_schema_refuses_is_a_400_to_a_made_token_a
 
 def test_a_key_sent_with_an_empty_value_is_held_to_its_row_as_any_other(enforced, tmp_path: Path) -> None:
     """Proxmox checks every key of a write's form, one sent empty too (qemu-server's update_vm_api, [keys %$param]):
-    so a token holding VM.Audit alone is refused an empty description, empty tags and an empty key no row covers, the
-    last recorded; given VM.Config.Options, the empty description and tags are taken."""
+    so a token holding VM.Audit and VM.Config.CDROM, which pass the write's declared check, is refused an empty
+    description, empty tags and an empty key no row covers, the last recorded; given VM.Config.Options, the empty
+    description and tags are taken."""
     base, token = enforced
     config = "nodes/pve/qemu/9011/config"
-    engine_grant(base, "/vms/9011", "VM.Audit")
+    engine_grant(base, "/vms/9011", "VM.Audit,VM.Config.CDROM")
     before = _ok(base, "GET", config)
     for key in ("description", "tags"):
         assert _call(base, "PUT", config, token, **{key: ""}) == _refused("/vms/9011", "VM.Config.Options"), key
@@ -1395,7 +1638,7 @@ def test_a_fleet_whose_engine_token_sent_a_call_no_row_names_fails_at_its_end(tm
     fleet = fake_fleet(tmp_path, engine=True, enforce=True)
     base = next(fleet)
     assert _call(base, "GET", "nodes/pve/qemu/9010/agent/get-osinfo", engine_token(tmp_path))[0] == 403
-    with pytest.raises(AssertionError, match="no row of privileges.CALLS names"):
+    with pytest.raises(AssertionError, match="the table does not cover"):
         next(fleet)
 
 
@@ -1404,7 +1647,7 @@ def test_the_engine_s_token_adds_no_guest_to_a_pool_and_a_resize_is_held_to_its_
 ) -> None:
     """No row of the engine's table writes a pool, so a guest the engine's token holds is still refused it, as a call
     no row names, and nothing changes; a disk grown needs Datastore.AllocateSpace on the storage its configuration
-    puts it on (qemu-server's resize_vm), as the engine's table says."""
+    puts it on (qemu-server's resize_vm), as the engine's table says, checked in the resize's task."""
     for base, token in _enforced(tmp_path, storage=False):
         engine_grant(base, "/vms/9011", "VM.Allocate,VM.Config.Disk")
         said = SAID["NO_ROW"].format(method="PUT", path="/pools")
@@ -1416,21 +1659,60 @@ def test_the_engine_s_token_adds_no_guest_to_a_pool_and_a_resize_is_held_to_its_
         # Read here: the fixture's end holds it empty.
         (tmp_path / "pve" / "unmatched.log").unlink()
         resize = "nodes/pve/qemu/9011/resize"
-        assert _call(base, "PUT", resize, token, disk="scsi0", size="+1G") == _refused(
-            "/storage/local-lvm", "Datastore.AllocateSpace"
-        )
+        # Checked in its task (experiment 6, resize/storage): the call taken, the task failing with the 403.
+        upid = _ok(base, "PUT", resize, token, disk="scsi0", size="+1G")
+        said = SAID["PERMISSION_REFUSED"].format(path="/storage/local-lvm", privilege="Datastore.AllocateSpace")
+        assert _task(base, upid)["exitstatus"] == SAID["IN_TASK"].format(status=403, why=said)
         engine_grant(base, "/storage/local-lvm", "Datastore.AllocateSpace")
         assert _task(base, _ok(base, "PUT", resize, token, disk="scsi0", size="+1G"))["exitstatus"] == "OK"
 
 
+def test_a_write_is_held_to_its_declared_check_before_no_options_specified_and_a_stale_digest_alone_is_no_options(
+    enforced,
+) -> None:
+    """Experiment 6 (refuse/config-declared) and review 12's A28.md 6: a token with none of CONFIG_ANY on the VM is
+    the 403 on it before update_vm_api's 500; one with any of them, sending a stale digest and no key, the 500."""
+    base, token = enforced
+    config = "nodes/pve/qemu/9011/config"
+    refused = _refused("/vms/9011", *SAID["CONFIG_ANY"].split("|"))
+    assert _call(base, "PUT", config, token) == refused
+    engine_grant(base, "/vms/9011", "VM.Config.CDROM")
+    assert _call(base, "PUT", config, token, digest="0" * 40) == (SAID["NO_OPTIONS_STATUS"], SAID["NO_OPTIONS"])
+
+
+def test_a_clone_that_names_no_storage_is_held_on_every_storage_its_source_s_disks_are_on(tmp_path: Path) -> None:
+    """Experiment 6 (clone/storage-check): every non-cdrom volume, a linked clone's too."""
+    for base, token in _enforced(tmp_path, storage=False):
+        _ok(base, "PUT", "nodes/pve/qemu/9000/config", efidisk0="tank:vm-9000-disk-1,size=4M")
+        engine_grant(base, "/storage/local-lvm", "Datastore.AllocateSpace")
+        for linked in ({}, {"full": 0, "storage": "local-lvm"}):
+            said = _refused("/storage/tank", "Datastore.AllocateSpace")
+            sent = _call(base, "POST", CLONE, token, newid=9021, name="two", pool=ENGINE_POOL, **linked)
+            assert sent == said, linked
+        engine_grant(base, "/storage/tank", "Datastore.AllocateSpace")
+        upid = _ok(base, "POST", CLONE, token, newid=9021, name="two", pool=ENGINE_POOL)
+        assert _task(base, upid)["exitstatus"] == "OK"
+
+
+def test_a_node_the_cluster_does_not_have_is_the_403_on_its_path(enforced) -> None:
+    """Experiment 6 (auth/400): a made token without Sys.Audit there."""
+    base, token = enforced
+    refused = _refused("/nodes/elsewhere", "Sys.Audit")
+    assert _call(base, "GET", "nodes/elsewhere/qemu/9010/config", token) == refused
+
+
 @pytest.mark.parametrize("method", ["PUT", "POST"])
-def test_a_configuration_s_sshkeys_is_taken_only_percent_encoded_whole_as_today_s_sends_it(fleet: str, method) -> None:
-    """As Proxmox's schema, before anything else: once the form is decoded, sshkeys is still percent-encoded, as
-    today's proxmox_kvm sends it (quote(keys, safe="")); a key sent as it is, or half encoded, is refused, nothing
-    written, the value said back under the parameter's name."""
+def test_a_configuration_s_sshkeys_is_taken_only_in_proxmox_s_urlencoded_format(fleet: str, method) -> None:
+    """As Proxmox's schema, before anything else (experiment 6, sshkeys/format): once the form is decoded, sshkeys is
+    of URLENCODED's characters alone, as today's proxmox_kvm sends it (quote(keys, safe="")); a key sent as it is, or
+    half encoded, is refused, nothing written, the value said back under the parameter's name; a bare % is taken."""
     keys = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyDoNotUse+/= dev@mac\nssh-ed25519 AAAAOther other"
+    for bare in ("a%zz", urllib.parse.quote(keys, safe="") + "%2"):
+        _ok(fleet, "PUT", CONFIG, sshkeys=bare)
+        assert _ok(fleet, "GET", CONFIG)["sshkeys"] == bare
+    _ok(fleet, "PUT", CONFIG, delete="sshkeys")
     before = _ok(fleet, "GET", CONFIG)
-    for sent in (keys, keys.replace(" ", "%20"), urllib.parse.quote(keys, safe="") + "%2", "a%zz", "a+b"):
+    for sent in (keys, keys.replace(" ", "%20"), "a+b", "a b"):
         answer = _answer(fleet, method, CONFIG, sshkeys=sent, cores=7)
         assert (answer["status"], answer["reason"]) == (
             SAID["SSHKEYS_REFUSED_STATUS"],

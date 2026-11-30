@@ -1306,7 +1306,10 @@ def fake_fleet(
         yield base
     if enforce:
         unmatched = _json_lines(directory / "pve" / "unmatched.log")
-        assert unmatched == [], f"requests of the engine's token that no row of privileges.CALLS names: {unmatched}"
+        assert unmatched == [], (
+            "requests of the engine's token the table does not cover - a call no row names, a key no row covers, or a"
+            f" row (by its index) nothing places: {unmatched}"
+        )
     if engine:
         assert digestless(directory) == [], (
             f"writes of a VM's configuration the engine's client sent with no digest: {digestless(directory)}"

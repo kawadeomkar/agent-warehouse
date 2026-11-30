@@ -63,7 +63,9 @@ PRIVILEGE = re.compile(rf"\b(?:{GROUPS})\.[A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z]*)*")
 # The privilege names the fake's code says outside today's whole role (ROLE), each as often as it does: today's
 # answers to today's tokens, as the fake gave them at main (2e9f42d6) - privileges() and the agent's 403 for the
 # noagent token, the listings' filters, a storage's disks - with GET /pools' Pool.Audit (card A4) and a node's status's
-# Sys.Audit with its 403 (card B2). What a call needs of a made token is the table's, never a name added here.
+# Sys.Audit with its 403 (card B2). What a call needs of a made token is the table's, never a name added here, but
+# for the checks Proxmox declares on a call whatever the table says, which the fake answers first as the host did
+# (CONFIG_ANY, DECLARED_AUDIT: card A21).
 TODAYS = Counter(
     {
         "Datastore.AllocateSpace": 1,
@@ -129,9 +131,10 @@ def test_the_table_imports_nothing_outside_the_standard_library() -> None:
 
 
 def test_the_fake_and_the_harness_hold_no_privilege_name_of_their_own() -> None:
-    """The fake reads the table and keeps none: outside today's whole role, its code names only what it named for
-    today's tokens; and the harness names none, the engine's role being made from the table."""
-    assert _names(FAKES / "fake_pve_api.py", ("ROLE",)) == TODAYS
+    """The fake reads the table and keeps none: outside today's whole role and Proxmox's declared checks, its code
+    names only what it named for today's tokens; and the harness names none, the engine's role being made from the
+    table."""
+    assert _names(FAKES / "fake_pve_api.py", ("ROLE", "CONFIG_ANY", "DECLARED_AUDIT")) == TODAYS
     assert _names(REPO / "tests" / "unit" / "harness.py") == Counter()
     assert "from claude_vm.pve import privileges" in (FAKES / "fake_pve_api.py").read_text()
 

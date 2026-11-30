@@ -643,6 +643,12 @@ def test_a_host_below_9_is_refused_before_any_other_request(tmp_path, pki) -> No
 
 
 def test_a_node_that_is_down_fails_its_own_reads_alone_and_the_listing_still_answers(fleet) -> None:
+    """Each read's declared check is made first, as pveproxy makes it before it proxies to the node (experiment 6):
+    the node's status, with no Sys.Audit there, is the 403 a node that is up gives."""
+    with fleet.client() as client, pytest.raises(Denied) as denied:
+        client.node_status("pve2")
+    assert denied.value.status == 403
+    engine_grant(fleet.base, "/nodes/pve2", "Sys.Audit")
     with fleet.client() as client:
         for read, args in [("config", ("pve2", 8001)), ("current", ("pve2", 8001)), ("node_status", ("pve2",))]:
             with pytest.raises(Refused) as refused:

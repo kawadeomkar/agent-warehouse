@@ -231,8 +231,8 @@ but `lib/` on its path, enforces it when a test turns that on, and keeps no tabl
 token can and cannot do from the table `init` grants. The table is held by the checks the fake makes, not only by the
 routes the client sends: the fake records each row it decides a request by - held on the path the request names, read
 by its listing for its entries, or needing nothing - and places a `GET` row that neither the request's path nor its
-parameters name only where its route lists entries of that kind (its `LISTINGS`), refusing one it cannot place as a
-call no row names is refused, since nothing would check it. So a row added on a route the client already sends, which
+parameters name only where its route lists entries of that kind (its `LISTINGS`), and refuses one it cannot place, as
+it refuses a call no row names, since nothing would check it. So a row added on a route the client already sends, which
 would widen `init`'s role, fails a test unless the fake checks it. `tests/unit/test_aw_pve_privileges.py` holds every
 privilege to a list of Proxmox VE 9's, the module to the standard library, the rows' shape, `needed` to each row's
 first privilege on its first kind and to a literal set for every kind (a row that widens `init`'s role, which the fake
