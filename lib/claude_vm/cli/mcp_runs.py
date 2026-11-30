@@ -498,6 +498,7 @@ def tools(server: Any) -> list:
         """The VMs named, hyphenated, the host the run reaches, and the line that deletes them at a terminal: once the
         call's words, the client and the branch guard pass, before anything is asked."""
         named = [name.replace("_", "-") for name in names or []]
+        server.check(vault=False)
         if not named:
             raise ToolError("destroy deletes the VMs named, and none were: name them")
         command("destroy", {"names": named, "host": host}, {"confirm": ",".join(named)})
@@ -531,6 +532,7 @@ def tools(server: Any) -> list:
 
     def setting_asked(ctx: Context, name: str, value: str, reset: bool, host: str) -> Line:
         """The line that changes name at a terminal, once the call's words and the client pass."""
+        server.check(vault=False)
         command("settings_set", {"name": name, "value": value, "reset": reset, "host": host})
         if not name:
             raise ToolError("settings_set changes the one setting named, and none was: name it")
