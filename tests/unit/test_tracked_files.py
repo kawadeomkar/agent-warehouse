@@ -138,6 +138,8 @@ MUST_BLOCK = [
     # A secret dropped into a wiki folder is not a page.
     "docs/guides/vault.yml",
     "docs/reference/hosts.yml",
+    # The extract of Proxmox's API schema, Proxmox's own (§11.4).
+    "tests/unit/pve_schema.json",
 ]
 
 MUST_ALLOW = [
@@ -187,6 +189,8 @@ MUST_ALLOW = [
     "docs/reference/roles/common.md",
     "docs/architecture/roles.md",
     "docs/stylesheets/extra.css",
+    # The script that makes it, beside it.
+    "tests/unit/pve_schema.py",
 ]
 
 
