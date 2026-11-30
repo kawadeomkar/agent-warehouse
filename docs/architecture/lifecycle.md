@@ -1576,7 +1576,8 @@ for the Proxmox host - its `ansible_host` as `ssh -G` shows it, a `HostName` of 
 addresses here, at run time - is a tailnet one (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), `direct` otherwise. By
 address, never by spelling: what `auto` makes of it is never kept in `just status`'s snapshot. The setting is read
 from `local.yml`, never a hosts file, where `tools/check settings` refuses it by name, anywhere in one and in a
-`hosts.yaml` beside the `hosts.yml` too. A VPN that reaches only the host (WireGuard to
+`hosts.yaml` beside the `hosts.yml` too; it is never inherited by another host, and the MCP server's `settings_set`
+refuses it. A VPN that reaches only the host (WireGuard to
 it alone) is not recognised: set `host`. VMs of the inventory's own, which no publisher adds, get no hop.
 
 **The hop** is the Proxmox host as the inventory reaches it - address, user, port, key, each as Ansible resolves an
@@ -1682,3 +1683,9 @@ own SSH server answers port 22 itself, and its policy decides. A run started wit
 its VMs not answering once (`just destroy` keeps such a VM rather than delete it unsaved). `tailscale_accept_routes`
 on for VMs whose own network the host advertises makes a VM route that network through Tailscale, which breaks a
 connection from the host's address on it.
+
+**Tests.** Every harness and scenario that brings a Proxmox host pins `vm_ssh_route: direct` - `_pve_vars`,
+`test_init_check.py`'s inventory, the two hosts' checkouts of `test_status_hosts.py` and `test_hosts.py`, the
+scenarios' vars and the Vagrantfile - since `auto` would ask this machine's ssh, through the developer's own config,
+where it dials a test's host; `test_vm_route.py` reads back what each writes and fails if one stops, and a test of the
+route sets its own, its sockets in a directory of the test's.
