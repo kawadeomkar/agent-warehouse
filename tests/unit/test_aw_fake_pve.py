@@ -1000,28 +1000,22 @@ def test_of_requests_sent_at_once_each_race_has_one_winner(fleet: str) -> None:
         assert _ok(fleet, "GET", CONFIG)["description"] == f"racer-{newid}-{won[0]}"
 
 
-def test_while_a_clone_runs_its_vm_is_locked_and_a_write_to_it_waits_for_the_clone_and_is_taken(fleet: str) -> None:
-    """A PUT to the new VM waits for the clone to end and is taken, the clone's task OK, its lock gone and the clone
-    in its pool; a POST is refused at the call. The source's reading: locks/during-clone wrote to it once it ended."""
-    _ok(fleet, "POST", "pools", poolid="fleet")
+def test_while_a_clone_runs_its_new_vm_is_locked_and_a_write_to_its_source_waits_for_the_clone(fleet: str) -> None:
+    """A write to the new VM, PUT or POST, is refused as locked: the source's reading (check_lock on lock: clone), as no
+    case of experiment 6 wrote to it while it was cloned. A write to the source waits for the clone to end and is
+    taken, the host's (locks/during-clone: the source's PUT); the new VM is then unlocked and written."""
     _pve(fleet, "PUT", "fake/task-polls", polls=2)
-    upid = _ok(fleet, "POST", CLONE, newid=9020, name="cloning", pool="fleet")
+    upid = _ok(fleet, "POST", CLONE, newid=9020, name="cloning")
     assert _ok(fleet, "GET", "nodes/pve/qemu/9020/config")["lock"] == SAID["CLONE_LOCK"] == "clone"
-    # A POST meets the clone's lock at the call (the source's reading): refused, the clone still running.
     locked = (SAID["LOCKED_STATUS"], SAID["LOCKED"].format(lock="clone"))
-    assert _call(fleet, "POST", "nodes/pve/qemu/9020/config", cores=2) == locked
-    held = _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
-    assert held["lock"] == "clone" and held.get("cores") != "2"
+    for method in ("PUT", "POST"):
+        assert _call(fleet, method, "nodes/pve/qemu/9020/config", cores=4) == locked
+    assert _ok(fleet, "GET", "nodes/pve/qemu/9020/config").get("cores") != "4"
+    _ok(fleet, "PUT", "nodes/pve/qemu/9000/config", description="written while it was cloned")
+    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": "OK", "upid": upid}
+    assert _ok(fleet, "GET", "nodes/pve/qemu/9000/config")["description"] == "written while it was cloned"
+    assert "lock" not in _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
     _ok(fleet, "PUT", "nodes/pve/qemu/9020/config", cores=4)
-    assert (_task(fleet, upid)["status"], _task(fleet, upid)["exitstatus"]) == ("stopped", "OK")
-    config = _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
-    assert "lock" not in config and config["cores"] == "4" and config["name"] == "cloning"
-    assert [m["vmid"] for m in _ok(fleet, "GET", "pools/fleet")["members"]] == [9020]
-    # A clone that fails leaves no VM, so the write that waited for it finds none.
-    _pve(fleet, "PUT", "fake/task-fail", error="clone failed: no space left on device", type="qmclone")
-    _ok(fleet, "POST", CLONE, newid=9021, name="failing")
-    gone = (500, "Configuration file 'nodes/pve/qemu-server/9021.conf' does not exist")
-    assert _call(fleet, "PUT", "nodes/pve/qemu/9021/config", cores=4) == gone
 
 
 def test_while_a_deletion_runs_its_vm_is_locked_and_a_deletion_of_a_locked_vm_fails_in_its_task(fleet: str) -> None:

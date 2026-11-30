@@ -435,9 +435,8 @@ the token, and that no error, its words, its arguments or the names of its trace
 token may not make is `Denied` by the fake as Proxmox refuses it: a clone into the pool proved by its own configuration;
 `Exists` at the call and in each of the three sentences of a task, through the fake's `clone-race`, with no `DELETE` in
 its request log; two `edit_config` calls that both land, and a writer that always loses raising after three tries;
-`Locked` while a deletion holds the VM, by a configuration's file lock, and from a clone's task its source's; a
-configuration write to a clone's new VM waiting for the clone to end, then `DigestMismatch` where the VM was read under
-the clone's lock; a clone whose answer a tunnel of the test's own cuts, `Unknown` with one request in the fake's log; a failed
+`Locked` while a deletion or a clone holds the VM, by a configuration's file lock, and from a clone's task its
+source's; a clone whose answer a tunnel of the test's own cuts, `Unknown` with one request in the fake's log; a failed
 task with its log, one that ended with warnings a success with its warnings' lines (the fake's `task-warn`), one past
 its deadline, each poll held to what is left of it; a log that cannot be read once its task ended - each of the
 transport's errors and the client's, a host that holds it past the deadline, no deadline left, and the run stopping as

@@ -1164,15 +1164,15 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   its task is first polled, or ends, a clone's new VM holds Proxmox's placeholder alone (`CLONE_PLACEHOLDER`, under
   `lock: clone`), then the configuration sent, still locked; sent no description, a clone takes its source's notes and
   tags, as the host's did, and `PUT /api2/json/fake/clone-inherits?tags=&description=` stops it taking either. While a
-  clone or a deletion runs, the VM's configuration holds `lock` (`clone`, `destroyed`). A configuration `PUT` to a
-  clone's new VM, which Proxmox has wait on the worker's file lock until the clone ends and then takes, ends that
-  clone's task first and is then taken, its digest checked against what the clone left (the source's reading: experiment
-  6 wrote to the new VM only once its clone had ended); a `POST` to it, and a write to a VM a deletion locks, is refused
-  as locked at the call (the source's reading); a start or resize of a cloning VM fails in its task as locked, as
-  `locked/backup`'s did (the source's reading: experiment 6 started and resized no VM under a clone); a write
-  to a clone's source, which Proxmox has wait the same way, is taken at once, the fake answering one request at a time.
-  Each refusal's status and words are constants at the top of the fake, each with the case of experiment 6 it holds or
-  the reason the host did not settle it.
+  clone or a deletion runs, the VM's configuration holds `lock` (`clone`, `destroyed`), and a configuration write to it,
+  `PUT` or `POST`, is refused as locked (update_vm_api's check_lock): for a clone's new VM the source's reading, as no
+  case of experiment 6 wrote to one while it was cloned (`locks/new-vm-during-clone` met only 403s, `locks/during-clone`
+  wrote to it once the clone had ended). A configuration write to a clone's source waits for the clone to end, on the
+  file lock its worker holds, and is then taken, the host's (`locks/during-clone`: the source's `PUT`, 200 once the
+  clone ended, 1.2 s after it was sent; a `POST`'s the source's reading): the fake ends the clone's task first. A start
+  or resize of a cloning VM fails in its task as locked, as `locked/backup`'s did (the source's reading: experiment 6
+  started and resized no VM under a clone). Each refusal's status and words are constants at the top of the fake, each
+  with the case of experiment 6 it holds or the reason the host did not settle it.
 - Where Proxmox takes two calls and fails the loser in its worker, the fake can too: `PUT /api2/json/fake/clone-race`
   has the next clone onto a VMID this node's VM holds, and the next configuration `POST` with a stale digest, pass the
   call as a race's loser did, answer a UPID and fail in the task, changing nothing - the clone with the lock's timeout
