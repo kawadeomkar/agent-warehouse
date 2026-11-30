@@ -395,7 +395,7 @@ def _read(host: fleet.Host, names: Sequence[str], how: How, addresses: bool | No
 
 async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How) -> int:
     """The deletion of names on host, as the module says (steps 1 to 3): the exit status. fleet.Refused, said by the
-    handler, for a refusal before anything was asked."""
+    handler, for a refusal before anything was deleted: before the question, or once it was answered."""
     from ..runs import ask
 
     ctx.emit("stage", None, CHECK)
@@ -441,23 +441,25 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
         except routes.Refused as refused:
             reach = one_line(refused.sentence, None)
     async with asyncio.TaskGroup() as group:
-        tasks = [group.create_task(_one(ctx, host, target, how, reach, found.names)) for target in targets]
+        tasks = [group.create_task(_one(ctx, host, target, how, reach, found.names, (mine, met))) for target in targets]
     ends = [task.result() for task in tasks]
     if ctx.cancelled.is_set():
         return EXITS["cancelled"]
     return EXITS["done"] if all(end == "deleted" for end in ends) else EXITS["failed"]
 
 
-def _stood_back(ctx: Context, targets: Sequence[fleet.Target], how: How, mine: claims.Claim, met: set[str]) -> None:
+def _stood_back(
+    ctx: Context, targets: Sequence[fleet.Target], how: How, mine: claims.Claim, met: set[str], refused=fleet.Refused
+) -> None:
     """Another computer's line on each of targets met by machine_claims' rule (claims.stand_back): said once, or
-    fleet.Refused with the line that takes over and the settings it leaves out."""
+    refused (fleet.Refused, or the VM's Failed) with the line that takes over and the settings it leaves out."""
     over = how.over or Line("destroy", {"names": [target.name for target in targets], "take_over": True}, host_flag="")
     for target in targets:
         try:
             sentence = claims.stand_back(target.name, target.record, mine, how.rule, how.take_over, over)
         except claims.Claimed as claimed:
             said_ = claims.said(target.name, claimed.met, how.rule, False, over, writes=False, settings=how.given)
-            raise fleet.Refused(said_) from None
+            raise refused(said_ if refused is fleet.Refused else said_.removeprefix(f"{target.name}: ")) from None
         if sentence and sentence not in met:
             met.add(sentence)
             report.say(ctx, None, MATTER, sentence, "")
@@ -513,10 +515,11 @@ def gone(host: fleet.Host, owned: fleet.Owned) -> bool:
     return config.identity != owned.uuid
 
 
-async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reach=None, others=()) -> str:
+async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reach=None, others=(), seen=None) -> str:
     """One VM's deletion, said in one line: deleted, failed, kept by its save, or cancelled where the run stopped before
     its deletion was sent. With how.save its sessions are saved first and with how.release it is released then, through
-    reach (routes.Route, or why none); others, the pool's names, which its Tailscale device may be another VM's by."""
+    reach (routes.Route, or why none); others, the pool's names, which its Tailscale device may be another VM's by;
+    seen, the run's Claim and the sentences said, which the read the deletion is held to is checked by (_stood_back)."""
     import asyncio
 
     key, name, client = target.identity, target.name, host.client
@@ -570,7 +573,10 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
             await _stop(ctx, host, owned, key)
             started.clear()
             step(STOP_STEP, "done")
-            owned = (await _call(_again, host, target, how)).owned or owned
+            now = await _call(_again, host, target, how)
+            if seen is not None:
+                _stood_back(ctx, (now,), how, *seen, refused=Failed)
+            owned = now.owned or owned
         if ctx.cancelled.is_set():
             raise Failed("the run was stopped before its deletion was sent")
         step(DELETE_STEP)
