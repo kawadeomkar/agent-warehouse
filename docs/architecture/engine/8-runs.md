@@ -19,7 +19,7 @@ fleet's folders (`fleet/files.py`).
 | Field of `job.json` | Holds |
 |---|---|
 | `id`, `verb`, `command` | The job's ID, the verb, and the command as typed, with no secret |
-| `inputs` | The run's resolved inputs, a typed `--set` value among them |
+| `inputs` | The run's resolved inputs, a typed `--set` value among them; a deploy's `names`, the VMs it was given, as given |
 | `starter` | What started it: `{"kind": "terminal"}`, `{"kind": "detach"}`, or `{"kind": "mcp", "server": <id>}`, that server's own ID |
 | `host`, `machines` | The host the run is on, and the machines it names, by identity |
 | `making` | The machines it is making that have no identity yet, each by its stand-in key with the name a person chose, until its join |

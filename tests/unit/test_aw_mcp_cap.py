@@ -181,9 +181,11 @@ def _rows(marked: int, *others: str, made: tuple[str, ...] = ()) -> dict:
         (_rows(3, made=("eta", "Eta", "ETA")), ["x"], 5, ((), ()), True),
         (_rows(4), ["M0"], 4, ((), ()), True),
         (_rows(4), ["b"], 5, ({"M0"}, ()), True),
-        (_rows(4), ["b"], 5, ({"Eta", "eta"}, ()), True),
-        (_rows(4, "P"), ["b"], 5, ((), {"p"}), False),
-        (_rows(4), ["Eta"], 5, ({"eta"}, ()), False),
+        (_rows(4), ["b"], 6, ({"Eta", "eta"}, ()), False),
+        (_rows(4, "P"), ["b"], 5, ((), {"p"}), True),
+        (_rows(4), ["Eta"], 5, ({"eta"}, ()), True),
+        (_rows(4, "zeta"), ["b"], 5, ({"Zeta"}, ()), True),
+        (_rows(4, "zeta"), ["b"], 5, ({"zeta"}, ()), False),
     ],
     ids=[
         "under",
@@ -200,8 +202,10 @@ def _rows(marked: int, *others: str, made: tuple[str, ...] = ()) -> dict:
         "a-name-in-another-case-is-new",
         "a-name-made-in-another-case-than-a-row-s",
         "two-under-way-in-one-case-alike-are-one",
-        "a-held-lock-in-lower-case-of-a-row-s",
-        "a-name-under-way-in-another-case-is-not-new",
+        "a-held-lock-a-row-has-in-another-case-counts",
+        "a-name-under-way-in-another-case-is-new",
+        "a-name-asked-beside-a-row-in-another-case-counts",
+        "a-name-asked-a-row-has-is-no-more",
     ],
 )
 def test_the_count_and_each_name_a_deploy_would_create(report, names, cap, going, refused) -> None:
@@ -220,9 +224,16 @@ def test_the_runs_under_way_are_an_agent_s_running_deploys_on_the_host() -> None
         {"verb": "deploy", "starter": mcp, "host": "attic", "making": {"k": "theta"}, "locks": []},
         {"verb": "deploy", "starter": {"kind": "terminal"}, "host": "pve", "making": {"k": "kappa"}},
         {"verb": "login", "starter": mcp, "host": "pve", "locks": [f"{MACHINE}pve@lambda:x", "fleet:shared"]},
+        {
+            "verb": "deploy",
+            "starter": mcp,
+            "host": "pve",
+            "inputs": {"names": ["Zeta", "mu"]},
+            "locks": [f"{MACHINE}pve@zeta:x", f"{MACHINE}pve@mu:x"],
+        },
     ]
-    assert mcp_runs.under_way(records, "pve") == ({"Eta"}, {"iota"})
-    assert mcp_runs.under_way(records, "") == ({"Eta", "theta"}, {"iota"})
+    assert mcp_runs.under_way(records, "pve") == ({"Eta", "Zeta", "mu"}, {"iota"})
+    assert mcp_runs.under_way(records, "") == ({"Eta", "theta", "Zeta", "mu"}, {"iota"})
 
 
 @pytest.mark.parametrize(
@@ -270,6 +281,35 @@ def test_a_create_under_way_counts_for_the_next_call(capped, home) -> None:
     )
     assert not first.is_error and "still running" in _text(first), _text(first)
     assert "theta" in _refused(second, 6, 6)
+    assert len(_started(world)) == 1
+
+
+def test_a_create_under_way_beside_a_vm_named_in_another_case_counts(capped, home) -> None:
+    """Room for one, and a deploy of Zeta held under way beside the person's zeta: Zeta is a VM of its own, as the
+    engine finds a VM by its exact name, and the next create is refused while it runs."""
+    world, _ = capped
+    _six(home)
+    world.told("hold")
+    first, second = _calls(
+        world, ("deploy", {"names": ["Zeta"], "wait_seconds": 1}), ("deploy", {"names": ["eta"], "wait_seconds": 1})
+    )
+    assert not first.is_error and "still running" in _text(first), _text(first)
+    assert "eta" in _refused(second, 6, 6)
+    assert len(_started(world)) == 1
+
+
+def test_a_name_under_way_in_another_case_is_counted_though_that_run_ends_first(capped, home) -> None:
+    """Room for one, eta held under way, and Eta asked: Eta is a VM of its own, counted and refused, though eta's run
+    would end (the stand-in's go-at-start) before Eta's run took its lock (slow-start)."""
+    world, _ = capped
+    _six(home)
+    world.told("hold")
+    (first,) = _calls(world, ("deploy", {"names": ["eta"], "wait_seconds": 1}))
+    assert not first.is_error and "still running" in _text(first), _text(first)
+    world.told("go-at-start")
+    (world.control / "slow-start").write_text(str(time.time() + 10))
+    (second,) = _calls(world, ("deploy", {"names": ["Eta"], "wait_seconds": 1}))
+    assert "Eta" in _refused(second, 6, 6)
     assert len(_started(world)) == 1
 
 

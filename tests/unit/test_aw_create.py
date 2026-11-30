@@ -541,6 +541,7 @@ def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(ma
         time.sleep(0.2)
     record = job.read()
     assert record["starter"] == {"kind": "mcp", "server": server}, record
+    assert record["inputs"] == {"names": ["delta"]}, record
     assert record.get("outcome") == "succeeded", (record, Path(record["log"]).read_text()[-3000:])
     assert made.record(FIRST).made_by_agent is True
 

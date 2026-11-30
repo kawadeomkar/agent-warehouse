@@ -15,7 +15,8 @@ Before the run: the size and the repositories held, the host chosen (fleet/hosts
 its locks: each VM's lock under the fleet's shared, the default VM's where a provision names none; a configure that
 names none reaches every VM, as does an `--only ssh-config` that names none, which prunes too, and `--only template`,
 which takes no names (schema/rules.py's deploy.9), names no machine, so each of those holds the fleet's lock alone,
-exclusively; and whether a person is at the terminal is decided then,
+exclusively; the names chosen kept as given in the job's inputs, which the agents' server's cap counts; and whether
+a person is at the terminal is decided then,
 before the run draws (runs/ask.py's terminal). In the run: the live view made first, in the run's thread, then the vault
 opened once - each `--set` value held to its secrets - and the host, then the stage: create.provision, template.ensure,
 configure.configure or aliases.refresh. Exits 0 where every VM was provisioned or configured (or left stopped), the
@@ -240,6 +241,7 @@ def deploy(run: Any, **values: object) -> int:
         [],
         starter,
         True,
+        inputs={"names": list(chosen)},
         values=values,
         lock_machines=[(host_name, name) for name in chosen],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),

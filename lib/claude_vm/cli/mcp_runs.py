@@ -142,11 +142,12 @@ def taken(names: list[str]) -> list[str]:
 
 
 def under_way(records: list[dict], host: str) -> tuple[set[str], set[str]]:
-    """The names that the running deploys agents started on host ("" any host) are making, as recorded, and those they
-    hold a machine's lock on, in lower case as the locks are."""
+    """The names, exactly as given, that the running deploys agents started on host ("" any host) were asked for (the
+    record's inputs) or are making; and, of a record that keeps no names asked for, those it holds a machine's lock on,
+    in lower case as the locks are."""
     from claude_vm.runs import locks
 
-    making: set[str] = set()
+    named: set[str] = set()
     held: set[str] = set()
     for record in records:
         starter = record.get("starter")
@@ -155,13 +156,18 @@ def under_way(records: list[dict], host: str) -> tuple[set[str], set[str]]:
         if host and record.get("host") not in (None, host):
             continue
         made = record.get("making")
-        making |= {str(name) for name in (made.values() if isinstance(made, dict) else ())}
+        named |= {str(name) for name in (made.values() if isinstance(made, dict) else ())}
+        inputs = record.get("inputs")
+        asked = inputs.get("names") if isinstance(inputs, dict) else None
+        if isinstance(asked, list):
+            named |= {str(name) for name in asked}
+            continue
         for each in record.get("locks") or []:
             lock = str(each).rpartition(":")[0]
             on, at, name = lock.removeprefix(locks.MACHINE).partition("@")
             if lock.startswith(locks.MACHINE) and at and (not host or on == host):
                 held.add(name)
-    return making, held
+    return named, held
 
 
 def cap_refusal(
@@ -169,8 +175,8 @@ def cap_refusal(
 ) -> str:
     """Why a deploy that may create names (as taken gives them) goes no further under the cap, or "": report is aw
     status --json --only vms of host, "" the current one, whose marked rows count one by one with going (under_way's:
-    each made that no row has exactly, each held that no row has in lower case), and each name none of them has. A
-    report with no VMs' list refuses, saying why."""
+    each name no row has exactly, once in lower case), and each name no row and no run under way has exactly. A report
+    with no VMs' list refuses, saying why."""
     where = f"the host {host}" if host else "the current host"
     shown = report if isinstance(report, dict) else {}
     proxmox = shown.get("proxmox")
@@ -189,11 +195,10 @@ def cap_refusal(
         )
     rows = [row for row in rows if isinstance(row, dict)]
     there = {str(row.get("name")) for row in rows}
-    lower = {name.lower() for name in there}
-    making, held = going
-    coming = {name.lower() for name in making if name not in there} | {name for name in held if name not in lower}
+    named, held = going
+    coming = {name.lower() for name in (*named, *held) if name not in there}
     made = sum(1 for row in rows if row.get("made_by_agent") is True) + len(coming)
-    new = [name for name in names if name not in there and name.lower() not in coming]
+    new = [name for name in names if name not in there and name not in named]
     if not new or made + len(new) <= cap:
         return ""
     return printer.said(
