@@ -78,7 +78,8 @@ the list), and every string of an event, its text, its data and their keys, is s
 child is struck of the same list ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `tests/unit/test_aw_job.py` holds it. What an agent and
 `logs` read is also kept in the record: a `waiting` (empty text: nothing), a `next` with its `matter` (an empty line
 removes it), a machine's `end` with its outcome and the stage its last `stage` event named, and the run's `end` (no
-machine) with its outcome and exit status. Only the process that made a job emits its events, listens to them or drops
+machine) with its outcome and exit status, each kept once every listener has heard it: a reader that finds a wait in
+the record finds its line in the text log already, so an offset read after it is past the wait's own line. Only the process that made a job emits its events, listens to them or drops
 it.
 
 **A machine not yet made.** A machine is named by its identity, which a VM the run is making has not until its clone

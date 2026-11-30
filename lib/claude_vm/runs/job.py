@@ -322,10 +322,10 @@ class Job:
         return value
 
     def emit(self, kind: str, machine: str | None, text: str, **data: object) -> Event:
-        """One event of this run: checked, made plain, kept in the record where its kind is one an agent or `logs`
-        reads (`waiting`, `next`, an `end`, a `join`, and the first event of a machine not yet made), then handed to
-        each listener in order, every secret of the run's redaction list struck from its text and its data, each
-        listener hearing it whatever one before it raised, and the first error raised after the last. Refused
+        """One event of this run: checked, made plain, handed to each listener in order, then kept in the record
+        where its kind is one an agent or `logs` reads (`waiting`, `next`, an `end`, a `join`, and the first event of a
+        machine not yet made), every secret of the run's redaction list struck from its text and its data, each
+        listener hearing it whatever one before it raised, and the first error raised once the record keeps it. Refused
         before anything is written or heard: a kind not in KINDS, a Secret anywhere in
         it, an end with no outcome, a machine not yet made first named with no name, an event that names a stand-in
         joined already, and a join the module refuses."""
@@ -347,8 +347,6 @@ class Job:
         assert isinstance(said, str)
         event = Event(time.time(), kind, about, said, carried)
         change = self._recorded(event)
-        if change is not None:
-            self._change(change)
         if kind == "join":
             assert event.machine is not None
             del self._making[event.text]
@@ -372,6 +370,8 @@ class Job:
             except BaseException as error:
                 if failed is None:
                     failed = error
+        if change is not None:
+            self._change(change)  # §16.8
         if failed is not None:
             raise failed
         return event
