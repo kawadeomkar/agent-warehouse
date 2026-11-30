@@ -350,11 +350,10 @@ class Read:
         if row is not None and row.agent:
             rule = None if row.values is None else {"pattern": row.values.pattern, "said": row.values.said}
             return {"may": True, "why": None, "file": self.where[row.home], "values": rule}
-        if row is not None:
-            why = said(AGENT_REFUSED, {"name": name, "set": Line("settings", {"name": name, "value": PLACEHOLDER})})
-        else:
-            why = _why_not(self, name, why, where)
-        return {"may": False, "why": why, "file": None, "values": None}
+        if row is None:
+            return {"may": False, "why": _why_not(self, name, why, where), "file": None, "values": None}
+        refused = said(AGENT_REFUSED, {"name": name, "set": Line("settings", {"name": name, "value": PLACEHOLDER})})
+        return {"may": False, "why": refused, "file": None, "values": None}
 
     def one(self, name: str) -> dict[str, Any] | None:
         """One name's row, with what it does, its default, and whether an agent may ask to change it; None for a name
