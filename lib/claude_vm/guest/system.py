@@ -6,11 +6,11 @@ three system roles as they stand, and Tailscale's package where it is the VPN, b
 asked for is a `--tags` of layer1.run's), and `NAMES` the names its variables may hold: guest/wiring.py's one list, the
 play's own, each variable of its roles' table and each internal, which layer1.run holds a variables file beside the play
 to (its `PLAY_NAMES`).
-`variables(path, document, secrets=...)` writes the play's variables, the one road they take: through
-guest/variables.py's `write` alone, held to `NAMES`, after a setting the engine cannot serve yet (`UNSERVED`) is refused
-by its name, before anything is written and so before any child starts. Today that is one:
-`common_user_passwordless_sudo` other than true, which needs the VM user's password to become root with, and no secret
-reaches a play until the card that hands it over on a pipe (F24) is built.
+`variables(path, document, secrets=..., become=False)` writes the play's variables, the one road they take: through
+guest/variables.py's `write` alone, held to `NAMES`, after a setting the run cannot serve (`unserved`) is refused by its
+name, before anything is written and so before any child starts: `common_user_passwordless_sudo` other than a boolean,
+or false where the run holds no password to become root with (`become`, the VMs' password, which layer1.run hands the
+play by the run's own lookup, F24).
 
 Standard library only, and nothing at import but what guest/variables.py and guest/wiring.py load.
 """
@@ -31,34 +31,36 @@ PLAY = Path(__file__).resolve().parents[3] / "playbooks" / "system.yml"
 PARTS = ("common", "vscode_server", "dev_tools", "tailscale")
 # The names the play's variables may hold, and no other: guest/wiring.py's one list.
 NAMES = wiring.NAMES
-# The settings the engine cannot serve yet, each with the one value it serves and why another is refused.
-UNSERVED: Mapping[str, tuple[object, str]] = {
-    "common_user_passwordless_sudo": (
-        True,
-        "turned off, sudo asks the VM user's password, which a play is not handed before F24",
-    ),
-}
+PASSWORDLESS = "common_user_passwordless_sudo"
 
 
 class Refused(play_variables.Refused):
-    """The play's variables hold a setting the engine cannot serve yet, said by its name: nothing was written."""
+    """The play's variables hold a setting the run cannot serve, said by its name: nothing was written."""
 
 
-def unserved(document: Mapping[str, object]) -> list[str]:
-    """Each setting of document the engine cannot serve yet, with why: a sentence each, by the setting's name."""
-    found = []
-    for name, (served, why) in UNSERVED.items():
-        if name in document and (type(document[name]) is not type(served) or document[name] != served):
-            found.append(f"{name} is served as {str(served).lower()} alone for now: {why}")
-    return found
+def unserved(document: Mapping[str, object], become: bool = False) -> list[str]:
+    """Each setting of document the run cannot serve, with why: a sentence each, by the setting's name."""
+    if PASSWORDLESS not in document:
+        return []
+    value = document[PASSWORDLESS]
+    if type(value) is not bool:
+        return [f"{PASSWORDLESS} is true or false"]
+    if not value and become is not True:
+        return [
+            f"{PASSWORDLESS} is false, so sudo asks the VM user's password, and the fleet's vault holds none to become"
+            " root with: set vm_password there"
+        ]
+    return []
 
 
-def variables(path: str | os.PathLike, document: Mapping[str, object], *, secrets: Iterable[Secret]) -> Path:
+def variables(
+    path: str | os.PathLike, document: Mapping[str, object], *, secrets: Iterable[Secret], become: bool = False
+) -> Path:
     """document written at path as the play's variables, by guest/variables.py's `write` and its rules, its names held
-    to NAMES; refused, before anything is written, where it holds a setting the engine cannot serve yet."""
+    to NAMES; refused, before anything is written, where it holds a setting the run cannot serve (unserved)."""
     if not isinstance(document, Mapping):
         raise Refused("a play's variables are a mapping of names to values")
-    found = unserved(document)
+    found = unserved(document, become)
     if found:
         raise Refused("; ".join(found))
     return play_variables.write(path, document, secrets=secrets, names=NAMES)

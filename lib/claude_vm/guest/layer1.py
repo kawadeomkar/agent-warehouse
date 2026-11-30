@@ -9,7 +9,8 @@ machines starts one child a machine, each with an inventory of its own. The conf
 the roles of this checkout or release (`ROLES`), Ansible's local temporary files in the run's directory, and every
 folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
 filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - never
-today's filter_plugins/, whose filters reach out from this computer), and an empty folder of the run's directory
+today's filter_plugins/, whose filters reach out from this computer - and its one lookup, `LOOKUPS`' aw_secret), and an
+empty folder of the run's directory
 (`NONE`) for every other kind and for the collections, with Python's path not scanned for collections, so that nothing
 under the caller's HOME or under /usr/share/ansible is searched (a vars plugin in ~/.ansible/plugins/vars runs without
 being enabled): every module the system play's roles call is ansible.builtin's, so the play needs no Galaxy collection
@@ -36,7 +37,11 @@ where the caller's environment has them, `ANSIBLE_CONFIG` naming the generated c
 switch at `ignore` (Ansible hands an untrusted template back as its text and never renders it; `error` would fail
 every task that reads a machine's output holding `{{`, for no protection more), the number of the events pipe's
 descriptor (`EVENTS_VARIABLE`), `ANSIBLE_VERBOSITY` only for a run
-given `-v`, and the job's marker, which children.start adds. Nothing else of the caller's reaches it: no other
+given `-v`, the socket the run answers a secret on (`SECRETS_VARIABLE`) only for a run given `become`, and the job's
+marker, which children.start adds. A run given the become password (`become`, F24) names it in the inventory as the
+lookup `ASKED`, for `ansible_become_password` and `common_user_password` alike, and answers the lookup on a socket of
+its own directory while the child runs (`_serve`): the password is in no file, word or variable of the child.
+Nothing else of the caller's reaches it: no other
 `ANSIBLE_*`, no `PYTHON*`, no stdout callback exported. Its command line is the program, `-i` and the inventory, the
 variables only as `-e @<file>` (never `key=value`, which splits on whitespace), `--tags` with the parts asked for,
 `--check` and `--diff` where asked (`check` asks for both: F21's deep diff, which returns each task's verdict as
@@ -85,6 +90,7 @@ from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import Line
+from claude_vm.secret import Secret
 from claude_vm.ssh import hostkeys, runner
 
 if TYPE_CHECKING:
@@ -124,6 +130,17 @@ ROLES = Path(__file__).resolve().parents[3] / "roles"
 # that holds them alone: today's filter_plugins/ holds filters that reach out from this computer (proxmox_trust_holds
 # opens a connection to the address it is given), which a play could call.
 FILTERS = Path(__file__).resolve().parent / "ansible" / "filter_plugins"
+LOOKUPS = Path(__file__).resolve().parent / "ansible" / "lookup_plugins"
+SECRET_LOOKUP = "aw_secret"
+SECRETS_VARIABLE = "AGENT_WAREHOUSE_SECRETS"
+BECOME = "become"
+ASKED = f"{{{{ lookup('{SECRET_LOOKUP}', '{BECOME}') }}}}"
+ASKED_BY = ("ansible_become_password", "common_user_password")
+SOCKET_PREFIX = "aw-secrets-"
+SOCKET_SUFFIX = ".sock"
+SOCKET_MOST = 103
+ASK_LINE_MOST = 4096
+ASK_SECONDS = 10
 # The empty folder of the run's directory that every other plugin folder and the collections' path name, so that none
 # of Ansible's defaults under the caller's HOME, or /usr/share/ansible, is searched.
 NONE = "ansible-none"
@@ -139,7 +156,6 @@ PLUGIN_FOLDERS = (
     "httpapi_plugins",
     "inventory_plugins",
     "library",
-    "lookup_plugins",
     "module_utils",
     "netconf_plugins",
     "strategy_plugins",
@@ -311,6 +327,18 @@ def _variables(path: Path, play: Path) -> Path:
         raise Refused(str(refused)) from None
 
 
+def _become(given: object) -> Secret | None:
+    """given held as a become password sudo can be given: a Secret of one line, not empty."""
+    if given is None:
+        return None
+    if not isinstance(given, Secret):
+        raise Refused("the become password is a Secret, read from the fleet's store")
+    value = given.reveal()
+    if not value or any(end in value for end in "\n\r\x00"):
+        raise Refused("the become password is one line, not empty, as sudo reads it: set the VMs' password again")
+    return given
+
+
 def _tags(tags: object) -> tuple[str, ...]:
     """The parts asked for, each a role's name, each once."""
     if isinstance(tags, (str, bytes)) or not isinstance(tags, Sequence):
@@ -394,6 +422,7 @@ def configuration_text(directory: Path, collections: Path | None = None) -> str:
             f"stdout_callback = {CALLBACK}",
             f"callback_plugins = {_ini(CALLBACKS, 'the callback folder')}",
             f"filter_plugins = {_ini(FILTERS, 'the filter folder')}",
+            f"lookup_plugins = {_ini(LOOKUPS, 'the lookup folder')}",
             *(f"{key} = {none}" for key in PLUGIN_FOLDERS),
             f"collections_path = {found}",
             "collections_scan_sys_path = false",
@@ -416,7 +445,7 @@ def configuration_text(directory: Path, collections: Path | None = None) -> str:
 
 
 def host_variables(
-    target: runner.Target, name: str, test_connection: Mapping[str, object] | None = None
+    target: runner.Target, name: str, test_connection: Mapping[str, object] | None = None, asked: bool = False
 ) -> dict[str, object]:
     """The one host's variables: the connection as the SSH runner makes it, over Ansible's own ssh connection, which no
     setting changes (its default, and no variable of the caller's reaches the child), the machine's interpreter and sudo
@@ -429,17 +458,22 @@ def host_variables(
     }
     variables.update(_test_connection(test_connection))
     _untemplated(variables)
+    if _flag(asked, "asked"):
+        variables.update(dict.fromkeys(ASKED_BY, ASKED))
     return variables
 
 
 def inventory_document(
-    target: runner.Target, name: str, test_connection: Mapping[str, object] | None = None
+    target: runner.Target, name: str, test_connection: Mapping[str, object] | None = None, asked: bool = False
 ) -> dict[str, object]:
-    """The inventory of one host, named by target's identity."""
-    return {"all": {"hosts": {str(target.identity): host_variables(target, name, test_connection)}}}
+    """The inventory of one host, named by target's identity; where asked, the become password and the role's copy of
+    it are each the run's lookup (ASKED), never a value."""
+    return {"all": {"hosts": {str(target.identity): host_variables(target, name, test_connection, asked)}}}
 
 
-def environment(env: Mapping[str, str], config: Path, events: int, verbosity: int = 0) -> dict[str, str]:
+def environment(
+    env: Mapping[str, str], config: Path, events: int, verbosity: int = 0, secrets: Path | None = None
+) -> dict[str, str]:
     """The child's environment: KEPT's variables where env has them, then the engine's own. The job's marker is
     children.start's to add."""
     if not isinstance(env, Mapping):
@@ -450,6 +484,8 @@ def environment(env: Mapping[str, str], config: Path, events: int, verbosity: in
     built[EVENTS_VARIABLE] = str(events)
     if _verbosity(verbosity):
         built[VERBOSITY_VARIABLE] = str(verbosity)
+    if secrets is not None:
+        built[SECRETS_VARIABLE] = str(secrets)
     return built
 
 
@@ -500,6 +536,54 @@ def _directory(job: Job) -> Path:
 # ---------------------------------------------------------------- the child ----
 
 
+def _peer_user(connected: object) -> int | None:
+    """The user of the process at a Unix socket's other end, by the system's own word: SO_PEERCRED's on Linux,
+    LOCAL_PEERCRED's xucred on macOS; None where neither is there."""
+    import socket
+    import struct
+
+    if hasattr(socket, "SO_PEERCRED"):
+        credentials = connected.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return struct.unpack("3i", credentials)[1]
+    if sys.platform == "darwin":
+        return struct.unpack_from("=II", connected.getsockopt(0, 1, 76))[1]
+    return None
+
+
+async def _serve(path: Path, declared: Mapping[str, Secret]):
+    """A server on a Unix socket at path, 0600 in the run's 0700 directory, that answers each connection of the run's
+    own user with one line of JSON: the value of the secret of declared it names, or why not; any other is refused."""
+    import asyncio
+
+    if len(os.fsencode(path)) > SOCKET_MOST:
+        raise Refused(f"the run's directory {path.parent} is too long a path for a socket in it: set TMPDIR shorter")
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            line = await asyncio.wait_for(reader.readline(), ASK_SECONDS)
+            if _peer_user(writer.get_extra_info("socket")) != os.getuid():
+                said: dict[str, str] = {"refused": "the run answers its own user alone"}
+            else:
+                asked = json.loads(line)
+                name = asked.get("name") if isinstance(asked, dict) else None
+                held = declared.get(name) if isinstance(name, str) else None
+                said = (
+                    {"value": held.reveal()}
+                    if held is not None
+                    else {"refused": "the run answers a name it declared for this child alone"}
+                )
+            writer.write(json.dumps(said).encode() + b"\n")
+            await writer.drain()
+        except Exception:
+            pass
+        finally:
+            writer.close()
+
+    server = await asyncio.start_unix_server(answer, path=str(path), limit=ASK_LINE_MOST)
+    os.chmod(path, 0o600)
+    return server
+
+
 def _said(printed, heard: events.Heard) -> str:
     """The last MOST bytes the child printed, from the first line's start among them where they are not all of it,
     so that no secret on one line is cut in two before it is struck; struck and plain as an event's strings are."""
@@ -526,6 +610,7 @@ async def run(
     started: Callable[[Process], None] | None = None,
     test_connection: Mapping[str, object] | None = None,
     test_collections: Path | None = None,
+    become: Secret | None = None,
 ) -> Ended:
     """play run on target by one ansible-playbook: see _child, whose Ended this is."""
     ended, _ = await _child(
@@ -543,6 +628,7 @@ async def run(
         started=started,
         test_connection=test_connection,
         test_collections=test_collections,
+        become=become,
     )
     return ended
 
@@ -570,6 +656,7 @@ async def check(
     started: Callable[[Process], None] | None = None,
     test_connection: Mapping[str, object] | None = None,
     test_collections: Path | None = None,
+    become: Secret | None = None,
 ) -> Checked:
     """play run on target as run runs it, with --check and --diff (F21's deep diff, deploy --check's system layer):
     nothing changed on the machine, each task's verdict and diff kept. A diff is written by the callback only in this
@@ -590,6 +677,7 @@ async def check(
         started=started,
         test_connection=test_connection,
         test_collections=test_collections,
+        become=become,
     )
     return Checked(ended, heard.checked)
 
@@ -610,6 +698,7 @@ async def _child(
     started: Callable[[Process], None] | None = None,
     test_connection: Mapping[str, object] | None = None,
     test_collections: Path | None = None,
+    become: Secret | None = None,
 ) -> tuple[Ended, events.Heard]:
     """play run on target by one ansible-playbook, a child of job's run in a session of its own, with the configuration
     and the inventory written into the run's directory, where it works, and the environment built from env's allow
@@ -623,8 +712,10 @@ async def _child(
     started: a target that is no machine's, a first use's, or whose identity has no key filed, a play or a variables
     file that is not there, a variables file beside a play with no list, one that is not what guest/variables.py
     writes or that holds a name the play does not take, a part, a flag or a verbosity that is not one, and a test's
-    folder of collections given without a test-only connection. A listener of job's that fails while the child runs
-    ends the child, and its error is raised."""
+    folder of collections given without a test-only connection, and a become password that is not one. become, where
+    given, joins job's redaction list, and the child's become password and common_user_password are each the lookup
+    ASKED, answered on a socket of the run's directory, while the child runs, to the run's own user alone (_serve). A
+    listener of job's that fails while the child runs ends the child, and its error is raised."""
     import asyncio
     import tempfile
 
@@ -639,8 +730,11 @@ async def _child(
     check, diff, verbosity = _flag(check, "check"), _flag(diff, "diff"), _verbosity(verbosity)
     if not isinstance(env, Mapping):
         raise Refused("the run's environment is a mapping of names to values")
+    become = _become(become)
+    if become is not None:
+        job.redact(become)
     heard = events.Heard(job, str(machine.identity), name, job.redacted)
-    document = inventory_document(machine, name, test_connection)
+    document = inventory_document(machine, name, test_connection, become is not None)
     collections = _collections(test_collections, test_connection)
     directory = _directory(job)
     config = directory / CONFIG
@@ -656,10 +750,13 @@ async def _child(
 
     loop = asyncio.get_running_loop()
     reading, writing = os.pipe()
-    pipe = process = transport = None
+    pipe = process = transport = server = None
+    asking = directory / f"{SOCKET_PREFIX}{os.urandom(8).hex()}{SOCKET_SUFFIX}"
     tasks: list[asyncio.Future] = []
     try:
-        given = environment(env, config, writing, verbosity)
+        if become is not None:
+            server = await _serve(asking, {BECOME: become})
+        given = environment(env, config, writing, verbosity, None if server is None else asking)
         with tempfile.TemporaryFile() as printed:
             # The events pipe's write end goes over through start's descriptors: no other is handed. The child works in
             # the run's directory, never the caller's folder, where Ansible looks for a task file a relative path names.
@@ -711,6 +808,11 @@ async def _child(
             transport.close()
         elif pipe is not None:
             pipe.close()
+        if server is not None:
+            server.close()
+            await server.wait_closed()
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(asking)
         for left in (reading, writing):
             if left >= 0:
                 os.close(left)

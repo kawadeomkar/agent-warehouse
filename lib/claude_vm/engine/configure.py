@@ -532,7 +532,8 @@ class Configuring:
         settings = self.host.values
         document = wiring.role_variables(settings, self.name, parts)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
-        written = system.variables(path, document, secrets=self.secrets)
+        become = self.host.password
+        written = system.variables(path, document, secrets=self.secrets, become=become is not None)
         ended = await layer1.run(
             self.ctx.job,
             reached,
@@ -542,6 +543,7 @@ class Configuring:
             host_flag=self.host.host_flag,
             env=dict(self.host.environ),
             tags=parts,
+            become=become,
         )
         sentence = self._failed(ended)
         if sentence and self.ctx.cancelled.is_set() and not self._task_failed(ended):

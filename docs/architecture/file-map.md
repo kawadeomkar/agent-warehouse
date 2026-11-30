@@ -339,8 +339,10 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   JSON file, every string marked unsafe; events.py, its events read from the pipe
                                   and handed to the run's emit, every secret the run opened struck from them;
                                   ansible/callback_plugins/aw_events.py, its stdout callback, each event of the
-                                  play a line of JSON on that pipe; system.py, the system play (playbooks/system.yml),
-                                  its parts, and its variables' writer, which refuses what the engine cannot serve yet;
+                                  play a line of JSON on that pipe; ansible/lookup_plugins/aw_secret.py, the one
+                                  lookup of its own, the become password asked of the run over a socket of the run's
+                                  directory; system.py, the system play (playbooks/system.yml),
+                                  its parts, and its variables' writer, which refuses what the run cannot serve;
                                   wiring.py, the play's variables for one machine, a pure function of the settings;
                                   keys.py, one key taken off a machine's account by its fingerprint, through a
                                   one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
