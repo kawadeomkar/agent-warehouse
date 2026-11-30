@@ -1613,9 +1613,10 @@ def _fields_kept_whole(sentence: str, fields: set[str] | None) -> bool:
     return True
 
 
-# Two lines the cases below write whole, by their source.
+# Three lines the cases below write whole, by their source.
 LOGS = "printer.line('logs', {}, refused=False)"
 STATUS = "printer.line('status', {}, refused=False)"
+CANCEL_ARGV = "printer.argv('cancel', {}, refused=False)"
 
 
 def _a_line_object(node: ast.AST | None) -> bool:
@@ -1911,7 +1912,20 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
                 if keyword.arg in named:
                     yield function, keyword.arg, keyword.value
 
+    def unpacked_tail(target: ast.AST) -> str | None:
+        """The name an unpacking of argv's words binds the words after the program to (program, *rest), or None."""
+        if isinstance(target, (ast.Tuple, ast.List)) and len(target.elts) == 2:
+            first, rest = target.elts
+            starred = isinstance(rest, ast.Starred) and isinstance(rest.value, ast.Name)
+            if starred and not isinstance(first, ast.Starred):
+                return rest.value.id
+        return None
+
     def bind(where: int, target: ast.AST, value: ast.AST | None) -> None:
+        if isinstance(target, (ast.Tuple, ast.List)) and argv_of(value):
+            if (rest := unpacked_tail(target)) is not None:
+                tail_bound.add((where, rest))
+            return
         if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
             if len(target.elts) == len(value.elts):
                 for each, its in zip(target.elts, value.elts, strict=True):
@@ -2035,8 +2049,14 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
                 if not _fields_kept_whole(sentence.value, lines_filled(node)):
                     found.add(node.lineno)
         if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
-            if (id(scope(node)), node.target.id) in bound or a_line(node.value):
+            named = (id(scope(node)), node.target.id)
+            if named in bound or named in tail_bound or a_line(node.value):
                 found.add(node.lineno)
+        if isinstance(node, ast.Assign):
+            unpacked = [target for target in node.targets if isinstance(target, (ast.Tuple, ast.List))]
+            if unpacked and a_line(node.value):
+                if any(unpacked_tail(target) is None or not argv_of(node.value) for target in unpacked):
+                    found.add(node.lineno)
         if isinstance(node, ast.Call):
             func = node.func
             if isinstance(func, ast.Name) and func.id == "print" and printed(node):
@@ -2044,6 +2064,8 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             if getattr(func, "attr", None) == "write" and len(node.args) == 1 and a_line(node.args[0]):
                 found.add(node.lineno)
             if isinstance(func, ast.Attribute) and func.attr in FILLED and a_line(func.value):
+                found.add(node.lineno)
+            if isinstance(func, ast.Attribute) and func.attr == "extend" and node.args and a_line(node.args[0]):
                 found.add(node.lineno)
             if id(func) in cutters and node.args and a_line(node.args[0]):
                 found.add(node.lineno)
@@ -2324,6 +2346,25 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         ("cmd = [program, *printer.argv('cancel', {}, refused=False)[1:]]\ncmd.append(job)", [2]),
         ("x = ' '.join([program, *printer.argv('cancel', {}, refused=False)[1:]])", [1]),
         ("cmd = [sudo, *printer.argv('cancel', {}, refused=False)]\ncmd.append(job)", [2]),
+        # Review 140's 1 (review/code/H38b.md 1): the words after the program added to by +=, or unpacked from argv,
+        # and argv extended into a list; any other unpacking of argv is a cut.
+        (f"rest = {CANCEL_ARGV}[1:]\nrest += ['--force']\nx = [program, *rest]", [2]),
+        (f"rest = {CANCEL_ARGV}[1:]\nrest *= 2", [2]),
+        (
+            "def f(run):\n    rest = run[1:]\n    rest += ['--force']\n    return [program, *rest]\n\n"
+            f"x = f({CANCEL_ARGV})",
+            [3],
+        ),
+        (f"program, *rest = {CANCEL_ARGV}\nprint('./aw', *rest, '--force')", [2]),
+        (f"program, *rest = {CANCEL_ARGV}\nx = ' '.join(['./aw', *rest, '--force'])", [2]),
+        (f"[program, *rest] = {CANCEL_ARGV}\nx = [*rest]", [2]),
+        (f"program, *rest = {CANCEL_ARGV}\nx = [program, *rest]", []),
+        (f"words = {CANCEL_ARGV}\nprogram, *rest = words\nx = [sys.executable, *rest]", []),
+        (f"program, verb, *rest = {CANCEL_ARGV}\nx = [program, *rest]", [1]),
+        (f"*rest, last = {CANCEL_ARGV}", [1]),
+        (f"verb, *rest = {LOGS}", [1]),
+        (f"cmd = []\ncmd.extend({CANCEL_ARGV})\ncmd.append(job)\nprint(shlex.join(cmd))", [2]),
+        (f"cmd = [sudo]\ncmd.extend({CANCEL_ARGV})\ncmd.append(job)", [2]),
         # What the scan cannot see, said in §16.2: a line carried in an attribute, handed to another module's
         # function, or a mapping given to said that is no name of the module's own.
         ("self.run = printer.line('cancel', {}, refused=False)\nx = self.run + job", []),
