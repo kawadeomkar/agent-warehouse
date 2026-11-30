@@ -947,7 +947,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
     - Every task `playbooks/system.yml` or `generalize.yml` reaches is a converging module of `ansible.builtin` or a
       command `REASONS` lists with why; none sets an `ansible_` variable, delegates, runs, writes or asks of a path
-      here, or looks up past `LOOKUPS`; an `Unfollowed` road is followed, not passed (`test_aw_layer1_ratchet.py`).
+      here, or looks up past `LOOKUPS`; on `Unfollowed`, follow the road, never pass it (`test_aw_layer1_ratchet.py`).
     - A role's filter goes in `lib/claude_vm/guest/ansible/filter_plugins/`, never today's `filter_plugins/`; the child
       runs in the run's own directory (`test_aw_layer1.py`); the play opens with `playbooks/configure.yml`'s tasks,
       changed in both, and reads the inventory by `ansible_inventory_sources` (`test_aw_layer1_play.py`).
