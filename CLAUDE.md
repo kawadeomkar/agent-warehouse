@@ -137,13 +137,13 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **No addresses in git.** The Proxmox host's address is the only one anyone supplies, and it lives
   in git-ignored `inventory/hosts.yml`. VM addresses are always DHCP, read back from the QEMU guest
   agent. Never add a VM to a committed inventory, and never hardcode a VM address in a default.
-- **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs
-  gitleaks plus `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`,
-  `.vault_pass`, `host_vars/`, the new engine's `.aw/`, Claude Code's `.claude/settings.local.json` and
-  `.claude/worktrees/` and friends. `tests/unit/test_tracked_files.py` tests that guard both ways — extend it when you
-  change the patterns. `.claude/settings.json`, the one Claude Code settings file committed, denies a session Read of
-  the vaults and their keys and asks before `git push`, `gh pr create` and `gh release`; `.gitleaks.toml`'s two rules
-  of its own refuse a Claude Code session's link and a `Claude-Session:` trailer in a file or a commit message
+- **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs gitleaks plus
+  `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`, `.vault_pass`, `host_vars/`,
+  `.aw/`, `.claude/settings.local.json`, `.claude/worktrees/` and friends; `tests/unit/test_tracked_files.py` tests that
+  guard both ways — extend it when you change the patterns. `.claude/settings.json` denies a session Read of the
+  vaults and keys anywhere (`//**/`: a bare name misses the main checkout's from a worktree) and asks before `git push`,
+  `gh pr create` and `gh release`; two rules of `.gitleaks.toml` refuse a Claude Code session's link and a
+  `Claude-Session:` trailer in a file or a commit message
   ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_tracked_files.py`, `test_ci.py`).
 - **The ownership tag is the safety interlock.** Every VM this project creates carries
   `agent-warehouse` (`claude_vm_tag`). Discovery finds VMs by it, and both deletion and
