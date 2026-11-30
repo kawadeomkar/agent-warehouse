@@ -375,48 +375,15 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **A host is an inventory source laid over the shared one, and nothing of one host's reaches another.** Read
   [§7.14](docs/architecture/custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts) and
   [§15.8](docs/architecture/decisions.md#158-a-host-is-an-inventory-source-not-a-variable) first.
-    - The first host stays in `inventory/`; each other is `hosts/<name>/` (git-ignored, refused by
-      `tests/check_no_local_files.sh`), run with `-i inventory/controller.yml -i hosts/<name>`, so
-      `groups['proxmox']` is that host alone and no playbook or role names a host. Only `tools/check host`
-      (`tools/host`, the one adapter of the core in `lib/claude_vm/hosts/`, which reads and decides and never writes,
-      and which no front end imports: the MCP server asks `just host --json`) knows a path: every VM recipe's
-      `{{ host_env }}` line asks it, after the rules and
-      before the lock, and reads `$vault_files`, `$settings_files` and `$host_sources` from it, never `VAULT_FILE` or
-      `SETTINGS_FILES`, which stay the first host's and are refused beside another.
-    - A host's sources are each a `-i` of the run's, never an exported `ANSIBLE_INVENTORY`: the editor and every
-      program a run starts would inherit it into a later run against another host. Beside another host, one you
-      exported is refused for every run, the first host's too, which no `-i` overrides it for.
-    - `proxmox_api_token_secret` is one expression keyed on `inventory_dir`: the shared vault's
-      `vault_proxmox_api_token_secret` only while the run's Proxmox host was defined beside localhost, else the
-      host's own `vault_host_proxmox_api_token_secret`, undefined before any request where its vault has none. Never
-      a helper variable beside it, which a git-ignored file could set; the resolver refuses either name in the
-      other's vault, and, beside another host, any settings file or vault a run reads that sets what the defaults make
-      from the run's host (the kind's `from_host`: the token's secret, the API's address, URL, headers and module
-      defaults, and the certificate's trust file and checking), which would outrank the rule for every host.
-    - Only a host's `hosts.yml` is inventory in its folder: Ansible reads every `.yml`, `.yaml` and `.json` there,
-      and every folder but `group_vars` and `host_vars`, so the resolver refuses another. What a host's files say is
-      that host's problem, said in its place, never a traceback, and a run against another goes on.
-    - The kinds table (`lib/claude_vm/hosts/kinds.py`) names each host's always-written settings, which the
-      resolver requires, and those of one network, which it never lets the shared files supply.
-    - `claude_hosts_other` (the other hosts' names and addresses, from the resolver) feeds
-      `claude_vm_inventory_hosts` and `claude_vm_inventory_addresses`.
-    - `just host <name>` switches under the run lock; no agent changes the current host. `just init` alone works on
-      the current host, as every command does; another host's init takes no exported token secret, which may be the
-      first host's, and no value of the shared files'.
-    - `just destroy`'s question names the host beside another, read from the run's own `groups['proxmox']` and the
-      `claude_hosts_other` the justfile hands it: all a `vars_prompt` can see.
-    - A VM name is one host's: a VM named runs against the host its alias records (`origins`, the managed SSH config
-      alone), names on two hosts are refused, and `--host` beside a name another host's alias records is a warning:
-      the run reaches that host's VM of the name, and `vm_names.yml` refuses the runs that would write its alias.
-    - A line a run prints or writes onto a VM that says what to run ends with `claude_host_flag` (` --host <name>`
-      with more than one host, empty with one): the retries, the roles' commands through `<role>_host_flag`,
-      `code_editor_flag` and the editor plan's own `host_flag`, which `validate` holds apart from `--editor`, the
-      session notes, whose rows `session_notes.py` names it in from the notes' marker, and `just status`'s lines,
-      from its settings' `host_flag`, where each command ends. A new such line takes it too:
-      `test_every_line_that_names_a_vm_names_its_host` fails on one that does not.
-    - `tests/unit/test_hosts.py` runs the resolver on made-up layouts, the token rule through ansible-playbook, and
-      the project's playbooks through an overlay against two fake Proxmox hosts with different secrets; the
-      `provision` scenario's `second_host.yml` provisions, aliases and destroys a VM through one.
+    - Each other host is `hosts/<name>/` (git-ignored), run with `-i inventory/controller.yml -i hosts/<name>`, never an
+      exported `ANSIBLE_INVENTORY`; no playbook or role names a host, and only `tools/check host` (`tools/host`, over
+      the core in `lib/claude_vm/hosts/`, which never writes) knows a path.
+    - Its token's secret is one expression keyed on `inventory_dir`, never a helper variable; beside another host no
+      file a run reads may set what the defaults make from the run's host (the kind's `from_host`), and no VM is named
+      after another host or takes its address (`claude_hosts_other`).
+    - A line that says what to run on a VM ends with `claude_host_flag`
+      (`test_every_line_that_names_a_vm_names_its_host`); `tests/unit/test_hosts.py` and the `provision` scenario's
+      `second_host.yml` hold the rest.
     - The new engine's hosts are `fleet/hosts/<name>/`, read by `lib/claude_vm/fleet/hosts.py`; `host.yml` and its
       anchor hold no field of one computer's (`tests/unit/test_aw_fleet_hosts.py`) and are written by `hosts.write`
       alone (`tests/unit/test_aw_fleet_host_writer.py`,
@@ -428,117 +395,39 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       opens and what the tools keep for themselves: every VM's session notes show it and the security model renders
       it. `tests/unit/test_controller_writes.py` finds each row's write where it is made, and fails on a place its
       row does not name.
-    - The sixth: the `agent-warehouse` MCP server's entry in `~/.claude.json`, which only `just mcp` adds, through
-      `claude mcp add` (user scope, or local scope for `--project-dir`), and `just mcp --remove` takes out.
-    - The four: `~/.ssh/known_hosts`, the Proxmox host's key alone, which ssh adds on the first SSH to it - root's, or
-      the hop's where the VMs are reached through it - and never a
-      VM's; `~/.ssh/agent-warehouse.known_hosts` (`claude_ssh_known_hosts_file`, beside the managed config), every
-      VM's key, filed under the VM's identity, `agent-warehouse-<SMBIOS UUID>` from Proxmox, which every connection to
-      a VM names (`vm_ssh_args`: the file, `HostKeyAlias`, and `ForwardAgent=no` unless asked for); the managed SSH
-      config `~/.ssh/agent-warehouse.conf`
-      (plus one `Include` line at the top of `~/.ssh/config` that is added once and never removed), and the
-      checkout's own folder,
-      `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`
-      (`tools/env-run --data`: the Galaxy collections, and the Python environment when the user brings no
-      virtualenv), which `just clean env` deletes, and nothing beside it. Nothing else in `~/.ssh` is ever
-      edited. Through 1.x they were `~/.ssh/claude-on-proxmox.conf` and `.../claude-on-proxmox/checkouts/...`:
-      the first alias write moves the managed file, its block markers rewritten, before anything is read or
-      written (`claude_ssh_config_legacy_file`, the default's directory only, so a test's stays in its own), and
-      `just install` moves the checkout's folder (`tools/env-run --legacy-data`), making the environment in it
-      again; `just status` and the prune read the 1.x file while it is the one there, and `just clean env`
-      deletes a 1.x folder left behind. The Claude Code sessions `just destroy` saves go into the checkout's `.sessions/`, inside the repo,
-      unless the user points `destroy_sessions_dir` elsewhere.
-    - The fifth: when `code --list-extensions` lacks the Remote - SSH extension, `just code` and `just deploy`'s
-      window step run `code --install-extension ms-vscode-remote.remote-ssh` (`playbooks/tasks/vscode_check.yml`):
-      no other extension, and no VS Code setting.
-    - Every SSH write goes through `playbooks/tasks/ssh_config.yml`, which validates each write with `ssh -G` and
-      refuses an alias the user's own config names, a name or address that is not one plain word, and a name ssh
-      would take for another host (`ssh_alias_refusal`: one it reads as an address, one this machine reaches an
-      inventory host by, `claude_vm_inventory_names`, and a dot the person did not name, `claude_vm_names_chosen`).
-      Named, such a VM is refused before anything is created; fleet-wide it is left out, said, and the rest written.
-    - `guest_ipv4` accepts only what `ipaddress.IPv4Address` parses, because a newline and a `ProxyCommand`
-      after a valid address pass `ssh -G` and run on this machine, and never `0.0.0.0`, multicast or the
-      reserved range.
-    - A VM's host key is never filed or looked up by an address, which the VM reports, and never forgotten. Every
-      `add_host` that publishes a VM gives it `claude_vm_host_key_alias`, `ansible_ssh_common_args` from `vm_ssh_args`
-      (ssh, sftp and scp alike) and a shared connection's socket of its identity's own (`ansible_control_path`,
-      `vm_control_name`; `just status`'s too), so a VM that reports a sibling's address is refused there, never
-      riding the sibling's open connection; two VMs that report one address are both left out (`guest_addresses`).
-      Deleting a VM keeps its key: under an identity no VM made later has, it can only match that VM again, and
-      refuses any other given it. `~/.ssh/known_hosts` is never edited. The new engine files a machine's key
-      in the product's file, under its identity, through `lib/claude_vm/ssh/hostkeys.py` alone
-      (`tests/unit/test_aw_hostkeys.py`, [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
-    - A key kept there by address before 2.6 is copied in under the VM's identity once, before anything connects -
-      in check mode too, whose connections take keys on first use - by `playbooks/tasks/host_keys.yml`, which every
-      publisher and `just deploy --only ssh-config` import: then a comment, `# agent-warehouse carried <identity>`,
-      marks it done, so a key removed by hand is never put back. A VM the run created gets the mark alone. The
-      user's file is only read. That task refuses a VM whose effective `ansible_ssh_common_args` lost the
-      project's options (a host var or `-e` of the same name), destroy's too, and the golden build its build VM.
-      `tests/unit/test_host_keys.py` runs it for real.
-    - The alias block pins what a `Host *` of the user's could loosen: `ForwardAgent`, `CheckHostIP`,
-      `UpdateHostKeys` and `StrictHostKeyChecking accept-new` (stricter only, through `claude_ssh_options`, which
-      may set none of the others). A VM of the inventory's own (`claude_vm_discovery` off), whose address is the
-      inventory's, keeps its key where its connection does, on the user's file.
-    - A block is only ever written for a tagged VM and holds only what ssh reads, and its origin: one comment,
-      `# origin: <host>` (`claude_ssh_origin`), the host its VM was found on. Pruning removes blocks, never
-      VMs, and only this host's: a block recording another host is never pruned, re-pointed or removed by a run
-      against this one (`ssh_config_elsewhere`), and one with no record only while the checkout has one host.
-      The `Include` is added only when `ssh -G` says the user's config does not reach the managed file
-      yet, and never rewrites or changes the mode of the user's file.
+    - The four: `~/.ssh/known_hosts`, the Proxmox host's key alone, never a VM's and never edited;
+      `~/.ssh/agent-warehouse.known_hosts`, every VM's key under its identity, `agent-warehouse-<SMBIOS UUID>`, never
+      by its address and never forgotten; the managed SSH config `~/.ssh/agent-warehouse.conf`, plus one `Include` at
+      the top of `~/.ssh/config`, added once and never removed; and the checkout's own folder,
+      `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`, which `just clean env`
+      deletes. Nothing else in `~/.ssh` is ever edited. The fifth is
+      `code --install-extension ms-vscode-remote.remote-ssh`, no other extension and no setting; the sixth, the MCP
+      server's entry in `~/.claude.json`, which only `just mcp` adds. The sessions `just destroy` saves go into the
+      checkout's `.sessions/` unless `destroy_sessions_dir` points elsewhere.
+    - Every SSH write goes through `playbooks/tasks/ssh_config.yml`, validated with `ssh -G`, which refuses an alias the
+      user's own config names, a name or address that is not one plain word, and a name ssh would take for another
+      host (`ssh_alias_refusal`); `guest_ipv4` takes one IPv4 address alone, since a `ProxyCommand` after one passes
+      `ssh -G` and runs here. A block is written only for a tagged VM, and a run never prunes another host's.
+    - Every connection to a VM names the file, `HostKeyAlias` and `ForwardAgent=no` (`vm_ssh_args`) and a socket of
+      its identity's own; `playbooks/tasks/host_keys.yml` refuses a VM whose effective args lost them
+      (`tests/unit/test_host_keys.py`). The new engine files a machine's key in the product's file, under its identity,
+      through `lib/claude_vm/ssh/hostkeys.py` alone (`tests/unit/test_aw_hostkeys.py`,
+      [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
 - **Where this machine reaches the Proxmox host but not its VMs' network, every connection to a VM goes through the
   host's sshd, and never falls back to dialling the VM.** Read
   [§4.15](docs/architecture/lifecycle.md#415-playbookstasksvm_routeyml--through-the-proxmox-host) and
   [§7.17](docs/architecture/custom-code.md#717-libclaude_vmroutepy--how-this-machine-reaches-a-hosts-vms) first.
-    - `vm_ssh_route` is `direct`, `host` or `auto`: `host` where every address ssh dials for the Proxmox host (`ssh -G`
-      of its `ansible_host`, then that name's addresses here, at run time) is a tailnet one, `direct` otherwise. A rule
-      with no fallback either way: a hop that cannot be used stops the run, naming `vm_ssh_route: direct`. Read from a
-      `local.yml`, never a hosts file (`tools/check settings` refuses it anywhere in one, a `hosts.yaml` beside the
-      `hosts.yml` too); what `auto` makes of it is never kept
-      in `just status`'s snapshot, which keeps the setting as written; never inherited by another host, refused to the
-      MCP server's `settings_set`.
-    - The hop is the Proxmox host as Ansible's ssh plugin resolves it, or an account on it, `vm_ssh_jump` on the
-      host's own entry in `hosts.yml` alone - an account, never `user@host` - which `tools/check settings` refuses
-      anywhere else and `just settings` never writes. Every value of its command is held to one fixed set of
-      characters, never quoted (`lib/claude_vm/route.py`), and the VM's address to one IPv4 address: `-W
-      <address>:%p`, never `%h`. `ControlPath` and `ControlPersist` stay in the one word, or Ansible adds no
-      `ControlPath` of the VM's own. The literal `accept-new` is the playbooks' (`tasks/vm_route.yml`), handed to the
-      core, which `test_controller_writes.py` counts for the host's row.
-    - Every ssh run for the hop itself - `-O check`, the open, `-O stop`, the forward check - is the core's, under a
-      hard limit, reached from playbooks through the `vm_route` action, never a `command` task: an open that loses a
-      race never returns. The open is the connection's master or nothing (`ControlMaster=yes`: a client with `-N` asks
-      for a session on the host), with the keepalives that end it once its far side goes quiet; a socket file nothing
-      listens at ("Connection refused" to the check) is removed first, never one whose check ran out its time. Never
-      `-O exit` (it cuts another run's tasks), no `ansible_ssh_retries` (the Tailscale key goes once), and
-      `LogLevel=INFO` pinned, since ssh's words are read. The forward check alone runs at `VERBOSE`, where ssh says
-      its login is done (a forward ended before that is `stalled`, the login's, never the VM's silence), its words
-      read as at `INFO`; it reads ssh's exit status and standard error, and of what arrives on the forward only
-      whether it begins as an SSH banner, kept as a yes or no; it stops a run only on `administratively prohibited`
-      or ssh's own failure.
-    - Each publisher puts the VM in its group first, then imports `tasks/vm_route.yml` (the login if put off, one
-      forward), then its `add_host`: `vm_ssh_args`, the hop (`vm_hop`, made afresh, never in `claude_vm_ssh_given`),
-      what the VM is given, the hop in `vm_control_name`'s third argument, `claude_vm_ssh_via`; then
-      `tasks/host_keys.yml`, then `tasks/vm_route_held.yml`, which asks each VM's own ssh (`ssh -G -F /dev/null` and
-      its whole line, as its connection resolves it) which proxy it takes - the hop's command, word for word, or for a
-      VM given a jump some proxy, on its whole line and on its common and extra args alone - refusing any other before
-      anything connects, and makes sure of the shared connection. Never a second reading of ssh's arguments for that:
-      ssh reads spellings it would miss. `tests/unit/test_release.py` and `test_vm_route.py` hold every publisher to
-      it.
-    - A VM given a jump of its own (a `ProxyJump`, `-J` or a `ProxyCommand` other than `none` in what it is given)
-      gets no hop, decided per VM - destroy's too, which puts its VMs in `claude_vms` first, as the publishers do, to
-      read it. The jump must reach the lines sftp and scp are given too: one outside `ansible_ssh_common_args` is
-      refused unless `ansible_sftp_extra_args` and `ansible_scp_extra_args` hold it. The login is made at a run's
-      start only where what every host is given holds none.
-    - The later plays that reach the VMs at once make sure of the shared connection in one local task first,
-      `run_once`, delegated here, failing no host - the two after a serial sign-in among them, which may have waited
-      minutes on a person.
-    - The alias gains `ProxyJump` by the rule and `claude_ssh_options` alone, never through a hop that was not
-      checked: unusable, no alias is written through it, and only `just code` fails. Through the hop a VM is named by
-      its address (`claude_ssh_reach_domain`), and the session notes drop the row by address.
-    - Every harness and scenario that brings a Proxmox host pins `vm_ssh_route: direct` - `_pve_vars`,
-      `test_init_check.py`'s inventory, the two hosts' checkouts of `test_status_hosts.py` and `test_hosts.py`, the
-      scenarios' vars and the Vagrantfile: `auto` would ask this machine's ssh, through the developer's own config,
-      where it dials a test's host. `test_vm_route.py` reads back what each writes and fails if one stops; a test of
-      the route sets its own, its sockets in a directory of the test's.
+    - `vm_ssh_route` is read from a `local.yml` alone, never a hosts file, never inherited by another host, and refused
+      to the MCP server's `settings_set`. The hop is the hypervisor, an account on it at most (`vm_ssh_jump`), every
+      value of its command held to one fixed set of characters and the VM's address to one IPv4 address,
+      `-W <address>:%p`, never `%h` (`lib/claude_vm/route.py`).
+    - Every ssh run for the hop is the core's, under a hard limit, through the `vm_route` action, never a `command`
+      task: never `-O exit`, no `ansible_ssh_retries`, and nothing a VM sends on a forward decides the route.
+    - Each publisher imports `tasks/vm_route.yml` before its `add_host`, then `tasks/host_keys.yml` and
+      `tasks/vm_route_held.yml`, which asks each VM's own ssh which proxy it takes and refuses any other before
+      anything connects (`tests/unit/test_release.py`, `test_vm_route.py`).
+    - Every harness and scenario that brings a Proxmox host pins `vm_ssh_route: direct`, which `test_vm_route.py`
+      reads back: `auto` would ask the developer's own ssh config where it dials a test's host.
     - The new engine settles a run's route once, in `lib/claude_vm/engine/routes.py` alone, over `route.py` as it
       stands, and nothing dials a machine past a hop that cannot be used (`tests/unit/test_aw_routes.py`,
       [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)). The shared masters' directory
