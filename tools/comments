@@ -24,7 +24,7 @@ CAP = 5
 WORKAROUND = re.compile(r"\b(?:workaround|hack|for now|temporary|until|flaky|race|retry|sleep)\b", re.I)
 CODES = r"[A-Z]+[0-9]+(?:, ?[A-Z]+[0-9]+)*"
 DIRECTIVE = re.compile(
-    rf"(?:noqa: {CODES}|ruff: noqa: {CODES}|type: ignore\[[\w-]+(?:, ?[\w-]+)*\]|pragma: no cover"
+    rf"(?:noqa: {CODES}|ruff: noqa: {CODES}|(?:type|pyrefly): ignore\[[\w-]+(?:, ?[\w-]+)*\]|pragma: no cover"
     r"|fmt: (?:off|on|skip))\Z"
 )
 SECTION = re.compile(r"§(\d+(?:\.\d+)*)\Z")
