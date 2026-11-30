@@ -523,6 +523,35 @@ def test_a_listener_hears_each_event_in_order_and_the_record_keeps_what_an_agent
     assert heard[-1][1].time <= record["ended"] <= time.time()
 
 
+def test_each_listener_hears_an_event_before_the_record_keeps_it_even_one_that_raises(made) -> None:
+    """The record keeps an event once every listener has heard it, a listener that raised among them: a reader that
+    finds a wait in the record finds its line in the text log already, so the offset an agent's call returns at a
+    deploy's wait is past the wait's own line, and the next `job(id, since)` never says the wait again (I3a: macOS's
+    runner read the record between its write and the log's)."""
+    seen: list[object] = []
+
+    def reading(event: jobs.Event) -> None:
+        seen.append(made.read()["waiting"])
+
+    def raising(event: jobs.Event) -> None:
+        raise RuntimeError("a view whose terminal has gone")
+
+    made.listen(reading)
+    made.listen(raising)
+    with pytest.raises(RuntimeError, match="terminal has gone"):
+        made.emit("waiting", "alpha", "Approve this machine", page="tailscale")
+    waiting = made.read()["waiting"]
+    assert seen == [None] and waiting == {
+        "page": "tailscale",
+        "machine": "alpha",
+        "text": "Approve this machine",
+        "since": waiting["since"],
+    }
+    with pytest.raises(RuntimeError, match="terminal has gone"):
+        made.emit("waiting", "alpha", "")
+    assert seen == [None, waiting] and made.read()["waiting"] is None
+
+
 def test_a_string_with_escape_sequences_is_plain_in_the_record_and_to_a_listener(jobs_dir) -> None:
     job = _made(jobs_dir, command="aw deploy \x1b[31malpha\x1b[0m")
     try:

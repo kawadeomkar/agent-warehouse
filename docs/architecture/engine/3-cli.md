@@ -350,7 +350,8 @@ start, which the run takes out of its environment and writes as its job's starte
 job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s `jobs/`: each
 line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait for the person
 that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or `wait_seconds`.
-A wait returns the job's ID and the offset to go on from, `job(id, since)`; the end returns what the log said in the
+A wait returns the job's ID and the offset to go on from, `job(id, since)`, past the wait's own line, which the text
+log holds before the record names the wait (16.8's events); the end returns what the log said in the
 call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the call's error. A
 person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a run this server started by `aw cancel
 <job>` run as a child and left to end it, and a stop before the job is said is the starter's Ctrl-C; any other end of
