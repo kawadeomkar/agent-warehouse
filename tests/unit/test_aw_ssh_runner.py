@@ -32,6 +32,7 @@ from pathlib import Path
 
 import harness
 import pytest
+import test_aw_trials
 from aw_kit import searched_for
 from harness import REPO, repo_files
 from test_aw_layout import NEW
@@ -277,6 +278,26 @@ def test_a_machine_s_command_line_is_the_product_s_options_then_the_place_then_t
         ADDRESS,
         "printf '%s\\n' 'a b'",
     ]
+
+
+def test_the_trials_rig_gives_ssh_the_options_the_product_gives_a_machine_s(tmp_path) -> None:
+    # test_aw_trials.py's Sshd.words against options for a machine's Target with the same identity, file and key: the
+    # rig's own words (no configuration file, its key alone, no password, the port and the account) aside, they are
+    # one, so that the trials, which no gate runs, try what the product runs (review 133, item 3; review 139).
+    rig = test_aw_trials.Sshd(None, 2222, tmp_path, "dev", IDENTITY, tmp_path / "known_hosts")
+    target = _machine(tmp_path, identity_file=tmp_path / "user")
+    own = {"IdentitiesOnly=yes", "PasswordAuthentication=no"}
+    for forward in (False, True):
+        words = rig.words(forward)
+        assert words[:3] == [str(test_aw_trials.SSH), "-F", "/dev/null"], words
+        assert words[-4:] == ["-p", "2222", "-l", "dev"], words
+        options = [pair for pair in zip(words[3:-4:2], words[4:-4:2], strict=True) if pair[1] not in own]
+        product = runner.options(target, forward)
+        product = [
+            ("-o", "ControlPath=none") if value.startswith("ControlPath=") else (flag, value)
+            for flag, value in zip(product[::2], product[1::2], strict=True)
+        ]
+        assert options == product, (forward, options, product)
 
 
 def test_the_identity_file_then_the_hop_then_the_person_s_options_follow_the_product_s(tmp_path) -> None:
