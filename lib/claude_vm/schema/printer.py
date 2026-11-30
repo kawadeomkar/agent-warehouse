@@ -340,8 +340,19 @@ def line(
     """argv's line as one string a person pastes into a POSIX shell or zsh: each word a shell would read otherwise
     quoted (`quoted`), the program among them, a value given as --long=value quoted after its =, and a placeholder as it
     is."""
+    return _joined(_words(verb, values, host_flag, before, refused))
+
+
+def as_aw(named: Line) -> str:
+    """The line said writes for named, aw its first word however the program was started: the words an agent types in
+    any project, which a permission rule matches (§16.4)."""
+    words = _words(named.verb, named.values, named.host_flag, None, True)
+    return _joined([(PROGRAM, True), *words[1:]])
+
+
+def _joined(words: list[tuple[str, bool]]) -> str:
     out = []
-    for word, quote in _words(verb, values, host_flag, before, refused):
+    for word, quote in words:
         if not quote:
             out.append(word)
         elif word.startswith("-") and "=" in word:
