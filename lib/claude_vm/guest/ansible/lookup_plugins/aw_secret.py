@@ -16,7 +16,7 @@ TIMEOUT = 30
 MOST = 64 * 1024
 
 
-def ask(path, name):
+def ask(path: str, name: str) -> str:
     """The secret the run declared as name, asked over the socket at path: its value, a str."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as asking:
         asking.settimeout(TIMEOUT)
@@ -37,11 +37,13 @@ def ask(path, name):
 
 
 class LookupModule(LookupBase):
-    def run(self, terms, variables=None, **kwargs):
+    def run(  # pyrefly: ignore[bad-override]
+        self, terms: list[object], variables: dict[str, object] | None = None, **kwargs: object
+    ) -> list[object]:
         path = os.environ.get(VARIABLE, "")
         if not path or kwargs:
             raise AnsibleLookupError(f"aw_secret takes a name alone, from a run that names its socket in {VARIABLE}")
-        found = []
+        found: list[object] = []
         for name in terms:
             if not isinstance(name, str):
                 raise AnsibleLookupError("aw_secret takes a secret's name, a string")
