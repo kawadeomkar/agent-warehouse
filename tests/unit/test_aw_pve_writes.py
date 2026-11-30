@@ -403,11 +403,11 @@ def test_a_write_while_a_deletion_holds_the_vm_is_locked_and_tried_once(fleet) -
     assert len(fleet.sent("PUT", "nodes/pve/qemu/9020/config")) == 1
 
 
-def test_a_write_during_a_running_clone_is_denied_then_waits_for_the_clone(fleet) -> None:
+def test_a_write_during_a_running_clone_is_locked(fleet) -> None:
     """The engine's own clone joins the pool when its task ends, so until then its token holds nothing on the new VM
-    and Proxmox refuses it a write by its permission check (locks/new-vm-during-clone): Denied. Made a member while the
-    clone runs, as root may, the write waits for the clone to end (locks/during-clone), whose end changed the digest it
-    was read with: DigestMismatch, nothing written. Read again, it is taken."""
+    and Proxmox refuses it a write by its permission check, before the lock: Denied (locks/new-vm-during-clone). Made a
+    member while the clone runs, as root may, the write meets the clone's lock: Locked, which once the task has ended
+    is gone (the source's reading: no case of experiment 6 wrote to a new VM while it was cloned)."""
     with fleet.client() as client:
         _pve(fleet.base, "PUT", "fake/task-polls", polls=50)
         clone = client.clone("pve", 9000, 9020, "delta", ENGINE_POOL)
@@ -419,11 +419,11 @@ def test_a_write_during_a_running_clone_is_denied_then_waits_for_the_clone(fleet
         with pytest.raises(Denied):
             client.write_config(fleet.owned(9020), {"description": "early"})
         _pve(fleet.base, "PUT", "fake/pool-member", vmid=9020, pool=ENGINE_POOL)
-        with pytest.raises(DigestMismatch):
+        with pytest.raises(Locked) as locked:
             client.write_config(fleet.owned(9020), {"description": "early"})
+        assert (locked.value.vmid, locked.value.lock) == (9020, "clone") and "try again" in str(locked.value)
+        _pve(fleet.base, "PUT", "fake/task-end", upid=clone.upid)
         assert client.follow(clone).ok
-        read = client.config("pve", 9020)
-        assert read.lock == "" and read.description != "early"
         client.edit_config(fleet.owned(9020), lambda config: {"description": "landed"})
         assert client.config("pve", 9020).description == "landed"
 
