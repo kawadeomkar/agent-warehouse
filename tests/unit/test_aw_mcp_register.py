@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ from test_aw_mcp_server import _session, _text
 
 from claude_vm.cli import mcp_serve
 from claude_vm.engine import mcp
-from claude_vm.fleet import paths, record, sealed, vaultkey
+from claude_vm.fleet import overrides, paths, record, sealed, vaultkey
 
 NAME = "agent-warehouse"
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
@@ -443,6 +444,30 @@ def test_an_environment_with_no_mcp_sdk_is_refused(home, checkout, fleet):
     environ = {"PATH": f"/usr/bin{os.pathsep}/bin", "HOME": str(home)}
     sentence = f"error: the environment in {python.parent} has no MCP SDK. Run: aw install"
     assert _register(checkout, environ, str(python), show=True) == sentence  # mcp.6-1
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("vault_key_file", 1), ("vault_key_command", "a-command"), ("vault_key_command", ["a", 1])]
+)
+def test_a_key_setting_of_another_type_than_its_row_s_is_refused_before_the_vault_is_opened(
+    home, checkout, fleet, monkeypatch, name, value
+):
+    """engine/mcp.py narrows the two settings it hands vaultkey.open where it reads them, never passing on an object."""
+    resolve = overrides.resolve
+
+    def mistyped(*args, **kwargs):
+        values = resolve(*args, **kwargs)
+        return {**values, name: replace(values[name], value=value)}
+
+    monkeypatch.setattr(overrides, "resolve", mistyped)
+    monkeypatch.setattr(vaultkey, "open", lambda *args, **kwargs: pytest.fail("the vault was opened"))
+    environ = {"PATH": f"/usr/bin{os.pathsep}/bin", "HOME": str(home), paths.VARIABLE: str(home)}
+    sentence = (
+        "error: a run the server starts, with no terminal, could not open the fleet's vault: vault_key_file takes a"
+        " path and vault_key_command a list of words. Or name the file that holds its key: aw mcp --vault-key-file"
+        " <file>"
+    )
+    assert _register(checkout, environ, show=True, any_branch=True) == sentence
 
 
 def test_the_terminal_s_config_and_state_folders_are_recorded_where_they_are_not_the_defaults(home, checkout, fleet):
