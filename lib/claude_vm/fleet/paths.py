@@ -265,8 +265,8 @@ def _derived(root: Path, how: str, environ: Mapping[str, str], named: str, point
     for kept in (data / RELEASES, data / CHECKOUTS):
         if inside(root, kept):
             raise Refused(
-                f"{named} is {root}, inside {kept}, the installed program's, which aw install or a cleanup may remove:"
-                f" give the fleet a folder outside it ({VARIABLE}, or fleet_home in client.yml)"
+                f"{named} is {root}, inside {kept}, the installed program's, which install replaces and a cleanup"
+                f" removes: give the fleet a folder outside it ({VARIABLE}, or fleet_home in client.yml)"
             )
     if _same(root, config):
         # The installed program's own home, however it was reached or spelled: its state and its key are its own
