@@ -1074,7 +1074,8 @@ the stand-in machines printing a summary line each and the NEXT STEPS block in t
 host where the fleet has two; and the order of the engine's matters beside today's.
 
 **The agents' server registered: `mcp.py`.** `aw mcp` (card I6) is today's `just mcp` in Python: it registers the
-agents' server over the program, `tools/aw-mcp` (16.3), through Claude Code's own command line, `claude mcp add
+agents' server over the program, `tools/aw-mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
+the installed program an entry of its own, through Claude Code's own command line, `claude mcp add
 --scope user --transport stdio agent-warehouse -- <python> -I tools/aw-mcp <arguments>` (local scope, that one
 project's, with `--project-dir`, from its repository's root), and the product writes nothing in `~/.claude.json`
 itself. Every value the server needs is an argument of the registered command, never an environment variable, which a
@@ -1087,10 +1088,15 @@ given `--vault-key-file`, and the terminal's config and state folders where they
 not a file; the server gives it to each run as `AGENT_WAREHOUSE_VAULT_KEY_FILE` (16.9), and one exported in the shell
 at registration is read for nothing. Its checks are today's, in today's order and in `aw`'s words: a folder for
 `--project-dir`, `claude` on `PATH` (but for `--show`), the MCP SDK in the interpreter's environment, Claude Code
-2.1.309 or later, a checkout on `main` with no tracked change unless `--any-branch`, which only a checkout takes; and
+2.1.309 or later, a checkout on `main` with no tracked change unless `--any-branch`; and
 one changed: where a run with no terminal could not open the vault (16.9's `vaultkey.open`, with `--vault-key-file` as
 its one override), it registers nothing, in one sentence that says the store's own and names `--vault-key-file`. A
-registration of the name is replaced, the entry read back with `claude mcp get`, and Claude Code's permission rules
-printed with `aw`'s commands; `--show` prints the command and an entry for Claude Desktop and registers nothing,
-`--remove` takes the entry out. `tests/unit/test_aw_mcp_register.py` carries `tests/unit/test_mcp_register.py`'s
-cases against a stand-in `claude`, each refusal by its sentence, and starts the server from the recorded command.
+release (`release.json`, `fleet/paths.py`'s `kind`) is a clone of its tag, its HEAD detached: it registers with no
+branch check, the server's branch guard (16.3) passes it by, and `--any-branch` is refused from it, with nothing left
+for it to allow, in a sentence that names `aw mcp` without it. A registration of the name is replaced, the entry read
+back with `claude mcp get`, and Claude Code's permission rules printed with `aw`'s commands, `aw` however it was started
+(`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
+entry for Claude Desktop and registers nothing, `--remove` takes the entry out. `tests/unit/test_aw_mcp_register.py`
+carries `tests/unit/test_mcp_register.py`'s cases against a stand-in `claude`, each refusal by its sentence, starts the
+server from the recorded command, runs a changing tool's call from a registered release past the guard and refuses one
+from a checkout off `main`, and prints the rules for `aw` from `./aw`.

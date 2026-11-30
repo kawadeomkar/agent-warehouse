@@ -167,7 +167,13 @@ def _branch(asked: Asked, root: Path, environ: Mapping[str, str]) -> None:
 
     if paths.kind(root) != "checkout":
         if asked.any_branch:
-            raise Refused("error: --any-branch lets the server run a checkout on any branch: this is a release's")
+            raise Refused(
+                said(
+                    "error: --any-branch lets the server run a checkout on any branch: this is a release's, which the"
+                    " server runs at its tag with no branch guard. Run {mcp} without it",
+                    {"mcp": Line("mcp")},
+                )
+            )
         return
     if asked.any_branch:
         return
@@ -299,8 +305,8 @@ def _add(
 
 def _rules() -> str:
     tool = [f'"mcp__{NAME}__{name}"' for name in (*READS, *ASKED)]
-    bash = [said('"Bash({line}:*)"', {"line": Line(verb, host_flag="")}) for verb in BY_HAND]
-    by_hand = {"destroy": Line("destroy", host_flag=""), "settings": Line("settings")}
+    by_hand = {"destroy": printer.as_aw(Line("destroy", host_flag="")), "settings": printer.as_aw(Line("settings"))}
+    bash = [f'"Bash({by_hand[verb]}:*)"' for verb in BY_HAND]
     intro = said(
         "\nClaude Code's permission rules decide what runs unasked: without an ask rule, auto mode alone decides\n"
         "whether an agent deploys, signs in or opens a VM. These let the tools that only read run, ask before the\n"
