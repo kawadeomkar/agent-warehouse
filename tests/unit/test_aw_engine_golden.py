@@ -40,8 +40,8 @@ from claude_vm.pve.client import FILE, Locked, Proxmox, TaskFailed, TaskTimedOut
 from claude_vm.secret import Secret
 
 EACH_WORKER = {"pki"}
-JOB = "20261128T120000-golden-run"
-ANOTHER_JOB = "20261128T115900-another-run"
+JOB = "2026112812000001"
+ANOTHER_JOB = "2026112811590002"
 NOW = "2026-11-28T12:00:00Z"
 JUST_NOW = "2026-11-28T11:59:00Z"
 LONG_AGO = "2026-11-01T00:00:00Z"

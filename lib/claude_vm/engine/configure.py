@@ -73,7 +73,7 @@ from ..secret import Secret
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import aliases, fleet, record, report, routes
+from . import aliases, claims, fleet, record, report, routes
 
 if TYPE_CHECKING:
     from ..guest.layer2 import step as steps
@@ -158,15 +158,18 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What a configure asks: its parts, in CONFIGURE_ROLES' order (every one where --tags named none), whether a
-    stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), and the
-    fingerprint of the key --remove-key takes off each VM's account, "" for none."""
+    stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the
+    fingerprint of the key --remove-key takes off each VM's account, "" for none, and --take-over (claims.take)."""
 
     parts: tuple[str, ...] = CONFIGURE_ROLES
     start: bool = False
     remove_key: str = ""
+    take_over: bool = False
 
     @classmethod
-    def read(cls, tags: object = None, start: object = False, remove_key: object = None) -> Plan:
+    def read(
+        cls, tags: object = None, start: object = False, remove_key: object = None, take_over: object = False
+    ) -> Plan:
         """The plan of --tags' value as the one check holds it (roles separated by single commas, each one of
         CONFIGURE_ROLES): every part where it names none; and --remove-key's fingerprint, held (guest/keys.py)."""
         named = [part for part in str(tags or "").split(",") if part]
@@ -175,7 +178,7 @@ class Plan:
             raise ValueError(f"--tags may name only {', '.join(CONFIGURE_ROLES)}")
         parts = tuple(part for part in CONFIGURE_ROLES if part in named) if named else CONFIGURE_ROLES
         removing = keys.held(remove_key) if remove_key not in (None, "") else ""
-        return cls(parts=parts, start=start is True, remove_key=removing)
+        return cls(parts=parts, start=start is True, remove_key=removing, take_over=take_over is True)
 
     @property
     def system_parts(self) -> tuple[str, ...]:
@@ -267,7 +270,8 @@ class Failures:
 @dataclasses.dataclass(eq=False)
 class Configuring:
     """One VM's configure in one run: the run's context, the host, the route, what the run asks, the target as the
-    run's read found it, the failures heard, and the rules its alias is written by (None: none is)."""
+    run's read found it, the failures heard, the rules its alias is written by (None: none is), and the run's line on
+    it (claims.this)."""
 
     ctx: Context
     host: fleet.Host
@@ -276,6 +280,8 @@ class Configuring:
     target: fleet.Target
     failures: Failures
     rules: aliases.Rules | None = None
+    mine: claims.Claim | None = None
+    claimed: bool = False
     ended_as: str = "configured"
     stage: str = ""
     home: str = ""
@@ -403,6 +409,8 @@ class Configuring:
             raise Failed(f"{self.name}: {one_line(str(error), None)}") from None
 
     async def _configure(self) -> None:
+        import asyncio
+
         self.ctx.job.redact(*self.secrets)
         target = self.target
         found = target.record
@@ -410,19 +418,32 @@ class Configuring:
         if found is None or not found.provisioned or found.stage == "cloning":
             filled = {"name": self.name, "provision": self.provision_line(), "line": self.line()}
             raise Failed(said(NOT_PROVISIONED, filled))
-        if not target.running:
-            if not self.plan.start:
-                start = self.provision_line(start=True)
-                filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
-                left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
-                report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
-                self.ended_as = "left stopped"
-                return
-            await self._start()
+        if not target.running and not self.plan.start:
+            start = self.provision_line(start=True)
+            filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
+            left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
+            report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
+            self.ended_as = "left stopped"
+            return
         # Before anything connects to it: its key filed under its identity, which the route's Target is checked
         # against (runner.KNOWN_HOSTS), or the line that files it.
+        layer1.key_filed(runner.KNOWN_HOSTS, target.identity, self.name, self.host.host_flag, keyed=found.keyed)
+        await self._claim()
+        cut = False
+        try:
+            await self._change(found)
+        except asyncio.CancelledError:
+            cut = True
+            raise
+        finally:
+            if not cut:
+                await self._give_back()
+
+    async def _change(self, found: record.Record) -> None:
+        target = self.target
+        if not target.running:
+            await self._start()
         keyed = found.keyed
-        layer1.key_filed(runner.KNOWN_HOSTS, target.identity, self.name, self.host.host_flag, keyed=keyed)
         reached = await self._reach()
         await self._remove_key(reached)
         ran = [*await self._system(reached, self.plan.system_parts)]
@@ -443,6 +464,31 @@ class Configuring:
         finally:
             self._say_late()
         self.ended_as = f"configured, {self.stage}" if self.stage else "configured"
+
+    async def _claim(self) -> None:
+        """The run's line written on the VM by machine_claims' rule (claims.take), and another computer's line met said;
+        Failed, the VM's, where the rule stands this run back."""
+        owned, mine = self.target.owned, self.mine
+        assert owned is not None and mine is not None
+        rule, over = str(self.values["machine_claims"]), self.plan.take_over
+        try:
+            met = await self.call(claims.take, self.host.client, owned, mine, rule, over)
+        except claims.Claimed as claimed:
+            raise Failed(claims.said(self.name, claimed.met, rule, over, self.line(take_over=True))) from None
+        self.claimed = met is None or over
+        if met is not None:
+            report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.line(take_over=True)), "")
+
+    async def _give_back(self) -> None:
+        """The run's line cleared from the VM (claims.give_back), but after a stop, which sends nothing more."""
+        owned, mine = self.target.owned, self.mine
+        if not self.claimed or self.ctx.cancelled.is_set() or owned is None or mine is None:
+            return
+        try:
+            await self.call(claims.give_back, self.host.client, owned, mine)
+        except (ProxmoxError, TransportError, record.Unreadable, record.TooLong, ValueError) as error:
+            text = f"{self.name}: this run's line was left in its record: {fleet.sentence(error)}"
+            report.say(self.ctx, self.key, "vm", text, "")
 
     def _say_late(self) -> None:
         """Tailscale's failure said, with the line that retries it, once the steps after it ended, well or not."""
@@ -705,9 +751,10 @@ async def configure(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
     failures = Failures()
     ctx.job.listen(failures)
     rules = aliases.Rules.of(host, names, through=route.through) if host.aliases else None
-    configurings = [Configuring(ctx, host, route, plan, target, failures, rules) for target in requested.targets]
-    if not configurings:
+    if not requested.targets:
         return ()
+    mine = await asyncio.to_thread(claims.this, ctx.job)
+    configurings = [Configuring(ctx, host, route, plan, target, failures, rules, mine) for target in requested.targets]
     await route.ready()
     async with asyncio.TaskGroup() as group:
         tasks = [group.create_task(each.run()) for each in configurings]

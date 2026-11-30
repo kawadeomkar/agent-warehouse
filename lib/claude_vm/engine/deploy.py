@@ -8,7 +8,8 @@ configure` (the one check's deploy.7 refuses it alone). A bare deploy, the whole
 builds it, G10, and so is `--check` (G20), so that each of those cards adds its own branch here and G10 composes
 them. `--remove-key` (F8) is a configure's alone: its key is taken off each VM's account
 first (guest/keys.py), and refused before the run where `vm_ssh_public_keys` lists it, which the next configure would
-put back, or where this computer's ssh offers it, which the run may be using.
+put back, or where this computer's ssh offers it, which the run may be using. `--take-over` (G22) puts this run's line
+in place of another computer's on each VM a provision or a configure changes (engine/claims.py).
 
 Before the run: the size and the repositories held, the host chosen (fleet/hosts.py's reach) and the settings read for
 its locks: each VM's lock under the fleet's shared, the default VM's where a provision names none; a configure that
@@ -46,8 +47,6 @@ if TYPE_CHECKING:
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # Each stage not built yet, by --only's value, and the card that builds it; a bare deploy's (None) is the whole chain.
 NOT_YET = {None: "G10"}
-# Each option of deploy's not built yet, by its field, the option as typed, and the card that builds it.
-OPTIONS_NOT_YET = {"take_over": ("take-over", "L25")}
 # The card that builds deploy's dry run, --check.
 CHECK_CARD = "G20"
 STAGE = "provision"
@@ -83,11 +82,6 @@ def not_yet(values: Mapping[str, object]) -> str | None:
             "error: {line} is not built yet (card {card} builds it)",
             {"line": Line("deploy", {"check": True}, host_flag=""), "card": CHECK_CARD},
         )
-    for field, (option, card) in OPTIONS_NOT_YET.items():
-        if values.get(field) not in (None, False, ""):
-            return said(
-                "error: deploy's --{option} is not built yet (card {card} builds it)", {"option": option, "card": card}
-            )
     only = stage_of(values)
     if values.get("remove_key") not in (None, "") and only != configure.STAGE:
         return said(
@@ -145,7 +139,9 @@ def deploy(run: Any, **values: object) -> int:
     words = tuple(str(word) for word in getattr(run, "set", ()) or ())
     try:
         size = create.Size.read(values.get("cores"), values.get("memory"), values.get("disk"))
-        configuring = configure.Plan.read(values.get("tags"), values.get("start"), values.get("remove_key"))
+        configuring = configure.Plan.read(
+            values.get("tags"), values.get("start"), values.get("remove_key"), values.get("take_over")
+        )
         repos = tuple(name for name in str(values.get("repos") or "").split(",") if name)
         home = paths.home(PROGRAM_ROOT, environ)
         asked = model.Request(host=str(values.get("host") or ""), names=names)
@@ -184,7 +180,11 @@ def deploy(run: Any, **values: object) -> int:
     starter = detached.starter() if away else {"kind": "terminal"}
     # The agent's mark is the job's starter's (runs/job.py's STARTERS): mcp, which only card I's server starts.
     plan = create.Plan(
-        size=size, repos=repos, start=values.get("start") is True, made_by_agent=starter["kind"] == "mcp"
+        size=size,
+        repos=repos,
+        start=values.get("start") is True,
+        made_by_agent=starter["kind"] == "mcp",
+        take_over=values.get("take_over") is True,
     )
     verbosity = getattr(run, "verbosity", 0)
     # The host the run reaches, named on its line where the fleet has more than one and --host did not name it.

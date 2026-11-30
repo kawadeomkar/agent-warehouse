@@ -24,7 +24,8 @@ nothing until `init` runs in it, which is the isolation the checkout guard keeps
 Under the home, `client.yml` is the computer's own settings and never travels, and `fleet/` is what a person copies to
 a second computer: `hosts/<name>/`, `settings.yml`, `machines.yml`, `vault.age` and `fleet.json`. `OWN` names the four
 names at the top, `client.yml`, `fleet`, `state` and `vault-key`, and `BENEATH_STATE` the names beneath the state
-folder that `jobs_dir`, `locks_dir`, `logs_dir` and `status_cache` return: `jobs`, `locks`, `logs` and `status`.
+folder that `jobs_dir`, `locks_dir`, `logs_dir`, `status_cache` and `computer_file` return: `jobs`, `locks`, `logs`,
+`status` and `computer`, this computer's own ID (`runs/computer.py`, 16.4's `claims.py`).
 `control_dir()` is the one shared control directory of every SSH connection, Ansible's `~/.ansible/cp`, which today's
 hop and `just status` use, and the same for every fleet on the computer.
 
