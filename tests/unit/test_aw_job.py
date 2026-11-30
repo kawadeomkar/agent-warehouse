@@ -605,6 +605,51 @@ def test_an_end_at_once_inside_the_record_s_write_leaves_the_machine_unended_for
     assert made.unended() == []
 
 
+@pytest.mark.parametrize("raised", [RuntimeError("a view's error"), KeyboardInterrupt()], ids=["error", "Abandoned"])
+def test_a_listener_s_error_is_raised_from_the_record_s_own_where_the_record_s_write_fails_too(
+    made, monkeypatch, raised
+) -> None:
+    """A listener's error, the view's held second Ctrl-C (the ladder's Abandoned) among them, is the one emit raises
+    where the record's write then fails as well, the write's error its cause: neither is lost (I3a, review 144's
+    finding 1)."""
+
+    def raising(event: jobs.Event) -> None:
+        raise raised
+
+    def full(*args, **kwargs) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    made.emit("stage", "alpha", "provision")
+    made.listen(raising)
+    monkeypatch.setattr(jobs.store, "replace", full)
+    with pytest.raises(type(raised)) as caught:
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert caught.value is raised
+    assert isinstance(caught.value.__cause__, OSError) and caught.value.__cause__.errno == errno.ENOSPC
+
+
+def test_an_end_at_once_just_after_the_record_s_write_gives_the_machine_no_second_end(made, monkeypatch) -> None:
+    """An end at once raised once the record has kept a machine's end, before the run remembers it, leaves the machine
+    out of what the run's end at once ends: the record already holds its end, which a second (runs/attached.py's
+    UNENDED) would replace, so `aw job`, `logs` and an agent would read `cancelled` for a machine whose own end said
+    otherwise (I3a, review 144's finding 2)."""
+    made.emit("stage", "alpha", "provision")
+    written = jobs.store.replace
+
+    def cut(*args, **kwargs) -> None:
+        written(*args, **kwargs)
+        monkeypatch.setattr(jobs.store, "replace", written)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(jobs.store, "replace", cut)
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "deleted", outcome="succeeded")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "succeeded", "stage": "provision", "why": "deleted"}
+    }
+    assert made.unended() == []
+
+
 def test_a_string_with_escape_sequences_is_plain_in_the_record_and_to_a_listener(jobs_dir) -> None:
     job = _made(jobs_dir, command="aw deploy \x1b[31malpha\x1b[0m")
     try:
