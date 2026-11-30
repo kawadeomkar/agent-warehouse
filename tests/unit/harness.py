@@ -51,6 +51,7 @@ import ssl
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import urllib.parse
@@ -522,6 +523,13 @@ def _default_signals() -> None:
     """In a child, before it starts: the interrupts back to their defaults, whatever the run's launcher ignored."""
     for signum in INTERRUPTS:
         signal.signal(signum, signal.SIG_DFL)
+
+
+def pytest_command(folder: Path, *words: str) -> list[str]:
+    """The command line of a pytest a test starts, the one way a test starts one: this Python's, with no cache and
+    --basetemp a new folder made in folder, the test's own, then words."""
+    temp = tempfile.mkdtemp(prefix="basetemp-", dir=folder)
+    return [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--basetemp", temp, *words]
 
 
 def _drain(master: int, deadline: float) -> bytes:
