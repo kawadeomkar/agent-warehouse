@@ -1205,11 +1205,34 @@ def test_a_new_vm_s_rrddata_is_proxmox_s_error_until_pvestatd_has_seen_it(fleet:
 
 def test_a_path_is_read_as_proxmox_reads_one_decoded_then_split(fleet: str) -> None:
     """Card B28's spellings: a doubled /, an encoded / or a newline at the end reach the configuration, as Proxmox's
-    router reads them; ;params on the last part reaches nothing."""
+    router reads them; ;params on the last part reaches nothing, and writes nothing (review 134)."""
     for spelling in ("nodes/pve/qemu/9012//config", "nodes/pve/qemu/9012%2Fconfig", "nodes/pve/qemu/9012/config%0A"):
         assert _ok(fleet, "GET", spelling)["name"] == "gamma", spelling
-    status, said = _call(fleet, "GET", "nodes/pve/qemu/9012/config;x")
-    assert (status, said) == (501, SAID["NOT_IMPLEMENTED"].format(method="GET", path="/nodes/pve/qemu/9012/config;x"))
+    for method, sent in (("GET", {}), ("PUT", {"name": "written"})):
+        status, said = _call(fleet, method, "nodes/pve/qemu/9012/config;x", **sent)
+        not_routed = SAID["NOT_IMPLEMENTED"].format(method=method, path="/nodes/pve/qemu/9012/config;x")
+        assert (status, said) == (501, not_routed), method
+    assert _ok(fleet, "GET", "nodes/pve/qemu/9012/config")["name"] == "gamma"
+
+
+def test_a_form_is_read_as_pve_http_server_reads_one(fleet: str) -> None:
+    """Review 12, A28.md: a body's and a query's fields split on & or ;, each value cut at its next unescaped =, as
+    decode_urlencoded splits them; an escaped = is the value's."""
+    config = "nodes/pve/qemu/9012/config"
+    raw = urllib.request.Request(
+        f"{fleet}/api2/json/{config}?description=left=right;tags=one",
+        data=b"name=first=second;onboot=0&net1=virtio%3DAA:BB,bridge%3Dvmbr0",
+        method="PUT",
+        headers={"Authorization": f"PVEAPIToken={TODAYS[0]}={TODAYS[1]}"},
+    )
+    unverified = ssl.create_default_context()
+    unverified.check_hostname = False
+    unverified.verify_mode = ssl.CERT_NONE
+    with urllib.request.urlopen(raw, timeout=10, context=unverified) as answer:
+        assert answer.status == 200
+    written = _ok(fleet, "GET", config)
+    assert (written["description"], written["tags"], written["name"]) == ("left", "one", "first")
+    assert (written["onboot"], written["net1"]) == ("0", "virtio=AA:BB,bridge=vmbr0")
 
 
 @pytest.mark.parametrize(
@@ -1286,6 +1309,8 @@ def test_a_clone_takes_a_storage_its_node_has_and_another_node_where_its_storage
         ({"target": "pve2"}, SAID["DISK_NOT_SHARED"].format(node="pve2")),
     ]:
         assert _call(fleet, "POST", CLONE, newid=9022, name="refused", full=1, **given) == (500, said), given
+    linked = _call(fleet, "POST", CLONE, newid=9022, name="refused", full=0, storage="local-lvm")
+    assert linked == (500, SAID["LINKED_STORAGE"])
     assert _call(fleet, "GET", "nodes/pve/qemu/9022/config")[0] == 500
 
 
@@ -1678,6 +1703,8 @@ def test_a_write_is_held_to_its_declared_check_before_no_options_specified_and_a
     assert _call(base, "PUT", config, token) == refused
     engine_grant(base, "/vms/9011", "VM.Config.CDROM")
     assert _call(base, "PUT", config, token, digest="0" * 40) == (SAID["NO_OPTIONS_STATUS"], SAID["NO_OPTIONS"])
+    # Review 12, A28.md: delete=0 is none to update_vm_api's !$delete_str.
+    assert _call(base, "PUT", config, token, delete="0") == (SAID["NO_OPTIONS_STATUS"], SAID["NO_OPTIONS"])
 
 
 def test_a_clone_that_names_no_storage_is_held_on_every_storage_its_source_s_disks_are_on(tmp_path: Path) -> None:
@@ -1685,7 +1712,7 @@ def test_a_clone_that_names_no_storage_is_held_on_every_storage_its_source_s_dis
     for base, token in _enforced(tmp_path, storage=False):
         _ok(base, "PUT", "nodes/pve/qemu/9000/config", efidisk0="tank:vm-9000-disk-1,size=4M")
         engine_grant(base, "/storage/local-lvm", "Datastore.AllocateSpace")
-        for linked in ({}, {"full": 0, "storage": "local-lvm"}):
+        for linked in ({}, {"full": 0}):
             said = _refused("/storage/tank", "Datastore.AllocateSpace")
             sent = _call(base, "POST", CLONE, token, newid=9021, name="two", pool=ENGINE_POOL, **linked)
             assert sent == said, linked

@@ -1335,8 +1335,9 @@ def digestless(directory: Path) -> list[dict]:
 
 def _pve_engine(base: str, directory: Path) -> None:
     """The new engine's objects in the fake at base, made as an administrator makes them, the role holding what the
-    engine's table needs on its pool (privileges.needed); the token's ID and secret, which Proxmox says once, kept in
-    directory/pve/engine-token.json for engine_token."""
+    engine's table needs on its pool (privileges.needed), not init's other grants (engine/access.py's objects), which
+    a test makes with engine_grant where it needs one, so that a grant's absence is a test's to choose; the token's
+    ID and secret, which Proxmox says once, kept in directory/pve/engine-token.json for engine_token."""
     from claude_vm.pve import privileges
 
     full_id = f"{ENGINE_USER}!{ENGINE_TOKEN}"

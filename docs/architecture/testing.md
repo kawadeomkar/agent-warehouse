@@ -1066,7 +1066,7 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   (`vms`, `storage`, `delete`, `allow-move`, every one checked before any is written), `DELETE /pools?poolid=` of an
   empty pool, and the deprecated `/pools/<poolid>` forms; a refusal is a 500 with Proxmox's sentence after its label.
   A pool a guest is a member of exists made or not, as before; the fake refuses a VMID it holds no guest for, which
-  Proxmox would take, since it keeps a guest's pool on the guest.
+  Proxmox's source would take (experiment 6 put no such VMID in a pool), since it keeps a guest's pool on the guest.
 - Users, roles, ACL entries and tokens are made as pve-access-control's API answers: `POST /access/users`,
   `POST /access/roles`, `PUT /access/acl` (no groups), and `POST /access/users/<userid>/token/<tokenid>`, with
   `privsep` 1 unless given, answering `info`, `value` and `full-tokenid`; `PUT` on the same path changes it, and with
@@ -1112,14 +1112,16 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   recorded in `decided.log`, by its index in the table, which the client's both-ways test holds every row to;
   `tests/unit/test_aw_fake_pve.py` holds the log itself, whole, request by request, so a row logged and not decided fails.
   A declared check is answered as Proxmox answers it, 403 first, before the parameters are verified and before the
-  request goes to its node, so a request to a node that is down gets its 595 only past its declared check. What
-  Proxmox checks in a method's code instead (a configuration write's keys, a clone's and a resize's storage, a pool by
-  its `poolid`, another's task) is a 403 here where Proxmox's schema would answer a 400 first; the client refuses a
-  malformed name before sending it. A request for an object that does not exist is answered as Proxmox answers it,
+  request goes to its node, so a request to a node that is down gets its 595 only past its declared check (the
+  source's reading: experiment 6's host had one node). What Proxmox checks in a method's code instead (a configuration
+  write's keys, a clone's and a resize's storage, a pool by its `poolid`, another's task) is a 403 here where
+  Proxmox's schema would answer a 400 first; the client refuses a malformed name before sending it. A request for an object that does not exist is answered as Proxmox answers it,
   the privilege checked first there too (`Pool.pm` checks `Pool.Audit` on the pool before it says the pool does not
   exist); a request to a node the cluster does not have is the 403 on that node's path, to a token without
   `Sys.Audit` there. The path is read as Proxmox's router reads one, decoded whole, then split, an empty part dropped,
-  and a form's fields are split on `&` or `;`; a value cut at `=` and `delete=0` are read as before.
+  and a form, a body's or a query's, as `decode_urlencoded` reads one: its fields split on `&` or `;`, each value cut
+  at its next `=`; `delete=0` deletes nothing, as `update_vm_api` reads it. A linked clone that names a storage is
+  `clone_vm`'s 500, `parameter 'storage' not allowed for linked clones` (`LINKED_STORAGE`), the source's reading.
 - Whatever enforcement says, a made token is answered two refusals of Proxmox's own that today's tokens are not:
   `/cluster/resources` asked for a type its schema does not hold - `pool`, which an answer names but a request may not
   ask for - is a 400 with the schema's words under the parameter's name (`ENUM_REFUSED`), and a configuration's `PUT`
