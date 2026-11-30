@@ -527,16 +527,19 @@ def _default_signals() -> None:
 
 def pytest_command(folder: Path, *words: str) -> list[str]:
     """The command line of a pytest a test starts, the one way a test starts one: this Python's, with no cache and
-    --basetemp a new folder made in folder, the test's own, then words. Raises ValueError for a folder in the checkout,
-    or words that name a --basetemp or bring the cache back."""
+    --basetemp a new folder made in folder, the test's own, then words. Raises ValueError, naming what it refuses, for
+    a folder in the checkout, or words that name a --basetemp, an @file of words or the cache."""
     plugins = [word[2:].lstrip("=") for word in words if word.startswith("-p") and word != "-p"]
     plugins += [after for word, after in zip(words, words[1:], strict=False) if word == "-p"]
-    taken = [word for word in words if word == "--basetemp" or word.startswith("--basetemp=")]
+    taken = [word for word in words if word == "--basetemp" or word.startswith(("--basetemp=", "@"))]
     taken += [plugin for plugin in plugins if "cacheprovider" in plugin and not plugin.startswith("no:")]
-    if taken or Path(folder).resolve().is_relative_to(REPO.resolve()):
-        raise ValueError(f"a child pytest's folder is its test's own, never {folder} nor {taken}")
+    if taken:
+        raise ValueError(f"a child pytest takes no words of its own for its folder or its cache: {taken}")
+    if Path(folder).resolve().is_relative_to(REPO.resolve()):
+        raise ValueError(f"a child pytest's folder is its test's own, never {folder}, in the checkout")
     temp = tempfile.mkdtemp(prefix="basetemp-", dir=folder)
-    return [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--basetemp", temp, *words]
+    blocked = ["-p", "no:cacheprovider", "-p", "no:_pytest.cacheprovider"]
+    return [sys.executable, "-m", "pytest", *blocked, "--basetemp", temp, *words]
 
 
 def _drain(master: int, deadline: float) -> bytes:
