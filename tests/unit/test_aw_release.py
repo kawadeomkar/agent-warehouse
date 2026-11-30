@@ -720,3 +720,35 @@ def test_a_stop_after_the_release_whose_end_is_not_known_is_never_followed_by_a_
     said = _reports(heard)
     assert f"{NOT_RESUMED} ({destroy.STOP_UNKNOWN}): run {CONFIGURE} to start it." in said, said
     assert _remote_control_next(heard) == [CONFIGURE], _remote_control_next(heard)
+
+
+def test_a_body_ended_once_its_pause_has_ended_starts_again_what_the_pause_stopped(
+    fake, stand, api, job, heard, monkeypatch
+):
+    """Review 174's low: the run ended at once after the pause's work had ended, before the release read it: what it
+    stopped is known, so it is started again, and nothing said."""
+    alpha = _signed_in(stand, monkeypatch)
+    kept: list = []
+    pausing: list = []
+    real = runner.run
+    real_raced = destroy._raced
+
+    async def pause(job, target, words, *rest, **kwargs):
+        if destroy.PAUSE_UNITS in words:
+            pausing.append(True)
+        return await real(job, target, words, *rest, **kwargs)
+
+    async def raced(ctx, work, what):
+        work = asyncio.ensure_future(work)
+        await asyncio.wait({work})
+        if pausing:
+            pausing.clear()
+            kept[1].cancel()
+            await asyncio.sleep(60)
+        return await real_raced(ctx, work, what)
+
+    monkeypatch.setattr(runner, "run", pause)
+    monkeypatch.setattr(destroy, "_raced", raced)
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, kept=kept) == "cancelled at once"
+    assert ALPHA in fake.listed() and _systemctl(alpha) == PAUSED_AND_BACK, _systemctl(alpha)
+    assert NOT_RESUMED not in _reports(heard) and _remote_control_next(heard) == []

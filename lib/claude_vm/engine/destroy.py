@@ -170,6 +170,7 @@ NOT_RESUMED = (
 PAUSE_CUT = "its pause outlasted the run's stop by {seconds:g} s, so what it stopped is not known"
 ENDED = "the run was ended before it"
 STOP_UNKNOWN = "its stop's end could not be read, so whether it still runs is not known"
+START_UNKNOWN = "its start was sent and no answer came, so it may run once that start ends"
 
 
 class Failed(Exception):
@@ -209,6 +210,16 @@ class Paused:
     def forget(self) -> None:
         self.units.clear()
         self.unknown = ""
+
+
+@dataclasses.dataclass
+class Started:
+    """A VM this run started for its save or its release, its start's task, and whether that start was, or may have
+    been, sent and its end not read (unread): followed to its end then before the VM is read again (§16.4)."""
+
+    owned: fleet.Owned
+    task: Any = None
+    unread: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -585,7 +596,7 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
 
     key, name, client = target.identity, target.name, host.client
     again = _its(how, name, host.host_flag, how.take_over)
-    started: list[fleet.Owned] = []
+    started: list[Started] = []
     paused = Paused()
     reached: runner.Target | str | None = None
 
@@ -614,8 +625,8 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
                 if ctx.cancelled.is_set():
                     raise Failed(f"the run was stopped {before}")
                 step(START_STEP, stage=first)
-                started.append(owned)
-                target = await _started(ctx, host, target, how)
+                started.append(Started(owned))
+                target = await _started(ctx, host, target, how, started[-1])
                 step(START_STEP, "done", stage=first)
             reached, sudo = await _ready(ctx, host, target, reach, bool(started), step, first, before)
             if how.save:
@@ -700,16 +711,22 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
     return "deleted"
 
 
-async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: How) -> fleet.Target:
+async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, start: Started) -> fleet.Target:
     """A stopped target started for its save, its task followed, its address waited for, and read again: the Target
-    from that read, held to the VM confirmed and owned again (_again)."""
+    from that read, held to the VM confirmed and owned again (_again). A start whose end was not read is marked so in
+    start, its task kept."""
     import asyncio
 
     from ..pve import agent
 
     client, owned = host.client, target.owned
-    task = await _call(client.start, owned, ctx.stopping)
-    await _call(client.follow, task, None, ctx.stopping)
+    try:
+        start.task = await _call(client.start, owned, ctx.stopping)
+        await _call(client.follow, start.task, None, ctx.stopping)
+    except (ProxmoxError, TransportError, asyncio.CancelledError) as error:
+        sent = start.task is not None or isinstance(error, (Unknown, asyncio.CancelledError))
+        start.unread = sent and not isinstance(error, (TaskFailed, Locked))
+        raise
     if target.mac:
         try:
             await agent.wait_for_address(client, target.node, target.vmid, target.mac, agent.DEADLINE, ctx.cancelled)
@@ -808,15 +825,20 @@ async def _stopped_again(ctx: Context, host: fleet.Host, target: fleet.Target, p
 
     if not started:
         return False
-    owned, key, name = started.pop(), target.identity, target.name
+    start = started.pop()
+    owned, key, name = start.owned, target.identity, target.name
     reason = f"the stop of {name}, which this run started"
     held = contextlib.nullcontext() if ctx.cancelled.is_set() else ctx.shield(reason)
-    begun, task = False, None
+    begun, task, lost = False, None, ""
     try:
         async with held:
+            if start.unread:
+                lost = await _start_ended(host, start)
             current = await _call(host.client.current, owned.node, owned.vmid)
             if current.status != RUNNING:
-                return True
+                if lost:
+                    report.say(ctx, key, MATTER, NOT_STOPPED_AGAIN.format(name=name, why=lost), "")
+                return not lost
             begun = True
             task = await _call(host.client.stop, owned)
             await _call(host.client.follow, task, None, None)
@@ -834,6 +856,23 @@ async def _stopped_again(ctx: Context, host: fleet.Host, target: fleet.Target, p
         return False
     report.say(ctx, key, MATTER, STOPPED_AGAIN.format(name=name), "")
     return True
+
+
+async def _start_ended(host: fleet.Host, start: Started) -> str:
+    """start's task, whose end the run did not read, followed to it within the run's grace, with no stopping event:
+    "", or why its end is still not known, the VM read stopped then perhaps about to run (§16.4)."""
+    from ..runs import attached
+
+    if start.task is None:
+        return START_UNKNOWN
+    try:
+        await _call(host.client.follow, start.task, float(attached.STOP_GRACE), None)
+    except (TaskFailed, Locked):
+        pass
+    except (ProxmoxError, TransportError) as error:
+        return one_line(fleet.sentence(error), 300).rstrip(".")
+    start.unread = False
+    return ""
 
 
 def _kept(
