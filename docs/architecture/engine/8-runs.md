@@ -290,6 +290,12 @@ keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)`
 else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
 forked child runs before its exec to `signal`'s two calls.
 
+**This computer's own ID: `computer.py`.** `own(state)` gives the ID the state folder keeps in `computer`, sixteen hex
+digits, made and written there (`fleet/files.py`) under its folder's lock where it keeps none, so that two runs that
+begin at once keep one; `read(state)` gives it, "" where none is kept, and writes nothing, which is how `status` reads
+it. A file of that name that holds no ID is refused, for a person to remove. It names this computer on each line a run
+leaves on a machine (16.4's `claims.py`); a cleanup that removes the state folder makes the next run's ID another.
+
 **A run's short-lived directory: `rundir.py`.** A run's generated files, the layer-1 child's configuration, its
 inventory and its variables, go in one directory of the run's own, and so does a machine's first use's scratch
 known-hosts file (`ssh/connections.py`). `make(job)` makes it with `tempfile.mkdtemp` under the per-user temporary

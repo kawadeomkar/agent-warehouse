@@ -46,9 +46,9 @@ NAME = "agent-warehouse"
 OWN = ("client.yml", "fleet", "state", "vault-key")
 CLIENT, FLEET, STATE, KEY = OWN
 # What it owns beneath the state folder, which the workstreams that write there agree on: the jobs, the kernel's
-# locks, the run logs and the status cache.
-BENEATH_STATE = ("jobs", "locks", "logs", "status")
-JOBS, LOCKS, LOGS, STATUS = BENEATH_STATE
+# locks, the run logs, the status cache and this computer's own ID.
+BENEATH_STATE = ("jobs", "locks", "logs", "status", "computer")
+JOBS, LOCKS, LOGS, STATUS, COMPUTER = BENEATH_STATE
 # Never this module's. The installed program's home is the folder today's roles write a sign-in's files into on every
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine
@@ -320,7 +320,8 @@ def client_file(where: Home) -> Path:
 
 
 def state(where: Home) -> Path:
-    """What can be made again, which a cleanup may remove: the jobs, the locks, the logs, the status cache."""
+    """What can be made again, which a cleanup may remove: the jobs, the locks, the logs, the status cache, this
+    computer's own ID."""
     return where.state
 
 
@@ -343,6 +344,10 @@ def logs_dir(where: Home) -> Path:
 
 def status_cache(where: Home) -> Path:
     return where.state / STATUS
+
+
+def computer_file(where: Home) -> Path:
+    return where.state / COMPUTER
 
 
 def control_dir(environ: Mapping[str, str] | None = None) -> Path:

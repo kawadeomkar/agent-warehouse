@@ -179,6 +179,16 @@ ROWS: tuple[Row, ...] = (
         where=paths.jobs_dir,
     ),
     Row(
+        id="computer",
+        path="the state folder's `computer` (fleet/paths.py's `computer_file`)",
+        what="this computer's own ID, which each line a run leaves on a machine names",
+        writer="the first run that changes a machine (runs/computer.py)",
+        when="once",
+        removed_by="nothing; a cleanup that removes the state folder, and the next run makes another",
+        sources=(f"{RUNS}computer.py",),
+        where=paths.computer_file,
+    ),
+    Row(
         id="logs",
         path=(
             "the state folder's `logs/` (fleet/paths.py's `logs_dir`) where LOG_DIR is not set and the fleet's home is"

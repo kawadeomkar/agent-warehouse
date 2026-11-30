@@ -250,9 +250,11 @@ members, never a tag: each one's configuration is read before a VM is drawn and 
 part; a member on a node that is down cannot be read, so it is never judged and never a VM of the report, only one
 "unread" line; a member the rule refuses is a line of its own (one with no record says it is not this fleet's, never
 changed, and gives the `destroy` line that deletes it under `destroy_allow_unrecorded`), and one whose configuration the
-token may not read is not read. A record's job that is no job's ID is a problem line, never a `logs` line. Its record
-gives what today's tags gave: its stage, its own repositories, whether it joined the tailnet, whether it was made with a
-size of its own; an unapplied change is shown "not known" while the record keeps no digest to compare, and the template
+token may not read is not read. A record's job that is no job's line (`pve/record.py`'s `JOB`, 16.4's `claims.py`)
+leaves the record unread, a problem line, never a `logs` line; another computer's run on a VM is said as a run from
+that computer since its start, with the `logs` line to run there. Its record gives what today's tags gave: its stage,
+its own repositories, whether it joined the tailnet, whether it was made with a size of its own; an unapplied change
+is shown "not known" while the record keeps no digest to compare, and the template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
 none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
 has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw

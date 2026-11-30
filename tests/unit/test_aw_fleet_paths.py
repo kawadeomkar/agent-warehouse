@@ -529,7 +529,7 @@ def test_no_folder_that_travels_or_that_a_cleanup_may_remove_holds_the_key(tmp_p
 def test_the_names_beneath_the_state_folder(tmp_path) -> None:
     for where in _homes(tmp_path).values():
         state = paths.state(where)
-        names = (paths.jobs_dir, paths.locks_dir, paths.logs_dir, paths.status_cache)
+        names = (paths.jobs_dir, paths.locks_dir, paths.logs_dir, paths.status_cache, paths.computer_file)
         assert [function(where) for function in names] == [state / name for name in paths.BENEATH_STATE]
 
 
