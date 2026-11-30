@@ -484,26 +484,79 @@ def test_nothing_at_the_workflow_s_level_narrows_or_skips_the_jobs_it_runs():
     assert WORKFLOW["on"]["pull_request"] is None, WORKFLOW["on"]["pull_request"]
 
 
-def test_the_commit_scan_reads_each_commit_s_message_under_the_session_rules():
-    """gitleaks' git scan reads a commit's patch and never its message, so a Claude-Session trailer or a session's
-    link in a message passed it (2026-11-29, v8.30.0 on a lane). The step pipes the messages of the range it scanned
-    to the pinned image's stdin, under every rule .gitleaks.toml holds of its own (test_tracked_files.py), a failure
-    of git log failing the step with it."""
-    (step,) = [step for step in JOBS["lint"]["steps"] if step.get("name") == "Secret scan (new commits)"]
-    script = step["run"]
-    rules = sorted(rule["id"] for rule in tomllib.loads((REPO / ".gitleaks.toml").read_text())["rules"])
-    pipe = re.search(
-        r"""^\s*set -o pipefail\n"""
-        r"""\s*git log --format='%H%n%B' "\$range" \| docker run -i --rm"""
-        r""" -v "\$PWD:/repo" -w /repo "\$GITLEAKS_IMAGE" \\\n"""
-        r"""\s*stdin --config \.gitleaks\.toml (?P<rules>(?:--enable-rule [\w-]+\s+(?:\\\n\s*)?)+)"""
-        r"""--redact --no-banner --exit-code 1\n\Z""",
-        script,
-        re.M,
+ZEROS = "0" * 40
+
+
+def _commit_scan(tmp_path: Path, back: int | None, fail_git_log: bool = False):
+    """The lint job's commit scan, run as GitHub runs a step (bash -e) for a pull request onto a scratch repository's
+    HEAD~back (a base never fetched where back is None), with a docker that records each call: the run, the range the
+    pull request brings, and each call's argv with what was piped to it, or None."""
+    repo, bin_dir, calls = tmp_path / "repo", tmp_path / "bin", tmp_path / "calls"
+    for folder in (repo, bin_dir, calls):
+        folder.mkdir()
+    _git(repo, "init", "-q")
+    for word in ("init", "first", "second", "third"):
+        _git(repo, "commit", "--allow-empty", "-q", "-m", word, "-m", f"the body of {word}")
+    (bin_dir / "docker").write_text(
+        '#!/bin/bash\nn=$(ls "$CALLS" | grep -c argv)\nprintf "%s\\n" "$@" > "$CALLS/$n.argv"\n'
+        'case " $* " in *" stdin "*) cat > "$CALLS/$n.stdin";; esac\n'
     )
-    assert pipe, script
-    assert sorted(re.findall(r"--enable-rule ([\w-]+)", pipe["rules"])) == rules
-    assert script.index("git . --log-opts=") < pipe.start()
+    (bin_dir / "git").write_text(
+        f'#!/bin/bash\n[ "$1" = log ] && [ -n "$FAIL_LOG" ] && exit 3\nexec {shutil.which("git")} "$@"\n'
+    )
+    for tool in ("docker", "git"):
+        (bin_dir / tool).chmod(0o755)
+    base = ZEROS if back is None else _git(repo, "rev-parse", f"HEAD~{back}").strip()
+    (step,) = [step for step in JOBS["lint"]["steps"] if step.get("name") == "Secret scan (new commits)"]
+    env = {**GIT_ENV, "PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "CALLS": str(calls)}
+    env |= {"EVENT_NAME": "pull_request", "PR_BASE": base, "PR_HEAD": _git(repo, "rev-parse", "HEAD").strip()}
+    env |= {"GITLEAKS_IMAGE": "gitleaks-image", "FAIL_LOG": "1" if fail_git_log else ""}
+    run = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    made = []
+    for argv in sorted(calls.glob("*.argv"), key=lambda path: int(path.stem)):
+        piped = argv.with_suffix(".stdin")
+        made.append((argv.read_text().splitlines(), piped.read_text() if piped.exists() else None))
+    return run, _git(repo, "log", "--format=%H%n%B", f"{base}..HEAD") if back is not None else None, made
+
+
+def test_the_commit_scan_reads_the_messages_the_pull_request_brings_under_the_session_rules(tmp_path):
+    """gitleaks' git scan reads a commit's patch and never its message, so a Claude-Session trailer or a session's
+    link in a message passed it (2026-11-29, v8.30.0 on a lane). The step pipes the messages of the commits a pull
+    request or a push brings, each after its hash, to the pinned image's stdin, under every rule .gitleaks.toml holds
+    of its own (test_tracked_files.py)."""
+    run, brought, calls = _commit_scan(tmp_path, back=2)
+    assert run.returncode == 0, run.stdout + run.stderr
+    rules = sorted(rule["id"] for rule in tomllib.loads((REPO / ".gitleaks.toml").read_text())["rules"])
+    expected = ["gitleaks-image", "stdin", "--config", ".gitleaks.toml"]
+    expected += [word for rule in rules for word in ("--enable-rule", rule)]
+    expected += ["--redact", "--no-banner", "--exit-code", "1"]
+    assert [(argv[argv.index("gitleaks-image") :], stdin) for argv, stdin in calls if stdin is not None] == [
+        (expected, brought)
+    ]
+    assert "the body of second" in brought and "the body of first" not in brought
+
+
+def test_the_commit_scan_reads_no_message_where_it_reads_all_of_head_s_history(tmp_path):
+    """Where the base was never fetched, the patches are read over all of head's history, and main's own history
+    from before the session rules names sessions in 56 messages (review 155): no message is read then, and a notice
+    says so."""
+    run, _, calls = _commit_scan(tmp_path, back=None)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert [argv for argv, stdin in calls if stdin is not None or "stdin" in argv] == []
+    assert [argv[argv.index("gitleaks-image") + 1] for argv, _ in calls] == ["rev-list", "git"]
+    assert "::notice::No base in the clone: no commit message is scanned" in run.stdout
+
+
+def test_the_commit_scan_fails_when_git_cannot_read_the_messages(tmp_path):
+    run, _, _ = _commit_scan(tmp_path, back=2, fail_git_log=True)
+    assert run.returncode != 0, run.stdout
 
 
 @pytest.mark.parametrize("runs_on", ["macos-latest", "macos-latest-large", "macos-26-xlarge", "macos-26\n", "macos"])

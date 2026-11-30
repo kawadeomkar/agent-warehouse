@@ -125,10 +125,10 @@ jobs:
           # force push "before" can be reachable from no ref, so it was never
           # fetched. With nothing to compare against, scan all of head's history.
           if git cat-file -e "$base^{commit}" 2>/dev/null; then
-            range=$base..$head
+            range=$base..$head messages=$base..$head
           else
             echo "::notice::Base commit '$base' is not in the clone; scanning all history behind $head"
-            range=$head
+            range=$head messages=
           fi
           # gitleaks logs a git error but still exits 0, having scanned nothing.
           # Make the image's own git read the range first, so that fails loudly.
@@ -137,10 +137,15 @@ jobs:
             rev-list --count "$range"
           docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
             git . --log-opts="$range" --config .gitleaks.toml --redact --no-banner --exit-code 1
-          # gitleaks reads a commit's patch, never its message: the messages of the same commits go to its
-          # stdin, under the two rules that refuse a Claude Code session named (.gitleaks.toml).
+          # gitleaks reads a commit's patch, never its message: the messages of the commits the push or pull
+          # request brings go to its stdin, under the two rules that refuse a Claude Code session named
+          # (.gitleaks.toml). Never all of head's history: main's own, before the rule, names sessions.
+          if [ -z "$messages" ]; then
+            echo "::notice::No base in the clone: no commit message is scanned for a Claude Code session"
+            exit 0
+          fi
           set -o pipefail
-          git log --format='%H%n%B' "$range" | docker run -i --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+          git log --format='%H%n%B' "$messages" | docker run -i --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
             stdin --config .gitleaks.toml --enable-rule claude-code-session-link \
             --enable-rule claude-session-trailer --redact --no-banner --exit-code 1
 

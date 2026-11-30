@@ -171,8 +171,10 @@ Scheduled and manual runs bring in no commits and get the tree scan only.
 `git` mode reads a commit's patch and never its message. Besides gitleaks' default rules, `.gitleaks.toml` has two of
 its own, for the project's rule that nothing names a Claude Code session: `claude-code-session-link`, a link under
 `claude.ai/code/session_` with an ID after it, and `claude-session-trailer`, a `Claude-Session:` trailer at the start
-of a line. The commit scan pipes the messages of the same range, each after its commit's hash, to gitleaks' `stdin`
-under those two rules alone, so a session named in a message fails the job as one in a file does. The link's prefix
+of a line. The commit scan pipes the messages of the commits the push or pull request brings, each after its
+commit's hash, to gitleaks' `stdin` under those two rules alone, so a session named in a message fails the job as one
+in a file does. Where the base is not in the clone and the patches are read over all of head's history, the messages
+are not read, said in a notice: `main`'s own history from before the rule names sessions. The link's prefix
 alone and a plain `claude.ai` link pass. A commit made here is not scanned for it before it is pushed: the hook reads
 the staged files, not the message.
 
@@ -329,9 +331,12 @@ every address, and the browser's `localhost` cookies that the redirect carries t
 [SECURITY.md lists](https://github.com/kawadeomkar/agent-warehouse/blob/main/SECURITY.md#known-trade-offs-not-vulnerabilities).
 
 A Claude Code session started in the checkout reads `.claude/settings.json`, the one settings file of Claude Code's
-the repository carries. It denies Read of the vaults and the keys that open them, at any depth of the checkout
-(`vault.yml`, `vault.age`, `vault-key`, `.vault_pass*`) and in the installed program's default folders, which in Claude
-Code also holds the Edit and Write tools and the `cat`, `head` and `tail` it recognises on the same path; it asks
+the repository carries. It denies Read of the vaults and the keys that open them (`vault.yml`, `vault.age`,
+`vault-key`, `.vault_pass*`) anywhere on the file system, each rule anchored at its root (`Read(//**/vault.yml)`): a
+bare name would hold only under the session's working folder, so a session in a worktree under `.claude/worktrees/`
+could read the main checkout's, and a fleet home or key folder moved by `AGENT_WAREHOUSE_HOME` or XDG would be
+missed. In Claude Code a Read deny also holds the Edit and Write tools and the `cat`, `head` and `tail` it recognises
+on the same path; it asks
 before `git push`, `gh pr create` and `gh release`. It is a second wall, not the first: a `grep -r` over a folder
 above the file, a script that opens it, or `git -C . push` is not held by it, and the vaults stay encrypted at rest.
 A person's own rules go in `.claude/settings.local.json`, which git ignores and the tracked-file guard refuses.
