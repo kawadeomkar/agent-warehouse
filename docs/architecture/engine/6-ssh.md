@@ -125,6 +125,14 @@ plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, 
 MiB, 45 s, 20 s to say anything, 64 KiB of standard error, and four of the longest lines in all. A call cancelled by its
 run ends its child's group too.
 
+- **A group is signalled again once its `ssh` is reaped.** On macOS a child forked while its group's signal goes out
+  may miss it (Linux's `fork` checks for such a signal on its way to the parent and starts over), so a call cancelled
+  while `ssh` forks its `ProxyCommand` could leave that child running, as the test's stand-in seemed to leave its own
+  now and then on CI's macOS runner. Wherever the runner ends an `ssh` - a breach, a cancel, a held
+  child's deadline, its cut or its `end()` - it waits for it to be reaped and, where a signal ended it, sends its group
+  `SIGKILL` once more at once (`_reaped`): by then every child it forked is in the group, and a group with a member
+  keeps its id from any new process, so the second signal reaches only what is left of it. An `ssh` that ended by
+  itself, or one reaped earlier than the runner waits, is not signalled again.
 - **255 is `ssh`'s or the command's own, and cannot tell which.** `ssh` exits 255 where it could not reach the machine
   or lost it, and also where the command on the machine exited 255 or was ended by a signal, which `ssh` has no status
   to pass on for. `Unreachable` keeps the lines the command printed, and no more: a command that ran and printed nothing

@@ -835,6 +835,17 @@ def _kill(process: Process, signum: int = signal.SIGKILL) -> None:
         os.killpg(process.pid, signum)
 
 
+async def _reaped(process: Process) -> None:
+    """process waited for; where it is reaped meanwhile, ended by a signal, its group sent SIGKILL once more at once: a
+    child it forked while the group's signal went out may have missed it, and keeps the group's id from any new process
+    while it is in it (§16.6)."""
+    if process.returncode is None:
+        await process.wait()
+        if process.returncode < 0:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
 async def _within(awaitable, seconds: float):
     """awaitable's result, or TimeoutError once seconds have passed."""
     import asyncio
@@ -1026,13 +1037,13 @@ async def _ran(
             except TimeoutError:
                 timed_out = True
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         said = await _collected(saying)
         return _result(process, output, said, timed_out=timed_out, silent=silent)
     finally:
         # However the call ends - a breach, its caller cancelled, started raising - nothing of it is left running.
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         pending = [task for task in (sending, saying) if task is not None and not task.done()]
         for task in pending:
             task.cancel()
@@ -1056,12 +1067,16 @@ class Held:
         self._output = _Output(process.stdout, limits)
         self._saying = asyncio.ensure_future(_said(process.stderr, limits.said))
         self._timed_out = False
+        self._reaping = None
         self._timer = None if deadline is None else loop.call_later(deadline, self._expire)
 
     def _expire(self) -> None:
+        import asyncio
+
         if self.process.returncode is None:
             self._timed_out = True
             _kill(self.process)
+            self._reaping = asyncio.ensure_future(_reaped(self.process))
 
     async def send(self, line: str | Secret) -> None:
         """One line written to the child's standard input, a Secret's value revealed only there; Ended where the child
@@ -1113,6 +1128,7 @@ class Held:
             yield line
         if self._output.cut is not None:
             _kill(self.process)
+            await _reaped(self.process)
 
     async def close(self) -> None:
         """The child's standard input closed: it reads its end."""
@@ -1132,15 +1148,17 @@ class Held:
         if self.process.returncode is None:
             _kill(self.process, signal.SIGTERM)
             try:
-                await asyncio.wait_for(self.process.wait(), END_GRACE)
+                await asyncio.wait_for(_reaped(self.process), END_GRACE)
             except TimeoutError:
                 _kill(self.process)
-                await self.process.wait()
+                await _reaped(self.process)
 
     async def result(self) -> Result:
         """How the child ended, once it has: what is left of its output read under the same limits, then its status."""
         async for _ in self.lines():
             pass
+        if self._reaping is not None:
+            await self._reaping
         await self.process.wait()
         if self._timer is not None:
             self._timer.cancel()
@@ -1171,7 +1189,7 @@ async def _held(
         return Held(process, limits, deadline)
     except BaseException:
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         raise
 
 
