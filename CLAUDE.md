@@ -945,10 +945,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   what those import in turn is in `REUSED` or `REACHED`, never Ansible. `tests/unit/test_aw_layout.py` holds both.
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
   [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
-    - Every task `playbooks/system.yml` or `generalize.yml` reaches is a converging module of `ansible.builtin`, by
-      ansible-core's own routing table, or a command `REASONS` lists with why, changed with it; none sets an `ansible_`
-      variable, delegates, runs or writes here, asks this computer of a path, or looks up past `LOOKUPS`. A road the
-      walk does not follow raises `Unfollowed`: follow it, never pass it over (`tests/unit/test_aw_layer1_ratchet.py`).
+    - Every task `playbooks/system.yml` or `generalize.yml` reaches is a converging module of `ansible.builtin` or a
+      command `REASONS` lists with why; none sets an `ansible_` variable, delegates, runs, writes or asks of a path
+      here, or looks up past `LOOKUPS`; an `Unfollowed` road is followed, not passed (`test_aw_layer1_ratchet.py`).
     - A role's filter goes in `lib/claude_vm/guest/ansible/filter_plugins/`, never today's `filter_plugins/`; the child
       runs in the run's own directory (`test_aw_layer1.py`); the play opens with `playbooks/configure.yml`'s tasks,
       changed in both, and reads the inventory by `ansible_inventory_sources` (`test_aw_layer1_play.py`).
@@ -993,11 +992,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
     - A child is started by `lib/claude_vm/runs/children.py`'s `start` alone, never `Popen`, `create_subprocess_exec`
       or another of Python's ways, but the person's editor for `settings edit` and `vault` (`fleet/editor.py`,
-      `STARTERS`), in the foreground, holding no lock: marked with `AGENT_WAREHOUSE_JOB`, in a group or session of its
-      own, every signal at its default, its standard input named; one meant to outlive its run is `outlive`'s, and a
-      detached run `start_detached`'s, unmarked.
-      `close_fds` is always `True`, a lock's descriptor is refused before a child starts, and nothing forks without an
-      exec. `tests/unit/test_aw_children.py` holds it, with scans of the new engine's code.
+      `STARTERS`), in the foreground, holding no lock; one meant to outlive its run is `outlive`'s, and a detached run
+      `start_detached`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is refused before a child
+      starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
 - **Every `ssh` the new engine starts carries `BatchMode=yes` and names the machine by its identity.** Read
   [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh) first. `lib/claude_vm/ssh/runner.py` builds
   every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which give
@@ -1133,7 +1130,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: each value of an
   encrypted `vault.yml` and each value a module's `no_log` argument received prints as `$REDACTED$`, inside other
   words too, the JSON report a test reads included. So the vault holds secrets alone (the GitHub username and an
-  OAuth client's ID are `local.yml`'s), and a token search also fails on the placeholder: `harness._leaked`.
+  OAuth client's ID are `local.yml`'s), and a token search also fails on the placeholder: `harness._leaked`. Read
+  [Secrets](docs/architecture/security-model.md#secrets) first.
   `test_github_auth.py::test_the_github_username_prints_beside_a_whole_file_vault` and
   `::test_a_no_log_taken_off_a_task_that_prints_a_token_is_caught_though_ansible_masks_it` hold both;
   `test_status_settings.py` holds that `vault.yml.example` feeds no role variable that is not `no_log`.
@@ -1143,14 +1141,14 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   gh printed. Only a pattern read line by line (`re.M`, `multiline=True`, `(?m)`, lineinfile's `regexp`) ends with
   `$`. `tests/unit/test_anchors.py` scans every pattern written in a test, in Python, or in a `*_pattern` variable,
   a `$` last in a closing group included; CONTRIBUTING.md has the rule.
-- **A conditional decodes a string literal's escapes; `{{ }}` does not.** Ansible evaluates `when`, `changed_when`,
+- **A conditional decodes a string literal's escapes; `{{ }}` does not.** Read
+  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first. Ansible evaluates `when`, `changed_when`,
   `failed_when`, `until` and `assert`'s `that` as Jinja does, which decodes a literal as Python's `unicode-escape`:
-  there, in a `{% %}` block and in a template file, a backslash written once is Python's escape, and a known one becomes
-  another character with no warning (`'\1'` is U+0001, `'\b'` a backspace), so a backslash meant as one is written
-  twice (`'^[a-z]+\\Z'`; four times in a double-quoted YAML scalar). Inside `{{ }}` of a value Ansible's own lexer
-  escapes the backslashes first, and a literal reads as written - doubled there, it is two backslashes.
-  `tests/unit/test_anchors.py` reads every literal of the files Ansible reads as Ansible decodes it, held to Ansible's
-  own templar, and fails a single backslash there that is not `\n`, `\t` or a quote's; CONTRIBUTING.md has the rule.
+  there, in a `{% %}` block and in a template file, a backslash written once is Python's escape, and a known one
+  becomes another character with no warning (`'\1'` is U+0001, `'\b'` a backspace), so a backslash meant as one is
+  written twice (`'^[a-z]+\\Z'`; four times in a double-quoted YAML scalar). Inside `{{ }}` of a value Ansible's own
+  lexer escapes the backslashes first, and a literal reads as written. `tests/unit/test_anchors.py` fails a single
+  backslash that is not `\n`, `\t` or a quote's where Ansible's own templar decodes one; CONTRIBUTING.md has the rule.
 - **An Ansible tool's stdout is more than its output once verbosity or debugging is on.** With
   `ANSIBLE_VERBOSITY` or `ANSIBLE_DEBUG` exported (or set in `ansible.cfg`), `ansible-vault decrypt --output -`
   prints `Using ... as config file` and more after the vault's text, which `just init` read as the vault's:
