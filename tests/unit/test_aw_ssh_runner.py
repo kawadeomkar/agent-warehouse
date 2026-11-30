@@ -26,6 +26,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -190,8 +191,42 @@ def _marker() -> str:
     return f"aw-ssh-runner-{uuid.uuid4().hex}"
 
 
-def _gone(marker: str) -> None:
-    _until(lambda: _by_argv(marker) == [], f"every process marked {marker} ended")
+def _gone(marker: str, within: float = 20) -> None:
+    """Every process marked marker ended within seconds; else the failure lists each one left as ps prints it, with its
+    parent, group, state and time running, which tell a process that ends late from one left for good."""
+    deadline = time.monotonic() + within
+    while _by_argv(marker):
+        if time.monotonic() > deadline:
+            table = subprocess.run(
+                ["ps", "-axwwo", "pid=,ppid=,pgid=,stat=,etime=,command="], capture_output=True, text=True
+            ).stdout
+            left = "\n".join(line.strip() for line in table.splitlines() if marker in line)
+            pytest.fail(
+                f"not within {within} s: every process marked {marker} ended; left (pid ppid pgid stat etime"
+                f" command):\n{left}"
+            )
+        time.sleep(0.1)
+
+
+def _missing_the_first(monkeypatch, leaders: list[int]) -> list[int]:
+    """os.killpg made to signal the leader alone the first time it is sent to the group of one of leaders, as macOS's
+    can miss a child forked while it goes out; every other call as it is. The groups it missed so."""
+    real, missed = os.killpg, []
+
+    def killpg(group: int, signum: int) -> None:
+        if group in leaders and group not in missed:
+            missed.append(group)
+            os.kill(group, signum)
+        else:
+            real(group, signum)
+
+    monkeypatch.setattr(os, "killpg", killpg)
+    return missed
+
+
+def _grandchild(marker: str, leaders: list[int]) -> None:
+    """Waited for until a process marked marker but the stand-in that leaders names has started."""
+    _until(lambda: bool(leaders) and bool(set(_by_argv(marker)) - set(leaders)), "the stand-in's grandchild started")
 
 
 def _hop(address: str = ADDRESS) -> runner.Hop:
@@ -1069,18 +1104,71 @@ def test_a_child_that_never_ends_times_out_and_leaves_nothing(tmp_path, stand_in
 
 
 def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) -> None:
+    """Cancelled once the stand-in is seen, which may be while it forks its grandchild, as a cancel may land while ssh
+    forks its ProxyCommand: on macOS that one missed the group's signal now and then (B34), and the case below holds
+    what ends it."""
     marker = _marker()
 
     async def cancelled() -> None:
         call = asyncio.ensure_future(
             runner.run(made, _machine(tmp_path), ["wait", marker], None, runner.LIMITS, dict(os.environ))
         )
-        await asyncio.to_thread(_until, lambda: _by_argv(marker) != [], "the stand-in's grandchild started")
+        await asyncio.to_thread(_until, lambda: _by_argv(marker) != [], "the stand-in started")
         call.cancel()
         with pytest.raises(asyncio.CancelledError):
             await call
 
     asyncio.run(cancelled())
+    _gone(marker)
+
+
+def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is_reaped(
+    tmp_path, stand_in, made, monkeypatch
+) -> None:
+    """The first signal to the group reaches its leader alone, as macOS's killpg can miss a child forked while it goes
+    out: the group is signalled again once its leader is reaped, and the child left in it ends."""
+    marker, leaders = _marker(), []
+    missed = _missing_the_first(monkeypatch, leaders)
+
+    async def cancelled() -> None:
+        call = asyncio.ensure_future(
+            runner.run(
+                made,
+                _machine(tmp_path),
+                ["wait", marker],
+                None,
+                runner.LIMITS,
+                dict(os.environ),
+                lambda process: leaders.append(process.pid),
+            )
+        )
+        await asyncio.to_thread(_grandchild, marker, leaders)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+    asyncio.run(cancelled())
+    assert missed == leaders
+    _gone(marker)
+
+
+def test_a_child_the_group_s_signal_missed_ends_once_a_held_child_s_end_has_reaped_its_ssh(
+    tmp_path, stand_in, made, monkeypatch
+) -> None:
+    """As above for a held child's end(), its SIGTERM the signal that missed: SIGKILL follows once its ssh is reaped."""
+    marker, leaders = _marker(), []
+    missed = _missing_the_first(monkeypatch, leaders)
+
+    async def held() -> int | None:
+        child = await runner.hold(
+            made, _machine(tmp_path), ["wait", marker], dict(os.environ), lambda process: leaders.append(process.pid)
+        )
+        await asyncio.to_thread(_grandchild, marker, leaders)
+        await child.end()
+        return child.process.returncode
+
+    assert asyncio.run(held()) == -signal.SIGTERM
+    assert missed == leaders
     _gone(marker)
 
 
