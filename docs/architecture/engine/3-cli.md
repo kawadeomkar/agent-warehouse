@@ -164,11 +164,43 @@ SIGINT (Ansible's children alone, 16.8) reaches, so the body waits on the run's 
 SIGINT, which `uv` takes as a clean stop, then awaits its end within the grace: the run is `cancelled`, exit 130, never
 a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--newer`, `--rollback` and `--without` are refused in one sentence:
 they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
-`aw install`; an installed program is refused as not built yet (H14). It installs no Galaxy collection, writes
-nothing but what the child writes (the environment and the checkout's hook) and the run's job, and imports `runs/` and
-`asyncio` inside the handler alone.
+`aw install`; a checkout given `--from`, and an installed program, are the next paragraph's. It installs no Galaxy
+collection, writes nothing but what the child writes (the environment and the checkout's hook) and the run's job, and
+imports `runs/` and `asyncio` inside the handler alone.
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
+
+**The installed program and its releases: `install.py`'s `installed`.** An installed program is a release's tree in
+the data folder, `releases/<tag>/` of `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/`, holding the `release.json`
+`install` wrote there; `fleet/paths.py`'s `kind` tells it by both, so a checkout that gains a stray `release.json` stays
+a checkout and drives its own fleet. Beside the releases stands the link `current`, which names the release
+`~/.local/bin/aw` starts: two lines, the interpreter behind `current` (`current/.venv/bin/python`) on `current/tools/aw`
+with `-I`. `aw install` there is a run under the fleet's lock like the checkout's, so it is refused while any run that
+changes something lives, and its steps are the run's children, in order. Which release: `git ls-remote --tags` of the
+repository the running release's `release.json` names, the newest tag the `release` pattern takes with no prerelease,
+or the one `--version` names, with or without its `v`; where that is the release `current` names, nothing is done.
+The fetch: `git clone --no-local --depth 1 --branch <tag>` into a new `releases/<tag>/`, a folder of that name
+left by a run that was killed removed first (never the one `current` names), and its `HEAD` held to the tag's commit;
+git takes the environment's proxy itself. The check: `release.verify` against the `release_signers` of the release that
+runs, never the new tree's own, so each release vouches for the next and a change of key is signed by the old one; on a
+refusal, or any step that fails after the clone, the folder is removed. The environment: `uv sync --locked
+--managed-python --python 3.14 --no-default-groups --group mcp` (no `--group` with `--without mcp`; never `dev` or
+`docs`), in the release's tree by its real path, into its own `.venv` by its real path (`UV_PROJECT_ENVIRONMENT`), so
+that nothing in it names `current`. Then `release.json` (the tag and the repository) is written into the tree, the
+launcher where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's launcher among them, is left
+and said), and last `current` is switched by one rename of a link made beside it, so that a run killed at any step
+before leaves the release before running. The release before is kept, and nothing removes a release's folder yet, which
+the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
+`PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a release brought. **A
+first install** has no release before it: the person clones the tag, checks it with `git verify-tag` and the one signers
+line the documentation gives, and runs that clone's own `./aw install --from .`, which does the steps above from the
+fetch on, cloning the tag `HEAD` is at (exactly one release's) from the clone itself and checking it against the clone's
+`release_signers`, and records the clone's `origin` as the repository later installs fetch from; the clone is left a
+checkout. `--from` names the tree of the `aw` that runs and no other, takes no `--version` or `--lock`, and is refused
+to the installed program; `--newer` and `--rollback` are refused as not built (H15). A fleet's home inside the data
+folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install` replaces the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare
+repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case.
 
 **A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
 under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.

@@ -40,6 +40,7 @@ class Row:
 
 
 ENGINE = "lib/claude_vm/engine/"
+CLI = "lib/claude_vm/cli/"
 SSH = "lib/claude_vm/ssh/"
 FLEET = "lib/claude_vm/fleet/"
 RUNS = "lib/claude_vm/runs/"
@@ -275,6 +276,28 @@ ROWS: tuple[Row, ...] = (
         removed_by="each socket goes with its connection",
         sources=(f"{SSH}connections.py",),
         where=paths.control_dir,
+    ),
+    Row(
+        id="releases",
+        path="the installed program's releases, `~/.local/share/agent-warehouse/releases/<version>/` (under"
+        " `$XDG_DATA_HOME` where it is set), and the link `current` beside them",
+        what=(
+            "each release's tree, a clone of its signed tag, with its `release.json` and its own Python environment"
+            " (`.venv`); `current` names the release the launcher starts"
+        ),
+        writer="`aw install` of the installed program, and a first install's `aw install --from .` (git and uv)",
+        when="each of those runs; the release before is kept",
+        removed_by="you: nothing removes a release's folder yet, and never the one `current` names should go",
+        sources=(f"{CLI}install.py",),
+    ),
+    Row(
+        id="launcher",
+        path="`~/.local/bin/aw`",
+        what="the installed program's launcher: two lines that start the interpreter behind `current` on its program",
+        writer="`aw install` of the installed program, where no file is there",
+        when="the first install, and any after it that finds none",
+        removed_by="you",
+        sources=(f"{CLI}install.py",),
     ),
 )
 

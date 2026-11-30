@@ -266,6 +266,10 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["3.0", "v3", "latest", "3.0.0-", "v3.0.0-RC.1", "V3.0.0", "../3.0.0", "3.0.0;x", "-3.0.0", "3.0.0.1"],
     ),
     "dependency_group": (["mcp", ""], ["dev", "docs", "MCP", "mcp,dev", "-x"]),
+    "release_tree": (
+        [".", "", "/srv/aw", "~/agent-warehouse", "~", "/a folder/v3.0.0"],
+        ["..", "./", "./aw", "relative", "a/b", "-x", "/a\nb", "~/a\x7fb", ". "],
+    ),
     # This file's own, and no option takes it: the ID of the pool's mark and of an adopted machine's marker, a
     # lowercase UUID whole, of any version.
     "fleet_id": (
@@ -391,6 +395,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "ssh_fingerprint": {EXAMPLE_SSH_FINGERPRINT: EXAMPLE_SSH_FINGERPRINT[:-1]},
     "release": {"v3.0.0": "v3.0", "3.0.0-rc.1": "3.0.0-RC.1"},
     "dependency_group": {"mcp": "dev"},
+    "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
 }
 # What a pattern is written with, which no words may hold: a person reads the words, never a regular expression.
