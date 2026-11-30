@@ -829,10 +829,17 @@ def _bytes(given: Input) -> bytes:
 
 
 def _kill(process: Process, signum: int = signal.SIGKILL) -> None:
-    """process's group signalled, while process has not been reaped: the group is its own (children.GROUP), and its pid
-    is no other process's until it is."""
+    """process's group signalled, while process has not been reaped (its returncode unset, and os.waitid's look not
+    finding it reaped where there is one): the group is its own (children.GROUP), and its pid is no other process's
+    until it is (§16.6)."""
     if process.returncode is not None:
         return
+    try:
+        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return
+    except AttributeError:
+        pass
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signum)
 
