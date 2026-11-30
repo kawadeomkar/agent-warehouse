@@ -413,6 +413,12 @@ def test_a_registered_release_runs_a_changing_tool_past_the_branch_guard_and_a_c
     assert said.startswith(f"The checkout {checkout} is on topic at "), said
     assert "these tools run only main" in said, said
     assert said.endswith(" Switch it back, or run aw mcp --any-branch to allow any branch."), said
+    # A release.json an agent writes into the checkout, untracked, lifts no guard: the server tells a release as kind
+    # does, by its place under the data folder's releases/ (review/code/H14.md, finding 7).
+    (checkout / "release.json").write_text("{}\n")
+    assert paths.kind(checkout, environ) == "checkout"
+    said = _deploy_said(_registered(_adds(home)[-1]), home)
+    assert said.startswith(f"The checkout {checkout} is on topic at "), said
 
 
 # ---------------------------------------------------------------- in process: what no run of the kit can give ----

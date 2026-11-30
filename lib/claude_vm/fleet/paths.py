@@ -49,7 +49,7 @@ CLIENT, FLEET, STATE, KEY = OWN
 # locks, the run logs, the status cache and this computer's own ID.
 BENEATH_STATE = ("jobs", "locks", "logs", "status", "computer")
 JOBS, LOCKS, LOGS, STATUS, COMPUTER = BENEATH_STATE
-RELEASES, CHECKOUTS = "releases", "checkouts"
+RELEASES, CHECKOUTS, CURRENT = "releases", "checkouts", "current"
 # Never this module's. The installed program's home is the folder today's roles write a sign-in's files into on every
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine

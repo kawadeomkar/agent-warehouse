@@ -482,7 +482,7 @@ _VERBS: tuple[Verb, ...] = (
         ),
         rules=(),
         handler="cli.install:install",
-        card="H18",
+        card="H14",
         locks="fleet",
         changes=True,
         tools=("install",),
