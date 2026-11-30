@@ -406,13 +406,20 @@ given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` 
 default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
 call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts the rows
 whose `made_by_agent` is true: the mark the create writes in the VM's record from a job whose starter is a server's.
-Each name no row has is one the run would create, and where the count and those pass the cap the call is refused with
-the count, the cap and the setting's name, asking no one and starting nothing. The count is Proxmox's, so pruning the
-job folders leaves it, a VM destroyed lowers it, and one whose notes a person edited so that the mark is gone is a
-person's; it is the named host's alone, so another host that does not answer stops nothing, and a host whose VMs
-cannot be read refuses only a deploy that may create a VM there, saying why. The setting is one no agent may change
-(its row's `agent` is false). It guards the tools alone: an agent with a shell runs `aw deploy`
-as the person, and two calls read at once may each pass, since the count is read before the run takes its locks. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
+The mark lands only after the clone, so the count also takes, from the state folder's records, the names the running
+deploys agents started on that host are making (`making`) or hold a machine's lock on that no row has yet
+(`under_way`); and one lock of the server's is held from the cap's reads until the run has said its job, so that
+calls made at once, or one after another while a run goes on, each see the runs before them. The names are taken as
+the run takes them (`cli/habits.py`'s `names`: a word split at its commas, `_` read as `-`, each once), and each one
+no row and no run under way has is one the run would create; where the count and those pass the cap the call is
+refused with the count, the cap and the setting's name, asking no one and starting nothing. The count is Proxmox's, so
+pruning the job folders leaves it, a VM destroyed lowers it, and one whose notes a person edited so that the mark is
+gone is a person's; it is the named host's alone, so another host that does not answer stops nothing, and a host
+whose VMs cannot be read refuses only a deploy that may create a VM there, saying why. A cap that is not a whole
+number refuses, naming the `aw settings` line that shows it. The setting is one no agent may change (its row's `agent`
+is false). Known limits: a marked VM on a node that is down is not read, so it is not counted until the node is back;
+another computer's runs under way are not in this state folder; and the cap guards the tools alone: an agent with a
+shell runs `aw deploy` as the person. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
 with each changing verb's handler a scripted run through `runs.run`.
 
 **The two gates: `destroy` and `settings_set`.** Today's two gates, over the program (`mcp/confirm.py`'s code and

@@ -11,6 +11,7 @@ import re
 import signal
 import threading
 import time
+from collections.abc import Collection
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -20,7 +21,7 @@ from claude_vm.mcp.results import error_result, text_result
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
-from claude_vm.schema.words import PLACEHOLDER, Line
+from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
 
 JOBS = "jobs"
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
@@ -132,10 +133,43 @@ def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced
     return ""
 
 
-def cap_refusal(report: object, names: list[str], cap: int, host: str) -> str:
-    """Why a deploy that may create names goes no further under agents_vm_cap's cap, or "": report is aw status --json
-    --only vms of host, "" the current one; its rows an agent's run made count, beside each name no row has. A report
-    that read no rows of the host refuses, saying why."""
+def taken(names: list[str]) -> list[str]:
+    """The VMs' names a deploy given names runs on, as the run takes them (cli/habits.py's names), each once."""
+    from claude_vm.cli import habits
+
+    out, _ = habits.names(VERBS["deploy"], {"names": names})
+    return list(dict.fromkeys(out.get("names") or []))
+
+
+def under_way(records: list[dict], host: str) -> tuple[set[str], set[str]]:
+    """The names, in lower case, that the running deploys agents started on host ("" any host) are making, and those
+    they hold a machine's lock on."""
+    from claude_vm.runs import locks
+
+    making: set[str] = set()
+    held: set[str] = set()
+    for record in records:
+        starter = record.get("starter")
+        if record.get("verb") != "deploy" or not isinstance(starter, dict) or starter.get("kind") != "mcp":
+            continue
+        if host and record.get("host") not in (None, host):
+            continue
+        made = record.get("making")
+        making |= {str(name).lower() for name in (made.values() if isinstance(made, dict) else ())}
+        for each in record.get("locks") or []:
+            lock = str(each).rpartition(":")[0]
+            on, at, name = lock.removeprefix(locks.MACHINE).partition("@")
+            if lock.startswith(locks.MACHINE) and at and (not host or on == host):
+                held.add(name)
+    return making, held
+
+
+def cap_refusal(
+    report: object, names: list[str], cap: int, host: str, going: tuple[Collection[str], Collection[str]] = ((), ())
+) -> str:
+    """Why a deploy that may create names (as taken gives them) goes no further under the cap, or "": report is aw
+    status --json --only vms of host, "" the current one, whose marked rows count with going (under_way's: each made,
+    each held not yet a row), and each name none of them has. A report with no VMs' list refuses, saying why."""
     where = f"the host {host}" if host else "the current host"
     shown = report if isinstance(report, dict) else {}
     proxmox = shown.get("proxmox")
@@ -153,17 +187,31 @@ def cap_refusal(report: object, names: list[str], cap: int, host: str) -> str:
             },
         )
     rows = [row for row in rows if isinstance(row, dict)]
-    made = sum(1 for row in rows if row.get("made_by_agent") is True)
-    there = {str(row.get("name")).replace("_", "-") for row in rows}
-    new = [name for name in dict.fromkeys(names) if name.replace("_", "-") not in there]
+    there = {str(row.get("name")) for row in rows}
+    lower = {name.lower() for name in there}
+    marked = {str(row.get("name")).lower() for row in rows if row.get("made_by_agent") is True}
+    making, held = going
+    counted = marked | set(making) | {name for name in held if name not in lower}
+    made = len(counted)
+    new = [name for name in names if name not in there and name.lower() not in {*making, *held}]
     if not new or made + len(new) <= cap:
         return ""
     return printer.said(
-        "deploy would create {new} on {where}, where agents' runs made {made} of the VMs there now, and {cap} is "
-        "{most}: refused, and nothing was started. A person may raise it at a terminal, {raise_it}, or destroy one of "
-        "those VMs; no agent may change it.",
+        "deploy would create {new} on {where}, where agents' runs made {made} of the VMs there now or are making them, "
+        "and {cap} is {most}: refused, and nothing was started. A person may raise it at a terminal, {raise_it}, or "
+        "destroy one of those VMs; no agent may change it.",
         {"new": ", ".join(new), "where": where, "made": made, "cap": CAP, "most": cap, "raise_it": CAP_LINE},
     )
+
+
+def current_host(listed: object) -> str:
+    """The current host's name in aw host --json's list, "" where it names none."""
+    if not isinstance(listed, dict):
+        return ""
+    found = listed.get("current_host")
+    hosts = listed.get("hosts") if isinstance(listed.get("hosts"), list) else []
+    named = [row.get("name") for row in hosts if isinstance(row, dict) and row.get("current")]
+    return found if isinstance(found, str) and found else named[0] if named and isinstance(named[0], str) else ""
 
 
 def branch_refusal(server: Any) -> str:
@@ -403,6 +451,8 @@ async def follow(
 def tools(server: Any) -> list:
     """The run tools, each with the table's schema, destroy and settings_set behind their dialog, and jobs, job and
     cancel."""
+    import asyncio
+
     from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.server.mcpserver.tools.base import Tool
@@ -412,6 +462,7 @@ def tools(server: Any) -> list:
     from claude_vm.mcp import server as today
 
     made = {tool.name: tool for tool in mcp_backend.tools()}
+    cap_held = asyncio.Lock()
 
     def command(tool: str, arguments: dict[str, Any], given: dict[str, str] | None = None) -> list[str]:
         try:
@@ -460,17 +511,32 @@ def tools(server: Any) -> list:
                 return json.loads(out)
         raise ToolError(error_result(f"{server.head()} · {server.backend.said(verb)}: exit {rc}", err + out))
 
-    async def capped(names: list[str], host: str) -> str:
-        """cap_refusal of a deploy that may create names on host, "" the current one, under the cap settings says."""
+    async def capped(names: list[str], host: str, named: str) -> str:
+        """cap_refusal of a deploy that may create names on host, "" the current one, under the cap settings says;
+        named, the host's name its jobs record, "" where it is not known."""
         shown = await read("settings", {"name": CAP, "json": True}, None, (0,))
         rows = shown.get("settings") if isinstance(shown, dict) else None
         cap = rows[0].get("value") if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
         if type(cap) is not int or cap < 0:
-            raise ToolError(f"error: {CAP} could not be read, so no deploy that may create a VM is started")
+            raise ToolError(
+                printer.said(
+                    "error: {cap} could not be read as a whole number ({settings} says it), so no deploy that may "
+                    "create a VM is started",
+                    {"cap": CAP, "settings": Line("settings", {"name": CAP})},
+                )
+            )
         if cap == 0:
             return ""
+        from claude_vm.cli.parse import Refused
+
+        try:
+            wanted = taken(names)
+        except Refused as refused:
+            return str(refused)
         values = {"json": True, "only": "vms"} | ({"host": host} if host else {})
-        return cap_refusal(await read("status", values, None if host else "", (0, 1, 2)), names, cap, host)
+        report = await read("status", values, None if host else "", (0, 1, 2))
+        records = [job.read() for job in jobs.listed(jobs_dir(server)) if jobs.state(job) in RUNNING]
+        return cap_refusal(report, wanted, cap, host, under_way(records, named))
 
     async def run(tool: str, argv: list[str], wait_seconds: int | None, ctx: Context) -> str:
         job = await started(server, tool, argv, ctx)
@@ -500,11 +566,17 @@ def tools(server: Any) -> list:
             listed = await hosts_for(names)
             unplaced = today.many_hosts(listed) and bool((listed.get("where") or {}).get("unplaced"))
         refusal = deploy_refusal(names or [], only, check, host, unplaced)
-        if not refusal and names and not check and only in ("", "provision"):
-            refusal = await capped(names, host or (today.run_host(listed) if listed else ""))
         if refusal:
             raise ToolError(refusal)
-        return await run("deploy", argv, wait_seconds, ctx)
+        if not names or check or only not in ("", "provision"):
+            return await run("deploy", argv, wait_seconds, ctx)
+        on = host or (today.run_host(listed) if listed else "")
+        async with cap_held:
+            refusal = await capped(names, on, on or current_host(listed))
+            if refusal:
+                raise ToolError(refusal)
+            job = await started(server, "deploy", argv, ctx)
+        return await follow(server, ctx, job, 0, wait_seconds)
 
     async def login(
         ctx: Context, names: list[str] | None = None, host: str = "", only: str = "", wait_seconds: int | None = None
