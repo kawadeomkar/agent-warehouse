@@ -109,8 +109,11 @@ a run ends (T-1) stop it with Ctrl-C once and twice, a closed pseudo-terminal, S
 process table 1, 30 and 36 seconds after; the trials of an Ansible child whose run is gone (T-3) kill the run under
 its play and watch what the play and its task's worker do; the trials of the locks (T-8) take C6's kernel locks from
 several processes at once. Each writes one JSON file into the folder, named after the test, before it asserts
-anything, so that a trial that fails still says what it found. The sshd's sessions run your login shell, with your
-own home: what the trials run there is `sleep` and `cat`. They need `ssh`, `ssh-keygen` and `sshd` in the system's
+anything, so that a trial that fails still says what it found. The sshd's sessions run your login shell, but with the
+sshd's folder for their home (`SetEnv HOME`), so that the rc files the shell reads are that folder's, never yours,
+and each command starts with a `cd` there: what the trials run is `sleep` and `cat`. A remote command whose `ssh` has
+ended goes on, handed to init and out of the sshd's tree: the trials find each such far end by its session's
+`SSH_CONNECTION`, which names the sshd's port, write what they found, and end it after the test. They need `ssh`, `ssh-keygen` and `sshd` in the system's
 folders, and skip where those are missing; they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone,
 the job `trials` ([§12](../architecture/ci.md)), and keeps the folder as an artifact.
 
