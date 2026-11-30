@@ -4,4 +4,5 @@
 #   <principal> namespaces="git" <key type> <base64 key>
 # A line must allow the namespace git, among any others: git signs and checks a tag under it, and refuses a key
 # whose line names only another. A key is retired by taking its line out, in a release its old key signs.
-# No key line yet: the owner's is entered with card H14.
+# The owner's key (card O4), entered with card H14:
+releases@agent-warehouse namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG6LAbYjjqMwEW+fYr8Rk2ocms5Kk/hWYIRSOQKbwwuO
