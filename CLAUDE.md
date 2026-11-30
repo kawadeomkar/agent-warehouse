@@ -999,10 +999,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [§16.2](docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
   [§16.3](docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.
     - A line is `lib/claude_vm/schema/printer.py`'s `line` or `argv`, from the one table; a sentence names a command as
-      a `Line`, through `said`, never as text. A printer's line is never extended (by `+`, `%`, `join`, `format`, or an
-      f-string's field with more after it); a line with a placeholder (`<name>`) is a form, never offered as the command
-      to run; every caller says `refused`. `tests/unit/test_aw_cli_printer.py` holds it by scans; what no scan sees (a
-      line handed to a helper, an attribute, a container, `getattr`) a reviewer looks for.
+      a `Line`, through `said`, never as text. A printer's line is never extended, cut or edited (`+`, `%`, `join`,
+      `print`, a `write` it does not end, a field after it, a slice, `textwrap`'s `fill`); a newline ends it. A form
+      (`<name>`) is never the command to run; every caller says `refused`. `tests/unit/test_aw_cli_printer.py` holds it;
+      no scan sees an attribute, another module's function, a list or a mapping handed on or `getattr`: a reviewer does.
 - **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and
   takes a proxy only as an argument.** Read
   [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads) first.
