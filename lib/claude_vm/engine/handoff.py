@@ -111,6 +111,8 @@ class Handoff:
         self.there = ""
         self.dir = ""
         self.plan: dict[str, Any] = {}
+        self.listed: list[dict[str, Any]] = []
+        self.projects: list[dict[str, Any]] = []
         self.vm: dict[str, Any] = {}
         self.git_there: dict[str, Any] = {}
         self.commit = self.upstream = ""
@@ -244,9 +246,10 @@ class Handoff:
             "claude_sessions_info",
             {"path": self.here, "days": DAYS if self.sync else 0, "ids": ids, "repo_paths": True},
         )
-        listed = found.get("sessions") or []
+        listed = self.listed = found.get("sessions") or []
         dirs = await self.helper_here("git_checkouts_info", {"paths": sessions.claude_session_dirs(listed)})
         projects = await self.helper_there("git_checkouts_info", {"under": root}, READING)
+        self.projects = projects.get("checkouts") or []
         self.vm = await self.helper_there(
             "claude_sessions_info",
             {"path": self.there, "mirror": f"{self.dir}/mirror", "claude": candidates(self.there)},
@@ -255,7 +258,7 @@ class Handoff:
         self.plan = sessions.claude_sessions_plan(
             listed,
             dirs.get("checkouts") or [],
-            projects.get("checkouts") or [],
+            self.projects,
             self.vm.get("version") or "",
             found.get("repo_paths") or {},
             self.there,
@@ -374,17 +377,18 @@ class Handoff:
             self._copied_or_refused()
             await self.forward()
 
-    async def rsync(self, files: Sequence[str]) -> tuple[int, str]:
-        """files, under this computer's projects folder, sent into the VM's mirror over the run's own ssh line: rsync's
-        exit status and what it said."""
+    async def rsync(self, files: Sequence[str], source: str = "", mirror: str = "") -> tuple[int, str]:
+        """files, under source (this computer's projects folder), sent into mirror (the sessions' on the VM) over the
+        run's own ssh line: rsync's exit status and what it said."""
         import asyncio
 
         from ..runs import children
 
         target: runner.Target = self.opening.reached
         shell = shlex.join([target.ssh, *runner.options(target), "-l", target.account, "-p", str(target.port), "--"])
-        argv = ["rsync", "-az", "-r", "--files-from=-", "--itemize-changes", "-e", shell, f"{self.here}/projects/",
-                f"{target.address}:{self.dir}/mirror/"]  # fmt: skip
+        source, mirror = source or f"{self.here}/projects", mirror or f"{self.dir}/mirror"
+        argv = ["rsync", "-az", "-r", "--files-from=-", "--itemize-changes", "-e", shell, f"{source}/",
+                f"{target.address}:{mirror}/"]  # fmt: skip
         pipe, job = asyncio.subprocess.PIPE, self.opening.ctx.job
         try:
             process = await children.start(

@@ -658,9 +658,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   (`_destroy_tail` in `tests/unit/test_release.py` pins `destroy_sessions_dir`), the VM's `claude` is a stand-in
   beside the latter - looked for only at the installers' paths, never on `PATH` - and git runs there with
   `GIT_CONFIG_GLOBAL=/dev/null`, since the developer's config (a `status.showUntrackedFiles`, an `insteadOf`, a
-  hook) changes what git says and does. `aw code`'s handoff runs with `CLAUDE_CONFIG_DIR` and the stand-in
-  machine's home in the test's own directory (`world` in `tests/unit/test_aw_handoff.py`). The guards in
-  `test_code_session.py` and `test_aw_handoff.py`, and for destroy's pin `test_release.py`, fail if one stops.
+  hook) changes what git says and does. `aw code`'s handoff and its carry run with `CLAUDE_CONFIG_DIR` and the
+  stand-in machine's home in the test's own directory (`world` in `tests/unit/test_aw_handoff.py` and
+  `tests/unit/test_aw_carry.py`). The guards in `test_code_session.py` and `test_aw_handoff.py`, and for destroy's pin
+  `test_release.py`, fail if one stops.
 - **Tests never write into the developer's `~/.ssh`.** The `configure` scenario runs the real
   playbook and its `localhost` is the developer's machine, so every playbook scenario points
   `claude_ssh_config_file` and `claude_ssh_user_config` into `MOLECULE_EPHEMERAL_DIRECTORY` with

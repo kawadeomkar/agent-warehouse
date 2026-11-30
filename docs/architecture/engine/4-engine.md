@@ -1012,7 +1012,8 @@ the folder opened with the Claude terminal; a folder that is not there, said wit
 and `code`'s directory that is a link, or has one on the way below the projects directory, that resolves outside it
 (read as it resolves on the VM), or that is inside a checkout (a `.git` in a folder from the first below the projects
 directory down to it), wherever anything goes into it, the session copies among it. Before the folder is settled, the
-handoff's reads (`handoff.py`, below), refused where it refuses, and with `--session` the folder its checkout. Then, in this order - every read and refusal before the alias, so that a plan's
+handoff's reads (`handoff.py`, below), refused where it refuses, and with `--session` the folder its checkout, and the
+carry's beside them (`carry.py`, below). Then, in this order - every read and refusal before the alias, so that a plan's
 refusal that says the alias is in place holds - the alias (`aliases.one`, written as `refresh` writes, refused where it
 is not), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
 line where `--list-extensions` lacks it, and its settings read, never written, for what `task.allowAutomaticTasks`
@@ -1025,7 +1026,7 @@ one there keeping its mode), the helpers it names (`playbooks/files/`, unchanged
 beside it and renamed into place where its bytes or its mode differ; every one of those paths is looked at first, and a
 link at any stops them all, as each write refuses a link at its own path. Last the registry's command, started to outlive the
 run (`runs/children.py`'s `outlive`), and the plan's report, with what the handoff copied said before its end; the handoff's writes come after `code`'s own
-directory, and after them the session notes (card G19), where code.yml writes them (`editor_session_notes`, with the
+directory, the carry's after them, and then the session notes (card G19), where code.yml writes them (`editor_session_notes`, with the
 Claude terminal or for an editor whose window runs no task): the notes there read (a regular file alone) for their live
 section, which is carried as it is, the rest rendered from today's `playbooks/templates/vm_session.md.j2` by `jinja2`
 alone (`notes_text`, with Ansible's `bool` filter, its `vars` lookup and its undefined, which an attribute of extends),
@@ -1085,6 +1086,33 @@ stand-in `claude` and real checkouts at both ends: a session copied with its fou
 run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
 `--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_session_handoff.py` stays: it holds the very modules the helper
 packs.
+
+**The carry beside the sessions: `carry.py`.** `aw code` (card G18a) carries the rest of this computer's Claude Code
+beside the sessions, each part behind a switch of its own, on by default: the auto memory of each repository the VM
+has a checkout of, told by GitHub origin (`claude_memory_sync`), with its one generated note; the global instructions
+and `rules/` (`claude_instructions_sync`); the settings of an allowlist (`claude_settings_sync`, with
+`claude_settings_sync_keys`), never a key the `claude_code` step writes (`managed`: `claude_code_settings`' keys,
+`autoUpdatesChannel` and `env`); the user-scope plugins enabled here (`claude_plugins_sync`); the copied sessions'
+prompt history (`claude_history_sync`, with the sessions alone); and the user-level skills, subagents, commands, output
+styles, workflows, themes and keybindings (`claude_extensions_sync`). The decisions are today's
+`lib/claude_vm/claude_config.py`, called as they stand (`claude_config_plan`, `claude_plugins_plan`,
+`claude_config_rsync`), and the reads and the writer today's modules, run unchanged as the helper's verbs: this
+computer's Claude Code read by `claude_config_info` through the handoff's `helper_here`, the VM's checkouts the
+handoff's reading where it ran and the carry's own `git_checkouts_info` where it did not, and on the VM
+`claude_config_carry`, the one writer, through `helper_there`. A `claude_settings_sync_keys` that names a setting code
+never carries (`SETTINGS_NEVER`, `env` above all) is refused before anything is read (`refused`, in `code.before`).
+The reads come after the handoff's; the writes after its copies: `claude-config` in `code`'s own directory (0700),
+looked at first by `CONFIG_DIR` and never written through a link, nor a mirror that is one; the plan's files sent by
+the handoff's `rsync` into its `mirror/`; the writer run whenever a part is on, so that what left the plan goes while
+it is still as written; then, where a plugin enabled here is missing there, the VM's own `claude`, at the installers'
+paths alone, asked what it has and running `plugin marketplace add` and `plugin install` under `TIMEOUT`, never with
+`-y` or `--accept-command`. What fails there is said, never the run's end. The window's report says each part in a
+sentence of its own, with counts, IDs, folders and setting names, never a file's content. Every command on the VM is
+the helper, `rsync`'s server, or one of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py`
+holds it: `tests/unit/test_claude_config.py`'s cases run again on the modules as the helper's script defines them,
+and through `code.window` on F30's stand-in machine each part arriving from the test's own Claude Code, a second run
+writing nothing, each switch off reading and writing nothing of its part, a file changed on the VM left, a link where
+the carry goes, and a missing Claude Code directory here carrying and removing nothing.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
