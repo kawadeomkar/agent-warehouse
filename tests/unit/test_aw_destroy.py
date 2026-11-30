@@ -433,6 +433,25 @@ def test_one_vm_of_two_failing_is_said_not_deleted_and_the_other_is_deleted(fake
     assert ALPHA not in fake.listed() and GAMMA in fake.listed()
 
 
+def test_a_vm_not_deleted_offers_its_own_line_as_asked_and_names_each_set_never_its_value(fake) -> None:
+    """The line a VM not deleted offers is its own as the run was asked, --confirm with its name alone, and each setting
+    the run's --set gave is named after it, machine_claims among them, never a value: run as printed once the cause is
+    gone, with those values, it deletes the VM (review 157, low 1)."""
+    _pve(fake.base, "PUT", f"nodes/pve/qemu/{GAMMA}/config", protection=1)
+    settings = (*OFF, "--set", "machine_claims=refuse")
+    ran = fake.destroy("alpha", "gamma", "--confirm=alpha,gamma", settings=settings)
+    _ok(ran, EXITS["failed"])
+    said = _said(ran)
+    printed = set(re.findall(r"so it is still there: run (aw destroy \S.*?) again once that is fixed\.", said))
+    assert printed == {"aw destroy gamma --confirm gamma"}, said
+    names = "destroy_save_sessions, destroy_release, machine_claims"
+    assert f"once that is fixed. Give that line its --set values again: {names}." in said, said
+    assert "=false" not in said and "=refuse" not in said, said
+    _pve(fake.base, "PUT", f"nodes/pve/qemu/{GAMMA}/config", protection=0)
+    _ok(fake.destroy(*printed.pop().split()[2:], settings=settings))
+    assert GAMMA not in fake.listed()
+
+
 def test_a_stop_proxmox_s_file_lock_refused_is_sent_once_more(fake) -> None:
     _pve(fake.base, "PUT", "fake/task-fail", type="qmstop", error=FILE_LOCK.format(vmid=ALPHA))
     _ok(fake.destroy("alpha", "--confirm=alpha"))
