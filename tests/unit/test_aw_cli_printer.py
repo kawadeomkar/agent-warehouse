@@ -1533,15 +1533,14 @@ NOT_LINES = {CHECK: "command and help_of name the command a refusal is about, wi
 
 def _kept_whole(text: str, field_next: bool) -> bool:
     """Whether text, which follows a printer's line in a string, leaves it whole: the string's end, spaces at its end,
-    spaces then a newline, punctuation, or a space and a word of prose that is no verb of the table's, with no word
-    that starts with - before the next punctuation; never a field straight after it."""
-    head, newline, _ = text.partition("\n")
-    if not head.strip():
-        return bool(newline) or not field_next
-    if _PUNCTUATION.match(head):
+    punctuation, or a space and a word of prose that is no verb of the table's, with no word that starts with - before
+    the next punctuation; never a field straight after it."""
+    if not text.strip():
+        return not field_next
+    if _PUNCTUATION.match(text):
         return True
-    words = re.split(r"[^\w\s'-]", head, maxsplit=1)[0]
-    first = _PROSE.match(head)
+    words = re.split(r"[^\w\s'-]", text, maxsplit=1)[0]
+    first = _PROSE.match(text)
     if first is None or re.search(r"(?:^|\s)-", words):
         return False
     return first.group(1).lower() not in COMMAND_WORDS
@@ -1551,6 +1550,12 @@ def _breaks(text: str) -> bool:
     """Whether text starts a line of its own: spaces, then a newline."""
     head, newline, _ = text.partition("\n")
     return bool(newline) and not head.strip()
+
+
+def _newline(node: ast.AST | None) -> bool:
+    """Whether node is a newline alone, with spaces around it."""
+    text = _string(node)
+    return text is not None and "\n" in text and not text.strip()
 
 
 def _fresh(text: str, alone: bool) -> bool:
@@ -1658,6 +1663,7 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
     bound: set[tuple[int, str]] = set()
     containers: set[tuple[int, str]] = set()
     words_bound: set[tuple[int, str]] = set()
+    ended_bound: set[tuple[int, str]] = set()
     mappings: dict[tuple[int, str], dict[str, bool]] = {}
 
     def said_of(node: ast.AST) -> bool:
@@ -1813,12 +1819,28 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             isinstance(value, ast.FormattedValue) and a_line(value.value) for value in node.values
         )
 
-    def broken_after(node: ast.JoinedStr) -> bool:
-        """Whether an f-string's last line is followed, in it, by a newline."""
-        held = [index for index, value in enumerate(node.values) if isinstance(value, ast.FormattedValue)]
-        held = [index for index in held if a_line(node.values[index].value)]
-        rest = node.values[held[-1] + 1 :] if held else []
-        return bool(rest) and _starts_broken(rest[0])
+    def ended(node: ast.AST | None) -> bool:
+        """Whether node is a line a newline alone ends: line + "\\n", an f-string whose last line a newline alone
+        follows, or a name bound to one; only another line or a blank may be added after it."""
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return _newline(node.right) and (a_line(node.left) or ended(node.left))
+        if isinstance(node, ast.JoinedStr):
+            held = [index for index, value in enumerate(node.values) if isinstance(value, ast.FormattedValue)]
+            held = [index for index in held if a_line(node.values[index].value)]
+            rest = node.values[held[-1] + 1 :] if held else []
+            return len(rest) == 1 and _newline(rest[0])
+        return isinstance(node, ast.Name) and (id(scope(node)), node.id) in ended_bound
+
+    def added_whole(node: ast.AST) -> bool:
+        """Whether what is added after node, an ended line, is another line, one ended, or a blank, or nothing is."""
+        parent = operand(node)
+        if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Mod):
+            return False
+        if not (isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Add) and parent.left is node):
+            return True
+        after = parent.right
+        blank = _string(after) is not None and not _string(after).strip()
+        return a_line(after) or ended(after) or blank
 
     def a_line_given(node: ast.AST) -> bool:
         """Whether a value given at said's call fills its field with a command: a Line, a printer's line, or a name or
@@ -1863,6 +1885,8 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             return
         if either(a_line, value):
             bound.add((where, target.id))
+        if ended(value):
+            ended_bound.add((where, target.id))
         if isinstance(value, ast.Call) and id(value.func) in words_made:
             words_bound.add((where, target.id))
         if lines_in(value):
@@ -1997,17 +2021,18 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             if isinstance(joined, ast.BinOp) and isinstance(joined.op, ast.Mod):
                 found.add(node.lineno)
             elif isinstance(joined, ast.BinOp) and isinstance(joined.op, ast.Add):
-                if not (joined.left is node and broken_after(node)) and not (
-                    joined.right is node and _ends_fresh(joined.left)
-                ):
+                fresh = joined.right is node and _ends_fresh(joined.left)
+                if not (joined.left is node and ended(node)) and not fresh:
                     found.add(node.lineno)
+        if ended(node) and not added_whole(node):
+            found.add(node.lineno)
         if not a_line(node):
             continue
         parent = operand(node)
         if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Mod):
             found.add(node.lineno)
         elif isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Add):
-            whole = (parent.left is node and _starts_broken(parent.right)) or (
+            whole = (parent.left is node and _newline(parent.right)) or (
                 parent.right is node and _ends_fresh(parent.left)
             )
             if not whole:
@@ -2020,7 +2045,9 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             rest = joined.values[joined.values.index(holder) + 1 :]
             text = rest[0].value if rest and isinstance(rest[0], ast.Constant) else ""
             field_next = len(rest) > (1 if rest and isinstance(rest[0], ast.Constant) else 0)
-            if not _kept_whole(str(text), field_next):
+            after = rest[1] if len(rest) > 1 and isinstance(rest[0], ast.Constant) else None
+            line_next = _newline(rest[0] if rest else None) and isinstance(after, ast.FormattedValue)
+            if not _kept_whole(str(text), field_next) and not (line_next and a_line(after.value)):
                 found.add(node.lineno)
     return sorted(found)
 
@@ -2195,6 +2222,14 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         ("x = ' '.join(printer.line(v, {}, refused=False) for v in verbs)", [1]),
         ("x = ' \\n '.join([printer.line('logs', {}, refused=False)]) + job", [1]),
         (f"x = '  ' + {LOGS} + job", [1]),
+        # A newline added by + or in an f-string ends a line only before another line or the end: the coordinator's
+        # ruling of 2026-11-29 on H38, beside review 60's case (review/code/H37.md 4).
+        ("out.write(printer.line('logs', {}, refused=False) + '\\n' + job)", [1]),
+        (f"text = {LOGS} + '\\n'\nx = text + job", [2]),
+        (f'x = f"{{{LOGS}}}\\n" + job', [1]),
+        (f'x = f"{{{LOGS}}}\\n{{job}}"', [1]),
+        (f"x = {LOGS} + '\\n --force'", [1]),
+        (f"x = ({LOGS} + '\\n') % job", [1]),
         # Review 60's 4 (review/code/H37.md 4): whole lines spelled otherwise, a newline ending each, stand; what
         # follows a newline is on a line of its own, C13's job and a heading among them.
         ("x = '\\n'.join(printer.line(v, {}, refused=False) for v in verbs) + '\\n'", []),
@@ -2219,9 +2254,8 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         ("x = '\\n'.join(['NEXT STEPS', printer.line('logs', {}, refused=False)])", []),
         ("x = f\"started job {job}\\n  {printer.line('logs', {}, refused=False)}\\n\"", []),
         ("x = '\\n'.join([printer.line('logs', {}, refused=False), job])", []),
-        ("out.write(printer.line('logs', {}, refused=False) + '\\n' + job)", []),
         ("x = f'job {job}\\n' + printer.line('logs', {}, refused=False)", []),
-        (f'x = f"{{{LOGS}}}\\n" + job', []),
+        (f'x = f"{{{LOGS}}}\\n" + {STATUS}', []),
         ("import textwrap\nprint(textwrap.indent(printer.line('logs', {}, refused=False), '  '))", []),
         # argv's words after the program, which a caller starts by a program path of its own.
         ("words = printer.argv('logs', {}, refused=False)\nx = [program, *words[1:]]", []),
