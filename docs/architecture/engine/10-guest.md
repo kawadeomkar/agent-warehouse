@@ -239,8 +239,9 @@ ansible-core 2.22 puts for a become password it was handed. Ansible's own `--bec
 fails on 2.22.0: its path is resolved, `/dev/fd/<n>` of a pipe becomes `/proc/<pid>/fd/pipe:[...]`, which is not found,
 and it hands no task the password as a variable. `tests/unit/test_aw_layer1_become.py` holds it: on a stand-in whose
 `sudo` asks, root reached by the password read once, the tasks given it under both names, and it in no file of the run,
-event, text log, word or variable of the child; a task's print of it struck; the system play's check passing the lookup
-and refusing a password set over it; the socket's answers, its mode and its peer's user; and each refusal.
+event, the run's own text log, word or variable of the child, in any form the run strikes (plain, JSON's, `repr`'s);
+a task's print of it struck; the system play's check passing the lookup and refusing a password set over it; the
+socket's answers, its mode and its peer's user; and each refusal.
 
 **The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
@@ -727,8 +728,11 @@ one way Claude Code is installed. Nothing else is in an image: not the VPN (Tail
 editors' needs (`vscode_server`'s role runs under its own), not a login, a `ciuser` or anything read from one machine.
 Its play variables are written by `image.variables(path, settings, secrets=...)`: `wiring.role_variables` of the two
 roles, made with a fixed name in place of a machine's and every variable made from that name left out, so the variables
-file holds no machine's name, through `system.variables`, whose refusals hold. `generalize(job, target, ...)` makes the
-machine one of no one by today's scrub, `playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
+file holds no machine's name, through `system.variables`, whose refusals hold, after `common_user_passwordless_sudo`
+false is refused in the image's own words (`image.SUDO_ASKS`): an image's build is handed no VM's password, since it
+is every clone's, and each clone's configure serves the setting with the vault's `vm_password`.
+`generalize(job, target, ...)` makes the machine one of no one by today's scrub,
+`playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
 temporary directory by a play of its own, `playbooks/generalize.yml`, run through `layer1.run` once the steps have run,
 so that the image play's handlers have run before the host keys go: its variables are the account whose home it scrubs
 (`vm_user`, the route's account) and, where the caller says the machine is a container (`container=True`, the system

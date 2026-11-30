@@ -237,10 +237,21 @@ def test_the_image_s_variables_hold_no_machine_s_name(where, made) -> None:
     assert not set(document) & {name for role in ("vscode_server", "tailscale") for name in wiring.TABLE[role]}
 
 
-def test_a_setting_the_engine_cannot_serve_is_refused_for_an_image_too(where, made) -> None:
+def test_an_image_with_passwordless_sudo_off_is_refused_by_what_its_build_lacks_and_what_serves_it(where, made) -> None:
+    """An image's build is handed no VM's password, whatever the vault holds, so configure's "set vm_password there"
+    would send a person to set what changes nothing (review 137, F24.md 2): the refusal says what serves the setting.
+    The key is the same either way, so the image built with it true is the one a VM made with it false clones."""
     settings = _settings(where, "common_user_passwordless_sudo=false")
-    with pytest.raises(system.Refused, match="common_user_passwordless_sudo"):
-        image.variables(rundir.path_for(made, "image.json"), settings, secrets=())
+    path = rundir.path_for(made, "image.json")
+    with pytest.raises(system.Refused) as refused:
+        image.variables(path, settings, secrets=())
+    assert str(refused.value) == (
+        "common_user_passwordless_sudo is false, and an image is built with no VM's password, since it is every"
+        " clone's: build it with the setting true, its default, then set it false, which each VM's configure serves"
+        " with the vault's vm_password"
+    )
+    assert not path.exists()
+    assert image.key(settings) == image.key(_settings(where))
 
 
 def test_two_builds_of_the_same_settings_give_the_same_key(where) -> None:
