@@ -61,9 +61,10 @@ makes a run take no lock (16.8).
 when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
 is the exit status. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
 for every verb, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
-whatever `PYTHON` names; an environment that lacks the packages the engine needs is refused, naming `aw install`, for
-every verb but `install` and `help`; a verb no card has built yet is refused naming the card that builds it and, where
-today's `justfile` has a recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
+whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage` and
+`certifi`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but `install` and
+`help`; a verb no card has built yet is refused naming the card that builds it and, where today's `justfile` has a
+recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
 is a job, but `init` and `install`, which come before any fleet, is refused where the fleet's files do not exist, naming
 `aw init`, and says on standard error which fleet it drives where `AGENT_WAREHOUSE_HOME` or a `fleet_home` line chose
 it. A refusal is one line on standard error and exit status 1.
