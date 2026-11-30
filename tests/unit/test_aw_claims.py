@@ -7,25 +7,28 @@ whose runs are aw's as a person runs it, and a second, whose job's line is writt
 writes it. The line read back as it was written, and refused where it is not of its form; one ID a state folder, kept;
 a provision that starts a stopped VM writing its line and clearing it, the default going on beside another computer's
 line and leaving it in place, machine_claims: refuse standing back with nothing sent, the line the refusal prints run as
-printed taking it over, and --take-over putting this run's line in its place and clearing it; a run's end leaving a
-line another computer took over; two computers beginning at once, under either rule; destroy and code standing back
-under refuse and going on past it with --take-over; status saying another computer's run, and none of this
-computer's own."""
+printed taking it over, each --set it leaves out named, and --take-over putting this run's line in its place and
+clearing it; a run's end leaving a line another computer took over; two computers beginning at once, under either rule;
+destroy and code standing back under refuse, with --host too, and going on past it with --take-over, and destroy
+meeting a line put while its question waited; status saying another computer's run, and none of this computer's
+own."""
 
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
-from aw_kit import run_aw
+from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER
 from harness import REPO, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
+from test_aw_destroy import CSI, WINDOW
 from test_aw_status_pool import _given
 
 from claude_vm.cli import status_pool
@@ -161,6 +164,11 @@ def _printed(said: str, verb: str) -> list[str]:
     return shlex.split(found)[1:]
 
 
+def _host() -> str:
+    where = paths.home(REPO)
+    return hosts.reach(hosts.Layout(where), Request()).host.name
+
+
 def _run(made: Made, words: list[str]) -> subprocess.CompletedProcess[str]:
     return run_aw(*words, home=made.home, first_on_path=(made.root / SSH_FOLDER,), timeout=180)
 
@@ -222,6 +230,19 @@ def test_the_refusal_s_take_over_line_run_as_printed_takes_the_vm_over(made, tmp
     assert made.status(FIRST) == "running" and made.record(FIRST).job == ""
 
 
+def test_a_refusal_names_each_set_its_take_over_line_leaves_out_and_never_its_value(made, tmp_path) -> None:
+    """The printer never prints a --set value, so the line leaves --set out and the refusal names each setting to give
+    again, by name alone: a repair given proxmox_vm_force_update for this one run (review 147, finding 1)."""
+    _stopped_vm(made)
+    theirs = _theirs(made, tmp_path)
+    ran = made.deploy("delta", "--start", "--set", "proxmox_vm_force_update=true", "--set", "machine_claims=refuse")
+    _ok(ran, 2)
+    said = _said(ran)
+    assert "takes it over, with its --set values given again (proxmox_vm_force_update, machine_claims)" in said
+    assert "proxmox_vm_force_update=true" not in said and made.record(FIRST).job == theirs.line()
+    assert _printed(said, "deploy") == ["deploy", "delta", "--only", "provision", "--start", "--take-over"]
+
+
 def test_the_take_over_line_repeats_every_option_the_run_was_given() -> None:
     asked = {"names": ["delta", "echo"], "only": "configure", "tags": "common", "remove_key": "", "start": False}
     asked |= {"host": "lab", "take_over": False, "set": ["machine_claims=refuse"], "cores": None, "check": False}
@@ -281,10 +302,12 @@ def test_destroy_stands_back_under_refuse_and_its_printed_line_goes_on_past(made
     _stopped_vm(made)
     theirs = _theirs(made, tmp_path)
     off = ["--set", "destroy_save_sessions=false", "--set", "destroy_release=false"]
-    ran = _run(made, ["destroy", "delta", "--confirm", "delta", *off, "--set", "machine_claims=refuse"])
+    refuse = ["--set", "machine_claims=refuse"]
+    ran = _run(made, ["destroy", "delta", "--confirm", "delta", "--host", _host(), *off, *refuse])
     _ok(ran, 1)
     said = _said(ran)
     assert f"delta: {theirs.said()} is recorded on it, and machine_claims is refuse, so this run stands back" in said
+    assert "given again (destroy_save_sessions, destroy_release, machine_claims)" in said
     assert made.record(FIRST).job == theirs.line()
     words = _printed(said, "destroy")
     assert words == ["destroy", "delta", "--confirm", "delta", "--take-over"], words
@@ -292,6 +315,25 @@ def test_destroy_stands_back_under_refuse_and_its_printed_line_goes_on_past(made
     _ok(ran)
     assert f"delta: {theirs.said()} is recorded on it, and --take-over goes on past it" in _said(ran)
     assert FIRST not in [vm["vmid"] for vm in _pve(made.base, "GET", "cluster/resources")["data"] if "vmid" in vm]
+
+
+def test_destroy_meets_a_line_another_computer_put_while_its_question_waited(made, tmp_path) -> None:
+    """destroy reads the records again once its question is answered: under refuse, a run another computer began while
+    the question waited stands it back, nothing deleted (review 147, finding 4)."""
+    _stopped_vm(made)
+    put: dict[str, block.Claim] = {}
+
+    def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
+        if not put and b"to continue:" in output:
+            put["theirs"] = claims.this(_job(tmp_path / "second" / "state"))
+            _written(put["theirs"], claims.INFORM)
+            os.write(master, b"yes\n")
+
+    off = ("--set", "destroy_save_sessions=false", "--set", "destroy_release=false", "--set", "machine_claims=refuse")
+    rc, output = aw_at_a_terminal("destroy", "delta", *off, home=made.home, act=act, size=WINDOW, timeout=180)
+    said = " ".join(CSI.sub("", output.decode(errors="replace")).split())
+    assert rc == 1 and f"{put['theirs'].said()} is recorded on it, and machine_claims is refuse" in said, said
+    assert made.record(FIRST).job == put["theirs"].line()
 
 
 def test_destroy_goes_on_under_inform_and_says_the_other_run(made, tmp_path) -> None:
@@ -306,9 +348,10 @@ def test_destroy_goes_on_under_inform_and_says_the_other_run(made, tmp_path) -> 
 def test_code_stands_back_under_refuse_and_goes_on_past_with_take_over(made, tmp_path) -> None:
     _stopped_vm(made)
     theirs = _theirs(made, tmp_path)
-    ran = _run(made, ["code", "delta", "--set", "machine_claims=refuse"])
+    ran = _run(made, ["code", "delta", "--host", _host(), "--set", "machine_claims=refuse"])
     _ok(ran, 1)
     said = _said(ran)
+    assert "takes it over, with its --set values given again (machine_claims)" in said
     assert f"delta: {theirs.said()} is recorded on it, and machine_claims is refuse, so this run stands back" in said
     words = _printed(said, "code")
     assert words == ["code", "delta", "--take-over"], words
