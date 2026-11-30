@@ -487,6 +487,7 @@ def test_tags_common_runs_that_part_alone_and_tags_with_no_names_finds_every_vm(
 def _plan_of(words: list[str]) -> configure.Plan:
     """The configure plan deploy's handler makes of words typed after aw, as the one check reads them."""
     values = parse.read(words).values
+    values = {**values, "set": list(values.get("set") or ())}
     plan = configure.Plan.read(
         values.get("tags"), values.get("start"), values.get("remove_key"), values.get("take_over")
     )
@@ -506,9 +507,11 @@ def test_a_configure_stood_back_under_refuse_prints_its_own_tags_and_its_line_ta
     monkeypatch.setattr(
         configure.Configuring, "values", property(lambda self: {**given.fget(self), "machine_claims": claims.REFUSE})
     )
-    [done] = _configured(("delta",), _plan_of(["deploy", "delta", "--only", "configure", "--tags", "common"]), job)
+    asked = ["deploy", "delta", "--only", "configure", "--tags", "common", "--set", "proxmox_vm_force_update=true"]
+    [done] = _configured(("delta",), _plan_of(asked), job)
     [(_, why, outcome)] = _ends(heard)
     assert done.outcome == "failed" and outcome == "failed" and "so this run stands back" in why, why
+    assert why.endswith("; give it its --set values again: proxmox_vm_force_update") and "=true" not in why, why
     assert not [part for part in system.PARTS if (machine.home / TOUCHED.format(part=part)).exists()]
     [printed] = re.findall(r"left the line behind, (aw deploy \S.*?) takes it over", why)
     words = shlex.split(printed)[1:]
