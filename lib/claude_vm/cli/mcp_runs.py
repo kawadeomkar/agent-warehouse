@@ -205,15 +205,35 @@ def current_host(listed: object) -> str:
     return found if isinstance(found, str) and found else named[0] if named and isinstance(named[0], str) else ""
 
 
+def released(tree: Path, env: dict[str, str]) -> bool:
+    """Whether tree is an installed release, by fleet/paths.py's kind's rule without its import: its RELEASE, and its
+    real parent the releases/ of the data folder env names (XDG_DATA_HOME where absolute, else HOME's)."""
+    given = env.get("XDG_DATA_HOME", "")
+    home = env.get("HOME", "")
+    if os.path.isabs(given):
+        base = Path(given)
+    elif os.path.isabs(home):
+        base = Path(home) / ".local" / "share"
+    else:
+        return False
+    try:
+        return (tree / RELEASE).is_file() and os.path.samefile(
+            Path(os.path.realpath(tree)).parent, base / "agent-warehouse" / "releases"
+        )
+    except OSError:
+        return False
+
+
 def branch_refusal(server: Any) -> str:
     """Why a run may not start from the checkout as it is, or "": the branch guard of today's server, said with aw; none
-    for a release, a clone of its tag, told by its RELEASE as fleet/paths.py's kind tells it (§16.4)."""
+    for a release, a clone of its tag, told as fleet/paths.py's kind tells it (§16.4)."""
     from claude_vm.mcp import checkout
 
     config = server.config
-    if (Path(config.checkout) / RELEASE).is_file():
+    env = server.env()
+    if released(Path(config.checkout), env):
         return ""
-    at = checkout.head(config, server.env())
+    at = checkout.head(config, env)
     if not checkout.run_refusal(config, at):
         return ""
     return printer.said(

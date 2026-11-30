@@ -129,11 +129,13 @@ SESSION_HOME = pytest.StashKey[str]()
 
 
 # The names the session watches at the top of a folder of the developer's: every name paths owns, and the names
-# beneath the state folder, which are at the top of the installed program's state folder (WHOLE). In a checkout's own
-# .aw/, its fleet's files, client.yml and the key alone (CHECKOUT): not its state folder, which the developer's own aw
-# run from that checkout writes its jobs, locks and logs into while a suite runs, and which can be made again
-# (review/code/D1.md, finding 11). The installed program's folders stay watched whole until H14 decides for them.
+# beneath the state folder, which are at the top of the installed program's state folder (WHOLE); in the installed
+# program's data folder, its releases and the link current as well (INSTALLED). In a checkout's own .aw/, its fleet's
+# files, client.yml and the key alone (CHECKOUT). No state folder, the installed program's nor a checkout's: the
+# developer's own aw writes its jobs, locks and logs there while a suite runs, and it can be made again
+# (review/code/D1.md, finding 11, decided by H14).
 WHOLE = (*paths.OWN, *paths.BENEATH_STATE)
+INSTALLED = (*WHOLE, paths.RELEASES, paths.CURRENT)
 CHECKOUT = tuple(name for name in paths.OWN if name != paths.STATE)
 
 
@@ -181,7 +183,7 @@ def developers_folders(environ, root: Path = ROOT) -> dict[Path, tuple[str, ...]
     developer's own runs write while a suite runs (review/code/D1.md, finding 11, decided by H14). Each by its name
     alone: no file of theirs is opened, so no fleet_home is followed."""
     config, _, data = paths.installed(environ)
-    watched = {config: WHOLE, data: WHOLE, root / paths.CHECKOUT_HOME: CHECKOUT}
+    watched = {config: WHOLE, data: INSTALLED, root / paths.CHECKOUT_HOME: CHECKOUT}
     main = _main_worktree(root)
     if main is not None:
         watched[main / paths.CHECKOUT_HOME] = CHECKOUT
