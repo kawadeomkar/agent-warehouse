@@ -581,7 +581,10 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
             for tool in verb.tools:
                 given = fate(option.agent, tool)
                 if option.long in refused:
-                    assert given == words.refused(refused[option.long]), (name, option.long)
+                    why = refused[option.long]
+                    if option.long == "take-over" and name in ("destroy", "code"):
+                        why = words.TAKE_OVER_PAST_REFUSED
+                    assert given == words.refused(why), (name, option.long)
                 if option.short == "v":
                     assert given == words.refused(words.VERBOSE_REFUSED), name
                 if option.long == "confirm":

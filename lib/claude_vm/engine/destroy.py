@@ -184,7 +184,8 @@ class How:
     """What a run's deletion was asked: --confirm's names, what the question takes, destroy_allow_unrecorded, the host
     the question names ("" where the fleet has one), the save: whether (destroy_save_sessions), into which folder
     (sessions) and how much at most (destroy_sessions_max_size in bytes); whether each VM is released (release); and
-    machine_claims' rule, --take-over and the line that takes over (claims.stand_back)."""
+    machine_claims' rule, --take-over, the line that takes over and the settings --set gave, which it leaves out
+    (claims.stand_back, claims.given)."""
 
     confirmed: str = ""
     takes: str = "yes"
@@ -197,6 +198,7 @@ class How:
     rule: str = claims.INFORM
     take_over: bool = False
     over: Line | None = None
+    given: tuple[str, ...] = ()
 
 
 def declared(how: How) -> Declared:
@@ -315,7 +317,8 @@ def destroy(run: Any, **values: object) -> int:
         release=settings["destroy_release"].value is not False,
         rule=str(settings["machine_claims"].value),
         take_over=values.get("take_over") is True,
-        over=claims.again("destroy", values, host_flag, names=list(chosen)),
+        over=claims.again("destroy", values, host_name if many else "", names=list(chosen)),
+        given=claims.given({"set": list(words)}),
     )
 
     from .. import runs
@@ -401,14 +404,8 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
         report.say(ctx, None, MATTER, said_line, "")
     targets = found.targets
     mine = await _call(claims.this, ctx.job)
-    over = how.over or Line("destroy", {"names": list(names), "take_over": True}, host_flag="")
-    for target in targets:
-        try:
-            met = claims.stand_back(target.name, target.record, mine, how.rule, how.take_over, over)
-        except claims.Claimed as claimed:
-            raise fleet.Refused(claims.said(target.name, claimed.met, how.rule, False, over, writes=False)) from None
-        if met:
-            report.say(ctx, None, MATTER, met, "")
+    met: set[str] = set()
+    _stood_back(ctx, targets, how, mine, met)
     for target in targets:
         if target.record is None:
             report.say(
@@ -432,6 +429,7 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
             report.say(ctx, None, MATTER, DECLINED + why, "")
             ctx.decline(DECLINED + why)
             return EXITS["refused"]
+        _stood_back(ctx, (await _call(_read, host, names, how)).targets, how, mine, met)
     ctx.emit("stage", None, CHECK, outcome="done")
     import asyncio
 
@@ -448,6 +446,21 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
     if ctx.cancelled.is_set():
         return EXITS["cancelled"]
     return EXITS["done"] if all(end == "deleted" for end in ends) else EXITS["failed"]
+
+
+def _stood_back(ctx: Context, targets: Sequence[fleet.Target], how: How, mine: claims.Claim, met: set[str]) -> None:
+    """Another computer's line on each of targets met by machine_claims' rule (claims.stand_back): said once, or
+    fleet.Refused with the line that takes over and the settings it leaves out."""
+    over = how.over or Line("destroy", {"names": [target.name for target in targets], "take_over": True}, host_flag="")
+    for target in targets:
+        try:
+            sentence = claims.stand_back(target.name, target.record, mine, how.rule, how.take_over, over)
+        except claims.Claimed as claimed:
+            said_ = claims.said(target.name, claimed.met, how.rule, False, over, writes=False, settings=how.given)
+            raise fleet.Refused(said_) from None
+        if sentence and sentence not in met:
+            met.add(sentence)
+            report.say(ctx, None, MATTER, sentence, "")
 
 
 def _warned(ctx: Context, key: str, status: object) -> None:

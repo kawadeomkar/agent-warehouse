@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from ..pve.ownership import Owned
     from ..runs.job import Job
 
-__all__ = ["INFORM", "REFUSE", "Claim", "Claimed", "again", "give_back", "said", "stand_back", "take", "this"]
+__all__ = ["INFORM", "REFUSE", "Claim", "Claimed", "again", "give_back", "given", "said", "stand_back", "take", "this"]
 
 RULES = ("inform", "refuse")
 INFORM, REFUSE = RULES
@@ -46,6 +46,7 @@ GOES_ON = (
     " it"
 )
 PASSED = "{name}: {met} is recorded on it, and --take-over goes on past it"
+GIVEN_AGAIN = ", with its --set values given again ({settings})"
 UNASKED = ("names", "name", "host", "set")
 
 
@@ -139,12 +140,21 @@ def _nothing(value: object) -> bool:
     return value is None or value is False or (isinstance(value, (str, Sequence)) and not value)
 
 
-def said(name: str, met: Claim, rule: str, take_over: bool, line: Line, writes: bool = True) -> str:
+def given(asked: Mapping[str, object]) -> tuple[str, ...]:
+    """The settings the run's --set gave (asked's set, its words), by name alone, each once: what again leaves out."""
+    words = asked.get("set") or ()
+    names = [str(word).partition("=")[0] for word in words] if isinstance(words, (list, tuple)) else []
+    return tuple(dict.fromkeys(name for name in names if name))
+
+
+def said(
+    name: str, met: Claim, rule: str, take_over: bool, line: Line, writes: bool = True, settings: Sequence[str] = ()
+) -> str:
     """The sentence for met, another computer's line on the VM name: refused, taken over (or gone on past, where the
-    run writes no line), or gone on beside."""
-    fields: Mapping[str, object] = {"name": name, "met": met.said(), "line": line}
+    run writes no line), or gone on beside. A refusal names each of settings, which line leaves out (given)."""
+    fields: Mapping[str, object] = {"name": name, "met": met.said(), "line": line, "settings": ", ".join(settings)}
     if take_over:
         return filled(TAKEN if writes else PASSED, fields)
     if rule == REFUSE:
-        return filled(REFUSED, fields)
+        return filled(REFUSED + GIVEN_AGAIN if settings else REFUSED, fields)
     return filled(INFORMED if writes else GOES_ON, fields)

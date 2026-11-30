@@ -479,7 +479,9 @@ class Configuring:
         try:
             met = await self.call(claims.take, self.host.client, owned, mine, rule, over)
         except claims.Claimed as claimed:
-            raise Failed(claims.said(self.name, claimed.met, rule, over, self.takes_over())) from None
+            settings = claims.given(self.plan.asked)
+            sentence = claims.said(self.name, claimed.met, rule, over, self.takes_over(), settings=settings)
+            raise Failed(sentence) from None
         self.claimed = met is None or over
         if met is not None:
             report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.takes_over()), "")

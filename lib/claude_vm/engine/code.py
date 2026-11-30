@@ -234,13 +234,14 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
-    key ("" for the editor setting's), --session's ID ("" without) and --take-over."""
+    key ("" for the editor setting's), --session's ID ("" without), --take-over and the settings --set gave."""
 
     name: str
     project: str = ""
     editor: str = ""
     session: str = ""
     take_over: bool = False
+    given: tuple[str, ...] = ()
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:
@@ -393,7 +394,9 @@ class Opening:
         try:
             met = claims.stand_back(self.asked.name, target.record, mine, rule, over, line)
         except claims.Claimed as claimed:
-            raise Failed(claims.said(self.asked.name, claimed.met, rule, over, line, writes=False)) from None
+            settings = self.asked.given
+            sentence = claims.said(self.asked.name, claimed.met, rule, over, line, writes=False, settings=settings)
+            raise Failed(sentence) from None
         if met:
             report.say(self.ctx, self.machine, MATTER, met, "")
 
@@ -1063,7 +1066,8 @@ def run(given: Any, **values: object) -> int:
     environ = dict(os.environ)
     words = tuple(str(word) for word in getattr(given, "set", ()) or ())
     asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
-                  str(values.get("session") or ""), values.get("take_over") is True)  # fmt: skip
+                  str(values.get("session") or ""), values.get("take_over") is True,
+                  claims.given({"set": list(words)}))  # fmt: skip
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)

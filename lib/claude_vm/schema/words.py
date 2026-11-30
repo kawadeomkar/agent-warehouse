@@ -263,6 +263,7 @@ SET_REFUSED = (
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
 REMOVE_KEY_REFUSED = "it takes a key off each VM's account: the person's, at a terminal"
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
+TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a machine: the person's, at a terminal"
 PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: the administrator's, by hand"
 FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
@@ -285,7 +286,7 @@ HOST = _value("host", "host_name", "host", "Run against this host rather than th
 TAKE_OVER_PAST = _flag(
     "take-over",
     "Under machine_claims: refuse, go on where another computer's run is recorded on a machine",
-    refused(TAKE_OVER_REFUSED),
+    refused(TAKE_OVER_PAST_REFUSED),
 )
 # A setting's value for one run, on every verb that reads the fleet's settings to do its work.
 SET = Option(
