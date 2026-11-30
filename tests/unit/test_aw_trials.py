@@ -29,6 +29,7 @@ file a test, before anything is asserted, so that a trial that fails still says 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import importlib.metadata
 import json
 import os
@@ -45,6 +46,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -427,7 +429,7 @@ class Sshd:
     ssh does (words), with the test's own key and nothing of the computer's or the person's configuration read."""
 
     def __init__(
-        self, process: subprocess.Popen, port: int, folder: Path, account: str, identity: str, known: Path
+        self, process: subprocess.Popen | None, port: int, folder: Path, account: str, identity: str, known: Path
     ) -> None:
         self.process = process
         self.port = port
@@ -439,19 +441,20 @@ class Sshd:
         self.there = f"cd {shlex.quote(str(folder))} && "
 
     def words(self, forward: bool = False) -> list[str]:
-        """ssh's words to the sshd, as ssh/runner.py's options() builds a machine's alone (ControlPath=none), from its
-        own pieces, with the test's key and no configuration file (-F /dev/null) before them."""
-        pinned = [*runner.FIRST, "StrictHostKeyChecking=yes", *runner.THEN]
-        pinned += ["ClearAllForwardings=no"] if forward else ["ClearAllForwardings=yes"]
-        pinned += runner.LAST
-        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any"] if forward else []
-        mine = [f"IdentityFile={self.folder / 'user'}", "IdentitiesOnly=yes", "PasswordAuthentication=no"]
-        options = [*runner.MACHINE_FIRST, "ControlPath=none", *pinned, *mine]
+        """ssh's words to the sshd, as ssh/runner.py's options() makes a machine's connection of its own
+        (ControlPath=none) once its host key is pinned: its own calls (vm_ssh_args, MACHINE_FIRST, _pinned), so that
+        the trials try what the product runs, with the test's key and no configuration file (-F /dev/null) first."""
+        machine = types.SimpleNamespace(first_use=False, is_host=False)
+        mine = [f"IdentityFile={checks.vm_ssh_word(self.folder / 'user')}", "IdentitiesOnly=yes"]
+        mine += ["PasswordAuthentication=no"]
         return [
             str(SSH),
             *("-F", "/dev/null"),
             *shlex.split(checks.vm_ssh_args(self.identity, self.known)),
-            *(word for option in options for word in ("-o", option)),
+            *(word for option in runner.MACHINE_FIRST for word in ("-o", option)),
+            *("-o", "ControlPath=none"),
+            *runner._pinned(machine, forward),
+            *(word for option in mine for word in ("-o", option)),
             *("-p", str(self.port), "-l", self.account),
         ]
 
@@ -815,6 +818,27 @@ def test_the_sshd_s_sessions_have_the_test_s_folder_for_their_home_and_start_the
     )
     assert said.returncode == 0, said.stderr
     assert said.stdout == f"{sshd.folder}|{os.path.realpath(sshd.folder)}", said.stdout
+
+
+def test_the_rig_s_ssh_is_given_the_options_the_product_gives_a_machine_s(tmp_path) -> None:
+    # Sshd.words against runner.options for a machine's Target with the same identity, file and key: the rig's own
+    # words (no configuration file, its key alone, no password, the port and the account) aside, they are one.
+    identity, known = f"agent-warehouse-{uuid.uuid4()}", tmp_path / "known_hosts"
+    rig = Sshd(None, 2222, tmp_path, "dev", identity, known)
+    user = tmp_path / "user"
+    made = runner.machine(identity, ADDRESS, "dev", tmp_path / "cp", known_hosts=known, identity_file=user)
+    target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
+    own = {"IdentitiesOnly=yes", "PasswordAuthentication=no"}
+    for forward in (False, True):
+        words = rig.words(forward)
+        assert words[:3] == [str(SSH), "-F", "/dev/null"] and words[-4:] == ["-p", "2222", "-l", "dev"], words
+        options = [pair for pair in zip(words[3:-4:2], words[4:-4:2], strict=True) if pair[1] not in own]
+        product = runner.options(target, forward)
+        product = [
+            ("-o", "ControlPath=none") if value.startswith("ControlPath=") else (flag, value)
+            for flag, value in zip(product[::2], product[1::2], strict=True)
+        ]
+        assert options == product, (forward, options, product)
 
 
 # ---------------------------------------------------------------- T-1: how an attached run ends ----
