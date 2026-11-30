@@ -327,6 +327,41 @@ def test_a_stale_build_vm_whose_record_changed_once_stopped_is_left_and_said(lab
     assert any("was not deleted: it changed, or left the pool, once stopped" in line for line in found.said), found.said
 
 
+def test_a_stale_build_vm_renamed_once_stopped_is_left_and_said(lab, monkeypatch) -> None:
+    """The name build_leftovers chose it by is judged again after its stop, as its record is: a person who renamed it
+    while it stopped, to keep it, keeps it, and the run says so."""
+    sent = Proxmox.stop
+
+    def renamed(self: Proxmox, vm: fleet.Owned) -> object:
+        task = sent(self, vm)
+        _pve(lab.base, "PUT", f"nodes/pve/qemu/{vm.vmid}/config", name="keep-me")
+        return task
+
+    _left_running(lab)
+    monkeypatch.setattr(Proxmox, "stop", renamed)
+    found = golden.leftovers(lab.host, "", at=NOW)
+    assert found.deleted == () and 9201 in lab.vms()
+    assert any("was not deleted: it changed, or left the pool, once stopped" in line for line in found.said), found.said
+
+
+def test_a_build_past_its_bound_gives_itself_up_before_another_run_would_take_it_for_left_over(
+    lab, monkeypatch
+) -> None:
+    """A build VM older than FRESH is another run's to take for left over, stopped and deleted, so a build is bounded
+    to BAKING seconds from its record's stamp, its stop's bound beside it within FRESH: past it the build gives itself
+    up, deletes its build VM and says so, and none older than FRESH is a live one."""
+    assert golden.BAKING + golden.STOPPING < golden.FRESH
+
+    async def slow():
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(golden, "BAKING", 1.0)
+    built = _build(lab, monkeypatch, _select(lab), bake=slow)
+    assert built.made is None and any("was not made a template within" in line for line in built.said), built.said
+    assert any(line.endswith("is deleted.") for line in built.said), built.said
+    assert not lab.named(PREFIX, BUILD_PREFIX)
+
+
 def test_a_running_vm_that_is_no_build_vm_of_this_engine_s_is_never_stopped(lab, monkeypatch) -> None:
     """Only an aged() Owned of a build VM is stopped: a running VM named for a build whose record is a fleet VM's,
     today's build record or none, past every age, is left with nothing but GETs sent for it."""
@@ -775,19 +810,29 @@ def test_nothing_of_engine_but_golden_py_builds_or_collects_one_yet() -> None:
 
 
 def test_an_aged_owned_is_stopped_only_on_the_way_to_its_deletion() -> None:
-    """aged() is called by engine/fleet.py, which passes it through, and by golden.py alone, whose one stop is
-    _delete's, which deletes after it: no other road stops an image its age judged."""
+    """aged() is reached from engine/fleet.py, which passes it through, and golden.py alone, whose one stop is
+    _delete's, which deletes after it, in whichever form a client's method is reached (called, or handed to
+    _Building.call): no other road stops an image its age judged. And no sentence golden.py fails with names a module
+    (review 150's 5)."""
     lib = REPO / "lib" / "claude_vm"
 
-    def called(tree: ast.AST, name: str) -> bool:
+    def named(tree: ast.AST, name: str) -> bool:
         return any(
-            isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) == name
+            getattr(node, "attr", getattr(node, "id", None)) == name
             for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute | ast.Name)
         )
 
     trees = {str(path.relative_to(lib)): ast.parse(path.read_text()) for path in sorted(lib.rglob("*.py"))}
-    assert [name for name, tree in trees.items() if called(tree, "aged")] == ["engine/fleet.py", "engine/golden.py"]
+    assert [name for name, tree in trees.items() if named(tree, "aged")] == ["engine/fleet.py", "engine/golden.py"]
     kinds = (ast.FunctionDef, ast.AsyncFunctionDef)
     functions = [each for each in ast.walk(trees["engine/golden.py"]) if isinstance(each, kinds)]
-    stopping = [function.name for function in functions if called(function, "stop")]
-    assert stopping == ["_delete"] and called(next(f for f in functions if f.name == "_delete"), "delete")
+    stopping = [function.name for function in functions if named(function, "stop")]
+    assert stopping == ["_delete"] and named(next(f for f in functions if f.name == "_delete"), "delete")
+    failing = [
+        node
+        for node in ast.walk(trees["engine/golden.py"])
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Failed"
+    ]
+    said = [each.value for node in failing for each in ast.walk(node) if isinstance(each, ast.Constant)]
+    assert failing and [each for each in said if ".py" in str(each)] == []
