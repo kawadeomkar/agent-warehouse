@@ -45,10 +45,10 @@ itself. How the auth key joins a VM once, and never a VM Proxmox records as havi
 
 Secrets live in `inventory/group_vars/all/vault.yml`, ansible-vault encrypted. The vault check (`tools/check vault`)
 runs before every recipe that runs a playbook, and refuses to run while that file is plaintext. Any variable that
-can hold a secret carries `no_log: true` in its `argument_specs`. The vault holds secrets alone: ansible-core 2.22
-registers each value of an encrypted vault and prints it as `$REDACTED$` in all it prints, inside other words too, so
-a value that only identifies - the GitHub username, an OAuth client's ID - is `local.yml`'s, where `just init` writes
-the username (`tests/unit/test_github_auth.py`, `tests/unit/test_status_settings.py`).
+can hold a secret carries `no_log: true` in its `argument_specs`. Today's `vault.yml` holds secrets alone:
+ansible-core 2.22 registers each value of an encrypted vault and prints it as `$REDACTED$` in all it prints, inside
+other words too, so a value that only identifies - the GitHub username, an OAuth client's ID - is `local.yml`'s,
+where `just init` writes the username (`tests/unit/test_github_auth.py`, `tests/unit/test_status_settings.py`).
 
 `just init` writes the vault encrypted, never in plaintext: `playbooks/init_settings.yml` puts the token
 secret into the vault's text in memory and pipes it into `ansible-vault encrypt`'s
