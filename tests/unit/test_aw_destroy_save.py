@@ -592,11 +592,11 @@ def test_the_default_folder_is_a_checkout_s_own_or_the_installed_program_s_data_
     }
     environ = {"HOME": str(tmp_path / "person")}
     assert destroy._saving(unset, environ) == (REPO / ".sessions", 4 * 1024**3)
-    release = tmp_path / "release"
-    release.mkdir()
-    (release / "release.json").write_text("{}")
-    assert paths.kind(release) == "installed"
     data = tmp_path / "person" / ".local" / "share" / "agent-warehouse"
+    release = data / "releases" / "v3.0.0"
+    release.mkdir(parents=True)
+    (release / "release.json").write_text("{}")
+    assert paths.kind(release, environ) == "installed"
     assert destroy.sessions_root(release, environ) == data / "sessions"
     given = {**unset, "destroy_sessions_dir": SimpleNamespace(value="/srv/saved")}
     assert destroy._saving(given, environ)[0] == Path("/srv/saved")

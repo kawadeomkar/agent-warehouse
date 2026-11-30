@@ -254,7 +254,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--pool": "proxmox_id",
         "--set": "assignment",
     },
-    "install": {"--version": "release", "--without": "dependency_group"},
+    "install": {"--version": "release", "--without": "dependency_group", "--from": "release_tree"},
     "vault": {"<name>": "secret_name", "--host": "host_name", "--file": "secret_file"},
     "deploy": {
         "<name>": "vm_name",
@@ -315,7 +315,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--pool": "dev-vms",
         "--set": "vm_cores=8",
     },
-    "install": {"--version": "v3.0.0", "--without": None},
+    "install": {"--version": "v3.0.0", "--without": None, "--from": "."},
     "vault": {"<name>": "github_token", "--host": "lab2", "--file": "~/secrets/token"},
     "deploy": {
         "<name>": "alpha",
@@ -573,6 +573,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "newer": words.INSTALLED_REFUSED,
         "rollback": words.INSTALLED_REFUSED,
         "without": words.INSTALLED_REFUSED,
+        "from": words.FROM_REFUSED,
     }
     for name, verb in VERBS.items():
         if not isinstance(verb.tools, tuple):

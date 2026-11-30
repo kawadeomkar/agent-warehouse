@@ -89,9 +89,10 @@ def _checkout(where: Path, *, worktree: bool = False) -> Path:
     return where
 
 
-def _release(where: Path) -> Path:
-    """A program root that is an installed release: a clone of its tag, with release.json."""
-    _checkout(where)
+def _release(data: Path, version: str = "v3.0.0") -> Path:
+    """A program root that is an installed release: a clone of its tag, with release.json, in the data folder's
+    releases/."""
+    where = _checkout(data / "releases" / version)
     (where / "release.json").write_text("{}\n")
     return where
 
@@ -130,7 +131,7 @@ def test_a_checkout_drives_its_own_aw_folder(tmp_path, worktree) -> None:
 
 def test_the_installed_program_drives_the_config_folder_and_keeps_state_and_key_apart(tmp_path) -> None:
     config, state, data = _installed(tmp_path)
-    where = paths.home(_release(tmp_path / "release"), _environ(tmp_path))
+    where = paths.home(_release(_installed(tmp_path)[2]), _environ(tmp_path))
     assert (where.root, where.how) == (config, "installed")
     assert (paths.state(where), paths.key_file(where)) == (state, data / "vault-key")
     assert paths.fleet_dir(where) == config / "fleet"
@@ -138,7 +139,7 @@ def test_the_installed_program_drives_the_config_folder_and_keeps_state_and_key_
 
 def test_the_installed_program_follows_the_xdg_folders_and_ignores_a_relative_one(tmp_path) -> None:
     xdg = {name: str(tmp_path / name.lower()) for name in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME")}
-    where = paths.home(_release(tmp_path / "release"), _environ(tmp_path, **xdg))
+    where = paths.home(_release(tmp_path / "xdg_data_home" / "agent-warehouse"), _environ(tmp_path, **xdg))
     assert where.root == tmp_path / "xdg_config_home" / "agent-warehouse"
     assert where.state == tmp_path / "xdg_state_home" / "agent-warehouse"
     assert where.key_file == tmp_path / "xdg_data_home" / "agent-warehouse" / "vault-key"
@@ -149,13 +150,47 @@ def test_the_installed_program_follows_the_xdg_folders_and_ignores_a_relative_on
 
 def test_a_release_is_told_by_release_json_before_its_git(tmp_path) -> None:
     # A release is a clone of its tag: a justfile and a .git, which alone would make it a checkout.
-    assert paths.kind(_release(tmp_path / "release")) == "installed"
-    assert paths.kind(_checkout(tmp_path / "checkout")) == "checkout"
+    environ = _environ(tmp_path)
+    release = _release(_installed(tmp_path)[2])
+    assert paths.kind(release, environ) == "installed"
+    assert paths.kind(_checkout(tmp_path / "checkout"), environ) == "checkout"
+    # Through a link to it, as the link current names it.
+    (tmp_path / "current").symlink_to(release)
+    assert paths.kind(tmp_path / "current", environ) == "installed"
+
+
+def test_a_release_json_anywhere_but_a_folder_of_the_data_folder_s_releases_tells_no_release(tmp_path) -> None:
+    """review/code/D1.md, finding 10: a checkout that gains a stray release.json stays a checkout and drives its own
+    fleet, never the installed program's; nor is a folder beneath a release, or one in another data folder, a
+    release."""
+    environ, data = _environ(tmp_path), _installed(tmp_path)[2]
+    stray = _checkout(tmp_path / "checkout")
+    (stray / "release.json").write_text("{}\n")
+    assert paths.kind(stray, environ) == "checkout"
+    assert paths.home(stray, environ).root == stray / ".aw"
+    beneath = _release(data) / "sub"
+    beneath.mkdir()
+    (beneath / "release.json").write_text("{}\n")
+    assert paths.kind(beneath, environ) is None
+    elsewhere = _release(tmp_path / "other-data")
+    assert paths.kind(elsewhere, environ) == "checkout"
+    shown = _environ(tmp_path, XDG_DATA_HOME=str(tmp_path))
+    assert paths.kind(_release(tmp_path / "agent-warehouse"), shown) == "installed"
+
+
+@pytest.mark.parametrize("folder", ["releases", "checkouts"])
+def test_a_home_in_the_data_folder_s_releases_or_checkouts_is_refused(tmp_path, folder) -> None:
+    """review/code/D18.md, finding 6: aw install replaces a release's folder, and a cleanup removes a checkout's
+    environment there; a fleet's files and its key are never kept in either."""
+    data = _installed(tmp_path)[2]
+    home = data / folder / "v3.0.0" / "fleet-home"
+    with pytest.raises(paths.Refused, match=f"is {home}, inside {data / folder}, the installed program's"):
+        paths.home(_checkout(tmp_path / "checkout"), _environ(tmp_path, **{VARIABLE: str(home)}))
 
 
 @pytest.mark.parametrize("program", ["checkout", "release"])
 def test_the_variable_outranks_both_and_moves_the_state_and_the_key_with_it(tmp_path, program) -> None:
-    root = (_checkout if program == "checkout" else _release)(tmp_path / program)
+    root = _checkout(tmp_path / program) if program == "checkout" else _release(_installed(tmp_path)[2])
     # A pointer in the default home's client.yml is not read under the variable.
     default = root / ".aw" if program == "checkout" else _installed(tmp_path)[0]
     default.mkdir(parents=True)
@@ -351,7 +386,7 @@ def test_fleet_home_points_the_installed_program_at_a_checkout(tmp_path) -> None
     program = _checkout(tmp_path / "checkout")
     config.mkdir(parents=True)
     (config / "client.yml").write_text(f"fleet_home: '{program / '.aw'}'  # the checkout's\n")
-    where = paths.home(_release(tmp_path / "release"), _environ(tmp_path))
+    where = paths.home(_release(_installed(tmp_path)[2]), _environ(tmp_path))
     assert (where.root, where.state, where.key_file) == (
         program / ".aw",
         program / ".aw/state",
@@ -489,7 +524,7 @@ def _homes(tmp_path: Path) -> dict[str, paths.Home]:
     checkout, pointing = _checkout(tmp_path / "checkout"), _checkout(tmp_path / "pointing")
     (pointing / ".aw").mkdir()
     (pointing / ".aw" / "client.yml").write_text(f"fleet_home: {config}\n")
-    release = _release(tmp_path / "release")
+    release = _release(_installed(tmp_path)[2])
     environ = _environ(tmp_path)
     homes = {
         "checkout": paths.home(checkout, environ),
@@ -1011,24 +1046,26 @@ def test_the_footprint_watches_nothing_else_there(tmp_path) -> None:
     assert conftest.footprint(_whole((config, state, data))) == before
 
 
-def test_a_checkouts_state_folder_is_left_to_the_developers_own_runs(tmp_path) -> None:
-    # The developer's own aw, run from the checkout while a suite runs, writes its job into .aw/state/: state, which
-    # can be made again (review/code/D1.md, finding 11). Its fleet's files, client.yml and its key stay watched; the
-    # installed program's state folder stays watched whole until H14 decides for it.
+def test_a_checkouts_state_folder_and_the_installed_one_are_left_to_the_developers_own_runs(tmp_path) -> None:
+    """The developer's own aw, run while a suite runs, writes its job into a state folder, which can be made again
+    (review/code/D1.md, finding 11): a checkout's .aw/state/, or the installed program's, which H14 decided alike.
+    The fleet's files, client.yml and the key stay watched, the installed program's in its config and data folders."""
     config, state, data = _three(tmp_path)
     checkout = _checkout(tmp_path / "checkout")
     watched = conftest.developers_folders({"HOME": str(tmp_path / "developer")}, checkout)
     assert watched[checkout / ".aw"] == conftest.CHECKOUT == ("client.yml", "fleet", "vault-key")
-    assert [watched[folder] for folder in (config, state, data)] == [conftest.WHOLE] * 3
+    assert state not in watched and [watched[folder] for folder in (config, data)] == [conftest.WHOLE] * 2
     (checkout / ".aw" / "fleet").mkdir(parents=True)
     (checkout / ".aw" / "vault-key").write_text("AGE-SECRET-KEY-1FAKE\n")
     before = _aged(watched)
-    (checkout / ".aw" / "state" / "jobs" / "0123456789abcdef").mkdir(parents=True)
-    (checkout / ".aw" / "state" / "jobs" / "0123456789abcdef" / "job.json").write_text("{}\n")
-    (checkout / ".aw" / "state" / "logs").mkdir()
+    for state_folder in (checkout / ".aw" / "state", state):
+        (state_folder / "jobs" / "0123456789abcdef").mkdir(parents=True)
+        (state_folder / "jobs" / "0123456789abcdef" / "job.json").write_text("{}\n")
+        (state_folder / "logs").mkdir()
     assert conftest.footprint(watched) == before
     for touch in (
-        lambda: (state / "jobs").mkdir(),
+        lambda: (data / "vault-key").write_text("AGE-SECRET-KEY-1FAKE\n"),
+        lambda: (config / "fleet").mkdir(),
         lambda: (checkout / ".aw" / "client.yml").write_text("editor: zed\n"),
         lambda: (checkout / ".aw" / "fleet" / "settings.yml").write_text("a: 1\n"),
         lambda: (checkout / ".aw" / "vault-key").chmod(0o644),
@@ -1086,26 +1123,27 @@ def test_the_guard_watches_the_checkouts_fleet_the_main_worktrees_and_the_export
     main, checkout = _worktree_of(tmp_path)
     developer = {"HOME": str(tmp_path / "developer")}
     installed = paths.installed(developer)
-    from_main = _real([*installed, main / ".aw"])
+    config, _, data = installed
+    from_main = _real([config, data, main / ".aw"])
     # From a worktree, its own .aw/ and the main worktree's, where the developer's fleet is; from the main, one.
-    assert (
-        _real(conftest.developers_folders(developer, checkout)) == _real([*installed, checkout / ".aw"]) + from_main[3:]
-    )
+    from_checkout = _real([config, data, checkout / ".aw"]) + from_main[2:]
+    assert _real(conftest.developers_folders(developer, checkout)) == from_checkout
     assert _real(conftest.developers_folders(developer, main)) == from_main
     # The home the developer exported, read as paths reads it; none it refuses, which the new engine never writes in.
     exported = conftest.developers_folders({**developer, VARIABLE: "~/fleets/work"}, main)
     assert _real(exported) == from_main + _real([tmp_path / "developer/fleets/work"])
-    assert list(exported.values()) == [conftest.WHOLE] * 3 + [conftest.CHECKOUT, conftest.WHOLE]
+    assert list(exported.values()) == [conftest.WHOLE] * 2 + [conftest.CHECKOUT, conftest.CHECKOUT]
     # Exported as the checkout's own .aw/, it is that folder still, its state left to the developer's own runs.
     assert conftest.developers_folders({**developer, VARIABLE: str(main / ".aw")}, main) == {
-        **dict.fromkeys(installed, conftest.WHOLE),
+        config: conftest.WHOLE,
+        data: conftest.WHOLE,
         main / ".aw": conftest.CHECKOUT,
     }
     for refused in ("relative/fleet", str(installed[1] / "inside")):
         assert _real(conftest.developers_folders({**developer, VARIABLE: refused}, main)) == from_main
     # Where git cannot say, the checkout's own .aw/ is still watched.
     plain = _checkout(tmp_path / "plain")
-    assert _real(conftest.developers_folders(developer, plain)) == _real([*installed, plain / ".aw"])
+    assert _real(conftest.developers_folders(developer, plain)) == _real([config, data, plain / ".aw"])
 
 
 PROBE = """
@@ -1123,8 +1161,8 @@ def test_a_test_that_writes_in_the_checkouts_fleet_folder_fails_the_session(tmp_
     # The review's probe (review/code/D1.md, finding 1), in a child pytest whose checkout is a worktree of the test's
     # own: this conftest.py copied there, so that its ROOT is that worktree, and every other helper linked. The probe
     # writes client.yml in the worktree's .aw/, the main worktree's, and the home the developer exported; the session
-    # fails, naming each, though the probe's one test passed. A job it writes in the worktree's .aw/state/, as the
-    # developer's own aw run from the checkout would, is not named.
+    # fails, naming each, though the probe's one test passed. A job it writes in the worktree's .aw/state/ or the
+    # exported home's state/, as the developer's own aw run would, is not named.
     main, checkout = _worktree_of(tmp_path)
     unit = checkout / "tests" / "unit"
     unit.mkdir(parents=True)
@@ -1138,7 +1176,7 @@ def test_a_test_that_writes_in_the_checkouts_fleet_folder_fails_the_session(tmp_
     (checkout / "justfile").write_text("")
     exported = tmp_path / "exported"
     written = [checkout / ".aw" / "client.yml", main / ".aw" / "client.yml", exported / "client.yml"]
-    left = [checkout / ".aw" / "state" / "jobs" / "0123456789abcdef" / "job.json"]
+    left = [folder / "state" / "jobs" / "0123456789abcdef" / "job.json" for folder in (checkout / ".aw", exported)]
     (unit / "test_probe.py").write_text(PROBE.format(written=[str(path) for path in written + left]))
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
     env.update({"HOME": str(tmp_path / "developer"), VARIABLE: str(exported)})

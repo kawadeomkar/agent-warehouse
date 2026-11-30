@@ -49,6 +49,7 @@ CLIENT, FLEET, STATE, KEY = OWN
 # locks, the run logs, the status cache and this computer's own ID.
 BENEATH_STATE = ("jobs", "locks", "logs", "status", "computer")
 JOBS, LOCKS, LOGS, STATUS, COMPUTER = BENEATH_STATE
+RELEASES, CHECKOUTS = "releases", "checkouts"
 # Never this module's. The installed program's home is the folder today's roles write a sign-in's files into on every
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine
@@ -261,6 +262,12 @@ def _derived(root: Path, how: str, environ: Mapping[str, str], named: str, point
             f"{named} is {root}, inside {state}, the installed program's state folder, which a cleanup may remove:"
             f" give the fleet a folder outside it ({VARIABLE}, or fleet_home in client.yml)"
         )
+    for kept in (data / RELEASES, data / CHECKOUTS):
+        if inside(root, kept):
+            raise Refused(
+                f"{named} is {root}, inside {kept}, the installed program's, which aw install or a cleanup may remove:"
+                f" give the fleet a folder outside it ({VARIABLE}, or fleet_home in client.yml)"
+            )
     if _same(root, config):
         # The installed program's own home, however it was reached or spelled: its state and its key are its own
         # folders', never inside the config folder, which people publish.
@@ -268,16 +275,24 @@ def _derived(root: Path, how: str, environ: Mapping[str, str], named: str, point
     return Home(root, root / STATE, root / KEY, how, pointer)
 
 
-def kind(program_root: str | os.PathLike) -> str | None:
-    """What the program running is: ``"installed"``, a release whose tree holds `release.json` - a release is
-    a clone of its tag, so it is told by that file before its `.git`; ``"checkout"``, a tree with a `justfile` and a
-    `.git` (a folder, or a worktree's file); None for anything else."""
+def kind(program_root: str | os.PathLike, environ: Mapping[str, str] | None = None) -> str | None:
+    """What the program running is: ``"installed"``, a release, whose tree holds `release.json` and is a folder of the
+    data folder's `releases/` - a clone of its tag, so told by both before its `.git`; ``"checkout"``, a tree with a
+    `justfile` and a `.git` (a folder, or a worktree's file); None for anything else."""
     program = Path(os.path.abspath(program_root))
-    if (program / "release.json").is_file():
+    if (program / "release.json").is_file() and _released(program, os.environ if environ is None else environ):
         return "installed"
     if (program / "justfile").is_file() and (program / ".git").exists():
         return "checkout"
     return None
+
+
+def _released(program: Path, environ: Mapping[str, str]) -> bool:
+    try:
+        releases = installed(environ)[2] / RELEASES
+    except Refused:
+        return False
+    return _same(_real(program).parent, releases)
 
 
 def home(program_root: str | os.PathLike, environ: Mapping[str, str] | None = None) -> Home:
@@ -288,7 +303,7 @@ def home(program_root: str | os.PathLike, environ: Mapping[str, str] | None = No
     if given:
         return _derived(_absolute(given, env, VARIABLE), "variable", env, VARIABLE)
     program = Path(os.path.abspath(program_root))
-    how = kind(program)
+    how = kind(program, env)
     if how is None:
         raise Refused(
             f"{program} is neither a checkout of agent-warehouse (a justfile and a .git) nor an installed release"

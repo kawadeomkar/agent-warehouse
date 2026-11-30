@@ -244,16 +244,14 @@ def test_help_and_the_reference_name_no_adopted_machine() -> None:
 
 
 def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card() -> None:
-    # The installed program's update (H14, H15), which a checkout refuses: the table marks it, and help reads the mark.
+    # The installed program's update of H15, which every program refuses yet: the table marks it, and help reads the
+    # mark; H14's, built, are shown.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {
-        ("install", "version"): "H14",
-        ("install", "newer"): "H15",
-        ("install", "rollback"): "H15",
-        ("install", "without"): "H14",
-    }
+    assert later == {("install", "newer"): "H15", ("install", "rollback"): "H15"}
+    for long in ("version", "without", "from"):
+        assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long
     for (name, long), _ in later.items():
         assert f"--{long}" not in helps.of(name) and f"`--{long} " not in reference.commands(), long
         assert f"`--{long}`" not in reference.commands(), long

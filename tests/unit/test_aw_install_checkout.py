@@ -6,9 +6,10 @@ variables it is given, and the state folder in the test's own home: aw install r
 that carries its job's marker, with the words today's just install gives uv for each kind of environment, says the
 child's lines and writes them to the run's text log, and leaves a job whose record says succeeded; it is refused, the
 holder named, while another run holds the fleet's lock, and runs nothing; --lock is uv lock alone, here detached; each
-of the installed program's four options is refused in a checkout in one sentence, and an installed program as not built
-yet; a failing uv fails the run with EXITS' failed. A Python that says it is below 3.13, given as PYTHON or found as
-python3, is refused by install_env before uv starts, in just install's sentence; one that says 3.13 goes on; tools/aw
+of the installed program's four options is refused in a checkout in one sentence (a stray release.json there makes no
+release), and an installed program's --newer as not built yet; a failing uv fails the run with EXITS' failed. A Python
+that says it is below 3.13, given as PYTHON or found as python3, is refused by install_env before uv starts, in just
+install's sentence; one that says 3.13 goes on; tools/aw
 refuses a real interpreter below the floor before it imports anything of the checkout's. The launcher's two fixes of
 review/code/H20.md: a relative XDG_DATA_HOME names the checkout's environment, never the working folder's; and a copy of
 the launcher outside its checkout says so in one sentence.
@@ -67,7 +68,7 @@ IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 (cards H14 and H15): a checkout gets a newer version with"
     " git pull, and then aw install"
 )
-NOT_YET = "error: aw install for an installed program is not built yet (card H14 builds it)"
+NOT_YET = "error: --newer is not built yet (card H15 builds it)"
 COPIED = (
     "error: {launcher} is a copy of aw outside its checkout, so it finds none of the checkout's tools: link to the aw"
     " at the top of your checkout with ln -s, never copy it"
@@ -399,14 +400,18 @@ def test_the_installed_program_s_options_are_refused_in_a_checkout(monkeypatch, 
     assert _jobs(home) == []
 
 
-def test_an_installed_program_is_refused_as_not_built_yet(monkeypatch, capsys, home, tmp_path) -> None:
-    release = tmp_path / "release"
-    release.mkdir()
+def test_an_installed_program_is_install_py_s_installed_and_a_stray_release_json_leaves_a_checkout(
+    monkeypatch, capsys, home, tmp_path
+) -> None:
+    # Told by its release.json before its .git, as a release is a clone of its tag, in the data folder's releases/:
+    # what H15 builds is refused there before any job (tests/unit/test_aw_install.py holds the rest).
+    release = _a_checkout(paths.installed()[2] / "releases" / "v3.0.0")
     (release / "release.json").write_text("{}\n")
-    # Told by its release.json before its .git, as a release is a clone of its tag.
-    _a_checkout(release)
-    assert _in_process(monkeypatch, capsys, release) == (EXITS["refused"], [NOT_YET])
     assert _in_process(monkeypatch, capsys, release, "--newer") == (EXITS["refused"], [NOT_YET])
+    stray = _a_checkout(tmp_path / "stray")
+    (stray / "release.json").write_text("{}\n")
+    said = IN_A_CHECKOUT.format(flags="--version", are="is")
+    assert _in_process(monkeypatch, capsys, stray, "--version", "v3.0.0") == (EXITS["refused"], [said])
     neither = tmp_path / "neither"
     neither.mkdir()
     assert _in_process(monkeypatch, capsys, neither) == (

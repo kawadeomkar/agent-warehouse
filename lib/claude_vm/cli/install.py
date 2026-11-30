@@ -1,20 +1,24 @@
-"""aw install's handler (card H18; docs/architecture/engine.md §16.3): in a checkout, the launcher's own work as a run.
+"""aw install's handler (cards H18 and H14; docs/architecture/engine.md §16.3), as a run under the fleet's lock.
 
-It runs the launcher's `install_env` as one child under the fleet's lock, its lines the run's events and its end the
-run's outcome; the installed program's options are refused in a checkout before any job is made, and an installed
-program as not built yet (H14)."""
+In a checkout it runs the launcher's `install_env` as one child, the installed program's options refused (H18). For
+the installed program, or a checkout's first install with `--from .`, `installed` brings the installed program to a
+signed release: its tag cloned, checked, its environment synced, the link `current` switched (H14)."""
 
 from __future__ import annotations
 
 import contextlib
+import json
 import os
+import shlex
+import shutil
 import signal
 import sys
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 from claude_vm.fleet import paths
+from claude_vm.schema import patterns
 from claude_vm.schema.printer import line, said
 from claude_vm.schema.words import EXITS, Line
 
@@ -29,17 +33,37 @@ SHELL = "/bin/sh"
 INSTALL_ENV = "--install-env"
 INSTALLED = {"version": "--version", "newer": "--newer", "rollback": "--rollback", "without": "--without"}
 INSTALLED_CARDS = "cards H14 and H15"
+NOT_BUILT = {"newer": "--newer", "rollback": "--rollback"}
+NOT_WITH_FROM = {"version": "--version", "lock": "--lock"}
 CHUNK = 64 * 1024
+RELEASE_FILE = "release.json"
+SIGNERS = "release_signers"
+CURRENT = "current"
+ENVIRONMENT = ".venv"
+MANAGED_PYTHON = "3.14"
+OPTIONAL = "mcp"
+LAUNCHER = (".local", "bin", "aw")
 
 IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 ({cards}): a checkout gets a newer version with git pull,"
     " and then {line}"
 )
-NOT_YET = "error: {line} for an installed program is not built yet (card H14 builds it)"
 NEITHER = (
     "error: {root} is neither a checkout of agent-warehouse (a justfile and a .git) nor an installed release"
     " (release.json): {line} has nothing to install"
 )
+NOT_YET = "error: {flags} {are} not built yet (card H15 builds {them})"
+FROM_INSTALLED = (
+    "error: --from is a first install's, in the clone of a release's tag: the installed program fetches its releases"
+    " itself, with {line}"
+)
+FROM_ELSEWHERE = (
+    "error: --from names {tree}, which is not the tree of the aw that runs, {root}: a first install runs the clone's"
+    " own aw, in that clone"
+)
+FROM_TAKES = "error: {flags} {are} not taken with --from, which installs the release its clone has checked out"
+NO_RECORD = "error: {file} is not a release's record (its version and its repository): {why}"
+NOT_A_LINK = "error: {current} is not a link, so aw install leaves it as it is: move it aside, and run {line} again"
 
 
 def _refused(sentence: str) -> int:
@@ -52,13 +76,35 @@ def _given(values: Mapping[str, object], field: str) -> bool:
     return values.get(field) not in (None, False)
 
 
+def _listed(flags: Sequence[str]) -> dict[str, str]:
+    one = len(flags) == 1
+    return {"flags": ", ".join(flags), "are": "is" if one else "are", "them": "it" if one else "them"}
+
+
+def _draft(run: Any, home: paths.Home, values: Mapping[str, object], away: bool) -> Any:
+    from claude_vm import runs
+    from claude_vm.runs import textlog
+
+    return runs.Draft(
+        paths.jobs_dir(home),
+        "install",
+        line("install", values, refused=True),
+        None,
+        [],
+        {"kind": "detach" if away else "terminal"},
+        True,
+        values=values,
+        logs=textlog.logs(home, run),
+    )
+
+
 def install(run: Any, **values: object) -> int:
-    """install's handler (words.py's row): refused before the run as the module says, then the launcher's install_env
-    as its run, under the fleet's lock. The exit status."""
+    """install's handler (words.py's row): in a checkout without --from, refused before the run as the module says,
+    then the launcher's install_env as its run, under the fleet's lock; else `installed`. The exit status."""
     again = Line("install", {})
     found = paths.kind(PROGRAM_ROOT)
-    if found == "installed":
-        return _refused(said(NOT_YET, {"line": again}))
+    if found == "installed" or (found == "checkout" and _given(values, "from_")):
+        return installed(run, found, **values)
     if found != "checkout":
         return _refused(said(NEITHER, {"root": PROGRAM_ROOT, "line": again}))
     flags = [typed for field, typed in INSTALLED.items() if _given(values, field)]
@@ -73,61 +119,309 @@ def install(run: Any, **values: object) -> int:
         return _refused(f"error: {error}")
 
     from claude_vm import runs
-    from claude_vm.runs import textlog
 
     lock = values.get("lock") is True
     away = getattr(run, "detached_run", False) is True
     argv = [SHELL, str(PROGRAM_ROOT / "aw"), INSTALL_ENV, *(["--lock"] if lock else [])]
 
     async def body(ctx: Context) -> int:
-        import asyncio
-
-        from claude_vm.runs import children
-
         if ctx.cancelled.is_set():
             return EXITS["cancelled"]
-        process = await children.start(
-            ctx.job,
-            argv,
-            children.GROUP,
-            environ,
-            asyncio.subprocess.DEVNULL,
-            asyncio.subprocess.PIPE,
-            asyncio.subprocess.PIPE,
-            children.PROGRAM,
-            cwd=str(PROGRAM_ROOT),
-        )
-        assert process.stdout is not None and process.stderr is not None
-        out = None if away else sys.stdout
-        err = None if away else sys.stderr
-        relayed = asyncio.gather(_relay(ctx, process.stdout, out), _relay(ctx, process.stderr, err))
-        ended = asyncio.ensure_future(_ended(process, relayed))
-        stopped = asyncio.ensure_future(ctx.cancelled.wait())
-        try:
-            await asyncio.wait((ended, stopped), return_when=asyncio.FIRST_COMPLETED)
-            if not ended.done():
-                # §16.3
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(process.pid, signal.SIGINT)
-            status = await ended
-        finally:
-            stopped.cancel()
-        if ctx.cancelled.is_set():
+        status = await _relayed(ctx, argv, PROGRAM_ROOT, environ, away)
+        if status is None:
             return EXITS["cancelled"]
         return EXITS["done"] if status == 0 else EXITS["failed"]
 
-    draft = runs.Draft(
-        paths.jobs_dir(home),
-        "install",
-        line("install", values, refused=True),
-        None,
-        [],
-        {"kind": "detach" if away else "terminal"},
-        True,
-        values=values,
-        logs=textlog.logs(home, run),
+    return runs.run(_draft(run, home, values, away), body)
+
+
+def installed(run: Any, found: str, **values: object) -> int:
+    """The installed program brought to a signed release, as a run under the fleet's lock: from the repository its
+    release.json names (found "installed"), or from the clone the program runs in (found "checkout", --from). The
+    release is checked against the release_signers of the program that runs. The exit status."""
+    again = Line("install", {})
+    flags = [typed for field, typed in NOT_BUILT.items() if _given(values, field)]
+    if flags:
+        return _refused(said(NOT_YET, _listed(flags)))
+    first = found == "checkout"
+    if not first and _given(values, "from_"):
+        return _refused(said(FROM_INSTALLED, {"line": again}))
+    if first:
+        flags = [typed for field, typed in NOT_WITH_FROM.items() if _given(values, field)]
+        if flags:
+            return _refused(said(FROM_TAKES, _listed(flags)))
+        tree = Path(os.path.abspath(os.path.expanduser(str(values["from_"]) or ".")))
+        if not (paths.inside(tree, PROGRAM_ROOT) and paths.inside(PROGRAM_ROOT, tree)):
+            return _refused(said(FROM_ELSEWHERE, {"tree": tree, "root": PROGRAM_ROOT}))
+    environ = dict(os.environ)
+    try:
+        home = paths.home(PROGRAM_ROOT, environ)
+        data = paths.installed(environ)[2]
+        user = paths.user_home(environ)
+    except paths.Refused as error:
+        return _refused(f"error: {error}")
+    current = data / CURRENT
+    if (current.exists() or current.is_symlink()) and not current.is_symlink():
+        return _refused(said(NOT_A_LINK, {"current": current, "line": again}))
+    record: dict[str, object] = {}
+    if not first:
+        try:
+            record = _record(PROGRAM_ROOT / RELEASE_FILE)
+        except ValueError as error:
+            return _refused(said(NO_RECORD, {"file": PROGRAM_ROOT / RELEASE_FILE, "why": error}))
+    away = getattr(run, "detached_run", False) is True
+    wanted = str(values.get("version") or "")
+    groups = [] if values.get("without") == OPTIONAL else ["--group", OPTIONAL]
+
+    from claude_vm import runs
+
+    async def body(ctx: Context) -> int:
+        step = _Steps(ctx, away, environ)
+        if first:
+            chosen = await step.at_head(PROGRAM_ROOT)
+            if chosen is None:
+                return EXITS["failed"]
+            tag, repository = chosen
+            source = str(PROGRAM_ROOT)
+        else:
+            repository = source = str(record["repository"])
+            tag = await step.tag_of(source, wanted)
+            if tag is None:
+                return EXITS["failed"]
+        folder = data / paths.RELEASES / tag
+        if current.is_symlink() and os.path.realpath(current) == os.path.realpath(folder):
+            step.say(f"{tag} is the release installed now, in {folder}: nothing to install.")
+            return EXITS["done"]
+        status = await step.fetched(source, tag, folder)
+        if status is None:
+            status = await step.synced(folder, groups)
+        if status is not None:
+            with contextlib.suppress(OSError):
+                shutil.rmtree(folder)
+            return status
+        (folder / RELEASE_FILE).write_text(json.dumps({"version": tag, "repository": repository}, indent=2) + "\n")
+        before = os.readlink(current) if current.is_symlink() else None
+        step.launcher(user, data)
+        _switched(data, tag)
+        step.say(f"aw is now {tag}, in {folder}.")
+        if before is not None and os.path.realpath(data / before) != os.path.realpath(folder):
+            step.say(f"The release before, in {data / before}, is kept.")
+        step.say(
+            f"Nothing removes a release's folder yet: remove one you no longer need from {data / paths.RELEASES}"
+            f" yourself, never the one {current} names."
+        )
+        return EXITS["done"]
+
+    return runs.run(_draft(run, home, values, away), body)
+
+
+def _record(path: Path) -> dict[str, object]:
+    """The running release's release.json: its version and its repository, each a string. ValueError where not."""
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(str(error)) from None
+    if not isinstance(record, dict) or not all(isinstance(record.get(key), str) for key in ("version", "repository")):
+        raise ValueError("it names no version and repository")
+    return record
+
+
+def _numbers(tag: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in tag.removeprefix("v").split("-", 1)[0].split("."))
+
+
+def newest(tags: Sequence[str]) -> str | None:
+    """The newest release among tags, those the `release` pattern holds and with no prerelease; None where none."""
+    released = [tag for tag in tags if tag and patterns.full("release", tag) and "-" not in tag]
+    return max(released, key=lambda tag: (_numbers(tag), tag), default=None)
+
+
+def named(tags: Sequence[str], wanted: str) -> str | None:
+    """The tag among tags that names the release wanted, with or without its v; None where none does."""
+    spellings = [wanted, wanted.removeprefix("v") if wanted.startswith("v") else f"v{wanted}"]
+    return next((each for each in spellings if each in tags), None)
+
+
+def _switched(data: Path, tag: str) -> None:
+    """The link `current` in data names releases/<tag>, by one rename of a link made beside it."""
+    staged = data / f".{CURRENT}.{os.getpid()}"
+    with contextlib.suppress(FileNotFoundError):
+        staged.unlink()
+    os.symlink(os.path.join(paths.RELEASES, tag), staged)
+    os.replace(staged, data / CURRENT)
+
+
+def launcher_text(data: Path) -> str:
+    """The installed program's launcher: the interpreter behind the link `current` on its tools/aw, isolated."""
+    python = shlex.quote(str(data / CURRENT / ENVIRONMENT / "bin" / "python"))
+    program = shlex.quote(str(data / CURRENT / "tools" / "aw"))
+    return f'#!/bin/sh\nexec {python} -I {program} "$@"\n'
+
+
+class _Steps:
+    """The steps of a release's install, each a child of ctx's run or a write, each saying what it did."""
+
+    def __init__(self, ctx: Context, away: bool, environ: Mapping[str, str]) -> None:
+        self.ctx, self.away, self.environ = ctx, away, environ
+
+    def say(self, text: str, err: bool = False) -> None:
+        _said(self.ctx, text.encode(), None if self.away else (sys.stderr if err else sys.stdout))
+
+    def refuse(self, text: str) -> None:
+        self.say(f"error: {text}", err=True)
+
+    async def read(self, argv: list[str], cwd: Path, step: str) -> str | None:
+        """argv's standard output, run in cwd with the release's cleaned environment; None, said, where it failed."""
+        from claude_vm.cli import release
+
+        done = await release.captured(self.ctx.job, argv, str(cwd), self.environ, step)
+        if isinstance(done, str):
+            self.refuse(done)
+            return None
+        status, out, err = done
+        if status != 0:
+            self.refuse(release.refusal(f"{step} said", status, err))
+            return None
+        return out.decode(errors="replace")
+
+    async def at_head(self, tree: Path) -> tuple[str, str] | None:
+        """The release tag tree's HEAD is at, and the repository tree was cloned from; None, said, where not one."""
+        from claude_vm.cli import release
+
+        origin = await self.read(["git", "config", "--get", "remote.origin.url"], tree, f"{tree}'s origin: git config")
+        tags = await self.read(["git", "tag", "--points-at", "HEAD"], tree, f"{tree}'s tags: git tag")
+        if origin is None or tags is None:
+            return None
+        found = [each for each in tags.split() if patterns.full("release", each)]
+        if len(found) != 1:
+            plain = release.plain(", ".join(found) or "none")
+            self.refuse(f"{tree} has not checked out one release's tag (it is at {plain}): clone the tag itself.")
+            return None
+        return found[0], origin.strip()
+
+    async def tag_of(self, source: str, wanted: str) -> str | None:
+        """The tag of source's newest release, or of the one wanted; None, said, where there is none."""
+        from claude_vm.cli import release
+
+        argv = ["git", "ls-remote", "--tags", "--refs", "--", source]
+        listed = await self.read(argv, PROGRAM_ROOT, f"The releases of {source}: git ls-remote")
+        if listed is None:
+            return None
+        tags = [each.split("\t", 1)[1].removeprefix("refs/tags/") for each in listed.splitlines() if "\t" in each]
+        tag = named(tags, wanted) if wanted else newest(tags)
+        if tag is None:
+            which = f"release {wanted}" if wanted else "release"
+            self.refuse(f"{release.plain(source)} has no {which} among its tags.")
+        return tag
+
+    async def fetched(self, source: str, tag: str, folder: Path) -> int | None:
+        """The tag cloned from source into folder, a new folder, and checked; None where it is, else the status."""
+        from claude_vm.cli import release
+
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        if folder.exists() or folder.is_symlink():
+            shutil.rmtree(folder)
+        argv = ["git", "clone", "--no-local", "--depth", "1", "--branch", tag, "--", source, str(folder)]
+        status = await _relayed(self.ctx, argv, folder.parent, release.cleaned(self.environ), self.away)
+        if status is None:
+            return EXITS["cancelled"]
+        if status != 0:
+            self.refuse(f"git clone of {tag} from {release.plain(source)} ended with exit {status}.")
+            return EXITS["failed"]
+        head = await self.read(["git", "rev-parse", "--verify", "HEAD"], folder, f"{folder}'s HEAD: git rev-parse")
+        tagged = await self.read(
+            ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], folder, f"The tag {tag}: git rev-parse"
+        )
+        if head is None or tagged is None:
+            return EXITS["failed"]
+        if head.strip() != tagged.strip():
+            self.refuse(f"{folder} is not at the tag {tag}, which git clone was asked for.")
+            return EXITS["failed"]
+        signers = PROGRAM_ROOT / SIGNERS
+        refused = await release.verify(self.ctx.job, str(folder), tag, str(signers), self.environ)
+        if refused is not None:
+            self.refuse(refused)
+            return EXITS["failed"]
+        return None
+
+    async def synced(self, folder: Path, groups: list[str]) -> int | None:
+        """The release's own environment, synced from its lock by its real path; None where it is, else the status."""
+        from claude_vm.cli import release
+
+        real = Path(os.path.realpath(folder))
+        env = {
+            **release.cleaned(self.environ),
+            "UV_PROJECT_ENVIRONMENT": str(real / ENVIRONMENT),
+            "UV_PYTHON_DOWNLOADS": "automatic",
+        }
+        argv = ["uv", "sync", "--locked", "--managed-python", "--python", MANAGED_PYTHON, "--no-default-groups"]
+        argv += groups
+        status = await _relayed(self.ctx, argv, real, env, self.away)
+        if status is None:
+            return EXITS["cancelled"]
+        if status != 0:
+            self.refuse(f"uv sync of {real} ended with exit {status}.")
+            return EXITS["failed"]
+        return None
+
+    def launcher(self, user: Path, data: Path) -> None:
+        """The launcher written to ~/.local/bin/aw, where none is or it is this one; said where another is left."""
+        path = user.joinpath(*LAUNCHER)
+        text = launcher_text(data)
+        try:
+            there = path.read_text() if path.exists() or path.is_symlink() else None
+        except (OSError, UnicodeDecodeError):
+            there = ""
+        if there == text:
+            return
+        if there is not None:
+            self.say(f"{path} is not the installed program's launcher, so it is left as it is: it would run {data}.")
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staged = path.with_name(f".{path.name}.{os.getpid()}")
+        staged.write_text(text)
+        staged.chmod(0o755)
+        os.replace(staged, path)
+        self.say(f"Wrote {path}, which runs the installed program: have {path.parent} on your PATH.")
+
+
+async def _relayed(ctx: Context, argv: list[str], cwd: Path, env: Mapping[str, str], away: bool) -> int | None:
+    """argv run in cwd with env as a child of ctx's run, in a group of its own, each line it says an event of the run
+    and said on its stream where the run is attached; at the run's cancel its group is sent SIGINT (§16.3). Its exit
+    status, None where the run was cancelled."""
+    import asyncio
+
+    from claude_vm.runs import children
+
+    if ctx.cancelled.is_set():
+        return None
+    process = await children.start(
+        ctx.job,
+        argv,
+        children.GROUP,
+        env,
+        asyncio.subprocess.DEVNULL,
+        asyncio.subprocess.PIPE,
+        asyncio.subprocess.PIPE,
+        children.PROGRAM,
+        cwd=str(cwd),
     )
-    return runs.run(draft, body)
+    assert process.stdout is not None and process.stderr is not None
+    out = None if away else sys.stdout
+    err = None if away else sys.stderr
+    relayed = asyncio.gather(_relay(ctx, process.stdout, out), _relay(ctx, process.stderr, err))
+    ended = asyncio.ensure_future(_ended(process, relayed))
+    stopped = asyncio.ensure_future(ctx.cancelled.wait())
+    try:
+        await asyncio.wait((ended, stopped), return_when=asyncio.FIRST_COMPLETED)
+        if not ended.done():
+            # §16.3
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGINT)
+        status = await ended
+    finally:
+        stopped.cancel()
+    return None if ctx.cancelled.is_set() else status
 
 
 async def _ended(process: Process, relayed: Awaitable[object]) -> int:

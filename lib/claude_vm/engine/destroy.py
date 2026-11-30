@@ -288,7 +288,7 @@ def answered(answer: str, names: Sequence[str], takes: str = "yes") -> str | Non
 def sessions_root(program_root: str | os.PathLike, environ: Mapping[str, str]) -> Path:
     """Where destroy_sessions_dir's default puts a VM's saved sessions: a checkout's own .sessions/, git-ignored, or,
     for the installed program, the data folder's sessions/. Creates nothing."""
-    if paths.kind(program_root) == "checkout":
+    if paths.kind(program_root, environ) == "checkout":
         return Path(os.path.abspath(program_root)) / SESSIONS
     try:
         return paths.installed(environ)[2] / "sessions"
