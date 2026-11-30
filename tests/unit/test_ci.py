@@ -32,8 +32,9 @@ REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
 JOBS = WORKFLOW["jobs"]
 RESULT = JOBS["result"]
-# Not part of the gate: it runs on the weekly schedule against the unpinned image and may fail on purpose.
-OUTSIDE = {"canary"}
+# Not part of the gate: the canary runs on the weekly schedule against the unpinned image and may fail on purpose; the
+# trials of the runs layer run by hand alone, on a manual run with trials set, and keep their findings.
+OUTSIDE = {"canary", "trials"}
 NEEDS_JQ = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed (GitHub's runners have it)")
 
 
@@ -95,6 +96,7 @@ STACK_GATE = (
 OWN_CONDITION = {
     "dependency-review": "github.event_name == 'pull_request'",
     "canary": "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
+    "trials": "github.event_name == 'workflow_dispatch' && github.event.inputs.trials == 'true'",
     "result": "always()",
 }
 # Each kind of run that starts ci.yml, by the contexts GitHub hands its jobs' conditions.
@@ -105,6 +107,7 @@ STACK_PULL = {
     "github.ref": "refs/pull/322/merge",
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
+    "github.event.inputs.trials": None,
 }
 BASE_FIRST_PULL = {
     "github.event_name": "pull_request",
@@ -113,6 +116,7 @@ BASE_FIRST_PULL = {
     "github.ref": "refs/pull/310/merge",
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
+    "github.event.inputs.trials": None,
 }
 # A pull request from a branch of another name onto base-first.
 OTHER_PULL = BASE_FIRST_PULL | {"github.head_ref": "ci/a35-stack-gate", "github.base_ref": "base-first"}
@@ -129,9 +133,12 @@ PUSH = {
     "github.ref": "refs/heads/main",
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": None,
+    "github.event.inputs.trials": None,
 }
 SCHEDULE = PUSH | {"github.event_name": "schedule"}
-DISPATCH = PUSH | {"github.event_name": "workflow_dispatch"}
+# A manual run's inputs are strings in github.event.inputs: a boolean left at its default reads 'false'.
+DISPATCH = PUSH | {"github.event_name": "workflow_dispatch", "github.event.inputs.trials": "false"}
+TRIALS = DISPATCH | {"github.event.inputs.trials": "true"}
 
 # The words of GitHub's expressions that ci.yml's conditions use; any other character is a token of its own, refused.
 EXPRESSION_TOKENS = re.compile(
@@ -245,8 +252,9 @@ def test_every_job_runs_under_the_area_stack_s_gate_joined_after_its_own_conditi
         (OTHER_HEAD_ON_STACK, set(JOBS) - OUTSIDE),
         (FORK_STACK_ON_STACK, set(JOBS) - OUTSIDE),
         (PUSH, set(JOBS) - OUTSIDE - {"dependency-review"}),
-        (SCHEDULE, set(JOBS) - {"dependency-review"}),
-        (DISPATCH, set(JOBS) - {"dependency-review"}),
+        (SCHEDULE, set(JOBS) - {"dependency-review", "trials"}),
+        (DISPATCH, set(JOBS) - {"dependency-review", "trials"}),
+        (TRIALS, set(JOBS) - {"dependency-review"}),
     ],
     ids=[
         "stack/ onto stack/",
@@ -258,6 +266,7 @@ def test_every_job_runs_under_the_area_stack_s_gate_joined_after_its_own_conditi
         "a push",
         "the schedule",
         "a manual run",
+        "a manual run with the trials",
     ],
 )
 def test_a_pull_request_of_the_area_stack_runs_no_job_and_every_other_run_the_jobs_it_ran(context, running):
@@ -265,7 +274,8 @@ def test_a_pull_request_of_the_area_stack_runs_no_job_and_every_other_run_the_jo
     # repository's own from stack/ onto stack/ no job takes a runner, CI result included; on any other pull request, a
     # stack/ head on main, another head on a stack/ base and a fork's stack/ onto stack/ among them, every job of the
     # gate, dependency review included; on a push the same but
-    # dependency review; on the schedule and a manual run those and the canary.
+    # dependency review; on the schedule and a manual run those and the canary; on a manual run with trials set, the
+    # trials too.
     ran = {name for name, job in JOBS.items() if _runs(job.get("if", "success()"), context)}
     assert ran == running, (sorted(ran - running), sorted(running - ran))
 
@@ -439,6 +449,29 @@ def _helper_floor_image() -> str:
         if isinstance(node, ast.Assign) and [getattr(target, "id", None) for target in node.targets] == ["IMAGE"]
     ]
     return image
+
+
+# The trials' artifact: the folder their --trials names, under the runner's own temporary folder.
+TRIALS_FOLDER = "$RUNNER_TEMP/trials"
+PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
+
+
+def test_the_trials_run_by_hand_alone_on_linux_and_on_macos_outside_the_gate_and_keep_their_findings():
+    # A manual run with trials set starts them (the reading above holds when); no other run does, and CI result never
+    # waits on them. They run where the engine's tests run, each system's whatever the other's does, and the folder
+    # they write their findings into is kept as an artifact, also where a trial failed.
+    trials = JOBS["trials"]
+    assert "trials" not in RESULT["needs"]
+    asked = WORKFLOW["on"]["workflow_dispatch"]["inputs"]["trials"]
+    assert (asked["type"], asked["default"]) == ("boolean", False), asked
+    assert trials["runs-on"] == "${{ matrix.os }}"
+    assert trials["strategy"] == {"fail-fast": False, "matrix": {"os": JOBS["engine"]["strategy"]["matrix"]["os"]}}
+    checkout, setup, run, kept = trials["steps"]
+    assert checkout["with"] == {"persist-credentials": False} and setup["uses"] == "./.github/actions/setup"
+    assert run["run"].split()[:4] == ["tools/env-run", "pytest", "tests/unit/test_aw_trials.py", "--trials"]
+    assert run["run"].split()[4] == f'"{TRIALS_FOLDER}"', run["run"]
+    assert PINNED.fullmatch(kept["uses"]) and kept["uses"].startswith("actions/upload-artifact@"), kept
+    assert kept["if"] == "always()" and kept["with"]["path"] == "${{ runner.temp }}/trials", kept
 
 
 def test_nothing_at_the_workflow_s_level_narrows_or_skips_the_jobs_it_runs():

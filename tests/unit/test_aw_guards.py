@@ -161,6 +161,7 @@ def pytest_collection_finish(session):
             {
                 "file": item.path.name,
                 "engine": item.get_closest_marker("engine") is not None,
+                "trial": item.get_closest_marker("trial") is not None,
                 "home": [defs[-1].func.__module__, defs[-1].scope] if defs else None,
             }
         )
@@ -169,17 +170,15 @@ def pytest_collection_finish(session):
 """
 
 
-def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
-    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py file on the branch,
-    # those written before the marker included, and a 2.x file that must stay unmarked.
-    files = _engine_files()
-    assert UNIT / "test_aw_guards.py" in files and UNMARKED.exists(), files
+def _probed(tmp_path: Path, files: list[Path], *given: str) -> list[dict]:
+    """What a collection of files saw, as the suite collects them, with given's words beside: PROBE's list."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "aw_probe.py").write_text(PROBE)
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
     collected = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-p", "aw_probe"]
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-p", "aw_probe", *given]
         + ["--basetemp", str(tmp_path / "basetemp"), "-c", str(REPO / "pyproject.toml"), "--rootdir", str(REPO)]
-        + [*map(str, files), str(UNMARKED)],
+        + [*map(str, files)],
         cwd=tmp_path,
         env={**env, "AW_PROBE": str(tmp_path / "seen.json")},
         stdin=subprocess.DEVNULL,
@@ -188,8 +187,17 @@ def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
         timeout=300,
         check=False,
     )
-    assert collected.returncode == 0, collected.stdout + collected.stderr
-    seen = json.loads((tmp_path / "seen.json").read_text())
+    assert collected.returncode in (0, 5), collected.stdout + collected.stderr
+    return json.loads((tmp_path / "seen.json").read_text())
+
+
+def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
+    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py file on the branch,
+    # those written before the marker included, and a 2.x file that must stay unmarked; the trials too, which only a
+    # run given --trials collects.
+    files = _engine_files()
+    assert UNIT / "test_aw_guards.py" in files and UNMARKED.exists(), files
+    seen = _probed(tmp_path, [*files, UNMARKED], "--trials", str(tmp_path / "trials"))
     assert {item["file"] for item in seen} == {path.name for path in files} | {UNMARKED.name}
     engine = [item for item in seen if item["file"] != UNMARKED.name]
     assert [item for item in engine if not item["engine"]] == [], "every test of a test_aw_*.py file is marked engine"
@@ -197,6 +205,21 @@ def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
     # conftest.py's own aw_home, made for each test: never one a file defines over it, nor one shared by a module.
     homes = [item for item in engine if item["home"] != ["conftest", "function"]]
     assert homes == [], "use conftest.py's aw_home: never define one in a test file, nor give it another scope"
+
+
+TRIALS = UNIT / "test_aw_trials.py"
+
+
+def test_the_trials_are_left_out_of_every_run_but_one_given_a_folder_for_their_findings(tmp_path) -> None:
+    # No shard, no -m engine and no gate collects a test marked trial: only a run given --trials, which collects each
+    # of them marked trial and engine, so that the engine's guard holds them too (docs/development/testing.md).
+    asked = _probed(tmp_path / "with", [TRIALS, UNMARKED], "--trials", str(tmp_path / "trials"))
+    trials = [item for item in asked if item["file"] == TRIALS.name]
+    assert trials and all(item["trial"] and item["engine"] for item in trials), trials
+    assert [item for item in asked if item["file"] == UNMARKED.name and item["trial"]] == []
+    for given in ((), ("-m", "engine"), ("-m", "trial")):
+        seen = _probed(tmp_path / "-".join(("without", *given)), [TRIALS, UNMARKED], *given)
+        assert [item for item in seen if item["trial"]] == [], given
 
 
 # The tests of today's suite that failed when the faults a short-set change can make were planted and the whole suite

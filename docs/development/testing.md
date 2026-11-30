@@ -92,6 +92,28 @@ and `common_user_passwordless_sudo: false`. `just vagrant` exercises `configure.
 including the Docker service; qemu-guest-agent stays stopped there, since VirtualBox gives the VM no
 port for it.
 
+## The trials of the runs layer
+
+`tests/unit/test_aw_trials.py` tries the new engine's runs layer as it is built, with real children, and writes what
+it saw: it is how experiments 37, 39 and 40 are run on the code, not a check of it. Each test is marked `trial`, and
+`tests/unit/conftest.py` leaves every one out of a run unless `--trials` names a folder for their findings, so
+`just test unit`, `just test engine` and CI's gate never run one. Run them on a test machine, never on your own:
+
+    tools/env-run pytest tests/unit/test_aw_trials.py --trials <folder> -n auto --dist loadgroup
+
+Each trial starts a run as a verb does (`runs.run`), in a child process, with real children under it: an
+`ansible-playbook` started by layer 1 in a session of its own, its events on a pipe, its play a task that sleeps over
+the test-only local connection; and, against an `sshd` the test starts as your account on a free loopback port, with
+keys and a configuration in the test's own folder, a real `ssh` command, a held child and a forward. The trials of how
+a run ends (T-1) stop it with Ctrl-C once and twice, a closed pseudo-terminal, SIGTERM and SIGKILL, and read the
+process table 1, 30 and 36 seconds after; the trials of an Ansible child whose run is gone (T-3) kill the run under
+its play and watch what the play and its task's worker do; the trials of the locks (T-8) take C6's kernel locks from
+several processes at once. Each writes one JSON file into the folder, named after the test, before it asserts
+anything, so that a trial that fails still says what it found. The sshd's sessions run your login shell, with your
+own home: what the trials run there is `sleep` and `cat`. They need `ssh`, `ssh-keygen` and `sshd` in the system's
+folders, and skip where those are missing; they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone,
+the job `trials` ([§12](../architecture/ci.md)), and keeps the folder as an artifact.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
