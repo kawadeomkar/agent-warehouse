@@ -368,3 +368,24 @@ its `release.json` as `fleet/paths.py`'s `kind` tells it, 16.4), a change to wha
 and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
 `init`'s human gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
 with each changing verb's handler a scripted run through `runs.run`.
+
+**The two gates: `destroy` and `settings_set`.** Today's two gates, over the program (`mcp/confirm.py`'s code and
+messages, `mcp/server.py`'s `client_refusal`, `answered` and `Typed`, reused as they are). `destroy`, `settings_set`,
+`init` and `install` (`GATED_TOOLS`) carry `anthropic/requiresUserInteraction`, Claude Code's own prompt, which no hook
+of the calling project answers, and run only for Claude Code 2.1.309 or later; any other client is refused, with the
+line that runs it at a terminal. `destroy` and `settings_set` then ask in a dialog, a resolved first answer (`Resolve`)
+that shows what is at stake and wants a code with the names, since a project's `Elicitation` hook can answer a dialog;
+the body that starts the change runs only with that answer in hand, and a decline, a cancel or other words change
+nothing, said with the line for a terminal. `destroy`'s dialog names the VMs, hyphenated, with what each holds (`aw
+status --json --only vms,work`) and, with more than one host, the host `aw host --json --for` says the run reaches, which
+its code holds; the body starts `aw destroy <names> --confirm=<names> --detach` against that host and follows its job
+as every run tool does. A machine another run holds is the run's own refusal, said at once (16.8): no lock is read before
+the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
+(16.9): the read's `agent` says whether an agent may ask for it, the table's column `agent`, today's `ALLOWED`, and
+nothing else, so a name outside it is refused before any dialog with the program's own sentence, which names `aw
+settings <name> --value <value>` at a terminal; a value outside the row's `values` (`claude_code_version`: a channel or
+a release) is refused, never said back. The dialog says the file the read names and the value now; the body runs `aw
+settings <name> --value <value> --json` (or `--reset`). The server keeps no list of settings of its own, and loads
+nothing of `fleet/`: the program it runs answers for the table it holds. `init` asks nothing and makes nothing on
+Proxmox (`--no-prompt`, fixed), and takes no secret or secret's file (`--token-secret-file` and `--print-commands`
+refused by the table). `tests/unit/test_aw_mcp_confirm.py` holds it, with `test_mcp_confirm.py`'s cases carried.
