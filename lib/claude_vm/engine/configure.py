@@ -159,12 +159,14 @@ class Failed(Exception):
 class Plan:
     """What a configure asks: its parts, in CONFIGURE_ROLES' order (every one where --tags named none), whether a
     stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the
-    fingerprint of the key --remove-key takes off each VM's account, "" for none, and --take-over (claims.take)."""
+    fingerprint of the key --remove-key takes off each VM's account, "" for none, --take-over (claims.take), and the
+    run's options as asked, which its take-over line repeats (claims.again)."""
 
     parts: tuple[str, ...] = CONFIGURE_ROLES
     start: bool = False
     remove_key: str = ""
     take_over: bool = False
+    asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
 
     @classmethod
     def read(
@@ -342,6 +344,9 @@ class Configuring:
     def line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
 
+    def takes_over(self) -> Line:
+        return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
+
     def provision_line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host.host_flag)
 
@@ -474,10 +479,10 @@ class Configuring:
         try:
             met = await self.call(claims.take, self.host.client, owned, mine, rule, over)
         except claims.Claimed as claimed:
-            raise Failed(claims.said(self.name, claimed.met, rule, over, self.line(take_over=True))) from None
+            raise Failed(claims.said(self.name, claimed.met, rule, over, self.takes_over())) from None
         self.claimed = met is None or over
         if met is not None:
-            report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.line(take_over=True)), "")
+            report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.takes_over()), "")
 
     async def _give_back(self) -> None:
         """The run's line cleared from the VM (claims.give_back), but after a stop, which sends nothing more."""

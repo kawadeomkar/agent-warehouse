@@ -76,7 +76,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
-from . import aliases, controller_writes, fleet, handoff, report, routes
+from . import aliases, claims, controller_writes, fleet, handoff, report, routes
 from .configure import home_of
 
 if TYPE_CHECKING:
@@ -234,12 +234,13 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
-    key ("" for the editor setting's) and --session's ID ("" without)."""
+    key ("" for the editor setting's), --session's ID ("" without) and --take-over."""
 
     name: str
     project: str = ""
     editor: str = ""
     session: str = ""
+    take_over: bool = False
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:
@@ -380,6 +381,22 @@ class Opening:
     def editor_name(self) -> str:
         return str(self.editor["name"])
 
+    async def _stand_back(self, target: fleet.Target) -> None:
+        """Another computer's line on the VM met by machine_claims' rule (claims.stand_back): said, or Failed."""
+        import asyncio
+
+        try:
+            mine = await asyncio.to_thread(claims.this, self.ctx.job)
+        except fleet.Refused as refused:
+            raise Failed(refused.sentence) from None
+        rule, over, line = str(self.settings["machine_claims"]), self.asked.take_over, self.takes_over()
+        try:
+            met = claims.stand_back(self.asked.name, target.record, mine, rule, over, line)
+        except claims.Claimed as claimed:
+            raise Failed(claims.said(self.asked.name, claimed.met, rule, over, line, writes=False)) from None
+        if met:
+            report.say(self.ctx, self.machine, MATTER, met, "")
+
     def again(self) -> Line:
         """The code line that opens this window again: its --project, and --editor where it is not the setting's."""
         values: dict[str, object] = {"name": self.asked.name}
@@ -388,6 +405,11 @@ class Opening:
         if self.asked.editor and self.asked.editor != str(self.settings.get("editor") or ""):
             values["editor"] = self.asked.editor
         return Line("code", values, host_flag=self.host.host_flag)
+
+    def takes_over(self) -> Line:
+        """The run's own line with --take-over: what machine_claims: refuse offers (claims.again)."""
+        asked = {"project": self.asked.project, "editor": self.asked.editor, "session": self.asked.session}
+        return claims.again("code", asked, self.host.host_flag, name=self.asked.name)
 
     def start(self) -> Line:
         return Line("deploy", {"names": [self.asked.name], "only": "provision", "start": True},
@@ -528,6 +550,7 @@ class Opening:
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
+        await self._stand_back(target)
         if not target.running:
             raise Failed(
                 said(
@@ -1038,9 +1061,9 @@ def run(given: Any, **values: object) -> int:
     run, under the VM's lock. The exit status: 0 once the window opened, 1 for a
     refusal before anything was written, 2 for a failure after, 130 for a run a person cancelled."""
     environ = dict(os.environ)
-    asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
-                  str(values.get("session") or ""))  # fmt: skip
     words = tuple(str(word) for word in getattr(given, "set", ()) or ())
+    asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
+                  str(values.get("session") or ""), values.get("take_over") is True)  # fmt: skip
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
