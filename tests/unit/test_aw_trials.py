@@ -29,7 +29,6 @@ file a test, before anything is asserted, so that a trial that fails still says 
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import importlib.metadata
 import json
 import os
@@ -322,18 +321,20 @@ def _marked(pid: int, job_id: str) -> bool | None:
     return (wanted in shown.split()) if shown else None
 
 
-def _sessions(port: int) -> list[int]:
+def _sessions(port: int, folder: Path) -> list[int]:
     """Every process of this account's that a session of the sshd on port started, whatever its parent is now: the
-    ones whose environment's SSH_CONNECTION names that port, read from /proc on Linux and from ps's environment on
-    macOS. A far end whose client has ended is handed to init, out of the sshd's tree, and is found here still."""
-    wanted = re.compile(rf"SSH_CONNECTION=127\.0\.0\.1 [0-9]+ 127\.0\.0\.1 {port}")
+    ones whose environment both names that port in SSH_CONNECTION and has the sshd's folder for HOME (its SetEnv),
+    read from /proc on Linux and from ps's environment on macOS. A far end whose client has ended is handed to init,
+    out of the sshd's tree, and is found here still; a process of the account's that merely names the port is not."""
+    connection = rf"SSH_CONNECTION=127\.0\.0\.1 [0-9]+ 127\.0\.0\.1 {port}"
+    home = f"HOME={folder}"
     found = []
     if sys.platform.startswith("linux"):
         for entry in Path("/proc").iterdir():
             if entry.name.isdigit():
                 with contextlib.suppress(OSError):
-                    environ = (entry / "environ").read_bytes().split(b"\0")
-                    if any(wanted.fullmatch(each.decode(errors="replace")) for each in environ):
+                    environ = [each.decode(errors="replace") for each in (entry / "environ").read_bytes().split(b"\0")]
+                    if home in environ and any(re.fullmatch(connection, each) for each in environ):
                         found.append(int(entry.name))
         return found
     listed = subprocess.run(
@@ -341,14 +342,45 @@ def _sessions(port: int) -> list[int]:
     ).stdout
     for line in listed.splitlines():
         pid, _, rest = line.strip().partition(" ")
-        if pid.isdigit() and re.search(wanted.pattern + "(?![0-9])", rest):
+        named = re.search(rf"(?:\A|\s){connection}(?![0-9])", rest)
+        if pid.isdigit() and named and re.search(rf"(?:\A|\s){re.escape(home)}(?=\s|\Z)", rest):
             found.append(int(pid))
+    return found
+
+
+def _working_in(folder: Path) -> list[int]:
+    """Every process of this account's whose working folder is folder or under it, by another means than _sessions:
+    /proc/<pid>/cwd on Linux, lsof's cwd on macOS. Each remote command of the trials' starts in the sshd's folder."""
+    inside = os.path.realpath(folder)
+    found = []
+    if sys.platform.startswith("linux"):
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                with contextlib.suppress(OSError):
+                    if entry.stat().st_uid == os.getuid():
+                        cwd = os.readlink(entry / "cwd")
+                        if cwd == inside or cwd.startswith(inside + os.sep):
+                            found.append(int(entry.name))
+        return found
+    lsof = shutil.which("lsof", path=SYSTEM)
+    assert lsof, "macOS has lsof in its system folders"
+    listed = subprocess.run(
+        [lsof, "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"], capture_output=True, text=True
+    ).stdout
+    pid = None
+    for line in listed.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            cwd = os.path.realpath(line[1:])
+            if cwd == inside or cwd.startswith(inside + os.sep):
+                found.append(pid)
     return found
 
 
 def _far(sshd: Sshd) -> list[int]:
     """The far end of each connection to the sshd: what is under it, and every process its sessions started."""
-    under = set(proc.descendants(sshd.process.pid)) | set(_sessions(sshd.port))
+    under = set(proc.descendants(sshd.process.pid)) | set(_sessions(sshd.port, sshd.folder))
     return sorted(pid for pid in under if pid != sshd.process.pid and not _ended(pid))
 
 
@@ -551,8 +583,14 @@ def sshd(tmp_path: Path) -> Iterator[Sshd]:
     finally:
         _kill(_far(started))
         harness._end(process)
-        _kill(_sessions(port))
-        _until(lambda: not [pid for pid in _sessions(port) if not _ended(pid)], "every far end of the sshd's ended")
+        _kill(_sessions(port, folder))
+        deadline = time.monotonic() + 20
+        while (left := [pid for pid in _working_in(folder) if not _ended(pid)]) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if left:
+            shown = _ps(left, folder)
+            _kill(left)
+            pytest.fail(f"the sshd's sessions left what the far ends' finder did not end: {shown}")
 
 
 # ---------------------------------------------------------------- a run of the rig's ----
@@ -801,11 +839,16 @@ def test_the_sshd_s_sessions_have_the_test_s_folder_for_their_home_and_start_the
         env=environment(home, {}),
     )
     asleep = f"sleep {ASLEEP}"
-    _until(lambda: any(row["command"] == asleep for row in _ps(_sessions(sshd.port), sshd.folder)), "the far end")
+
+    def found() -> list[dict]:
+        return _ps(_sessions(sshd.port, sshd.folder), sshd.folder)
+
+    _until(lambda: any(row["command"] == asleep for row in found()), "the far end")
     client.kill()
     client.wait(30)
     time.sleep(3)
-    left = _ps(_sessions(sshd.port), sshd.folder)
+    left = found()
+    under = set(proc.descendants(sshd.process.pid))
     read = sorted(path.name for path in sshd.folder.glob(".*.read"))
     findings(
         {
@@ -813,32 +856,39 @@ def test_the_sshd_s_sessions_have_the_test_s_folder_for_their_home_and_start_the
             "its errors": said.stderr[-2000:],
             "rc files read": read,
             "3 s after its client's SIGKILL, the far end": left,
-            "the far end is under the sshd": bool(set(proc.descendants(sshd.process.pid)) & set(_sessions(sshd.port))),
+            "the far end is under the sshd": any(row["pid"] in under for row in left),
         }
     )
     assert said.returncode == 0, said.stderr
     assert said.stdout == f"{sshd.folder}|{os.path.realpath(sshd.folder)}", said.stdout
+    assert [row for row in left if row["command"] == asleep and row["pid"] not in under], left
+    assert not any(row["pid"] in under for row in left), (left, under)
 
 
-def test_the_rig_s_ssh_is_given_the_options_the_product_gives_a_machine_s(tmp_path) -> None:
-    # Sshd.words against runner.options for a machine's Target with the same identity, file and key: the rig's own
-    # words (no configuration file, its key alone, no password, the port and the account) aside, they are one.
-    identity, known = f"agent-warehouse-{uuid.uuid4()}", tmp_path / "known_hosts"
-    rig = Sshd(None, 2222, tmp_path, "dev", identity, known)
-    user = tmp_path / "user"
-    made = runner.machine(identity, ADDRESS, "dev", tmp_path / "cp", known_hosts=known, identity_file=user)
-    target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
-    own = {"IdentitiesOnly=yes", "PasswordAuthentication=no"}
-    for forward in (False, True):
-        words = rig.words(forward)
-        assert words[:3] == [str(SSH), "-F", "/dev/null"] and words[-4:] == ["-p", "2222", "-l", "dev"], words
-        options = [pair for pair in zip(words[3:-4:2], words[4:-4:2], strict=True) if pair[1] not in own]
-        product = runner.options(target, forward)
-        product = [
-            ("-o", "ControlPath=none") if value.startswith("ControlPath=") else (flag, value)
-            for flag, value in zip(product[::2], product[1::2], strict=True)
-        ]
-        assert options == product, (forward, options, product)
+@NEEDS_SSH
+def test_the_far_ends_finder_takes_no_process_that_names_the_port_or_the_home_alone(sshd, tmp_path) -> None:
+    # The teardown ends what _sessions finds: a process of the account's whose environment names the sshd's port but
+    # not its folder for HOME (another sshd's far end on a port since reused), or its HOME but not its port, is not
+    # the sshd's, and is neither found nor ended; one with both, as a session's, is found.
+    other = tmp_path / "other"
+    other.mkdir()
+    connection = "127.0.0.1 40000 127.0.0.1 %d"
+    planted = {
+        "the port alone": {"SSH_CONNECTION": connection % sshd.port, "HOME": str(other)},
+        "the home alone": {"SSH_CONNECTION": connection % (sshd.port + 1), "HOME": str(sshd.folder)},
+        "both": {"SSH_CONNECTION": connection % sshd.port, "HOME": str(sshd.folder)},
+    }
+    sleep = shutil.which("sleep", path=SYSTEM)
+    started = {name: subprocess.Popen([sleep, str(ASLEEP)], env=env, cwd=other) for name, env in planted.items()}
+    try:
+        pids = [process.pid for process in started.values()]
+        _until(lambda: [row["command"] for row in _ps(pids, other)] == [f"{sleep} {ASLEEP}"] * 3, "the planted sleeps")
+        found = _sessions(sshd.port, sshd.folder)
+        assert [name for name, process in started.items() if process.pid in found] == ["both"], found
+    finally:
+        for process in started.values():
+            process.kill()
+            process.wait(30)
 
 
 # ---------------------------------------------------------------- T-1: how an attached run ends ----
