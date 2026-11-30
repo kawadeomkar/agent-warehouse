@@ -585,12 +585,12 @@ def test_a_log_s_name_is_a_text_log_s_and_its_job_is_found_in_the_list() -> None
 def test_a_run_s_state_folder_is_the_registered_one_and_its_key_the_terminal_s(world, tmp_path) -> None:
     # An installed release, and a terminal whose XDG folders are none of the defaults: its home is the installed one,
     # whose state folder and key file fleet/paths.py places by those folders, never inside the home.
-    release = tmp_path / "release"
-    release.mkdir()
-    (release / "release.json").write_text("{}\n")
     folders = {name: tmp_path / "xdg" / name.lower() for name in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME")}
     for folder in folders.values():
         (folder / "agent-warehouse").mkdir(parents=True)
+    release = folders["XDG_DATA_HOME"] / "agent-warehouse" / "releases" / "v3.0.0"
+    release.mkdir(parents=True)
+    (release / "release.json").write_text("{}\n")
     terminal = paths.home(release, {"HOME": str(world["home"])} | {name: str(path) for name, path in folders.items()})
     assert terminal.how == "installed" and not paths.inside(terminal.state, terminal.root)
     registered = {**world, "fleet": terminal.root, "state": terminal.state}

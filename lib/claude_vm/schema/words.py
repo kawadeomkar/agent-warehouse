@@ -266,6 +266,7 @@ TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a m
 PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: the administrator's, by hand"
 FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
+FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
 DETACHED_RUN_REFUSED = "the run --detach starts is given it by the program itself: nobody types it"
 
 # Given by the server.
@@ -435,7 +436,7 @@ _VERBS: tuple[Verb, ...] = (
         name="install",
         group="use",
         doc="Install the locked Python packages and git's pre-commit hook: into your virtualenv, or this checkout's "
-        "own",
+        "own; for the installed program, bring it to a signed release",
         words=None,
         options=(
             _flag(
@@ -449,7 +450,6 @@ _VERBS: tuple[Verb, ...] = (
                 "version",
                 "Bring the installed program to this release rather than the newest; refused in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H14",
             ),
             _flag(
                 "newer",
@@ -470,7 +470,14 @@ _VERBS: tuple[Verb, ...] = (
                 "group",
                 "Install the release without this optional part: mcp, the agents' server; refused in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H14",
+            ),
+            _value(
+                "from",
+                "release_tree",
+                "tree",
+                "A first install: install, as the installed program, the signed release this clone has checked out at"
+                " its tag (.); refused in the installed program",
+                refused(FROM_REFUSED),
             ),
         ),
         rules=(),

@@ -176,18 +176,18 @@ def _main_worktree(root: Path) -> Path | None:
 
 def developers_folders(environ, root: Path = ROOT) -> dict[Path, tuple[str, ...]]:
     """The developer's own fleet folders, which no test touches, each with the names watched there: the installed
-    program's three (the config, the state and the data folder's agent-warehouse/) whole, this checkout's .aw/ and the
-    main worktree's but for their state folders, and the folder AGENT_WAREHOUSE_HOME names where the developer
-    exported it, whole unless it is one of those .aw/ folders. Each by its name alone: no file of theirs is opened, so
-    no fleet_home is followed."""
-    watched = dict.fromkeys(paths.installed(environ), WHOLE)
-    watched[root / paths.CHECKOUT_HOME] = CHECKOUT
+    program's config and data folders (agent-warehouse/ in each) whole, this checkout's .aw/ and the main worktree's,
+    and the folder AGENT_WAREHOUSE_HOME names where the developer exported it, but for their state folders, which the
+    developer's own runs write while a suite runs (review/code/D1.md, finding 11, decided by H14). Each by its name
+    alone: no file of theirs is opened, so no fleet_home is followed."""
+    config, _, data = paths.installed(environ)
+    watched = {config: WHOLE, data: WHOLE, root / paths.CHECKOUT_HOME: CHECKOUT}
     main = _main_worktree(root)
     if main is not None:
         watched[main / paths.CHECKOUT_HOME] = CHECKOUT
     if environ.get(paths.VARIABLE):
         try:
-            watched.setdefault(paths.home(root, environ).root, WHOLE)
+            watched.setdefault(paths.home(root, environ).root, CHECKOUT)
         except paths.Refused:
             pass  # A home paths refuses is one the new engine never writes in.
     return watched

@@ -337,7 +337,13 @@ UUID_SHAPED = f"{TYPED}-0000-4000-8000-000000000000"
 # The patterns of free text, which a person may paste a secret into, each with a secret it takes: one line of text, a
 # setting's name with its value (--set), a path, free after its first character (mcp --project-dir, --vault-key-file),
 # and a file's path, which takes a token's secret whole (init --token-secret-file, review/code/H32.md 1).
-FREE_TEXT = {"text": TYPED, "assignment": f"vm_cores={TYPED}", "path": f"/{TYPED}", "secret_file": UUID_SHAPED}
+FREE_TEXT = {
+    "text": TYPED,
+    "assignment": f"vm_cores={TYPED}",
+    "path": f"/{TYPED}",
+    "release_tree": f"/{TYPED}",
+    "secret_file": UUID_SHAPED,
+}
 
 
 def _secrets(verb: str) -> dict[str, object]:

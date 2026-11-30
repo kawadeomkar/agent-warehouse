@@ -392,8 +392,10 @@ def test_a_registered_release_runs_a_changing_tool_past_the_branch_guard_and_a_c
 ):
     # A release is a clone of its tag, so its HEAD is detached; the guard, and --any-branch, are a checkout's.
     _git(checkout, "tag", "v3.0.0")
-    _git(home.parent, "clone", "-q", "--depth", "1", "--branch", "v3.0.0", f"file://{checkout}", "release")
-    release = (home.parent / "release").resolve()
+    release = home / ".local/share/agent-warehouse/releases/v3.0.0"
+    release.parent.mkdir(parents=True)
+    _git(home.parent, "clone", "-q", "--depth", "1", "--branch", "v3.0.0", f"file://{checkout}", str(release))
+    release = release.resolve()
     (release / "release.json").write_text("{}\n")
     assert paths.kind(release) == "installed" and _git(release, "rev-parse", "--abbrev-ref", "HEAD").stdout == "HEAD\n"
     environ = {"PATH": f"{_claude(home)}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(home)}
@@ -484,9 +486,12 @@ def test_the_terminal_s_config_and_state_folders_are_recorded_where_they_are_not
 
 
 def test_any_branch_is_taken_only_from_a_checkout(home, checkout, fleet):
+    release = home / ".local/share/agent-warehouse/releases/v3.0.0"
+    release.parent.mkdir(parents=True)
+    checkout = checkout.rename(release)
     (checkout / "release.json").write_text("{}\n")
     environ = {"PATH": f"/usr/bin{os.pathsep}/bin", "HOME": str(home), paths.VARIABLE: str(home)}
-    assert paths.kind(checkout) == "installed"
+    assert paths.kind(checkout, environ) == "installed"
     sentence = (
         "error: --any-branch lets the server run a checkout on any branch: this is a release's, which the server runs"
         " at its tag with no branch guard. Run aw mcp without it"
