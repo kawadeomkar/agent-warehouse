@@ -948,7 +948,7 @@ def _texts(tree: ast.AST, skipped: set[int]) -> list[tuple[int, str]]:
 
 def _skipped(tree: ast.AST, but: str) -> set[int]:
     """What the scan leaves out: docstrings, decorators' words, which are a test's cases (this file's own scans') and
-    not what it runs, and the function named but, the one way."""
+    not what it runs, a pattern re.compile is given, and the function named but, the one way."""
     skipped: set[int] = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == but:
@@ -957,6 +957,9 @@ def _skipped(tree: ast.AST, but: str) -> set[int]:
             skipped |= {id(inner) for decorator in node.decorator_list for inner in ast.walk(decorator)}
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             skipped.add(id(node.value))
+        elif isinstance(node, ast.Call) and _callee(node) == "compile" and getattr(node.func, "value", None):
+            if getattr(node.func.value, "id", "") == "re":
+                skipped |= {id(inner) for word in node.args[:1] for inner in ast.walk(word)}
     return skipped
 
 
@@ -1086,6 +1089,7 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
         ('subprocess.run(harness.pytest_command(tmp_path, "-pcacheprovider"))', True),
         ('subprocess.run(harness.pytest_command(tmp_path, "-p", "no:cacheprovider"))', False),
         ('runpy.run_module("json.tool")', False),
+        (r'OWN = re.compile(r"(?<![\w-])--basetemp(?![\w-])|pytest\.main\(")', False),
         ('message = "the suite\\npytest-xdist runs it, as we do pytests"', False),
         ('os.execv(sys.executable, [sys.executable, "-m", "pytest"])', True),
         ('harness._at_a_pseudo_terminal([sys.executable, "-m", "pytest", str(suite)], cwd, env)', True),
@@ -1130,7 +1134,7 @@ def test_the_helper_refuses_a_folder_not_the_test_s_own_and_the_cache(tmp_path, 
     where = {"the test's": tmp_path, "the checkout": REPO, "the checkout's .cache": REPO / ".cache"}[folder]
     with pytest.raises(ValueError, match="its test's own"):
         harness.pytest_command(where, *words)
-    assert list(tmp_path.iterdir()) == []
+    assert [*tmp_path.glob("basetemp-*"), *where.glob("basetemp-*")] == []
 
 
 CHILD_TEMP = """
