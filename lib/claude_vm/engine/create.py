@@ -193,13 +193,15 @@ class Size:
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What the run asks of each VM: its size, its own repositories, whether a stopped VM is started, whether an
-    agent's run makes it, and --take-over (claims.take)."""
+    agent's run makes it, --take-over (claims.take), and the run's options as asked, which its take-over line
+    repeats (claims.again)."""
 
     size: Size = Size()
     repos: tuple[str, ...] = ()
     start: bool = False
     made_by_agent: bool = False
     take_over: bool = False
+    asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
 
 
 # ---------------------------------------------------------------- the one decision, and the settings call ----
@@ -339,6 +341,9 @@ class Making:
 
     def line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
+
+    def takes_over(self) -> Line:
+        return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
 
     async def call(self, function, *args, **kwargs):
         import asyncio
@@ -742,10 +747,10 @@ class Making:
         try:
             met = await self.call(claims.take, self.host.client, owned, mine, rule, over)
         except claims.Claimed as claimed:
-            raise Failed(claims.said(self.name, claimed.met, rule, over, self.line(take_over=True))) from None
+            raise Failed(claims.said(self.name, claimed.met, rule, over, self.takes_over())) from None
         self.claimed = met is None or over
         if met is not None:
-            report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.line(take_over=True)), "")
+            report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.takes_over()), "")
 
     async def _give_back(self) -> None:
         """The run's line cleared from the VM (claims.give_back), but after a stop, which sends nothing more."""

@@ -6,15 +6,23 @@ Two state folders stand in for two computers against one fake (tests/molecule/fa
 whose runs are aw's as a person runs it, and a second, whose job's line is written on the VM as that computer's run
 writes it. The line read back as it was written, and refused where it is not of its form; one ID a state folder, kept;
 a provision that starts a stopped VM writing its line and clearing it, the default going on beside another computer's
-line and leaving it in place, machine_claims: refuse standing back with nothing sent, and --take-over putting this
-run's line in its place and clearing it; status saying another computer's run, and none of this computer's own."""
+line and leaving it in place, machine_claims: refuse standing back with nothing sent, the line the refusal prints run as
+printed taking it over, and --take-over putting this run's line in its place and clearing it; a run's end leaving a
+line another computer took over; two computers beginning at once, under either rule; destroy and code standing back
+under refuse and going on past it with --take-over; status saying another computer's run, and none of this
+computer's own."""
 
 from __future__ import annotations
 
+import dataclasses
+import re
+import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
+from aw_kit import run_aw
+from aw_machine import SSH_FOLDER
 from harness import REPO, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
@@ -22,11 +30,13 @@ from test_aw_status_pool import _given
 
 from claude_vm.cli import status_pool
 from claude_vm.engine import claims, fleet
+from claude_vm.engine import record as records
 from claude_vm.fleet import hosts, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import computer
 from claude_vm.runs import job as jobs
+from claude_vm.schema import printer
 
 JOB, OTHER_JOB = "3f9a0c1e7b2d4a58", "0123456789abcdef"
 LINE = f"{JOB} from laptop.local (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-29T10:00:00Z"
@@ -132,12 +142,27 @@ def _theirs(made: Made, tmp_path: Path) -> block.Claim:
     return theirs
 
 
-def _written(line: block.Claim, rule: str) -> block.Claim | None:
+def _written(line: block.Claim, rule: str, take_over: bool = False) -> block.Claim | None:
     """line taken on delta as a run takes it, through the made fleet's folder, which both computers share."""
+    return _on_delta(lambda client, owned: claims.take(client, owned, line, rule, take_over))
+
+
+def _on_delta(work):
     where = paths.home(REPO)
     with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
         [target] = fleet.requested(host, ("delta",), change=True).targets
-        return claims.take(host.client, target.owned, line, rule, False)
+        return work(host.client, target.owned)
+
+
+def _printed(said: str, verb: str) -> list[str]:
+    """The take-over line a refusal printed, as words after aw."""
+    [found] = re.findall(rf"left the line behind, (aw {verb} \S.*?) takes it over", said)
+    assert "--take-over" in found, found
+    return shlex.split(found)[1:]
+
+
+def _run(made: Made, words: list[str]) -> subprocess.CompletedProcess[str]:
+    return run_aw(*words, home=made.home, first_on_path=(made.root / SSH_FOLDER,), timeout=180)
 
 
 def _said(ran: subprocess.CompletedProcess[str]) -> str:
@@ -180,6 +205,116 @@ def test_under_refuse_a_run_stands_back_from_another_computer_s_line_and_take_ov
     _ok(ran)
     assert "--take-over put this run's line in its place" in _said(ran)
     assert made.status(FIRST) == "running" and made.record(FIRST).job == ""
+
+
+def test_the_refusal_s_take_over_line_run_as_printed_takes_the_vm_over(made, tmp_path) -> None:
+    """The line a refusal offers is the run's own, --start among its options, with --take-over: run as printed, it
+    starts the stopped VM and takes the other computer's line away (review 138, finding 1)."""
+    _stopped_vm(made)
+    theirs = _theirs(made, tmp_path)
+    ran = made.deploy("delta", "--start", "--set", "machine_claims=refuse")
+    _ok(ran, 2)
+    words = _printed(_said(ran), "deploy")
+    assert words == ["deploy", "delta", "--only", "provision", "--start", "--take-over"], words
+    ran = _run(made, words)
+    _ok(ran)
+    assert f"{theirs.said()} was recorded on it, and --take-over put this run's line in its place" in _said(ran)
+    assert made.status(FIRST) == "running" and made.record(FIRST).job == ""
+
+
+def test_the_take_over_line_repeats_every_option_the_run_was_given() -> None:
+    asked = {"names": ["delta", "echo"], "only": "configure", "tags": "common", "remove_key": "", "start": False}
+    asked |= {"host": "lab", "take_over": False, "set": ["machine_claims=refuse"], "cores": None, "check": False}
+    shown = claims.again("deploy", asked, "", names=["delta"])
+    want = "aw deploy delta --only configure --tags common --take-over"
+    assert printer.line(shown.verb, shown.values, refused=False, host_flag=shown.host_flag) == want
+    given = {"only": "provision", "repos": "web", "memory": "4G", "start": True}
+    sized = claims.again("deploy", given, "", names=["a"])
+    printed = printer.line(sized.verb, sized.values, refused=False, host_flag=sized.host_flag)
+    assert {"--repos", "web", "--memory", "4G", "--start", "--take-over"} <= set(printed.split()), printed
+
+
+def test_a_run_s_end_leaves_a_line_another_computer_took_over(made, tmp_path) -> None:
+    """give_back clears only a line that still names this run's job (review 138, finding 3)."""
+    _stopped_vm(made)
+    mine = claims.this(_job(_here()))
+    assert _written(mine, claims.REFUSE) is None and made.record(FIRST).job == mine.line()
+    theirs = claims.this(_job(tmp_path / "second" / "state"))
+    assert _written(theirs, claims.REFUSE, take_over=True) == mine
+    _on_delta(lambda client, owned: claims.give_back(client, owned, mine))
+    assert made.record(FIRST).job == theirs.line()
+    _on_delta(lambda client, owned: claims.give_back(client, owned, theirs))
+    assert made.record(FIRST).job == ""
+
+
+@pytest.mark.parametrize("rule", [claims.REFUSE, claims.INFORM])
+def test_of_two_computers_that_begin_at_once_the_first_s_line_stands(made, tmp_path, monkeypatch, rule) -> None:
+    """The other computer's line lands between this run's read and its write: the write's digest is refused, the VM read
+    again, and under refuse this run stands back, under inform it leaves that line in place (review 138, finding 3)."""
+    _stopped_vm(made)
+    theirs = claims.this(_job(tmp_path / "second" / "state"))
+    mine = claims.this(_job(_here()))
+    real, applied = records.write, []
+
+    def raced(client, vm, change):
+        def first(now):
+            if not applied:
+                real(client, vm, lambda found: dataclasses.replace(found, job=theirs.line()))
+            applied.append(now.job)
+            return change(now)
+
+        return real(client, vm, first)
+
+    monkeypatch.setattr(claims.record, "write", raced)
+    if rule == claims.REFUSE:
+        with pytest.raises(claims.Claimed) as claimed:
+            _written(mine, rule)
+        assert claimed.value.met == theirs
+    else:
+        assert _written(mine, rule) == theirs
+    assert applied == ["", theirs.line()] and made.record(FIRST).job == theirs.line()
+
+
+def test_destroy_stands_back_under_refuse_and_its_printed_line_goes_on_past(made, tmp_path) -> None:
+    """destroy writes no line, but under refuse another computer's stops it before its question, with nothing deleted,
+    and the line it prints, its own with --take-over, deletes the VM under refuse too (review 138, finding 4)."""
+    _stopped_vm(made)
+    theirs = _theirs(made, tmp_path)
+    off = ["--set", "destroy_save_sessions=false", "--set", "destroy_release=false"]
+    ran = _run(made, ["destroy", "delta", "--confirm", "delta", *off, "--set", "machine_claims=refuse"])
+    _ok(ran, 1)
+    said = _said(ran)
+    assert f"delta: {theirs.said()} is recorded on it, and machine_claims is refuse, so this run stands back" in said
+    assert made.record(FIRST).job == theirs.line()
+    words = _printed(said, "destroy")
+    assert words == ["destroy", "delta", "--confirm", "delta", "--take-over"], words
+    ran = _run(made, [*words, *off, "--set", "machine_claims=refuse"])
+    _ok(ran)
+    assert f"delta: {theirs.said()} is recorded on it, and --take-over goes on past it" in _said(ran)
+    assert FIRST not in [vm["vmid"] for vm in _pve(made.base, "GET", "cluster/resources")["data"] if "vmid" in vm]
+
+
+def test_destroy_goes_on_under_inform_and_says_the_other_run(made, tmp_path) -> None:
+    _stopped_vm(made)
+    theirs = _theirs(made, tmp_path)
+    off = ["--set", "destroy_save_sessions=false", "--set", "destroy_release=false"]
+    ran = _run(made, ["destroy", "delta", "--confirm", "delta", *off])
+    _ok(ran)
+    assert f"delta: {theirs.said()} is recorded on it, so two runs may be changing it: this one goes on" in _said(ran)
+
+
+def test_code_stands_back_under_refuse_and_goes_on_past_with_take_over(made, tmp_path) -> None:
+    _stopped_vm(made)
+    theirs = _theirs(made, tmp_path)
+    ran = _run(made, ["code", "delta", "--set", "machine_claims=refuse"])
+    _ok(ran, 1)
+    said = _said(ran)
+    assert f"delta: {theirs.said()} is recorded on it, and machine_claims is refuse, so this run stands back" in said
+    words = _printed(said, "code")
+    assert words == ["code", "delta", "--take-over"], words
+    said = _said(_run(made, [*words, "--set", "machine_claims=refuse"]))
+    assert f"{theirs.said()} is recorded on it, and --take-over goes on past it" in said
+    assert "is stopped, so there is nothing to connect to" in said and made.record(FIRST).job == theirs.line()
 
 
 def test_a_line_of_this_computer_s_own_is_replaced_and_never_stood_back_from(made, tmp_path) -> None:

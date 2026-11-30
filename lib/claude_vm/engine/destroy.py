@@ -18,7 +18,9 @@ refused), as today's destroy takes its prompt's default.
    target the fleet does not own are refused before anything is asked; so is the run while any member of the pool
    cannot be read (whole), since one unread may carry a target's UUID. `destroy_allow_unrecorded` lifts the one refusal
    of a member with no record (pve/ownership.py's `unrecorded`), said for each such VM before the question; never a
-   template, a VM outside the pool, one whose record names another UUID or one with no SMBIOS UUID.
+   template, a VM outside the pool, one whose record names another UUID or one with no SMBIOS UUID. Under
+   `machine_claims: refuse` a VM whose record names another computer's run is refused too, with the run's own line and
+   `--take-over`, which goes on past it; under inform it is said (engine/claims.py's `stand_back`, card G22).
 2. The question, today's: a CONFIRM DELETION block that names the VMs, by the names Proxmox gives them, each made one
    line, their disks, and the host where the fleet has more than one, then `Type yes to continue`, whose safe answer is
    "" (no). `yes` takes it, and today's `true`, in any case; under `destroy_confirm: names`, the stricter opt-in, the
@@ -64,7 +66,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import banner, one_line
 from ..vendors.transport import TransportError, Unknown
-from . import aliases, confirm, fleet, release, report, routes
+from . import aliases, claims, confirm, fleet, release, report, routes
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -181,7 +183,8 @@ class Kept(Exception):
 class How:
     """What a run's deletion was asked: --confirm's names, what the question takes, destroy_allow_unrecorded, the host
     the question names ("" where the fleet has one), the save: whether (destroy_save_sessions), into which folder
-    (sessions) and how much at most (destroy_sessions_max_size in bytes); and whether each VM is released (release)."""
+    (sessions) and how much at most (destroy_sessions_max_size in bytes); whether each VM is released (release); and
+    machine_claims' rule, --take-over and the line that takes over (claims.stand_back)."""
 
     confirmed: str = ""
     takes: str = "yes"
@@ -191,6 +194,9 @@ class How:
     sessions: Path | None = None
     most: int = 0
     release: bool = False
+    rule: str = claims.INFORM
+    take_over: bool = False
+    over: Line | None = None
 
 
 def declared(how: How) -> Declared:
@@ -307,6 +313,9 @@ def destroy(run: Any, **values: object) -> int:
         sessions=folder,
         most=most,
         release=settings["destroy_release"].value is not False,
+        rule=str(settings["machine_claims"].value),
+        take_over=values.get("take_over") is True,
+        over=claims.again("destroy", values, host_flag, names=list(chosen)),
     )
 
     from .. import runs
@@ -391,6 +400,15 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
     for said_line in found.said:
         report.say(ctx, None, MATTER, said_line, "")
     targets = found.targets
+    mine = await _call(claims.this, ctx.job)
+    over = how.over or Line("destroy", {"names": list(names), "take_over": True}, host_flag="")
+    for target in targets:
+        try:
+            met = claims.stand_back(target.name, target.record, mine, how.rule, how.take_over, over)
+        except claims.Claimed as claimed:
+            raise fleet.Refused(claims.said(target.name, claimed.met, how.rule, False, over, writes=False)) from None
+        if met:
+            report.say(ctx, None, MATTER, met, "")
     for target in targets:
         if target.record is None:
             report.say(
