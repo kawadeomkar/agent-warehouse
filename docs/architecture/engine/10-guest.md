@@ -445,9 +445,14 @@ an event of its own (`fault`, the hook and the error's type), never Ansible's wa
 vanish in a run that exits 0. A result's message, its item and its output are written as the values they are, a
 mapping or a list as one, never as JSON text inside a string, whose escaping would hide a secret holding a quote, a
 backslash, a line break or a character outside ASCII from the strike by its exact text. Every string, a mapping's keys
-among them, passes through one function, `masked`, the identity until ansible-core 2.22's `mask_secrets()` goes there
-(F5a); a string past 256 KiB keeps its end from a line break, never a part of a line. A pipe whose reader has gone ends
-the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
+among them, passes through one function, `masked`: ansible-core's `mask_secrets()`, which puts `$REDACTED$` for each
+secret Ansible itself registered, as a substring with no word's boundary, wherever it is (a play's or a task's name, a
+message, an exception), before the pipe and beside the run's own strike by value. Ansible registers a value given
+`register_secret` (a lookup that marks its value secret calls it) and each value a module's `no_log` argument
+received, and not a become password it is given as a variable alone; layer 1's child is given no vault password, so no
+value of a vaulted file, a secret or not, is registered there. Where the masking fails, the string is written as
+`$REDACTED$` alone. A string past 256 KiB keeps its end from a line break, after the masking, never a part of a line. A
+pipe whose reader has gone ends the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
 run's process, a line at most 4 MiB, and hands each event, as it comes, to the job's `emit` ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) as a `step` event of
 the machine, keyed by its identity, the one key of a machine in every event of a run, as `job.json`'s `machines` and a
 machine's `end` have it, with the name a person chose beside it (`name`) for what is drawn: its text the task's or the
@@ -475,7 +480,11 @@ loop's item, absent from the pipe, from `emit` and from the log, where the same 
 secret of the redaction list printed by tasks, in a task's name, an output, an item and split by an escape sequence,
 absent from every event, the log and the record; a secret holding a quote, a backslash, a line break and characters
 outside ASCII in a `debug` and a `fail` whose message is a mapping or a list and in a loop over mappings, absent in every
-form, raw and escaped; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
+form, raw and escaped; a value Ansible holds secret (given `register_secret`, a module's `no_log` argument, a become
+password a lookup marked secret), in no redaction list, in a play's and a task's name, a message and an exception,
+masked on the pipe as the child wrote it, in `emit`'s events and in the run's own text log, and a failed `no_log` task
+quoting it with no exception written; `masked` the locked ansible-core's `mask_secrets()`, and the mask alone where it
+fails; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
 and its end keyed by the one identity the record names; a control sequence reaching the log as plain text; the diff's
 two rules; the pipe closed by its reader before and in the play; a listener's failure; and the reader's own rules on
 lines of its own.
