@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import gc
 import hashlib
 import json
 import os
 import shutil
 import tempfile
 import threading
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,7 +22,7 @@ from aw_machine import Machine, ssh_stand_in
 from harness import FAKES, REPO, _executable, _pve, _start
 from pki import proxmox_pki
 from test_aw_destroy import ALPHA, Fake, _fleet, _ok
-from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _reports, _systemctl
+from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _reports, _status, _systemctl
 from test_aw_tailscale_api import API_TOKEN, CLIENT_ID, CLIENT_SECRET, DENIED_TOKEN, _certifi
 from test_aw_tailscale_api import Fake as Api
 
@@ -117,16 +119,24 @@ def _failing(made: Machine, tool: str, verb: str, said: str) -> None:
 
 
 def _released(
-    names: tuple[str, ...], job: jobs.Job, secrets: dict | None = None, values: dict | None = None, **how: object
+    names: tuple[str, ...],
+    job: jobs.Job,
+    secrets: dict | None = None,
+    values: dict | None = None,
+    kept: list | None = None,
+    **how: object,
 ) -> int:
     """destroy.delete run in this process against the fleet's host, confirmed, released and unsaved but where how
     says, the vault's secrets those given and the settings changed by values: Claude Code installed by npm, so that
-    the stand-in's claude on its PATH is the one found; HOME a short folder, which ssh's sockets are bound under."""
+    the stand-in's claude on its PATH is the one found; HOME a short folder, which ssh's sockets are bound under. The
+    run's context put in kept, where given."""
     where = paths.home(REPO)
     short = tempfile.mkdtemp(prefix="aw-", dir="/tmp")
 
     async def body() -> int:
         ctx = Ctx(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit)
+        if kept is not None:
+            kept.append(ctx)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             given = {"claude_code_install_method": "npm", **(values or {})}
             changed = {**opened.values, **{k: overrides.Value(k, v, overrides.RUN) for k, v in given.items()}}
@@ -472,3 +482,119 @@ def test_a_destroy_with_destroy_release_on_runs_and_a_vm_with_no_address_is_dele
     said = " ".join((ran.stdout + ran.stderr).split())
     assert "card G14" not in said and ALPHA not in fake.listed()
     assert f"Not released - it had no address to reach it at - so {LEFT}" in said, said
+
+
+PAUSED_AND_BACK = [
+    ("stop", UNITS[0], True),
+    ("stop", UNITS[1], True),
+    ("start", UNITS[1], True),
+    ("start", UNITS[0], True),
+]
+
+
+def _remote_control_next(heard: list[jobs.Event]) -> list[str]:
+    return [event.text for event in heard if event.kind == "next" and event.data.get("matter") == "remote_control"]
+
+
+@pytest.mark.parametrize(
+    ("during", "save"), [("claude", False), ("github", False), ("tailscale", False), ("claude", True)]
+)
+def test_a_ctrl_c_during_each_release_step_keeps_the_vm_with_remote_control_started_again(
+    fake, stand, api, job, heard, monkeypatch, tmp_path, during, save
+):
+    """The owner's word of 2026-11-30 (G14a, "Restart it"): a VM a Ctrl-C keeps during its release, paused by the
+    save or by the release, gets Remote Control back, in reverse, as after a save that fails. Each step's work is made
+    only when it runs, so none is left never awaited for Python to warn of on the person's terminal (G34's runs)."""
+    alpha = _signed_in(stand, monkeypatch)
+    kept: list = []
+
+    async def held(*args: object, **kwargs: object) -> None:
+        kept[0].cancelled.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(release, during, held)
+    given = {"save": True, "sessions": tmp_path / "saved", "most": 1024**3} if save else {}
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        ended = _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, kept=kept, **given)
+        gc.collect()
+    assert ended == EXITS["cancelled"], _ends(heard)
+    assert not [str(each.message) for each in warned if "never awaited" in str(each.message)]
+    assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running" and api.deleted() == []
+    assert _systemctl(alpha) == PAUSED_AND_BACK, _systemctl(alpha)
+    [(_, _, outcome)] = _ends(heard)
+    assert outcome == "cancelled" and _remote_control_next(heard) == []
+    _fed(heard, destroy.How(save=save, release=True))
+
+
+def test_a_ctrl_c_during_the_release_s_pause_waits_for_it_and_starts_again_what_it_stopped(
+    fake, stand, api, job, heard, monkeypatch
+):
+    """With the save off the release pauses Remote Control: a Ctrl-C there lets the pause end, so what it stopped is
+    known and started again; nothing is released."""
+    alpha = _signed_in(stand, monkeypatch)
+    kept: list = []
+    real = runner.run
+
+    async def pausing(job, target, words, *rest, **kwargs):
+        if destroy.PAUSE_UNITS in words:
+            kept[0].cancelled.set()
+        return await real(job, target, words, *rest, **kwargs)
+
+    monkeypatch.setattr(runner, "run", pausing)
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, kept=kept) == EXITS["cancelled"]
+    assert ALPHA in fake.listed() and _systemctl(alpha) == PAUSED_AND_BACK, _systemctl(alpha)
+    assert _calls(alpha) == {"claude": "", "gh": "", "tailscale": ""} and api.asked() == []
+
+
+def test_a_stop_that_fails_after_the_release_keeps_the_vm_with_remote_control_started_again(
+    fake, stand, api, job, heard, monkeypatch
+):
+    """Released, then its stop refused: the VM is kept running, so its units are started again; claude stays signed
+    out, and the path unit brings Remote Control back at its next sign-in."""
+    alpha = _signed_in(stand, monkeypatch)
+    _pve(fake.base, "PUT", "fake/task-fail", type="qmstop", error="stop failed: the node is busy")
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["failed"], _ends(heard)
+    assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running"
+    assert "auth logout" in _calls(alpha)["claude"]
+    assert _systemctl(alpha)[-2:] == PAUSED_AND_BACK[2:], _systemctl(alpha)
+
+
+@pytest.mark.parametrize("fails", ["resume", "pause"])
+def test_a_resume_that_fails_or_a_pause_cut_short_is_said_with_the_configure_that_starts_it(
+    fake, stand, api, job, heard, monkeypatch, fails
+):
+    """Where Remote Control cannot be started again (systemctl refuses, or a pause still running RESUMED seconds after
+    the Ctrl-C, what it stopped not known), it is said, with `aw deploy <name> --only configure` as its NEXT STEPS."""
+    alpha = _signed_in(stand, monkeypatch)
+    kept: list = []
+    if fails == "resume":
+        (alpha.bin / "systemctl").rename(alpha.bin / "systemctl-real")
+        refusing = f'[ "$1" = start ] && {{ echo "Unit is masked." >&2; exit 1; }}\nexec "{alpha.bin}/systemctl-real"'
+        _executable(alpha.bin / "systemctl", f'#!/bin/sh\n{refusing} "$@"\n')
+
+        async def held(*args: object, **kwargs: object) -> None:
+            kept[0].cancelled.set()
+            await asyncio.sleep(60)
+
+        monkeypatch.setattr(release, "github", held)
+        why = "exit 1: Unit is masked"
+    else:
+        monkeypatch.setattr(destroy, "RESUMED", 0.5)
+        real = runner.run
+
+        async def pausing(job, target, words, *rest, **kwargs):
+            if destroy.PAUSE_UNITS in words:
+                kept[0].cancelled.set()
+                await asyncio.sleep(60)
+            return await real(job, target, words, *rest, **kwargs)
+
+        monkeypatch.setattr(runner, "run", pausing)
+        why = "its pause outlasted the run's stop by 0.5 s, so what it stopped is not known"
+    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}, kept=kept) == EXITS["cancelled"]
+    assert ALPHA in fake.listed()
+    said = _reports(heard)
+    sentence = "Could not start Remote Control again on alpha, paused by this run for the save or the release"
+    assert f"{sentence} ({why}" in said, said
+    assert "): run aw deploy alpha --only configure to start it." in said, said
+    assert _remote_control_next(heard) == ["aw deploy alpha --only configure"], _remote_control_next(heard)
