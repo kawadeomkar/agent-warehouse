@@ -125,7 +125,8 @@ Two independent mechanisms:
   every file under `inventory/` as an inventory source. It blocks `hosts.yml`, `.yaml`, `.json` and
   `.ini` anywhere; under `inventory/`, any `hosts` file (backups included), any `.ini` and
   `*proxmox.yml`; anything named `local*`, `vault*` or `secret*` in a `group_vars/` tree; every
-  `host_vars/`; `local`, `secret(s)` and `vault*` YAML or JSON anywhere; `.vault_pass*` and `.env*`.
+  `host_vars/`; `local`, `secret(s)` and `vault*` YAML or JSON anywhere; `.vault_pass*` and `.env*`;
+  Claude Code's `.claude/settings.local.json`, the rules one person approved, and `.claude/worktrees/`.
   Only `.example` templates and the YAML fixtures in `molecule/*/host_vars/` are exempt, by name:
   anchoring the rules away from those fixtures is what once let `playbooks/group_vars/all/vault.yml`
   through. `tests/unit/test_tracked_files.py` asserts both directions — every blocked path is also
@@ -166,6 +167,14 @@ for a push, and all of head's history when there is no base in the clone (a new 
 deleted within a pull request, which leaves it in the published history. The script checks the range
 with the image's own git before scanning, because gitleaks logs a git error and still exits 0.
 Scheduled and manual runs bring in no commits and get the tree scan only.
+
+`git` mode reads a commit's patch and never its message. Besides gitleaks' default rules, `.gitleaks.toml` has two of
+its own, for the project's rule that nothing names a Claude Code session: `claude-code-session-link`, a link under
+`claude.ai/code/session_` with an ID after it, and `claude-session-trailer`, a `Claude-Session:` trailer at the start
+of a line. The commit scan pipes the messages of the same range, each after its commit's hash, to gitleaks' `stdin`
+under those two rules alone, so a session named in a message fails the job as one in a file does. The link's prefix
+alone and a plain `claude.ai` link pass. A commit made here is not scanned for it before it is pushed: the hook reads
+the staged files, not the message.
 
 Limits: a scan reports a secret that has already been pushed, and a pushed secret is public, so the
 remedy is to revoke it, not rewrite history. `git log -p` shows no patch for a merge commit, so a
@@ -318,6 +327,14 @@ no IPv6 loopback, falls back to the paste, and `AddressFamily=any` on the comman
 exposes - on macOS, the loopback connections at that port to a program of the user's own that listens on
 every address, and the browser's `localhost` cookies that the redirect carries to the VM's port -
 [SECURITY.md lists](https://github.com/kawadeomkar/agent-warehouse/blob/main/SECURITY.md#known-trade-offs-not-vulnerabilities).
+
+A Claude Code session started in the checkout reads `.claude/settings.json`, the one settings file of Claude Code's
+the repository carries. It denies Read of the vaults and the keys that open them, at any depth of the checkout
+(`vault.yml`, `vault.age`, `vault-key`, `.vault_pass*`) and in the installed program's default folders, which in Claude
+Code also holds the Edit and Write tools and the `cat`, `head` and `tail` it recognises on the same path; it asks
+before `git push`, `gh pr create` and `gh release`. It is a second wall, not the first: a `grep -r` over a folder
+above the file, a script that opens it, or `git -C . push` is not held by it, and the vaults stay encrypted at rest.
+A person's own rules go in `.claude/settings.local.json`, which git ignores and the tracked-file guard refuses.
 
 ## Through the Proxmox host
 
