@@ -395,10 +395,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       opens and what the tools keep for themselves: every VM's session notes show it and the security model renders
       it. `tests/unit/test_controller_writes.py` finds each row's write where it is made, and fails on a place its
       row does not name.
-    - The four: `~/.ssh/known_hosts`, the Proxmox host's key alone, never a VM's and never edited;
-      `~/.ssh/agent-warehouse.known_hosts`, every VM's key under its identity, `agent-warehouse-<SMBIOS UUID>`, never
-      by its address and never forgotten; the managed SSH config `~/.ssh/agent-warehouse.conf`, plus one `Include` at
-      the top of `~/.ssh/config`, added once and never removed; and the checkout's own folder,
+    - The four: `~/.ssh/known_hosts`, the Proxmox host's key alone, never a VM's but one of the inventory's own, and
+      never edited; `~/.ssh/agent-warehouse.known_hosts`, every VM's key under its identity,
+      `agent-warehouse-<SMBIOS UUID>`, never by its address and never forgotten; the managed SSH config
+      `~/.ssh/agent-warehouse.conf`, plus one `Include` at the top of `~/.ssh/config`, added once and never removed;
+      and the checkout's own folder,
       `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`, which `just clean env`
       deletes. Nothing else in `~/.ssh` is ever edited. The fifth is
       `code --install-extension ms-vscode-remote.remote-ssh`, no other extension and no setting; the sixth, the MCP
@@ -409,10 +410,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       host (`ssh_alias_refusal`); `guest_ipv4` takes one IPv4 address alone, since a `ProxyCommand` after one passes
       `ssh -G` and runs here. A block is written only for a tagged VM, and a run never prunes another host's.
     - Every connection to a VM names the file, `HostKeyAlias` and `ForwardAgent=no` (`vm_ssh_args`) and a socket of
-      its identity's own; `playbooks/tasks/host_keys.yml` refuses a VM whose effective args lost them
-      (`tests/unit/test_host_keys.py`). The new engine files a machine's key in the product's file, under its identity,
-      through `lib/claude_vm/ssh/hostkeys.py` alone (`tests/unit/test_aw_hostkeys.py`,
-      [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
+      its identity's own; `playbooks/tasks/host_keys.yml` refuses a VM whose effective args lost the file or its own
+      `HostKeyAlias` (`vm_ssh_unheld`, `tests/unit/test_host_keys.py`). The new engine files a machine's key in the
+      product's file, under its identity, through `lib/claude_vm/ssh/hostkeys.py` alone
+      (`tests/unit/test_aw_hostkeys.py`, [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
 - **Where this machine reaches the Proxmox host but not its VMs' network, every connection to a VM goes through the
   host's sshd, and never falls back to dialling the VM.** Read
   [§4.15](docs/architecture/lifecycle.md#415-playbookstasksvm_routeyml--through-the-proxmox-host) and
