@@ -170,7 +170,7 @@ NOT_RESUMED = (
 PAUSE_CUT = "its pause outlasted the run's stop by {seconds:g} s, so what it stopped is not known"
 ENDED = "the run was ended before it"
 STOP_UNKNOWN = "its stop's end could not be read, so whether it still runs is not known"
-START_UNKNOWN = "its start was sent and no answer came, so it may run once that start ends"
+START_UNKNOWN = "its start may have been sent and its answer was not read, so it may run once that start ends"
 
 
 class Failed(Exception):
