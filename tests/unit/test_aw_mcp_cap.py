@@ -14,6 +14,7 @@ import json
 import os
 import select
 import shutil
+import threading
 import time
 import urllib.parse
 
@@ -168,24 +169,21 @@ def _rows(marked: int, *others: str, made: tuple[str, ...] = ()) -> dict:
 @pytest.mark.parametrize(
     ("report", "names", "cap", "going", "refused"),
     [
-        (_rows(4), ["b"], 5, ((), ()), False),
-        (_rows(4), ["b", "c"], 5, ((), ()), True),
-        (_rows(0, "a", "b"), ["c"], 1, ((), ()), False),
-        (_rows(1), ["m0"], 1, ((), ()), False),
-        (_rows(4), ["b"], 5, ({"x"}, ()), True),
-        (_rows(4), ["b"], 5, ({"m0"}, ()), False),
-        (_rows(4, "p"), ["b"], 5, ((), {"p"}), False),
-        (_rows(4), ["b"], 5, ((), {"q"}), True),
-        (_rows(4), ["x"], 5, ({"x"}, ()), False),
-        (_rows(3, made=("a", "A")), ["b"], 5, ((), ()), True),
-        (_rows(3, made=("eta", "Eta", "ETA")), ["x"], 5, ((), ()), True),
-        (_rows(4), ["M0"], 4, ((), ()), True),
-        (_rows(4), ["b"], 5, ({"M0"}, ()), True),
-        (_rows(4), ["b"], 6, ({"Eta", "eta"}, ()), False),
-        (_rows(4, "P"), ["b"], 5, ((), {"p"}), True),
-        (_rows(4), ["Eta"], 5, ({"eta"}, ()), True),
-        (_rows(4, "zeta"), ["b"], 5, ({"Zeta"}, ()), True),
-        (_rows(4, "zeta"), ["b"], 5, ({"zeta"}, ()), False),
+        (_rows(4), ["b"], 5, set(), False),
+        (_rows(4), ["b", "c"], 5, set(), True),
+        (_rows(0, "a", "b"), ["c"], 1, set(), False),
+        (_rows(1), ["m0"], 1, set(), False),
+        (_rows(4), ["b"], 5, {"x"}, True),
+        (_rows(4), ["b"], 5, {"m0"}, False),
+        (_rows(4), ["x"], 5, {"x"}, False),
+        (_rows(3, made=("a", "A")), ["b"], 5, set(), True),
+        (_rows(3, made=("eta", "Eta", "ETA")), ["x"], 5, set(), True),
+        (_rows(4), ["M0"], 4, set(), True),
+        (_rows(4), ["b"], 5, {"M0"}, True),
+        (_rows(4), ["b"], 6, {"Eta", "eta"}, True),
+        (_rows(4), ["Eta"], 5, {"eta"}, True),
+        (_rows(4, "zeta"), ["b"], 5, {"Zeta"}, True),
+        (_rows(4, "zeta"), ["b"], 5, {"zeta"}, False),
     ],
     ids=[
         "under",
@@ -194,15 +192,12 @@ def _rows(marked: int, *others: str, made: tuple[str, ...] = ()) -> dict:
         "an-existing-name",
         "one-under-way",
         "under-way-and-marked-once",
-        "a-person-s-vm-held",
-        "a-held-name-no-row-has",
         "a-name-under-way-already",
         "two-names-differing-in-case-are-two-vms",
         "three-names-differing-in-case-are-three",
         "a-name-in-another-case-is-new",
         "a-name-made-in-another-case-than-a-row-s",
-        "two-under-way-in-one-case-alike-are-one",
-        "a-held-lock-a-row-has-in-another-case-counts",
+        "two-names-under-way-alike-in-lower-case-are-two",
         "a-name-under-way-in-another-case-is-new",
         "a-name-asked-beside-a-row-in-another-case-counts",
         "a-name-asked-a-row-has-is-no-more",
@@ -221,6 +216,7 @@ def test_the_runs_under_way_are_an_agent_s_running_deploys_on_the_host() -> None
     mcp = {"kind": "mcp", "server": "0123456789abcdef"}
     records = [
         {"verb": "deploy", "starter": mcp, "host": "pve", "making": {"k": "Eta"}, "locks": [f"{MACHINE}pve@iota:x"]},
+        {"verb": "deploy", "starter": mcp, "host": "pve", "inputs": {"names": ["Nu", "nu"]}},
         {"verb": "deploy", "starter": mcp, "host": "attic", "making": {"k": "theta"}, "locks": []},
         {"verb": "deploy", "starter": {"kind": "terminal"}, "host": "pve", "making": {"k": "kappa"}},
         {"verb": "login", "starter": mcp, "host": "pve", "locks": [f"{MACHINE}pve@lambda:x", "fleet:shared"]},
@@ -232,8 +228,8 @@ def test_the_runs_under_way_are_an_agent_s_running_deploys_on_the_host() -> None
             "locks": [f"{MACHINE}pve@zeta:x", f"{MACHINE}pve@mu:x"],
         },
     ]
-    assert mcp_runs.under_way(records, "pve") == ({"Eta", "Zeta", "mu"}, {"iota"})
-    assert mcp_runs.under_way(records, "") == ({"Eta", "theta", "Zeta", "mu"}, {"iota"})
+    assert mcp_runs.under_way(records, "pve") == {"Eta", "Nu", "nu", "Zeta", "mu"}
+    assert mcp_runs.under_way(records, "") == {"Eta", "Nu", "nu", "theta", "Zeta", "mu"}
 
 
 @pytest.mark.parametrize(
@@ -280,6 +276,54 @@ def test_a_create_under_way_counts_for_the_next_call(capped, home) -> None:
         world, ("deploy", {"names": ["eta"], "wait_seconds": 1}), ("deploy", {"names": ["theta"], "wait_seconds": 1})
     )
     assert not first.is_error and "still running" in _text(first), _text(first)
+    assert "theta" in _refused(second, 6, 6)
+    assert len(_started(world)) == 1
+
+
+def test_one_run_asked_for_two_names_alike_in_lower_case_counts_two(capped, home) -> None:
+    """Room for two, and one deploy of Eta and eta held under way: the engine makes both, under one lock, so they are
+    two VMs and the next create is refused while the run goes on."""
+    world, _ = capped
+    _six(home, 7)
+    world.told("hold")
+    first, second = _calls(
+        world,
+        ("deploy", {"names": ["Eta,eta"], "wait_seconds": 1}),
+        ("deploy", {"names": ["theta"], "wait_seconds": 1}),
+    )
+    assert not first.is_error and "still running" in _text(first), _text(first)
+    assert "theta" in _refused(second, 7, 7)
+    assert len(_started(world)) == 1
+
+
+def test_a_run_that_marks_its_vm_between_the_two_reads_is_counted_in_one(capped, home) -> None:
+    """Room for one, and eta held under way: the next call's status read comes before eta is a marked VM, and is held
+    on (slow-status) while eta is made and marked and its run ends. The runs are read before status, so eta counts."""
+    world, base = capped
+    _six(home)
+    world.told("hold")
+    (first,) = _calls(world, ("deploy", {"names": ["eta"], "wait_seconds": 1}))
+    assert not first.is_error and "still running" in _text(first), _text(first)
+    (job,) = [each for each in jobs.listed(world.jobs_dir) if jobs.state(each) in mcp_runs.RUNNING]
+    now = time.time()
+    (world.control / "slow-status").write_text(str(now + 25))
+
+    def made() -> None:
+        time.sleep(max(0.0, now + 12 - time.time()))
+        _pve_vm(base, 9016, "eta")
+        recorded(base, (9016,), made_by_agent=True)
+        world.told("go")
+        end = time.monotonic() + 10
+        while jobs.state(job) in mcp_runs.RUNNING and time.monotonic() < end:
+            time.sleep(0.1)
+
+    marking = threading.Thread(target=made)
+    marking.start()
+    try:
+        (second,) = _calls(world, ("deploy", {"names": ["theta"], "wait_seconds": 1}))
+    finally:
+        marking.join()
+    assert jobs.state(job) not in mcp_runs.RUNNING
     assert "theta" in _refused(second, 6, 6)
     assert len(_started(world)) == 1
 
