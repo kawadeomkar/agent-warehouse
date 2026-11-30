@@ -410,6 +410,9 @@ def test_a_write_during_a_running_clone_is_locked(fleet) -> None:
     with fleet.client() as client:
         _pve(fleet.base, "PUT", "fake/task-polls", polls=50)
         clone = client.clone("pve", 9000, 9020, "delta", ENGINE_POOL)
+        # By its task's first poll its worker has written the configuration sent over Proxmox's placeholder
+        # (experiment 6).
+        _pve(fleet.base, "GET", f"nodes/pve/tasks/{clone.upid}/status")
         read = client.config("pve", 9020)
         assert read.lock == SAID["CLONE_LOCK"]
         with pytest.raises(Denied):
@@ -754,7 +757,7 @@ def test_a_follow_whose_run_is_already_stopping_asks_nothing(fleet) -> None:
 def test_a_follow_not_stopped_follows_its_task_to_its_end(fleet) -> None:
     _pve(fleet.base, "PUT", "fake/task-polls", polls=3)
     with fleet.client() as client:
-        task = client.start(fleet.owned(9010))
+        task = client.stop(fleet.owned(9010))
         status = client.follow(task, stop=threading.Event())
     assert status.ok and not status.running
 
