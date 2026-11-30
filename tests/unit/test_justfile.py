@@ -618,7 +618,15 @@ def test_every_recipe_that_runs_ansible_stops_at_collections_that_are_not_the_pi
 
 
 @pytest.mark.parametrize(
-    "args", [["lint", "yaml"], ["lint", "python"], ["lint", "comments"], ["lint", "lock"], ["lint", "hooks"]]
+    "args",
+    [
+        ["lint", "yaml"],
+        ["lint", "python"],
+        ["lint", "types"],
+        ["lint", "comments"],
+        ["lint", "lock"],
+        ["lint", "hooks"],
+    ],
 )
 def test_lint_s_parts_that_load_no_playbook_need_no_collections(tmp_path: Path, args) -> None:
     result = _just(*args, settings=_linters(tmp_path, galaxy_rc=1))
@@ -2879,6 +2887,7 @@ LINTERS = {
     "yaml": ("yamllint", ["--strict", "."]),
     "ansible": ("ansible-lint", []),
     "python": ("ruff", ["format", "--check", "."]),
+    "types": ("pyrefly", ["check"]),
     "comments": ("python", ["-I", "tools/comments"]),
     "syntax": ("ansible-playbook", ["--syntax-check", "deploy.yml"]),
     "hooks": ("pre-commit", ["run", "--all-files"]),
@@ -2886,7 +2895,7 @@ LINTERS = {
 
 
 def _linters(tmp_path: Path, galaxy_rc: int = 0) -> list[str]:
-    for tool in ("yamllint", "ansible-lint", "ruff", "ansible-playbook", "pre-commit"):
+    for tool in ("yamllint", "ansible-lint", "ruff", "pyrefly", "ansible-playbook", "pre-commit"):
         _stand_in(tmp_path / "bin", tool, f'[ "{tool}" != pre-commit ] || printf "%s" "$SKIP" > "{tmp_path / "skip"}"')
     # tools/check collections, before the parts that load the playbooks.
     _stand_in(tmp_path / "bin", "ansible-galaxy", rc=galaxy_rc)
@@ -2933,6 +2942,7 @@ LINT_CALLS = [
     ("ansible", "ansible-lint", ""),
     ("python", "ruff", "check"),
     ("python", "ruff", "format"),
+    ("types", "pyrefly", "check"),
     ("syntax", "ansible-playbook", "--syntax-check"),
     ("hooks", "pre-commit", "run"),
 ]
@@ -2949,6 +2959,17 @@ def test_a_linter_that_fails_fails_lint(tmp_path: Path, part: str, tool: str, fi
     result = _just("lint", *([part] if named else []), settings=settings)
     assert result.returncode != 0, _output(result)
     assert any(run[:1] == ([first] if first else []) for run in _runs(tmp_path, tool)), _runs(tmp_path, tool)
+
+
+def test_lint_s_types_part_is_pyrefly_on_pyproject_s_config_with_the_environment_s_python(tmp_path: Path) -> None:
+    # The checker reads [tool.pyrefly] as the gate's one configuration, and the packages it resolves are the
+    # environment's, never a python3 on PATH that is no virtualenv of the project's.
+    result = _just("lint", "types", settings=_linters(tmp_path))
+    assert result.returncode == 0, _output(result)
+    assert _runs(tmp_path, "pyrefly") == [
+        ["check", "--config", "pyproject.toml", "--python-interpreter-path", f"{tmp_path / 'bin'}/python"]
+    ]
+    assert _runs(tmp_path, "ruff") == []
 
 
 @pytest.mark.parametrize("named", [True, False], ids=["named", "every-part"])
