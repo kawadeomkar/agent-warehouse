@@ -177,13 +177,20 @@ pytest over `tests/unit/`, file by file:
   started through `harness.pytest_command`, which gives it no cache and `--basetemp`, a new folder made in the test's
   own, blocks the cache by both its names, and refuses a folder in the checkout however it is reached and words that
   name a `--basetemp`, an `@file` of words or the cache. A syntax-tree scan of every test file sees the helper's own
-  start and refuses the others it can see: a call, an argv written out, a command line in a string on any line of a
-  script, quoted or not, after a shell's keyword or a command's options, a `-c` program's `pytest.main`,
-  `console_main` or `run_module`, pytester's runs, and a `--basetemp` or cache word past the helper. It cannot see a
-  program's name built in pieces, one passed to a helper of another file that does not name pytest, or `just test` run
-  by a test. A pytest left to the temporary folder every pytest of the account shares cleans it as it ends, beside
-  every other test's child, and a race lost there adds a warning to its summary; and pytest deletes the folder
-  `--basetemp` names as it starts.
+  start and refuses the others it can see: a call that starts a program named pytest; an argv written out whose
+  program is pytest or that runs it after a bare `-m`; a command line in a string, on any line of a script, that runs
+  `-m pytest` or whose program is pytest, bare or quoted, first or after a line break, `;`, `&`, `|`, `(`, a backtick,
+  `{`, `!`, a shell's bare `-c`, or `if`, `elif`, `while`, `until`, `then`, `do`, `else`, `exec`, `env`, `nohup`,
+  `nice`, `command`, `env-run`, `time`, `xargs` or `timeout`, each with its options; `pytest.main`,
+  `pytest.console_main`, `run_module` of pytest and pytester's runs, in the test's own process or a `-c` program's;
+  and a `--basetemp` or cache word past the helper. Its known limits, which it does not see: a shell's `-c` joined to
+  other flags (`bash -lc`, `sh -ec`); `-m` joined to flags or with its module quoted (`-Im pytest`, `-m "pytest"`);
+  `main` imported from pytest, or pytest imported under another name; a wrapper it does not name (`setsid`, `stdbuf`,
+  `uv run`); a program in a variable; a redirect before the program (`exec >log pytest`); a program's name built in
+  pieces, or passed to a helper of another file that does not name pytest; and `just test` run by a test. A pytest
+  left to the temporary folder every pytest of the account shares cleans it as it ends, beside every other test's
+  child, and a race lost there adds a warning to its summary; and pytest deletes the folder `--basetemp` names as it
+  starts.
 - **The hosts core** (`test_hosts_core.py`): the core in-process - which host, in its order, the names hyphenated, a
   refusal carrying the notes said before it; choosing and listing never open a vault or run a password script;
   `resolve` reads the environment it is given; the vault check decides and writes nothing; init, the switch and the
