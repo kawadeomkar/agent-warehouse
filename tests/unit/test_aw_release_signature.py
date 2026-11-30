@@ -10,8 +10,9 @@ verifiers for those are pinned to one that refuses. A second release whose signe
 the first release's file only where the first release's key signed it. A signed tag under another tag's name, a ref of
 the tag's name outside refs/tags, a name that is no release's, a GIT_DIR or a gpg.ssh.program of the person's, and a
 check past its time limit are refused or not followed; an SSH signature followed by another armoured block is that
-block's; a git or ssh-keygen of the tree's, under a leading `:` or a relative bin in PATH, is never run; every value a
-refusal names is one line of plain text; the tracked release_signers allows git on every key line it has.
+block's; a git or ssh-keygen of the tree's, under a leading `:` or a relative bin in PATH, or a PATH with no absolute
+entry or none, is never run; every value a refusal names is one line of plain text; the tracked release_signers allows
+git on every key line it has.
 """
 
 from __future__ import annotations
@@ -319,6 +320,25 @@ def test_no_program_of_the_tree_is_found_by_a_relative_path_entry(made, tmp_path
             break
     assert found.returncode == 0, "the tree's program passes a forged tag under that PATH"
     _refused(_check(made, tree, "v1.0.0", signers, env), "No principal matched")
+
+
+@pytest.mark.parametrize("path", ["bin", "", None])
+def test_a_path_with_no_absolute_entry_falls_back_to_the_system_s(made, tmp_path, path) -> None:
+    """With no absolute entry left, the child's PATH would be empty, which finds a program in the tree: os.defpath."""
+    owner, other, tree = _key(tmp_path, "owner"), _key(tmp_path, "other"), _repo(tmp_path)
+    _signed(tree, "v1.0.0", other)
+    _signed(tree, "v1.0.1", owner)
+    signers = _signers(tmp_path, _line(owner))
+    for folder in (tree, tree / "bin"):
+        folder.mkdir(exist_ok=True)
+        for program, script in TREE_PROGRAMS.items():
+            (folder / program).write_text(script)
+            (folder / program).chmod(0o755)
+    env = {name: value for name, value in os.environ.items() if name != "PATH"}
+    if path is not None:
+        env["PATH"] = path
+    _refused(_check(made, tree, "v1.0.0", signers, env), "No principal matched")
+    assert _check(made, tree, "v1.0.1", signers, env) is None
 
 
 def test_every_value_a_refusal_names_is_one_line_of_plain_text(made, tmp_path) -> None:
