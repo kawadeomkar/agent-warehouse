@@ -39,6 +39,7 @@ from claude_vm.runs import children, model, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
 from claude_vm.ssh import runner
+from claude_vm.vendors.transport import Unknown
 
 SERVICE = "claude-remote-control"
 UNITS = (f"{SERVICE}.path", f"{SERVICE}.service")
@@ -853,3 +854,37 @@ def test_a_pause_ended_then_a_stop_again_cut_at_its_read_says_remote_control_too
     said = _reports(heard)
     assert ENDED_STOP in said and f"{NOT_RESUMED} (the run was ended before it)" in said, said
     assert _remote_control_next(heard) == ["aw deploy gamma --only configure"], _remote_control_next(heard)
+
+
+@pytest.mark.parametrize("how", ["cancelled in its call", "unanswered"])
+def test_a_start_with_no_task_back_says_the_vm_may_run(fake, stand, job, heard, tmp_path, monkeypatch, how):
+    """Review 178's medium: a start with no task back, the run ended at once while its call ran, or its request sent
+    and answered by none: there is nothing to follow, so the VM read stopped may yet run; said."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    real_call = destroy._call
+
+    async def calling(function, *args, **kwargs):
+        if getattr(function, "__name__", "") == "start":
+            if how == "cancelled in its call":
+                kept[1].cancel()
+                await asyncio.sleep(60)
+            await real_call(function, *args, **kwargs)
+            raise Unknown("the start was sent and no answer came")
+        return await real_call(function, *args, **kwargs)
+
+    monkeypatch.setattr(destroy, "_call", calling)
+    _pve(fake.base, "PUT", "fake/task-polls", polls=10**6)
+    written = len(fake.writes())
+    try:
+        ended = _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved")
+        assert ended == ("cancelled at once" if how == "cancelled in its call" else EXITS["failed"]), _ends(heard)
+        assert _status(fake, GAMMA) == "stopped"
+    finally:
+        _pve(fake.base, "PUT", "fake/task-polls", polls=0)
+        _pve(fake.base, "PUT", "fake/task-end")
+    assert _posts(fake, written) == ([] if how == "cancelled in its call" else ["start"])
+    said = _reports(heard)
+    assert f"save or the release ({destroy.START_UNKNOWN}): stop it in the Proxmox web interface." in said, said
+    assert "Stopped gamma again" not in said, said

@@ -754,9 +754,10 @@ line that answers it, exit 1. In the run, the live view made first:
   before the run was stopped, gets them back at its next boot, and nothing of them is said. A start whose end the
   run did not read (a Ctrl-C or the run's end while its task ran, its deadline, a poll that failed) is followed to
   its end first, with no stopping event and within the run's grace (or the 4 s of the at-once end), since Proxmox
-  says the VM stopped until it ends; where its end is still not known and the VM reads stopped, it is said with the
-  way to stop it by hand. Where it cannot be resumed
-  it is said, with `aw deploy <name> --only configure`, which starts Remote Control, as the VM's `remote_control` NEXT
+  says the VM stopped until it ends. A start that got no answer (its request unanswered, or the run ended during
+  it), which may have been sent, has no task to follow. Where a start's end is still not known and the VM reads
+  stopped, it is said with the way to stop it by hand. Where Remote Control cannot be resumed it is said, with `aw
+  deploy <name> --only configure`, which starts Remote Control, as the VM's `remote_control` NEXT
   STEPS line: a resume that fails; a pause a Ctrl-C cut short and still running 10 s on, or one the run was ended
   during (what it stopped then not known: `Paused.unknown`); a stop whose end is not known (its deadline passed, a poll
   failed, or its request went unanswered), never followed by a resume; and a run ended during the resume, or during
@@ -854,8 +855,9 @@ on the at-once path with a read slower than its seconds, said with both; a stop 
 release and as the stop again, said and not resumed; and a body ended during the pause of a VM this run started,
 stopped again and nothing said of Remote Control. A Ctrl-C or the at-once end while the start's task runs, the stop
 sent once it ends, or the VM said left running where it does not end in time; a start's end still not known, said; a
-stop again sent then cut, nothing said; a pause ended then the stop again cut at its read, Remote Control said too;
-and a body ended once the pause's work had ended, what it stopped started again.
+start that got no answer, cut in its call or unanswered, said; a stop again sent then cut, nothing said; a pause
+ended then the stop again cut at its read, Remote Control said too; and a body ended once the pause's work had ended,
+what it stopped started again.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
