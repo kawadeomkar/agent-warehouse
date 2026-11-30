@@ -849,6 +849,8 @@ def test_the_sshd_s_sessions_have_the_test_s_folder_for_their_home_and_start_the
     time.sleep(3)
     left = found()
     under = set(proc.descendants(sshd.process.pid))
+    outside = [row for row in left if row["command"] == asleep and row["pid"] not in under]
+    working = _working_in(sshd.folder)
     read = sorted(path.name for path in sshd.folder.glob(".*.read"))
     findings(
         {
@@ -857,12 +859,14 @@ def test_the_sshd_s_sessions_have_the_test_s_folder_for_their_home_and_start_the
             "rc files read": read,
             "3 s after its client's SIGKILL, the far end": left,
             "the far end is under the sshd": any(row["pid"] in under for row in left),
+            "the far end works in the sshd's folder": bool(outside) and {row["pid"] for row in outside} <= set(working),
         }
     )
     assert said.returncode == 0, said.stderr
     assert said.stdout == f"{sshd.folder}|{os.path.realpath(sshd.folder)}", said.stdout
-    assert [row for row in left if row["command"] == asleep and row["pid"] not in under], left
+    assert outside, left
     assert not any(row["pid"] in under for row in left), (left, under)
+    assert {row["pid"] for row in outside} <= set(working), (outside, working)
 
 
 @NEEDS_SSH
@@ -941,6 +945,15 @@ def test_t1_what_each_end_of_an_attached_run_leaves_of_its_real_children(
 # ---------------------------------------------------------------- T-3: an Ansible child whose run is gone ----
 
 
+def _ended_within(process: subprocess.Popen, seconds: float, at: float) -> float | None:
+    """When process ended, in seconds after at (a time.time()), waiting for it at most seconds; None if it lives."""
+    try:
+        process.wait(seconds)
+    except subprocess.TimeoutExpired:
+        return None
+    return round(time.time() - at, 3)
+
+
 def _began(folder: Path, name: str, part: str) -> float | None:
     path = folder / f"{name}.{part}"
     return float(path.read_text()) if path.exists() and path.read_text() else None
@@ -972,8 +985,12 @@ def test_t3_what_an_ansible_child_does_once_its_run_is_gone(ending, home, jobs_d
         before = _looked(tmp_path, job_id=said["job"])
         at = time.time()
         began = _end(ending, process, tmp_path, None)
+        if ending != "SIGKILL":
+            run_ended = _ended_within(process, 30, at)
         rigs.append(_rig(home, tmp_path, "second", names=["alpha"], hold=0))
         second = _report(tmp_path, "second", rigs[-1])
+        if ending == "SIGKILL":
+            run_ended = _ended_within(process, 30, at)
         second["playbook lived"] = not _ended(playbook)
         second["t1 had ended"] = _began(tmp_path, "t1", "ended") is not None
         playbook_ended = None
@@ -997,6 +1014,8 @@ def test_t3_what_an_ansible_child_does_once_its_run_is_gone(ending, home, jobs_d
     findings(
         {
             "ending": ending,
+            "the run ended, in seconds after the end": run_ended,
+            "the second run started": "once the first had ended" if ending != "SIGKILL" else "at once",
             "the play's tasks, by when each began and ended, in seconds after the end": markers,
             "the playbook ended, in seconds after the end": playbook_ended and round(playbook_ended, 2),
             "its workers, and when each ended": {str(pid): round(when, 2) for pid, when in workers_ended.items()},
@@ -1008,6 +1027,7 @@ def test_t3_what_an_ansible_child_does_once_its_run_is_gone(ending, home, jobs_d
             "the run's directory": _left_in(Path(said["directory"]), tmp_path),
         }
     )
+    assert run_ended is not None, f"the run still lived 30 s after its {ending}"
     assert second["took"] is True, second
     if ending == "SIGTERM":
         assert record is not None and record["outcome"] == "cancelled", record
