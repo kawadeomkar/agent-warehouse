@@ -61,7 +61,7 @@ given_host = host
 
 
 def host(run, **values):
-    # As aw host --json --for --host reads: the host given is where the run goes.
+    # As the host verb reads its JSON with a host given: that host is where the run goes.
     if not values.get("host"):
         return given_host(run, **values)
     note("host", server=os.environ.get(SERVER))
