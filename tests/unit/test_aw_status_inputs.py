@@ -64,7 +64,6 @@ SECRETS = {
     "vm_password": ("vault_vm_password", "unit-test-vm-password"),
 }
 MACHINE = "alpha"
-MACHINE_PASSWORD = "unit-test-alpha-password"
 # A setting of each file's - the fleet's settings.yml, the host's own, client.yml - by its row's name.
 SETTINGS = {
     "vm_cores": 4,
@@ -126,7 +125,6 @@ def _set_each(where: paths.Home) -> None:
     key = _key(where)
     for name, (_, value) in SECRETS.items():
         sealed.put(where, key, name, Secret(value))
-    sealed.put(where, key, "become_password", Secret(MACHINE_PASSWORD), machine=MACHINE)
 
 
 def _ssh_args(options: dict) -> str:
@@ -320,13 +318,12 @@ def test_a_setting_of_each_file_and_each_secret_set_is_today_s_settings_path_for
     machine = {
         "tailscale_hostname": MACHINE_SETTINGS["tailscale_hostname"],
         "ansible_ssh_common_args": _ssh_args(MACHINE_SETTINGS["vm_ssh_options"]),
-        "ansible_become_password": MACHINE_PASSWORD,
     }
     root = tmp_path / "today"
     today = _todays(root, _todays_inventory(root, made, more, {MACHINE: machine}), [MACHINE])
     new = _new(where, [MACHINE])
     assert new["per_vm"][MACHINE]["vm"]["tailscale"]["hostname"] == "alpha-box"
-    assert new["password"] == {"": SECRETS["vm_password"][1], MACHINE: MACHINE_PASSWORD}
+    assert new["password"] == dict.fromkeys(["", MACHINE], SECRETS["vm_password"][1])
     assert new["vm"]["tailscale"]["key_wanted"] and not new["vm"]["tailscale"]["key_refused_locally"]
     differences = _differences(made, root)
     forks = "run_forks is client.yml's; today's is the forks of Ansible's configuration"

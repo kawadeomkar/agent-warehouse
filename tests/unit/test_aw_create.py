@@ -335,7 +335,6 @@ def test_a_size_is_read_by_one_reader_into_its_capital_form(home) -> None:
     [
         ({"names": ["delta"]}, "G10", "aw deploy --only provision"),
         ({"check": True}, "G20", "aw deploy --check"),
-        ({"only": "provision", "adopt": True}, "J7", "deploy's --adopt"),
         ({"only": "provision", "take_over": True}, "L25", "deploy's --take-over"),
     ],
 )

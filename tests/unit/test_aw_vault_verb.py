@@ -201,7 +201,7 @@ def test_list_says_each_name_set_or_not_set_and_never_a_value(home, tmp_path) ->
     assert ran.returncode == EXITS["done"], ran.stderr
     lines = dict(line.split(None, 1) for line in ran.stdout.splitlines())
     assert lines["github_token"] == "set" and lines["vm_password"] == "not set"
-    assert lines["token"] == "set for the host lab" and lines["become_password"] == "not set"
+    assert lines["token"] == "set for the host lab" and "become_password" not in lines
     assert not [secret for secret in (*SECRETS, _public(key)) if secret in ran.stdout + ran.stderr]
     assert not [each for each in where.root.rglob("*") if each.is_file() and _public(key).encode() in each.read_bytes()]
     one = run_aw("vault", "--list", "--host", "lab2", home=home)
@@ -319,7 +319,7 @@ def test_a_removal_takes_one_out_and_one_not_there_is_said(home) -> None:
     [
         (["made_up_name"], "made_up_name is no secret the vault keeps"),
         (["github_token", "--host", "lab2"], "github_token is one for the whole fleet"),
-        (["become_password", "--remove"], "become_password is each adopted machine's own"),
+        (["become_password", "--remove"], "become_password is no secret the vault keeps"),
         (["--rotate"], "aw vault --rotate is not built yet (card D13 builds it)"),
     ],
 )

@@ -237,7 +237,6 @@ EXAMPLES = (
     "destroy alpha",
     "destroy alpha,beta",
     "destroy --confirm=alpha alpha",
-    "release alpha",
     "host",
     "host --json",
     "host lab2",
@@ -375,7 +374,6 @@ def test_the_line_ends_with_the_host_s_flag_which_every_caller_of_a_verb_with_th
     # has; today's spelling of the flag as one string; and init's --host, a host's name alone (a value that starts
     # with -, which once printed a line the parser refused).
     for verb, values, given in [
-        ("release", {"name": "alpha"}, "lab2"),
         ("logs", {}, "lab2"),
         ("host", {"json": True}, "lab2"),
         ("code", {"name": "alpha", "host": "lab2"}, "lab2"),
