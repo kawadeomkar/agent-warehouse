@@ -243,8 +243,8 @@ def test_a_vm_that_stops_while_it_is_waited_for_is_not_running_at_the_next_poll(
 @pytest.mark.parametrize("running", [True, False], ids=["running", "stopped"])
 def test_a_vm_with_no_guest_agent_configured_is_no_agent_at_once_with_one_request_made(fleet, running) -> None:
     """Proxmox says so before it asks whether the VM runs: no agent will answer, so waiting cannot help, and the
-    sentence names the setting that turns one on."""
-    _pve_vm(fleet.base, 9020, "delta", running=running, agent_polls=0, agent="enabled=0")
+    sentence names the setting that turns one on. A configuration with no agent key (experiment 6)."""
+    _pve_vm(fleet.base, 9020, "delta", running=running, agent_polls=0, tags="agent-warehouse", delete="agent")
     _pve(fleet.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9020")
     mac = fleet.mac(9020)
     began = time.monotonic()
