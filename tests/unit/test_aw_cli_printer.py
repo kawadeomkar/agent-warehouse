@@ -1663,6 +1663,7 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
     bound: set[tuple[int, str]] = set()
     containers: set[tuple[int, str]] = set()
     words_bound: set[tuple[int, str]] = set()
+    tail_bound: set[tuple[int, str]] = set()
     ended_bound: set[tuple[int, str]] = set()
     mappings: dict[tuple[int, str], dict[str, bool]] = {}
 
@@ -1794,7 +1795,7 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
     def a_line(node: ast.AST | None) -> bool:
         if node is None:
             return False
-        if made(node) or called(node, lines_returned) or handed_on(node):
+        if made(node) or called(node, lines_returned) or handed_on(node) or argv_of(node):
             return True
         if by_lines(node):
             items = node.args[0]
@@ -1804,6 +1805,8 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             return lines_in(items)
         if isinstance(node, ast.IfExp):
             return a_line(node.body) or a_line(node.orelse)
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts and isinstance(node.elts[-1], ast.Starred):
+            return a_line(node.elts[-1].value)
         if isinstance(node, ast.NamedExpr):
             return a_line(node.value)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and (id(scope(node)), node.id) in bound:
@@ -1812,6 +1815,39 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             return _ends_fresh(node.left) and a_line(node.right)
         last = node.values[-1] if isinstance(node, ast.JoinedStr) and node.values else None
         return isinstance(last, ast.FormattedValue) and a_line(last.value)
+
+    def argv_of(node: ast.AST | None) -> bool:
+        """Whether node is argv's words, the program first: argv(...), list, tuple or copy of it, [*it], its words after
+        the program put back last after a first item that is no line, or a name bound to one."""
+        if isinstance(node, ast.Call):
+            if id(node.func) in words_made:
+                return True
+            if called(node, {"list", "tuple"}) and len(node.args) == 1 and not node.keywords:
+                return argv_of(node.args[0])
+            copied = isinstance(node.func, ast.Attribute) and node.func.attr == "copy" and not node.args
+            return copied and argv_of(node.func.value)
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts and isinstance(node.elts[-1], ast.Starred):
+            if len(node.elts) == 1:
+                return argv_of(node.elts[0].value)
+            first = node.elts[0].value if isinstance(node.elts[0], ast.Starred) else node.elts[0]
+            return tail(node.elts[-1].value) and not (a_line(first) or tail(first))
+        loaded = isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        return loaded and (id(scope(node)), node.id) in words_bound
+
+    def tail(node: ast.AST | None) -> bool:
+        """Whether node is argv's words after the program, [1:] of argv's words, or a name bound to them."""
+        if isinstance(node, ast.Subscript):
+            cut = node.slice
+            return (
+                argv_of(node.value)
+                and isinstance(cut, ast.Slice)
+                and _string(cut.lower) is None
+                and getattr(cut.lower, "value", None) == 1
+                and cut.upper is None
+                and cut.step is None
+            )
+        loaded = isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        return loaded and (id(scope(node)), node.id) in tail_bound
 
     def holding(node: ast.AST) -> bool:
         """Whether node is an f-string that holds a line anywhere."""
@@ -1887,8 +1923,10 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             bound.add((where, target.id))
         if ended(value):
             ended_bound.add((where, target.id))
-        if isinstance(value, ast.Call) and id(value.func) in words_made:
+        if argv_of(value):
             words_bound.add((where, target.id))
+        if tail(value):
+            tail_bound.add((where, target.id))
         if lines_in(value):
             containers.add((where, target.id))
         if (keys := mapping_of(value)) is not None:
@@ -1926,9 +1964,12 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
                 for function, parameter, value in given(node):
                     if a_line(value):
                         bound.add((id(function), parameter))
+                    if argv_of(value):
+                        words_bound.add((id(function), parameter))
                     if lines_in(value):
                         containers.add((id(function), parameter))
-        return len(lines_returned) + len(bound) + len(containers) + sum(map(len, mappings.values())) + len(mappings)
+        held = len(lines_returned) + len(bound) + len(containers) + len(words_bound) + len(tail_bound)
+        return held + sum(map(len, mappings.values())) + len(mappings)
 
     held = -1
     while held != (held := follow()):
@@ -1946,20 +1987,17 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
             above, below = parents.get(above), above
         return False
 
-    def but_the_program(node: ast.Subscript) -> bool:
-        """Whether node is argv's words after the program, [1:], which a caller starts by a program of its own."""
-        words = node.value
-        made_here = isinstance(words, ast.Call) and id(words.func) in words_made
-        named = isinstance(words, ast.Name) and (id(scope(words)), words.id) in words_bound
-        cut = node.slice
-        return (
-            (made_here or named)
-            and isinstance(cut, ast.Slice)
-            and _string(cut.lower) is None
-            and getattr(cut.lower, "value", None) == 1
-            and cut.upper is None
-            and cut.step is None
-        )
+    def kept(node: ast.AST) -> bool:
+        """Whether node, argv's words after the program, is starred last in a list or tuple after a first item that is
+        no line (argv_of's), or bound to a name, which is followed as they are."""
+        holder = parents.get(node)
+        if isinstance(holder, ast.Starred):
+            listed = parents.get(holder)
+            return isinstance(listed, (ast.List, ast.Tuple)) and listed.elts[-1] is holder and argv_of(listed)
+        if isinstance(holder, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and holder.value is node:
+            targets = holder.targets if isinstance(holder, ast.Assign) else [holder.target]
+            return all(isinstance(target, ast.Name) for target in targets)
+        return False
 
     def printed(node: ast.Call) -> bool:
         """Whether a print puts a line beside a value: any of its arguments but the last, unless sep starts a line,
@@ -2009,8 +2047,14 @@ def _extended(source: str, own: bool = False, functions: bool = True) -> list[in
                 found.add(node.lineno)
             if id(func) in cutters and node.args and a_line(node.args[0]):
                 found.add(node.lineno)
-        if isinstance(node, ast.Subscript) and a_line(node.value) and not but_the_program(node):
+        if isinstance(node, ast.Subscript) and a_line(node.value) and not tail(node):
             found.add(node.lineno)
+        if tail(node) and not kept(node):
+            found.add(node.lineno)
+        if isinstance(node, ast.Starred) and a_line(node.value):
+            listed = parents.get(node)
+            if isinstance(listed, (ast.List, ast.Tuple, ast.Set)) and listed.elts[-1] is not node:
+                found.add(node.lineno)
         if isinstance(node, ast.Attribute) and node.attr in EDITED and a_line(node.value):
             found.add(node.lineno)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and lines_in(node):
@@ -2210,6 +2254,8 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         ("from textwrap import wrap\nx = wrap(printer.line('cancel', {}, refused=False), 20)", [2]),
         ("print(printer.line('cancel', {}, refused=False)[:15])", [1]),
         ("x = printer.argv('cancel', {}, refused=False)[:2]", [1]),
+        ("x = printer.argv('cancel', {}, refused=False)[1:2]", [1]),
+        ("x = printer.argv('cancel', {}, refused=False)[1::2]", [1]),
         ("x = printer.line('cancel', {}, refused=False)[1:]", [1]),
         (
             "def g():\n    def inner():\n        return printer.line('cancel', {}, refused=False)\n\n"
@@ -2260,6 +2306,24 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         # argv's words after the program, which a caller starts by a program path of its own.
         ("words = printer.argv('logs', {}, refused=False)\nx = [program, *words[1:]]", []),
         ("x = [sys.executable, *printer.argv('logs', {}, refused=False)[1:]]", []),
+        ("rest = printer.argv('logs', {}, refused=False)[1:]\nx = [program, *rest]", []),
+        ("def f(run):\n    return [program, *run[1:]]\n\nx = f(printer.argv('logs', {}, refused=False))", []),
+        # Review 135's 1 (review/code/H38.md 1): argv's words after the program anywhere else, argv starred with an
+        # item after it, a copy of argv extended, and argv put back after a program, which is then a line.
+        ("print('aw', *printer.argv('cancel', {}, refused=False)[1:], '--force')", [1]),
+        ("print(*printer.argv('cancel', {}, refused=False)[1:])", [1]),
+        ("rest = printer.argv('cancel', {}, refused=False)[1:]\nx = ' '.join(['./aw', *rest, '--force'])", [2]),
+        ("rest = printer.argv('cancel', {}, refused=False)[1:]\nrest.append(job)", [2]),
+        ("x = [program, *printer.argv('cancel', {}, refused=False)[1:], '--force']", [1]),
+        ("rest = printer.argv('cancel', {}, refused=False)[1:]\nx = [program, *rest, *rest]", [2]),
+        (f"x = [{LOGS}, *printer.argv('cancel', {{}}, refused=False)[1:]]", [1]),
+        ("x = [*printer.argv('cancel', {}, refused=False), job]", [1]),
+        ("x = (*printer.argv('cancel', {}, refused=False), job)", [1]),
+        ("cmd = list(printer.argv('cancel', {}, refused=False))\ncmd.append(job)", [2]),
+        ("cmd = printer.argv('cancel', {}, refused=False).copy()\ncmd.append(job)", [2]),
+        ("cmd = [program, *printer.argv('cancel', {}, refused=False)[1:]]\ncmd.append(job)", [2]),
+        ("x = ' '.join([program, *printer.argv('cancel', {}, refused=False)[1:]])", [1]),
+        ("cmd = [sudo, *printer.argv('cancel', {}, refused=False)]\ncmd.append(job)", [2]),
         # What the scan cannot see, said in §16.2: a line carried in an attribute, handed to another module's
         # function, or a mapping given to said that is no name of the module's own.
         ("self.run = printer.line('cancel', {}, refused=False)\nx = self.run + job", []),

@@ -245,22 +245,25 @@ sentence is one field (`"{line}"`) or ends, but for spaces, in a field a `Line` 
 a mapping written at the call, `dict(...)` among them, or bound to a name of the function's own, by its keys or a key
 set after), of a function of the module's own that returns one, what hands one on (`str` of it, its `strip`, `lstrip`,
 `rstrip`, `ljust`, `rjust` or `center`, `textwrap`'s `indent` or `dedent` given it first, by any name), an f-string that
-ends in one, a sum that ends in one after spaces or a newline (`' ' + line`), and lines joined by a newline whose last
-item is one; and it is followed into every name bound to it in the same function (by `=`, `:=`, unpacking or a `for`
-over lines, and from such a name), every parameter of a function of the module's own it is given to (by place or by
-name, or as `self`'s or `cls`'s method), and every list of the function's own it is put in (written there, appended,
-extended, inserted or added), which a join by anything but a newline or a `print` with no newline between its arguments
-extends. It is extended where it is an operand of `%`, or of `+` but before a newline alone (after which only another
-line or a blank is added) or after what ends in one or is spaces; an element of what a `%` template takes; added to,
-appended to or extended; anywhere in what `join`, `format` or `format_map` takes, but as an item of a join whose
-separator starts with a newline (`'\n'`, `'\n\n'`, `os.linesep`), which ends each item's line where the next begins; an
-argument of `print` but the last (`print` joins its arguments with a space), unless its `sep` starts with a newline, a
-starred argument looked into, and last where `end` does not start with one, so that the next `print` goes on with its
-line; the one argument of a `write`, which a later `write` would go on with, unless a newline follows it there
-(`out.write(line + "\n")`); and in an f-string where what follows it is a field (but another line after a newline
-alone), a word that starts with `-` or anything but the string's end, punctuation or a word of prose (letters alone, no
-verb of the table's). It is cut where it is sliced or subscripted (but `argv`'s words after the program, `[1:]`, which a
-caller starts by a program of its own), or given to `textwrap`'s `fill`, `wrap` or `shorten`, or is a join's one
+ends in one, a sum that ends in one after spaces or a newline (`' ' + line`), lines joined by a newline whose last item
+is one, and a list or tuple written with one starred last (`[sudo, *argv]`; `list(argv)`, `tuple(argv)` and
+`argv.copy()` are `argv` too); and it is followed into every name bound to it in the same function (by `=`, `:=`,
+unpacking or a `for` over lines, and from such a name), every parameter of a function of the module's own it is given to
+(by place or by name, or as `self`'s or `cls`'s method), and every list of the function's own it is put in (written
+there, appended, extended, inserted or added), which a join by anything but a newline or a `print` with no newline
+between its arguments extends. It is extended where it is an operand of `%`, or of `+` but before a newline alone (after
+which only another line or a blank is added) or after what ends in one or is spaces; an element of what a `%` template
+takes; added to, appended to or extended, or starred in a list or tuple with an item after it (`[*argv, job]`); anywhere
+in what `join`, `format` or `format_map` takes, but as an item of a join whose separator starts with a newline (`'\n'`,
+`'\n\n'`, `os.linesep`), which ends each item's line where the next begins; an argument of `print` but the last (`print`
+joins its arguments with a space), unless its `sep` starts with a newline, a starred argument looked into, and last
+where `end` does not start with one, so that the next `print` goes on with its line; the one argument of a `write`,
+which a later `write` would go on with, unless a newline follows it there (`out.write(line + "\n")`); and in an f-string
+where what follows it is a field (but another line after a newline alone), a word that starts with `-` or anything but
+the string's end, punctuation or a word of prose (letters alone, no verb of the table's). It is cut where it is sliced
+or subscripted (but `argv`'s words after the program, `[1:]`, starred last in a list or tuple whose first item is no
+line, `[program, *words[1:]]`, a line then with the caller's program first, or bound to a name, which is followed as
+they are; anywhere else they are found), or given to `textwrap`'s `fill`, `wrap` or `shorten`, or is a join's one
 argument itself, whose first part a shell would run alone, and edited by its `replace`. An f-string that holds one is
 never an operand of `%`, nor of `+` but where a newline alone follows its last line and another line or a blank is
 added, or after what ends in a newline or is spaces, nor an argument of `print` but the last. A join by a newline, and a
