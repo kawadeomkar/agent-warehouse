@@ -58,9 +58,10 @@ refuses one its `WIDER_THAN_A_TEST` does not name with why. And an `aw` command 
 say, is held to the one table of verbs and options (`tests/unit/test_commands.py`): a made-up option fails the suite.
 A test that starts a pytest of its own takes its command line from `harness.pytest_command(tmp_path, ...)`, or
 `tests/unit/test_aw_guards.py` refuses it: that gives the child no cache and `--basetemp`, a new folder made in the
-test's own. Left to the temporary folder every pytest of your account shares, a child cleans it as it ends, beside every
-other test's child, and a race lost there changes what it prints; and pytest deletes the folder `--basetemp` names as
-it starts, so one another test or the checkout holds would be deleted.
+test's own, and refuses a folder in the checkout and words of your own for either. Left to the temporary folder every
+pytest of your account shares, a child cleans it as it ends, beside every other test's child, and a race lost there
+changes what it prints; and pytest deletes the folder `--basetemp` names as it starts, so one another test or the
+checkout holds would be deleted.
 
 At a terminal, `just lint` is drawn live, a row for each check, the running one's last line beside it and the
 ones to come listed; a check that fails prints its last lines above, and the summary names the checks it left
