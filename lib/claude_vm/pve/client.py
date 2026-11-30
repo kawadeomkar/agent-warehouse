@@ -18,7 +18,7 @@ answer is its Unknown, which a workflow settles by reading the VM again. Every w
 that sends the digest of the read it was made from, so that Proxmox writes it only while the configuration is still
 that, in the call itself, under the VM's lock: a stale digest is DigestMismatch, and edit_config reads and applies
 again, EDITS times at most. A PUT or a POST to a configuration's path that carries no digest is refused before it is
-sent, in the one function every request passes, the path read as Proxmox reads it, its %-escapes decoded. A clone, a
+sent, in the one function every request passes, which refuses any path with a %, a ? or a # too. A clone, a
 resize, a start, a shutdown, a stop, a conversion to a template and a deletion each answer a Task, which follow() polls
 to its end within a deadline of its kind, or until the run that follows it stops (Stopped, a task left before its end,
 which Proxmox may go on with); a task that ended OK, or with warnings, which Proxmox counts a success, is a success, its
@@ -166,6 +166,8 @@ NOT_YET_VALID, EXPIRED = 9, 10
 
 # A configuration's digest, as Proxmox gives one: SHA-1, hex.
 DIGEST = re.compile(r"[0-9a-f]{40,64}")
+# §16.5
+UNSENT_CHARS = "%?#"
 # A tag, as Proxmox takes one (pve-common's pve-tag format, letters of either case).
 TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_+.-]{0,99}")
 # A VM's name, as Proxmox takes one (its dns-name format, one label or several).
@@ -593,12 +595,11 @@ def _digest_in(form: Mapping[str, Any] | None) -> bool:
 
 
 def _config_path(path: str) -> bool:
-    """Whether path, below the API, is a VM's configuration's as Proxmox reads it: with its %-escapes decoded, as
-    Proxmox decodes a request's path before it finds the call, so that .../confi%67 is one, and a trailing / dropped.
-    Decoded whole, so that an escaped / counts as one too: the reading that refuses more. The decoded path is only read
-    here, never sent: a path goes as it was given, a % in it included, and is refused only where it is a
-    configuration's and its write carries no digest."""
-    return urllib.parse.unquote(path).rstrip("/").endswith("/config")
+    """Whether path is a VM's configuration's as Proxmox reads a request's path: ended at its first ? or #, decoded
+    whole, one last newline dropped, then its trailing /s."""
+    # test: tests/unit/test_aw_pve_writes.py::test_the_digest_rule_is_one_function_every_reader_of_it_calls
+    read = urllib.parse.unquote(re.split(r"[?#]", path, maxsplit=1)[0]).removesuffix("\n")
+    return read.rstrip("/").endswith("/config")
 
 
 def _taken(said: str, newid: int) -> bool:
@@ -671,12 +672,15 @@ class Proxmox:
         agent: bool = False,
     ) -> Answer:
         """method path, carrying the token, with query and form, on the guest agent's transport where agent says so:
-        Proxmox's answer, whatever its status. Every request passes here, so here a PUT or a POST to a configuration's
-        path with no digest in its form is refused, before anything is sent: Proxmox would write it whatever the
-        configuration had become since it was read. The path is told a configuration's as Proxmox reads it, its
-        %-escapes decoded (_config_path), and is sent as it was given. A certificate that is not what the host keeps is
-        Unverified, told by OpenSSL's verify code. Every refusal is raised after the handler that caught its cause has
-        ended, so it carries no cause."""
+        Proxmox's answer, whatever its status. Refused before anything is sent: a path that holds a %, a ? or a #, and a
+        PUT or a POST to a configuration's path (_config_path) with no digest in its form. A certificate that is not
+        what the host keeps is Unverified, told by OpenSSL's verify code. No refusal carries a cause."""
+        held = [char for char in UNSENT_CHARS if char in path]
+        if held:
+            raise ValueError(
+                "a path sent to Proxmox holds no '%', '?' or '#', which Proxmox reads otherwise than it is written:"
+                f" this one held {' and '.join(repr(char) for char in held)}, and nothing was sent"
+            )
         if method in ("PUT", "POST") and _config_path(path) and not _digest_in(form):
             raise ValueError(
                 "a write of a VM's configuration sends the digest of the read it was made from, and this one had none:"

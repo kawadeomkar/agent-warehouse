@@ -72,7 +72,7 @@
   "lib/claude_vm/pve/__init__.py": 1,
   "lib/claude_vm/pve/agent.py": 6,
   "lib/claude_vm/pve/answers.py": 25,
-  "lib/claude_vm/pve/client.py": 70,
+  "lib/claude_vm/pve/client.py": 69,
   "lib/claude_vm/pve/commands.py": 14,
   "lib/claude_vm/pve/ownership.py": 14,
   "lib/claude_vm/pve/pin.py": 8,
