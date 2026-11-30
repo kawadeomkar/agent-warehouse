@@ -176,16 +176,21 @@ under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or co
 `refs/tags/<tag>`, so that no branch or other ref of that name stands in for it. git chooses the verifier from the
 signature's armour, never from `gpg.format`, which it reads only when signing: an SSH block goes to `gpg.ssh.program`
 with the allowed-signers file, an OpenPGP block to `gpg.openpgp.program` or `gpg.program`, an X.509 block to
-`gpg.x509.program`, each of which the tree's own configuration, an include or the person's `~/.gitconfig` may name,
-and the signers file plays no part in the last two. So every git the check runs is given, with `-c`, which wins over
-every file: `gpg.ssh.allowedSignersFile` the signers file, `gpg.ssh.program` `ssh-keygen` (which git runs as
+`gpg.x509.program`, each of which the person's `~/.gitconfig`, an include or the tree's configuration may name, and
+the signers file plays no part in the last two. So every git the check runs is given, with `-c`, which wins over every
+file: `gpg.ssh.allowedSignersFile` the signers file, `gpg.ssh.program` `ssh-keygen` (which git runs as
 `ssh-keygen -Y verify` under git's namespace, `git`), and `gpg.program`, `gpg.openpgp.program` and `gpg.x509.program`
 `/usr/bin/false`, which reads nothing and passes nothing. And before git is asked to verify, `git cat-file tag` reads
 the tag's object, and a tag whose signature block (the last armoured block, as git finds it) does not open with
 `-----BEGIN SSH SIGNATURE-----` is refused in a sentence of its own, an unsigned tag among them. Then `git verify-tag
 -v` checks it in the tree. Each child is the run's (`runs/children.py`, in a group of its own, on `/dev/null`), within
 `SECONDS`, past which its group is killed; each is handed the run's environment without any `GIT_` variable, so that no
-`GIT_DIR` points it at another repository and no `GIT_CONFIG_PARAMETERS` undoes its settings. It returns nothing where
+`GIT_DIR` points it at another repository and no `GIT_CONFIG_PARAMETERS` undoes its settings, and with `PATH` cut to
+its absolute entries (`os.defpath` where none is left): a child runs in the tree, where an empty or relative entry
+(a leading `:`, `bin`) would find the tree's own `git`, or git the tree's own `ssh-keygen`, and the pins name a program,
+not its file. The check still trusts the tree's own `.git/config` beyond the pins: one that makes the tree a partial
+clone has `git cat-file` fetch a missing object through a command of the config's choosing. The tree is therefore a
+fresh clone's, which writes no promisor remote (H14). It returns nothing where
 git passes the tag and the tag's own object names it `<tag>`, and otherwise one refusing sentence, git's own words and
 every value it names (the tree's and the signers file's paths, the name the tag's object gives) through
 `text.one_line`: a lightweight tag, an unsigned one, a key the file does not name, a line whose `namespaces` leaves out

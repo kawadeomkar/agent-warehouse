@@ -85,13 +85,16 @@ async def _run(
     job: Job, argv: list[str], cwd: str, env: Mapping[str, str], step: str
 ) -> tuple[int, bytes, bytes] | str:
     """argv's exit status, standard output and error, run in cwd as a child of job's run within SECONDS, with no GIT_
-    variable of env; where it did not start or end in time, the refusing sentence that begins with step."""
+    variable of env and its PATH's absolute entries alone; where it did not start or end in time, the refusing sentence
+    that begins with step."""
     import asyncio
 
     from claude_vm.runs import children
 
     # §16.3
     kept = {each: value for each, value in env.items() if not each.startswith("GIT_")}
+    found = [each for each in kept.get("PATH", "").split(os.pathsep) if os.path.isabs(each)]
+    kept["PATH"] = os.pathsep.join(found) or os.defpath
     pipe = asyncio.subprocess.PIPE
     try:
         process = await children.start(
