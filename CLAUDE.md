@@ -144,8 +144,12 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   agent. Never add a VM to a committed inventory, and never hardcode a VM address in a default.
 - **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs
   gitleaks plus `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`,
-  `.vault_pass`, `host_vars/`, the new engine's `.aw/` and friends. `tests/unit/test_tracked_files.py` tests that
-  guard both ways — extend it when you change the patterns.
+  `.vault_pass`, `host_vars/`, the new engine's `.aw/`, Claude Code's `.claude/settings.local.json` and
+  `.claude/worktrees/` and friends. `tests/unit/test_tracked_files.py` tests that guard both ways — extend it when you
+  change the patterns. `.claude/settings.json`, the one Claude Code settings file committed, denies a session Read of
+  the vaults and their keys and asks before `git push`, `gh pr create` and `gh release`; `.gitleaks.toml`'s two rules
+  of its own refuse a Claude Code session's link and a `Claude-Session:` trailer in a file or a commit message
+  ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_tracked_files.py`, `test_ci.py`).
 - **The ownership tag is the safety interlock.** Every VM this project creates carries
   `agent-warehouse` (`claude_vm_tag`). Discovery finds VMs by it, and both deletion and
   provisioning *refuse* an existing VM without it — provisioning also refuses a template. It is
@@ -1334,7 +1338,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **`gitleaks --staged` scans the index**, which equals HEAD in a CI checkout — i.e. nothing. CI
   scans the tree *and* the commits a push or pull request brings in, both scoped by `.gitleaks.toml`:
   the tree alone misses a secret committed and then deleted, which stays in the published history.
-  gitleaks exits 0 when git fails to read a range, so the workflow checks the range with `git` first.
+  gitleaks exits 0 when git fails to read a range, so the workflow checks the range with `git` first. Its `git`
+  mode reads no commit message, so the messages go to its `stdin` under the session rules alone.
 
 ## Conventions
 

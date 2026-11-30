@@ -55,7 +55,10 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
 .ansible-lint, .yamllint          the linters' settings: ansible-lint's production profile, and yamllint, which skips
                                   what git ignores
 .pre-commit-config.yaml           the hooks run on commit (tools/git-hook) and by just lint, outside ones pinned by commit
-.gitleaks.toml                    what CI's secret scans of the tree and of the commits leave out
+.gitleaks.toml                    what CI's secret scans of the tree and of the commits leave out, and the rules that
+                                  refuse a Claude Code session named
+.claude/settings.json             Claude Code's settings for every session in the checkout: no Read of a vault, an ask
+                                  before a push, a pull request or a release (§10)
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
                                   files end their lines
 

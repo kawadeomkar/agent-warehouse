@@ -137,6 +137,12 @@ jobs:
             rev-list --count "$range"
           docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
             git . --log-opts="$range" --config .gitleaks.toml --redact --no-banner --exit-code 1
+          # gitleaks reads a commit's patch, never its message: the messages of the same commits go to its
+          # stdin, under the two rules that refuse a Claude Code session named (.gitleaks.toml).
+          set -o pipefail
+          git log --format='%H%n%B' "$range" | docker run -i --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            stdin --config .gitleaks.toml --enable-rule claude-code-session-link \
+            --enable-rule claude-session-trailer --redact --no-banner --exit-code 1
 
   # The unit suite runs real playbooks: 44 minutes on a hosted runner one test
   # at a time, 16-22 on one runner's four vCPUs (two cores, two threads each)
