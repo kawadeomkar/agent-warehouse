@@ -180,8 +180,11 @@ what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `se
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
 read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
 and says so, a running one stopped first (its stop followed for 2 minutes, sent once more where the file lock refused
-it) and owned again from a read after the stop, since Proxmox refuses to delete a running VM; a stale build VM that
-runs is left and said, nothing sent, as 16.5's `aged` stops nothing; a clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
+it) and owned again from a read after the stop, since Proxmox refuses to delete a running VM. A stale build VM that
+runs is stopped the same way on its way to its deletion, as today's `golden_collect` stops it, through its `aged`
+`Owned` (16.5), the one image's that may be stopped, the stop holding the digest its age was judged on, then judged
+again whole from a read of the pool after the stop (`aged`, its UUID and the same record) before it is deleted; a stop
+or a deletion that fails is said, never raised. A clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
 to fail, it says so and nothing is deleted at its VMID; never seen to end, its VMID is named for a person to look at and
 nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
 
