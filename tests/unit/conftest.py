@@ -25,8 +25,9 @@ from ansible.module_utils.testing import patch_module_args
 from claude_vm.fleet import paths
 
 ROOT = Path(__file__).resolve().parents[2]
-# The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py).
-pytest_plugins = ("aw_kit",)
+# The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py), and the oracle that
+# holds the Proxmox client's requests to Proxmox VE 9.2's schema where its extract is made (tests/unit/pve_schema.py).
+pytest_plugins = ("aw_kit", "pve_schema")
 # The new engine's tests: every test of a file named so, which `just test engine` runs alone (-m engine).
 ENGINE_FILES = "test_aw_"
 # The tests of today's suite that read the tree, whose result a new file or a changed page can change, marked `tree`:
