@@ -93,6 +93,7 @@ preset = "strict"
 python-version = "3.13"
 search-path = ["lib"]
 enabled-ignores = ["pyrefly"]
+use-ignore-files = false
 project-includes = [
     "lib/claude_vm/schema",
     "lib/claude_vm/cli",
