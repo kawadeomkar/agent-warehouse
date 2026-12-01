@@ -138,9 +138,10 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/engine/fleet.py": 38,
     # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
     # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them; each clone's
-    # VMID written into the run's job record, taken out where Proxmox refused it, and the clone of a run that no longer
-    # runs waited for at its VMID (card G24, review 182).
-    "lib/claude_vm/engine/create.py": 36,
+    # VMID written into the run's job record, taken out where Proxmox refused it or the run saw it end, and the clone
+    # of a run that no longer runs waited for at its VMID, or its task read once past its deadline (card G24, reviews
+    # 182 and 185).
+    "lib/claude_vm/engine/create.py": 37,
     # A VM deleted: read, owned again and looked for in the listing at its VMID; one started for its save waits for its
     # address by it, and is read at it before it is stopped again (G13).
     "lib/claude_vm/engine/destroy.py": 11,

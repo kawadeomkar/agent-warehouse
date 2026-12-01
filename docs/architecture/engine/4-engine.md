@@ -659,9 +659,11 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   under `lock: clone` is no member yet, and a token of `proxmox_audit_scope: pool` is refused it as it is refused a
   VMID that holds no VM, so nothing on Proxmox tells a lost run's clone in flight from nothing at all. Where the VMID's
   write fails (`OSError`, `Gone`), the VM fails with a sentence and nothing is sent; where the UPID's fails, it is
-  said and the clone followed and recorded on the VM as ever, the VMID kept being what a later run finds it by. A
-  clone Proxmox refused (its VMID taken, a 4xx) is taken out of the job's record (`uncloned`), as nothing was made;
-  one answered with a 5xx, which may come once a clone has begun, is kept.
+  said and the clone followed and recorded on the VM as ever, the VMID kept being what a later run finds it by (where
+  the record is gone, none can, and that is said). A clone Proxmox refused (its VMID taken, a 4xx) is taken out of the
+  job's record (`uncloned`), as nothing was made, and so is one whose end the run's own follow saw: ended failed, or
+  ended well and its VM recorded. One answered with a 5xx, which may come once a clone has begun, is kept, and a later
+  run waits for it as for any other (`LEFT` says that where none began, nothing is there).
   `template-<host>` is held shared until its task ends, so a rebuild waits for it, and `nextid` is let go once
   the call has answered. A VMID taken - at the call, or in the task by another run's clone that came first - is asked
   for again, and nothing is deleted there. A clone whose answer was lost is settled by reading that VMID until no
@@ -686,10 +688,19 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   reads `/vms`, until the listing has nothing there; then the pool is read again, and the member adopted or refused as
   above. A clone that ended failed left nothing, and the create goes on as new; where the deadline passes with the
   task still running, or no member and no task to follow, the run is refused naming the VMID the job left (`LEFT`),
-  and nothing is changed. No second clone of the name is sent while one is waited for. A job older than the deadline,
-  one of another name or another host, one that runs and one that succeeded or was declined are passed over; a run on
-  another computer is not seen, and there a name two VMs carry is refused as ever. A member that carries the
-  template's record, or a record that names another VM's UUID, is a copy and refused, never adopted.
+  and nothing is changed. Past the deadline, a clone whose UPID was recorded is read once (`task_status`): one that
+  still runs - a run whose own follow timed out at the deadline ends `failed` with it running, and a lost run's long
+  clone outlives it - refuses the run with `LEFT`, and nothing is sent; one that has ended lets the run go on, its VM
+  adopted or refused as above, or the create going on as new. Since a run takes its clone's entry out once it has seen
+  its end, only a clone whose end no run saw is read so. Past the deadline, an entry with no UPID is passed over: its
+  call never answered (a run killed between the send and the answer, an answer lost, a 5xx), and nothing a pool-scoped
+  token may read tells a clone still running there from none, while to refuse the name on it would refuse it for as
+  long as the job is kept. Where the token reads `/vms`, a clone still running there is seen all the same, under
+  `lock: clone`, and refused as one in flight; under the pool's scope it is the window that remains. No second
+  clone of the name is sent while one is waited for. A job of another name or another host, one that runs and one that
+  succeeded or was declined are passed over; a run on another computer is not seen, and there a name two VMs carry is
+  refused as ever. A member that carries the template's record, or a record that names another VM's UUID, is a copy
+  and refused, never adopted.
 - **Its record and its label.** The new member is owned by the run's job and its own clone's task (`fleet.owned`), its
   SMBIOS UUID read (a VM with none fails, saying what to set), its record written - stage `unfinished`, its own list of
   repositories where `--repos` gives one, the agent's mark where the job's starter is an agent's - and then, in a call
