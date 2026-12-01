@@ -2206,6 +2206,30 @@ def test_a_vault_that_cannot_be_written_has_the_token_the_run_made_deleted_again
     _nothing_of(fake.secret, tmp_path, person, pve_host, sentence)
 
 
+def test_a_key_setting_of_another_type_than_its_row_s_is_init_s_refusal_before_the_vault_is_opened(
+    fake, pve_host, job, monkeypatch
+) -> None:
+    """Review 199, 2: init reads the two settings it hands vaultkey.open through overrides.vault_key inside the try that
+    says overrides' refusals as its own, so a mistyped one is init's Refused in the reader's sentence, before any vault
+    is opened or anything written. No file or --set reaches it (resolve refuses first): resolve is made to give one."""
+    with_port(fake.port)
+    resolve = overrides.resolve
+
+    def mistyped(*args, **kwargs):
+        values = resolve(*args, **kwargs)
+        return {**values, "vault_key_command": dataclasses.replace(values["vault_key_command"], value=["a", 1])}
+
+    monkeypatch.setattr(overrides, "resolve", mistyped)
+    monkeypatch.setattr(vaultkey, "open", lambda *args, **kwargs: pytest.fail("the vault was opened"))
+    before = _files()
+    person = _Person({SET_UP: engine_init.YES})
+    with pytest.raises(engine_init.Refused) as stopped:
+        _offered(fake, person, job, pve_host)
+    assert stopped.value.sentence == "error: vault_key_file takes a path and vault_key_command a list of words"
+    assert person.asked == []
+    assert _files() == before
+
+
 @pytest.mark.parametrize("where", ["host", "computer"])
 def test_a_secret_printed_that_is_no_uuid_is_never_kept_and_its_token_is_deleted(
     fake, pve_host, job, monkeypatch, where
