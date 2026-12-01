@@ -351,11 +351,12 @@ through `pin` and nothing of the new engine reads `trust.py`'s `_store_files`.
 nothing on Proxmox. It takes one typed mapping, `Given`: each value held to its kind by today's `init.init_answer` and
 Proxmox's own format of a name, and the token's secret from `--token-secret-file`, made absolute from the folder `init`
 was started in, or from `AGENT_WAREHOUSE_TOKEN_SECRET`, never from the command line and never both; a word after the
-options is the one check's refusal, never said. A typed path that names no file and holds the secret's shape anywhere
-(a UUID, as `pveum` prints it, in either case: `PVEAPIToken=user@pve!id=<secret>` or `'<secret>',` as much as the bare
-secret) is refused without saying it (`SHAPED_AS_SECRET`), as the variable's refusal never says its value, since it may
-be the secret pasted in place of its file; any other path that names no file is said, and a file that is there is read
-as any other, whatever its name. The variable is taken out
+options is the one check's refusal, never said. No refusal of `--token-secret-file` says the path typed: one that names
+no file is refused in one sentence (`NO_FILE`), and a file that is there but cannot be read in another (`UNREADABLE`),
+as the variable's refusal never says its value, since what was typed may be the secret pasted in place of its file,
+whole or a little off (a character cut or mistyped, its hyphens pasted as dashes, a space inside), which no test of its
+shape would find; the person has the path on their own line. A file that is there is read as any other, whatever its
+name. The variable is taken out
 of the process's own environment into a `Secret` at the very start of `init` (`taken`), as today's engine takes its own
 such variable out at once, so that
 nothing the run starts holds it: not root SSH's child, nor any other the runner or `runs/children.py` starts. A home

@@ -166,13 +166,13 @@ FIRST_HOST = "pve"
 # Where the token's secret is given when no file is: the environment, never the command line; the most of a file of
 # it read, more than a secret is.
 SECRET_VARIABLE = "AGENT_WAREHOUSE_TOKEN_SECRET"
-SHAPED_AS_SECRET = (
-    "--token-secret-file names no file, and holds what looks like the token's secret ({rule}), so it is not said: put"
-    " the secret in a file only you can read and give that file's path, or export {variable}"
+NO_FILE = (
+    "--token-secret-file names no file, and the path typed is not said, in case it is the token's secret pasted in its"
+    f" place: put the secret in a file only you can read and give that file's path, or export {SECRET_VARIABLE}"
 )
+UNREADABLE = "--token-secret-file names a file that cannot be read ({why}), and the path typed is not said"
 FROM_VARIABLE = f"the token's secret in {SECRET_VARIABLE}"
 SECRET_MOST = 4096
-SECRET_WIDTH = 36
 # Who made what init records: the administrator, by hand, from the printed script, where the secret was given; this
 # engine, through the offer, of what the script made after a y (card E7). Only the engine's own default names are
 # recorded (card E19, the owner's answer of 2026-11-23): the pool, the token's user and the token by its full ID, each
@@ -421,30 +421,20 @@ def _bounded(path: Path, most: int, *, links: bool = True) -> bytes:
         return stream.read(most + 1)
 
 
-def _holds_secret(typed: str) -> bool:
-    """Whether typed holds the token's secret's shape anywhere, in either case: init_answer's own rule for it, read at
-    every place of typed."""
-    return any(answers.init_answer(typed[start : start + SECRET_WIDTH], "uuid") for start in range(len(typed)))
-
-
-def _secret_from_file(path: Path, typed: str) -> tuple[Secret, tuple[str, ...]]:
-    """The token's secret in the file at path, typed as given, held to its kind and wrapped at once; and a note where
-    others can read the file. Refused where it is not a file, cannot be read, or holds no secret, which is never said;
-    nor is a typed path that names no file and holds the secret's shape anywhere, which may be the secret pasted."""
-    said_path = plain_text(str(path))
+def _secret_from_file(path: Path) -> tuple[Secret, tuple[str, ...]]:
+    """The token's secret in the file at path, held to its kind and wrapped at once; and a note where others can read
+    the file. Refused where it is not a file, cannot be read, or holds no secret, saying neither the secret nor the
+    path, which may be the secret pasted in its place."""
     try:
         info = os.stat(path)
     except OSError:
         info = None
     if info is None or not stat.S_ISREG(info.st_mode):
-        if _holds_secret(typed):
-            raise Refused(SHAPED_AS_SECRET.format(rule=_rule("uuid"), variable=SECRET_VARIABLE))
-        raise Refused(f"--token-secret-file names {said_path}, which is not a file")
+        raise Refused(NO_FILE)
     try:
         data = _bounded(path, SECRET_MOST)
     except OSError as error:
-        why = error.strerror or error
-        raise Refused(f"--token-secret-file names {said_path}, which cannot be read ({why})") from None
+        raise Refused(UNREADABLE.format(why=error.strerror or type(error).__name__)) from None
     try:
         text = data.decode("ascii") if len(data) <= SECRET_MOST else ""
     except UnicodeDecodeError:
@@ -453,10 +443,11 @@ def _secret_from_file(path: Path, typed: str) -> tuple[Secret, tuple[str, ...]]:
     if not held:
         raise Refused(f"--token-secret-file is not {_rule('uuid')}")
     notes = ()
-    if stat.S_IMODE(info.st_mode) & 0o077:
+    mode = stat.S_IMODE(info.st_mode)
+    if mode & 0o077:
         notes = (
-            f"note: {said_path} can be read by others (mode {stat.S_IMODE(info.st_mode):04o}): chmod 600 it, or delete"
-            " it now that the secret is in the vault",
+            f"note: {plain_text(str(path))} can be read by others (mode {mode:04o}): chmod 600 it, or delete it now"
+            " that the secret is in the vault",
         )
     return Secret(held), notes
 
@@ -515,7 +506,7 @@ def given(
     secret, secret_from, notes = None, "", ()
     if secret_file:
         path = _absolute(secret_file, cwd, environ)
-        secret, notes = _secret_from_file(path, secret_file)
+        secret, notes = _secret_from_file(path)
         secret_from = f"the token's secret in {plain_text(str(path))} (--token-secret-file)"
     elif variable.given:
         if variable.secret is None:
