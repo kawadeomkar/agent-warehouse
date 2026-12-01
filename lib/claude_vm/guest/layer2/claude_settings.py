@@ -32,7 +32,7 @@ import base64
 import binascii
 import dataclasses
 import json
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 
 from claude_vm import text
 from claude_vm.guest.layer2.step import Context, Difference, Failed
@@ -131,13 +131,13 @@ async def write_file(ctx: Context, path: str, mode: str, content: str) -> None:
         raise Failed(f"~/{path} could not be written on the machine: {_failure(result)}")
 
 
-def combined(under: Mapping, over: Mapping) -> dict:
+def combined(under: Mapping[str, object], over: Mapping[str, object]) -> dict[str, object]:
     """over merged into under as Ansible's combine(recursive=True) merges: mappings key by key, any other value
     replaced. Neither is changed."""
     merged = {key: _copy(value) for key, value in under.items()}
     for key, value in over.items():
-        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
-            merged[key] = combined(merged[key], value)
+        if isinstance(value, Mapping) and isinstance(beneath := merged.get(key), Mapping):
+            merged[key] = combined(beneath, value)
         else:
             merged[key] = _copy(value)
     return merged
@@ -174,10 +174,10 @@ def _setting(ctx: Context, name: str) -> object:
     return ctx.settings[name]
 
 
-def managed(ctx: Context) -> dict:
+def managed(ctx: Context) -> dict[str, object]:
     """The settings the run manages in settings.json, as settings.yml builds them: see the module's docstring."""
     given = _setting(ctx, "claude_code_settings")
-    given = {} if given is None else given
+    given = dict[str, object]() if given is None else given
     if not isinstance(given, Mapping) or not all(isinstance(key, str) for key in given):
         raise Failed("claude_code_settings is a mapping of settings.json's settings, by their names")
     try:
@@ -194,19 +194,19 @@ def managed(ctx: Context) -> dict:
     return wanted
 
 
-def changed_names(now: Mapping, wanted: Mapping, under: str = "") -> list[str]:
+def changed_names(now: Mapping[str, object], wanted: Mapping[str, object], under: str = "") -> list[str]:
     """The settings that differ between now and wanted, each by its dotted name alone: never a value."""
-    names = []
+    names: list[str] = []
     for key in sorted(set(now) | set(wanted)):
         name = f"{under}{key}"
         if key not in wanted:
             names.append(f"{name} removed")
-        elif key not in now and isinstance(wanted[key], Mapping) and wanted[key]:
-            names.extend(changed_names({}, wanted[key], f"{name}."))
+        elif key not in now and isinstance(added := wanted[key], Mapping) and added:
+            names.extend(changed_names({}, added, f"{name}."))
         elif key not in now:
             names.append(f"{name} set")
-        elif isinstance(now[key], Mapping) and isinstance(wanted[key], Mapping):
-            names.extend(changed_names(now[key], wanted[key], f"{name}."))
+        elif isinstance(before := now[key], Mapping) and isinstance(after := wanted[key], Mapping):
+            names.extend(changed_names(before, after, f"{name}."))
         elif now[key] != wanted[key]:
             names.append(f"{name} changed")
     return names
@@ -237,7 +237,7 @@ def _due(now: File, wanted: str | None) -> bool:
     return wanted is not None and not (now.there and now.content == wanted and now.mode_held)
 
 
-def planned(file: File, wanted: Mapping) -> tuple[str | None, tuple[str, ...]]:
+def planned(file: File, wanted: Mapping[str, object]) -> tuple[str | None, tuple[str, ...]]:
     """settings.json's text as the run writes it (None where it writes nothing) and the settings that change."""
     names_key = file.there and KEY in file.content
     if "env" in wanted and wanted["env"] is None:
@@ -257,7 +257,10 @@ def planned(file: File, wanted: Mapping) -> tuple[str | None, tuple[str, ...]]:
             " file or move it aside, then re-run."
         )
     env = on_disk.get("env")
-    stale = KEY not in (wanted.get("env") or {}) and names_key and isinstance(env, Mapping) and KEY in env
+    given = wanted.get("env") or ()
+    stale = (
+        (not isinstance(given, Container) or KEY not in given) and names_key and isinstance(env, Mapping) and KEY in env
+    )
     if not wanted and not stale:
         return None, ()
     merged = combined(on_disk, wanted)
@@ -300,7 +303,9 @@ class ClaudeSettings:
 
     def difference(self, state: Found) -> Difference | None:
         """Each file that would be written, as it is and as it would be, its settings by name alone."""
-        what, now, wanted = [], [], []
+        what: list[str] = []
+        now: list[str] = []
+        wanted: list[str] = []
         if state.settings_due:
             what.append(f"~/{SETTINGS}")
             now.append(_as_found(state.settings, SETTINGS_MODE))

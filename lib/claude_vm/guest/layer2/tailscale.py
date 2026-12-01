@@ -255,7 +255,7 @@ def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
     )
 
 
-def _map(value: object) -> Mapping:
+def _map(value: object) -> Mapping[str, object]:
     return value if isinstance(value, Mapping) else {}
 
 
@@ -272,8 +272,8 @@ class Found:
     read: bool = False
     daemon_up: bool = False
     said: str = ""
-    state: Mapping = dataclasses.field(default_factory=dict)
-    prefs: Mapping = dataclasses.field(default_factory=dict)
+    state: Mapping[str, object] = dataclasses.field(default_factory=dict)
+    prefs: Mapping[str, object] = dataclasses.field(default_factory=dict)
 
     @property
     def installed(self) -> bool:
@@ -298,7 +298,7 @@ class Found:
         return str(self.state.get("AuthURL") or "")
 
     @property
-    def me(self) -> Mapping:
+    def me(self) -> Mapping[str, object]:
         return _map(self.state.get("Self"))
 
     @property
@@ -375,13 +375,14 @@ async def settle(ctx: Context, want: Wanted, found: Found) -> Found:
     settings of a running node read beside it."""
     import asyncio
 
-    state: Mapping = {}
+    state: Mapping[str, object] = {}
     up, said = False, ""
     for attempt in range(SETTLE_SECONDS + 1):
         result = await run(ctx, STATUS)
         if isinstance(result, runner.Unreachable):
             raise Failed(f"{want.name} was not reached while Tailscale's state was read: {failure(result)}")
-        up, state = False, {}
+        up = False
+        state = {}
         if isinstance(result, runner.Done):
             said = _said(result.said) or f"it exited {result.status}"
         else:
@@ -397,7 +398,7 @@ async def settle(ctx: Context, want: Wanted, found: Found) -> Found:
             break
         if attempt < SETTLE_SECONDS:
             await asyncio.sleep(PAUSE)
-    prefs: Mapping = {}
+    prefs: Mapping[str, object] = {}
     if up and state.get("BackendState") == "Running":
         result = await run(ctx, PREFS)
         if isinstance(result, runner.Done) and result.status == 0:
@@ -503,7 +504,7 @@ def facts(found: Found, want: Wanted, joined: Joined, *, set_cmd: Sequence[str] 
     me = found.me
     dns = re.sub(r"[.]$", "", str(me.get("DNSName") or ""))
     addresses = me.get("TailscaleIPs")
-    mine = me.get("Tags") if isinstance(me.get("Tags"), list) else []
+    mine = tags if isinstance(tags := me.get("Tags"), list) else []
     why = refused_why(found, want, joined)
     return {
         "name": want.name,

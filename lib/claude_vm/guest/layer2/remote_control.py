@@ -143,9 +143,9 @@ def remote_control_wanted(settings: Mapping[str, object]) -> bool:
     return settings.get("claude_code_remote_control") is True and claude_settings.api_key(settings) is None
 
 
-def blockers(on_disk: Mapping) -> list[str]:
+def blockers(on_disk: Mapping[str, object]) -> list[str]:
     """What in settings.json disables Remote Control, by name, as today's vars/main.yml lists it."""
-    env = on_disk.get("env") if isinstance(on_disk.get("env"), Mapping) else {}
+    env: Mapping[str, object] = given if isinstance(given := on_disk.get("env"), Mapping) else {}
     found = [name for name in env if name in BLOCKING_ENV]
     if "apiKeyHelper" in on_disk:
         found.append("apiKeyHelper")
@@ -159,7 +159,7 @@ def blockers(on_disk: Mapping) -> list[str]:
     return found
 
 
-def eligible(status: Mapping, blocked: list[str]) -> bool:
+def eligible(status: Mapping[str, object], blocked: list[str]) -> bool:
     """Whether Remote Control can start: signed in through claude.ai, no API key source of any kind, nothing in
     settings.json in the way."""
     return (
@@ -368,12 +368,12 @@ class RemoteControl:
         binary = _one_line("Claude Code's binary", binary)
         ended = said[-1] if len(said) > 1 and said[-1].startswith("status ") else "status ?"
         answer = "\n".join(said[1:-1]).strip()
-        status: Mapping = {}
+        status: Mapping[str, object] = {}
         if ended == "status 0" and answer.startswith("{"):
             try:
                 parsed = json.loads(answer)
             except ValueError:
-                parsed = {}
+                parsed = None
             status = parsed if isinstance(parsed, dict) else {}
 
         # settings.json, and what in it is in the way.
@@ -406,8 +406,8 @@ class RemoteControl:
             raise Failed(
                 f"~/{CLAUDE_JSON} on the machine is not a JSON object: fix the file or move it aside, then re-run"
             )
-        projects = answered.get("projects") if isinstance(answered.get("projects"), Mapping) else {}
-        trusted = projects.get(target) if isinstance(projects.get(target), Mapping) else {}
+        projects: Mapping[str, object] = listed if isinstance(listed := answered.get("projects"), Mapping) else {}
+        trusted: Mapping[str, object] = held if isinstance(held := projects.get(target), Mapping) else {}
         seed = None
         if not (
             answered.get("hasCompletedOnboarding")
@@ -496,7 +496,13 @@ class RemoteControl:
         return Found(True, service, path, tuple(actions), report, nexts, seed, stay_up)
 
     def _not_started(
-        self, ctx: Context, account: str, status: Mapping, blocked: list[str], bridge: bool, lines: Mapping[str, str]
+        self,
+        ctx: Context,
+        account: str,
+        status: Mapping[str, object],
+        blocked: list[str],
+        bridge: bool,
+        lines: Mapping[str, str],
     ) -> tuple[str, dict[str, str]]:
         """What is in the way of Remote Control and what to run, as today's role says them, and the NEXT STEPS
         records."""
