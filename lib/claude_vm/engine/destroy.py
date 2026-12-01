@@ -291,7 +291,7 @@ def sessions_root(program_root: str | os.PathLike, environ: Mapping[str, str]) -
     if paths.kind(program_root, environ) == "checkout":
         return Path(os.path.abspath(program_root)) / SESSIONS
     try:
-        return paths.installed(environ)[2] / "sessions"
+        return paths.installed(environ, program_root)[2] / "sessions"
     except paths.Refused as refused:
         raise ValueError(f"destroy_sessions_dir is empty, and {refused}") from None
 
