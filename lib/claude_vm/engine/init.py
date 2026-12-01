@@ -609,6 +609,7 @@ def _read(home: paths.Home, layout: hosts.Layout, typed: Given, environ: Mapping
     except (hosts.Refused, overrides.Refused, paths.Refused, record.Refused) as error:
         raise Refused(str(error)) from None
     key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
+    assert isinstance(key_file, str) and isinstance(key_command, (list, tuple))
     try:
         key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
     except vaultkey.NoKey as error:
@@ -666,7 +667,7 @@ def _differs(typed: Given, found: _Set) -> list[str]:
     host_file = f"{hosts.HOSTS_REL}/{name}/{hosts.HOST_FILE}"
     host_settings = f"{hosts.HOSTS_REL}/{name}/{overrides.SETTINGS}"
     fleet_settings = f"{paths.FLEET}/{overrides.SETTINGS}"
-    own = {} if found.layers.host is None else found.layers.host.settings
+    own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     shared = found.layers.fleet.settings
     said_now: list[str] = []
     if fields is not None:
@@ -698,7 +699,13 @@ def _differs(typed: Given, found: _Set) -> list[str]:
 # ---------------------------------------------------------------- the certificate, and the pool's mark ----
 
 
-def _root_ssh(job: Job, address: str, fields: hosts.HostFile | None, values: Mapping[str, overrides.Value], environ):
+def _root_ssh(
+    job: Job,
+    address: str,
+    fields: hosts.HostFile | None,
+    values: Mapping[str, overrides.Value],
+    environ: Mapping[str, str],
+):
     """The read of the host's certificate files over root SSH, as a child of job's run: the host's own Target as
     routes.host_target makes it, the one function that does - its account and port (host.yml's ssh_user and
     ssh_port), this computer's key for it and its ssh (client.yml's ssh_identity_file and ssh_executable). A target the
@@ -767,7 +774,7 @@ async def _mark(client: Proxmox, token_id: str, pool: str, address: str, host_fl
 # ---------------------------------------------------------------- what the host lists, for its menus ----
 
 
-def _held_at(client: Proxmox, path: str) -> tuple[int, dict]:
+def _held_at(client: Proxmox, path: str) -> tuple[int, dict[str, bool]]:
     """What the token holds at an ACL path, as today's init reads it for each name listed: 200 and its privileges, or
     0 and none where the read failed, which then lacks everything."""
     from ..pve.answers import ProxmoxError
@@ -779,7 +786,7 @@ def _held_at(client: Proxmox, path: str) -> tuple[int, dict]:
         return 0, {}
 
 
-def _listed(client: Proxmox, what: str, node: str) -> list[dict]:
+def _listed(client: Proxmox, what: str, node: str) -> list[dict[str, Any]]:
     """What the host lists of what (a node; a storage for VM disks or a bridge on node) that the token may see, each as
     today's init_candidates gives one: its name, its type, its space free, what the token lacks of the engine's table
     there (pve/privileges.py's needed), whether it is inactive (a node not online), and whether its name is one Proxmox
@@ -787,10 +794,10 @@ def _listed(client: Proxmox, what: str, node: str) -> list[dict]:
     path = LISTED[what][3]
     required = sorted(privileges.needed(what))
     if what == "node":
-        found = []
+        found: list[dict[str, Any]] = []
         for each in client.resources("node"):
             refused = not proxmox_name(each.node, "node")
-            _status, held = (0, {}) if refused else _held_at(client, path + each.node)
+            _status, held = _held_at(client, path + each.node) if not refused else (0, {})
             found.append(
                 {
                     "name": json.dumps(each.node) if refused else each.node,
@@ -1040,12 +1047,14 @@ def _yes_no() -> tuple[Choice, ...]:
 def _change(address: str, token_user: str, token_id: str, made: Sequence[hosts.Made]):
     """host.yml's change: the address and the token's user and ID, and what was made, by ID, beside what is recorded."""
 
-    def change(raw: dict) -> None:
+    def change(raw: dict[str, object]) -> None:
         raw["address"] = address
         raw["token_user"] = token_user
         raw["token_id"] = token_id
         if made:
-            recorded = list(raw.get("made") or [])
+            listed = raw.get("made") or ()
+            assert isinstance(listed, (list, tuple))
+            recorded = list(listed)
             seen = {(entry.get("what"), str(entry.get("id"))) for entry in recorded if isinstance(entry, dict)}
             recorded += [
                 {"what": each.what, "id": each.id, "by": each.by} for each in made if (each.what, each.id) not in seen
@@ -1076,7 +1085,9 @@ def _sealed_in(
     wrote: list[str] = []
     key = found.key
     if key is None:
-        place = vaultkey.place(home, found.values["vault_key_file"].value, environ=environ)
+        key_file = found.values["vault_key_file"].value
+        assert isinstance(key_file, str)
+        place = vaultkey.place(home, key_file, environ=environ)
         key = vaultkey.make_key(place)
         wrote.append(f"the vault's key ({_written(home, place)})")
     if found.fleet is None:
@@ -1635,7 +1646,7 @@ async def _offer(
     is held nowhere here in a pool nothing shows is this fleet's, no, Esc and Enter: each leaves the host as it was,
     said, and the secret is then asked for."""
     address = typed.address
-    own = {} if found.layers.host is None else found.layers.host.settings
+    own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     full_id = f"{token_user}!{token_id}"
     no_token = ["--no-token"] if typed.secret is not None or held is not None else []
     # Whether the token was named, given or by host.yml, which the offer never changes: else a fleet of its own in
@@ -1817,7 +1828,7 @@ async def _offer(
         early.append(_written(home, record.path(home)))
         found = dataclasses.replace(found, fleet=record.first(fleet_id))
     # Whether no token of the run's own is held nowhere: where the run is ended before it is, the delete line said.
-    held = [bool(no_token)]
+    secured = [bool(no_token)]
     delete = shlex.join(["pveum", "user", "token", "delete", token_user, token_id])
     ended = (
         f"The run was ended while the access was set up on {address}: the token {full_id} may be there with its secret"
@@ -1834,7 +1845,7 @@ async def _offer(
             " again, held nowhere; the next {init} asks to make it again.",
             {"address": address, "token": full_id, "init": _init()},
         )
-    async with asking.running.shield(f"setting up the API access on {address}"), _said_if_ended(asking, ended, held):
+    async with asking.running.shield(f"setting up the API access on {address}"), _said_if_ended(asking, ended, secured):
         result = await shell([*SH, *extra, *again, *no_token], script, RUN_SECONDS)
         ran = [each[2:] for each in _said_lines(result) if each.startswith("+ ")]
         words = []
@@ -1861,7 +1872,7 @@ async def _offer(
         # The run's own token line: token modify made the secret again of a token there before (card E8).
         remade = token_said and (_object_of(words[said_at[-1]]) or ("", "", True))[2] is False
         if isinstance(result, runner.Done) and not token_made:
-            held[0] = True
+            secured[0] = True
         secret: Secret | None = None
         wrote = list(early)
         stop = ""
@@ -1871,7 +1882,7 @@ async def _offer(
                 # The script ended by itself after it made the token (a later command refused, or no secret
                 # printed): the token deleted, as the playbook's rescue deletes it while the vault is unwritten.
                 rescued = await _rescue(shell, token_user, token_id, address, remade)
-                held[0] = True
+                secured[0] = True
                 stop += f" {rescued[:1].upper()}{rescued[1:]}."
                 made_now = _but_token(made_now, full_id)
             elif token_said and isinstance(result, runner.Done):
@@ -1883,10 +1894,14 @@ async def _offer(
                 stop += " deletes it."
             stop += said(" What it made before that stays; the next {init} makes only what is still missing", NEXT)
         elif token_made:
-            value = answers.init_answer(result.lines[0], "uuid") if len(result.lines) == 1 else ""
+            value = (
+                answers.init_answer(result.lines[0], "uuid")
+                if isinstance(result, runner.Done) and len(result.lines) == 1
+                else ""
+            )
             if not value:
                 sentence = await _rescue(shell, token_user, token_id, address, remade)
-                held[0] = True
+                secured[0] = True
                 stop = f"The access script made the token {full_id} on {address} and printed no secret of it:"
                 stop += f" {sentence}."
                 made_now = _but_token(made_now, full_id)
@@ -1894,10 +1909,10 @@ async def _offer(
                 secret = Secret(value)
                 try:
                     wrote += _keep(home, found, secret, fleet_id, environ)
-                    held[0] = True
+                    secured[0] = True
                 except Refused as refused:
                     sentence = await _rescue(shell, token_user, token_id, address, remade)
-                    held[0] = True
+                    secured[0] = True
                     stop = f"{refused.sentence.removeprefix('error: ')}: {sentence}."
                     made_now = _but_token(made_now, full_id)
                     secret = None
@@ -2133,9 +2148,10 @@ async def _the_host(
                 typed = dataclasses.replace(typed, token_user=token_user, token_id=token_id)
         else:
             asking.passed("token")
-    own = {} if found.layers.host is None else found.layers.host.settings
+    own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     pool = typed.pool or own.get("proxmox_pool") or access.POOL
     tls_ca_file = found.values["tls_ca_file"].value or None
+    assert isinstance(pool, str) and (tls_ca_file is None or isinstance(tls_ca_file, str))
     # The fleet's own ID, or a new fleet's: the script is rendered with it (E4's builder: fleet.json's where there is
     # one), and it is written unless the pool's mark, read with a secret given or typed, names the fleet.
     fleet_id = found.fleet.fleet if found.fleet is not None else record.new_id()
@@ -2196,7 +2212,9 @@ async def _the_host(
     unlisted = [setting for setting, *_ in LISTED.values() if own.get(setting) in (None, "")]
     listing = asking is not None and unlisted and not found.further
     if secret is not None and (typed.secret is not None or listing):
-        client = _connect(url, kept, full_id, secret, found.values["network_proxy"].value, environ)
+        proxy_setting = found.values["network_proxy"].value
+        assert isinstance(proxy_setting, str)
+        client = _connect(url, kept, full_id, secret, proxy_setting, environ)
     try:
         if typed.secret is not None and client is not None and not printed:
             found_mark = await _mark(client, full_id, pool, address, typed.host)
@@ -2344,7 +2362,7 @@ def _write(
     the current host is left as it is. What was written, as a line names each."""
     name, state, fields = found.name, found.state, found.state.fields
     held = None if found.vault is None else found.vault.get(secrets.entry("token", host=name))
-    own = {} if found.layers.host is None else found.layers.host.settings
+    own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     shared = found.layers.fleet.settings
     seal: list[tuple[str, Secret, str | None]] = []
     if settled is not None and typed.secret is not None and held is None:
@@ -2372,6 +2390,7 @@ def _write(
             digest = found.layers.host.digest if found.layers.host is not None else overrides.MISSING
             before = digest
             pool = typed.pool or own.get("proxmox_pool") or access.POOL
+            assert isinstance(pool, str)
             for setting, value in zip(HOST_OWN, (typed.storage, typed.bridge, pool, typed.node), strict=True):
                 if value and own.get(setting) in (None, ""):
                     if found.further and further is not None:
@@ -2416,13 +2435,13 @@ def _report(
     the host was settled with a secret given or typed, whose token read the pool's mark (made may record nothing then),
     or printed by the offer's script, which made or found the mark."""
     name = found.name
-    lines = [] if settled is None else [settled.kept.said]
+    lines: list[str] = [] if settled is None else [settled.kept.said]
     offered = None if settled is None else settled.offered
-    if offered is not None and offered.secret is not None:
+    if settled is not None and offered is not None and offered.secret is not None:
         lines.append(f"the fleet {settled.fleet_id}, as the pool's mark names it, which the access script put there")
     elif settled is not None and settled.typed.secret is not None:
         lines.append(f"the fleet {settled.fleet_id}, as the pool's mark names it, which the token given reads")
-    staged = {} if further is None else further.staged
+    staged: Mapping[str, str] = {} if further is None else further.staged
     if wrote:
         lines.append(f"wrote {', '.join(wrote)}")
     elif not staged:
@@ -2625,7 +2644,8 @@ def init(run: Any, **values: object) -> int:
     async def body(running: Context) -> int:
         if asks and not checking:
             return await _asked(running, home, typed, environ, getattr(run, "verbosity", 0))
-        lines, further = [], Further()
+        lines: list[str] = []
+        further = Further()
         if not checking:
             try:
                 lines = await unattended(home, typed, environ=environ, job=running.job, further=further)

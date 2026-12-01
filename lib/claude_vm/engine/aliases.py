@@ -178,7 +178,7 @@ class Rules:
         """The rules of a run against host with names given; through, whether the route goes through the host, where
         no domain is used: the host's sshd would resolve the name itself."""
         values = {name: value.value for name, value in host.values.items()}
-        options = values.get("claude_ssh_options") or {}
+        options = values.get("claude_ssh_options")
         return cls(
             origin=host.name,
             others=tuple(name for name in host.hosts_named if name not in ("localhost", host.name)),
@@ -201,8 +201,8 @@ class Written:
     host ({name, origin}), and what became of the Include: added, there, off or none (nothing written)."""
 
     written: tuple[str, ...] = ()
-    left_out: tuple[dict, ...] = ()
-    theirs: tuple[dict, ...] = ()
+    left_out: tuple[dict[str, object], ...] = ()
+    theirs: tuple[dict[str, object], ...] = ()
     include: str = "none"
 
 
@@ -315,7 +315,9 @@ async def shown(job: Job, rules: Rules, config: Path | str, *destination: str) -
 # ------------------------------------------------------------------------------------------- a write ----
 
 
-def _decided(aliases: Sequence[Alias], rules: Rules, kept: list[dict]) -> tuple[list[Alias], list[dict], list[dict]]:
+def _decided(
+    aliases: Sequence[Alias], rules: Rules, kept: list[dict[str, object]]
+) -> tuple[list[Alias], list[dict[str, object]], list[dict[str, object]]]:
     """Which aliases are written, which are left out ({name, why, unnamed}) and which keep another host's block
     ({name, origin}): named, each of those refuses the write instead."""
     refusals = checks.ssh_alias_refusals([{"name": each.name} for each in aliases], list(rules.reached_by),
@@ -519,8 +521,8 @@ def said_written(ctx: Context, done: Written, rules: Rules, files: Files, aliase
         )
     if done.left_out:
         whys = "; ".join(f"{each['name']} ({each['why']})" for each in done.left_out)
-        unnamed = [each["name"] for each in done.left_out if each["unnamed"]]
-        renamed = [each["name"] for each in done.left_out if not each["unnamed"]]
+        unnamed = [str(each["name"]) for each in done.left_out if each["unnamed"]]
+        renamed = [str(each["name"]) for each in done.left_out if not each["unnamed"]]
         text = (
             f"No alias for {whys}: an alias is the VM's name, and the file ssh reads first would send this computer's"
             " own connections there. The other VMs' aliases are written."
@@ -557,7 +559,7 @@ def said_written(ctx: Context, done: Written, rules: Rules, files: Files, aliase
 # ------------------------------------------------------------------------------------------- the workflow ----
 
 
-def listing(host: fleet.Host) -> list[dict]:
+def listing(host: fleet.Host) -> list[dict[str, object]]:
     """The host's VMs as ssh_config_prune reads a cluster's listing: each the cluster lists as far as the token may see,
     and each member of the pool, tagged OWNED where engine/fleet.py's refusal says the fleet owns it, or where the pool
     lists it with no name (a node that is down: any block could be its). fleet.Refused where either cannot be read."""
@@ -566,7 +568,7 @@ def listing(host: fleet.Host) -> list[dict]:
         listed = host.client.resources("vm")
     except (ProxmoxError, TransportError) as error:
         raise fleet.Refused(f"{host.name}'s VMs could not be listed: {fleet.sentence(error)}") from None
-    found: dict[int, dict] = {}
+    found: dict[int, dict[str, object]] = {}
     for entry in listed:
         if entry.type == fleet.QEMU and entry.vmid is not None:
             found[entry.vmid] = {"type": fleet.QEMU, "vmid": entry.vmid, "name": entry.name or "", "tags": ""}
@@ -577,7 +579,9 @@ def listing(host: fleet.Host) -> list[dict]:
     return list(found.values())
 
 
-async def _jumps(ctx: Context, route: routes.Route | None, machines: Sequence[fleet.Target], rules: Rules) -> dict:
+async def _jumps(
+    ctx: Context, route: routes.Route | None, machines: Sequence[fleet.Target], rules: Rules
+) -> dict[str, str]:
     """Each machine whose alias may be written, by name, with the ProxyJump it gains ("" for none). Direct, or through
     a jump of the person's own in claude_ssh_options, none. Through the host, only once the route's targets returned for
     it (its forward checked), and only for one whose Target takes the hop: one with a jump of its own keeps its own.

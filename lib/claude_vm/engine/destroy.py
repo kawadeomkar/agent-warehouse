@@ -50,9 +50,9 @@ from __future__ import annotations
 import dataclasses
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import proxmox, sessions
 from .. import route as hop_words
@@ -69,6 +69,7 @@ from ..vendors.transport import TransportError, Unknown
 from . import aliases, claims, confirm, fleet, release, report, routes
 
 if TYPE_CHECKING:
+    from ..guest.export import Saved
     from ..runs.attached import Context
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
@@ -199,6 +200,12 @@ class Kept(Exception):
         self.sentence, self.road = sentence, road
 
 
+class _Step(Protocol):
+    """A step of one VM's deletion, its event emitted: `_one`'s `step`."""
+
+    def __call__(self, which: str, outcome: str | None = None, why: str = "", stage: str = DELETE) -> None: ...
+
+
 @dataclasses.dataclass
 class Paused:
     """Remote Control's units this run's pause stopped on a VM, in that order, and why what is left of them is not
@@ -285,7 +292,7 @@ def answered(answer: str, names: Sequence[str], takes: str = "yes") -> str | Non
     return None if typed.lower() in YES else ""
 
 
-def sessions_root(program_root: str | os.PathLike, environ: Mapping[str, str]) -> Path:
+def sessions_root(program_root: str | os.PathLike[str], environ: Mapping[str, str]) -> Path:
     """Where destroy_sessions_dir's default puts a VM's saved sessions: a checkout's own .sessions/, git-ignored, or,
     for the installed program, the data folder's sessions/. Creates nothing."""
     if paths.kind(program_root, environ) == "checkout":
@@ -319,7 +326,9 @@ def destroy(run: Any, **values: object) -> int:
     """destroy's handler (words.py's row): refused before the run as the module says, then the deletion as its run,
     under each VM's lock. The exit status."""
     environ = dict(os.environ)
-    names = tuple(str(name) for name in (values.get("names") or ()))
+    asked_names = values.get("names") or ()
+    assert isinstance(asked_names, (list, tuple))
+    names = tuple(str(name) for name in asked_names)
     words = tuple(str(word) for word in getattr(run, "set", ()) or ())
     confirmed = str(values.get("confirm") or "")
     try:
@@ -435,7 +444,7 @@ def _its(how: How, name: str, host_flag: str, take_over: bool) -> Line:
     return Line("destroy", values, host_flag=host_flag)
 
 
-async def _call(function, *args, **kwargs):
+async def _call[**P, T](function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
     import asyncio
 
     return await asyncio.to_thread(function, *args, **kwargs)
@@ -587,7 +596,15 @@ def gone(host: fleet.Host, owned: fleet.Owned) -> bool:
     return config.identity != owned.uuid
 
 
-async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reach=None, others=(), seen=None) -> str:
+async def _one(
+    ctx: Context,
+    host: fleet.Host,
+    target: fleet.Target,
+    how: How,
+    reach: routes.Route | str | None = None,
+    others: Sequence[str] = (),
+    seen: tuple[claims.Claim, set[str]] | None = None,
+) -> str:
     """One VM's deletion, said in one line: deleted, failed, kept by its save, or cancelled where the run stopped before
     its deletion was sent. With how.save its sessions are saved first and with how.release it is released then, through
     reach (routes.Route, or why none); others, the pool's names, which its Tailscale device may be another VM's by;
@@ -720,6 +737,7 @@ async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: Ho
     from ..pve import agent
 
     client, owned = host.client, target.owned
+    assert owned is not None
     try:
         start.task = await _call(client.start, owned, ctx.stopping)
         await _call(client.follow, start.task, None, ctx.stopping)
@@ -739,7 +757,7 @@ async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: Ho
     return await _call(_again, host, target, how, "its start", True)
 
 
-async def _raced(ctx: Context, work, what: str):
+async def _raced[T](ctx: Context, work: Awaitable[T], what: str) -> T:
     """work's result, or Failed once the run is stopping (what: when, after "the run was stopped "): work is then
     cancelled and waited for until it has ended, so the runner has ended its ssh, nothing of it left running."""
     import asyncio
@@ -758,7 +776,14 @@ async def _raced(ctx: Context, work, what: str):
     return task.result()
 
 
-async def _as_found(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused, started) -> None:
+async def _as_found(
+    ctx: Context,
+    host: fleet.Host,
+    target: fleet.Target,
+    reached: runner.Target | str | None,
+    paused: Paused,
+    started: list[Started],
+) -> None:
     """A VM kept left as this run found it (§16.4): stopped again where this run started it (_stopped_again), then
     Remote Control started again where paused (_resumed), or said where whether it runs is not known."""
     if await _stopped_again(ctx, host, target, paused, started):
@@ -766,7 +791,14 @@ async def _as_found(ctx: Context, host: fleet.Host, target: fleet.Target, reache
     await _resumed(ctx, host, target, reached, paused)
 
 
-async def _as_found_at_once(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused, started) -> None:
+async def _as_found_at_once(
+    ctx: Context,
+    host: fleet.Host,
+    target: fleet.Target,
+    reached: runner.Target | str | None,
+    paused: Paused,
+    started: list[Started],
+) -> None:
     """_as_found where the run ends its body at once (its grace over, or a signal), within the SETTLE seconds it
     waits for the body: each sent, its end not always waited for."""
     import asyncio
@@ -778,7 +810,9 @@ async def _as_found_at_once(ctx: Context, host: fleet.Host, target: fleet.Target
         await asyncio.wait_for(_as_found(ctx, host, target, reached, paused, started), attached.SETTLE - 1)
 
 
-async def _resumed(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused: Paused) -> None:
+async def _resumed(
+    ctx: Context, host: fleet.Host, target: fleet.Target, reached: runner.Target | str | None, paused: Paused
+) -> None:
     """The units paused started again, in reverse, and forgotten; held to RESUMED seconds once the run is stopping. A
     resume that fails fails nothing, and is said with the configure that starts Remote Control; so is paused.unknown."""
     import asyncio
@@ -815,7 +849,9 @@ def _not_resumed(ctx: Context, host: fleet.Host, target: fleet.Target, why: str)
     report.say(ctx, target.identity, MATTER, text, "", also={"remote_control": left})
 
 
-async def _stopped_again(ctx: Context, host: fleet.Host, target: fleet.Target, paused: Paused, started: list) -> bool:
+async def _stopped_again(
+    ctx: Context, host: fleet.Host, target: fleet.Target, paused: Paused, started: list[Started]
+) -> bool:
     """A VM this run started for its save and did not stop stopped again, as the run found it, and said: best effort,
     its failure said with the way to stop it by hand. In the run's shield, but once the run is stopping, which the
     shield refuses, without it, within the grace. Whether the VM is now known stopped; a run ended before the stop
@@ -894,7 +930,16 @@ def _kept(
     return "failed"
 
 
-async def _ready(ctx: Context, host: fleet.Host, target: fleet.Target, reach, started: bool, step, stage, before):
+async def _ready(
+    ctx: Context,
+    host: fleet.Host,
+    target: fleet.Target,
+    reach: routes.Route | str | None,
+    started: bool,
+    step: _Step,
+    stage: str,
+    before: str,
+) -> tuple[runner.Target | str, str]:
     """target reached for its save or its release (_reached), and its sudo asked in a step of its own: its
     runner.Target, or why it goes unsaved and unreleased (str); and "" where sudo works, else why it does not."""
     step(REACH_STEP, stage=stage)
@@ -913,7 +958,16 @@ async def _ready(ctx: Context, host: fleet.Host, target: fleet.Target, reach, st
     return reached, f"sudo on it failed ({said_by})"
 
 
-async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reached, sudo: str, step, paused):
+async def _save(
+    ctx: Context,
+    host: fleet.Host,
+    target: fleet.Target,
+    how: How,
+    reached: runner.Target | str,
+    sudo: str,
+    step: _Step,
+    paused: Paused,
+) -> str:
     """target's sessions saved into how.sessions, as its user, Remote Control paused for it where sudo works, the
     units stopped added to paused: the sessions line to say. Kept where the save fails."""
     from ..guest import export
@@ -950,8 +1004,16 @@ async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, 
 
 
 async def _release(
-    ctx: Context, host: fleet.Host, target: fleet.Target, reached, sudo: str, paused, pause: bool, others, step
-):
+    ctx: Context,
+    host: fleet.Host,
+    target: fleet.Target,
+    reached: runner.Target | str,
+    sudo: str,
+    paused: Paused,
+    pause: bool,
+    others: Sequence[str],
+    step: _Step,
+) -> str:
     """target released from Claude Code, gh and Tailscale (engine/release.py), each step caught and its work made
     when it runs, Remote Control paused first where pause; said with what is left, or unreleased where unreached or
     sudo failed: its NEXT STEPS line ("" where nothing is left). Raises Failed alone, where the run was stopped."""
@@ -1040,7 +1102,12 @@ def _service(host: fleet.Host) -> str:
 
 
 async def _paused(
-    ctx: Context, host: fleet.Host, reached: runner.Target, env: dict, paused: Paused, before: str = BEFORE_SAVED
+    ctx: Context,
+    host: fleet.Host,
+    reached: runner.Target,
+    env: dict[str, str],
+    paused: Paused,
+    before: str = BEFORE_SAVED,
 ) -> None:
     """Remote Control's path unit and service stopped as root, each where it is active, those stopped added to paused,
     in that order; none where the stop could not be run (§16.4: a pause that fails fails nothing). Once the run is
@@ -1080,7 +1147,7 @@ def _stopped_units(ran: runner.Result, service: str) -> list[str]:
     return [unit for unit in ran.lines if unit in (f"{service}.path", f"{service}.service")]
 
 
-def _saved_line(saved) -> str:
+def _saved_line(saved: Saved) -> str:
     """The sessions line of a save that held, as today's play words it."""
     projects = f"the auto memory of {len(saved.memory)} project(s)"
     if not saved.sessions:
@@ -1102,7 +1169,14 @@ def _saved_line(saved) -> str:
     )
 
 
-async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, started: bool, before=BEFORE_SAVED):
+async def _reached(
+    ctx: Context,
+    host: fleet.Host,
+    target: fleet.Target,
+    reach: routes.Route | str | None,
+    started: bool,
+    before: str = BEFORE_SAVED,
+) -> runner.Target | str:
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
     the road through the host is what does not answer, or where this computer cannot make its connection (§16.4). A
     VM this run started is waited for, up to SSHD, or Failed once the run is stopping; through the hop, the first
@@ -1113,6 +1187,7 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
 
     if isinstance(reach, str):
         raise Kept(reach, road=True)
+    assert reach is not None
     name, address = target.name, target.address
     if not address:
         return "it had no address to reach it at"
@@ -1159,7 +1234,7 @@ async def _reached(ctx: Context, host: fleet.Host, target: fleet.Target, reach, 
     return " ".join(part for part in (did + ".", reach.gone(True, verdict)) if part)
 
 
-async def _answer(ctx: Context, host: fleet.Host, reach, reached: runner.Target) -> str:
+async def _answer(ctx: Context, host: fleet.Host, reach: routes.Route, reached: runner.Target) -> str:
     """One reach of reached, its master made sure of and `true` run: "" where it answered, else why not, as ssh said."""
     master = await reach.ensure(reached)
     if master is not None and not master.ok:

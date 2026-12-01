@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # Each stage not built yet, by --only's value, and the card that builds it; a bare deploy's (None) is the whole chain.
-NOT_YET = {None: "G10"}
+NOT_YET: dict[str | None, str] = {None: "G10"}
 # The card that builds deploy's dry run, --check.
 CHECK_CARD = "G20"
 STAGE = "provision"
@@ -137,7 +137,9 @@ def deploy(run: Any, **values: object) -> int:
         return _refused(refused)
     environ = dict(os.environ)
     stage = stage_of(values)
-    names = tuple(str(name) for name in (values.get("names") or ()))
+    asked_names = values.get("names") or ()
+    assert isinstance(asked_names, (list, tuple))
+    names = tuple(str(name) for name in asked_names)
     words = tuple(str(word) for word in getattr(run, "set", ()) or ())
     try:
         size = create.Size.read(values.get("cores"), values.get("memory"), values.get("disk"))
@@ -158,6 +160,7 @@ def deploy(run: Any, **values: object) -> int:
         if configuring.remove_key:
             # Before the run: a key the list puts back, or one this computer's ssh offers, is taken off no VM.
             listed = settings["vm_ssh_public_keys"].value or ()
+            assert isinstance(listed, (list, tuple))
             why = keys.refusal(configuring.remove_key, listed, environ)
             if why is not None:
                 raise keys.Refused(why)
@@ -201,7 +204,7 @@ def deploy(run: Any, **values: object) -> int:
 
         live.Live(
             ctx.job,
-            DECLARED.get(stage, create.DECLARED),
+            create.DECLARED if stage is None else DECLARED.get(stage, create.DECLARED),
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,

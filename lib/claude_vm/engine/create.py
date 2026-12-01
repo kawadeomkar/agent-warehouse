@@ -62,7 +62,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .. import proxmox
@@ -272,7 +272,9 @@ def settings_call(
     the search domain where set, the start at boot, the guest agent, the cores, the memory and its minimum (the balloon)
     but the parts kept, ciupgrade=0 only where vm_first_boot_upgrade is false, and the console password where the vault
     holds one, never where it does not. values are the run's settings, by name."""
-    keys = [str(key) for key in (values["vm_ssh_public_keys"] or ())]
+    listed = values["vm_ssh_public_keys"] or ()
+    assert isinstance(listed, (list, tuple))
+    keys = [str(key) for key in listed]
     changes: dict[str, object] = {
         "onboot": 1,
         "agent": "enabled=1",
@@ -285,7 +287,9 @@ def settings_call(
         if not isinstance(password, Secret):
             raise TypeError("the console password is a Secret")
         changes["cipassword"] = password
-    nameservers = [str(each) for each in (values["vm_nameservers"] or ())]
+    servers = values["vm_nameservers"] or ()
+    assert isinstance(servers, (list, tuple))
+    nameservers = [str(each) for each in servers]
     if nameservers:
         changes["nameserver"] = " ".join(nameservers)
     if values["vm_searchdomain"]:
@@ -293,9 +297,13 @@ def settings_call(
     if values["vm_first_boot_upgrade"] is False:
         changes["ciupgrade"] = 0
     if "cores" not in kept:
-        changes["cores"] = size.cores if size.cores is not None else int(values["vm_cores"])
+        cores = values["vm_cores"]
+        assert isinstance(cores, int)
+        changes["cores"] = size.cores if size.cores is not None else int(cores)
     if "memory" not in kept:
-        setting, least = int(values["vm_memory_mb"]), int(values["vm_memory_min_mb"])
+        mebibytes, smallest = values["vm_memory_mb"], values["vm_memory_min_mb"]
+        assert isinstance(mebibytes, int) and isinstance(smallest, int)
+        setting, least = int(mebibytes), int(smallest)
         memory = size.memory_mb
         if memory is None:
             changes["memory"], changes["balloon"] = setting, least
@@ -374,7 +382,7 @@ class Making:
     def takes_over(self) -> Line:
         return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
 
-    async def call(self, function, *args, **kwargs):
+    async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
 
         return await asyncio.to_thread(function, *args, **kwargs)
@@ -535,6 +543,7 @@ class Making:
         import time
 
         client = self.host.client
+        held: Mapping[str, bool]
         try:
             held = (await self.call(client.permissions, fleet.EVERY_VM)).privileges
         except (ProxmoxError, TransportError):
@@ -798,6 +807,7 @@ class Making:
                         why = getattr(result, "said", "") or "it did not answer"
                         raise Failed(f"{self.name} did not let this run take its SSH host key: {one_line(why, 300)}")
                     await asyncio.sleep(PAUSE)
+                assert first.known_hosts is not None and base.known_hosts is not None
                 try:
                     key = hostkeys.taken(first.known_hosts, target.identity)
                     hostkeys.file(base.known_hosts, target.identity, key)
@@ -862,6 +872,7 @@ def _with_repos(now: record.Record | None, repos: Sequence[str]) -> record.Recor
 def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:
     """Whether the template a VM is cloned from has a cloud-init drive, which the settings call's user and keys reach a
     VM by: read once, before anything is cloned (the judgement does not hold it, E12's L4)."""
+    assert source.template_id is not None
     try:
         config = host.client.config(source.node, source.template_id, host.nic)
     except (ProxmoxError, TransportError) as error:
