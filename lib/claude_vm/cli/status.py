@@ -61,9 +61,11 @@ def main(
         return _refused(refused.sentence)
     except paths.Refused as error:
         return _refused(str(error))
-    kept = paths.status_cache(home) / config["hop"]["name"]
+    hop, given = config["hop"], config.pop("pool")
+    assert isinstance(hop, dict) and isinstance(given, dict)
+    kept = paths.status_cache(home) / hop["name"]
     opts = status_inputs.Opts(names=opts.names, only=opts.only, json=opts.json, cache=str(kept))
-    reader = status_pool.Pool(config.pop("pool"))
+    reader = status_pool.Pool(given)
     return read(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
 
 

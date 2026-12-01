@@ -364,7 +364,7 @@ umask, its folder made at 0700 through `files.folder` where it is missing, and o
 never written over, and nothing here removes, moves or rewrites one. A run finds it in one order, from the values its
 caller resolved (`vault_key_file` and `vault_key_command`, read out of the values by `overrides.vault_key` alone, which
 refuses a value of another type than its row's: `tests/unit/test_aw_fleet_overrides.py` scans the new engine for any
-other read, `cli/status_inputs.py` its one exception until card A17e), so the module reads no file of settings: first
+other read), so the module reads no file of settings: first
 `AGENT_WAREHOUSE_VAULT_KEY_FILE`, the one override, for a script and the agents' server, the path of a file read and
 never run, even where its mode lets it run, and never waited on (a pipe or a folder there is no file); then
 `vault_key_command`, whose place this is and whose running is not built yet, so a run where it is set refuses rather
