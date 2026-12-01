@@ -28,9 +28,10 @@ and the files at `FILE_MODE` by the code that writes them.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +46,7 @@ NAME = "agent-warehouse"
 # key that opens the vault.
 OWN = ("client.yml", "fleet", "state", "vault-key")
 CLIENT, FLEET, STATE, KEY = OWN
+HOSTS = "hosts"
 # What it owns beneath the state folder, which the workstreams that write there agree on: the jobs, the kernel's
 # locks, the run logs, the status cache and this computer's own ID.
 BENEATH_STATE = ("jobs", "locks", "logs", "status", "computer")
@@ -68,6 +70,8 @@ _VALUE = re.compile(r"""(?:"(?P<double>[^"\\]*)"|'(?P<single>[^']*)'|(?P<plain>[
 # YAML's null, which sets no pointer; and the first characters YAML reads as something other than a plain string.
 _NULL = ("", "~", "null", "Null", "NULL")
 _NOT_PLAIN = tuple("[]{},&*!|>%@`")
+_PROGRAM = Path("lib", "claude_vm", "fleet", "paths.py")
+_MOST_HOPS = 256
 
 
 class Refused(ValueError):
@@ -305,33 +309,87 @@ def _derived(
     return Home(root, root / STATE, root / KEY, how, pointer)
 
 
+def _as_written(folder: Path) -> str:
+    """folder as a fleet_home line's value that `pointer_in` reads back whole: plain where it can be, else quoted."""
+    text = str(folder)
+    read = _VALUE.fullmatch(text)
+    if read is not None and read["plain"] == text == text.strip() and not text.startswith(_NOT_PLAIN):
+        return text
+    return f"'{text}'" if "'" not in text else f'"{text}"'
+
+
 def _another(place: Path, real: Path, aw: Path, folder: Path, whose: str, target: Path | None) -> str:
-    link = "is a link to" if os.path.islink(place) else "is"
+    link = "is a link to" if os.path.islink(place) else "reaches through a link"
     where = whose if _same(real, folder) else f"inside {folder}, {whose}"
-    that, value = ("a fleet kept elsewhere", "/the/folder") if target is None else ("that fleet", target)
+    that, value = ("a fleet kept elsewhere", "/the/folder") if target is None else ("that fleet", _as_written(target))
     return (
         f"{place} {link} {real}, {where}: a checkout's {CHECKOUT_HOME} reaches no other home through a link, so take it"
         f" out; to drive {that} from this checkout, write fleet_home: {value} in {aw / CLIENT}"
     )
 
 
-def _apart(program: Path, aw: Path, environ: Mapping[str, str]) -> None:
-    """Refuse a checkout's home, or a name of OWN at its top, that is by its identity (`inside`) one of the installed
-    program's folders or within one, or another checkout's home or within it."""
+def _hops(top: Path, names: tuple[str, ...]) -> list[Path]:
+    """Each place the file system passes from the real folder top down names, in order, each a real folder and one
+    name: a link's own text is read in its turn, its parent the real folder it is in, never a path's text made real."""
+    here, todo = top, list(names)
+    hops: list[Path] = []
+    while todo and len(hops) < _MOST_HOPS:
+        name = todo.pop(0)
+        if name == "..":
+            here = here.parent
+            continue
+        step = here / name
+        hops.append(step)
+        try:
+            target = Path(os.readlink(step))
+        except OSError:
+            here = step
+            continue
+        todo[:0] = target.parts[1:] if target.is_absolute() else target.parts
+        here = Path(target.anchor) if target.is_absolute() else here
+    return hops
+
+
+def _a_checkout_s(folder: Path, environ: Mapping[str, str]) -> bool:
+    """Whether folder is a checkout of agent-warehouse's `.aw`, by its identity, or by its name where it is none yet."""
+    named = folder.name == CHECKOUT_HOME or _identical(folder, folder.parent / CHECKOUT_HOME)
+    up = folder.parent
+    return named and kind(up, environ) == "checkout" and (up / _PROGRAM).is_file()
+
+
+def _places(aw: Path) -> Iterator[Path]:
+    """A checkout's home, the names at its top, the fleet's hosts and each host's folder, and the state's names."""
+    yield aw
+    yield from (aw / name for name in OWN)
+    hosts = aw / FLEET / HOSTS
+    yield hosts
+    names: list[str] = []
+    with contextlib.suppress(OSError):
+        names = sorted(os.listdir(hosts))
+    yield from (hosts / name for name in names)
+    yield from (aw / STATE / name for name in BENEATH_STATE)
+
+
+def _apart(this: Path, aw: Path, environ: Mapping[str, str], program: Path) -> None:
+    """Refuse a place of this checkout's home (`_places`) that is, or goes through, a link and so reaches one of the
+    installed program's folders or lies within one (`inside`), or passes another checkout's home at any hop."""
     config, state, data = installed(environ, program)
     folders: list[tuple[Path, str, Path | None]] = [
         (config, "the installed program's home", config),
         (state, "the installed program's state folder", None),
         (data, "the installed program's data folder", None),
     ]
-    for place in (aw, *(aw / name for name in OWN)):
-        real = _real(place)
-        homes = (up for up in (real, *real.parents) if up.name == CHECKOUT_HOME)
-        others = [up for up in homes if kind(up.parent, environ) == "checkout" and not _same(up.parent, program)]
+    top = _real(aw.parent)
+    for place in _places(aw):
+        hops = _hops(top, place.relative_to(aw.parent).parts)
+        linked = [at for at, hop in enumerate(hops) if os.path.islink(hop)]
+        if not linked:
+            continue
         found = [each for each in folders if inside(place, each[0])]
-        found += [(other, f"the home of the checkout {other.parent}", other) for other in others[:1]]
+        others = [hop for hop in hops[linked[0] + 1 :] if _a_checkout_s(hop, environ)]
+        found += [(hop, f"the home of the checkout {hop.parent}", hop) for hop in others if not _same(hop.parent, this)]
         if found:
-            raise Refused(_another(place, real, aw, *found[0]))
+            raise Refused(_another(place, _real(place), aw, *found[0]))
 
 
 def kind(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> str | None:
@@ -366,7 +424,10 @@ def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None
     given = env.get(VARIABLE, "")
     program = Path(os.path.abspath(program_root))
     if given:
-        return _derived(_absolute(given, env, VARIABLE), "variable", env, VARIABLE, program)
+        named = _absolute(given, env, VARIABLE)
+        if _a_checkout_s(named, env):
+            _apart(named.parent, named, env, program)
+        return _derived(named, "variable", env, VARIABLE, program)
     how = kind(program, env)
     if how is None:
         raise Refused(
@@ -375,7 +436,7 @@ def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None
         )
     default = _default(program, how, env)
     if how == "checkout":
-        _apart(program, default, env)
+        _apart(program, default, env, program)
     client = default / CLIENT
     target = _pointer(client, env)
     if target is None or _same(target, default):
