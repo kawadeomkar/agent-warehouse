@@ -156,7 +156,7 @@ REFUSED_OPTIONS = {
 # (SessionType, RemoteCommand), the computer's X display handed to the machine (ForwardX11 and its two), a program
 # run here for each connection (PermitLocalCommand, LocalCommand), and a library loaded here (PKCS11Provider, with
 # SmartcardDevice, OpenSSH's other name for it, and SecurityKeyProvider). The three newer ones are refused rather than
-# pinned, which would break an ssh older than 8.7.
+# pinned, which would break an ssh older than 8.7, but on a forward, which pins two (_pinned, §16.6).
 UNDOING_OPTIONS = {
     "stdinnull": "StdinNull",
     "forkafterauthentication": "ForkAfterAuthentication",
@@ -607,13 +607,13 @@ def given_words(target: Target) -> list[str]:
 
 def _pinned(target: Target, forward: bool) -> list[str]:
     """The options every ssh here carries after its socket. A forward keeps its -L whatever a person's
-    ClearAllForwardings says, fails where a port cannot be bound, and binds each loopback family it is given, as
-    today's forward does whatever a person's AddressFamily says."""
+    ClearAllForwardings says, fails where a port cannot be bound, binds each loopback family it is given whatever a
+    person's AddressFamily says, and runs its far end on its input whatever their SessionType or StdinNull says."""
     pinned = [*FIRST, f"StrictHostKeyChecking={_policy(target)}", *THEN]
     pinned += ["ClearAllForwardings=no"] if forward else ["ClearAllForwardings=yes"]
     pinned += LAST
     if forward:
-        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any"]
+        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any", "SessionType=default", "StdinNull=no"]
     return [word for option in pinned for word in ("-o", option)]
 
 
@@ -1125,6 +1125,7 @@ class Held:
 
         loop = asyncio.get_running_loop()
         self.process = process
+        self._input = process.stdin
         self._output = _Output(process.stdout, limits)
         self._saying = asyncio.ensure_future(_said(process.stderr, limits.said))
         self._timed_out = False
@@ -1146,12 +1147,18 @@ class Held:
             self._reaping = asyncio.ensure_future(_reaped(self.process, killed and _caught(self.process)))
         return self._reaping
 
+    def _stdin(self, done: str) -> StreamWriter:
+        """The child's standard input, which every writer here takes from this alone; Ended where the child has ended or
+        its input is closed or not held, nothing done (done: sent, or written)."""
+        stream = self._input
+        if stream is None or stream.is_closing() or self.process.returncode is not None:
+            raise Ended(f"the held child has ended, or its standard input is closed: nothing was {done}")
+        return stream
+
     async def send(self, line: str | Secret) -> None:
         """One line written to the child's standard input, a Secret's value revealed only there; Ended where the child
         has ended or its input is closed or not held."""
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was sent")
+        stream = self._stdin("sent")
         if not isinstance(line, (str, Secret)):
             raise Refused("a line sent is text or a Secret")
         data = _bytes(line)
@@ -1172,9 +1179,7 @@ class Held:
         its input is closed or not held."""
         if isinstance(data, Secret) or not isinstance(data, bytes):
             raise Refused("what is written to a held child is bytes, never a Secret or text: a Secret is a line sent")
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was written")
+        stream = self._stdin("written")
         try:
             stream.write(data)
             await stream.drain()
@@ -1185,9 +1190,7 @@ class Held:
         """given, a command's own input as run takes one, a Secret's value revealed only here, written to the child's
         standard input and drained, once the child has answered the line sent; Ended as write's."""
         _input(given)
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was written")
+        stream = self._stdin("written")
         data = _bytes(given)
         try:
             if data:
@@ -1217,7 +1220,7 @@ class Held:
 
     async def close(self) -> None:
         """The child's standard input closed: it reads its end."""
-        stream = self.process.stdin
+        stream = self._input
         if stream is not None and not stream.is_closing():
             stream.close()
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
@@ -1253,16 +1256,14 @@ class Held:
 
 
 class Forwarded(Held):
-    """A held forward (forward): its standard input a pipe held open and never written, whose end its far end reads;
-    send, write and feed refused."""
+    """A held forward (forward): its standard input a pipe held open and never written, whose end its far end reads,
+    kept from its process (process.stdin is None); every writer refused (_stdin), close() its end."""
 
-    async def send(self, line: str | Secret) -> None:
-        raise Refused(NO_INPUT)
+    def __init__(self, process: Process, limits: Limits, deadline: float | None) -> None:
+        super().__init__(process, limits, deadline)
+        process.stdin = None
 
-    async def write(self, data: bytes) -> None:
-        raise Refused(NO_INPUT)
-
-    async def feed(self, given: Input) -> None:
+    def _stdin(self, done: str) -> StreamWriter:
         raise Refused(NO_INPUT)
 
 
