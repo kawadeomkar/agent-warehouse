@@ -85,17 +85,28 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
-@pytest.fixture
-def made(home, tmp_path, pki, engine_guard):
-    """E4's whole fleet against the fake, its VMs tagged and its pool's members with their records; a refusing ssh
-    first on PATH from then on."""
+def _made(home, tmp_path, pki, engine_guard, enforce=False):
     directory = tmp_path / "fake"
     directory.mkdir()
-    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
+    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=enforce):
         fleet = whole_fleet(home, base, directory, pki)
         recorded(base, FLEET_VMS, down=DOWN)
         engine_guard.first_on_path(refusing_ssh(home))
         yield fleet
+
+
+@pytest.fixture
+def made(home, tmp_path, pki, engine_guard):
+    """E4's whole fleet against the fake, its VMs tagged and its pool's members with their records; a refusing ssh
+    first on PATH from then on."""
+    yield from _made(home, tmp_path, pki, engine_guard)
+
+
+@pytest.fixture
+def held(home, tmp_path, pki, engine_guard):
+    """made, with the fake holding the engine's token to the table of privileges (harness.fake_fleet's enforce): the
+    test fails at its end where a request of the token's was a call no row of the table names."""
+    yield from _made(home, tmp_path, pki, engine_guard, enforce=True)
 
 
 def _aw(made, home, tmp_path, *words, env=None, first=None):
@@ -248,6 +259,24 @@ def _held_apart(made, old: dict, new: dict) -> list[dict]:
         others["nodes"] = sorted({*others["nodes"], entry["node"]})
         taken += [said, *today]
     return taken
+
+
+def test_the_running_vms_system_and_root_disk_are_shown_and_every_read_is_one_the_table_of_privileges_names(
+    held, home, tmp_path
+) -> None:
+    """aw status --json --only vms, as the agents' server's cap check runs it, reads each running VM's system and file
+    systems through its guest agent (get-osinfo, get-fsinfo) with the engine's token: alpha and beta, running, are
+    shown with their system and their root disk's use, and the fake's own check at the fleet's end finds no request
+    the table does not cover (experiment X63 found 216 such reads; card B37)."""
+    _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
+    report = _report(_aw(held, home, tmp_path, "--json", "--only", "vms"))
+    running = {vm["name"]: vm for vm in report["vms"] if vm["status"] == "running"}
+    assert sorted(running) == ["alpha", "beta"]
+    for name, vm in running.items():
+        assert vm["os"]["pretty"] == "Ubuntu 24.04.3 LTS", (name, vm["os"])
+        assert vm["root"]["total"] == 31 * 1024**3 and vm["root"]["used"] == 11 * 1024**3, (name, vm["root"])
+    sent = [request["path"] for request in _pve_requests(tmp_path / "fake") if "/agent/get-" in request["path"]]
+    assert {path.rsplit("/", 1)[-1] for path in sent} == {"get-osinfo", "get-fsinfo"}
 
 
 def test_a_member_on_a_node_that_is_down_is_one_unread_line_and_never_a_vm_of_the_report(made, home, tmp_path) -> None:
