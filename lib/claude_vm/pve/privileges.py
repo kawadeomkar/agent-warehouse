@@ -19,8 +19,8 @@ says where Proxmox checks it:
 - node, /nodes/<node>.
 
 Where Proxmox takes either of two privileges, or either of two paths, the row says so: its privilege, or its kind, is
-then a tuple of the alternatives, any of which suffices (a node's storages and a storage's disks take Datastore.Audit
-or Datastore.AllocateSpace, a node's bridges SDN.Use or SDN.Audit, a clone's VM.Allocate the pool's path or the new
+then a tuple of the alternatives, any of which suffices (a node's storages take Datastore.Audit or
+Datastore.AllocateSpace, a node's bridges SDN.Use or SDN.Audit, a clone's VM.Allocate the pool's path or the new
 VM's). The first of them is the one init grants and the permission check asks for: needed() takes it alone, so a
 second way Proxmox lets a token through widens no role.
 

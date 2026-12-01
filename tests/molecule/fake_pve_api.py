@@ -1335,7 +1335,8 @@ class Handler(BaseHTTPRequestHandler):
                 return NO_PLACE.format(method=method, path=path, privilege=said, kind=call.kinds[0])
             if not named:
                 return PERMISSION_REFUSED.format(path=call.kinds[0], privilege=said)
-            self._decided(row, "path")
+            if any(named):
+                self._decided(row, "path")
             lacking = [
                 [one for one in paths if not set(call.privileges) & set(acl_privileges(self.owner, one))]
                 for paths in named
@@ -1359,8 +1360,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _decided(self, row, by):
         """That this request of a made token was decided by the table's row at index row of CALLS, by: held on a path
-        ("path"), read by a listing for its entries ("listing"), or needing nothing ("nothing"). Once a request each,
-        in decided.log, for the test that every row is one the fake decides a request the client sends by."""
+        it was checked on ("path"), read by a listing for its entries ("listing"), or needing nothing ("nothing"). Once
+        a request each, in decided.log, for the test that every row is one the fake decides a request the client sends
+        by."""
         if (row, by) in self.decided:
             return
         self.decided.add((row, by))
@@ -1383,7 +1385,7 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _named(kind, parts, params):
         """The ACL paths a call names in its parameters, or its VM's configuration does, for a row of kind that its
-        path does not name: a pool by pool or poolid, a clone's new VM by newid, a storage by storage - a full clone's
+        path does not name: a pool by pool, a clone's new VM by newid, a storage by storage - a full clone's
         alone - and a clone's with none, or a linked clone's, every storage its source's disks are on (qemu-server's
         check_storage_access_clone; outside/two-storages), a clone's bridges, every one its source's network cards are
         on, none for a source with none (least/d-SDN.Use), a resize's the storage of the disk it grows (resize_vm).
@@ -1392,8 +1394,8 @@ class Handler(BaseHTTPRequestHandler):
         vmid = int(parts[3]) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
         clone = vmid is not None and parts[4:] == ["clone"]
         resize = vmid is not None and parts[4:] == ["resize"]
-        if kind == "pool" and (params.get("pool") or params.get("poolid")):
-            return [f"/pool/{params.get('pool') or params.get('poolid')}"]
+        if kind == "pool" and params.get("pool"):
+            return [f"/pool/{params['pool']}"]
         if kind == "new" and clone and params.get("newid"):
             return [f"/vms/{params['newid']}"]
         linked = clone and str(params.get("full", "")) == "0"
