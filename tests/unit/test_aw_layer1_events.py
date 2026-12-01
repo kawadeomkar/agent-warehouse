@@ -12,7 +12,8 @@ terminal; a no_log task that fails leaves its message and its exception text in 
 where the same task without no_log has both; a secret of the run's redaction list, printed by a task, named in a task's
 name and split by an escape sequence, is in no event, no text log, no record and nothing the child printed; a secret
 holding what JSON escapes, in a message or a loop's item that is a mapping or a list, is struck in every form; of two
-secrets one inside the other the longer is struck whole; a value Ansible itself holds secret, in no redaction list, is
+secrets one inside the other the longer is struck whole; a value Ansible itself holds secret, in no redaction list or
+the become password the run's own lookup registers (aw_secret), is
 masked by ansible-core's mask_secrets() in a play's and a task's name, a message and an exception, on the pipe, in
 emit's events and in the run's own text log, and is the mask alone where the masking fails, said once; the callback's
 own words are never masked, so a short registered value leaves every event and the recap's counts whole; one machine's
@@ -31,6 +32,7 @@ import os
 import select
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -60,8 +62,8 @@ LINED = "f5-line\nbreak-BB"
 ACCENTED = "f5-\u00fcn\u00efc\u00f8d\u00e9-CC"
 MIXED = 'f5-"mix\\ed\n\u00e9-DD'
 ESCAPED = (QUOTED, LINED, ACCENTED, MIXED)
-# Made-up values Ansible itself holds secret, none of them in the run's redaction list: one given register_secret, one a
-# module's no_log argument receives, one the become password, and one registered in this process.
+# Made-up values Ansible itself holds secret: one given register_secret, one a module's no_log argument receives, one
+# the become password the run's own lookup gives (aw_secret, card F24a), and one registered in this process.
 HELD = "f5a-canned-held-by-ansible"
 TAKEN = "f5a-canned-taken-as-no-log"
 BECOME = "f5a-canned-become-password"
@@ -79,21 +81,6 @@ def main():
 
 if __name__ == "__main__":
     main()
-"""
-# A lookup beside a play whose value Ansible holds secret, as the one secret that reaches a play does (card F24): a
-# become password Ansible is given as a variable alone it does not register.
-HELD_LOOKUP = """from ansible.module_utils.secrets import register_secret
-from ansible.plugins.lookup import LookupBase
-from ansible.utils.unsafe_proxy import wrap_var
-
-
-class LookupModule(LookupBase):
-    def run(self, terms, variables=None, **kwargs):
-        found = []
-        for path in terms:
-            with open(path) as given:
-                found.append(wrap_var(register_secret(given.read())))
-        return found
 """
 # A machine's identity, as the reader's own tests key its events.
 IDENTITY = "agent-warehouse-00000000-0000-4000-8000-00000000f005"
@@ -198,20 +185,53 @@ def _command(name: str, made_machine: Machine, script: str, **more) -> dict:
 # ---------------------------------------------------------------- the pipe as the child wrote it ----
 
 
+class _Serving:
+    """layer1's own socket at path, answering become with value, served on an event loop of a thread of its own."""
+
+    def __init__(self, path: Path, value: str) -> None:
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
+        made = asyncio.run_coroutine_threadsafe(layer1._serve(path, {layer1.BECOME: Secret(value)}), self.loop)
+        self.server = made.result(PLAY_MOST)
+
+    def close(self) -> None:
+        async def closed() -> None:
+            self.server.close()
+            await self.server.wait_closed()
+
+        asyncio.run_coroutine_threadsafe(closed(), self.loop).result(PLAY_MOST)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(PLAY_MOST)
+        self.loop.close()
+
+
 class Raw:
     """ansible-playbook started by the test as layer 1 starts it - its configuration, inventory, environment and
-    words - with the events pipe's read end the test's own."""
+    words - with the events pipe's read end the test's own; given become, the run's socket answering it."""
 
-    def __init__(self, job: jobs.Job, made_machine: Machine, play: Path, folder: Path, *, events_pipe: bool = True):
+    def __init__(
+        self,
+        job: jobs.Job,
+        made_machine: Machine,
+        play: Path,
+        folder: Path,
+        *,
+        events_pipe: bool = True,
+        become: str | None = None,
+    ):
         directory = rundir.made(job)
         assert directory is not None
         config = directory / layer1.CONFIG
         config.write_text(layer1.configuration_text(directory))
         inventory = directory / "inventory.yml"
-        document = layer1.inventory_document(target(made_machine), "alpha", layer1_host(made_machine))
+        asked = become is not None
+        document = layer1.inventory_document(target(made_machine), "alpha", layer1_host(made_machine), asked)
         inventory.write_text(json.dumps(document))
+        secrets = directory / "aw-secrets-raw.sock" if asked else None
+        self.serving = _Serving(secrets, become) if secrets is not None and become is not None else None
         self.reading, writing = os.pipe()
-        env = layer1.environment(dict(os.environ), config, writing)
+        env = layer1.environment(dict(os.environ), config, writing, secrets=secrets)
         if not events_pipe:
             del env[layer1.EVENTS_VARIABLE]
         self.printed = folder / "printed.txt"
@@ -255,6 +275,9 @@ class Raw:
             if self.child.poll() is None:
                 proc.end(self.child.pid)
                 self.child.wait()
+            if self.serving is not None:
+                self.serving.close()
+                self.serving = None
 
     def lines(self) -> list[dict]:
         return [json.loads(line) for line in self.data.splitlines() if line]
@@ -669,16 +692,13 @@ def test_a_listener_that_fails_ends_the_child_with_its_tree_and_its_error_is_rai
 
 
 def _held_play(folder: Path, made_machine: Machine) -> Path:
-    """A play that gives Ansible a secret three ways, none of them in the run's redaction list, and names each in a
-    play's or a task's name, a message and an exception: HELD through register_secret, TAKEN as a module's no_log
-    argument, and BECOME as the become password, a lookup's value marked secret (HELD_LOOKUP); then fails without
-    no_log and with it, quoting all three."""
+    """A play that gives Ansible a secret three ways and names each in a play's or a task's name, a message and an
+    exception: HELD through register_secret, TAKEN as a module's no_log argument, and BECOME as the become password,
+    the run's own lookup's (aw_secret, which the inventory names it by); then fails without no_log and with it, quoting
+    all three."""
     _raises_beside(folder)
     (folder / "library").mkdir(parents=True, exist_ok=True)
     (folder / "library" / "aw_takes.py").write_text(TAKES)
-    (folder / "lookup_plugins").mkdir(parents=True, exist_ok=True)
-    (folder / "lookup_plugins" / "aw_held.py").write_text(HELD_LOOKUP)
-    (folder / "become.txt").write_text(BECOME)
     every = "{{ held }} {{ taken }} {{ ansible_become_password }}"
     play = folder / "play.yml"
     play.write_text(
@@ -691,7 +711,6 @@ def _held_play(folder: Path, made_machine: Machine) -> Path:
                     "vars": {
                         "held": "{{ '" + HELD + "' | register_secret }}",
                         "taken": TAKEN,
-                        "ansible_become_password": "{{ lookup('aw_held', '" + str(folder / "become.txt") + "') }}",
                     },
                     "tasks": [
                         {"name": "takes it", "aw_takes": {"token": "{{ taken }}"}},
@@ -721,14 +740,15 @@ def test_a_name_templated_from_what_ansible_holds_secret_reaches_emit_and_the_te
     made, root, tmp_path
 ) -> None:
     """What Ansible itself knows to be secret is masked by the callback before the pipe, beside the run's own strike
-    by value: none of the three is in the run's redaction list here, so masked is all that stands between each and
-    the events, the text log and the record. A no_log task that fails quotes them in no exception."""
+    by value: HELD and TAKEN are in no redaction list here, and BECOME, which the run's strike would put as its own
+    mark, is said as Ansible's mask, so masked is what stands between each and the events, the text log and the record.
+    A no_log task that fails quotes them in no exception."""
     alpha = _filed(machine(root, "alpha", sudo_password=BECOME))
     log = textlog.start(made, textlog.Logs(tmp_path / "logs"), "deploy", True)
     assert log is not None
     heard = _heard(made, tmp_path / "text.log")
     try:
-        ended = _run(made, alpha, _held_play(tmp_path, alpha), verbosity=1)
+        ended = _run(made, alpha, _held_play(tmp_path, alpha), verbosity=1, become=Secret(BECOME))
     finally:
         log.close()
     assert ended.status == 0, ended.said
@@ -754,7 +774,7 @@ def test_what_ansible_holds_secret_is_masked_on_the_pipe_as_the_child_wrote_it(m
     """The grep of every event for every canned secret, as F5's is, read raw from the pipe: the masking is the
     callback's, before the run's reader strikes anything."""
     alpha = _filed(machine(root, "alpha", sudo_password=BECOME))
-    raw = Raw(made, alpha, _held_play(tmp_path, alpha), tmp_path)
+    raw = Raw(made, alpha, _held_play(tmp_path, alpha), tmp_path, become=BECOME)
     assert raw.read() is True
     assert raw.ended() == 0, raw.printed.read_text()
     assert not [secret for secret in (HELD, TAKEN, BECOME) if secret.encode() in raw.data]

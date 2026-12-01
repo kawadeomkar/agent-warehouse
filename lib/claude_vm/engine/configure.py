@@ -38,7 +38,8 @@ never written, until F28.
    name beside the play or in a role was loaded in its place (F5).
 6. Layer 2: each part's steps run by step.run_steps on a Context of the VM's own (`settings`: the run's values, a
    default made from the machine's name worked out for it, the vault's secrets for the fleet, and what the run sets:
-   the VM's name, the host's flag, whether its record says it joined Tailscale, its own list of repositories).
+   the VM's name, the host's flag, whether its record says it joined Tailscale, its own list of repositories), and
+   the VM's own remote.Password, the vault's vm_password, for a root step where its sudo asks one.
 7. The VM user's real home read from the password database through the runner (`getent passwd`), and the workspace
    made from it as every other reader makes it (sessions.projects_dir): the outcome G8's alias is written from, given
    only for a VM that succeeded.
@@ -289,6 +290,7 @@ class Configuring:
     home: str = ""
     workspace: str = ""
     late: str = ""
+    sudo_password: remote.Password | None = None
 
     @property
     def name(self) -> str:
@@ -649,7 +651,10 @@ class Configuring:
         from ..guest.layer2 import step as layer
 
         cancelled, env = self.ctx.cancelled, dict(self.host.environ)
-        return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO)
+        if self.sudo_password is None:
+            self.sudo_password = remote.Password(lambda: self.host.password)
+        password = self.sudo_password
+        return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
 
     async def _steps(self, reached: runner.Target, ran: Sequence[steps.Step]) -> None:
         """ran run on the VM in their order: Failed, the VM's own, where one failed."""
