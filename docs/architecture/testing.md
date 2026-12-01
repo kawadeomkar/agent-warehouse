@@ -56,13 +56,16 @@ nothing answers expects there what the transport says of a silent one, no connec
 bound and closed beside it there alone, which both refuse; a listener whose accept queue is full is silent on Linux too.
 A test macOS fails for a cause not yet known is marked an expected failure there alone, its reason naming the card that
 finds the cause, strict where it failed in every run, so that a pass fails the mark, and narrowed with `raises=` to a
-subclass of `AssertionError` the test raises where it sees that failure, so that any other fails it. On Python 3.14,
-where asyncio's watch of a child takes the child's stop
+subclass of `AssertionError` the test raises where it sees that failure, so that any other fails it; one macOS fails
+for a cause found and not yet fixed is marked the same way, its reason naming the card that fixes it. So on macOS with
+Python 3.14.10 or a later 3.14, where asyncio's watch of a child takes the child's stop
 ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run), "A child the terminal
-stopped"), the kit's `STOP_UNSEEN` marks, strictly, the stopped-asking test's two rows of a child the run started itself, stopped by
-SIGTTIN or SIGTTOU, which the watch did not say there; `STOP_TAKEN`, strictly, the children's probe of a child `start`
-made, read stopped at one look at most; and `STOP_GONE`, not strictly, the children's test of a stopped child, which
-read the stop once and lost it in some runs. The test of a run at a pseudo-terminal that reaches the dispatch expects a
+stopped"), the kit's `STOP_UNSEEN` marks, strictly, the stopped-asking test's two rows of a child the run started
+itself, stopped by SIGTTIN or SIGTTOU, which the watch did not say there; `STOP_TAKEN`, strictly, the children's probe of
+a child `start` made, read stopped at one look at most; and `STOP_GONE`, not strictly, the children's test of a stopped
+child, which lost the stop in some runs, raised only where the test's own `waitid` reads no stop while `ps` says the
+child is stopped. The marks hold to the releases seen: 3.14.9, by its code, holds the loop at such a stop instead, and
+3.14.6 waits as 3.13 does, so neither is marked. The test of a run at a pseudo-terminal that reaches the dispatch expects a
 failure on macOS in one outcome alone, not strictly: the run ended with its status and its terminal gave none of what
 it wrote, and the same run made once more then gave all of it. Two such runs in a row fail.
 

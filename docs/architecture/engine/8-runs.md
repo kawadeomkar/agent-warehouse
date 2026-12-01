@@ -260,7 +260,9 @@ child that ends with its run, the SSH runner's `ssh` children among them, a coro
   system calls each that take no lock, and nothing else, no import, log or file, which a test holds; Python makes the
   forking thread the child's main thread, so `signal.signal` works there whatever thread forked. A handler of the run's
   is still set there until its default is back, and a signal that reaches the child first runs it: the ladder's
-  handler returns at once in any process but the run's, so nothing of the run's end runs in such a child.
+  handler returns at once in any process but the run's, so nothing of the run's end runs in such a child, and the
+  terminal hold's Ctrl-Z does too (`lib/claude_vm/tui/live_region.py`), so a run with a live region never stops such
+  a child in its own group, where no shell's `fg` would go on with it.
 - Every descriptor is closed in the child but its standard streams and those `pass_fds` names, which is how a pipe is
   handed over on purpose. A descriptor of one of the run's locks, or any duplicate of one (the same file), is refused
   with the lock's name before anything starts, a standard stream given as `None`, which the child inherits from the
@@ -562,16 +564,20 @@ connect through it once by hand to accept its host key. It is ended with what is
 second; the step that waited on it sees it killed, its machine's failure. Giving such a question the terminal, so that
 it reaches the person, is the owner's to ask for.
 
-On macOS with Python 3.14 the watch does not see a child `start` made, which asyncio started (C28's CI runs; C43
-fixes it). There asyncio, with no pidfd, watches each child from a thread of its own (`_ThreadedChildWatcher`), which
-waits for its end with `waitid(WEXITED | WNOWAIT)`; macOS wakes that call on a stop too. On 3.14.10 the thread then
-takes the stop with `waitid(WSTOPPED | WNOHANG)`, which has no `WNOWAIT`, and waits again: from then no look reads the
-stop, though the child stays stopped, and the loop runs on. On 3.14.9, by its code, the thread instead hands the loop's
-thread a reap, `waitpid(pid, 0)`, which would hold the loop until the child ends. `route.py`'s `ssh`, which
+On macOS with Python 3.14.10, as C28's third CI run ran it, the watch does not see a child `start` made, which asyncio
+started (C43 fixes it). There asyncio, with no pidfd, watches each child from a thread of its own
+(`_ThreadedChildWatcher`), which waits for its end with `waitid(WEXITED | WNOWAIT)`; macOS wakes that call on a stop
+too. On 3.14.10 the thread then takes the stop with `waitid(WSTOPPED | WNOHANG)`, which has no `WNOWAIT`, and waits
+again: from then no look reads the stop, though the child stays stopped, and the loop runs on. So there a question the
+runner's `ssh` asks waits stopped and unsaid until a bound or a Ctrl-C ends it, and fails as a silence, as the reader
+in a group of its own does above. On 3.14.9, by its code (no run has shown it), the thread waits with the same `waitid`
+and then hands the loop's thread a reap, `waitpid(pid, 0)`, which holds the loop until the child ends: no bound's timer
+runs and a first Ctrl-C's stop waits on that loop, so only a second Ctrl-C, a SIGTERM or a SIGHUP, which end the tree
+from their handler, free it. 3.14.6's thread, by its code, waits with `waitpid(pid, 0)` alone, as 3.13's does, and
+takes no stop; which release between 3.14.6 and 3.14.9 brought the `waitid` is not known. `route.py`'s `ssh`, which
 `subprocess` starts, is read at every look, as is a child beside a thread in `waitid` alone or followed by `waitpid`;
-on Linux asyncio watches through a pidfd and takes nothing. So there a question the runner's `ssh` asks waits stopped
-and unsaid until a bound or a Ctrl-C ends it, and fails as a silence, as the reader in a group of its own does above.
-The tests say it in `aw_kit.py`'s marks ([§11.1](../testing.md#111-unit--just-test-unit)).
+on Linux asyncio watches through a pidfd and takes nothing. The tests say it in `aw_kit.py`'s marks, held to macOS with
+3.14.10 or a later 3.14 ([§11.1](../testing.md#111-unit--just-test-unit)).
 
 **Nothing holds the process once its record is written.** The engine's blocking calls (`asyncio.to_thread`, a
 `run_in_executor` of the default) run on the ladder's own executor, the loop's default: each call on a daemon thread of

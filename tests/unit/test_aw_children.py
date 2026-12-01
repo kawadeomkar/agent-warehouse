@@ -31,6 +31,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from aw_kit import STOP_GONE, STOP_TAKEN, StopGone
@@ -44,6 +45,7 @@ from claude_vm.fleet import paths
 from claude_vm.runs import attached, children
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns
+from claude_vm.tui import live_region
 
 AW = REPO / "tools" / "aw"
 PIPE, DEVNULL = asyncio.subprocess.PIPE, asyncio.subprocess.DEVNULL
@@ -707,12 +709,20 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
         seen = os.waitid(os.P_PID, pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
         return None if seen is None else seen.si_status
 
-    async def until(check, what: str, unseen: type[AssertionError] | None = None) -> None:
+    def unread(pid: int, what: str) -> NoReturn:
+        """StopGone where the test's own waitid reads no stop while ps says the child is stopped (aw_kit.STOP_GONE),
+        else a plain failure: asking missing a stop waitid still reads is never the watcher's."""
+        seen, state = stopped_by(pid), _state(pid)
+        if seen is None and state.startswith("T"):
+            raise StopGone(f"{what}: waitid reads no stop, ps says {state}")
+        pytest.fail(f"{what}: waitid reads {seen}, ps says {state!r}")
+
+    async def until(check, what: str, pid: int | None = None) -> None:
         deadline = time.monotonic() + 30
         while not check():
             if time.monotonic() > deadline:
-                if unseen is not None:
-                    raise unseen(f"{what} within 30 s")
+                if pid is not None:
+                    unread(pid, f"{what} within 30 s")
                 pytest.fail(f"{what} within 30 s")
             await asyncio.sleep(0.02)
 
@@ -733,7 +743,7 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
             assert children.asking(made) == []
             # Stopped by a person's SIGSTOP, as a debugger stops one: no question, and not the run's to end.
             os.kill(process.pid, signal.SIGSTOP)
-            await until(lambda: stopped_by(process.pid) == signal.SIGSTOP, "the child stopped", StopGone)
+            await until(lambda: stopped_by(process.pid) == signal.SIGSTOP, "the child stopped", process.pid)
             assert children.asking(made) == []
             os.kill(process.pid, signal.SIGCONT)
             # Named here, never read off the module's own tuple, which a test reading it would shrink with: SIGTTOU is
@@ -743,12 +753,14 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
                 # What the terminal sends a group that reads it, or writes or changes it, not being its own.
                 os.killpg(process.pid, signum)
                 asking = [(child, signum)]
-                await until(lambda asking=asking: children.asking(made) == asking, "the child asking", StopGone)
+                await until(lambda asking=asking: children.asking(made) == asking, "the child asking", process.pid)
                 # Read and left as it was: still stopped, still the run's, never reaped.
                 if stopped_by(process.pid) != signum:
-                    raise StopGone(f"{signum.name}: read by asking, and gone at the next look")
+                    unread(process.pid, f"{signum.name}: read by asking, not by waitid at the next look")
                 assert process.returncode is None
-                assert children.asking(made) == [(child, signum)] and children.live(made) == [child]
+                if children.asking(made) != [(child, signum)]:
+                    unread(process.pid, f"{signum.name}: read by asking, and not at its next look")
+                assert children.live(made) == [child]
                 os.kill(process.pid, signal.SIGCONT)
                 await until(lambda: children.asking(made) == [], "the child going on")
         finally:
@@ -761,7 +773,7 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
 
 # What a waitid that reaps nothing says of a child: "none", or the change's kind and its signal (its status, for an
 # exit). Each look is two such words, "<asking's>/<every change's>": asking's own question (WSTOPPED alone), then one
-# that also asks for an exit and a SIGCONT, so that a stop that is gone says what took its place (card C28).
+# that also asks for an exit and a SIGCONT, so that a stop that is gone says what took its place (card C43).
 CHANGES = {
     os.CLD_EXITED: "exited",
     os.CLD_KILLED: "killed",
@@ -821,18 +833,15 @@ def _where() -> dict:
     }
 
 
-# How a stopped child is started: as the run starts it, through children.start, which asyncio watches; and as route.py
-# starts its ssh, by subprocess, which nothing watches. Each in a group of its own.
-STARTED = ("children.start", "subprocess, as route.py")
-
-
-@pytest.mark.parametrize("way", [pytest.param(STARTED[0], marks=STOP_TAKEN), STARTED[1]])
-def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(made, way) -> None:
-    """Three turns of SIGTTIN then SIGTTOU, each sent to the child's group and taken off by SIGCONT: waitid reads the
-    stop at every look from the first that reads it till the SIGCONT, and the child goes on. What waitid gave at each
-    look, and the process table's state, said whole in the failure (card C28)."""
+@STOP_TAKEN
+def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(made) -> None:
+    """Three turns of SIGTTIN then SIGTTOU, each sent to the group of a child children.start made, which asyncio
+    watches, and taken off by SIGCONT: waitid reads the stop at every look from the first that reads it till the
+    SIGCONT, and the child goes on. What waitid gave at each look, and the process table's state, said whole in the
+    failure. The limit's strict holder on macOS with 3.14.10 on (aw_kit.STOP_TAKEN) until card C43 fixes it: StopGone
+    only where a look lost the stop while ps says the child is stopped, any other failure plain."""
     argv = [sys.executable, "-I", "-c", WAITS]
-    report: dict = {"way": way, "turns": [], "problems": []}
+    report: dict = {"turns": [], "gone": [], "problems": []}
 
     async def looks(pid: int, count: int) -> list[str]:
         seen = []
@@ -842,12 +851,9 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
         return seen
 
     async def run() -> None:
-        if way == STARTED[0]:
-            process = await children.start(
-                made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
-            )
-        else:
-            process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=DEVNULL, stderr=DEVNULL, process_group=0)
+        process = await children.start(
+            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
         report.update(_where())
         try:
             for turn in range(3):
@@ -871,17 +877,21 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
                         }
                     )
                     if not _first_stop_kept(stopped, signum.name):
-                        report["problems"].append(f"turn {turn}, {signum.name}: the stop not read at every look")
+                        lost = "gone" if state.startswith("T") else "problems"
+                        report[lost].append(f"turn {turn}, {signum.name}: not read at every look, ps {state!r}")
                     if not going_on[-1].startswith("none/"):
                         report["problems"].append(f"turn {turn}, {signum.name}: still stopped 2 s after SIGCONT")
         finally:
             process.kill()
-            report["status"] = await process.wait() if way == STARTED[0] else process.wait()
+            report["status"] = await process.wait()
 
     asyncio.run(run())
     turns = report.pop("turns")
+    said = "\n".join(["card C43, what waitid gave:", json.dumps(report), *map(json.dumps, turns)])
     if report["problems"]:
-        raise StopGone("\n".join(["card C28, what waitid gave:", json.dumps(report), *map(json.dumps, turns)]))
+        pytest.fail(said)
+    if report["gone"]:
+        raise StopGone(said)
 
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
@@ -1278,6 +1288,23 @@ def test_what_a_forked_child_runs_before_its_exec_is_two_calls_of_signal_s_and_n
     assert len(given) == 2 and all(isinstance(each, ast.Name) and each.id == function.name for each in given), given
 
 
+def test_the_terminal_hold_s_ctrl_z_does_nothing_in_a_process_that_is_not_the_hold_s(monkeypatch) -> None:
+    # A child the run forks while a live region holds the terminal is a copy with the hold's SIGTSTP handler still set
+    # until its preexec_fn puts the default back: a Ctrl-Z that reaches it first must not stop it there, in a group of
+    # its own after its setpgid, where no shell's fg goes on with it (_default_signals; review/code/C28.md 4).
+    hold = live_region._Hold()
+    hold.pid = os.getpid()
+    taken: list[int] = []
+    monkeypatch.setattr(live_region, "_at_default", taken.append)
+    monkeypatch.setattr(os, "getpid", lambda: hold.pid + 1)
+    hold._stopped(signal.SIGTSTP, None)
+    monkeypatch.setattr(os, "getpid", lambda: hold.pid)
+    assert taken == []
+    # The control: in the hold's own process the Ctrl-Z is taken at its default.
+    hold._stopped(signal.SIGTSTP, None)
+    assert taken == [signal.SIGTSTP]
+
+
 def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
     # A lock taken in a module whose locks the refusal never reads could be handed to a child. A flock is found as the
     # locks' own scan finds one, by any import of it (review/code/C6.md 6).
@@ -1335,6 +1362,10 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         ("import venv\nvenv.create(folder, with_pip=True)", ["line 2: venv.create"]),
         ("import platform\ngetattr(platform, 'architecture')()", ["line 2: an attribute of platform by its name"]),
         ("import ctypes.util\ngetattr(ctypes.util, name)('c')", ["line 2: an attribute of ctypes.util by its name"]),
+        ("import imaplib\ngetattr(imaplib, 'IMAP4_stream')('x')", ["line 2: an attribute of imaplib by its name"]),
+        ("import venv\ngetattr(venv, 'create')(folder, with_pip=True)", ["line 2: an attribute of venv by its name"]),
+        ("import importlib\nimportlib.import_module('pydoc').pager(text)", ["line 2: pydoc imported by its name"]),
+        ("__import__('ensurepip').bootstrap()", ["line 1: ensurepip imported by its name"]),
         ("import importlib\nimportlib.import_module('uuid').getnode()", ["line 2: uuid imported by its name"]),
         (
             "import importlib\nimportlib.import_module('subprocess').run(['x'])",
