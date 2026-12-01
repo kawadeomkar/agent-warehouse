@@ -91,6 +91,14 @@ def _checkout(where: Path, *, worktree: bool = False) -> Path:
     return where
 
 
+def _agent_warehouse(where: Path, *, worktree: bool = False) -> Path:
+    """A checkout of agent-warehouse: a checkout that holds this program's own fleet/paths.py."""
+    _checkout(where, worktree=worktree)
+    (where / "lib" / "claude_vm" / "fleet").mkdir(parents=True)
+    (where / "lib" / "claude_vm" / "fleet" / "paths.py").write_text("")
+    return where
+
+
 def _release(data: Path, version: str = "v3.0.0") -> Path:
     """A program root that is an installed release: a clone of its tag, with release.json, in the data folder's
     releases/."""
@@ -561,7 +569,8 @@ def test_fleet_home_naming_its_own_home_is_no_pointer(tmp_path) -> None:
 
 def _installed_fleet(tmp_path: Path) -> None:
     """The installed program's fleet, made by the program's own writers in the test's own home: its record, a setting,
-    its vault sealed to its key in the data folder, and the fleet's lock held once in its state folder."""
+    its vault sealed to its key in the data folder, and the fleet's lock held once in its state folder; and a host's
+    folder and a job's, each with a file."""
     environ = _environ(tmp_path)
     where = paths.home(_release(_installed(tmp_path)[2]), environ)
     record.write(where, record.first(record.new_id()))
@@ -569,6 +578,9 @@ def _installed_fleet(tmp_path: Path) -> None:
     sealed.create(where, vaultkey.make_key(paths.key_file(where)))
     with locks.exclusive(paths.state(where), "aw vault --rotate"):
         pass
+    for folder in (paths.fleet_dir(where) / paths.HOSTS / "pve", paths.jobs_dir(where) / "0123456789abcdef"):
+        folder.mkdir(parents=True)
+        (folder / "kept").write_text("kept\n")
 
 
 def _sums(*folders: Path) -> dict[str, str]:
@@ -588,6 +600,9 @@ LINKED = [
     pytest.param(".aw/state", "state", "", id="state-to-the-installed-state-folder"),
     pytest.param(".aw", "data", "", id="aw-to-the-installed-data-folder"),
     pytest.param(".aw/vault-key", "data", "vault-key", id="key-to-the-installed-key"),
+    pytest.param(".aw/fleet/hosts", "config", "fleet/hosts", id="hosts-to-the-installed-hosts"),
+    pytest.param(".aw/fleet/hosts/pve", "config", "fleet/hosts/pve", id="a-host-to-an-installed-host"),
+    pytest.param(".aw/state/jobs", "state", "jobs", id="jobs-to-the-installed-jobs"),
 ]
 
 
@@ -595,19 +610,18 @@ LINKED = [
 def test_a_checkout_s_aw_linked_into_the_installed_program_s_folders_is_refused_before_a_read(
     tmp_path, link, folder, below
 ) -> None:
-    """X48 (F19, F20, X6, X7): a checkout's .aw, or a name at its top, made a link into the installed program's home,
-    state or data folder read its fleet, opened its vault with its key and put a run's job and lock in its state folder,
-    with no word. A way from one fleet to another is fleet_home, which the folder records: the link is refused in one
-    sentence that names it and that way, by the file system's identity, before any client.yml is read (the installed
-    one here would be refused for its own reason), and so before any verb reads a fleet or makes a job or a lock."""
+    """X48 (F19, F20, X6, X7): a checkout's .aw, a name at its top, or its hosts or jobs (review 211, 4), made a link
+    into the installed program's folders read its fleet, opened its vault with its key and put a run's job and lock in
+    its state folder, unsaid. fleet_home is the way, which the folder records: the link is refused in one sentence that
+    names it and that way, by the file system's identity, before any client.yml is read (the installed one here would
+    be refused for its own reason), and so before any verb reads a fleet or makes a job or a lock."""
     _installed_fleet(tmp_path)
     config, state, data = _installed(tmp_path)
     (config / "client.yml").write_text("fleet_home: [read, and, refused]\n")
     before = _sums(config, state, data)
     assert {str(config / "fleet" / "vault.age"), str(state / "locks" / "fleet"), str(data / "vault-key")} <= set(before)
     program = _checkout(tmp_path / "checkout")
-    if link != ".aw":
-        (program / ".aw").mkdir()
+    (program / link).parent.mkdir(parents=True, exist_ok=True)
     top = {"config": config, "state": state, "data": data}[folder]
     (program / link).symlink_to(top / below if below else top)
     whose = {"config": "the installed program's home", "state": "the installed program's state folder"}.get(
@@ -631,7 +645,7 @@ def test_a_checkout_s_aw_linked_into_the_installed_program_s_folders_is_refused_
 def test_a_checkout_s_aw_linked_into_another_checkout_s_home_is_refused_and_fleet_home_reaches_it(tmp_path) -> None:
     """A new worktree has no fleet and changes nothing until init runs there (N-23 C-1): its .aw linked to the first
     checkout's, or its fleet/ to that one's fleet/, would drive the first checkout's fleet unsaid. fleet_home does."""
-    first = _checkout(tmp_path / "first")
+    first = _agent_warehouse(tmp_path / "first")
     (first / ".aw" / "fleet").mkdir(parents=True)
     second = _checkout(tmp_path / "second", worktree=True)
     client = second / ".aw" / "client.yml"
@@ -689,6 +703,165 @@ def test_fleet_home_still_reaches_the_installed_home_and_a_link_to_a_folder_of_n
         data / "vault-key",
         program / ".aw" / "client.yml",
     )
+
+
+def _refusal(program: Path, environ: dict) -> str:
+    with pytest.raises(paths.Refused) as refused:
+        paths.home(program, environ)
+    return str(refused.value)
+
+
+def test_another_checkout_s_home_is_told_at_each_hop_of_a_link_by_its_identity(tmp_path) -> None:
+    """Review 211, 1 (P1): the first checkout's .aw a link to a folder of no home is its own, but a worktree's .aw, or
+    its fleet/ or state/, linked through that .aw shares the first's fleet, state and key unsaid, though the last real
+    path holds no .aw. Each hop of a link is read from the real folder it is in, and a hop that is another checkout's
+    .aw, by its identity, is refused."""
+    first = _agent_warehouse(tmp_path / "first")
+    kept = tmp_path / "kept" / "fleet-home"
+    for name in ("fleet", "state"):
+        (kept / name).mkdir(parents=True)
+    (first / ".aw").symlink_to(kept)
+    assert paths.home(first, _environ(tmp_path)).state == first / ".aw" / "state"
+    second = _checkout(tmp_path / "second", worktree=True)
+    client = second / ".aw" / "client.yml"
+    way = f"so take it out; to drive that fleet from this checkout, write fleet_home: {first / '.aw'} in {client}"
+    (second / ".aw").symlink_to(first / ".aw")
+    assert _refusal(second, _environ(tmp_path)) == (
+        f"{second / '.aw'} is a link to {kept}, the home of the checkout {first}: a checkout's .aw reaches no other"
+        f" home through a link, {way}"
+    )
+    (second / ".aw").unlink()
+    (second / ".aw").mkdir()
+    for name in ("fleet", "state"):
+        (second / ".aw" / name).symlink_to(first / ".aw" / name)
+        assert _refusal(second, _environ(tmp_path)) == (
+            f"{second / '.aw' / name} is a link to {kept / name}, inside {first / '.aw'}, the home of the checkout"
+            f" {first}: a checkout's .aw reaches no other home through a link, {way}"
+        )
+        (second / ".aw" / name).unlink()
+    (second / ".aw" / "state").symlink_to("../../first/.aw/state")
+    assert _refusal(second, _environ(tmp_path)).endswith(way)
+    (second / ".aw" / "state").unlink()
+    assert paths.home(second, _environ(tmp_path)).state == second / ".aw" / "state"
+
+
+def test_another_checkout_s_home_spelled_in_another_case_is_its_home(tmp_path) -> None:
+    """Review 211, 1: on a disk that ignores case, first/.AW is first/.aw, so a link to it is refused as one to it."""
+    if not _ignores_case(tmp_path):
+        pytest.skip("the disk here tells names apart by their case (macOS's half: A18's engine job)")
+    first = _agent_warehouse(tmp_path / "first")
+    (first / ".aw" / "fleet").mkdir(parents=True)
+    second = _checkout(tmp_path / "second", worktree=True)
+    (second / ".aw").symlink_to(first / ".AW")
+    assert f", the home of the checkout {first}: " in _refusal(second, _environ(tmp_path))
+
+
+def test_aw_home_naming_a_checkout_s_aw_is_held_as_the_checkout_is_and_so_is_the_agents_server_s_run(
+    tmp_path,
+) -> None:
+    """Review 211, 2 (P2): aw mcp registers a checkout's .aw as the fleet's home, and every run of the agents' server
+    takes it as AGENT_WAREHOUSE_HOME: a .aw linked to the installed home after the registration took its state folder
+    and key, unsaid. Where the variable names a checkout's .aw, that .aw is held as the checkout's road holds it."""
+    from claude_vm.cli import mcp_serve
+    from claude_vm.mcp.config import Config
+
+    _installed_fleet(tmp_path)
+    config, state, data = _installed(tmp_path)
+    before = _sums(config, state, data)
+    program = _agent_warehouse(tmp_path / "checkout")
+    (program / ".aw").symlink_to(config)
+    sentence = (
+        f"{program / '.aw'} is a link to {config}, the installed program's home: a checkout's .aw reaches no other home"
+        f" through a link, so take it out; to drive that fleet from this checkout, write fleet_home: {config} in"
+        f" {program / '.aw' / 'client.yml'}"
+    )
+    assert _refusal(program, _environ(tmp_path, **{VARIABLE: str(program / ".aw")})) == sentence
+    registered = mcp_serve.Registered(str(program / "aw"), str(program / ".aw"), str(program / ".aw" / "state"))
+    told = Config(program, "python3", "just", "uv", "/usr/bin:/bin", str(tmp_path / "user"))
+    run = mcp_serve.Program(registered).env(told, {})
+    assert run[VARIABLE] == str(program / ".aw")
+    assert _refusal(program, run) == sentence
+    assert _sums(config, state, data) == before
+    (program / ".aw").unlink()
+    (program / ".aw").mkdir()
+    assert paths.home(program, run).state == program / ".aw" / "state"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.symlink_to(config)
+    assert paths.home(program, _environ(tmp_path, **{VARIABLE: str(elsewhere)})).state == state
+
+
+def test_the_installed_home_linked_to_a_checkout_s_real_aw_is_one_fleet_that_two_programs_drive(tmp_path) -> None:
+    """Review 211, 3 (P4): only a place that is, or goes through, a link is refused. The installed home made a link to
+    a checkout's real .aw is one fleet that both programs drive, sharing its state folder and key, and fleet_home
+    naming it passes; a checkout kept inside the installed data folder, its .aw a real folder, keeps its own."""
+    config, state, data = _installed(tmp_path)
+    program = _checkout(tmp_path / "checkout")
+    (program / ".aw" / "fleet").mkdir(parents=True)
+    config.parent.mkdir(parents=True)
+    config.symlink_to(program / ".aw")
+    shared = (program / ".aw", state, data / "vault-key")
+    where = paths.home(program, _environ(tmp_path))
+    assert (where.root, where.state, where.key_file, where.pointer) == (*shared, None)
+    installed = paths.home(_release(data), _environ(tmp_path))
+    assert (installed.state, installed.key_file) == shared[1:]
+    (program / ".aw" / "client.yml").write_text(f"fleet_home: {config}\n")
+    assert paths.home(program, _environ(tmp_path)).state == state
+    inner = _checkout(data / "kept" / "checkout")
+    (inner / ".aw").mkdir()
+    where = paths.home(inner, _environ(tmp_path))
+    assert (where.root, where.state, where.key_file) == (
+        inner / ".aw",
+        inner / ".aw" / "state",
+        inner / ".aw" / "vault-key",
+    )
+
+
+def test_a_aw_in_a_project_that_is_no_checkout_of_agent_warehouse_is_no_checkout_s_home(tmp_path) -> None:
+    """Review 211, 5 (P5): a .aw folder kept in a project of the person's own, a justfile and a .git but no
+    agent-warehouse, is a folder of no home, so a .aw linked to it is the checkout's own; once that project is a
+    checkout of agent-warehouse, the same link is refused."""
+    project = _checkout(tmp_path / "project")
+    (project / ".aw" / "fleet").mkdir(parents=True)
+    program = _checkout(tmp_path / "checkout")
+    (program / ".aw").symlink_to(project / ".aw")
+    where = paths.home(program, _environ(tmp_path))
+    assert (where.root, where.state) == (program / ".aw", program / ".aw" / "state")
+    (project / "lib" / "claude_vm" / "fleet").mkdir(parents=True)
+    (project / "lib" / "claude_vm" / "fleet" / "paths.py").write_text("")
+    assert _refusal(program, _environ(tmp_path)).startswith(
+        f"{program / '.aw'} is a link to {project / '.aw'}, the home of the checkout {project}: "
+    )
+
+
+def test_this_checkout_is_told_by_its_identity_however_its_root_is_spelled(tmp_path) -> None:
+    """Review 211, 6: a link in a checkout's .aw to its own .aw passes this checkout's .aw at a hop, and that is no
+    other checkout's, though the program's root is spelled by a link to it: told by identity, never by text."""
+    program = _agent_warehouse(tmp_path / "checkout")
+    (program / ".aw" / "state-kept").mkdir(parents=True)
+    (program / ".aw" / "state").symlink_to(program / ".aw" / "state-kept")
+    spelled = tmp_path / "spelled"
+    spelled.symlink_to(program)
+    assert paths.home(spelled, _environ(tmp_path)).root == spelled / ".aw"
+    assert paths.home(spelled, _environ(tmp_path, **{VARIABLE: str(spelled / ".aw")})).root == spelled / ".aw"
+
+
+def test_the_fleet_home_line_the_refusal_names_is_read_back_whole_where_its_path_holds_a_comment_mark(tmp_path) -> None:
+    """Review 211, 7 (P7): a fleet_home line whose path holds " #" is read up to the #, so the line the sentence names,
+    written as said, made a new home there. The sentence quotes it where a plain value would not be read back whole."""
+    user = tmp_path / "my #1" / "user"
+    environ = {"HOME": str(user)}
+    config = user / ".config" / "agent-warehouse"
+    (config / "fleet").mkdir(parents=True)
+    program = _checkout(tmp_path / "checkout")
+    (program / ".aw").symlink_to(config)
+    client = program / ".aw" / "client.yml"
+    said = _refusal(program, environ)
+    assert said.endswith(f"write fleet_home: '{config}' in {client}")
+    (program / ".aw").unlink()
+    (program / ".aw").mkdir()
+    client.write_text(said.rpartition("write ")[2].rpartition(f" in {client}")[0] + "\n")
+    where = paths.home(program, environ)
+    assert (where.root, where.state) == (config, user / ".local" / "state" / "agent-warehouse")
 
 
 # ---------------------------------------------------------------- reads only ----
