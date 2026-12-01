@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import io
+import json
 import re
 import select
 import signal
@@ -527,6 +528,25 @@ def test_the_record_keeps_a_vm_not_yet_made_in_making_and_its_join_moves_it_to_i
         assert ended["machine_outcomes"][ALPHA] == {"outcome": "succeeded", "stage": "provision", "why": "ready"}
         assert ended["names"] == {ALPHA: "alpha"} and MADE not in repr(ended)
         assert [event.kind for event in heard].count("join") == 1
+
+
+def test_a_field_of_the_record_another_hand_left_of_another_type_is_read_as_empty_by_each_change(home) -> None:
+    """What the record keeps of the run's machines is job.py's own to write, so each change reads `making`, `names`,
+    `machines`, `next` and `machine_outcomes` as the type it writes them (`as_mapping`, `as_list`), as `cloning` and
+    `unended` read theirs: a field another hand left of another type is read as empty and written anew, and the run's
+    event never fails on it, nor walks a text as a list of NEXT STEPS lines."""
+    with _job() as made:
+        record = json.loads(made.record.read_text())
+        damaged = {"making": 5, "names": "x", "machines": 7, "next": "ab", "machine_outcomes": [1]}
+        made.record.write_text(json.dumps({**record, **damaged}))
+        made.emit("stage", MADE, "provision", name="alpha")
+        made.emit("next", MADE, "aw login alpha --only claude", matter="claude")
+        made.emit("end", BETA, "ready", outcome="succeeded")
+        made.emit("join", ALPHA, MADE)
+        after = _read_back(made)
+        assert [after[field] for field in ("machines", "making", "names")] == [[ALPHA], {}, {ALPHA: "alpha"}]
+        assert after["next"] == [{"machine": ALPHA, "matter": "claude", "line": "aw login alpha --only claude"}]
+        assert after["machine_outcomes"] == {BETA: {"outcome": "succeeded", "stage": None, "why": "ready"}}
 
 
 def test_a_vm_that_ended_before_its_join_moves_its_outcome_and_one_never_joined_stays_under_its_stand_in(home) -> None:

@@ -115,10 +115,10 @@ def _usable(pid: object) -> bool:
     return isinstance(pid, int) and not isinstance(pid, bool) and pid > 1
 
 
-def _recorded(job: jobs.Job, jobs_dir: Path) -> tuple[dict, dict]:
-    stop = {"by": BY, "at": time.time(), "terminal": _terminal(), "pid": os.getpid()}
+def _recorded(job: jobs.Job, jobs_dir: Path) -> tuple[jobs.Record, dict[str, object]]:
+    stop: dict[str, object] = {"by": BY, "at": time.time(), "terminal": _terminal(), "pid": os.getpid()}
 
-    def change(record: dict) -> dict:
+    def change(record: jobs.Record) -> jobs.Record:
         if record.get("stop") or record.get("outcome") in jobs.OUTCOMES or not _usable(record.get("pid")):
             return record
         return {**record, "stop": stop} if jobs.lock_held(job) else record
@@ -134,7 +134,7 @@ def _recorded(job: jobs.Job, jobs_dir: Path) -> tuple[dict, dict]:
         raise listing.Refused(f"error: job {job.id}'s stop cannot be recorded: {_why(error)}") from None
 
 
-def _withdrawn(job: jobs.Job, stop: dict) -> None:
+def _withdrawn(job: jobs.Job, stop: dict[str, object]) -> None:
     try:
         job._change(lambda record: {**record, "stop": None} if record.get("stop") == stop else record)
     except (jobs.Gone, OSError):
@@ -202,9 +202,10 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
         not record.get("stop") or record.get("outcome") in jobs.OUTCOMES or not _usable(record.get("pid"))
     ):
         return _not_stopped(job, jobs_dir)
-    pid = int(record["pid"])
+    pid = record["pid"]
+    assert isinstance(pid, int)
     try:
-        remembered = proc.snapshot(pid)
+        remembered: dict[int, str] = proc.snapshot(pid)
     except proc.Blind as error:
         print(UNSEEN.format(id=job.id, why=_why(error)), file=sys.stderr)
         remembered = {}

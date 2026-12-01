@@ -75,7 +75,7 @@ def _inside(path: Path, folder: Path) -> bool:
     return os.path.dirname(os.path.realpath(path)) == os.path.realpath(folder)
 
 
-def _entries(folder: Path) -> list[os.DirEntry]:
+def _entries(folder: Path) -> list[os.DirEntry[str]]:
     try:
         with os.scandir(folder) as found:
             return list(found)
@@ -110,7 +110,7 @@ def _logs(log_dir: Path, days: int, now: float, pruned: Pruned) -> None:
         pruned.logs.append(path)
 
 
-def _age(job: jobs.Job, record: dict, folder: os.stat_result) -> float:
+def _age(job: jobs.Job, record: jobs.Record, folder: os.stat_result) -> float:
     """When the job last did anything: its end, else its record's last change, else its folder's."""
     ended = record.get("ended")
     if isinstance(ended, (int, float)) and not isinstance(ended, bool):

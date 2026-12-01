@@ -90,11 +90,11 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Set
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
@@ -191,8 +191,9 @@ class _Threads(ThreadPoolExecutor):
         self._numbers = itertools.count(1)
         self._shut = False
 
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future:
-        future: Future = Future()
+    @override
+    def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
+        future: Future[T] = Future()
         with self._guard:
             if self._shut:
                 raise RuntimeError("cannot schedule new futures after shutdown")
@@ -208,7 +209,9 @@ class _Threads(ThreadPoolExecutor):
             raise
         return future
 
-    def _call(self, future: Future, fn: Callable[..., Any], args: tuple, kwargs: dict) -> None:
+    def _call[T](
+        self, future: Future[T], fn: Callable[..., T], args: tuple[object, ...], kwargs: dict[str, object]
+    ) -> None:
         # A thread starts with its maker's mask, which a call made while the run's thread holds the interrupts off (its
         # close) would carry into every program it starts: none blocked, before anything of the call runs.
         signal.pthread_sigmask(signal.SIG_SETMASK, ())
@@ -229,6 +232,7 @@ class _Threads(ThreadPoolExecutor):
         with self._guard:
             return len(self._calling)
 
+    @override
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
         """No call is taken from now on; none still running is waited for, whatever wait says."""
         with self._guard:
@@ -376,7 +380,7 @@ def asked_line(program: str) -> str:
     return said + ASKED_BY_SSH if program == children.SSH else said
 
 
-def _terminal() -> tuple[int, list] | None:
+def _terminal() -> tuple[int, list[int | list[bytes | int]]] | None:
     """Standard input's terminal settings as the run found them, to put back at its end; None for no terminal, and for
     a run started in the background, where the settings are the shell's own of the moment, never the run's to put
     back."""
@@ -391,7 +395,7 @@ def _terminal() -> tuple[int, list] | None:
     return None
 
 
-def _put_back(found: tuple[int, list] | None, discard: bool) -> None:
+def _put_back(found: tuple[int, list[int | list[bytes | int]]] | None, discard: bool) -> None:
     """The terminal's settings as the run found them, the echo among them, after the run's last words: where anything
     changed them, drained (TCSADRAIN), so that the terminal has read those words first; and for a run a Ctrl-C or the
     ladder stopped (discard), flushed (TCSAFLUSH) whatever they are, so that the keys typed meanwhile and not read are
@@ -502,7 +506,7 @@ class _Ladder:
         except BaseException:
             self.loop.close()
             raise
-        self.task: asyncio.Task | None = None
+        self.task: asyncio.Task[int | None] | None = None
         self.interrupts = 0
         # Why the person's answer ended the run, where the body said so (Context.decline).
         self.declined: str | None = None
@@ -532,7 +536,7 @@ class _Ladder:
         self.blind: list[str] = []
         # The children the terminal stopped that were said and ended, and the task that looks for them.
         self.asked: set[children.Child] = set()
-        self.watching: asyncio.Task | None = None
+        self.watching: asyncio.Task[None] | None = None
         # A detached run's limit, in seconds, and whether the run was stopped at it.
         self.limit: float | None = None
         self.limited = False
@@ -952,7 +956,7 @@ class _Ladder:
     async def _body(self, body: Body) -> int | None:
         return await body(self.ctx)
 
-    def run(self, body: Body, mask: set[signal.Signals] | None, limit: float | None = None) -> int:
+    def run(self, body: Body, mask: Set[int] | None, limit: float | None = None) -> int:
         found = _terminal()
         # The body called inside its task: whatever it raises, even as it is called, is the run's to end on.
         self.task = self.loop.create_task(self._body(body))
@@ -1032,7 +1036,7 @@ def _never_began(job: jobs.Job, error: BaseException) -> None:
         error.add_note(left)
 
 
-def run(job: jobs.Job, body: Body, *, mask: set[signal.Signals] | None = None, limit: float | None = None) -> int:
+def run(job: jobs.Job, body: Body, *, mask: Set[int] | None = None, limit: float | None = None) -> int:
     """body run in this process, on one asyncio loop, with a Context for job, which this process made; ended as the
     ladder says, and its exit status: 0, the status the body returned, or 130 for a run a person cancelled. A run ended
     by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says
