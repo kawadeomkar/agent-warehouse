@@ -94,7 +94,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw, searched_for
-from aw_machine import Machine, filed, machine, ssh_stand_in, target, unrouted
+from aw_machine import Machine, filed, machine, ssh_stand_in, target, unbounded, unrouted
 from fleet_fixture import mark_pool, refusing_ssh, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
@@ -2036,7 +2036,7 @@ def _offering(fake: Fake, person: _Person, job, host: Machine, typed: engine_ini
 
 def _ran(host: Machine) -> list[str]:
     """Each command root SSH ran on host, as the runner hands it to ssh: one word, its last."""
-    return [call["argv"][-1] for call in host.calls()]
+    return [unbounded(call["argv"][-1]) for call in host.calls()]
 
 
 def _state_of(host: Machine, **changes: object) -> dict:

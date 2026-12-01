@@ -81,6 +81,8 @@ HOST = "pve"
 ADDRESS = "203.0.113.10"
 # How long the trials' task and remote commands sleep: far past every wait here.
 ASLEEP = 600
+# The far end's bound of the ssh step (runner.bounded): past the first of T-1's samples, short of the second.
+BOUND = 25
 # When T-1 reads the process table, in seconds after the run's end began: at once, at the Ctrl-C's grace
 # (attached.STOP_GRACE), and once the grace and the kill's settle (attached.SETTLE) have both passed.
 SAMPLES = (1, 30, 36)
@@ -170,7 +172,11 @@ async def started(ctx):
         )
         waits.append(asyncio.ensure_future(playing))
     if "ssh" in kinds:
-        command = [*words, "--", "127.0.0.1", there + "echo up; exec sleep " + str(config["asleep"])]
+        # Bounded at its far end as the SSH runner bounds a step (runner.bounded), by BOUND seconds.
+        import shlex
+
+        asleep = ["sh", "-c", "echo up; exec sleep " + str(config["asleep"])]
+        command = [*words, "--", "127.0.0.1", there + shlex.join(runner.bounded(asleep, config["bound"]))]
         process = await children.start(
             ctx.job, command, children.GROUP, dict(os.environ), DEVNULL, PIPE, PIPE, children.SSH
         )
@@ -704,6 +710,7 @@ def _children(folder: Path, sshd: Sshd | None, tasks: list[tuple[str, float]], k
         "known": str(known),
         "connection": connection,
         "asleep": ASLEEP,
+        "bound": BOUND,
     }
     if sshd is not None:
         given.update(ssh=sshd.words(), ssh_forward=sshd.words(forward=True), there=sshd.there)
@@ -933,6 +940,9 @@ def test_t1_what_each_end_of_an_attached_run_leaves_of_its_real_children(
         }
     )
     assert record is not None, said
+    # The ssh step's far end, which no end of the run reaches (experiment 37), ends by its own bound there.
+    assert any(row["command"].startswith("timeout ") for row in samples["1"]["far end"]), samples["1"]
+    assert not [row for row in samples["30"]["far end"] if row["command"].startswith("timeout ")], samples["30"]
     if ending == "SIGKILL":
         assert record["state"] == "lost" and record["outcome"] is None, record
         assert not samples["1"]["a changing run holds the fleet's lock"], samples["1"]

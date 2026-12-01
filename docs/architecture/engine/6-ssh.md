@@ -163,10 +163,17 @@ run ends its child's group too.
   that failed, but not the other way: a connection lost after the line was printed and before it arrived reads as one
   never made, so a second try would be no safer, while every command line would grow a word of the login shell's and
   `Silent` would bound the login alone; so there is none.
-- **The local `ssh` is ended, never the command on the machine.** A breach, a cancel and a held child's `end()` end the
-  `ssh` here: with no terminal on the session, `sshd` sends the command no signal, so one that neither reads its input
-  nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, as under today's Ansible. A caller whose command
-  changes something bounds it on the machine (`timeout`) or reads its state again.
+- **The local `ssh` is ended, never the command on the machine; its own limit ends it there.** A breach, a cancel and a
+  held child's `end()` end the `ssh` here: with no terminal on the session, `sshd` sends the command no signal, so one
+  that neither reads its input nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, and after every end of
+  its run, the run's `kill -9` included, under the shared master's session or, once its connection has gone, under init
+  (experiment 37). So `run` bounds each command at its far end by its own limit, `timeout <seconds>` around it, and
+  `hold` by its deadline where it has one (`runner.bounded`), as a forward is bounded by its far end's `sleep`; the
+  seconds are rounded up, so the local end, which started first, is ended first and is what the caller sees. A remote
+  terminal (`-tt`), which would end the far end with its client, is not the way: `RequestTTY=no` was chosen against it.
+  A step a stopped run leaves may so finish on the machine within its limit, and the run's stopping line says so
+  ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). A caller whose command changes
+  something still reads the machine's state again before it tries the machine again.
 
 **A held child.** The sign-ins hold their own `ssh` children, and so do a helper call where `sudo` is handed a
 password and a save's `tar` ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
