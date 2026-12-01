@@ -137,9 +137,10 @@ environment, a sync of a virtualenv of the person's own with `--inexact` and no 
 names, which the `justfile`'s holds equal; then git's pre-commit hook, as `just init` puts it, but nowhere where
 `core.hooksPath` is set. It installs no Galaxy collection and moves nothing of 1.x. A virtualenv of the person's own
 below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
-`just install`'s sentence, and `tools/aw` refuses an interpreter below it before it imports anything of the checkout's,
-in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
-not exist yet, saying so on standard error before it runs the program; for `aw install --lock`, which writes `uv.lock`
+`just install`'s sentence, before `tools/env-run --bin` refuses it in the words of `just install`, and `tools/aw` refuses
+an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
+not exist yet, saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
+away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
 and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
