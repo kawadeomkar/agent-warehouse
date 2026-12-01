@@ -85,7 +85,7 @@ RAN = "agent-warehouse: sudo ran the shell"
 GO = "agent-warehouse: the shell was given its word, and runs the command"
 HELD = "agent-warehouse: the shell was not given its word, and ran nothing"
 ASKED_NONE = "sudo asked for no password this time, so the shell read the password's line in place of its word"
-LATE = "sudo took longer than {:g} s to run the shell with the password, so it read its input's end, not its word"
+LATE = "sudo took longer than {:d} s to run the shell with the password, so it read its input's end, not its word"
 # sudo's refusal under -n where it wants a password, a line of its standard error as each sudo a machine may run says
 # it: sudo 1.9's (M-2, section 4: under a rule that asks one, and where the account has no rule at all, which only the
 # password tells apart), and sudo-rs's, Ubuntu's sudo from 25.10, by either of the names it says itself by.
@@ -166,6 +166,11 @@ class Password:
         self._taken = False
         # The first send's, while it is under way: an asyncio future, done once it is settled.
         self._settling = None
+
+    @property
+    def taken(self) -> bool:
+        """Whether sudo ran the program with it, so that calls side by side send it without waiting."""
+        return self._taken
 
     @property
     def refused(self) -> bool:
@@ -660,5 +665,5 @@ def _handed(session: _Session, result: runner.Result, password: Password) -> run
         password._settled(True)
         return dataclasses.replace(result, lines=kept[at + 1 :])
     if lines[at : at + 1] == (HELD,) or isinstance(result, runner.Done):
-        return NotRun(ASKED_NONE if session.let_in else LATE.format(session.wait), sudo=False)
+        return NotRun(ASKED_NONE if session.let_in else LATE.format(math.floor(session.wait)), sudo=False)
     return dataclasses.replace(result, lines=kept[at:])
