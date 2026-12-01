@@ -138,8 +138,9 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/engine/fleet.py": 38,
     # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
     # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them; each clone's
-    # VMID written into the run's job record, and a lost run's clone waited for at its VMID (card G24).
-    "lib/claude_vm/engine/create.py": 33,
+    # VMID written into the run's job record, taken out where Proxmox refused it, and the clone of a run that no longer
+    # runs waited for at its VMID (card G24, review 182).
+    "lib/claude_vm/engine/create.py": 36,
     # A VM deleted: read, owned again and looked for in the listing at its VMID; one started for its save waits for its
     # address by it, and is read at it before it is stopped again (G13).
     "lib/claude_vm/engine/destroy.py": 11,
@@ -158,8 +159,9 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/mcp/confirm.py": 4,
     "lib/claude_vm/refs.py": 3,
     "lib/claude_vm/run/model.py": 4,
-    # A run's job record keeps each clone it sends by its VMID and node, for the run that finds it lost (card G24).
-    "lib/claude_vm/runs/job.py": 6,
+    # A run's job record keeps each clone it sends by its VMID and node, for a later run to find it by, and takes out
+    # one Proxmox refused at that VMID (card G24, review 182).
+    "lib/claude_vm/runs/job.py": 9,
     # The kinds of host, as literal data, each naming its own settings once by design: the resolver, just host and just
     # status read them there. With them, the internals made from the run's host that no settings file may set, the
     # two that say how its certificate is checked among them.

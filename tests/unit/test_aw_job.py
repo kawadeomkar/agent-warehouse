@@ -252,6 +252,20 @@ def test_a_clone_is_recorded_before_it_is_sent_and_its_upid_once_it_answers(jobs
         with pytest.raises(ValueError):
             made.cloning(name, vmid=vmid, node=node, upid=given)
     assert made.read() == before
+    # Only cloning() writes the field, with its checks: never update.
+    with pytest.raises(ValueError, match="by Job.cloning alone"):
+        made.update(cloning={"delta": {"vmid": "no"}})
+    assert made.read() == before
+
+
+def test_a_clone_proxmox_refused_is_taken_out_of_the_record_where_it_names_that_vmid(jobs_dir, made) -> None:
+    made.cloning("delta", vmid=9001, node="pve")
+    made.cloning("echo", vmid=9002, node="pve")
+    made.uncloned("delta", 9005)
+    assert sorted(made.read()["cloning"]) == ["delta", "echo"]
+    made.uncloned("delta", 9001)
+    made.uncloned("nothing", 9001)
+    assert list(made.read()["cloning"]) == ["echo"] and made.read()["cloning"]["echo"]["vmid"] == 9002
 
 
 def test_a_job_is_a_folder_of_its_own_its_files_kept_to_the_owner(jobs_dir, made) -> None:
@@ -491,6 +505,7 @@ def test_only_the_run_that_made_a_job_emits_listens_or_drops(jobs_dir, home) -> 
             lambda: found.emit("report", "alpha", "x"),
             lambda: found.listen(print),
             lambda: found.cloning("alpha", vmid=9001, node="pve"),
+            lambda: found.uncloned("alpha", 9001),
         ):
             with pytest.raises(RuntimeError, match="not this process's"):
                 act()
