@@ -62,7 +62,8 @@ from claude_vm.ssh import runner
 # The settings this step reads, by name: the role's options passed through, each with the role's own default where
 # none is set (held equal to roles/claude_code/defaults/main.yml by tests/unit/test_aw_claude_settings.py), and the
 # rows; the vault's key is claude_settings.SECRET.
-OPTIONS = {"claude_code_install_method": "native", "claude_code_remote_control_service": "claude-remote-control"}
+SERVICE = "claude_code_remote_control_service"
+OPTIONS = {"claude_code_install_method": "native", SERVICE: "claude-remote-control"}
 ROWS = (
     "claude_code_remote_control",
     "claude_code_remote_control_name",
@@ -141,6 +142,11 @@ def remote_control_wanted(settings: Mapping[str, object]) -> bool:
     """Whether Remote Control is wanted on the machine: claude_code_remote_control, and no Anthropic API key set
     (today's claude_code_remote_control_wanted). The one place it is decided."""
     return settings.get("claude_code_remote_control") is True and claude_settings.api_key(settings) is None
+
+
+def unit(settings: Mapping[str, object]) -> str:
+    """The name of Remote Control's systemd unit: the setting SERVICE's where it is set, else the role's default."""
+    return str(settings.get(SERVICE) or OPTIONS[SERVICE])
 
 
 def blockers(on_disk: Mapping[str, object]) -> list[str]:
