@@ -47,7 +47,7 @@ from typing import NamedTuple
 
 import harness
 import pytest
-from aw_kit import STOP_UNSEEN, environment
+from aw_kit import STOP_UNSEEN, StopUnseen, environment
 from harness import REPO
 from test_processes import HOLDS, _by_argv, _until
 
@@ -239,6 +239,16 @@ if way == "ladder-callback":
         raise RuntimeError("the ladder's own callback failed")
 
     attached._Ladder.stop = failing_stop
+if way == "ladder-grace":
+    # The grace's end, one of the ladder's own callbacks, run by the loop at its deadline, failing once it has done its
+    # work (review/code/C26.md 3).
+    grace_over = attached._Ladder.grace_over
+
+    def failing_grace_over(self):
+        grace_over(self)
+        raise RuntimeError("the grace's end failed")
+
+    attached._Ladder.grace_over = failing_grace_over
 if way == "imports":
     # Every module the ladder's handler asks for, by name, and those of them not yet imported when the ladder set the
     # handler, written to the file imported once each handler returns.
@@ -528,6 +538,30 @@ async def suspended(ctx):
         await asyncio.sleep(600)
 
 
+async def held_open(ctx):
+    # An asynchronous generator the body leaves suspended, whose finally, at the run's close, waits while the file hold
+    # is there, with a mark once it has begun.
+    try:
+        yield
+    finally:
+        mark(folder / "closing-generator", repr(time.time()))
+        while (folder / "hold").exists():
+            await asyncio.sleep(0.05)
+
+
+async def swallows_and_holds(ctx, said):
+    # A body that swallows its cancel, leaving a generator suspended for the close.
+    generator = held_open(ctx)
+    await generator.__anext__()
+    KEPT.append(generator)
+    say(said)
+    while True:
+        try:
+            await asyncio.sleep(600)
+        except asyncio.CancelledError:
+            (folder / "swallowed").write_text("again")
+
+
 async def closes(ctx, said):
     generator = suspended(ctx)
     await generator.__anext__()
@@ -564,6 +598,8 @@ async def body(ctx):
         return await thread_child(ctx, said)
     if way == "close-generator":
         return await closes(ctx, said)
+    if way == "close-held":
+        return await swallows_and_holds(ctx, said)
     if way == "stops-cancelled":
         # A stop a cancel recorded first, as `aw cancel` records one before it signals: kept over the Ctrl-C's.
         ctx.job.update(stop={"by": "cancel", "at": time.time()})
@@ -574,6 +610,11 @@ async def body(ctx):
         say(said)
         await ctx.cancelled.wait()
         return 0
+    if way == "ladder-grace":
+        # Past its Ctrl-C, left to the grace's end.
+        say(said)
+        await ctx.cancelled.wait()
+        await asyncio.sleep(600)
     if way == "slow-close":
         # A call left in a thread, which blocks no signal, so the kernel hands it what the run's thread holds off.
         KEPT.append(asyncio.ensure_future(asyncio.to_thread(blocked)))
@@ -1560,6 +1601,66 @@ def test_an_error_of_the_ladder_s_own_callbacks_is_said_in_aw_s_own_words(home, 
     assert process.returncode == 130
 
 
+def test_an_error_of_the_grace_s_end_is_said_in_aw_s_own_words(home, jobs_dir, tmp_path) -> None:
+    # The grace's end, run by the loop at its deadline through call_at, says its own error too (review/code/C26.md 3).
+    with _run(home, tmp_path, jobs_dir, "ladder-grace", 1) as (process, said):
+        os.kill(process.pid, signal.SIGINT)
+        process.wait(timeout=60)
+    err = (tmp_path / "err").read_text()
+    said_line = attached.OWN_ERROR.format(what="end of the grace", error="RuntimeError: the grace's end failed")
+    assert said_line in err, err
+    assert "Traceback" not in err and "Exception in callback" not in err, err
+    assert process.returncode == 130
+    assert _ended_as(jobs_dir, said)[:2] == ("cancelled", 130)
+
+
+def test_the_ladder_s_handler_does_nothing_in_a_process_that_is_not_the_run_s(jobs_dir, monkeypatch) -> None:
+    # A child the run forks, before its exec, is a copy of the run with the ladder's handler still set until its
+    # preexec_fn puts the default back: a signal that reaches it first runs the handler there, which must begin no end
+    # of the run's (review/code/C26.md 1). Only what is safe to begin in the test's own process is sent: a first Ctrl-C,
+    # and a hangup and a SIGTERM while the interrupts are held, which the handler only notes.
+    job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
+    try:
+        ladder = attached._Ladder(job)
+        try:
+            assert ladder.pid == os.getpid()
+            monkeypatch.setattr(os, "getpid", lambda: ladder.pid + 1)
+            ladder.signalled(signal.SIGINT, None)
+            ladder.holding = 1
+            ladder.signalled(signal.SIGHUP, None)
+            ladder.signalled(signal.SIGTERM, None)
+            monkeypatch.undo()
+            assert (ladder.interrupts, ladder.noted, ladder.dies_of, ladder.cut) == (0, [], None, None)
+            # The control: the same in the run's own process is noted.
+            ladder.signalled(signal.SIGTERM, None)
+            assert ladder.noted == [signal.SIGTERM]
+        finally:
+            ladder.loop.close()
+            rundir.remove(job)
+    finally:
+        jobs.drop(job)
+
+
+def test_a_sigterm_while_the_close_closes_the_body_s_generators_is_what_the_run_dies_of(
+    home, jobs_dir, tmp_path
+) -> None:
+    # The close's loop runs unheld, closing what the body left (its generators), with `closing` its one guard: a
+    # SIGTERM there, after a Ctrl-C twice, raises nothing out of it, and the run writes its record, puts everything back
+    # and dies of the signal (review/code/C26.md 5).
+    (tmp_path / "hold").write_text("hold")
+    try:
+        with _run(home, tmp_path, jobs_dir, "close-held", 60) as (process, said):
+            _send(process, (signal.SIGINT, signal.SIGINT), tmp_path / "err")
+            _until(lambda: (tmp_path / "closing-generator").is_file(), "the generator's close begun")
+            os.kill(process.pid, signal.SIGTERM)
+            process.wait(timeout=60)
+    finally:
+        (tmp_path / "hold").unlink(missing_ok=True)
+    assert process.returncode == -signal.SIGTERM, (tmp_path / "err").read_text()
+    assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
+    assert list((tmp_path / "tmp").glob("aw-run-*")) == []
+
+
 def test_asyncio_s_own_reports_stay_off_the_terminal(home, jobs_dir, tmp_path) -> None:
     with _run(home, tmp_path, jobs_dir, "callback", 60) as (process, said):
         process.wait(timeout=60)
@@ -1683,8 +1784,8 @@ ASKING = {
     ),
     "route.py's ssh, in a process group of its own": ("asks-route", PYTHON, str(-signal.SIGKILL)),
 }
-# The ways whose asker is a child the run started itself (children.start): on macOS with Python 3.14 the watch said
-# neither stopped in CI's two runs on #310, where it said route.py's ssh in both (aw_kit.STOP_UNSEEN, strict).
+# The ways whose asker is a child the run started itself (children.start), which asyncio watches: on macOS with Python
+# 3.14 the watch says neither stopped, where it says route.py's ssh (aw_kit.STOP_UNSEEN, strict).
 STARTED_BY_THE_RUN = ("asks", "asks-quietly")
 
 
@@ -1715,7 +1816,9 @@ def test_a_child_stopped_asking_at_the_terminal_is_said_within_a_second_and_ende
     watched = WATCHED.search(output)
     assert rc == 0 and watched is not None, output.decode(errors="replace")
     asked = ASKED_LINE.search(output)
-    assert asked is not None and asked.group(1) == program.encode(), output.decode(errors="replace")
+    if asked is None:
+        raise StopUnseen(output.decode(errors="replace"))
+    assert asked.group(1) == program.encode(), output.decode(errors="replace")
     # The question said generically, and what to do only for ssh, whose questions are a person's keys and jumps.
     assert (attached.ASKED_BY_SSH.encode() in output) is (program == "ssh"), output.decode(errors="replace")
     assert attached.asked_line(program).encode() in output, output.decode(errors="replace")
@@ -1910,7 +2013,7 @@ def test_an_end_that_raises_nothing_still_tells_the_terminals_hold_it_waits_no_m
     monkeypatch.setattr(attached.live_region, "discard_typed", lambda: None)
     ended: list[int] = []
     ladder = object.__new__(attached._Ladder)
-    ladder.holding, ladder.noted, ladder.interrupts = 0, [], 0
+    ladder.pid, ladder.holding, ladder.noted, ladder.interrupts = os.getpid(), 0, [], 0
     ladder.closing, ladder.task, ladder.dies_of, ladder.dies_at = True, None, None, None
     ladder.loop = type("Loop", (), {"time": staticmethod(lambda: 1.0)})()
     ladder.end_tree = ended.append

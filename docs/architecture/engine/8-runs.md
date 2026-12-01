@@ -258,7 +258,9 @@ child that ends with its run, the SSH runner's `ssh` children among them, a coro
   `preexec_fn`, which Python runs in a child forked beside the run's threads, before its exec, where a lock another
   thread held at the fork stays held for good: so it calls `signal.signal` and `signal.pthread_sigmask` alone, two
   system calls each that take no lock, and nothing else, no import, log or file, which a test holds; Python makes the
-  forking thread the child's main thread, so `signal.signal` works there whatever thread forked.
+  forking thread the child's main thread, so `signal.signal` works there whatever thread forked. A handler of the run's
+  is still set there until its default is back, and a signal that reaches the child first runs it: the ladder's
+  handler returns at once in any process but the run's, so nothing of the run's end runs in such a child.
 - Every descriptor is closed in the child but its standard streams and those `pass_fds` names, which is how a pipe is
   handed over on purpose. A descriptor of one of the run's locks, or any duplicate of one (the same file), is refused
   with the lock's name before anything starts, a standard stream given as `None`, which the child inherits from the
@@ -308,8 +310,10 @@ Nothing is written to a file, and nothing reads the process table. `tests/unit/t
 children that report what they were given (on Linux, a program that is not Python shows the kernel's own masks of the
 signals ignored and blocked), and holds four rules by scans of the new engine's code: a child process is started only
 through this module, by any of Python's ways, `posix`'s, a browser's opener, the standard library's own starts of
-`file` in `platform.architecture()` and of `uname -p` in `platform.processor()` and `platform.platform()`, and a module
-or an attribute asked for by its name among them; `close_fds` is never anything but `True`; no process is forked
+`file` in `platform.architecture()` and of `uname -p` in `platform.processor()`, `platform.platform()` and
+`platform.uname()`, of `ldconfig` in `ctypes.util.find_library`, of `ip` in `uuid.getnode` and `uuid.uuid1`, a pager
+in `pydoc`, `imaplib.IMAP4_stream`'s command, `ensurepip` and `venv`, and a module or an attribute asked for by its
+name among them (the standard library's starts it lists, not every one there is); `close_fds` is never anything but `True`; no process is forked
 without an exec (`os.fork`,
 `os.forkpty`, `pty.fork`, `posix`'s, a `fork` start method or context, or one named by a variable), since a forked child
 keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only in `start`, and nothing
@@ -556,8 +560,17 @@ it may be (a passphrase, a host key to accept, a password); what to do is said o
 the key in an agent (`ssh-add`), give a `ProxyJump` of the person's own what it asks for in its own settings, or
 connect through it once by hand to accept its host key. It is ended with what is under it and its group, within a
 second; the step that waited on it sees it killed, its machine's failure. Giving such a question the terminal, so that
-it reaches the person, is the
-owner's to ask for.
+it reaches the person, is the owner's to ask for.
+
+On macOS with Python 3.14 the watch does not see a child `start` made, which asyncio started (C28's CI runs). There
+asyncio, with no pidfd, watches each child from a thread of its own (`_ThreadedChildWatcher`), which waits for its end
+with `waitid` and then has the loop reap it with `waitpid`; once that thread has woken on the stop, `waitid` and
+`WNOWAIT` read the stop at one look at most, often none, and none after, though the child stays stopped. Which call
+takes it is not pinned: a thread's `waitid` alone beside a `subprocess` child took nothing. `route.py`'s `ssh`, which
+`subprocess` starts, is read at every look, and on Linux asyncio watches through a pidfd and takes nothing. So there a
+question the runner's `ssh` asks waits stopped and silent until the runner's 20 seconds to say anything end it, or a
+Ctrl-C does, and fails as a silence, as the reader in a group of its own does above. The tests say it in
+`aw_kit.py`'s marks ([§11.1](../testing.md#111-unit--just-test-unit)).
 
 **Nothing holds the process once its record is written.** The engine's blocking calls (`asyncio.to_thread`, a
 `run_in_executor` of the default) run on the ladder's own executor, the loop's default: each call on a daemon thread of
@@ -585,10 +598,13 @@ runs with the interrupts blocked and nothing it starts takes them so; a second C
 or SIGHUP is what the run dies of, as anywhere else.
 
 **A question.** `typed(fd)` reads what the person types on the loop (`add_reader`), never in a thread, which would hold
-the process as above: a line in a terminal's cooked mode, a key in raw mode. It reads from a terminal or a pipe: any
-other descriptor, a regular file or `/dev/null` as standard input is in a detached run, an agent's job or under
-`< file`, is refused before anything waits, in a sentence of `aw`'s own, since Linux's epoll cannot wait on it and
-macOS's kqueue would end the read at once. While it waits a question is up, and the
+the process as above: a line in a terminal's cooked mode, a key in raw mode. It reads from a terminal, a pipe or a
+socket: any other descriptor, a regular file or `/dev/null` as standard input is in a detached run, an agent's job or
+under `< file`, is refused before anything waits, in a sentence of `aw`'s own, since Linux's epoll cannot wait on it,
+and macOS's kqueue refuses `/dev/null` and would wait for good on a file read to its end. A terminal whose other end has
+gone is refused on Linux, where it is no terminal any more, and read as its end, `b""`, on macOS, where it still is;
+a question is asked only where standard input is a terminal (C11), so neither reaches a person. While it waits a
+question is up, and the
 first Ctrl-C ends the run there, its read raising `asyncio.CancelledError` as the run stops, so one Ctrl-C at a prompt
 ends the run with 130 rather than leaving it to wait for an answer through the grace; the line that the run is stopping
 then begins on a line of its own. A prompt that reads the terminal raw, where Ctrl-C is a byte, sends the run SIGINT for

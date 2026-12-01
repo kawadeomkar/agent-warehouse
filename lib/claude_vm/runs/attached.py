@@ -145,9 +145,11 @@ ASKED_BY_SSH = (
     ". Hold the key in an agent (ssh-add), give a ProxyJump of yours what it asks for in its own settings, or connect"
     " through it once by hand to accept its host key; then run it again"
 )
-# What a question is read from: a terminal or a pipe, which Linux's epoll can wait on. A regular file or /dev/null it
-# refuses, where macOS's kqueue would take either and the read end at once.
-UNASKABLE = "a question is read from a terminal or a pipe: descriptor {fd} is {what}, which nothing can be typed into"
+# What a question is read from: a terminal, a pipe or a socket, which Linux's epoll can wait on. A regular file or
+# /dev/null it refuses: macOS's kqueue refuses /dev/null, and would wait for good on a file read to its end.
+UNASKABLE = (
+    "a question is read from a terminal, a pipe or a socket: descriptor {fd} is {what}, which nothing can be typed into"
+)
 # What the ladder says where one of its own callbacks failed.
 OWN_ERROR = "aw: the run's own {what} failed: {error}"
 # Why a run ended as it did, in its record.
@@ -301,11 +303,11 @@ class Context:
 
     async def typed(self, fd: int = 0, most: int = TYPED) -> bytes:
         """What the person types on fd, read on the loop, never in a thread: the bytes there once fd can be read - a
-        line in a terminal's cooked mode, a key in raw mode - or b"" at its end, where fd is a terminal or a pipe. Any
-        other descriptor - a regular file, /dev/null, as standard input is in a detached run or under `< file` - is
-        refused before anything waits, ValueError in a sentence of aw's own (UNASKABLE): Linux's epoll cannot wait on
-        it, and macOS's kqueue would end the read at once, so the two systems would differ. A question is up while it
-        waits: the first Ctrl-C ends the run there, as the owner's answer 4 says, the read raising
+        line in a terminal's cooked mode, a key in raw mode - or b"" at its end, where fd is a terminal, a pipe or a
+        socket. Any other descriptor - a regular file, /dev/null, as standard input is in a detached run or given a
+        file - is refused before anything waits, ValueError in a sentence of aw's own (UNASKABLE): Linux's epoll cannot
+        wait on it, and macOS's kqueue refuses /dev/null and would wait for good on a file read to its end. A question
+        is up while it waits: the first Ctrl-C ends the run there, as the owner's answer 4 says, the read raising
         asyncio.CancelledError and the run stopping, rather than waiting on for an answer. A prompt that reads the
         terminal raw, where Ctrl-C is a byte, sends this process SIGINT for it. Never begun once the run is stopping:
         asyncio.CancelledError. One question at a time on a descriptor: a second, while the first waits, is
@@ -495,6 +497,7 @@ class _Ladder:
 
         self.handled_with = (proc, route)
         self.job = job
+        self.pid = os.getpid()
         self.threads = _Threads()
         self.loop = asyncio.new_event_loop()
         try:
@@ -547,7 +550,9 @@ class _Ladder:
         """The handler of TAKEN, in the run's thread. A first Ctrl-C is the loop's to handle; a second, and OUTSIDE's
         (SIGHUP, SIGTERM, SIGQUIT), end the tree here and, while the body runs, raise Abandoned, so that nothing stuck
         holds the end. While the interrupts are held (_held) it only takes note, whatever thread the kernel handed the
-        signal to."""
+        signal to. In a child forked from the run and not yet exec'd, which a signal reaches first, it does nothing."""
+        if os.getpid() != self.pid:
+            return
         if self.holding:
             self.noted.append(signum)
             return

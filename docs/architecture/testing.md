@@ -56,14 +56,18 @@ registers.
 CI's `engine` job runs them on macOS too, and where macOS does otherwise than Linux the test says so by name. A socket
 bound and never listening is refused at once on Linux and dropped in silence on macOS, so the transport's test of a port
 nothing answers expects there what the transport says of a silent one, no connection within its limit, and tries a port
-bound and closed beside it, which both refuse. A test macOS fails for a cause not yet known is marked an expected
-failure there alone, its reason naming the card that finds the cause, and strict where it failed in every run, so that
-a pass fails the mark. On Python 3.14 the kit's `STOP_UNSEEN` marks, strictly, the stopped-asking test's two rows of a
-child the run started itself, stopped by SIGTTIN or SIGTTOU, which the watch did not say there, and its `STOP_GONE`,
-not strictly, the children's test of a stopped child, which failed once; and the test of a run at a pseudo-terminal
-that reaches the dispatch expects a failure on macOS in one outcome alone, not strictly, the run ended with its status
-and its terminal gave none of what it wrote, and the same run made once more then gave all of it: two such runs in a
-row fail.
+bound and closed beside it there alone, which both refuse; a listener whose accept queue is full is silent on Linux too.
+A test macOS fails for a cause not yet known is marked an expected failure there alone, its reason naming the card that
+finds the cause, strict where it failed in every run, so that a pass fails the mark, and narrowed with `raises=` to a
+subclass of `AssertionError` the test raises where it sees that failure, so that any other fails it. On Python 3.14,
+where asyncio's watch of a child takes the child's stop
+([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run), "A child the terminal
+stopped"), the kit's `STOP_UNSEEN` marks, strictly, the stopped-asking test's two rows of a child the run started itself, stopped by
+SIGTTIN or SIGTTOU, which the watch did not say there; `STOP_TAKEN`, strictly, the children's probe of a child `start`
+made, read stopped at one look at most; and `STOP_GONE`, not strictly, the children's test of a stopped child, which
+read the stop once and lost it in some runs. The test of a run at a pseudo-terminal that reaches the dispatch expects a
+failure on macOS in one outcome alone, not strictly: the run ended with its status and its terminal gave none of what
+it wrote, and the same run made once more then gave all of it. Two such runs in a row fail.
 
 `just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `docs/` and
 `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
