@@ -549,6 +549,27 @@ def test_a_link_reached_through_dot_dot_after_a_link_is_refused_as_the_kernel_re
     assert list(elsewhere.iterdir()) == [] and not (tmp_path / "logs").exists()
 
 
+def test_a_folder_named_whole_is_made_from_a_working_folder_that_was_removed(tmp_path) -> None:
+    """Review 214, finding 2: a whole path never asks for the working folder, so a process whose working folder was
+    removed still makes a folder of the fleet's (every run's jobs folder among them), where asking failed it."""
+    gone, wanted = tmp_path / "gone", tmp_path / "state" / "jobs"
+    gone.mkdir()
+    script = (
+        "import os, sys\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.fleet import files\n"
+        "os.rmdir(os.getcwd())\nprint(files.folder(sys.argv[2]))\n"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(REPO / "lib"), str(wanted)],
+        cwd=gone,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (ran.returncode, ran.stdout) == (0, f"{wanted}\n"), ran.stderr
+    assert wanted.is_dir() and not gone.exists()
+    assert stat.S_IMODE(wanted.stat().st_mode) == paths.DIR_MODE
+
+
 def test_a_link_above_the_folder_is_the_person_s_and_followed(tmp_path) -> None:
     # A ~/.config kept in a dotfiles folder, macOS's /var.
     dotfiles = tmp_path / "dotfiles"
