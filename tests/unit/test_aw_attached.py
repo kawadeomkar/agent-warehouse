@@ -1785,7 +1785,7 @@ ASKING = {
     "route.py's ssh, in a process group of its own": ("asks-route", PYTHON, str(-signal.SIGKILL)),
 }
 # The ways whose asker is a child the run started itself (children.start), which asyncio watches: on macOS with Python
-# 3.14 the watch says neither stopped, where it says route.py's ssh (aw_kit.STOP_UNSEEN, strict).
+# 3.14.10 on the watch says neither stopped, where it says route.py's ssh (aw_kit.STOP_UNSEEN, strict).
 STARTED_BY_THE_RUN = ("asks", "asks-quietly")
 
 

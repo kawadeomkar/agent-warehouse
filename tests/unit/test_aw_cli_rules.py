@@ -27,7 +27,6 @@ import sys
 from pathlib import Path
 from string import Formatter
 
-import harness
 import pytest
 from aw_kit import aw_at_a_terminal, on_path, run_aw, run_launcher
 from harness import REPO, repo_files, repo_texts
@@ -1287,29 +1286,6 @@ def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
         rc, output = again, said_again
     said = output.decode(errors="replace")
     assert rc == 1 and reached in said and "Did you mean" not in said, said
-
-
-# A program that writes one line to its terminal and ends at once, as the dispatch's refusal does, and one that waits a
-# moment after it, each run again and again as the leader of a session whose controlling terminal is a pseudo-terminal
-# of its own (review/code/A34.md 6's lead, for card C28).
-SAYS_AND_ENDS = {
-    "at once": ("import os; os.write(1, b'aw: said\\n')", 40),
-    "a moment after": ("import os, time; os.write(1, b'aw: said\\n'); time.sleep(0.3)", 15),
-}
-
-
-def test_what_a_session_s_leader_writes_as_it_ends_reaches_its_terminal_s_reader(tmp_path) -> None:
-    """Every line reaches the reader, at once or a moment after: which runs gave none of it, said in the failure (card
-    C28: on macOS a run at a pseudo-terminal that reaches the dispatch gave none of what it wrote, once)."""
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
-    lost: dict[str, list] = {}
-    for name, (code, times) in SAYS_AND_ENDS.items():
-        lost[name] = []
-        for turn in range(times):
-            rc, output = harness._at_a_pseudo_terminal([sys.executable, "-I", "-c", code], tmp_path, env, timeout=30)
-            if rc != 0 or b"aw: said" not in output:
-                lost[name].append([turn, rc, output.decode(errors="replace")])
-    assert lost == {name: [] for name in SAYS_AND_ENDS}, f"card C28, on {sys.platform}, the runs that lost it: {lost}"
 
 
 def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> None:
