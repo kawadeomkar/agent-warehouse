@@ -293,16 +293,16 @@ class Job:
         assert isinstance(given, dict)
         return self._change(lambda record: {**record, **given})
 
-    def cloning(self, name: str, *, vmid: int, node: str, upid: str = "") -> dict:
-        """The clone of the VM name, onto vmid on node, written into this run's record before it is sent, and its UPID
-        once its call answers ("" before), under `cloning`, the time of its first write kept (`at`); the record as
-        written. Only the run that made the job writes it; a value of no clone's form is refused, nothing written."""
+    def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> dict:
+        """The clone of the VM name, of source onto vmid on node, written into this run's record before it is sent, and
+        its UPID once its call answers ("" before), under `cloning`, the time of its first write kept (`at`); the record
+        as written. Only the run that made the job writes it; a value of no clone's form is refused, nothing written."""
         if self._held_here() is None:
             raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
         if not all(_word(each) for each in (name, node)):
             raise ValueError("a clone is recorded by the VM's name, on its node, each one plain word")
-        if isinstance(vmid, bool) or not isinstance(vmid, int) or vmid < 100:
-            raise ValueError("a clone's VMID is a whole number of 100 or more")
+        if not all(isinstance(each, int) and not isinstance(each, bool) and each >= 100 for each in (vmid, source)):
+            raise ValueError("a clone's VMID and its source's are each a whole number of 100 or more")
         if upid != "" and not _word(upid):
             raise ValueError("a clone's UPID is one plain word, or empty before its call answers")
 
@@ -312,7 +312,7 @@ class Job:
             before = entries.get(name)
             same = isinstance(before, dict) and before.get("vmid") == vmid and before.get("node") == node
             at = before.get("at") if same and isinstance(before, dict) else time.time()
-            entries[name] = {"vmid": vmid, "node": node, "upid": upid, "at": at}
+            entries[name] = {"vmid": vmid, "node": node, "source": source, "upid": upid, "at": at}
             return {**record, "cloning": entries}
 
         return self._change(change)
