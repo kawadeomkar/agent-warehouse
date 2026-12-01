@@ -303,6 +303,19 @@ def kind(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None
     return None
 
 
+def _default(program: Path, how: str, environ: Mapping[str, str]) -> Path:
+    return program / CHECKOUT_HOME if how == "checkout" else installed(environ, program)[0]
+
+
+def own(where: Home, program_root: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> bool:
+    """Whether where is the program's own home before any pointer, a checkout's .aw or the installed program's, by the
+    file system's identity however it was reached; never for a program that is neither."""
+    env = os.environ if environ is None else environ
+    program = Path(os.path.abspath(program_root))
+    how = kind(program, env)
+    return how is not None and _same(where.root, _default(program, how, env))
+
+
 def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> Home:
     """The fleet's home for the program at program_root, with its state folder and its key file. Reads at most two
     client.yml files and creates nothing. Raises Refused, with the way out, where it cannot be worked out."""
@@ -317,7 +330,7 @@ def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None
             f"{program} is neither a checkout of agent-warehouse (a justfile and a .git) nor an installed release"
             f" (release.json), so the fleet's home is not known: set {VARIABLE} to its folder"
         )
-    default = program / CHECKOUT_HOME if how == "checkout" else installed(env, program)[0]
+    default = _default(program, how, env)
     client = default / CLIENT
     target = _pointer(client, env)
     if target is None or _same(target, default):

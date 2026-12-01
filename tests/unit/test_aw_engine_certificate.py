@@ -103,7 +103,15 @@ def serve():
 
 
 def _host(port: int, **kept) -> Host:
-    return Host(name="lab", address="127.0.0.1", api_port=port, **kept)
+    return Host(name="lab", address="127.0.0.1", api_port=port, filed=True, **kept)
+
+
+def test_a_host_is_said_as_filed_only_where_its_host_yml_made_it() -> None:
+    """Review 213, finding 4: a Host made by hand names no host.yml, which a host given only an address has not; one
+    read from its host.yml (Host.of) names that file."""
+    assert Host(name="lab", address="192.0.2.7").address_said == "the address given, 192.0.2.7"
+    fields = hosts.HostFile(address="192.0.2.7", token_user="automation@pve", token_id="aw")
+    assert Host.of("lab", fields, None).address_said == "the address in fleet/hosts/lab/host.yml"
 
 
 def _read(ca: str = "", node: str = ""):

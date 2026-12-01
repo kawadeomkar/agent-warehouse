@@ -262,6 +262,19 @@ def test_settings_set_changes_an_allowed_setting_once_confirmed(world) -> None:
     assert "vm_cores: 4" in _settings_file().read_text()
 
 
+def test_settings_set_in_the_program_s_own_home_carries_no_warning_of_which_fleet(world) -> None:
+    """Review 213, finding 1: the server sets AGENT_WAREHOUSE_HOME to the home it registered for every child, and what
+    a child says on standard error reaches the model as warnings. Where that home is the program's own (here the
+    stand-in's checkout's .aw, a link to the test's fleet), the write says no line, so the result carries none."""
+    (world.root / "justfile").write_text("")
+    (world.root / ".git").mkdir()
+    (world.root / ".aw").symlink_to(paths.home(REPO).root)
+    _, _, (result,) = _talk(world, [("settings_set", {"name": "vm_cores", "value": "4"})], _accept)
+    text = _text(result)
+    assert not result.is_error and "vm_cores: 4" in _settings_file().read_text(), text
+    assert "aw drives the fleet" not in text and "warnings" not in json.loads(text), text
+
+
 def test_settings_set_writes_nothing_without_exactly_what_the_dialog_asked(world) -> None:
     _, asked, (result,) = _talk(
         world, [("settings_set", {"name": "vm_cores", "value": "4"})], lambda m: ("accept", {"confirm": "vm_cores"})
