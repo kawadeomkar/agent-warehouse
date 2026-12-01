@@ -227,8 +227,8 @@ checks it on - `vm` (`/vms/<vmid>`, which a member of a pool also takes from the
 the VM a clone makes, named by its `newid`), `pool`, `storage`, `bridge` (`/sdn/zones/localnetwork/<bridge>`) or `node` -
 or no privilege and no kind for a call that needs none (the version, the next VMID, the token's own permissions). A
 call that needs several privileges has a row for each, and needs every one. The rows are Proxmox VE 9's names alone,
-read for each call from Proxmox's source, until a real host is read for them. A row says what Proxmox checks, in the
-three shapes its checks take:
+read for each call from Proxmox's source and corrected by what experiment 6 found on a Proxmox VE 9.2.21 host on
+2026-11-22 (below). A row says what Proxmox checks, in the three shapes its checks take:
 
 - **Either of two privileges.** A row's `privilege` may be a tuple of alternatives, any of which suffices: a node's
   storages and a storage's disks take `Datastore.Audit` or `Datastore.AllocateSpace` (pve-storage's `check_any`), a
@@ -242,6 +242,57 @@ three shapes its checks take:
   its tags, its name and the general options; cloud-init's, `ipconfig0` to `ipconfig31` among them; the CPU's; the
   memory's - and a row with keys is checked only for a request that sends one of them. `keys(name)` is the keys the
   rows of a call cover, which the client holds every write to; a key no row covers has no privilege granted for it.
+  Before any key, Proxmox checks that the token holds any `VM.Config.*` on the VM: a row of no keys, its privilege
+  `CONFIG_ANY`'s eight in the order Proxmox's refusal names them, checked for every write, so a write with no key from
+  a token that holds none is the 403, never `update_vm_api`'s `no options specified`.
+
+**What experiment 6 found** (Proxmox VE 9.2.21, 2026-11-22; fifteen tokens each lacking one privilege of the role, the
+same calls made by each). Each of the fifteen privileges `needed` gives across the kinds is refused a call of the base
+without it, and no call of the base needs one more: `VM.Allocate`, `VM.Clone`, `VM.Audit`, `VM.Config.Options`,
+`VM.Config.Cloudinit`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Disk`, `VM.PowerMgmt`, `VM.GuestAgent.Audit` and
+`Pool.Audit` on the pool; `Datastore.AllocateSpace` and `Datastore.Audit` on the storage; `SDN.Use` on the bridge;
+`Sys.Audit` on the node. `VM.Config.Network` is asked only by a write of `net0`, which the base never sends. What the
+rows say that the source alone did not:
+
+- **A clone's bridges.** A clone is refused without `SDN.Use` on each bridge its source's network cards are on, at the
+  call (`/sdn/zones/localnetwork/<bridge>`, the bridge's path on VE 9.2); a start is not. The fake places that row on
+  the source's cards' bridges, as it places a resize's storage on its VM's disk.
+- **The pool, read by its name.** `GET /pools` with `poolid`, the client's one form (`pool`), needs no privilege: any
+  token is answered the pool's comment, the mark included, and every member, none left out for `VM.Audit` or
+  `NoAccess`; a pool that does not exist is `500 pool '<pool>' does not exist` to a token that holds nothing on it or on
+  `/pool`. The listing with no `poolid`, which the client never sends, lists only the pools held with `Pool.Audit`,
+  which the fake answers by its own `POOLS_LISTED`. `Pool.Audit` stays in the role through the cluster's listing, whose
+  `pool` field it gives.
+- **A storage's disks.** The content listing is answered to either `Datastore.Audit` or `Datastore.AllocateSpace` on
+  the storage, but lists a VM's disk only where the token holds `Datastore.Audit` there and `VM.Config.Disk` on that
+  VM: so the row is `Datastore.Audit` alone, with a row `VM.Config.Disk` on `vm` by which each disk is listed (the fake
+  refuses the call to a token with `Datastore.AllocateSpace` alone, which the host answers with no disk). The engine's
+  token lists its pool's guests' disks and no other VM's; the node's storages listing keeps either privilege.
+- **A clone's storage.** With a target storage named, Proxmox checks `Datastore.AllocateSpace` on that storage alone;
+  with none named, or for a linked clone, on every storage its source's volumes are on. The engine names one. A
+  deletion checks no storage.
+- **`Pool.Allocate`** is not granted: the token is refused every write of its pool, its comment and its members
+  included. `VM.Clone` alone on a template outside the pool clones it.
+
+One row the experiment did not try, a gap named here: a clone's task found among the node's running tasks
+(`clones_running`, `GET /nodes/<node>/tasks`), which needs no privilege by Proxmox's source (`PVE/API2/Tasks.pm`: a
+token's own tasks to any token, every task of the node to one with `Sys.Audit` there, whose others the client leaves
+out). The host listed tasks once, to a token that held `Sys.Audit` on the node, by `vmid` and without `source=active`, so
+neither the listing to a token without it nor its filter by `source` was read there.
+
+Where each row comes from, beside what the host showed: the cluster's listing (`PVE/API2/Cluster.pm`) lists a guest only
+with `VM.Audit` on it and names its pool only with `Pool.Audit` on the pool, a storage with `Datastore.Audit`, and a node
+always, its figures only with `Sys.Audit`; a task's status and log ask `Sys.Audit` on its node only of a token that did
+not make the task, and the engine reads the tasks it made; a node's storages are listed where either `Datastore.*` is
+held (pve-storage's `PVE/API2/Storage/Status.pm`, `check_any`), its bridges where `SDN.Use` or `SDN.Audit` is
+(pve-manager's `PVE/API2/Network.pm`, `check_sdn_bridge`); a clone (`N-14` row 6) needs `VM.Clone` on its source,
+`VM.Allocate` on the pool it names or on its new VM's path, and `Datastore.AllocateSpace` on its storage (qemu-server's
+`clone_vm` and `check_storage_access_clone`); a write's `tags` are checked by a rule of their own
+(`assert_tag_permissions`), which under the datacenter's default, free tags, asks `VM.Config.Options`; a resize (`N-14`
+row 10) needs `VM.Config.Disk` on the VM and, in its task, `Datastore.AllocateSpace` on the storage its disk is on
+(`resize_vm`); a start, a shutdown and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and the guest
+agent's network cards `VM.GuestAgent.Audit`, or `VM.GuestAgent.Unrestricted`, which the engine is never granted
+(`PVE/API2/Qemu/Agent.pm`).
 
 A resize needs `Datastore.AllocateSpace` on the storage its disk is on, which its VM's configuration names. No call
 writes a pool, so of `Pool.*` the table names `Pool.Audit` alone, and the role on the pool holds no other: a new VM joins
