@@ -511,6 +511,7 @@ def _making(home: Path, tmp_path: Path, pki: dict, every_vm: bool) -> Iterator[M
         else:
             _pve(base, "PUT", "fake/pool-scope", token=ENGINE_TOKEN, pool=ENGINE_POOL)
         engine_grant(base, f"/storage/{STORAGE}", "Datastore.AllocateSpace,Datastore.Audit")
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", "SDN.Use")
         _built(base)
         (home / ".ssh").mkdir(exist_ok=True)
         (home / ".ssh" / "id_ed25519.pub").write_text(KEY + "\n")

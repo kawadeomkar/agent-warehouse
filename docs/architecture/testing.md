@@ -1121,21 +1121,24 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   made token is held to the engine's table, which the fake reads from the checkout's `lib/` and keeps no copy of, as
   Proxmox checks each call. It is refused, a 403 with Proxmox's words, where the token lacks on its path the privilege
   a row of its call names - the path the request's path names, or its parameters (a clone's pool, its new VM's own path
-  by its `newid`, and its storage, or with none its source's disk's; a pool's `poolid`), or its VM's configuration (the
-  storage of the disk a resize grows) - decided by the same function that answers `GET /access/permissions`. Where a
+  by its `newid`, and its storage, or with none its source's disk's), or its VM's configuration (a clone's bridges, its
+  source's network cards'; the storage of the disk a resize grows) - decided by the same function that answers
+  `GET /access/permissions`. Where a
   row names either of two privileges, any held lets it through, and the words name both, `|` between them, as
-  Proxmox's `check_any` says them (a node's storages and a storage's disks, `Datastore.Audit` or
-  `Datastore.AllocateSpace`; a node's bridges, `SDN.Use` or `SDN.Audit`); where it names either of two paths, a
+  Proxmox's `check_any` says them (a node's storages, `Datastore.Audit` or `Datastore.AllocateSpace`; a node's
+  bridges, `SDN.Use` or `SDN.Audit`); where it names either of two paths, a
   clone's `VM.Allocate` on the pool it names or on its new VM's, either lets it through, and the words are Proxmox's
   bare `Permission check failed`, as the `or` of two declared checks raises it. A configuration's write is held key by
   key: each key it sends or deletes to the privilege of the row that covers it, a key sent with an empty value too, as
   Proxmox checks every key of the form, so a token holding `VM.Config.Options` writes the record's keys and no other,
-  and a key no row covers is refused; before any key, and before `no options specified`, the write is held to its
-  declared check, any of the eight `VM.Config.*` on the VM (`CONFIG_ANY`), as the host made it. A clone that names no
+  and a key no row covers is refused; before any key, and before `no options specified`, the write is held to the
+  table's row of no keys, any of the eight `VM.Config.*` on the VM (`CONFIG_ANY`), as the host made it. A clone that
+  names no
   storage, or a linked one, is held on every storage its source's disks are on, a CD-ROM's aside; a resize's storage
   is checked in its task, which fails with the 403's status and words, as Proxmox's worker checks it. A task's owner
-  reads it with no privilege; a listing (the cluster's, a node's storages and bridges, the pools: the fake's
-  `LISTINGS`) shows each entry only where the token holds what each of its rows names on it, a node's figures only so,
+  reads it with no privilege; a listing (the cluster's, a node's storages and bridges, a storage's disks, each by its
+  VM: the fake's `LISTINGS`) shows each entry only where the token holds what each of its rows names on it, a node's
+  figures only so,
   and a guest's pool only where its pool's row is held. A call no row names, a
   key, or a `GET` row that neither the request's path nor its parameters place and whose route lists no entry of its
   kind, which nothing would check, is refused the same way and recorded in the state directory's `unmatched.log`, and
@@ -1146,11 +1149,13 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   A declared check is answered as Proxmox answers it, 403 first, before the parameters are verified and before the
   request goes to its node, so a request to a node that is down gets its 595 only past its declared check (the
   source's reading: experiment 6's host had one node). What Proxmox checks in a method's code instead (a configuration
-  write's keys, a clone's and a resize's storage, a pool by its `poolid`, another's task) is a 403 here where
-  Proxmox's schema would answer a 400 first; the client refuses a malformed name before sending it. A request for an object that does not exist is answered as Proxmox answers it,
-  the privilege checked first there too (`Pool.pm` checks `Pool.Audit` on the pool before it says the pool does not
-  exist); a request to a node the cluster does not have is the 403 on that node's path, to a token without
-  `Sys.Audit` there. The path is read as Proxmox's router reads one, decoded whole, then split, an empty part dropped,
+  write's keys, a clone's and a resize's storage and bridges, another's task) is a 403 here where Proxmox's schema
+  would answer a 400 first; the client refuses a malformed name before sending it. A request for an object that does
+  not exist is answered as Proxmox answers it, the privilege checked first there too; a pool read by its `poolid` needs
+  none, so one that does not exist is `500 pool '<pool>' does not exist` to any token (experiment 6, `auth/pool-writes`),
+  and the pools listed with no `poolid`, which the engine never asks, are those the token holds `Pool.Audit` on
+  (`POOLS_LISTED`, Proxmox's own check, as `DECLARED_AUDIT` is); a request to a node the cluster does not have is the
+  403 on that node's path, to a token without `Sys.Audit` there. The path is read as Proxmox's router reads one, decoded whole, then split, an empty part dropped,
   and a form, a body's or a query's, as `decode_urlencoded` reads one: its fields split on `&` or `;`, each value cut
   at its next `=`; `delete=0` deletes nothing, as `update_vm_api` reads it. A linked clone that names a storage is
   `clone_vm`'s 500, `parameter 'storage' not allowed for linked clones` (`LINKED_STORAGE`), the source's reading.

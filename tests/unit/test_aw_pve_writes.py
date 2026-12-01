@@ -216,6 +216,7 @@ def fleet(tmp_path, pki):
         _pve(base, "PUT", "pools", poolid=ENGINE_POOL, vms="9000,9010")
         engine_grant(base, "/vms", "VM.Audit")
         engine_grant(base, "/storage/local-lvm", ",".join(sorted(privileges.needed("storage"))))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
         token_id, secret = engine_token(tmp_path)
         yield Fleet(base, tmp_path, Token(token_id, Secret(secret)), pki)
 
@@ -655,6 +656,7 @@ def test_a_task_ended_with_a_403_s_words_is_denied_naming_its_path(tmp_path, pki
         engine_grant(base, "/vms", "VM.Audit")
         held = privileges.needed("storage") - {"Datastore.AllocateSpace"}
         engine_grant(base, "/storage/local-lvm", ",".join(sorted(held)))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
         token_id, secret = engine_token(tmp_path)
         fleet = Fleet(base, tmp_path, Token(token_id, Secret(secret)), pki)
         with fleet.client() as client:
@@ -1452,7 +1454,6 @@ def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
     fake logged it, by the method's name. A task is read that another made, whose owner the engine's token is not, so
     that its rows are checked: its owner needs nothing to read it."""
     engine_grant(fleet.base, "/nodes/pve", "Sys.Audit")
-    engine_grant(fleet.base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
     _pve(fleet.base, "PUT", "fake/agent-ready-after", polls=0)
     others = _pve(fleet.base, "POST", "nodes/pve/qemu/9012/status/start")["data"]
     sent: dict[str, list[dict]] = {}

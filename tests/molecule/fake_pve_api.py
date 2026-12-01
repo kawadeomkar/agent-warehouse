@@ -124,22 +124,25 @@ lib/claude_vm/pve/privileges.py, read from the checkout's lib/ beside this file,
 the fake keeping none of its own. A request is refused (403) where the token
 lacks, on its path, the privilege a row of its call names - the path the
 request's own path names, or its parameters (a clone's pool, its new VM and its
-storage, a pool's poolid; a clone with no storage on its source's disk's), or
-its VM's configuration (the storage of the disk a resize grows) - by the same
+storage; a clone with no storage on its source's disk's), or its VM's
+configuration (a clone's bridges, its source's network cards'; the storage of
+the disk a resize grows) - by the same
 function that answers GET /access/permissions. Where a row names either of two
-privileges, or either of two paths (a node's storages and a storage's disks,
-Datastore.Audit or Datastore.AllocateSpace; a node's bridges, SDN.Use or
+privileges, or either of two paths (a node's storages, Datastore.Audit or
+Datastore.AllocateSpace; a node's bridges, SDN.Use or
 SDN.Audit; a clone's VM.Allocate, on the pool it names or on its new VM's path),
 any of them held lets it through. A configuration's write is held key by key:
 each key it sends or deletes to the privilege of the row that covers it, a key
 sent with an empty value too, as Proxmox checks every key of the form, and a
-key no row covers is refused; before any key, the write is held to its declared
-check, any of CONFIG_ANY on its VM, as Proxmox makes it before NO_OPTIONS. A
+key no row covers is refused; before any key, the write is held to the table's
+row of no keys, any of its CONFIG_ANY on the VM, as Proxmox checks it before
+NO_OPTIONS. A
 clone that names no storage, or a linked one, is held on every storage its
 source's disks are on; a resize's storage is checked in its task, which fails
 with the 403's status and words. A task's owner needs nothing to read it; a
-listing (/cluster/resources, a node's storages and bridges, the pools: LISTINGS)
-shows each entry only where the token holds what each of its rows names on it,
+listing (/cluster/resources, a node's storages and bridges, a storage's disks,
+each by its VM: LISTINGS) shows each entry only where the token holds what each
+of its rows names on it,
 and a node's
 figures only so, and a guest's pool only where its pool's row is held; and a
 call no row names, a key, or a GET row that neither the request's path nor its
@@ -151,10 +154,12 @@ index in the table: a row in no line of it was checked by nothing. A declared
 check is answered as Proxmox answers it, 403 first, before the parameters are
 verified and before the request goes to its node, one that is down included,
 which then answers 595; a privilege Proxmox checks in the method's code (the keys
-of a configuration's write, a clone's and a resize's storage, a pool by its
-poolid, a task of another's) is answered 403 here where Proxmox's schema would
-answer 400 first. A request for an object that does not exist is answered as
-Proxmox answers it, the privilege checked first there too; one to a node the
+of a configuration's write, a clone's and a resize's storage, a task of
+another's) is answered 403 here where Proxmox's schema would answer 400 first. A
+request for an object that does not exist is answered as Proxmox answers it, the
+privilege checked first there too, a pool read by its poolid needing none; the
+pools listed with no poolid, which the engine never asks, are those held with
+POOLS_LISTED (Proxmox's own check, not the table's); one to a node the
 cluster does not have is the 403 on that node's path, to a made token without
 Sys.Audit there. Today's tokens are answered as now, enforcement or not.
 
@@ -365,12 +370,10 @@ PERMISSION_REFUSED_STATUS = 403
 PERMISSION_REFUSED = "Permission check failed ({path}, {privilege})"
 PRIVILEGES_JOINED = "|"
 PERMISSION_REFUSED_ANY = "Permission check failed"
-# A configuration write's declared check, made before each key's and before NO_OPTIONS: any of these on the VM
-# (least/ro, locks/new-vm-during-clone, in the host's order).
-CONFIG_ANY = (
-    "VM.Config.Disk|VM.Config.CDROM|VM.Config.CPU|VM.Config.Memory|VM.Config.Network|VM.Config.HWType"
-    "|VM.Config.Options|VM.Config.Cloudinit"
-)
+# What GET /pools with no poolid lists a made token under enforcement: the pools it holds this on (PVE/API2/Pool.pm;
+# least/d-Pool.Audit's listing, []). The engine's client never asks it, so the table has no row for it: Proxmox's own
+# check, as DECLARED_AUDIT is.
+POOLS_LISTED = "Pool.Audit"
 # The declared check of GET /access/permissions for another userid, on /access (auth/permissions), and of a request
 # to a node the cluster does not have, on that node's path (auth/400).
 DECLARED_AUDIT = "Sys.Audit"
@@ -656,12 +659,14 @@ TABLE = []
 # token holds a row's privilege on them (Handler._sees): a GET row whose kind its request's path and parameters do not
 # name is checked so, and only where its route lists that kind, or it is checked by nothing. The cluster's listing names
 # a guest's pool only where its pool's row is held (PVE/API2/Cluster.pm); a node's storages and bridges (pve-storage's
-# PVE/API2/Storage/Status.pm, pve-manager's PVE/API2/Network.pm); the pools, read with no poolid (PVE/API2/Pool.pm).
+# PVE/API2/Storage/Status.pm, pve-manager's PVE/API2/Network.pm); a storage's disks, each by its VM
+# (PVE/API2/Storage/Content.pm, check_volume_access; reads/ro, least/d-VM.Config.Disk).
+CONTENT_ROUTE = "/nodes/{node}/storage/{storage}/content"
 LISTINGS = {
     "/cluster/resources": ("vm", "storage", "node", "pool"),
     "/nodes/{node}/storage": ("storage",),
     "/nodes/{node}/network": ("bridge",),
-    "/pools": ("pool",),
+    CONTENT_ROUTE: ("vm",),
 }
 
 
@@ -1161,6 +1166,17 @@ def volume_storages(config):
     return sorted(held | ({config["vmstatestorage"]} if config.get("vmstatestorage") else set()))
 
 
+def net_bridges(config):
+    """Every bridge config's network cards are on, sorted: what a clone is checked on for its source's bridges
+    (least/d-SDN.Use; qemu-server's clone_vm, "on any used bridge/vnet")."""
+    bridges = set()
+    for key, value in config.items():
+        match = re.search(r"(?:\A|,)bridge=([^,]+)", str(value)) if re.fullmatch(r"net\d+", key) else None
+        if match:
+            bridges.add(match.group(1))
+    return sorted(bridges)
+
+
 def notes_kept(description):
     """A description as Proxmox reads it back, NOTES_TRAILING taken off its end."""
     return re.sub(NOTES_TRAILING, "", description) if NOTES_TRAILING else description
@@ -1274,9 +1290,9 @@ class Handler(BaseHTTPRequestHandler):
         return new_task(kind, vmid, self.owner, lambda ok: ok and change(), error=error, check=check, said=said)
 
     def _refusal(self, method, parts, params):
-        """Under enforcement, why the engine's table refuses this request of a made token; "" where it may go on. A
-        configuration's write is first held to its declared check, any of CONFIG_ANY on its VM. Each row of its call is
-        held on the ACL paths its path names, or its parameters, by acl_privileges, which answers GET
+        """Under enforcement, why the engine's table refuses this request of a made token; "" where it may go on. Each
+        row of its call, in the table's order, is held on the ACL paths its path names, or its parameters, or its VM's
+        configuration (_named), by acl_privileges, which answers GET
         /access/permissions too: any of its privileges held on every path of one of its kinds lets it through. A GET row
         of neither is a listing's, where its route lists that kind (LISTINGS), whose entries are each shown only where
         every such row is held (self.entries, _sees); one whose route lists no such kind is checked by nothing, and
@@ -1287,10 +1303,6 @@ class Handler(BaseHTTPRequestHandler):
         fail on. Each row the request is decided by - held on a path, read by a listing (_sees), or needing nothing -
         is recorded in decided.log (_decided)."""
         path = "/" + "/".join(parts)
-        vmid = parts[3] if len(parts) > 3 and parts[:1] == ["nodes"] and parts[2] == "qemu" else None
-        if vmid and parts[4:] == ["config"] and method in ("PUT", "POST"):
-            if not set(CONFIG_ANY.split(PRIVILEGES_JOINED)) & set(acl_privileges(self.owner, f"/vms/{vmid}")):
-                return PERMISSION_REFUSED.format(path=f"/vms/{vmid}", privilege=CONFIG_ANY)
         rows = table().for_request(method, path)
         if not rows:
             self._unmatched({"method": method, "path": path})
@@ -1313,7 +1325,7 @@ class Handler(BaseHTTPRequestHandler):
             named = [
                 [one] if one else self._named(kind, parts, params) for kind, one in zip(call.kinds, at, strict=True)
             ]
-            named = [paths for paths in named if paths]
+            named = [paths for paths in named if paths is not None]
             said = PRIVILEGES_JOINED.join(call.privileges)
             if not named and method == "GET":
                 if call.kinds[0] in LISTINGS.get(call.route, ()):
@@ -1373,9 +1385,10 @@ class Handler(BaseHTTPRequestHandler):
         """The ACL paths a call names in its parameters, or its VM's configuration does, for a row of kind that its
         path does not name: a pool by pool or poolid, a clone's new VM by newid, a storage by storage - a full clone's
         alone - and a clone's with none, or a linked clone's, every storage its source's disks are on (qemu-server's
-        check_storage_access_clone; outside/two-storages), a resize's the storage of the disk it grows (resize_vm). []
-        for a listing, and for a pool a clone does not name: the new VM's path is then the clone's one way through the
-        or of its declared check."""
+        check_storage_access_clone; outside/two-storages), a clone's bridges, every one its source's network cards are
+        on, none for a source with none (least/d-SDN.Use), a resize's the storage of the disk it grows (resize_vm).
+        None for a listing, and for a pool a clone does not name: the new VM's path is then the clone's one way through
+        the or of its declared check."""
         vmid = int(parts[3]) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
         clone = vmid is not None and parts[4:] == ["clone"]
         resize = vmid is not None and parts[4:] == ["resize"]
@@ -1390,7 +1403,9 @@ class Handler(BaseHTTPRequestHandler):
             return [f"/storage/{storage}" for storage in volume_storages(VMS[vmid]["config"])]
         if kind == "storage" and resize and vmid in VMS:
             return ["/storage/" + str(VMS[vmid]["config"].get(params.get("disk", ""), "")).split(":", 1)[0]]
-        return []
+        if kind == "bridge" and clone and vmid in VMS:
+            return [f"/sdn/zones/localnetwork/{bridge}" for bridge in net_bridges(VMS[vmid]["config"])]
+        return None
 
     def _sees(self, kind, path, today):
         """Whether this request's token sees the entry of kind at path in a listing: under enforcement, a made token
@@ -1405,6 +1420,13 @@ class Handler(BaseHTTPRequestHandler):
         for row, _ in self.entries[kind]:
             self._decided(row, "listing")
         return all(set(held) & granted for _, held in self.entries[kind])
+
+    def _holds_rows(self, route, kind, at):
+        """Whether this request's made token holds at, for each row of the table's on route that is checked first on
+        kind, any of the privileges the row names."""
+        granted = set(acl_privileges(self.owner, at))
+        rows = [call for call in table().CALLS if call.route == route and call.kinds[:1] == (kind,)]
+        return all(set(call.privileges) & granted for call in rows)
 
     def _pooled(self, vm, token_id):
         """Whether the cluster's listing names vm's pool to this request's token: where it may audit that pool."""
@@ -1426,7 +1448,11 @@ class Handler(BaseHTTPRequestHandler):
             audited = [
                 name
                 for name in sorted(pool_names())
-                if self._sees("pool", f"/pool/{name}", "Pool.Audit" in privileges(token.group(2), f"/pool/{name}"))
+                if (
+                    POOLS_LISTED in acl_privileges(self.owner, f"/pool/{name}")
+                    if self.enforced
+                    else "Pool.Audit" in privileges(token.group(2), f"/pool/{name}")
+                )
             ]
             return self._reply(200, [{"poolid": name, **POOLS.get(name, {}).get("info", {})} for name in audited])
         if not poolid:
@@ -1972,10 +1998,12 @@ class Handler(BaseHTTPRequestHandler):
             volumes = []
             for vm in VMS.values():
                 volid = str(vm["config"].get("scsi0", "")).split(",", 1)[0]
-                # A made token sees a VM's disk only where it holds VM.Config.Disk on the VM, which VM.Audit on /vms
-                # does not give (PVE/API2/Storage/Content.pm's index): its pool's members' alone, under the engine's
-                # grant (docs/architecture/engine.md, "16.4"). Today's tokens keep today's answer.
-                if self.made and table().LISTS_A_DISK not in acl_privileges(self.owner, f"/vms/{vm['vmid']}"):
+                # A made token sees a VM's disk only where it holds what the table's rows of the listing name on the
+                # VM, VM.Config.Disk, which VM.Audit on /vms does not give (PVE/API2/Storage/Content.pm's index;
+                # reads/ro): its pool's members' alone, under the engine's grant (docs/architecture/engine/5-pve.md,
+                # 16.5). Today's tokens keep today's answer.
+                at = f"/vms/{vm['vmid']}"
+                if not self._sees("vm", at, not self.made or self._holds_rows(CONTENT_ROUTE, "vm", at)):
                     continue
                 if vm["node"] == parts[1] and volid.startswith(storage + ":"):
                     volumes.append(

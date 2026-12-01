@@ -116,6 +116,7 @@ def lab(tmp_path, pki, where):
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
         engine_grant(base, "/vms", "VM.Audit")
         engine_grant(base, "/storage/local-lvm", ",".join(sorted(privileges.needed("storage"))))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
         token_id, secret = engine_token(tmp_path)
         values = overrides.resolve(where, None, overrides.run_values((), secrets=()))
         with Proxmox(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as client:
