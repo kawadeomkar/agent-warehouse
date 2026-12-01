@@ -29,7 +29,7 @@ fleet's folders (`fleet/files.py`).
 | `pid`, `started` | Its process and when it started: information for a person and for a machine's `job` line, never read to decide a state |
 | `deadline`, `stop` | When a detached run is stopped; a stop asked for, `{"by", "at"}` |
 | `directory`, `log` | The run's short-lived directory, and its plain-text log |
-| `unlogged` | Why a run given a `LOG_DIR` keeps no log: that `LOG_DIR`'s refusal (a link, another home's), written only then |
+| `unlogged` | Why a run given a `LOG_DIR` keeps no log: whatever kept the run from holding that folder or opening its log there (a link, another home's, a folder moved or replaced while it was held, an error of the file system such as a folder it may not enter), written only then |
 | `waiting` | What it waits for, such as a page in the browser, or nothing |
 | `cloning` | Each clone a deploy sends, by the VM's name, `{"vmid", "node", "source", "upid", "at"}`: the new VMID, its node and the source's VMID written before the clone is sent, its UPID once its call answers (`""` before), and when it was first written; taken out where Proxmox refused the clone, so that nothing was made, or once the run saw its end; what finds the clone of a run that no longer runs (16.4) |
 | `next` | NEXT STEPS, records `{machine, matter, line}`, a line removed once nothing is left |
@@ -147,8 +147,15 @@ program's config, state or data folder, for a run whose home is not that program
 deciding), so that a checkout's run never writes in that program's `state/logs/` nor prunes its logs there: it is
 refused as a link is, below, in one sentence that names this fleet's own logs folder, the record's `unlogged` keeps
 that sentence, and the run goes on with no log. The folder is decided once, where it is used: `runs.run` holds it
-(textlog's `_kept`) just before the prune, not when the run's words are read, so a folder linked meanwhile is refused
-too, and its real path is the one folder the prune and the log both go to. `runs.run` opens the log once the run's
+(textlog's `_kept`) just before the prune, not when the run's words are read. It is made where it is missing, opened
+as a folder itself (`O_DIRECTORY | O_NOFOLLOW`), and then its real path is read and held again to be no other home's
+and to be the folder opened (`os.path.samestat`), so that a folder linked or swapped meanwhile, by a second process of
+the same account among others, is refused too. From there the descriptor is the folder: the prune reads and removes
+through it (`scandir` and `dir_fd`), never by a path; the log is opened through it, and the folder is then held again
+to be at its real path, so that the record's `log` never names a file elsewhere; and the log is taken out through it
+where its job is gone. So the folder held is the one folder the prune and the log both go to. Wherever the run gives up
+on a `LOG_DIR` it was given, when it is held or when the log is opened, the record's `unlogged` says why, and the
+descriptor is closed on every road. `runs.run` opens the log once the run's
 locks are taken, after the prune, and closes it once the run has ended; a run whose ladder never began, and so left no
 job, leaves no log either.
 
@@ -164,8 +171,9 @@ the lock only of a job old enough, so another run's `create`, whose lock is take
 prune's; and the short-lived directory that job's run left (`rundir.py`'s, which nothing else removes once its run was
 killed), only where the record names one of its form, `aw-run-<that job's ID>-…`, a directory, this account's. A job
 whose lock is held is a run that lives and is never pruned, whatever its age; one whose lock cannot be read is said by
-its ID and kept, never read as free. A log and a job's folder are held, before they go, to be entries of `LOG_DIR` and
-the jobs folder by their real paths, and a run's directory to be of its job's name and this account's, so the vault's
+its ID and kept, never read as free. A log is read and removed through the descriptor of `LOG_DIR`'s folder (the
+run's, or one the prune opens as a folder itself where it is given a path alone), a job's folder is held, before it
+goes, to be an entry of the jobs folder by its real path, and a run's directory to be of its job's name and this account's, so the vault's
 key file, `client.yml` and the fleet's folder, which lie outside every one of them, are never reached, whatever a record
 says. Today's MCP server prunes its own jobs at a fixed 14 days (`lib/claude_vm/mcp/server.py`); this prune is the new
 engine's.

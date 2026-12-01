@@ -285,7 +285,8 @@ writer of the current host, the literal list of `host.yml`'s fields, and the sca
 **The fleet's folders: `files.py`.** Every folder of the fleet's and of its state is made by `folder(path)`: where it is
 missing, it and each missing folder above it at 0700, from the top down, the mode set and never left to the umask;
 where it is there, it must be a folder itself, never a link to one (`Unsafe`, said with what to do), its path read as
-the kernel reads it (`L/../logs`, `L` a link, is the folder beside `L`'s target), and it keeps its mode, since the data folder already holds `tools/env-run`'s `checkouts/` at the umask's mode. A folder above the one
+the kernel reads it (`L/../logs`, `L` a link, is the folder beside `L`'s target), made whole from the working folder
+only where it is relative (so a run whose working folder was removed still makes a whole one), and it keeps its mode, since the data folder already holds `tools/env-run`'s `checkouts/` at the umask's mode. A folder above the one
 asked for that is there is the person's and taken as it is, a link among them (a `~/.config` kept in a dotfiles folder,
 macOS's `/var`). `write(path, text)` writes a file whole through `store.replace`, its folder made by `folder`, a new
 file at 0600, one that is there keeping its mode, and through a link the file it names replaced: a file is one a person
