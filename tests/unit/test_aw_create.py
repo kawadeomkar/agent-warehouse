@@ -76,7 +76,8 @@ from claude_vm.fleet import hosts, opened, overrides, paths, sealed, secrets, va
 from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
-from claude_vm.pve.client import DEADLINES, Denied, Proxmox
+from claude_vm.pve.client import DEADLINES, Denied, Exists, Proxmox
+from claude_vm.pve.client import Refused as Answered
 from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS, VERBS
@@ -664,14 +665,23 @@ async def _open(*_: object, **__: object) -> AsyncIterator[None]:
 
 
 class _Recorder:
-    """A run's job in this process, as _clone writes it: its ID, and each clone recorded (runs/job.py's cloning)."""
+    """A run's job in this process, as _clone writes it: its ID, each clone recorded (runs/job.py's cloning) and each
+    taken out (uncloned); fails, the error each write raises once, its VMID's ("vmid") or its UPID's ("upid")."""
 
-    def __init__(self, job_id: str) -> None:
+    def __init__(self, job_id: str, **fails: Exception) -> None:
         self.id = job_id
         self.entries: list[tuple[str, int, str, str]] = []
+        self.removed: list[tuple[str, int]] = []
+        self.fails = fails
 
     def cloning(self, name: str, *, vmid: int, node: str, upid: str = "") -> None:
+        failure = self.fails.pop("upid" if upid else "vmid", None)
+        if failure is not None:
+            raise failure
         self.entries.append((name, vmid, node, upid))
+
+    def uncloned(self, name: str, vmid: int) -> None:
+        self.removed.append((name, vmid))
 
 
 @pytest.mark.parametrize("fixture", ["made", "pooled"])
@@ -858,7 +868,7 @@ def _killed(made: Made, reached) -> tuple[jobs.Job, dict]:
 
 def _deployed(made: Made, waits: bool) -> tuple[int, str]:
     """aw deploy delta --only provision at a terminal, the lost clone's task ended once the run says, in its text log,
-    that it waits for it (waits), else left as it is: its status and every line of its text log."""
+    that it waits for it (waits), else left as it is: its status, and every line of its text log then its output."""
     folder = made.root / SSH_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     ended: list[bool] = []
@@ -869,15 +879,15 @@ def _deployed(made: Made, waits: bool) -> tuple[int, str]:
         return Path(log).read_text() if isinstance(log, str) and Path(log).exists() else ""
 
     def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
-        if waits and not ended and "waiting for the clone a lost run" in logged():
+        if waits and not ended and "waiting for the clone job" in logged():
             ended.append(True)
             _pve(made.base, "PUT", "fake/task-end")
 
-    rc, _ = aw_at_a_terminal(
+    rc, output = aw_at_a_terminal(
         "deploy", "delta", "--only", "provision", home=made.home, first_on_path=(folder,), act=act, poll=0.05
     )
     assert bool(ended) == waits, logged()
-    return rc, logged()
+    return rc, logged() + output.decode(errors="replace")
 
 
 @pytest.mark.parametrize(
@@ -961,15 +971,25 @@ def _lost_job(host: str = "pve", age: float = 0.0, outcome: str | None = None, *
     return job_id
 
 
-def test_only_a_lost_job_s_recent_clone_of_the_name_on_this_host_is_waited_for(made) -> None:
+def test_only_a_recent_clone_of_the_name_by_a_job_of_this_host_that_no_longer_runs_is_waited_for(made) -> None:
+    """A job lost, or ended failed or cancelled, may have left its clone in flight: each is read, and its clone of a
+    name to create recorded within the deadline waited for. One that succeeded or was declined, one that runs, one of
+    another name or host, one past the deadline and an entry of no clone's form, a time to come or none among them,
+    are passed over."""
     deadline = DEADLINES["clone"]
     recent = _lost_job(delta={"vmid": FIRST})
     old = _lost_job(age=deadline + 60, delta={"vmid": SECOND})
     _lost_job(echo={"vmid": 9005})
     _lost_job(host="nuc", delta={"vmid": 9006})
-    _lost_job(outcome="failed", delta={"vmid": 9007})
+    failed = _lost_job(outcome="failed", delta={"vmid": 9007})
+    cancelled = _lost_job(outcome="cancelled", delta={"vmid": 9012})
+    _lost_job(outcome="succeeded", delta={"vmid": 9013})
+    _lost_job(outcome="declined", delta={"vmid": 9014})
     _lost_job(delta={"vmid": "9008"})
     _lost_job(delta={"vmid": 9009, "upid": "no task"})
+    _lost_job(delta={"vmid": 9015, "at": time.time() + fleet.SKEW + 600})
+    _lost_job(delta={"vmid": 9016, "at": float("inf")})
+    _lost_job(delta={"vmid": 9017, "at": float("nan")})
     running = jobs.create(
         paths.jobs_dir(paths.home(REPO)), "deploy", "aw deploy delta", "pve", [], {"kind": "terminal"}, True
     )
@@ -978,16 +998,188 @@ def test_only_a_lost_job_s_recent_clone_of_the_name_on_this_host_is_waited_for(m
     try:
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
             found = fleet.lost_clones(host, ("delta",))
-            assert sorted((each.job, each.vmid) for each in found) == sorted([(recent, FIRST), (old, SECOND)])
+            assert sorted((each.job, each.vmid, each.state) for each in found) == sorted(
+                [
+                    (recent, FIRST, "lost"),
+                    (old, SECOND, "lost"),
+                    (failed, 9007, "failed"),
+                    (cancelled, 9012, "cancelled"),
+                ]
+            )
             asked = fleet.requested(host, ("delta",), create=True, change=True)
             assert asked.new == ("delta",)
-            assert [(each.job, each.name, each.node, each.vmid, each.upid) for each in asked.lost] == [
-                (recent, "delta", "pve", FIRST, "")
-            ]
+            assert sorted((each.job, each.name, each.node, each.vmid, each.upid) for each in asked.lost) == sorted(
+                [
+                    (recent, "delta", "pve", FIRST, ""),
+                    (failed, "delta", "pve", 9007, ""),
+                    (cancelled, "delta", "pve", 9012, ""),
+                ]
+            )
             assert fleet.requested(host, ("echo",), create=True, change=True).lost[0].vmid == 9005
             assert fleet.requested(host, (), change=True).lost == ()
     finally:
         jobs.drop(running)
+
+
+def _ended_in_flight(pooled: Made, end: str) -> tuple[jobs.Job, dict]:
+    """aw deploy delta --only provision ended while its clone still runs: failed, a poll of the clone's task refused, or
+    cancelled, a Ctrl-C once the clone's UPID is recorded and a second once the run says it stops. Its job, whose
+    state is then end, and its record of the clone."""
+    if end == "failed":
+        _pve(pooled.base, "PUT", "fake/refuse", suffix="/status", methods="GET")
+        _ok(pooled.deploy("delta"), EXITS["failed"])
+    else:
+        folder = pooled.root / SSH_FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        sent: list[int] = []
+
+        def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
+            if not sent and _clone_entry().get("upid"):
+                sent.append(1)
+                os.kill(process.pid, signal.SIGINT)
+            elif len(sent) == 1 and b"aw: stopping" in output:
+                sent.append(2)
+                os.kill(process.pid, signal.SIGINT)
+
+        rc, output = aw_at_a_terminal(
+            "deploy", "delta", "--only", "provision", home=pooled.home, first_on_path=(folder,), act=act, poll=0.05
+        )
+        assert rc == EXITS["cancelled"] and len(sent) == 2, output.decode(errors="replace")
+    job = _newest()
+    assert job is not None and jobs.state(job) == end
+    return job, _clone_entry()
+
+
+@pytest.mark.parametrize("end", ["failed", "cancelled"])
+def test_a_clone_in_flight_when_its_run_failed_or_was_cancelled_is_waited_for_and_never_sent_twice(pooled, end):
+    """Review 182's finding 1: a run that ends failed or cancelled while its clone still runs leaves it in flight,
+    which a token of the pool's scope cannot see. The next deploy of the name waits for it by the UPID the ended job
+    recorded, never sending a second clone; the clone lands in that job's first form, which no later run may own, and
+    is refused with the way out, as one left by a run that failed after its clone is."""
+    pooled.stand_in("one", FIRST)
+    _pve(pooled.base, "PUT", "fake/task-polls", polls=10**6)
+    job, entry = _ended_in_flight(pooled, end)
+    assert (entry["vmid"], bool(entry["upid"])) == (FIRST, True) and FIRST not in pooled.members()
+    _pve(pooled.base, "PUT", "fake/task-polls", polls=0)
+    rc, said = _deployed(pooled, waits=True)
+    assert rc == EXITS["refused"], said
+    assert f"waiting for the clone job {job.id} sent, whose run {create.ENDED[end]}" in said, said
+    assert f"Once that run has ended, nothing will: delete VMID {FIRST} in Proxmox, then run this again" in said, said
+    assert [int(each["params"]["newid"]) for each in _clones(pooled)] == [FIRST]
+    found = pooled.record(FIRST)
+    assert FIRST in pooled.members() and (found.stage, block.job_of(found.job)) == ("cloning", job.id)
+
+
+@pytest.mark.parametrize("by", ["its VMID", "its UPID"])
+def test_a_lost_clone_s_wait_ends_at_its_deadline_and_the_run_is_refused(pooled, by) -> None:
+    """The wait for a clone a run that no longer runs recorded ends at its deadline, counted from its recording: with
+    no member at its VMID, read until then, or with its task, followed until then and still running, the run is
+    refused with the way out, and nothing is sent or written. Set back by hand to a few seconds from the deadline."""
+    near = DEADLINES["clone"] - 3
+    if by == "its VMID":
+        job_id = _lost_job(age=near, outcome="failed", delta={"vmid": FIRST})
+    else:
+        pooled.stand_in("one", FIRST)
+        _pve(pooled.base, "PUT", "fake/task-polls", polls=10**6)
+        job, _ = _killed(pooled, lambda: bool(_clone_entry().get("upid")))
+        job_id = job.id
+        kept = json.loads((job.folder / "job.json").read_text())
+        kept["cloning"]["delta"]["at"] = time.time() - near
+        (job.folder / "job.json").write_text(json.dumps(kept))
+    sent = len(pooled.sent())
+    began = time.monotonic()
+    ran = pooled.deploy("delta")
+    _ok(ran, EXITS["refused"])
+    assert 2.0 < time.monotonic() - began, ran.stderr
+    ended = "failed" if by == "its VMID" else "was lost"
+    left = f"a run of this computer's, job {job_id}, {ended} while it cloned delta at VMID {FIRST}, and no VM joined"
+    assert left in ran.stderr and "within its clone's deadline: nothing was changed" in ran.stderr, ran.stderr
+    assert pooled.writes(sent) == [] and len(_clones(pooled)) == (0 if by == "its VMID" else 1)
+    _pve(pooled.base, "PUT", "fake/task-polls", polls=0)
+    _pve(pooled.base, "PUT", "fake/task-end")
+
+
+@contextlib.contextmanager
+def _in_process(recorded: _Recorder) -> Iterator[tuple[create.Making, list[tuple]]]:
+    """A Making of delta in this process, its job recorded: it and every event it emits."""
+    emitted: list[tuple] = []
+    where = paths.home(REPO)
+    with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
+        values = {name: value.value for name, value in host.values.items()}
+        source = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
+        ctx = SimpleNamespace(
+            job=recorded,
+            cancelled=threading.Event(),
+            stopping=threading.Event(),
+            emit=lambda *args, **_: emitted.append(args),
+            shield=_open,
+        )
+        yield create.Making(ctx, host, None, create.Plan(), source, "delta", "stand-in", mine=block.Claim(JOB)), emitted
+
+
+def test_a_clone_whose_vmid_cannot_be_recorded_is_never_sent(made, monkeypatch) -> None:
+    # Review 182's finding 6: the run's job record cannot be written: a sentence, never a traceback, nothing sent.
+    monkeypatch.setattr(locks, "section", _open)
+    made.stand_in("one", FIRST)
+    recorded = _Recorder(JOB, vmid=OSError(28, "No space left on device"))
+    with _in_process(recorded) as (making, _), pytest.raises(create.Failed) as failed:
+        asyncio.run(making._made())
+    assert failed.value.sentence == (
+        "delta: this run's job record could not be written ([Errno 28] No space left on device), and a clone it does"
+        " not record could not be found by the next run were this one to end before it: nothing was cloned."
+    )
+    assert _clones(made) == [] and recorded.entries == []
+
+
+def test_a_clone_whose_upid_cannot_be_recorded_is_followed_and_recorded_on_the_vm(made, monkeypatch) -> None:
+    # Review 182's finding 6: the clone is sent; its UPID's write is said, and the run goes on as ever, the VMID
+    # recorded before it being what a later run finds it by.
+    monkeypatch.setattr(locks, "section", _open)
+    stand_in = made.stand_in("one", FIRST)
+    recorded = _Recorder(JOB, upid=jobs.Gone("job 0123456789abcdef has no folder: it was dropped"))
+    with _in_process(recorded) as (making, emitted):
+        asyncio.run(making._clone())
+    assert recorded.entries == [("delta", FIRST, "pve", "")]
+    found = made.record(FIRST)
+    assert (found.stage, found.uuid) == ("unfinished", stand_in.uuid)
+    reports = [args[2] for args in emitted if args[0] == "report"]
+    assert any(f"the clone at VMID {FIRST} was sent, and its task could not be written" in each for each in reports)
+
+
+@pytest.mark.parametrize(("answer", "kept"), [("Exists", False), ("403", False), ("500", True)])
+def test_a_clone_proxmox_refused_is_taken_out_of_the_job_record_but_where_its_answer_may_hide_one(
+    made, monkeypatch, answer, kept
+) -> None:
+    """A clone Proxmox refused - its VMID taken, or a refusal of the request - made nothing, so it is taken out of
+    the job's record, and no later run waits for it; a 5xx, which may come once a clone has begun, is kept."""
+    monkeypatch.setattr(locks, "section", _open)
+    made.stand_in("one", FIRST)
+    sent = Proxmox.clone
+    asked: list[int] = []
+
+    def refused(self: Proxmox, *args: object, **kwargs: object) -> object:
+        asked.append(1)
+        if len(asked) > 1:
+            return sent(self, *args, **kwargs)
+        if answer == "Exists":
+            raise Exists(f"VMID {args[2]} is taken")
+        if answer == "403":
+            raise Denied(403, "the clone")
+        raise Answered(500, "the node is busy", "the clone")
+
+    monkeypatch.setattr(Proxmox, "clone", refused)
+    recorded = _Recorder(JOB)
+    with _in_process(recorded) as (making, _):
+        if answer == "Exists":
+            asyncio.run(making._clone())
+        else:
+            with pytest.raises(create.Failed):
+                asyncio.run(making._made())
+    if answer == "Exists":
+        assert recorded.entries[0] == ("delta", FIRST, "pve", "") and recorded.removed == [("delta", FIRST)]
+    else:
+        assert recorded.entries == [("delta", FIRST, "pve", "")]
+        assert recorded.removed == ([] if kept else [("delta", FIRST)])
 
 
 @pytest.mark.parametrize("named", [False, True])

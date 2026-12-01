@@ -542,11 +542,11 @@ members with one UUID, both; and a template.
   name, as it lists a guest its node has not reported yet, a clone in flight above all, is read by its own
   configuration first: one of a new name is refused as above, a clone in flight that names no VM yet is refused as one
   that may be of the name, and one that cannot be read (a node that is down) is said and passed; but a clone in flight
-  at a VMID a lost run of this computer's recorded for a name to create is the run's to wait for, below, never
-  refused, and its description, Proxmox's placeholder (`qmclone temporary file`) for a moment, never read as a record.
-  And it asks each other host whether the name is a VM of its pool, refusing one found there with today's sentence,
-  which names the line that deploys it on that host, and saying and passing a host that does not answer, or whose
-  files say no client that can be made.
+  at a VMID that a run of this computer's, no longer running, recorded for a name to create is the run's to wait for,
+  below, never refused, and its description, Proxmox's placeholder (`qmclone temporary file`) for a moment, never read
+  as a record. And it asks each other host whether the name is a VM of its pool, refusing one found there with today's
+  sentence, which names the line that deploys it on that host, and saying and passing a host that does not answer, or
+  whose files say no client that can be made.
 - Whether a VM runs is read from its own endpoint, never a listing's status, the cluster's or a pool's, which lags a
   run's own change. Its address is its guest agent's alone, on its own network card, through `pve/agent.py`'s
   `address`, and held against every other running member the fleet owns, whether the read asked for it or not: one that
@@ -657,7 +657,11 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   sentence), though a clone would take more. Before the call is sent, under `nextid`, the new VMID and its node are
   written into the job's record (`cloning`, 16.8), and the clone's UPID beside them once the call answers: a VM still
   under `lock: clone` is no member yet, and a token of `proxmox_audit_scope: pool` is refused it as it is refused a
-  VMID that holds no VM, so nothing on Proxmox tells a lost run's clone in flight from nothing at all.
+  VMID that holds no VM, so nothing on Proxmox tells a lost run's clone in flight from nothing at all. Where the VMID's
+  write fails (`OSError`, `Gone`), the VM fails with a sentence and nothing is sent; where the UPID's fails, it is
+  said and the clone followed and recorded on the VM as ever, the VMID kept being what a later run finds it by. A
+  clone Proxmox refused (its VMID taken, a 4xx) is taken out of the job's record (`uncloned`), as nothing was made;
+  one answered with a 5xx, which may come once a clone has begun, is kept.
   `template-<host>` is held shared until its task ends, so a rebuild waits for it, and `nextid` is let go once
   the call has answered. A VMID taken - at the call, or in the task by another run's clone that came first - is asked
   for again, and nothing is deleted there. A clone whose answer was lost is settled by reading that VMID until no
@@ -666,20 +670,24 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   `/vms`, `proxmox_audit_scope: pool`) or that VMID's configuration is refused, the VM fails at once, saying to delete
   the clone where it landed: nothing is cloned again. A clone cannot be undone, so from its send to its record's write
   the run's shield holds a Ctrl-C off (`Context.shield`), its task followed with no stop; a second Ctrl-C still ends it.
-- **A clone a lost run left.** `fleet.requested`, for a deploy that creates, reads this computer's jobs against the host
-  whose state is `lost` (16.8: the process gone, no end written) and the clones their records name (`lost_clones`),
-  from those records alone, never from the record judged. A member of a name asked for, at its first form, whose VMID
-  and node are a lost job's clone of that name, is owned by that job and the clone's `Task` as its record keeps them
-  (`owned(target, job=, clone=)`, the one rule of 16.5): the run adopts it, its record written at stage `unfinished`
-  with its SMBIOS UUID, then its label, and the create goes on from the settings call. A member is one only once its
-  clone's lock is gone (experiment 6: the lock leaves, then the pool takes it). For a name no member carries, a lost
-  job's clone of that name recorded within the clone's deadline (`DEADLINES["clone"]`, from the record's `at`) is
-  waited for before anything is sent (`Requested.lost`): its task followed to its end where its UPID was recorded,
-  else its VMID read until it joins the pool, or, where the token reads `/vms`, until the listing has nothing there;
-  then the pool is read again, and the member adopted. A clone that ended failed left nothing, and the create goes on
-  as new; where the deadline passes with no member and no task to follow, the run is refused naming the VMID the lost
-  job left, and nothing is changed. No second clone of the name is sent while one is waited for. A lost job older than
-  the deadline, one of another name or another host, and a job that runs or has ended are passed over; a lost run on
+- **A clone a run left in flight.** `fleet.requested`, for a deploy that creates, reads this computer's jobs against
+  the host that no longer run (`fleet.ENDED`, 16.8: `lost`, the process gone with no end written, or ended `failed` or
+  `cancelled`, as a run whose follow of its clone failed, or a second Ctrl-C, leaves its clone running) and the clones
+  their records name (`lost_clones`), from those records alone, never from the record judged; an entry whose `at` is
+  no finite time, or later than `SKEW` past now, is of no clone's form and passed over. A member of a name asked for,
+  at its first form, whose VMID and node are a lost job's clone of that name, is owned by that job and the clone's
+  `Task` as its record keeps them (`owned(target, job=, clone=)`, the one rule of 16.5): the run adopts it, its record
+  written at stage `unfinished` with its SMBIOS UUID, then its label, and the create goes on from the settings call. A
+  job that ended `failed` or `cancelled` adopts nothing: its first form is refused by that rule, with the way out, as
+  ever. A member is one only once its clone's lock is gone (experiment 6: the lock leaves, then the pool takes it).
+  For a name no member carries, any such job's clone of that name recorded within the clone's deadline
+  (`DEADLINES["clone"]`, from the record's `at`) is waited for before anything is sent (`Requested.lost`): its task
+  followed to its end where its UPID was recorded, else its VMID read until it joins the pool, or, where the token
+  reads `/vms`, until the listing has nothing there; then the pool is read again, and the member adopted or refused as
+  above. A clone that ended failed left nothing, and the create goes on as new; where the deadline passes with the
+  task still running, or no member and no task to follow, the run is refused naming the VMID the job left (`LEFT`),
+  and nothing is changed. No second clone of the name is sent while one is waited for. A job older than the deadline,
+  one of another name or another host, one that runs and one that succeeded or was declined are passed over; a run on
   another computer is not seen, and there a name two VMs carry is refused as ever. A member that carries the
   template's record, or a record that names another VM's UUID, is a copy and refused, never adopted.
 - **Its record and its label.** The new member is owned by the run's job and its own clone's task (`fleet.owned`), its
@@ -722,7 +730,8 @@ SIGHUP ends the run before the VM's handler runs, the ladder's end writes it, `c
 once a stop came during its own read (`Unsent`, 16.5). One after the record's write
 leaves the VM a member without `provisioned` that the next run resumes. One before it - a clone whose answer was lost,
 whose follow failed or whose record could not be written - leaves the clone, where it landed, in its first form, which
-no later run may own but where that run was lost (above): each later run is refused, and the refusal
+no later run may own but where that run was lost (above): each later run, having waited for one still in
+flight (above), is refused, and the refusal
 (`pve/ownership.py`) says to delete that VMID in Proxmox, then run it again. A refusal before anything was created exits 1, and a lock another run holds is refused by
 `cli/main.py` in `runs/locks.py`'s `Held`'s sentence. `tests/unit/test_aw_create.py` holds it on a whole fleet folder
 against the fake, the VMs stand-in machines (16.10): two VMs made in one run, then a second run that sends nothing but
