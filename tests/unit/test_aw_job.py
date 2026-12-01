@@ -224,6 +224,36 @@ def _free(lock: Path) -> bool:
 # ---------------------------------------------------------------- the folder and the record ----
 
 
+def test_a_clone_is_recorded_before_it_is_sent_and_its_upid_once_it_answers(jobs_dir, made) -> None:
+    """Card G24: a deploy's clone is found after its run is lost by what its job's record says (§16.4): the VMID and
+    its node before the call is sent, the UPID beside them once it answers, the time of the first write kept for the
+    same VMID, a new VMID written over it; each VM by its name, beside the others; a value of no clone's form refused,
+    nothing written. Only the run that made the job writes it: test_only_the_run_that_made_a_job_emits_listens_or_drops.
+    """
+    made.cloning("delta", vmid=9001, node="pve")
+    first = made.read()["cloning"]["delta"]
+    assert {key: first[key] for key in ("vmid", "node", "upid")} == {"vmid": 9001, "node": "pve", "upid": ""}
+    upid = "UPID:pve:00001000:00002000:6740A1B2:qmclone:9000:aw@pve!engine:"
+    made.cloning("delta", vmid=9001, node="pve", upid=upid)
+    assert made.read()["cloning"]["delta"] == {**first, "upid": upid}
+    made.cloning("echo", vmid=9002, node="pve")
+    made.cloning("delta", vmid=9003, node="pve")
+    found = made.read()["cloning"]
+    assert sorted(found) == ["delta", "echo"] and (found["delta"]["vmid"], found["delta"]["upid"]) == (9003, "")
+    assert found["delta"]["at"] >= first["at"]
+    before = made.read()
+    for name, vmid, node, given in (
+        ("", 9001, "pve", ""),
+        ("delta", 99, "pve", ""),
+        ("delta", True, "pve", ""),
+        ("delta", 9001, "", ""),
+        ("delta", 9001, "pve", "line\nbreak"),
+    ):
+        with pytest.raises(ValueError):
+            made.cloning(name, vmid=vmid, node=node, upid=given)
+    assert made.read() == before
+
+
 def test_a_job_is_a_folder_of_its_own_its_files_kept_to_the_owner(jobs_dir, made) -> None:
     assert jobs.find(jobs_dir, made.id) is not None and patterns.full("job_id", made.id)
     assert made.folder == jobs_dir / made.id
@@ -269,6 +299,7 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
             "directory": None,
             "log": None,
             "waiting": None,
+            "cloning": {},
             "next": [],
             "machine_outcomes": {},
         }
@@ -459,6 +490,7 @@ def test_only_the_run_that_made_a_job_emits_listens_or_drops(jobs_dir, home) -> 
         for act in (
             lambda: found.emit("report", "alpha", "x"),
             lambda: found.listen(print),
+            lambda: found.cloning("alpha", vmid=9001, node="pve"),
         ):
             with pytest.raises(RuntimeError, match="not this process's"):
                 act()

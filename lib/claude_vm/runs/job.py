@@ -101,6 +101,7 @@ FIELDS = (
     "directory",  # the run's short-lived directory
     "log",  # the run's plain-text log
     "waiting",  # what it waits for, {"machine", "text", "since", ...}, or None
+    "cloning",  # §16.8
     "next",  # NEXT STEPS: [{"machine", "matter", "line"}], a line removed once nothing is left
     "machine_outcomes",  # each machine's end: {machine: {"outcome", "stage", "why"}}
     "outcome",  # the run's outcome, at its end
@@ -166,6 +167,11 @@ def _key(folder: Path) -> str:
 
 def _is_id(name: object) -> bool:
     return isinstance(name, str) and patterns.full("job_id", name)
+
+
+def _word(value: object) -> bool:
+    """Whether value is one plain word: a str of no white space, made plain as it is."""
+    return isinstance(value, str) and value.split() == [value] and plain_text(value) == value
 
 
 def stand_in() -> str:
@@ -282,6 +288,30 @@ class Job:
         given = _plain(fields)
         assert isinstance(given, dict)
         return self._change(lambda record: {**record, **given})
+
+    def cloning(self, name: str, *, vmid: int, node: str, upid: str = "") -> dict:
+        """The clone of the VM name, onto vmid on node, written into this run's record before it is sent, and its UPID
+        once its call answers ("" before), under `cloning`, the time of its first write kept (`at`); the record as
+        written. Only the run that made the job writes it; a value of no clone's form is refused, nothing written."""
+        if self._held_here() is None:
+            raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
+        if not all(_word(each) for each in (name, node)):
+            raise ValueError("a clone is recorded by the VM's name, on its node, each one plain word")
+        if isinstance(vmid, bool) or not isinstance(vmid, int) or vmid < 100:
+            raise ValueError("a clone's VMID is a whole number of 100 or more")
+        if upid != "" and not _word(upid):
+            raise ValueError("a clone's UPID is one plain word, or empty before its call answers")
+
+        def change(record: dict) -> dict:
+            kept = record.get("cloning")
+            entries = dict(kept) if isinstance(kept, dict) else {}
+            before = entries.get(name)
+            same = isinstance(before, dict) and before.get("vmid") == vmid and before.get("node") == node
+            at = before.get("at") if same and isinstance(before, dict) else time.time()
+            entries[name] = {"vmid": vmid, "node": node, "upid": upid, "at": at}
+            return {**record, "cloning": entries}
+
+        return self._change(change)
 
     def unended(self) -> list[str]:
         """The machines this run's events gave a stage that no end of its has named, by the key their events name them
@@ -600,6 +630,7 @@ def create(
         "directory": None,
         "log": None,
         "waiting": None,
+        "cloning": {},
         "next": [],
         "machine_outcomes": {},
     }

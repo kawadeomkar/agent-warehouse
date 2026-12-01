@@ -29,6 +29,16 @@ the same, by the ladder's end (review 83's findings 1 and 2); a VM with a consol
 left stopped, and started with --start; a size given at the create recorded in capital form, refused for the VM once it
 exists and kept on a repair, which never resizes and refuses a larger disk; --repos given, added to, and refused for a
 VM that follows the setting.
+
+A clone a run that was lost sent (card G24, experiment 6's T-9): the clone's VMID in the job's record before its call is
+sent, its UPID once it answers; a run killed with SIGKILL before its clone's call answered, and after, its clone slowed
+so that it still runs, under either scope, and one whose clone ended before the next run: the next deploy of the name
+waits for it where it runs, adopts it in its first form and goes on, never sending a second clone nor taking it for a
+VM outside the pool, Proxmox's placeholder never read as a record; one whose clone ended failed lets the create go on as
+new; a lost job older than the clone's deadline, of another name or another host, and a job that runs or has ended,
+passed over; a copy (a clone sent with no description, carrying the template's record) refused, a lost job naming it or
+not, and changed in nothing; a first form past 8192 characters refused before anything is sent; every clone the engine
+sends carrying the first form (a scan of the fake's calls.log).
 """
 
 from __future__ import annotations
@@ -66,7 +76,7 @@ from claude_vm.fleet import hosts, opened, overrides, paths, sealed, secrets, va
 from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
-from claude_vm.pve.client import Denied, Proxmox
+from claude_vm.pve.client import DEADLINES, Denied, Proxmox
 from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS, VERBS
@@ -653,6 +663,17 @@ async def _open(*_: object, **__: object) -> AsyncIterator[None]:
     yield
 
 
+class _Recorder:
+    """A run's job in this process, as _clone writes it: its ID, and each clone recorded (runs/job.py's cloning)."""
+
+    def __init__(self, job_id: str) -> None:
+        self.id = job_id
+        self.entries: list[tuple[str, int, str, str]] = []
+
+    def cloning(self, name: str, *, vmid: int, node: str, upid: str = "") -> None:
+        self.entries.append((name, vmid, node, upid))
+
+
 @pytest.mark.parametrize("fixture", ["made", "pooled"])
 def test_a_clone_whose_answer_was_lost_is_sent_once_under_either_scope(request, monkeypatch, fixture) -> None:
     # The clone sent and its answer lost (the client's Unknown) while its task runs on. A token that may read every VM
@@ -664,8 +685,11 @@ def test_a_clone_whose_answer_was_lost_is_sent_once_under_either_scope(request, 
     monkeypatch.setattr(create, "LISTING_LAG", 1.0)
     monkeypatch.setattr(locks, "section", _open)
     sent = Proxmox.clone
+    recorded = _Recorder(JOB)
 
     def lost(self: Proxmox, *args: object, **kwargs: object) -> None:
+        # The new VMID recorded in the job before the clone is sent, its UPID never, as no answer came.
+        assert recorded.entries == [("delta", args[2], args[0], "")], recorded.entries
         sent(self, *args, **kwargs)
         raise Unknown("no answer came")
 
@@ -679,7 +703,7 @@ def test_a_clone_whose_answer_was_lost_is_sent_once_under_either_scope(request, 
             values = {name: value.value for name, value in host.values.items()}
             source = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
             ctx = SimpleNamespace(
-                job=SimpleNamespace(id=JOB),
+                job=recorded,
                 cancelled=threading.Event(),
                 stopping=threading.Event(),
                 emit=lambda *_, **__: None,
@@ -697,6 +721,7 @@ def test_a_clone_whose_answer_was_lost_is_sent_once_under_either_scope(request, 
         _pve(fake.base, "PUT", "fake/task-end")
     clones = [entry for entry in fake.sent() if entry["path"].endswith(f"/qemu/{TEMPLATE}/clone")]
     assert [int(entry["params"]["newid"]) for entry in clones] == [FIRST]
+    assert recorded.entries == [("delta", FIRST, "pve", "")]
     if fixture == "made":
         assert failed.value.sentence == (
             f"delta's clone landed at VMID {FIRST}, but Proxmox's answer to it was lost, so this run has no task to"
@@ -773,6 +798,236 @@ def test_a_clone_a_run_left_in_its_first_form_is_refused_to_every_later_run(made
     assert "delta" in ran.stderr and made.writes(sent) == []
     # Its run has ended, so nothing will write the rest: the refusal says to delete it (review 66's finding 3).
     assert f"Once that run has ended, nothing will: delete VMID {FIRST} in Proxmox, then run this again" in ran.stderr
+
+
+# ---------------------------------------------------------------- a clone a lost run sent (card G24) ----
+
+PLACEHOLDER = " qmclone temporary file"
+
+
+def _clones(made: Made) -> list[dict]:
+    """Every clone the engine sent the fake, each carrying the record's first form of the VM it names, kind vm at the
+    stage cloning, naming no UUID: no clone is ever sent without one, as it would carry its source's notes."""
+    clones = [entry for entry in made.sent() if entry["path"].endswith("/clone")]
+    for entry in clones:
+        params = entry["params"]
+        fields = block.parse(params.get("description", "")) or {}
+        assert block.first_form(fields) and (fields.get("name"), fields.get("uuid")) == (params["name"], None), entry
+    return clones
+
+
+def _newest() -> jobs.Job | None:
+    found = jobs.listed(paths.jobs_dir(paths.home(REPO)))
+    return found[0] if found else None
+
+
+def _clone_entry() -> dict:
+    """The newest job's record of its clone of delta ({} for none yet)."""
+    newest = _newest()
+    entry = (newest.read().get("cloning") or {}).get("delta") if newest is not None else None
+    return entry if isinstance(entry, dict) else {}
+
+
+def _held(state: Path) -> str:
+    try:
+        return (state / "held").read_text()
+    except FileNotFoundError:
+        return ""
+
+
+def _killed(made: Made, reached) -> tuple[jobs.Job, dict]:
+    """aw deploy delta --only provision at a terminal, killed with SIGKILL once reached() says so, as a run lost: its
+    job, whose state is then lost, and its record of the clone at the kill."""
+    folder = made.root / SSH_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    seen: dict[str, dict] = {}
+
+    def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
+        if "entry" not in seen and reached():
+            seen["entry"] = _clone_entry()
+            os.kill(process.pid, signal.SIGKILL)
+
+    rc, output = aw_at_a_terminal(
+        "deploy", "delta", "--only", "provision", home=made.home, first_on_path=(folder,), act=act, poll=0.05
+    )
+    assert rc == -signal.SIGKILL and "entry" in seen, output.decode(errors="replace")
+    job = _newest()
+    assert job is not None and jobs.state(job) == "lost"
+    return job, seen["entry"]
+
+
+def _deployed(made: Made, waits: bool) -> tuple[int, str]:
+    """aw deploy delta --only provision at a terminal, the lost clone's task ended once the run says, in its text log,
+    that it waits for it (waits), else left as it is: its status and every line of its text log."""
+    folder = made.root / SSH_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    ended: list[bool] = []
+
+    def logged() -> str:
+        newest = _newest()
+        log = newest.read().get("log") if newest is not None else None
+        return Path(log).read_text() if isinstance(log, str) and Path(log).exists() else ""
+
+    def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
+        if waits and not ended and "waiting for the clone a lost run" in logged():
+            ended.append(True)
+            _pve(made.base, "PUT", "fake/task-end")
+
+    rc, _ = aw_at_a_terminal(
+        "deploy", "delta", "--only", "provision", home=made.home, first_on_path=(folder,), act=act, poll=0.05
+    )
+    assert bool(ended) == waits, logged()
+    return rc, logged()
+
+
+@pytest.mark.parametrize(
+    ("fixture", "kill", "ended"),
+    [
+        ("made", "after its answer", True),
+        ("made", "after its answer", False),
+        ("pooled", "after its answer", False),
+        ("made", "before its answer", False),
+        ("pooled", "before its answer", False),
+    ],
+)
+def test_a_clone_a_lost_run_sent_is_adopted_by_the_next_deploy_and_never_sent_twice(request, fixture, kill, ended):
+    """Experiment 6's T-9: a run killed straight after its clone's call answered, the clone's task going on to its end,
+    leaves a member that carries its record as sent; the next deploy of the name adopts it (stage unfinished, the VM's
+    UUID) and goes on. Killed while the clone still runs - after its call answered, or before, while the fake holds its
+    answer - under the node's scope and the pool's: the next deploy waits for that clone, by its UPID or its VMID, as
+    the lost job's record names them, adopts it, and never sends a second clone nor refuses it as a VM outside the pool;
+    Proxmox's placeholder, the description of a clone in flight, is never read as a record."""
+    fake = request.getfixturevalue(fixture)
+    stand_in = fake.stand_in("one", FIRST)
+    state = fake.directory / "pve"
+    _pve(fake.base, "PUT", "fake/task-polls", polls=10**6)
+    if kill == "before its answer":
+        _pve(fake.base, "PUT", "fake/hold", suffix=f"qemu/{TEMPLATE}/clone", methods="POST")
+        try:
+            job, entry = _killed(fake, lambda: _held(state).startswith("POST "))
+        finally:
+            (state / "release").touch()
+    else:
+        job, entry = _killed(fake, lambda: bool(_clone_entry().get("upid")))
+    # The VMID recorded before the call was sent; its UPID only once the call answered.
+    assert (entry["vmid"], entry["node"], bool(entry["upid"])) == (FIRST, "pve", kill == "after its answer"), entry
+    _pve(fake.base, "PUT", "fake/task-polls", polls=0)
+    if kill == "before its answer" and fixture == "made":
+        config = fake.config(FIRST)
+        assert (config["description"].strip(), config["lock"]) == (PLACEHOLDER.strip(), "clone"), config
+        assert block.parse(config["description"]) is None
+    if ended:
+        _pve(fake.base, "PUT", "fake/task-end")
+        found = fake.record(FIRST)
+        assert (found.kind, found.stage, found.name, found.uuid) == ("vm", "cloning", "delta", "")
+        assert block.job_of(found.job) == job.id and "lock" not in fake.config(FIRST) and FIRST in fake.members()
+    else:
+        assert FIRST not in fake.members()
+    rc, said = _deployed(fake, waits=not ended)
+    assert rc == 0, said
+    assert f"delta (VMID {FIRST}) was left in its first form by a run that was lost" in said, said
+    assert "already exists" not in said and "being cloned" not in said, said
+    found = fake.record(FIRST)
+    assert (found.uuid, found.stage, found.provisioned) == (stand_in.uuid, "unfinished", True)
+    assert stand_in.line in fake.filed()
+    assert [int(entry["params"]["newid"]) for entry in _clones(fake)] == [FIRST]
+
+
+def test_a_lost_run_s_clone_that_ended_failed_lets_the_create_go_on_as_new(pooled) -> None:
+    pooled.stand_in("one", FIRST)
+    _pve(pooled.base, "PUT", "fake/task-polls", polls=10**6)
+    _pve(pooled.base, "PUT", "fake/task-fail", error="clone failed: the storage is full", type="qmclone")
+    job, entry = _killed(pooled, lambda: bool(_clone_entry().get("upid")))
+    assert entry["vmid"] == FIRST and entry["upid"]
+    _pve(pooled.base, "PUT", "fake/task-polls", polls=0)
+    # The second clone takes the VMID the failed one left free, as another stand-in.
+    again = pooled.stand_in("two", FIRST)
+    rc, said = _deployed(pooled, waits=True)
+    assert rc == 0, said
+    assert (pooled.record(FIRST).uuid, pooled.record(FIRST).provisioned) == (again.uuid, True)
+    assert [int(entry["params"]["newid"]) for entry in _clones(pooled)] == [FIRST, FIRST]
+    assert "left in its first form" not in said
+
+
+def _lost_job(host: str = "pve", age: float = 0.0, outcome: str | None = None, **cloning: dict) -> str:
+    """A job of this computer's whose process is gone (no lock held), written by hand as a killed run leaves its
+    folder, its record naming host and each clone of cloning by name, recorded age seconds ago: its ID."""
+    job_id = os.urandom(8).hex()
+    folder = paths.jobs_dir(paths.home(REPO)) / job_id
+    folder.mkdir(parents=True)
+    entries = {name: {"upid": "", "node": "pve", "at": time.time() - age, **entry} for name, entry in cloning.items()}
+    record = {"id": job_id, "verb": "deploy", "host": host, "started": time.time() - age, "cloning": entries}
+    (folder / "job.json").write_text(json.dumps({**record, **({"outcome": outcome} if outcome else {})}))
+    return job_id
+
+
+def test_only_a_lost_job_s_recent_clone_of_the_name_on_this_host_is_waited_for(made) -> None:
+    deadline = DEADLINES["clone"]
+    recent = _lost_job(delta={"vmid": FIRST})
+    old = _lost_job(age=deadline + 60, delta={"vmid": SECOND})
+    _lost_job(echo={"vmid": 9005})
+    _lost_job(host="nuc", delta={"vmid": 9006})
+    _lost_job(outcome="failed", delta={"vmid": 9007})
+    _lost_job(delta={"vmid": "9008"})
+    _lost_job(delta={"vmid": 9009, "upid": "no task"})
+    running = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "deploy", "aw deploy delta", "pve", [], {"kind": "terminal"}, True
+    )
+    running.cloning("delta", vmid=9010, node="pve")
+    where = paths.home(REPO)
+    try:
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
+            found = fleet.lost_clones(host, ("delta",))
+            assert sorted((each.job, each.vmid) for each in found) == sorted([(recent, FIRST), (old, SECOND)])
+            asked = fleet.requested(host, ("delta",), create=True, change=True)
+            assert asked.new == ("delta",)
+            assert [(each.job, each.name, each.node, each.vmid, each.upid) for each in asked.lost] == [
+                (recent, "delta", "pve", FIRST, "")
+            ]
+            assert fleet.requested(host, ("echo",), create=True, change=True).lost[0].vmid == 9005
+            assert fleet.requested(host, (), change=True).lost == ()
+    finally:
+        jobs.drop(running)
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_a_copy_of_the_template_s_record_is_refused_and_never_adopted(made, named) -> None:
+    """A clone sent with no description carries its source's notes, the template's record with its kind and UUID: a
+    copy by the ownership rule, refused and changed in nothing, a lost job of this computer's naming its VMID or not."""
+    _pve(made.base, "POST", f"nodes/pve/qemu/{TEMPLATE}/clone", newid=FIRST, name="delta", pool=ENGINE_POOL, full=1)
+    assert made.record(FIRST).kind == "template" and FIRST in made.members()
+    if named:
+        _lost_job(delta={"vmid": FIRST})
+    sent = len(made.sent())
+    ran = made.deploy("delta")
+    _ok(ran, EXITS["refused"])
+    assert "was written for another VM, whose UUID it names, as a clone carries its source's notes" in ran.stderr
+    assert made.writes(sent) == [] and made.record(FIRST).kind == "template"
+
+
+def test_a_first_form_past_8192_characters_is_refused_before_anything_is_sent(made, monkeypatch) -> None:
+    # The bound a later write of the notes takes, which a clone does not: a first form no later write could carry is
+    # never sent. No name or job line reaches it, so the bound is lowered here.
+    assert block.MOST == 8192
+    monkeypatch.setattr(block, "MOST", 40)
+    monkeypatch.setattr(locks, "section", _open)
+    recorded = _Recorder(JOB)
+    where = paths.home(REPO)
+    with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
+        values = {name: value.value for name, value in host.values.items()}
+        source = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
+        ctx = SimpleNamespace(
+            job=recorded,
+            cancelled=threading.Event(),
+            stopping=threading.Event(),
+            emit=lambda *_, **__: None,
+            shield=_open,
+        )
+        making = create.Making(ctx, host, None, create.Plan(), source, "delta", "stand-in", mine=block.Claim(JOB))
+        with pytest.raises(create.Failed) as failed:
+            asyncio.run(making._made())
+    assert "past the 40 Proxmox takes: nothing was sent" in failed.value.sentence, failed.value.sentence
+    assert recorded.entries == [] and _clones(made) == []
 
 
 def test_a_stop_during_the_clone_waits_for_its_end_and_its_record(made) -> None:

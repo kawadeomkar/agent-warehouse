@@ -133,11 +133,13 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/engine/record.py": 3,
     # The fleet as the new engine reads it: each member of the pool a target by its node and its VMID, and each read of
     # it, its configuration, its state and its guest agent, made by its VMID. The one check is pve/ownership.py's. A
-    # deletion's whole read lists the pool once more where a member was unread, and keeps only those it still names.
-    "lib/claude_vm/engine/fleet.py": 28,
+    # deletion's whole read lists the pool once more where a member was unread, and keeps only those it still names. A
+    # lost run's clone, read from its job record by its node and VMID, waited for and adopted at that VMID (card G24).
+    "lib/claude_vm/engine/fleet.py": 38,
     # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
-    # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them.
-    "lib/claude_vm/engine/create.py": 24,
+    # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them; each clone's
+    # VMID written into the run's job record, and a lost run's clone waited for at its VMID (card G24).
+    "lib/claude_vm/engine/create.py": 33,
     # A VM deleted: read, owned again and looked for in the listing at its VMID; one started for its save waits for its
     # address by it, and is read at it before it is stopped again (G13).
     "lib/claude_vm/engine/destroy.py": 11,
@@ -156,6 +158,8 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/mcp/confirm.py": 4,
     "lib/claude_vm/refs.py": 3,
     "lib/claude_vm/run/model.py": 4,
+    # A run's job record keeps each clone it sends by its VMID and node, for the run that finds it lost (card G24).
+    "lib/claude_vm/runs/job.py": 6,
     # The kinds of host, as literal data, each naming its own settings once by design: the resolver, just host and just
     # status read them there. With them, the internals made from the run's host that no settings file may set, the
     # two that say how its certificate is checked among them.
