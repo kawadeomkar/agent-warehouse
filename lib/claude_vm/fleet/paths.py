@@ -116,15 +116,29 @@ def _xdg(environ: Mapping[str, str], variable: str, default: str) -> Path:
     return Path(os.path.normpath(given)) if os.path.isabs(given) else _user_home(environ) / default
 
 
-def installed(environ: Mapping[str, str] | None = None) -> tuple[Path, Path, Path]:
+def installed(
+    environ: Mapping[str, str] | None = None, program_root: str | os.PathLike | None = None
+) -> tuple[Path, Path, Path]:
     """The installed program's three folders on this computer: its home (the config folder's), its state folder, and
-    the data folder that holds its key file and its releases."""
+    the data folder that holds its key file and its releases, which for a release at program_root is the one it sits
+    in (`sitting`), whatever XDG_DATA_HOME says now."""
     env = os.environ if environ is None else environ
+    data = _xdg(env, "XDG_DATA_HOME", ".local/share") / NAME
+    sits = None if program_root is None else sitting(program_root)
     return (
         _xdg(env, "XDG_CONFIG_HOME", ".config") / NAME,
         _xdg(env, "XDG_STATE_HOME", ".local/state") / NAME,
-        _xdg(env, "XDG_DATA_HOME", ".local/share") / NAME,
+        data if sits is None or _same(sits, data) else sits,
     )
+
+
+def sitting(program_root: str | os.PathLike) -> Path | None:
+    """The data folder a release at program_root sits in, by its real path: <data>/releases/<tag>, holding its
+    release.json, <data> a folder named as the program's data folder is. None where program_root is no release."""
+    real = _real(Path(os.path.abspath(program_root)))
+    if (real / "release.json").is_file() and real.parent.name == RELEASES and real.parent.parent.name == NAME:
+        return real.parent.parent
+    return None
 
 
 def config_home(environ: Mapping[str, str] | None = None) -> Path:
@@ -254,8 +268,10 @@ def _same(a: Path, b: Path) -> bool:
     return inside(a, b) and inside(b, a)
 
 
-def _derived(root: Path, how: str, environ: Mapping[str, str], named: str, pointer: Path | None = None) -> Home:
-    config, state, data = installed(environ)
+def _derived(
+    root: Path, how: str, environ: Mapping[str, str], named: str, program: Path, pointer: Path | None = None
+) -> Home:
+    config, state, data = installed(environ, program)
     if inside(root, state):
         # The state folder can be made again and a cleanup may remove it: a fleet's files and its key never live there.
         raise Refused(
@@ -276,23 +292,15 @@ def _derived(root: Path, how: str, environ: Mapping[str, str], named: str, point
 
 
 def kind(program_root: str | os.PathLike, environ: Mapping[str, str] | None = None) -> str | None:
-    """What the program running is: ``"installed"``, a release, whose tree holds `release.json` and is a folder of the
-    data folder's `releases/` - a clone of its tag, so told by both before its `.git`; ``"checkout"``, a tree with a
-    `justfile` and a `.git` (a folder, or a worktree's file); None for anything else."""
+    """What the program running is: ``"installed"``, a release, whose tree holds `release.json` and sits in a data
+    folder's `releases/` (`sitting`, whatever environ says) - a clone of its tag, so told by both before its `.git`;
+    ``"checkout"``, a tree with a `justfile` and a `.git` (a folder, or a worktree's file); None for anything else."""
     program = Path(os.path.abspath(program_root))
-    if (program / "release.json").is_file() and _released(program, os.environ if environ is None else environ):
+    if sitting(program) is not None:
         return "installed"
     if (program / "justfile").is_file() and (program / ".git").exists():
         return "checkout"
     return None
-
-
-def _released(program: Path, environ: Mapping[str, str]) -> bool:
-    try:
-        releases = installed(environ)[2] / RELEASES
-    except Refused:
-        return False
-    return _same(_real(program).parent, releases)
 
 
 def home(program_root: str | os.PathLike, environ: Mapping[str, str] | None = None) -> Home:
@@ -300,20 +308,20 @@ def home(program_root: str | os.PathLike, environ: Mapping[str, str] | None = No
     client.yml files and creates nothing. Raises Refused, with the way out, where it cannot be worked out."""
     env = os.environ if environ is None else environ
     given = env.get(VARIABLE, "")
-    if given:
-        return _derived(_absolute(given, env, VARIABLE), "variable", env, VARIABLE)
     program = Path(os.path.abspath(program_root))
+    if given:
+        return _derived(_absolute(given, env, VARIABLE), "variable", env, VARIABLE, program)
     how = kind(program, env)
     if how is None:
         raise Refused(
             f"{program} is neither a checkout of agent-warehouse (a justfile and a .git) nor an installed release"
             f" (release.json), so the fleet's home is not known: set {VARIABLE} to its folder"
         )
-    default = program / CHECKOUT_HOME if how == "checkout" else installed(env)[0]
+    default = program / CHECKOUT_HOME if how == "checkout" else installed(env, program)[0]
     client = default / CLIENT
     target = _pointer(client, env)
     if target is None or _same(target, default):
-        return _derived(default, how, env, "the fleet's home")
+        return _derived(default, how, env, "the fleet's home", program)
     again = _pointer(target / CLIENT, env)
     # A target's own home named again is no pointer, as at the default home; any other is a second one.
     if again is not None and not _same(again, target):
@@ -321,7 +329,7 @@ def home(program_root: str | os.PathLike, environ: Mapping[str, str] | None = No
             f"{client} points at {target}, whose client.yml points again: fleet_home is followed once, so take one of"
             " the two lines out"
         )
-    return _derived(target, how, env, f"{client}'s fleet_home", pointer=client)
+    return _derived(target, how, env, f"{client}'s fleet_home", program, pointer=client)
 
 
 def fleet_dir(where: Home) -> Path:

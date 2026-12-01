@@ -205,23 +205,12 @@ def current_host(listed: object) -> str:
     return found if isinstance(found, str) and found else named[0] if named and isinstance(named[0], str) else ""
 
 
-def released(tree: Path, env: dict[str, str]) -> bool:
+def released(tree: Path) -> bool:
     """Whether tree is an installed release, by fleet/paths.py's kind's rule without its import: its RELEASE, and its
-    real parent the releases/ of the data folder env names (XDG_DATA_HOME where absolute, else HOME's)."""
-    given = env.get("XDG_DATA_HOME", "")
-    home = env.get("HOME", "")
-    if os.path.isabs(given):
-        base = Path(given)
-    elif os.path.isabs(home):
-        base = Path(home) / ".local" / "share"
-    else:
-        return False
-    try:
-        return (tree / RELEASE).is_file() and os.path.samefile(
-            Path(os.path.realpath(tree)).parent, base / "agent-warehouse" / "releases"
-        )
-    except OSError:
-        return False
+    real path <data>/releases/<tag>, <data> named agent-warehouse, whatever the server's environment names."""
+    real = Path(os.path.realpath(tree))
+    sits = real.parent.name == "releases" and real.parent.parent.name == "agent-warehouse"
+    return sits and (real / RELEASE).is_file()
 
 
 def branch_refusal(server: Any) -> str:
@@ -231,7 +220,7 @@ def branch_refusal(server: Any) -> str:
 
     config = server.config
     env = server.env()
-    if released(Path(config.checkout), env):
+    if released(Path(config.checkout)):
         return ""
     at = checkout.head(config, env)
     if not checkout.run_refusal(config, at):
