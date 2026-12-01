@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -143,8 +144,8 @@ def test_a_root_step_where_sudo_asks_runs_with_the_password_on_standard_input_al
     log = textlog.start(made, textlog.Logs(tmp_path / "logs"), "deploy", True)
     assert log is not None
     made.redact(Secret(PASSWORD))
-    ctx = _ctx(made, alpha, remote.Password(lambda: Secret(PASSWORD)))
-    result = _root(ctx, [Secret(TOKEN), "\n"])
+    password = remote.Password(lambda: Secret(PASSWORD))
+    result = _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"])
     # Root, by sudo -S, after sudo -n was refused for want of it; the shell's line is not the step's.
     assert isinstance(result, runner.Done) and result.status == 0, result
     assert result.lines == (f"root {alpha.account}",)
@@ -155,6 +156,8 @@ def test_a_root_step_where_sudo_asks_runs_with_the_password_on_standard_input_al
     ]
     # The step's own input, a Secret, reached its command, after the password and never read by sudo.
     assert (alpha.root_home / "given").read_text() == f"{TOKEN}\n"
+    # Taken once the shell said GO: calls side by side send it without waiting.
+    assert password.taken and not password.refused
     # The second session's words: sudo -S with an empty prompt, the command after the shell by its path.
     words = [argv for argv, _ in started]
     assert len(words) == 2 and "-n" in " ".join(words[0]) and "-S -p '' -H -- /bin/sh -c" in " ".join(words[1])
@@ -295,7 +298,7 @@ def test_where_sudo_asks_at_n_and_none_at_s_the_shell_reads_the_password_in_plac
     # The command never ran: neither the password, which the shell read in place of its word, nor the step's input
     # reached it; and the password is neither taken nor refused.
     assert not (alpha.root_home / "given").exists()
-    assert not password.refused
+    assert not password.taken and not password.refused
     assert searched_for([*FORMS, TOKEN], alpha.directory) == []
     assert not [form for form in FORMS for argv, env in started if form in " ".join(argv) + json.dumps(env)]
 
@@ -304,22 +307,39 @@ def test_where_ran_comes_after_the_wait_the_shell_reads_its_input_s_end_and_runs
     made, tmp_path, engine_guard, monkeypatch
 ) -> None:
     alpha = _machine(tmp_path, engine_guard, PASSWORD)
-    # sudo takes the password only after the wait for RAN, the call's time less the grace, is over.
-    monkeypatch.setattr(remote, "REFUSAL_GRACE", 4.0)
-    _slow_sudo(alpha, 7.0)
+    # sudo takes the password only after the wait for RAN, the call's time less the grace, is over: about 7.5 s in,
+    # and RAN comes about 12.5 s in, with some 3.5 s of the call left.
+    monkeypatch.setattr(remote, "REFUSAL_GRACE", 8.0)
+    _slow_sudo(alpha, 12.0)
     password = remote.Password(lambda: Secret(PASSWORD))
     began = time.monotonic()
     with pytest.raises(step.Failed) as failed:
-        _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"], runner.Limits(seconds=10.0, silent=None))
-    assert time.monotonic() - began < 10.0
+        _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"], runner.Limits(seconds=16.0, silent=None))
+    assert time.monotonic() - began < 16.0
     said = str(failed.value)
-    assert said.startswith("nothing ran as root on the machine: sudo took longer than "), said
+    assert re.fullmatch(r"nothing ran as root on the machine: sudo took longer than [0-9]+ s to run .*", said), said
     assert said.endswith(" s to run the shell with the password, so it read its input's end, not its word"), said
     calls = alpha.sudo_calls()
     assert [(call["n"], call["S"], call["read"], call["outcome"]) for call in calls] == [
         (True, False, 0, "refused: a password is required"),
         (False, True, 1, "ran"),
     ]
-    # sudo ran the shell with the password, and the command never ran: no empty file of root's.
+    # sudo ran the shell with the password, and the command never ran: no empty file of root's. No GO came, so the
+    # password is neither taken nor refused.
     assert not (alpha.root_home / "given").exists()
-    assert not password.refused
+    assert not password.taken and not password.refused
+
+
+def test_a_password_inside_the_shell_s_own_lines_hides_none_of_them(made, tmp_path, engine_guard) -> None:
+    # RAN, GO and HELD are found in what the machine said before the strike: a password inside each, as "shell" is,
+    # takes none of them away, and the step's lines are its command's alone.
+    inside = "shell"
+    assert all(inside in line for line in (remote.RAN, remote.GO, remote.HELD))
+    alpha = _machine(tmp_path, engine_guard, inside)
+    password = remote.Password(lambda: Secret(inside))
+    result = _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"])
+    assert isinstance(result, runner.Done) and result.status == 0, result
+    assert result.lines == (f"root {alpha.account}",)
+    assert (alpha.root_home / "given").read_text() == f"{TOKEN}\n"
+    assert [(call["n"], call["S"], call["read"]) for call in alpha.sudo_calls()] == [(True, False, 0), (False, True, 1)]
+    assert password.taken and not password.refused
