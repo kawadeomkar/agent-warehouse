@@ -15,7 +15,7 @@ of the test's where a machine's root has put another program in its place.
   no password is ever on the argument list of the ssh child, and none of them is in any file of the machine's.
 - sudo, by N-23 section 13, point 5: -n first; a sudo that asks nothing never receives the password and its source is
   never asked; one that asks, in sudo's words or sudo-rs's, is sent it once, with -S, its line alone and the script
-  only once the program runs; a wrong one costs one attempt and is sent to no machine again in the run, which says so
+  only once the program runs; a wrong one costs one attempt and is sent to the machine no more in the run, which says so
   once, however its session ended (by itself, by the call's time, with none to say anything in) and however many calls
   were under way side by side; a refusal for another reason sends none; a sudo password is a Secret, given as the
   run's Password, and a Secret never follows the helper as the verb's input; and a password a machine says back - on

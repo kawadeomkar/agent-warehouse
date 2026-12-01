@@ -78,12 +78,13 @@ says the program runs, within the time to say anything and two seconds (`REFUSAL
 standard input is closed so that sudo says its own refusal in time, and only then the script and the verb's input. So a
 wrong password costs one of sudo's attempts, never three, and no line of the script is ever read by sudo as a password;
 and where it was sent and the bootstrap's line never came, however the session ended (by itself, by the call's time, cut
-or not reached), the run's `Password` is marked refused, and the run sends it to no machine again: that call's outcome
-says so, once, and every later one takes `sudo -n`'s refusal as it is, since a password sent on every read could lock
-the account where PAM counts the failures. A right password that sudo is slow to take is so withheld too: it costs a
-read, never the account. The run's first send settles it: calls side by side wait for that send, within their own time,
-and then send it only where sudo took it. `Password(source)` is made once by a run and handed to each call: its source
-is asked at the first call that needs it, and never again. Where sudo asks nothing, no password is sent. The password is
+or not reached), the machine's `Password` is marked refused, and the run sends it to that machine no more: that call's
+outcome says so, once, and every later one takes `sudo -n`'s refusal as it is, since a password sent on every read could
+lock the account where PAM counts the failures. A right password that sudo is slow to take is so withheld too: it costs
+a read, never the account. The run's first send settles it: calls side by side wait for that send, within their own
+time, and then send it only where sudo took it. `Password(source)` is made once by a run for a machine and handed to
+each call on it: its source is asked at the first call that needs it, and never again. Where sudo asks nothing, no
+password is sent. The password is
 read from its `Secret` by the runner alone, to send it, and by `remote.py`'s `_forms` alone, once a run at its first ask
 (`REVEALS`), to make the forms a machine may say it back in, each a `Secret`: as sent; as the runner reads it, plain
 (`text.plain_text`) and stripped; one plain line; JSON's escapes, in ASCII and not; and a C string's and a shell's
@@ -520,20 +521,25 @@ cancel flag, and the run's `Password` (`remote.Password`) where it holds one; `r
 on the machine, as its account or as root through its sudo by its path, as `remote.run_as_root` runs it, and `emit` one
 event about the machine. **A root step where sudo asks** (`common_user_passwordless_sudo: false`): `sudo -n` first,
 and only where that is refused for want of a password, in sudo's words or sudo-rs's, a second session with `sudo -S
--p ''`, held, as a helper call's is above: the password's line alone, then nothing until the line `/bin/sh`, by its
-path, says before it runs the command in its place (`remote.RAN`, which sudo runs only with the password taken, and
-which is dropped from the step's lines), and only then the step's own input, a `Secret` among it where it has one
-(`Held.feed`). So the password reaches sudo on standard input alone, never a word, a variable or a file; a wrong one
-costs one of sudo's attempts and never reads the step's input as another, and once sudo did not take it the run's
-`Password` is refused and sent no more; a machine whose sudo asks none is reached by `sudo -n` alone and the password
-is never read. Each form of it is struck from what the command says back, as a helper's answer is, and it is on the
+-p ''`, held, as a helper call's is above: the password's line alone, then nothing until `/bin/sh`, by its path,
+says `remote.RAN`; then a word of the call's own, random, and the step's own input, a `Secret` among it where it has
+one (`Held.feed`). The shell reads one line after `RAN` and runs the command in its place only where that line is the
+word, saying `remote.GO` first; else it says `remote.HELD` and runs nothing. So the command reads only what the engine
+sent it: where sudo asked no password at `-S` (a timestamp made between the two sessions, a rule that differs for
+`/bin/sh`), the shell reads the password's line in place of the word, and where `RAN` comes after the wait, its
+input's end; either way nothing runs and the step fails, said (`NotRun` with `sudo` false), the `Password` neither
+taken nor refused. It is taken once `GO` comes, and the lines up to `GO` are dropped from the step's. So the password
+reaches sudo on standard input alone, never a word, a variable or a file; a wrong one costs one of sudo's attempts and
+never reads the step's input as another, and once sudo did not take it the machine's `Password` is refused and sent no
+more; a machine whose sudo asks none is reached by `sudo -n` alone and the password is never read. Each form of it is struck from what the command says back, as a helper's answer is, and it is on the
 job's redaction list from configure's start. Configure hands each VM's steps one `Password` of its own, whose source is
 the vault's `vm_password`; where none is held, or sudo did not take it, the step fails, said. A VM whose
 `common_user_passwordless_sudo` is false with no `vm_password` is refused by `--only provision` before anything is
 created (`engine/create.py`), since no configure could become root on it. `tests/unit/test_aw_layer2_become.py` holds
 it: on a stand-in whose sudo asks, root reached by `sudo -S` read once, the step's `Secret` input after the password,
 and the password in no word or variable of any child, file of the run, event, text log or record, in any form the run
-strikes; no password, a wrong one, and a sudo that asks none. `run_steps(ctx, steps)` runs a
+strikes, nor in what the command says back; no password, a wrong one, a sudo that asks none, one that asks at `-n` and
+not at `-S`, and one whose `RAN` comes late, where nothing runs. `run_steps(ctx, steps)` runs a
 machine's steps in order, each between two `step` events, its part and the run's stage on each, the end `done` with
 whether it changed anything or `failed` with why; the first that fails stops the machine, and a run that is stopping
 starts no next step. It returns the machine's outcome, each step's change and why it failed.

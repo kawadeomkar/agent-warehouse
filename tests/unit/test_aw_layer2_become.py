@@ -3,11 +3,13 @@ lib/claude_vm/guest/remote.py's as_root; card F24a; docs/architecture/engine.md 
 
 On a stand-in machine whose sudo asks (tests/unit/aw_machine.py), a root step's command runs once sudo -n is refused for
 want of a password: a second session with sudo -S -p '' is sent the run's password, the vault's vm_password, as its
-first line alone, and the step's own input, a Secret among it, only once the shell says sudo ran the command; that line
-is not the step's. The password is in no word or variable of any child, no file of the run, no event, no text log and
-no record, in any form the run strikes. Without a password the step fails, said, and sudo is sent nothing; a wrong one
-costs one of sudo's attempts, never the step's input read as a second, and is sent no more in the run; a machine whose
-sudo asks none is reached by sudo -n alone and the password is never asked for.
+first line alone, and the call's word, then the step's own input, a Secret among it, only once the shell says sudo ran
+it; the shell's lines are not the step's. The password is in no word or variable of any child, no file of the run, no
+event, no text log and no record, in any form the run strikes, and each form a command says back is struck. Without a
+password the step fails, said, and sudo is sent nothing; a wrong one costs one of sudo's attempts, never the step's
+input read as a second, and is sent no more; a machine whose sudo asks none is reached by sudo -n alone and the password
+is never asked for. Where sudo asks at -n and none at -S, or the shell's RAN comes after the wait, nothing runs: the
+command never reads the password, the step's input or an end of input in place of its own.
 """
 
 from __future__ import annotations
@@ -15,7 +17,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -32,22 +36,21 @@ from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
-# A made-up password, with what a shell, JSON or a template would read as its own: a space, a quote, a brace.
-PASSWORD = 'f24a made-up "sudo" {{ password }}'
+# A made-up password, with what a shell, JSON or a template would read as its own: a space, both quotes, a brace, a
+# backslash, and letters outside ASCII, so that each of its forms is its own.
+PASSWORD = 'f24a made-up "sudo" {{ password }}, it\'s a\\back, \u00e9t\u00e9'
 WRONG = "f24a made-up, not the machine's"
 # A made-up secret of the step's own, sent on its command's standard input after the password.
 TOKEN = "f24a-made-up-step-token"
-# Each form of the password the run strikes: as given, as JSON writes it, and as repr does.
-FORMS = list(
-    dict.fromkeys(
-        [
-            PASSWORD,
-            json.dumps(PASSWORD)[1:-1],
-            json.dumps(PASSWORD, ensure_ascii=False)[1:-1],
-            repr(PASSWORD)[1:-1],
-        ]
-    )
-)
+# Forms of the password the run strikes where a machine says them back: as given, as JSON writes it in ASCII and not,
+# and as a shell's printf %q does; then, searched for alone, as repr does.
+SAID_BACK = [
+    PASSWORD,
+    json.dumps(PASSWORD)[1:-1],
+    json.dumps(PASSWORD, ensure_ascii=False)[1:-1],
+    "".join(f"\\{each}" if each in remote.SHELL_QUOTED else each for each in PASSWORD),
+]
+FORMS = list(dict.fromkeys([*SAID_BACK, repr(PASSWORD)[1:-1]]))
 QUICK = runner.Limits(seconds=30.0)
 # A call that waits for sudo to run the command a few seconds alone, where a wrong password keeps it from running.
 BRIEF = runner.Limits(seconds=12.0, silent=3.0)
@@ -100,6 +103,18 @@ def _ctx(job: jobs.Job, made_machine: Machine, password: Any) -> step.Context:
 
 def _root(ctx: step.Context, stdin: runner.Input = b"", limits: runner.Limits = QUICK) -> runner.Result:
     return asyncio.run(ctx.run(WHO, as_root=True, limits=limits, stdin=stdin))
+
+
+def _slow_sudo(made_machine: Machine, seconds: float) -> None:
+    """made_machine's sudo, made to sleep seconds before it reads anything on a -S call."""
+    real = Path(os.path.realpath(made_machine.bin / "sudo")).parent / "sudo.py"
+    (made_machine.bin / "sudo").unlink()
+    (made_machine.bin / "sudo").write_text(
+        "#!/bin/sh\n"
+        f'case " $* " in *" -S "*) sleep {seconds:g};; esac\n'
+        f'exec "{sys.executable}" -I "{real}" "{made_machine.directory}" "$@"\n'
+    )
+    (made_machine.bin / "sudo").chmod(0o755)
 
 
 class _AsRoot:
@@ -204,3 +219,107 @@ def test_a_step_s_password_is_the_run_s_password_or_none(made, tmp_path, engine_
     alpha = _machine(tmp_path, engine_guard, None)
     with pytest.raises(runner.Refused, match="^a step's sudo password is the run's Password"):
         _ctx(made, alpha, Secret(PASSWORD))
+
+
+class _SaysBack:
+    """A step whose apply runs, as root, a command that says the file it is given back on both its streams, and fails
+    with what came back."""
+
+    name = "says-back"
+    part = "claude_code"
+
+    def __init__(self, said: Path) -> None:
+        self.said = said
+        self.result: runner.Result | None = None
+
+    async def probe(self, ctx: step.Context) -> None:
+        return None
+
+    async def apply(self, ctx: step.Context, state: object) -> bool:
+        words = ["/bin/sh", "-c", 'cat "$1"; cat "$1" >&2; exit 3', "sh", str(self.said)]
+        self.result = await ctx.run(words, as_root=True, limits=QUICK)
+        raise step.Failed(f"it said back {' | '.join(map(str, self.result.lines))}; and {self.result.said}")
+
+    def difference(self, state: object) -> None:
+        return None
+
+
+def test_the_made_up_password_s_forms_are_five_and_distinct() -> None:
+    assert len(FORMS) == 5 and len(set(SAID_BACK)) == 4
+
+
+def test_each_form_of_the_password_a_root_command_says_back_by_sudo_s_is_struck(made, tmp_path, engine_guard) -> None:
+    alpha = _machine(tmp_path, engine_guard, PASSWORD)
+    said = tmp_path / "said-back"
+    said.write_text("".join(f"{form}\n" for form in SAID_BACK))
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    says = _SaysBack(said)
+    ran = asyncio.run(step.run_steps(_ctx(made, alpha, remote.Password(lambda: Secret(PASSWORD))), [says]))
+    # It ran by sudo -S, the job told nothing to redact: the strike is the call's own.
+    assert [(call["n"], call["S"], call["outcome"]) for call in alpha.sudo_calls()][1:] == [(False, True, "ran")]
+    result = says.result
+    assert isinstance(result, runner.Done) and result.status == 3 and len(result.lines) == len(SAID_BACK), result
+    assert ran.outcome == "failed" and ran.why.startswith("it said back "), ran
+    dumped = tmp_path / "events.json"
+    dumped.write_text(json.dumps([[event.kind, event.text, dict(event.data)] for event in heard]))
+    for form in SAID_BACK:
+        assert not [line for line in result.lines if form in line], form
+        assert form not in result.said and form not in ran.why, form
+    assert searched_for(FORMS, dumped) == []
+
+
+def test_where_sudo_asks_at_n_and_none_at_s_the_shell_reads_the_password_in_place_of_its_word_and_runs_nothing(
+    made, tmp_path, engine_guard, started
+) -> None:
+    alpha = _machine(tmp_path, engine_guard, PASSWORD)
+    record = alpha.directory / "machine.json"
+
+    def source() -> Secret:
+        # Asked between the two sessions: from here on the machine's sudo asks none, as a timestamp made meanwhile,
+        # or a rule that differs for /bin/sh, would have it.
+        held = json.loads(record.read_text())
+        held["sudo"] = None
+        record.write_text(json.dumps(held))
+        return Secret(PASSWORD)
+
+    password = remote.Password(source)
+    with pytest.raises(step.Failed) as failed:
+        _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"])
+    assert str(failed.value) == f"nothing ran as root on the machine: {remote.ASKED_NONE}"
+    calls = alpha.sudo_calls()
+    assert [(call["n"], call["S"], call["read"], call["outcome"]) for call in calls] == [
+        (True, False, 0, "refused: a password is required"),
+        (False, True, 0, "ran"),
+    ]
+    # The command never ran: neither the password, which the shell read in place of its word, nor the step's input
+    # reached it; and the password is neither taken nor refused.
+    assert not (alpha.root_home / "given").exists()
+    assert not password.refused
+    assert searched_for([*FORMS, TOKEN], alpha.directory) == []
+    assert not [form for form in FORMS for argv, env in started if form in " ".join(argv) + json.dumps(env)]
+
+
+def test_where_ran_comes_after_the_wait_the_shell_reads_its_input_s_end_and_runs_nothing(
+    made, tmp_path, engine_guard, monkeypatch
+) -> None:
+    alpha = _machine(tmp_path, engine_guard, PASSWORD)
+    # sudo takes the password only after the wait for RAN, the call's time less the grace, is over.
+    monkeypatch.setattr(remote, "REFUSAL_GRACE", 4.0)
+    _slow_sudo(alpha, 7.0)
+    password = remote.Password(lambda: Secret(PASSWORD))
+    began = time.monotonic()
+    with pytest.raises(step.Failed) as failed:
+        _root(_ctx(made, alpha, password), [Secret(TOKEN), "\n"], runner.Limits(seconds=10.0, silent=None))
+    assert time.monotonic() - began < 10.0
+    said = str(failed.value)
+    assert said.startswith("nothing ran as root on the machine: sudo took longer than "), said
+    assert said.endswith(" s to run the shell with the password, so it read its input's end, not its word"), said
+    calls = alpha.sudo_calls()
+    assert [(call["n"], call["S"], call["read"], call["outcome"]) for call in calls] == [
+        (True, False, 0, "refused: a password is required"),
+        (False, True, 1, "ran"),
+    ]
+    # sudo ran the shell with the password, and the command never ran: no empty file of root's.
+    assert not (alpha.root_home / "given").exists()
+    assert not password.refused
