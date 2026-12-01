@@ -400,11 +400,9 @@ def exclusive(state: str | os.PathLike, command: str) -> Iterator[None]:
 @contextlib.contextmanager
 def releases(folder: str | os.PathLike) -> Iterator[bool]:
     """The lock of the installed program's releases, folder's RELEASES_LOCK, which are the computer's and no fleet's
-    (cli/install.py): taken exclusively without waiting, True, or False where another holds it; let go at the block's
-    end, and never handed to a child."""
-    where = Path(folder)
-    where.mkdir(parents=True, exist_ok=True)
-    held = _open(where / RELEASES_LOCK)
+    (cli/install.py), a folder that is there: taken exclusively without waiting, True, or False where another holds
+    it; let go at the block's end, and never handed to a child."""
+    held = _open(Path(folder) / RELEASES_LOCK)
     _IN_BLOCKS[held] = "the installed program's releases"
     try:
         yield _try(held, fcntl.LOCK_EX)
