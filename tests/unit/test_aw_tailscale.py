@@ -712,7 +712,9 @@ def test_the_log_switch_is_a_drop_in_written_before_the_package_and_its_row_reac
 
 def test_the_play_reaches_the_entry_by_the_part_tailscale_alone_and_no_image_does():
     play = yaml.safe_load(system.PLAY.read_text())[0]
-    [imported] = [task for task in play["tasks"] if task["ansible.builtin.import_role"]["name"] == "tailscale"]
+    [imported] = [
+        task for task in play["tasks"] if task.get("ansible.builtin.import_role", {}).get("name") == "tailscale"
+    ]
     assert imported["ansible.builtin.import_role"] == {"name": "tailscale", "tasks_from": "system"}
     assert imported["tags"] == ["tailscale"]
     assert "tailscale" not in [role["role"] for role in play["roles"]]
