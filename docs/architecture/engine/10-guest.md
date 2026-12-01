@@ -232,8 +232,8 @@ given no value of it: its inventory names `ansible_become_password` and `common_
 the child runs, the run listens on a Unix socket of its own directory, `aw-secrets-<random>.sock` (0600, in the
 directory's 0700), named to the child by `AGENT_WAREHOUSE_SECRETS`; the lookup sends the name, one line of JSON, and the
 run answers one line of JSON, the value of the name it declared for that child, `become`, and of no other, and only to
-a peer of its own user (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS); the lookup returns it unsafe, so that it is
-never a template. The socket is gone however the call ends. So today's `roles/common/tasks/sudo.yml` meets the two
+a peer of its own user (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS); the lookup registers it as Ansible's own
+secret (`register_secret`), so that what Ansible prints masks it, and returns it unsafe, so that it is never a template. The socket is gone however the call ends. So today's `roles/common/tasks/sudo.yml` meets the two
 variables it compares and hashes as they stand. A task that prints it says the run's mark, or `$REDACTED$`, which
 ansible-core 2.22 puts for a become password it was handed. Ansible's own `--become-password-file` was tried first and
 fails on 2.22.0: its path is resolved, `/dev/fd/<n>` of a pipe becomes `/proc/<pid>/fd/pipe:[...]`, which is not found,
@@ -516,9 +516,24 @@ where the state is what the settings name, so a second run applies nothing), and
 would change, what it is about, as it is and as it would be, or none: what F21's `--check --diff` says, with no
 `apply`. A step that cannot go on raises `Failed` with its sentence. The `Context` is one machine's in one run: the job,
 the route's `Target`, the key its events name it by, the settings by name, the environment of its children and the
-cancel flag; `run` is the SSH runner's one bounded call on the machine, as its account or as root through its sudo by
-its path under `sudo -n` (where sudo wants a password the call fails, since a VM the engine makes has a passwordless
-sudo and no secret follows a step's command), and `emit` one event about the machine. `run_steps(ctx, steps)` runs a
+cancel flag, and the run's `Password` (`remote.Password`) where it holds one; `run` is the SSH runner's one bounded call
+on the machine, as its account or as root through its sudo by its path, as `remote.run_as_root` runs it, and `emit` one
+event about the machine. **A root step where sudo asks** (`common_user_passwordless_sudo: false`): `sudo -n` first,
+and only where that is refused for want of a password, in sudo's words or sudo-rs's, a second session with `sudo -S
+-p ''`, held, as a helper call's is above: the password's line alone, then nothing until the line `/bin/sh`, by its
+path, says before it runs the command in its place (`remote.RAN`, which sudo runs only with the password taken, and
+which is dropped from the step's lines), and only then the step's own input, a `Secret` among it where it has one
+(`Held.feed`). So the password reaches sudo on standard input alone, never a word, a variable or a file; a wrong one
+costs one of sudo's attempts and never reads the step's input as another, and once sudo did not take it the run's
+`Password` is refused and sent no more; a machine whose sudo asks none is reached by `sudo -n` alone and the password
+is never read. Each form of it is struck from what the command says back, as a helper's answer is, and it is on the
+job's redaction list from configure's start. Configure hands each VM's steps one `Password` of its own, whose source is
+the vault's `vm_password`; where none is held, or sudo did not take it, the step fails, said. A VM whose
+`common_user_passwordless_sudo` is false with no `vm_password` is refused by `--only provision` before anything is
+created (`engine/create.py`), since no configure could become root on it. `tests/unit/test_aw_layer2_become.py` holds
+it: on a stand-in whose sudo asks, root reached by `sudo -S` read once, the step's `Secret` input after the password,
+and the password in no word or variable of any child, file of the run, event, text log or record, in any form the run
+strikes; no password, a wrong one, and a sudo that asks none. `run_steps(ctx, steps)` runs a
 machine's steps in order, each between two `step` events, its part and the run's stage on each, the end `done` with
 whether it changed anything or `failed` with why; the first that fails stops the machine, and a run that is stopping
 starts no next step. It returns the machine's outcome, each step's change and why it failed.

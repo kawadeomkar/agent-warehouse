@@ -115,7 +115,8 @@ transfers too.
 through `children.start` as an `ssh` child of the job's run, in a process group of its own, with `env` and the job's
 marker, entered in the run's registry; `started` is handed asyncio's process object, never a bare pid. Its standard
 input is written, drained and closed: bytes, text, a `Secret` or a list of them, a `Secret` revealed in `_bytes` alone,
-so a password or a code is never in a word, a variable or a file. Its standard output is read a line at a time under
+so a password or a code is never in a word, a variable or a file: the VM user's sudo password among them, which a
+root step where sudo asks sends ahead of its own input on a held child's, sudo's alone ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). Its standard output is read a line at a time under
 `Limits`: a bound for one line, one for the whole, a deadline, and a time to say anything at all, and, where the caller
 sets one (`lines`, none by default), a bound on its lines; its standard error is kept to a fixed size, and read to its
 end so the child never blocks on it. On a breach the child's group is killed, its `ProxyCommand` with it. The result is
@@ -175,11 +176,12 @@ run ends its child's group too.
   ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). A caller whose command changes
   something still reads the machine's state again before it tries the machine again.
 
-**A held child.** The sign-ins hold their own `ssh` children, and so do a helper call where `sudo` is handed a
-password and a save's `tar` ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
+**A held child.** The sign-ins hold their own `ssh` children, and so do a helper call and a layer-2 step run as root
+where `sudo` is handed a password, and a save's `tar` ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
 way and returns a `Held`: `send(line)` writes one line to the child's open standard input, a `Secret` revealed only
 there; `write(data)` writes bytes as they are, never a `Secret` or text, what follows a line once the child has
-answered it; `lines()` yields what the child prints while it runs, a line at a time
+answered it; `feed(given)` writes a command's own input as `run` takes one, bytes, text or a `Secret`, revealed only
+there, which follows sudo's password once the command runs; `lines()` yields what the child prints while it runs, a line at a time
 under the same bounds; `read(size)` gives at most that many bytes of an output that is no lines, a tar stream, as
 they come, its caller's bounds holding it, and is never mixed with `lines()`; `close()` closes its standard input; `end()` ends its group, `SIGTERM` and then `SIGKILL`;
 `result()` reads what is left and says how it ended. Its deadline is the caller's; the run's end ends every held child
