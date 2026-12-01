@@ -460,7 +460,8 @@ def test_an_environment_with_no_mcp_sdk_is_refused(home, checkout, fleet):
 def test_a_key_setting_of_another_type_than_its_row_s_is_refused_before_the_vault_is_opened(
     home, checkout, fleet, monkeypatch, name, value
 ):
-    """engine/mcp.py narrows the two settings it hands vaultkey.open where it reads them, never passing on an object."""
+    """engine/mcp.py reads the two settings it hands vaultkey.open through overrides.vault_key, never passing on an
+    object."""
     resolve = overrides.resolve
 
     def mistyped(*args, **kwargs):

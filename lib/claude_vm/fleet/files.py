@@ -55,7 +55,7 @@ def _held(where: Path) -> None:
         raise Unsafe(f"error: {said} is not a folder, where a folder of the fleet's goes: nothing is written there")
 
 
-def folder(path: str | os.PathLike) -> Path:
+def folder(path: str | os.PathLike[str]) -> Path:
     """path as a folder of the fleet's, made where it is missing: it and each missing folder above it at DIR_MODE,
     from the top down. One that is there is held to be a folder itself, never a link (`Unsafe`), and keeps its mode.
     Returns path, made absolute."""
@@ -102,7 +102,7 @@ SCRATCH = ".{name}.*.tmp"
 MADE_BY_MKSTEMP = "[a-z0-9_]{8}"
 
 
-def sweep(path: str | os.PathLike) -> list[str]:
+def sweep(path: str | os.PathLike[str]) -> list[str]:
     """Take out each scratch file store.replace left beside path, where a write was killed before its rename; the
     caller holds store.locked(path). Returns their names. Only a regular file of the name mkstemp gives a scratch is
     taken out; a scratch stays until the file's next write."""
@@ -121,7 +121,7 @@ def sweep(path: str | os.PathLike) -> list[str]:
     return taken
 
 
-def write(path: str | os.PathLike, text: str) -> None:
+def write(path: str | os.PathLike[str], text: str) -> None:
     """path written whole with text: its folder made by `folder`, then replaced as `store.replace` replaces a file, a
     new one at FILE_MODE and one that is there keeping its mode."""
     where = Path(os.path.abspath(path))

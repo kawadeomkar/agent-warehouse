@@ -47,8 +47,9 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import Protocol, cast
 
 from claude_vm import store
 from claude_vm.fleet import files, paths, record, secrets
@@ -63,6 +64,47 @@ FORMAT = record.KNOWN["vault"]
 MOST = 1 << 20
 # How an armored age file begins.
 ARMOR = b"-----BEGIN AGE ENCRYPTED FILE-----"
+
+
+class Identity(Protocol):
+    """An age X25519 identity, pyrage's: its public half is the recipient a vault is sealed to."""
+
+    def to_public(self) -> object: ...
+
+
+class _Identities(Protocol):
+    def from_str(self, text: str, /) -> Identity: ...
+
+    def generate(self) -> Identity: ...
+
+
+class _X25519(Protocol):
+    @property
+    def Identity(self) -> _Identities: ...
+
+
+class Age(Protocol):
+    """What of pyrage the vault calls."""
+
+    @property
+    def x25519(self) -> _X25519: ...
+
+    @property
+    def IdentityError(self) -> type[Exception]: ...
+
+    @property
+    def DecryptError(self) -> type[Exception]: ...
+
+    def decrypt(self, data: bytes, identities: Sequence[Identity], /) -> bytes: ...
+
+    def encrypt(self, data: bytes, recipients: Sequence[object], /, armored: bool = False) -> bytes: ...
+
+
+def age() -> Age:
+    """pyrage, imported here, as `Age` says it: its compiled module declares no types (§16.9)."""
+    import pyrage
+
+    return cast("Age", pyrage)
 
 
 # The vault cannot be read or written as asked: the sentence says why, never a value or the key. One class with the
@@ -97,15 +139,13 @@ def _said(found: Path) -> str:
     return plain_text(str(found))
 
 
-def _identity(key: Secret):
+def _identity(key: Secret) -> Identity:
     """key's age identity; Refused where it holds none. One of the two readers of a Secret's value here."""
     if not isinstance(key, Secret):
         raise TypeError(f"the vault's key is a Secret, not a {type(key).__name__}")
-    import pyrage
-    from pyrage import x25519
-
+    pyrage = age()
     try:
-        return x25519.Identity.from_str(key.reveal())
+        return pyrage.x25519.Identity.from_str(key.reveal())
     except pyrage.IdentityError:
         raise Refused("error: the key given for the vault is not an age key: nothing is read or written") from None
 
@@ -189,7 +229,7 @@ def _contents(found: Path, text: bytes, number: int) -> dict[str, Secret]:
     return found_map
 
 
-def _opened(where: paths.Home, identity, number: int | None = None) -> dict[str, Secret] | None:
+def _opened(where: paths.Home, identity: Identity, number: int | None = None) -> dict[str, Secret] | None:
     """The map in the vault at where, opened with identity; None where there is no vault. Where number is not given,
     the file is looked for before fleet.json's number is read: with no vault there is nothing to refuse."""
     found = path(where)
@@ -206,8 +246,7 @@ def _opened(where: paths.Home, identity, number: int | None = None) -> dict[str,
         raise Unreadable(f"error: {_said(found)} is not a vault: it is larger than one is")
     if not data.startswith(ARMOR):
         raise Unreadable(f"error: {_said(found)} is not a vault: it is not an armored age file")
-    import pyrage
-
+    pyrage = age()
     try:
         text = pyrage.decrypt(data, [identity])
     except pyrage.DecryptError:
@@ -224,10 +263,9 @@ def _plaintext(map_: Mapping[str, Secret], number: int) -> bytes:
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("ascii")
 
 
-def _seal(where: paths.Home, identity, map_: Mapping[str, Secret], number: int) -> None:
+def _seal(where: paths.Home, identity: Identity, map_: Mapping[str, Secret], number: int) -> None:
     """map_ encrypted whole to identity's recipient, armored, and put in place of the vault."""
-    import pyrage
-
+    pyrage = age()
     text = pyrage.encrypt(_plaintext(map_, number), [identity.to_public()], armored=True)
     if len(text) > MOST:
         raise Refused(
@@ -252,7 +290,7 @@ def _locked(where: paths.Home) -> Iterator[int]:
         yield _number(where)
 
 
-def _there(where: paths.Home, identity, number: int) -> dict[str, Secret]:
+def _there(where: paths.Home, identity: Identity, number: int) -> dict[str, Secret]:
     """The map in the vault there, under the lock; Refused where there is none."""
     there = _opened(where, identity, number)
     if there is None:

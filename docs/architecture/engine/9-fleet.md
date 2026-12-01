@@ -323,7 +323,8 @@ a folder, and that each imports the standard library alone.
 
 **The vault: `secrets.py` and `sealed.py`.** The fleet's secrets are one file, `fleet/vault.age`: one JSON document,
 `{"format": 1, "secrets": {"<entry>": "<value>"}}`, encrypted whole with age, armored, to the X25519 recipient of one
-random key, through `pyrage`, which only the functions that need it import. A read decrypts the whole file and returns
+random key, through `pyrage`, which only the functions that need it import, by `sealed.age` (its compiled module
+declares no types: `age` gives it as `Age`, what of it the vault calls). A read decrypts the whole file and returns
 the map, each value a `Secret`, and a write encrypts the whole map again, so no value can be read or swapped inside the
 file without the key, or its public half; what that gives up, reading one secret without opening the others, a run that
 holds the key for its whole life never needs. The key is handed in, a `Secret` that holds an age identity: `sealed.py`
@@ -361,7 +362,8 @@ default `paths.key_file`: at the top of a checkout's `.aw/` or of a named home, 
 program. `make_key(path)` makes one with `pyrage` and writes it `O_EXCL`, never through a link, at 0600 whatever the
 umask, its folder made at 0700 through `files.folder` where it is missing, and only where nothing is there: a key is
 never written over, and nothing here removes, moves or rewrites one. A run finds it in one order, from the values its
-caller resolved (`vault_key_file` and `vault_key_command`), so the module reads no file of settings: first
+caller resolved (`vault_key_file` and `vault_key_command`, each caller's read through `overrides.vault_key`, which
+refuses a value of another type than its row's), so the module reads no file of settings: first
 `AGENT_WAREHOUSE_VAULT_KEY_FILE`, the one override, for a script and the agents' server, the path of a file read and
 never run, even where its mode lets it run, and never waited on (a pipe or a folder there is no file); then
 `vault_key_command`, whose place this is and whose running is not built yet, so a run where it is set refuses rather
