@@ -109,7 +109,8 @@ options given before any verb, each cell escaped as `tools/docs.py` escapes one.
 a pattern ends as help's row does, with what the value may be in words, and then gives the pattern itself, as its
 definition, in code: a code span, or an HTML code element with `&#124;` for each `|` where the pattern has one, as
 `tools/docs.py` writes a setting's value with one, since a `|` splits a GitHub table's cell and an escaped one inside a
-code span shows its backslash on the site. Nothing calls it before the cutover, which points `tools/docs.py` at it.
+code span shows its backslash on the site. `tools/docs.py --from-table` calls it, with the `justfile`'s own tasks
+after it, and the cutover makes that the default (16.1).
 `help.py` imports the standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and
 `aw help` loads nothing of the engine.
 

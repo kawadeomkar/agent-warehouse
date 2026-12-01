@@ -48,6 +48,9 @@ TREE = {
     # Every tracked file, for the live output's variable: a new module of the engine's could name it.
     "test_deploy_live.py::test_no_other_test_or_scenario_draws_a_run",
     "test_docs.py",
+    # The engine's list of what it writes on the computer, the table of verbs and the settings table, as the cutover's
+    # readers of tools/docs.py render them.
+    "test_docs_table.py",
     "test_gathered_facts.py",
     # Every file of tests/unit/, for a golden template turned on.
     "test_golden.py::test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy",
