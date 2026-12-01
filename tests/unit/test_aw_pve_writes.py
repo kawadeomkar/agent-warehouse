@@ -21,24 +21,24 @@ clone or a deletion holds is Locked, and tried once; so is one that meets its co
 task that meets its source's lock names the source. Each refusal is read where a Proxmox VE 9.2 host said it in
 experiment 6: a start and a resize of a VM a backup holds are Locked from their task; a task ended with checksum
 mismatch is DigestMismatch, and one ended with a 403's words Denied, naming its path and privileges; a clone's UPID
-names its source, and its Task the new VM; a tag with a capital, and a digest that is not 40 lowercase hex characters,
-are refused before anything is sent; and the client's waits fit the host's times. A write whose answer is cut is the
-transport's Unknown, sent once. A task that fails raises with the last lines of its log, made plain; one that ends with
-warnings is a success, its warnings' lines kept; one that runs past its deadline raises then, and is not waited for
-longer, each poll held to what is left of it; one whose run stops before its end is read is Stopped, between polls or
-during one, and goes on on Proxmox, unfollowed, and a poll that fails once the run has stopped is Stopped only where the
-run's close made it fail (the transport's mark), its own failure, a refusal among them, raised as itself otherwise. The
-log of a task that has ended is read within what is left of the same deadline and never decides the outcome: where it
-cannot be read, a success is a success with no lines and a failure TaskFailed with none, the run's stop among what cuts
-the read. A deletion sends destroy-unreferenced-disks alone, and purge only where it is asked for. The rules with a test
-of their own: a PUT or a POST to a configuration's path with no digest, or with one that is not a digest, is refused
-before it is sent, and so is any path with a %, a ? or a #; every one the fake was sent carried it (harness.fake_fleet's
-end, for every test of the new engine); every method that sends one sends digest (a syntax-tree test of the module), and
-the three read a path by one function, as Proxmox reads it; a configuration's write sends only the keys the table covers
-for it; both ways, every row of the table is one the fake decided a request of the client's by and every call the client
-makes has its rows, each method of the client driven against the fake under enforcement, its requests read from the
-fake's log and the rows each was decided by from its decided.log; and no error of a write, nor of a read, says the
-token's secret, even where Proxmox's words echo it."""
+names its source, and its Task the new VM; a person's tag with a capital is sent back as it was, the engine's own
+lowercase alone; a digest that is not 40 lowercase hex characters is refused before anything is sent; and the client's
+waits fit the host's times. A write whose answer is cut is the transport's Unknown, sent once. A task that fails raises
+with the last lines of its log, made plain; one that ends with warnings is a success, its warnings' lines kept; one that
+runs past its deadline raises then, and is not waited for longer, each poll held to what is left of it; one whose run
+stops before its end is read is Stopped, between polls or during one, and goes on on Proxmox, unfollowed, and a poll
+that fails once the run has stopped is Stopped only where the run's close made it fail (the transport's mark), its own
+failure, a refusal among them, raised as itself otherwise. The log of a task that has ended is read within what is left
+of the same deadline and never decides the outcome: where it cannot be read, a success is a success with no lines and a
+failure TaskFailed with none, the run's stop among what cuts the read. A deletion sends destroy-unreferenced-disks
+alone, and purge only where it is asked for. The rules with a test of their own: a PUT or a POST to a configuration's
+path with no digest, or with one that is not a digest, is refused before it is sent, and so is any path with a %, a ? or
+a #; every one the fake was sent carried it (harness.fake_fleet's end, for every test of the new engine); every method
+that sends one sends digest (a syntax-tree test of the module), and the three read a path by one function, as Proxmox
+reads it; a configuration's write sends only the keys the table covers for it; both ways, every row of the table is one
+the fake decided a request of the client's by and every call the client makes has its rows, each method of the client
+driven against the fake under enforcement, its requests read from the fake's log and the rows each was decided by from
+its decided.log; and no error of a write, nor of a read, says the token's secret, even where Proxmox's words echo it."""
 
 from __future__ import annotations
 
@@ -82,6 +82,7 @@ from claude_vm.pve.client import (
     FILE,
     FILE_LOCK,
     LOCK,
+    PVE_TAG,
     REFUSED_STATUS,
     STALE,
     TAG,
@@ -396,18 +397,22 @@ def test_tags_are_sent_comma_joined_and_read_back_in_either_spelling(fleet) -> N
     assert tags == ("agent-warehouse", "aw-made")
 
 
-def test_a_tag_with_a_capital_is_refused_before_anything_is_sent(fleet) -> None:
-    """Experiment 6 (notes/tags): Proxmox reads a tag back lowercased under the datacenter's default tag style,
-    X6-Upper as x6-upper, so a tag with a capital would never be read back as written, and every run would write it
-    again: TAG takes lowercase alone, and vm_label's rule with it (test_aw_fleet_registry.py)."""
+def test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was(fleet) -> None:
+    """Experiment 6 (notes/tags): Proxmox reads a tag back lowercased under the default tag style, X6-Upper as x6-upper,
+    so the engine's own tag takes lowercase alone (TAG, and vm_label's rule, test_aw_fleet_registry.py). A person's tag,
+    which a case-sensitive tag style keeps, is sent back as it was, in Proxmox's own format (PVE_TAG, review 186's
+    medium 2); only words that are no tag are refused before anything is sent."""
     with fleet.client() as client:
-        for tags in (["X6-Upper"], ["agent-warehouse", "Agent"]):
+        for tags in (["two words"], ["agent-warehouse", "-dash"], ["a;b"]):
             with pytest.raises(ValueError):
                 client.edit_config(fleet.owned(9010), lambda config, tags=tags: {"tags": tags})
         assert fleet.writes() == []
+        client.edit_config(fleet.owned(9010), lambda config: {"tags": ["Prod", "agent-warehouse"]})
+        (sent,) = fleet.sent("PUT", "nodes/pve/qemu/9010/config")
+        assert sent["tags"] == "Prod,agent-warehouse"
         _pve(fleet.base, "PUT", "nodes/pve/qemu/9010/config", tags="X6-Upper")
         assert client.config("pve", 9010).tags == ("x6-upper",)
-    assert TAG.fullmatch("x6-upper") and not TAG.fullmatch("X6-Upper")
+    assert TAG.fullmatch("x6-upper") and not TAG.fullmatch("X6-Upper") and PVE_TAG.fullmatch("X6-Upper")
 
 
 def test_a_key_removed_is_sent_in_delete(fleet) -> None:

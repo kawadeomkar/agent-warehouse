@@ -110,6 +110,7 @@ from .answers import (
 from .ownership import Building, Owned
 
 __all__ = [
+    "TASK_ENDED",
     "Changed",
     "Denied",
     "DigestMismatch",
@@ -164,8 +165,10 @@ NOT_YET_VALID, EXPIRED = 9, 10
 
 # §16.5
 UNSENT_CHARS = "%?#"
-# test: tests/unit/test_aw_pve_writes.py::test_a_tag_with_a_capital_is_refused_before_anything_is_sent
+# test: tests/unit/test_aw_pve_writes.py::test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was
 TAG = re.compile(r"[a-z0-9_][a-z0-9_+.-]{0,99}")
+# test: tests/unit/test_aw_pve_writes.py::test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was
+PVE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_+.-]{0,99}")
 # A VM's name, as Proxmox takes one (its dns-name format, one label or several).
 VM_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,61}[A-Za-z0-9])?")
 # A disk a resize grows, and its new size: an absolute size or one added, in Proxmox's units (resize_vm's pattern).
@@ -305,6 +308,10 @@ class TaskFailed(ProxmoxError):
         self.lines = lines
         said = f"Proxmox's {task.kind} task for VM {task.vmid} failed: {error or 'no error given'}"
         super().__init__(said + (f" (its log ends: {' | '.join(lines)})" if lines else ""))
+
+
+# test: tests/unit/test_aw_destroy.py::test_a_deletion_whose_task_ended_refused_is_said_failed_never_its_end_unread
+TASK_ENDED = (TaskFailed, Locked, DigestMismatch, Denied, Exists)
 
 
 class TaskTimedOut(ProxmoxError):
@@ -561,7 +568,7 @@ def _value(key: str, value: Any) -> str | int | Secret:
         if (
             isinstance(value, str)
             or not isinstance(value, Collection)
-            or not all(isinstance(tag, str) and TAG.fullmatch(tag) for tag in value)
+            or not all(isinstance(tag, str) and PVE_TAG.fullmatch(tag) for tag in value)
         ):
             raise ValueError("tags are a list of tags, each as Proxmox takes one")
         return ",".join(value)
