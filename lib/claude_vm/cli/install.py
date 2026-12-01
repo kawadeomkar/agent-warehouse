@@ -13,9 +13,11 @@ import shlex
 import shutil
 import signal
 import sys
+import tempfile
 from collections.abc import Awaitable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
+from urllib.parse import urlsplit
 
 from claude_vm.fleet import paths
 from claude_vm.schema import patterns
@@ -43,6 +45,8 @@ ENVIRONMENT = ".venv"
 MANAGED_PYTHON = "3.14"
 OPTIONAL = "mcp"
 LAUNCHER = (".local", "bin", "aw")
+PINNED = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+SSH = {"ssh", "git+ssh", "ssh+git"}
 
 IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 ({cards}): a checkout gets a newer version with git pull,"
@@ -72,6 +76,14 @@ RUNNING = (
     " installed program, {launcher}"
 )
 BUSY = "error: another install holds {lock}, the lock of the installed program's releases: run {line} once it has ended"
+OLDER = (
+    "error: {current} names {running}, and {tree} is at {tag}, which is not newer: the installed program goes back to a"
+    " release with {line}"
+)
+WITH_USER = (
+    "{tree}'s origin names a user or a password, which release.json would keep and a run's log would show: set it to"
+    " the repository's address alone, and clone the tag again."
+)
 
 
 def _refused(sentence: str) -> int:
@@ -192,82 +204,96 @@ def installed(run: Any, found: str, **values: object) -> int:
 
     async def body(ctx: Context) -> int:
         from claude_vm.cli import release
+        from claude_vm.runs import locks
 
         step = _Steps(ctx, away, environ)
+        releases = data / paths.RELEASES
         if first:
             chosen = await step.at_head(PROGRAM_ROOT)
             if chosen is None:
                 return EXITS["failed"]
             tag, repository = chosen
             source = str(PROGRAM_ROOT)
+            running = _named_by(current)
+            if running is not None and running != tag and not _newer(tag, running):
+                shown = {"current": current, "running": running, "tree": PROGRAM_ROOT, "tag": tag}
+                step.say(said(OLDER, {**shown, "line": Line("install", {"version": tag})}), err=True)
+                return EXITS["refused"]
         else:
             repository = source = str(record["repository"])
-            tag = await step.tag_of(source, wanted)
+            kept = _kept(releases, wanted) if wanted else None
+            tag = kept or await step.tag_of(source, wanted)
             if tag is None:
                 return EXITS["failed"]
             running = str(record["version"])
             if not wanted and not _newer(tag, running):
                 step.say(f"{running} runs, and {release.plain(source)} has no newer release: nothing to install.")
                 return EXITS["done"]
-        from claude_vm.runs import locks
-
-        releases = data / paths.RELEASES
         try:
             releases.mkdir(parents=True, exist_ok=True)
             with locks.releases(releases) as taken:
                 if not taken:
                     step.say(said(BUSY, {"lock": releases / locks.RELEASES_LOCK, "line": again}), err=True)
                     return EXITS["refused"]
-                return await _brought(step, tag, source, repository, signers, releases, user, groups)
+                with tempfile.TemporaryDirectory(prefix="aw-signers-", ignore_cleanup_errors=True) as copy:
+                    allowed = Path(copy) / SIGNERS
+                    allowed.write_bytes(signers)
+                    done = await _brought(step, tag, source, repository, allowed, releases, user, groups)
         except OSError as error:
             step.refuse(f"install stopped, nothing switched: {error}.")
             return EXITS["failed"]
+        if isinstance(done, int):
+            return done
+        folder, kept_before, before = done
+        with contextlib.suppress(OSError):
+            step.say(f"aw is now {tag}, in {folder}{', kept from before: nothing fetched' if kept_before else ''}.")
+            if before is not None and os.path.realpath(data / before) != os.path.realpath(folder):
+                step.say(f"The release before, in {data / before}, is kept.")
+            step.say(
+                f"Nothing removes a release's folder yet: remove one you no longer need from {releases}"
+                f" yourself, never the one {current} names."
+            )
+        return EXITS["done"]
 
     async def _brought(
         step: _Steps,
         tag: str,
         source: str,
         repository: str,
-        signers: bytes,
+        allowed: Path,
         releases: Path,
         user: Path,
         groups: list[str],
-    ) -> int:
+    ) -> int | tuple[Path, bool, str | None]:
         folder = releases / tag
         if folder.is_symlink():
             step.say(said(LINKED, {"folder": folder, "line": again}), err=True)
             return EXITS["refused"]
-        kept = (folder / RELEASE_FILE).is_file()
+        try:
+            version: str | None = str(_record(folder / RELEASE_FILE)["version"])
+        except ValueError:
+            version = None
+        kept = version is not None
         if kept:
-            try:
-                version = _record(folder / RELEASE_FILE)["version"]
-            except ValueError as error:
-                version = str(error)
             if version != tag:
                 step.say(said(ANOTHER, {"folder": folder, "version": version, "line": again}), err=True)
                 return EXITS["refused"]
             if current.is_symlink() and paths.inside(current, folder) and paths.inside(folder, current):
                 step.say(f"{tag} is the release installed now, in {folder}: nothing to install.")
                 return EXITS["done"]
+            status = await step.kept(folder, tag, allowed, groups)
         elif paths.inside(folder, PROGRAM_ROOT) or paths.inside(PROGRAM_ROOT, folder):
             launcher = user.joinpath(*LAUNCHER)
             step.say(said(RUNNING, {"folder": folder, "line": again, "launcher": launcher}), err=True)
             return EXITS["refused"]
         else:
-            status = await _fetched_whole(step, tag, source, repository, signers, folder, groups)
-            if status is not None:
-                return status
+            status = await _fetched_whole(step, tag, source, repository, allowed, folder, groups)
+        if status is not None:
+            return status
         before = os.readlink(current) if current.is_symlink() else None
         step.launcher(user, data)
         _switched(data, tag)
-        step.say(f"aw is now {tag}, in {folder}{', kept from before: nothing fetched' if kept else ''}.")
-        if before is not None and os.path.realpath(data / before) != os.path.realpath(folder):
-            step.say(f"The release before, in {data / before}, is kept.")
-        step.say(
-            f"Nothing removes a release's folder yet: remove one you no longer need from {releases}"
-            f" yourself, never the one {current} names."
-        )
-        return EXITS["done"]
+        return folder, kept, before
 
     return runs.run(_draft(run, home, values, away), body)
 
@@ -288,11 +314,33 @@ def _numbers(tag: str) -> tuple[int, ...]:
 
 
 def _newer(tag: str, running: str) -> bool:
-    """Whether tag is a release newer than running's version; True where running's is no release's."""
+    """Whether tag is a release newer than running's version, a final release newer than its numbers' prerelease; True
+    where running's is no release's."""
     try:
-        return _numbers(tag) > _numbers(running)
+        numbers, ran = _numbers(tag), _numbers(running)
     except ValueError:
         return True
+    return numbers > ran or (numbers == ran and "-" in running and "-" not in tag)
+
+
+def _named_by(current: Path) -> str | None:
+    """The version of the release the link current names; None where it names none whole."""
+    if not current.is_symlink():
+        return None
+    try:
+        return str(_record(current / RELEASE_FILE)["version"])
+    except ValueError:
+        return None
+
+
+def _kept(releases: Path, wanted: str) -> str | None:
+    """The tag of a whole release kept in releases that names the release wanted, with or without its v."""
+    for each in (wanted, wanted.removeprefix("v") if wanted.startswith("v") else f"v{wanted}"):
+        folder = releases / each
+        with contextlib.suppress(ValueError):
+            if not folder.is_symlink() and _record(folder / RELEASE_FILE)["version"] == each:
+                return each
+    return None
 
 
 def newest(tags: Sequence[str]) -> str | None:
@@ -307,6 +355,18 @@ def named(tags: Sequence[str], wanted: str) -> str | None:
     return next((each for each in spellings if each in tags), None)
 
 
+def _with_user(origin: str) -> bool:
+    """Whether origin, a URL, names a user or a password: an SSH address's user alone, which is no secret, is not."""
+    if "://" not in origin:
+        return False
+    try:
+        parts = urlsplit(origin)
+        user, password = parts.username, parts.password
+    except ValueError:
+        return True
+    return password is not None or (user is not None and parts.scheme not in SSH)
+
+
 def _removed(path: Path) -> None:
     if path.is_symlink() or not path.is_dir():
         path.unlink(missing_ok=True)
@@ -315,22 +375,17 @@ def _removed(path: Path) -> None:
 
 
 async def _fetched_whole(
-    step: _Steps, tag: str, source: str, repository: str, signers: bytes, folder: Path, groups: list[str]
+    step: _Steps, tag: str, source: str, repository: str, allowed: Path, folder: Path, groups: list[str]
 ) -> int | None:
-    """folder, releases/<tag>, made whole: the tag cloned and checked against signers in a staging folder beside it,
-    renamed into place, its environment synced there by its real path, its release.json written last. None where it
-    is; else the status, nothing of it left. Each leftover of an earlier run's (no release.json) is removed first."""
+    """folder, releases/<tag>, made whole: the tag cloned and checked against the signers file allowed in a staging
+    folder beside it, renamed into place, its environment synced there by its real path, its release.json written
+    last. None where it is; else the status, nothing of it left. Each leftover (no readable release.json) goes first."""
     releases = folder.parent
     for left in [*releases.glob(f".{tag}.*"), folder]:
         if left.exists() or left.is_symlink():
             _removed(left)
     staging = releases / f".{tag}.{os.getpid()}"
-    allowed = releases / f".{tag}.{os.getpid()}.signers"
-    allowed.write_bytes(signers)
-    try:
-        status = await step.fetched(source, tag, staging, allowed)
-    finally:
-        allowed.unlink(missing_ok=True)
+    status = await step.fetched(source, tag, staging, allowed)
     if status is not None:
         with contextlib.suppress(OSError):
             _removed(staging)
@@ -341,7 +396,9 @@ async def _fetched_whole(
         with contextlib.suppress(OSError):
             _removed(folder)
         return status
-    (folder / RELEASE_FILE).write_text(json.dumps({"version": tag, "repository": repository}, indent=2) + "\n")
+    written = folder / f".{RELEASE_FILE}.{os.getpid()}"
+    written.write_text(json.dumps({"version": tag, "repository": repository}, indent=2) + "\n")
+    os.replace(written, folder / RELEASE_FILE)
     return None
 
 
@@ -396,11 +453,18 @@ class _Steps:
         if origin is None or tags is None:
             return None
         found = [each for each in tags.split() if patterns.full("release", each)]
-        if len(found) != 1:
+        stable = [each for each in found if "-" not in each]
+        tag = found[0] if len(found) == 1 else stable[0] if len(stable) == 1 else None
+        if tag is None:
             plain = release.plain(", ".join(found) or "none")
             self.refuse(f"{tree} has not checked out one release's tag (it is at {plain}): clone the tag itself.")
             return None
-        return found[0], origin.strip()
+        if len(found) > 1:
+            self.say(f"{tree} is at {release.plain(', '.join(found))}: the release installed is {tag}, the final one.")
+        if _with_user(origin.strip()):
+            self.refuse(WITH_USER.format(tree=tree))
+            return None
+        return tag, origin.strip()
 
     async def tag_of(self, source: str, wanted: str) -> str | None:
         """The tag of source's newest release, or of the one wanted; None, said, where there is none."""
@@ -418,31 +482,62 @@ class _Steps:
         return tag
 
     async def fetched(self, source: str, tag: str, folder: Path, signers: Path) -> int | None:
-        """The tag cloned from source into folder, a new folder, and checked against signers; None where it is, else
-        the status."""
+        """The tag cloned from source into folder, a new folder, with no hook run and nothing checked out; checked
+        against signers, and only then checked out. None where it is, else the status."""
         from claude_vm.cli import release
 
-        argv = ["git", "clone", "--no-local", "--depth", "1", "--branch", tag, "--", source, str(folder)]
+        argv = ["git", *PINNED, "clone", "--no-local", "--no-checkout", "--depth", "1", "--branch", tag, "--"]
+        argv += [source, str(folder)]
         status = await _relayed(self.ctx, argv, folder.parent, release.cleaned(self.environ), self.away)
         if status is None:
             return EXITS["cancelled"]
         if status != 0:
             self.refuse(f"git clone of {tag} from {release.plain(source)} ended with exit {status}.")
             return EXITS["failed"]
+        moved = f"{folder} is not at the tag {tag}, which git clone was asked for."
+        head = await self.checked(folder, tag, signers, moved)
+        if head is None:
+            return EXITS["failed"]
+        argv = ["git", *PINNED, "checkout", "--quiet", "--force", "--detach", head]
+        return None if await self.read(argv, folder, f"{folder}'s tree: git checkout") is not None else EXITS["failed"]
+
+    async def checked(self, folder: Path, tag: str, signers: Path, moved: str) -> str | None:
+        """The commit of folder's HEAD, where it is the tag's and the tag passes the check against signers, by folder's
+        own .git alone; None, said (moved where HEAD is another commit), where not."""
+        from claude_vm.cli import release
+
         head = await self.read(["git", "rev-parse", "--verify", "HEAD"], folder, f"{folder}'s HEAD: git rev-parse")
         tagged = await self.read(
             ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], folder, f"The tag {tag}: git rev-parse"
         )
         if head is None or tagged is None:
-            return EXITS["failed"]
+            return None
         if head.strip() != tagged.strip():
-            self.refuse(f"{folder} is not at the tag {tag}, which git clone was asked for.")
-            return EXITS["failed"]
+            self.refuse(moved)
+            return None
         refused = await release.verify(self.ctx.job, str(folder), tag, str(signers), self.environ)
         if refused is not None:
             self.refuse(refused)
-            return EXITS["failed"]
-        return None
+            return None
+        return head.strip()
+
+    async def kept(self, folder: Path, tag: str, signers: Path, groups: list[str]) -> int | None:
+        """A kept release made ready to switch to, folder left as it was where it is not: its tag checked against
+        signers by its own .git, and its environment's Python run, synced again where it does not. None, else the
+        status."""
+        from claude_vm.cli import release
+
+        moved = f"{folder} is not at its tag {tag}."
+        if await self.checked(folder, tag, signers, moved) is None:
+            self.say(f"{folder} is kept as it is, and nothing is switched.")
+            return EXITS["refused"]
+        real = Path(os.path.realpath(folder))
+        argv = [str(real / ENVIRONMENT / "bin" / "python"), "-I", "-c", "pass"]
+        ran = await release.captured(self.ctx.job, argv, str(real), self.environ, f"{real}'s environment")
+        if isinstance(ran, tuple) and ran[0] == 0:
+            return None
+        self.say(f"{real / ENVIRONMENT} does not run its Python: it is synced again.")
+        return await self.synced(folder, groups)
 
     async def synced(self, folder: Path, groups: list[str]) -> int | None:
         """The release's own environment, synced from its lock by its real path; None where it is, else the status."""
