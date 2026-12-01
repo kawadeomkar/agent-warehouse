@@ -26,6 +26,7 @@ import re
 import sys
 from string import Formatter
 
+import harness
 import pytest
 from aw_kit import aw_at_a_terminal, on_path, run_aw, run_launcher
 from harness import REPO, repo_files, repo_texts
@@ -1149,17 +1150,43 @@ def test_attended_before_the_verb_makes_a_run_attended_and_an_exported_one_does_
 def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
     # At a terminal nothing is asked of a run that names no stage where its names go: it reaches the dispatch, and
     # what the sign-ins do there is theirs (G12).
+    # deploy is built (card G3), and refused here for want of a fleet; login is not built yet.
+    reached = NO_FLEET if VERBS[args[0]].handler else dispatch.not_built(VERBS[args[0]])
     rc, output = aw_at_a_terminal(*args, home=home, size=WINDOW, timeout=60)
     if sys.platform == "darwin" and rc == 1 and not output:
         # Once in CI's two runs on the draft pull request #310 (2026-11-22), on macOS with Python 3.13, for the second
-        # case: the run ended with the status it ends with, within its bound (a run past it fails in the harness), and
-        # its pseudo-terminal gave not one byte of what it wrote. No bound was missed and the cause is not known: that
-        # outcome alone is card C28's, and any other still fails here. Not strict, since it passed in the other run.
-        pytest.xfail("card C28: on macOS the run's pseudo-terminal gave none of what it wrote, once in two runs")
+        # case: the run ended with the status it ends with, within its bound, and its pseudo-terminal gave not one byte
+        # of what it wrote. Run once more (review/code/A34.md 1): a second run that is right is card C28's flake, and
+        # two silent ends in a row fail as a steady fault at the assertion below.
+        again, said_again = aw_at_a_terminal(*args, home=home, size=WINDOW, timeout=60)
+        if again == 1 and reached.encode() in said_again and b"Did you mean" not in said_again:
+            pytest.xfail("card C28: on macOS a run's pseudo-terminal gave none of what it wrote, and the next all")
+        rc, output = again, said_again
     said = output.decode(errors="replace")
-    # deploy is built (card G3), and refused here for want of a fleet; login is not built yet.
-    reached = NO_FLEET if VERBS[args[0]].handler else dispatch.not_built(VERBS[args[0]])
     assert rc == 1 and reached in said and "Did you mean" not in said, said
+
+
+# A program that writes one line to its terminal and ends at once, as the dispatch's refusal does, and one that waits a
+# moment after it, each run again and again as the leader of a session whose controlling terminal is a pseudo-terminal
+# of its own (review/code/A34.md 6's lead, for card C28).
+SAYS_AND_ENDS = {
+    "at once": ("import os; os.write(1, b'aw: said\\n')", 40),
+    "a moment after": ("import os, time; os.write(1, b'aw: said\\n'); time.sleep(0.3)", 15),
+}
+
+
+def test_what_a_session_s_leader_writes_as_it_ends_reaches_its_terminal_s_reader(tmp_path) -> None:
+    """Every line reaches the reader, at once or a moment after: which runs gave none of it, said in the failure (card
+    C28: on macOS a run at a pseudo-terminal that reaches the dispatch gave none of what it wrote, once)."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
+    lost: dict[str, list] = {}
+    for name, (code, times) in SAYS_AND_ENDS.items():
+        lost[name] = []
+        for turn in range(times):
+            rc, output = harness._at_a_pseudo_terminal([sys.executable, "-I", "-c", code], tmp_path, env, timeout=30)
+            if rc != 0 or b"aw: said" not in output:
+                lost[name].append([turn, rc, output.decode(errors="replace")])
+    assert lost == {name: [] for name in SAYS_AND_ENDS}, f"card C28, on {sys.platform}, the runs that lost it: {lost}"
 
 
 def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> None:

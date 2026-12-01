@@ -59,7 +59,8 @@ a pass fails the mark. On Python 3.14 the kit's `STOP_UNSEEN` marks, strictly, t
 child the run started itself, stopped by SIGTTIN or SIGTTOU, which the watch did not say there, and its `STOP_GONE`,
 not strictly, the children's test of a stopped child, which failed once; and the test of a run at a pseudo-terminal
 that reaches the dispatch expects a failure on macOS in one outcome alone, not strictly, the run ended with its status
-and its terminal gave none of what it wrote.
+and its terminal gave none of what it wrote, and the same run made once more then gave all of it: two such runs in a
+row fail.
 
 `just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `docs/` and
 `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
