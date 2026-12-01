@@ -149,16 +149,20 @@ class Context:
         )
         if not isinstance(found, remote.NotRun):
             return found
-        if not found.sudo:
-            raise Failed(f"nothing ran as root on the machine: {found.said}")
-        account = self.target.account
-        if password is not None and password.refused:
-            said = found.said
-            raise Failed(f"sudo on the machine did not take {account}'s password, the vault's vm_password: {said}")
-        raise Failed(
-            f"sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give"
-            " it: set vm_password there"
-        )
+        raise Failed(not_run(found, self.target.account, password))
+
+
+def not_run(found: remote.NotRun, account: str, password: remote.Password | None) -> str:
+    """Why a command as root on the machine did not run (remote.run_as_root's NotRun), in a sentence: the shell sudo
+    ran was not given its word, sudo did not take account's password, or it asks one and none is held."""
+    if not found.sudo:
+        return f"nothing ran as root on the machine: {found.said}"
+    if password is not None and password.refused:
+        return f"sudo on the machine did not take {account}'s password, the vault's vm_password: {found.said}"
+    return (
+        f"sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give it:"
+        " set vm_password there"
+    )
 
 
 @dataclasses.dataclass(frozen=True)

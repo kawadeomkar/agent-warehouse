@@ -29,13 +29,13 @@ why it was cut. Not struck: a number a machine spells another way, a password sp
 another escape. Nothing else secret ever follows the helper on standard input: a secret goes on the standard input of
 the one plain command that takes it, so `stdin` is bytes and never a `Secret`.
 
-`run_as_root(job, target, command, stdin, ...)` runs a layer-2 step's plain command as root the same way: `sudo -n`,
-then, for want of a password, the second session, sudo running the shell by its path, which says `RAN`, reads one line
-and runs the command only where that line is the call's word, saying `GO` first. The engine sends the word once `RAN`
-has come, then the command's own input, a `Secret` among it where it has one. So the command reads nothing the engine
-did not send it: where sudo asked no password, the shell reads the password's line in place of the word, and where
-`RAN` comes late, its input's end; it says `HELD` and runs nothing, `NotRun` with sudo false. The lines up to `GO` are
-dropped, and `NotRun` with sudo true says sudo did not run the shell.
+`run_as_root(job, target, command, stdin, ...)` runs a plain command (a layer-2 step's, destroy's) as root the same way:
+`sudo -n`, then, for want of a password, the second session, sudo running the shell by its path, which says `RAN`, reads
+one line and runs the command only where that line is the call's word, saying `GO` first. The engine sends the word once
+`RAN` has come, then the command's own input, a `Secret` among it where it has one. So the command reads nothing the
+engine did not send it: where sudo asked no password, the shell reads the password's line in place of the word, and
+where `RAN` comes late, its input's end; it says `HELD` and runs nothing, `NotRun` with sudo false. The lines up to `GO`
+are dropped, and `NotRun` with sudo true says sudo did not run the shell.
 
 What comes back is one of three. `Answer`: the verb ran (the bootstrap's line said so: what comes before it, a shell's
 words at login, is dropped, as the bootstrap drops what comes before its mark) and ended by itself, with its exit

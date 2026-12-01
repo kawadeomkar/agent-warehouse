@@ -798,8 +798,17 @@ line that answers it, exit 1. In the run, the live view made first:
   it runs is read from its own endpoint, never the listing, which lags. Reached: `true` over the route, a VM this run
   started waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in
   this engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
-  forward's verdict decides, as below. `sudo -n` is asked in a step of its own; where it works Remote Control's path
-  unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails fails nothing.
+  forward's verdict decides, as below. Its sudo is asked in a step of its own (`true` as root); where it works Remote
+  Control's path unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails
+  fails nothing. **Every root command of destroy's** - the sudo step, the pause, the release's and the resume - goes
+  through `remote.run_as_root` (section 16.10) with one `remote.Password` for the VM in the run, made from the vault's
+  `vm_password` as configure makes its own (VMs side by side have one each, each settled by its first send): `sudo -n`
+  first, and only where the VM's sudo asks for a password (`common_user_passwordless_sudo: false`) the password on
+  standard input alone, never on a command's line, in a file or in what is said (its forms struck, and it is on the
+  job's redaction list); a sudo that asks none is reached by `sudo -n` alone and the password is never sent. A
+  `NotRun` is the step's failure, in layer 2's sentence (`step.not_run`): where the VM's sudo asks and no password is
+  held, its sudo step fails saying that the vault holds no `vm_password` to give it, and the VM is saved and deleted
+  unreleased, as below. The save stays the VM user's, never root's.
   **Every end that keeps a VM whose units the pause stopped starts them again**, in reverse: a save that fails, a
   Ctrl-C during the save or the release, a release or a stop that fails, and a body ended at once. A VM this run
   started is stopped again first, and only a VM still running is resumed; a VM stopped, by that or by a stop sent
@@ -832,7 +841,7 @@ line that answers it, exit 1. In the run, the live view made first:
   within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced: each is held to its own limit.
 - **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
-  have: one route, one reach and one `sudo -n` serve both). A release never stops the deletion: each step is caught
+  have: one route, one reach, one sudo step and one `Password` serve both). A release never stops the deletion: each step is caught
   (`release.caught`) and said as `<part>: <what became of it>`, in one line `Released - ...` before the deletion's (or
   `it had nothing signed in to end`); a read a step cannot make (lost, timed out, or answered with nothing it can read:
   `claude auth status`, the token gh holds, `tailscaled`'s unit, `tailscale status --json`) is said `could not be
@@ -850,8 +859,9 @@ line that answers it, exit 1. In the run, the live view made first:
   other VM joins as (`vpn/tailscale.py`'s `tailscale_sibling_labels` of the pool's other names and those the aliases
   record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
   deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM with no
-  address, unreached or whose `sudo -n` fails is saved where the save is on, then deleted unreleased, said with what
-  stays; so is one deleted with `destroy_release: false`. A Ctrl-C ends a release step as it ends the save's, and
+  address, unreached or whose sudo step fails (its sudo asking for a password with none held, or not taking it) is
+  saved where the save is on, then deleted unreleased, said with what stays; so is one deleted with `destroy_release:
+  false`. A Ctrl-C ends a release step as it ends the save's, and
   Remote Control is started again as above; each step's work is made only when the step runs, so a Ctrl-C leaves none
   unawaited.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
@@ -897,7 +907,10 @@ to all three released and deleted, the credential never in a command line; each 
 going on; each step's read lost, timed out or exiting 1, said could not be read and left; a device named as another
 VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one already gone said so, and one whose
 `DELETE` met a 503 or no answer read again, deleted where it is then gone; a node ID Tailscale does not give, the API
-never asked; the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased;
+never asked; the OAuth client exchanged, and half of one; a sudo that asks with no password held, saved and deleted
+unreleased, said with what is missing; on a stand-in whose sudo asks, the sudo step, the pause and the release's root
+commands through `sudo -S` with the vault's `vm_password`, a VM so kept resumed the same way, the password in no word
+or variable of any child, file of the machines, event or text log, and with a sudo that asks none `sudo -n` alone;
 `destroy_release: false` said with what stays; the release's stage alone, with the save off; and a Ctrl-C during each
 release step and during its pause, a stop that fails after the release, and a body ended at once after the pause, the
 VM kept with Remote Control started again and no warning of work never awaited; none started again after a stop has

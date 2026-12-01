@@ -10,11 +10,12 @@ import hashlib
 import json
 import re
 from collections.abc import Awaitable, Mapping, Sequence
-from typing import Any
+from typing import Any, TypeGuard
 
 from .. import text
-from ..guest import states
+from ..guest import remote, states
 from ..guest.layer2 import github as gh_step
+from ..guest.layer2 import step as layer
 from ..guest.layer2 import tailscale as ts_step
 from ..secret import Secret
 from ..ssh import runner
@@ -85,19 +86,30 @@ class Released:
 
 @dataclasses.dataclass(frozen=True)
 class Machine:
-    """One VM as its release reaches it: the run's job, its Target, the environment of every child, the words that run
-    a command as root (its sudo, never asking), its name, and its Tailscale machine name (tailscale_hostname)."""
+    """One VM as its release reaches it: the run's job, its Target, the environment of every child, its name, its
+    Tailscale machine name (tailscale_hostname), the run's Password for it and its sudo by its path (become_exe)."""
 
     job: Any
     target: runner.Target
     env: Mapping[str, str]
-    root: tuple[str, ...]
     name: str
     hostname: str
+    password: remote.Password | None = None
+    become_exe: str = remote.SUDO
 
-    async def run(self, words: Sequence[str], as_root: bool = False, limits: runner.Limits = QUICK):
-        command = [*(self.root if as_root else ()), *words]
-        return await runner.run(self.job, self.target, command, None, limits, dict(self.env))
+    async def run(
+        self, words: Sequence[str], as_root: bool = False, limits: runner.Limits = QUICK
+    ) -> runner.Result | remote.NotRun:
+        """words run once on the machine, as its user or as root (remote.run_as_root): a NotRun's said, its sentence."""
+        if not as_root:
+            return await runner.run(self.job, self.target, list(words), None, limits, dict(self.env))
+        env, password = dict(self.env), self.password
+        found = await remote.run_as_root(
+            self.job, self.target, list(words), None, limits, env, password=password, become_exe=self.become_exe
+        )
+        if isinstance(found, remote.NotRun):
+            return dataclasses.replace(found, said=layer.not_run(found, self.target.account, password))
+        return found
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,18 +147,22 @@ def _sh(script: str, *words: str) -> list[str]:
     return ["sh", "-c", script, "sh", *words]
 
 
-def _done(result: object) -> bool:
+def _done(result: object) -> TypeGuard[runner.Done]:
     return isinstance(result, runner.Done) and result.status == 0
 
 
-def _why(result: runner.Result) -> str:
+def _failure(result: runner.Result | remote.NotRun) -> str:
+    return result.said if isinstance(result, remote.NotRun) else ts_step.failure(result)
+
+
+def _why(result: runner.Result | remote.NotRun) -> str:
     said = text.one_line(getattr(result, "said", "") or "", 300) if isinstance(result, runner.Done) else ""
-    return said or (ts_step.failure(result) if not isinstance(result, runner.Done) else "no reason given")
+    return said or (_failure(result) if not isinstance(result, runner.Done) else "no reason given")
 
 
-def _unread(result: runner.Result | None, said: str) -> str:
+def _unread(result: runner.Result | remote.NotRun | None, said: str) -> str:
     """Why a read failed: said where its command ended well yet answered nothing readable, else how it ended."""
-    return said if result is None or _done(result) else ts_step.failure(result).rstrip(".")
+    return said if result is None or _done(result) else _failure(result).rstrip(".")
 
 
 def left(api: Api, hostname: str) -> str:
@@ -196,7 +212,7 @@ async def github(machine: Machine, vault_token: Secret | None) -> Released:
     """gh signed out as the machine's user, its token never revoked: said by whose token it held."""
     found = await machine.run(_sh(gh_step.FIND))
     if not (_done(found) and list(found.lines) in (["found"], ["absent"])):
-        raise ValueError(f"gh could not be looked for on the machine: {ts_step.failure(found)}")
+        raise ValueError(f"gh could not be looked for on the machine: {_failure(found)}")
     if found.lines == ("absent",):
         return Released(GITHUB, "")
     held = await machine.run(_sh(gh_step.STORED))
@@ -222,7 +238,7 @@ async def _settled(machine: Machine):
 
     for attempt in range(SETTLE):
         result = await machine.run(STATUS, as_root=True)
-        if not _done(result):
+        if not isinstance(result, runner.Done) or result.status != 0:
             return result, None
         try:
             state = json.loads("\n".join(result.lines))
