@@ -2,14 +2,15 @@
 (docs/architecture/engine.md §16.10).
 
 - `machine(root, name, **state)` makes one under root: an identity made for the test (agent-warehouse-<a UUID>), a
-  made-up ed25519 host key of its own, an address from RFC 5737's documentation ranges, never one of a real network,
-  and a directory that holds `home/`, its HOME, made for a state as today's stand-in VMs make theirs
-  (tests/unit/test_status_vms.py's `_vms`, held equal by a test), `system/`, the files the probe reads, made by the
-  same `_tree`, `root/`, the home a command run under sudo is given, and `bin/`, the stand-ins a command finds first:
-  today's systemctl, dpkg-query and getent, tests/molecule's fake gh, tailscale and claude, a python3 that is the
-  test's own Python, and a sudo of its own. That sudo runs the command as the same user, with root/ as its HOME and its
-  secure_path as its PATH, and records each call's -n and -S in the machine's `sudo.log`; made with `sudo_password=`,
-  it refuses -n for want of one and on -S reads a line an attempt, up to sudo's three, each kept as a digest only.
+  made-up ed25519 host key of its own, an address from RFC 5737's documentation ranges, never one of a real network, and
+  a directory that holds `home/`, its HOME, made for a state as today's stand-in VMs make theirs
+  (tests/unit/test_status_vms.py's `_vms`, held equal by a test), `system/`, the files the probe reads, made by the same
+  `_tree`, `root/`, the home a command run under sudo is given, and `bin/`, the stand-ins a command finds first: today's
+  systemctl, dpkg-query and getent, tests/molecule's fake gh, tailscale and claude, a python3 that is the test's own
+  Python, coreutils' timeout as the runner's far end uses it, and a sudo of its own. That sudo runs the command as the
+  same user, with root/ as its HOME and its secure_path as its PATH, and records each call's -n and -S in the machine's
+  `sudo.log`; made with `sudo_password=`, it refuses -n for want of one and on -S reads a line an attempt, up to sudo's
+  three, each kept as a digest only.
 - `ssh_stand_in(root, machines)` gives the folder of an `ssh` for the first place on a run's PATH
   (`engine_guard.first_on_path`, or `first_on_path=` for a run of the kit's). It reads B3's words as ssh reads them;
   refuses with status 255 an address no machine has, and words whose first StrictHostKeyChecking is neither yes nor
@@ -48,7 +49,7 @@
 What this module's own code writes is under the test's own directory, and it reaches no network, this computer's
 ~/.ssh, ~/.claude, browser, clipboard or terminal. A machine is a directory, not a confinement: a command run on one
 can still write the computer's /tmp, reach a file by its absolute path, read its ancestors' environment through /proc
-and run the system's programs past its bin/ (on macOS, BSD tar and no timeout, sha256sum or flock), and a step's
+and run the system's programs past its bin/ (on macOS, BSD tar and no sha256sum or flock), and a step's
 absolute path written as root fails or lands on the computer itself. So each card points the absolute paths and URLs
 of its steps at the machine's directory (as `_vms` points today's role at markers/) or at a fake, and a command that
 needs GNU's tools brings a stand-in for each into the machine's bin/, or marks its macOS case with why. No test of the
@@ -105,7 +106,7 @@ CONTROL = Path("/aw-machines/cp")
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # The stand-ins of a machine's bin/, by name: each a program of the machines' shared folder (PROGRAMS), linked, as
 # today's harness keeps one copy of each, since macOS scans each program it has not run before.
-TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3")
+TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3", "timeout")
 PROGRAMS = ".programs"
 SSH_FOLDER = ".ssh-stand-in"
 
@@ -121,6 +122,48 @@ SSH_FOLDER = ".ssh-stand-in"
 # folders) whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins'
 # own, kept; -E keeps the caller's variables but PATH, and --preserve-env=<names> those named. -l lists, -v validates,
 # -k and -K with no command end at once, and the long options are sudo's; -i and -s, a shell, are refused.
+# The stand-in timeout, coreutils' `timeout DURATION COMMAND...` as the runner's far end uses it (runner.bounded), on
+# every system, macOS's having none: the command run in its group, the signals timeout passes on passed on; at DURATION
+# seconds SIGTERM sent and 124 the status; else the command's status, or its signal raised again, as coreutils' does.
+# What the timeout stand-in's wrapper hands it for an LC_CTYPE the command was not given.
+UNSET = "//unset"
+TIMEOUT = r"""
+import os, signal, subprocess, sys
+
+env = dict(os.environ)
+if sys.argv[1] == "//unset":
+    env.pop("LC_CTYPE", None)
+else:
+    env["LC_CTYPE"] = sys.argv[1]
+del sys.argv[1]
+try:
+    seconds, command = float(sys.argv[1]), sys.argv[2:]
+except (IndexError, ValueError):
+    sys.stderr.write("timeout: invalid time interval\n")
+    sys.exit(125)
+if not command:
+    sys.stderr.write("timeout: missing operand\n")
+    sys.exit(125)
+try:
+    child = subprocess.Popen(command, env=env)
+except OSError as error:
+    # As GNU timeout says it, in the C locale.
+    sys.stderr.write(f"timeout: failed to run command '{command[0]}': {error.strerror}\n")
+    sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
+for each in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+    signal.signal(each, lambda signum, frame: child.send_signal(signum))
+try:
+    status = child.wait(seconds if seconds > 0 else None)
+except subprocess.TimeoutExpired:
+    child.send_signal(signal.SIGTERM)
+    child.wait()
+    sys.exit(124)
+if status < 0:
+    signal.signal(-status, signal.SIG_DFL)
+    os.kill(os.getpid(), -status)
+sys.exit(status)
+"""
+
 SUDO = r"""
 import hashlib, json, os, shutil, sys
 
@@ -730,6 +773,14 @@ class Machine:
         return harness._json_lines(self.directory / "sudo.log")
 
 
+def unbounded(word: str) -> str:
+    """A command line the runner handed ssh, as the command was given: the far end's bound (runner.bounded, `timeout`
+    and its seconds) taken off where the line has one."""
+    bound, _, rest = word.partition(" ")
+    seconds, _, command = rest.partition(" ")
+    return command if bound == "timeout" and seconds.isdigit() and command else word
+
+
 def _programs(root: Path) -> Path:
     """The machines' shared stand-ins under root, made on first use: one copy of each, which each machine's bin/
     links."""
@@ -750,8 +801,11 @@ def _programs(root: Path) -> Path:
         "python3": f'#!/bin/sh\nexec "{sys.executable}" "$@"\n',
         # The machine's directory, from the path the link in its bin/ was run by, which the kernel hands the shell.
         "sudo": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "sudo.py"}" "$(dirname "$(dirname "$0")")" "$@"\n',
+        # The command's LC_CTYPE handed over as it was, which Python's locale coercion would otherwise set for it.
+        "timeout": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "timeout.py"}" "${{LC_CTYPE-{UNSET}}}" "$@"\n',
     }
     (folder / "sudo.py").write_text(SUDO)
+    (folder / "timeout.py").write_text(TIMEOUT)
     for name, text in texts.items():
         harness._executable(folder / name, text)
     return folder

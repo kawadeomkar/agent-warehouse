@@ -5,12 +5,14 @@ and a kill (docs/architecture/engine.md §16.8).
 
 - Ctrl-C, once: the run's `cancelled` and `stopping` are set, which a workflow checks between its steps and a blocking
   call in a thread is handed; the stop is recorded, so the job reads `cancelling`; the tree under this process is
-  remembered, each process with its start, before anything is signalled; each Ansible child's process group gets
-  SIGINT, but one started inside a shield, which gets it once that shield is done; and a line says the run is stopping.
-  A phase in `shield(reason)`, one that cannot be cancelled, is finished first, and the line says so. A question up
-  (`typed`) ends there: the first Ctrl-C at a prompt ends the run, never left waiting for an answer. Once the body has
-  ended and every child it started with it, what is left is ended at once; STOP_GRACE seconds after the Ctrl-C,
-  whatever still runs is ended, and the body with it. The record says `cancelled`, and the process exits 130.
+  remembered, each process with its start, before anything is signalled; each Ansible child's process group gets SIGINT,
+  but one started inside a shield, which gets it once that shield is done; and a line says the run is stopping and that
+  a step under way on a machine may still finish there. A phase in `shield(reason)`, one that cannot be cancelled, is
+  finished first, and the line says so. A question up (`typed`) ends there: the first Ctrl-C at a prompt ends the run,
+  never left waiting for an answer. Where an Ansible child ran at the Ctrl-C, once none lives and no shield is up, the
+  rest of the tree is ended; once the body has ended and every child it started with it, what is left is ended at once;
+  STOP_GRACE seconds after the Ctrl-C, whatever still runs is ended, and the body with it. The record says `cancelled`,
+  and the process exits 130.
 - Ctrl-C, twice: the tree is ended at once, from the signal's handler itself, so that a step stuck in the loop cannot
   hold it.
 - SIGHUP or SIGTERM, a closed window or a kill: the tree is ended with that signal, the record says `cancelled` with
@@ -73,8 +75,10 @@ SIGTERM or SIGHUP is what the run dies of, as anywhere else. While the ladder ru
 stay off the person's terminal: an end Python drops (an Abandoned raised in a fork's hook) and the loop's reports of
 what the ladder ended or left (a task left pending, a callback a cut left half done), which the run's text log
 (runs/textlog.py) takes. An error of the ladder's own callbacks (a Ctrl-C's stop, the grace's end, the wake) is never
-one of them: each says its own, in a line of aw's own. Standard library only; asyncio, termios and claude_vm.proc are
-imported inside the functions that use them.
+one of them: each says its own, in a line of aw's own, and so does a tree the handler could not read or end. Standard
+library only; asyncio and termios are imported inside the functions that use them, and what the handler runs
+(claude_vm.proc and route.py) as the ladder is made, before its handler is set, never inside an import the handler
+interrupted.
 """
 
 from __future__ import annotations
@@ -119,8 +123,14 @@ THREADS = "aw-run"
 TYPED = 4096
 
 # The lines a Ctrl-C says, on standard error.
-STOPPING = "aw: stopping: what the run started has {grace} s to end, then it is ended; Ctrl-C again ends it now"
-FINISHING = "aw: stopping once {reason} is finished: Ctrl-C again ends it now"
+STOPPING = (
+    "aw: stopping: what the run started has {grace} s to end, then it is ended, but a step under way on a machine may"
+    " still finish there; Ctrl-C again ends it now"
+)
+FINISHING = (
+    "aw: stopping once {reason} is finished, but a step under way on a machine may still finish there; Ctrl-C again"
+    " ends it now"
+)
 # What is said where the run's work did not end once it was cancelled, and is left as it is.
 LEFT = "aw: the run's work did not end within {settle} s of being stopped, and is left unfinished"
 # How often the run looks for a child the terminal has stopped, and what it says of one.
@@ -476,6 +486,10 @@ class _Ladder:
     def __init__(self, job: jobs.Job) -> None:
         import asyncio
 
+        # test: tests/unit/test_aw_attached.py::test_what_the_handler_runs_is_imported_before_it_is_set
+        from claude_vm import proc, route
+
+        self.handled_with = (proc, route)
         self.job = job
         self.threads = _Threads()
         self.loop = asyncio.new_event_loop()
@@ -547,22 +561,24 @@ class _Ladder:
                 return
             if self.interrupts > 2:
                 return
-            self.end_tree(signal.SIGKILL)
+            ended_with = signal.SIGKILL
         else:
             if self.dies_of is not None:
                 return
             self.dies_of = signum
             self.dies_at = self.loop.time()
             # A quit ends the tree as a kill does: SIGQUIT's default would have each child write a core.
-            self.end_tree(signal.SIGTERM if signum == signal.SIGQUIT else signum)
+            ended_with = signal.SIGTERM if signum == signal.SIGQUIT else signum
+        if not ending:
+            if self.cut is None:
+                self.cut = signum
+            self._soon(self.wake, "end at once")
+        self.end_tree(ended_with)
         # An end at once, which the terminal's hold waits for no more: a question in the background stops for the
         # terminal no more (SIGTTOU), where an end that raises nothing here (closing) would leave it stopped for good.
         live_region.ending()
         if ending:
             return
-        if self.cut is None:
-            self.cut = signum
-        self._soon(self.wake, "end at once")
         # Only out of the loop: anywhere else the run's own code is about to take note of the end.
         if self.loop.is_running():
             raise Abandoned(signum)
@@ -627,6 +643,9 @@ class _Ladder:
                 self.remembered.update(proc.snapshot(os.getpid(), leaving=leaving))
             except proc.Blind as error:
                 self.blind.append(str(error))
+            # test: tests/unit/test_aw_attached.py::test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run
+            except Exception as error:
+                self.blind.append(f"the run's tree could not be read: {_named(error)}")
 
     def end_tree(self, signum: int) -> None:
         """Everything under this process signalled, and what was remembered of it, never this process, nor a child
@@ -635,7 +654,12 @@ class _Ladder:
 
         with self._held():
             self.remember()
-            proc.end_under(os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=children.outliving())
+            try:
+                leaving = children.outliving()
+                proc.end_under(os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=leaving)
+            # test: tests/unit/test_aw_attached.py::test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run
+            except Exception as error:
+                self.blind.append(f"the run's tree could not be ended: {_named(error)}")
 
     def _shielded(self, child: children.Child) -> bool:
         """Whether child began inside a shield still up."""
@@ -683,9 +707,23 @@ class _Ladder:
             _say(at + STOPPING.format(grace=STOP_GRACE))
         self.deadline = self.loop.time() + STOP_GRACE
         self.loop.call_at(self.deadline, self._own, self.grace_over, "end of the grace")
+        # test: tests/unit/test_aw_install_checkout.py::test_a_ctrl_c_stops_uv_at_once_and_the_run_is_cancelled
+        if children.live(self.job, children.ANSIBLE):
+            self.ansible_ended()
         for waiting in list(self.reading.values()):
             # The first Ctrl-C at a prompt ends the run there (the owner's answer 4): no answer is waited for.
             waiting.cancel("the run was stopped at its question")
+
+    def ansible_ended(self) -> None:
+        """For a run with an Ansible child at the first Ctrl-C: once none lives and no shield is up, the grace over for
+        the rest of the tree, which is ended; looked at again every POLL seconds until then. The body is left to its
+        own end, and a run with no Ansible child to its body's own stop of what it started."""
+        if self.cut is not None or self.closing or self.overdue:
+            return
+        if self.shields or children.live(self.job, children.ANSIBLE):
+            self.loop.call_later(POLL, self._own, self.ansible_ended, "end once Ansible has")
+            return
+        self.end_tree(signal.SIGKILL)
 
     def shield_done(self) -> None:
         """A shield ended: the Ansible children it held have the Ctrl-C's SIGINT now, and an overdue grace ends."""
@@ -973,6 +1011,10 @@ class _Ladder:
         if error is not None:
             raise error
         return status
+
+
+def _named(error: BaseException) -> str:
+    return plain_text(f"{type(error).__name__}: {error}")
 
 
 def _span(seconds: float) -> str:

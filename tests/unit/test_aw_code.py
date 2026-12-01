@@ -37,7 +37,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from aw_kit import aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, Machine
+from aw_machine import SSH_FOLDER, Machine, unbounded
 from harness import REPO, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
@@ -453,7 +453,7 @@ def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
     for call in machine.calls()[since:]:
         if call["outcome"] != "ran":
             continue
-        words = shlex.split(call["argv"][-1])
+        words = shlex.split(unbounded(call["argv"][-1]))
         if words[:2] == list(code.READS["home"]):
             found.append(("home", words[2:]))
         elif words[:2] == ["sh", "-c"] and words[2] in scripts and words[3] == "sh":

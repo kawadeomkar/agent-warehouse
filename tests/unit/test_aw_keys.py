@@ -40,7 +40,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target
+from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target, unbounded
 from aw_machine import filed as file_key
 from harness import REPO
 
@@ -395,7 +395,7 @@ def test_remove_takes_the_key_s_lines_and_leaves_the_rest_its_mode_and_a_link(ma
     assert (alpha.home / ".ssh").is_symlink() is linked and (alpha.home / ".ssh").is_dir()
     assert alpha.played == [keys.PLAY]
     # The account's file was read over the runner, before and after, by its path from the account's home.
-    cats = [call["argv"][-1] for call in alpha.calls() if call["outcome"] == "ran"]
+    cats = [unbounded(call["argv"][-1]) for call in alpha.calls() if call["outcome"] == "ran"]
     assert cats == ["cat -- .ssh/authorized_keys"] * 2, cats
 
 
@@ -447,7 +447,8 @@ def test_a_key_on_no_line_listed_or_offered_is_refused_with_nothing_changed(made
         config.unlink(missing_ok=True)
     assert path.read_text() == before and alpha.played == []
     # A refusal before the file is read reads nothing on the machine.
-    assert [call["argv"][-1] for call in alpha.calls() if call["outcome"] == "ran"] == ["cat -- .ssh/authorized_keys"]
+    ran = [unbounded(call["argv"][-1]) for call in alpha.calls() if call["outcome"] == "ran"]
+    assert ran == ["cat -- .ssh/authorized_keys"]
 
 
 def test_a_keys_file_that_cannot_be_read_fails_with_nothing_changed(made, alpha) -> None:
