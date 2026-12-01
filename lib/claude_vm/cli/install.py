@@ -213,6 +213,7 @@ def installed(run: Any, found: str, **values: object) -> int:
 
         releases = data / paths.RELEASES
         try:
+            releases.mkdir(parents=True, exist_ok=True)
             with locks.releases(releases) as taken:
                 if not taken:
                     step.say(said(BUSY, {"lock": releases / locks.RELEASES_LOCK, "line": again}), err=True)
