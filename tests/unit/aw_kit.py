@@ -7,7 +7,8 @@ which `just test engine` runs alone, and registers this kit, so that its fixture
 - `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME
   and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), failing stand-ins first
   on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
-  over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it;
+  over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it,
+  and every process still in a session the stand-in ssh started a machine's command in is ended (`end_sessions`);
 - `home`: that home, made.
 
 A test reaches the program through this kit and no other way (tests/unit/test_aw_guards.py reads every test file's
@@ -45,6 +46,7 @@ docs/architecture/testing.md §11.1 says how the suite holds them.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import errno
 import ipaddress
@@ -52,9 +54,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO
@@ -142,6 +146,76 @@ def _own_folder(folder: str | Path, own: Path) -> Path:
             " ahead of the stand-ins must never hold this machine's own programs"
         )
     return path
+
+
+# The file in a test's stand-ins folder where the stand-in ssh records the session it starts each command in.
+SESSIONS = ".sessions"
+# How long end_sessions looks again for what is still in a session it signalled, a fork under way among it.
+ENDING = 5.0
+
+
+def sessions(root: Path, machine: str | None = None) -> list[int]:
+    """The id of each session the stand-in ssh started a command in, as root (stand_ins()) records them: each the pid
+    of the command it started, which leads it; of the machine named alone where one is."""
+    try:
+        lines = (root / SESSIONS).read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    kept = [json.loads(line) for line in lines if line]
+    return [each["session"] for each in kept if machine is None or each["machine"] == machine]
+
+
+def _living() -> dict[int, bool]:
+    """Every process of this computer by its pid, and whether it has exited and waits to be reaped (a zombie)."""
+    if os.path.isdir("/proc/self"):
+        found = {}
+        for name in os.listdir("/proc"):
+            if name.isdigit():
+                try:
+                    stat = Path("/proc", name, "stat").read_text()
+                except OSError:
+                    continue
+                found[int(name)] = stat.rpartition(")")[2].split()[0] == "Z"
+        return found
+    listed = subprocess.run(["/bin/ps", "-A", "-o", "pid=,stat="], capture_output=True, text=True, check=True)
+    return {
+        int(pid): stat.startswith("Z") for pid, stat in (line.split(None, 1) for line in listed.stdout.splitlines())
+    }
+
+
+def in_sessions(ids: Iterable[int]) -> list[int]:
+    """Every process not yet exited that is in one of the sessions ids now, by its session's id (os.getsid)."""
+    wanted = set(ids)
+    if not wanted:
+        return []
+    found = []
+    for pid, exited in _living().items():
+        if exited or pid == os.getpid():
+            continue
+        try:
+            if os.getsid(pid) in wanted:
+                found.append(pid)
+        except OSError:
+            continue
+    return sorted(found)
+
+
+def end_sessions(root: Path) -> list[int]:
+    """Every process still in a session the stand-in ssh recorded under root sent SIGKILL, by its own pid, looked for
+    again until none is left or ENDING has passed: what a test left on its machines. The pids it signalled."""
+    ids = sessions(root)
+    ended: set[int] = set()
+    until = time.monotonic() + ENDING
+    while ids and time.monotonic() < until:
+        found = in_sessions(ids)
+        if not found:
+            break
+        for pid in found:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        ended.update(found)
+        time.sleep(0.02)
+    return sorted(ended)
 
 
 # Every tool a stand-in stands in for, in a test's own process and in a run: the desktop's, the guarded and the refused.
@@ -281,6 +355,7 @@ def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
         if guard.refused:
             pytest.fail("this test reached past loopback:\n" + "\n".join(guard.refused))
     finally:
+        end_sessions(root)
         patch.undo()
 
 

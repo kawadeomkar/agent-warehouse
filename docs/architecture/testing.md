@@ -112,7 +112,9 @@ other, from setup to teardown: `HOME` and the XDG folders in the test's own home
 `harness.PASSED_ON`'s names, the locale's, the kit's own and pytest's `PYTEST_CURRENT_TEST`; and `socket.getaddrinfo`
 and a socket's `connect` refused for anything over IP that is not loopback, with a sentence that names the fakes. Once
 the test ends, a stand-in that was reached or a connection that was refused fails it, even where the code swallowed
-the refusal. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
+the refusal. Then it ends, by its pid, every process still in a session the stand-in `ssh` started a machine's
+command in ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which a real
+`sshd` would have left running, so that no test leaves one on the computer. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
 and neither is a local socket reached by its path. The network refusal is the test process's alone: for a child it
 starts, only the fakes hold it. The fixture `home` makes that home, for a test that writes there. The guard's changes
 are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeypatch.undo()` leaves them in place, and

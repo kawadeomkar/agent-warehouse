@@ -8,22 +8,23 @@ machine's identity at another's address is refused as ssh refuses it, as is one 
 files the key as ssh does, a machine's under its identity in its scratch file and the Proxmox host's under its address
 in the test's own known-hosts file; words whose first StrictHostKeyChecking is neither yes nor accept-new, or whose
 first BatchMode is not yes, another account, a known-hosts file of this computer's own ~/.ssh and a sudo named by its
-path are refused, and nothing runs; standard input arrives whole, and a held child reads a line sent later; the home's
-.bashrc, where it has one, is read before the command, as bash run by sshd reads it; a machine's command has no
-terminal, its own HOME, its bin/ first on PATH (its python3 the test's own Python) and the
-test's own failing stand-ins next, and nothing else of the test's environment, and calls.log keeps the names of the
-variables it was started with, never their values; a sudo that asks receives the password only after -n was refused
-for want of one, takes each line after a wrong one as a further attempt, up to sudo's three, and keeps it nowhere but
-as a digest; under sudo a command has sudo's HOME and secure_path whatever the caller's, and sudo's options; -O check
-and -O stop answer as a live master would, and a forward is recorded and never opened; ssh -G is answered by this
-computer's own ssh with the test's own configuration; a hop answers its control commands from its socket's file, opens
-its master in its login's mode and forwards in its forward's; and a machine behind a ProxyCommand is reached only where
-the proxy reaches its sshd. A machine's home and system
-files are made as today's stand-in VMs make theirs (tests/unit/test_status_vms.py's `_vms`, case by case); planted
-makes the Proxmox fake's VM report the machine's address and identity; and a play of one task over the local
-connection touches only its machine's directory. The rules with a test of their own: no test_aw_*.py file writes an
-ssh stand-in of its own, or hands the runner an ssh of its own, but the SSH layer's own tests and the guard's, each
-named with why.
+path are refused, and nothing runs; standard input arrives whole, and a held child reads a line sent later; a command
+runs in a session of its own, as sshd runs one with no terminal, so that one that ignores its input's end outlives its
+ended ssh, one that reads it ends there, X26's wrapper leaves nothing, and its kill -TERM 0 reaches its own session
+alone, while the kit ends what a test left once it ends; the home's .bashrc, where it has one, is read before the
+command, as bash run by sshd reads it; a machine's command has no terminal, its own HOME, its bin/ first on PATH (its
+python3 the test's own Python) and the test's own failing stand-ins next, and nothing else of the test's environment,
+and calls.log keeps the names of the variables it was started with, never their values; a sudo that asks receives the
+password only after -n was refused for want of one, takes each line after a wrong one as a further attempt, up to sudo's
+three, and keeps it nowhere but as a digest; under sudo a command has sudo's HOME and secure_path whatever the caller's,
+and sudo's options; -O check and -O stop answer as a live master would, and a forward is recorded and never opened; ssh
+-G is answered by this computer's own ssh with the test's own configuration; a hop answers its control commands from its
+socket's file, opens its master in its login's mode and forwards in its forward's; and a machine behind a ProxyCommand
+is reached only where the proxy reaches its sshd. A machine's home and system files are made as today's stand-in VMs
+make theirs (tests/unit/test_status_vms.py's `_vms`, case by case); planted makes the Proxmox fake's VM report the
+machine's address and identity; and a play of one task over the local connection touches only its machine's directory.
+The rules with a test of their own: no test_aw_*.py file writes an ssh stand-in of its own, or hands the runner an ssh
+of its own, but the SSH layer's own tests and the guard's, each named with why.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ import json
 import os
 import pwd
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -46,7 +48,7 @@ from pathlib import Path
 
 import harness
 import pytest
-from aw_kit import searched_for
+from aw_kit import in_sessions, searched_for
 from aw_machine import (
     CONTROL,
     Machine,
@@ -55,6 +57,7 @@ from aw_machine import (
     hop_modes,
     known_hosts,
     layer1_host,
+    left,
     machine,
     machine_path,
     planted,
@@ -179,6 +182,19 @@ def test_a_command_s_far_end_bound_ends_it_there_as_coreutils_timeout_does(two, 
     began = time.monotonic()
     ended = subprocess.run([str(alpha.bin / "timeout"), "1", "sleep", "30"], capture_output=True, timeout=30)
     assert ended.returncode == 124 and time.monotonic() - began < 10
+    # What the command started ends with it: the signal goes to timeout's whole group, as coreutils' sends it.
+    started = subprocess.run(
+        [str(alpha.bin / "timeout"), "1", "sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!; wait"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    sleeping = int(started.stdout)
+    try:
+        assert started.returncode == 124 and _gone(sleeping, 5), started
+    finally:
+        if _alive(sleeping):
+            os.kill(sleeping, signal.SIGKILL)
     assert subprocess.run([str(alpha.bin / "timeout"), "5", "sh", "-c", "exit 3"]).returncode == 3
     assert subprocess.run([str(alpha.bin / "timeout"), "5", "sh", "-c", "kill -TERM $$"]).returncode == -15
     assert subprocess.run([str(alpha.bin / "timeout"), "5", "/nonexistent/aw-none"]).returncode == 127
@@ -197,8 +213,9 @@ def test_after_a_run_only_the_machine_s_own_directory_has_changed(two, made, tmp
     _run(made, target(alpha), ["sh", "-c", 'echo kept > "$HOME/.claude/note"; mkdir made; touch made/one'])
     _run(made, target(alpha), ["rm", "-f", "dpkg-status"])
     changed = _changed(before, _snapshot(tmp_path))
-    # The test's own home holds the run's job, which is the run's and no machine's.
-    changed = [path for path in changed if not path.startswith("aw-home/")]
+    # The test's own home holds the run's job, which is the run's and no machine's, and the kit's stand-ins folder the
+    # sessions the stand-in ssh started, which the kit ends once the test ends.
+    changed = [path for path in changed if not path.startswith(("aw-home/", "aw-home.stand-ins/"))]
     assert {"machines/alpha/calls.log", "machines/alpha/home/.claude/note", "machines/alpha/home/made/one"} <= set(
         changed
     ), changed
@@ -585,6 +602,193 @@ def test_a_machine_s_command_has_no_terminal_so_dev_tty_fails_at_once(two, tmp_p
     status, output = harness._at_a_pseudo_terminal(argv, tmp_path, dict(os.environ), timeout=60)
     assert status == 0, output
     assert b"no-tty" in output and b"tty-opened" not in output, output
+
+
+# X26's wrapper (experiment X26, section 1), word for word but for the command: its input's copy ends the command's
+# group once the channel's input ends.
+WRAPPED = ["bash", "-c", 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)', "x26"]
+
+
+def _held_then_ended(job: jobs.Job, at: runner.Target, command: list[str]) -> int:
+    """command held on at until it prints its first line, a pid, then its local ssh ended as B3's end ends it: the
+    pid."""
+
+    async def held() -> int:
+        child = await runner.hold(job, at, command, dict(os.environ))
+        async for line in child.lines():
+            pid = int(line)
+            break
+        await child.end()
+        return pid
+
+    return asyncio.run(held())
+
+
+def _gone(pid: int, seconds: float = 20) -> bool:
+    """Whether pid has exited within seconds, reaped or not."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            session = os.getsid(pid)
+        except ProcessLookupError:
+            return True
+        if pid not in in_sessions([session]):
+            return True
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.05)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_a_command_that_ignores_its_input_s_end_outlives_its_ended_ssh_as_under_sshd(two, made) -> None:
+    # sshd runs a command with no terminal in a session of its own (X26 section 1: pid = pgid = sid), so the run's end
+    # of its local ssh - B3's end, a signal to the ssh's group - closes the command's input and nothing more: a command
+    # that never reads it goes on, and one that reads it ends there by itself.
+    alpha, beta, folder = two
+    deaf = _held_then_ended(made, target(alpha), ["sh", "-c", "echo $$; exec sleep 600"])
+    try:
+        time.sleep(1)
+        assert _alive(deaf) and deaf in left(alpha), left(alpha)
+        assert left(beta) == []
+        # Its input's end is the ssh's: it comes while the ssh's own input is still held open, here by the test.
+        reads = ["sh", "-c", 'echo $$; cat >/dev/null; echo "its input ended" > "$HOME/ended"']
+        words = runner.argv(target(beta), reads)[1:]
+        ssh = subprocess.Popen(
+            [str(folder / "ssh"), *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, process_group=0
+        )
+        try:
+            reader = int(ssh.stdout.readline())
+            os.killpg(ssh.pid, signal.SIGTERM)
+            assert ssh.wait(30) == -signal.SIGTERM
+            assert _gone(reader), left(beta)
+        finally:
+            ssh.stdin.close()
+            ssh.stdout.close()
+        assert (beta.home / "ended").read_text() == "its input ended\n"
+        assert left(beta) == []
+    finally:
+        # What the test left on alpha is the test's to end, by its pid: the kit's end of it at the test's end is a net.
+        if _alive(deaf):
+            os.killpg(os.getsid(deaf), signal.SIGKILL)
+    assert _gone(deaf)
+
+
+def test_x26_s_wrapper_ends_a_command_with_its_channel_where_the_command_alone_is_left(two, made) -> None:
+    # What F16 and F18 hold: nothing is left on the machine once the run's ssh has ended. On a stand-in machine that
+    # holds only through the wrapper, as on a VM: the bare command is left (the test above).
+    alpha, *_ = two
+    wrapped = _held_then_ended(made, target(alpha), [*WRAPPED, "sh", "-c", "echo $$; exec sleep 600"])
+    assert _gone(wrapped), left(alpha)
+    assert left(alpha) == []
+
+
+def test_kill_term_0_in_a_command_reaches_its_own_session_and_never_its_ssh_or_another_s(two, made) -> None:
+    alpha, _, folder = two
+    other = _held_then_ended(made, target(alpha), ["sh", "-c", "echo $$; exec sleep 600"])
+    words = runner.argv(target(alpha), ["sh", "-c", "echo before; kill -TERM 0; sleep 5; echo after"])[1:]
+    try:
+        # In a group of its own, as the runner starts every ssh: a stand-in that kept the command in its group is ended
+        # by the signal, and never this test's own process.
+        ran = subprocess.run(
+            [str(folder / "ssh"), *words],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            process_group=0,
+        )
+        # The command's shell ended by the signal, which has no status ssh passes on: 255, ssh's own exit, never a
+        # SIGTERM of ssh's own (-15).
+        assert (ran.returncode, ran.stdout) == (255, "before\n"), ran
+        assert _alive(other) and other in left(alpha)
+    finally:
+        if _alive(other):
+            os.killpg(os.getsid(other), signal.SIGKILL)
+    assert _gone(other)
+
+
+def test_a_process_the_command_left_holding_its_output_keeps_its_ssh_until_it_ends_as_under_sshd(two) -> None:
+    # sshd closes the channel only once the command's output and error have both ended, so ssh waits for a process the
+    # command left that still holds either (X26's wrapper keeps its input's copy off the error stream for that).
+    alpha, _, folder = two
+    words = runner.argv(target(alpha), ["sh", "-c", "(sleep 2; echo late; echo said late >&2) & echo early"])[1:]
+    ran = subprocess.run(
+        [str(folder / "ssh"), *words], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30
+    )
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "early\nlate\n", "said late\n"), ran
+
+
+PROBE = """
+import json
+import subprocess
+from pathlib import Path
+
+from aw_machine import filed, machine, sessions, ssh_stand_in, target, _test_stand_ins
+from claude_vm.ssh import runner
+
+
+def test_leaves_a_command_running_on_its_machine(engine_guard, tmp_path):
+    alpha = machine(tmp_path / "machines", "alpha")
+    filed(alpha)
+    folder = ssh_stand_in(tmp_path / "machines", [alpha])
+    # A process the command started beside it, which a kill of the session's leader alone would leave.
+    words = runner.argv(target(alpha), ["sh", "-c", "sleep 600 & echo $$; exec sleep 600"])[1:]
+    ssh = subprocess.Popen([str(folder / "ssh"), *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    pid = int(ssh.stdout.readline())
+    ssh.kill()
+    ssh.wait()
+    Path({out!r}).write_text(json.dumps({{"pid": pid, "sessions": sessions(_test_stand_ins())}}))
+"""
+
+
+def test_the_kit_ends_what_a_test_left_on_its_machines_once_the_test_ends(tmp_path) -> None:
+    # A child pytest whose one engine test leaves a command running on its machine, its ssh killed: once that test has
+    # ended, nothing of the session the stand-in ssh started is left on this computer (engine_guard's end_sessions).
+    checkout = tmp_path / "checkout"
+    unit = checkout / "tests" / "unit"
+    unit.mkdir(parents=True)
+    shutil.copy(UNIT / "conftest.py", unit / "conftest.py")
+    # Every module the kit imports linked, test_status_vms.py's stand-ins among them; the probe alone is collected.
+    for helper in UNIT.glob("*.py"):
+        if helper.name != "conftest.py":
+            (unit / helper.name).symlink_to(helper)
+    shutil.copy(REPO / "pyproject.toml", checkout / "pyproject.toml")
+    for name in ("lib", "playbooks", "tools"):
+        (checkout / name).symlink_to(REPO / name)
+    (checkout / "justfile").write_text("")
+    out = tmp_path / "left.json"
+    (unit / "test_aw_probe.py").write_text(PROBE.format(out=str(out)))
+    env = {name: value for name, value in os.environ.items() if name in harness.PASSED_ON or name.startswith("LC_")}
+    env.update({"HOME": str(tmp_path / "developer"), paths.VARIABLE: str(tmp_path / "exported")})
+    ran = subprocess.run(
+        harness.pytest_command(tmp_path, "-c", str(checkout / "pyproject.toml"), "--rootdir", str(checkout))
+        + [str(unit / "test_aw_probe.py")],
+        cwd=checkout,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    said = ran.stdout + ran.stderr
+    assert ran.returncode == 0 and "1 passed" in said, said
+    recorded = json.loads(out.read_text())
+    try:
+        assert len(recorded["sessions"]) == 1, recorded
+        assert in_sessions(recorded["sessions"]) == [], recorded
+    finally:
+        for pid in in_sessions(recorded["sessions"]):
+            os.kill(pid, signal.SIGKILL)
+        if _alive(recorded["pid"]):
+            os.killpg(os.getsid(recorded["pid"]), signal.SIGKILL)
 
 
 # ---------------------------------------------------------------- sudo ----
