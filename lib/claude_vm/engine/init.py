@@ -757,8 +757,8 @@ async def _mark(client: Proxmox, token_id: str, pool: str, address: str, host_fl
         found = await asyncio.to_thread(client.pool, pool)
     except Denied as error:
         raise Refused(
-            f"{error}: {token_id} with the secret given does not read the pool {pool}, so nothing shows the fleet it"
-            " belongs to, and nothing was written. Check the token's ID, its secret and its grant on the pool"
+            f"{error}: {token_id} with the secret given was not taken for the pool {pool}, so nothing shows the fleet"
+            " it belongs to, and nothing was written. Check the token's ID, its secret, its expiry and its user's"
         ) from None
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{one_line(str(error), 300)}: nothing was written") from None
