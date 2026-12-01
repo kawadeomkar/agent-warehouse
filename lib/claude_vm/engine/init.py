@@ -166,6 +166,10 @@ FIRST_HOST = "pve"
 # Where the token's secret is given when no file is: the environment, never the command line; the most of a file of
 # it read, more than a secret is.
 SECRET_VARIABLE = "AGENT_WAREHOUSE_TOKEN_SECRET"
+SHAPED_AS_SECRET = (
+    "--token-secret-file names no file, and looks like the token's secret itself ({rule}), so it is not said: put the"
+    " secret in a file only you can read and give that file's path, or export {variable}"
+)
 FROM_VARIABLE = f"the token's secret in {SECRET_VARIABLE}"
 SECRET_MOST = 4096
 # Who made what init records: the administrator, by hand, from the printed script, where the secret was given; this
@@ -416,15 +420,18 @@ def _bounded(path: Path, most: int, *, links: bool = True) -> bytes:
         return stream.read(most + 1)
 
 
-def _secret_from_file(path: Path) -> tuple[Secret, tuple[str, ...]]:
-    """The token's secret in the file at path, held to its kind and wrapped at once; and a note where others can read
-    the file. Refused where it is not a file, cannot be read, or holds no secret, which is never said."""
+def _secret_from_file(path: Path, typed: str) -> tuple[Secret, tuple[str, ...]]:
+    """The token's secret in the file at path, typed as given, held to its kind and wrapped at once; and a note where
+    others can read the file. Refused where it is not a file, cannot be read, or holds no secret, which is never said;
+    nor is a path typed in the secret's own shape that names no file, which may be the secret pasted in its place."""
     said_path = plain_text(str(path))
     try:
         info = os.stat(path)
     except OSError:
-        raise Refused(f"--token-secret-file names {said_path}, which is not a file") from None
-    if not stat.S_ISREG(info.st_mode):
+        info = None
+    if info is None or not stat.S_ISREG(info.st_mode):
+        if answers.init_answer(typed, "uuid"):
+            raise Refused(SHAPED_AS_SECRET.format(rule=_rule("uuid"), variable=SECRET_VARIABLE))
         raise Refused(f"--token-secret-file names {said_path}, which is not a file")
     try:
         data = _bounded(path, SECRET_MOST)
@@ -501,7 +508,7 @@ def given(
     secret, secret_from, notes = None, "", ()
     if secret_file:
         path = _absolute(secret_file, cwd, environ)
-        secret, notes = _secret_from_file(path)
+        secret, notes = _secret_from_file(path, secret_file)
         secret_from = f"the token's secret in {plain_text(str(path))} (--token-secret-file)"
     elif variable.given:
         if variable.secret is None:
