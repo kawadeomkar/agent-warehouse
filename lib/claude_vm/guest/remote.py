@@ -16,7 +16,7 @@ alone, which `sudo` reads to its newline before the program runs, then nothing m
 program runs, and only then the same input; where it has not come `REFUSAL_GRACE` before the call's end, standard input
 is closed, so that sudo says its own refusal in time. So a wrong password costs one of sudo's attempts, never three,
 and no line of the script is ever read by sudo as a password; and where it was sent and sudo did not run the program
-with it, however the session ended, the `Password` is marked refused and sent to no machine again in the run, which
+with it, however the session ended, the `Password` is marked refused and sent to the machine no more in the run, which
 says so once, in that call's outcome: one sent on every read could lock an account where PAM counts the failures. The
 run's first send settles it: calls side by side wait for it, and send it only once sudo took it. Where sudo asks
 nothing, no password is sent, since it would reach the program's standard input. The password is a `Secret`, read
@@ -30,9 +30,12 @@ another escape. Nothing else secret ever follows the helper on standard input: a
 the one plain command that takes it, so `stdin` is bytes and never a `Secret`.
 
 `run_as_root(job, target, command, stdin, ...)` runs a layer-2 step's plain command as root the same way: `sudo -n`,
-then, for want of a password, the second session, the line `RAN` that the shell by its path says before it runs the
-command the sign that sudo took it, and only then the command's own input, a `Secret` among it where it has one; `RAN`'s
-line is dropped from its lines, and `NotRun` says sudo did not run it.
+then, for want of a password, the second session, sudo running the shell by its path, which says `RAN`, reads one line
+and runs the command only where that line is the call's word, saying `GO` first. The engine sends the word once `RAN`
+has come, then the command's own input, a `Secret` among it where it has one. So the command reads nothing the engine
+did not send it: where sudo asked no password, the shell reads the password's line in place of the word, and where
+`RAN` comes late, its input's end; it says `HELD` and runs nothing, `NotRun` with sudo false. The lines up to `GO` are
+dropped, and `NotRun` with sudo true says sudo did not run the shell.
 
 What comes back is one of three. `Answer`: the verb ran (the bootstrap's line said so: what comes before it, a shell's
 words at login, is dropped, as the bootstrap drops what comes before its mark) and ended by itself, with its exit
@@ -55,6 +58,7 @@ import dataclasses
 import json
 import math
 import re
+import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
@@ -77,8 +81,11 @@ ENV = "/usr/bin/env"
 LOCALE = "LC_ALL=C"
 # §16.10
 SH = "/bin/sh"
-RAN = "agent-warehouse: sudo ran the command"
-SAYS_RAN = f"echo '{RAN}' && exec \"$@\""
+RAN = "agent-warehouse: sudo ran the shell"
+GO = "agent-warehouse: the shell was given its word, and runs the command"
+HELD = "agent-warehouse: the shell was not given its word, and ran nothing"
+ASKED_NONE = "sudo asked for no password this time, so the shell read the password's line in place of its word"
+LATE = "sudo took longer than {:g} s to run the shell with the password, so it read its input's end, not its word"
 # sudo's refusal under -n where it wants a password, a line of its standard error as each sudo a machine may run says
 # it: sudo 1.9's (M-2, section 4: under a rule that asks one, and where the account has no rule at all, which only the
 # password tells apart), and sudo-rs's, Ubuntu's sudo from 25.10, by either of the names it says itself by.
@@ -93,7 +100,7 @@ LINES = 4096
 # How long what a verb out of its time printed is parsed for, once its time is over: past it, nothing of it is kept.
 KEPT_SECONDS = 1.0
 # What the run says once, in the call where sudo did not run the program with the password.
-NOT_TAKEN = "sudo did not run the program with the password, which is sent to no machine again in this run"
+NOT_TAKEN = "sudo did not run the program with the password, which is sent to this machine no more in this run"
 # How long before the call's end the second session's standard input is closed where the bootstrap's line has not
 # come: sudo, waiting on a second prompt after a wrong password, reads its end and says its own refusal within the
 # call's time, so the password is marked refused whatever the time left.
@@ -120,8 +127,9 @@ class Answer:
 
 @dataclasses.dataclass(frozen=True)
 class NotRun:
-    """The verb never started: sudo refused it (sudo true: under -n, or with the one password sent), or the machine's
-    interpreter could not be run. What was said, one plain line."""
+    """The verb never started: sudo refused it (sudo true: under -n, or with the one password sent); or (sudo false)
+    the machine's interpreter could not be run, or the shell sudo ran was not given its word. What was said, one plain
+    line."""
 
     said: str
     sudo: bool
@@ -141,11 +149,11 @@ Outcome = Answer | NotRun | NotAnswered
 
 
 class Password:
-    """The VM user's sudo password for one run: made once by the run and handed to each helper call of it. source, a
-    function that gives a Secret or None where none is held, is called at the first call where sudo -n refused for want
-    of one, and never again, what it gave kept, with the forms a machine may say it back in; once sudo did not run the
-    program with it (refused), it is sent to no machine again. The run's first send settles it: calls side by side wait
-    for it, then send only where sudo took it (taken), never where it refused it."""
+    """The VM user's sudo password for one machine in one run, handed to each call on it. source, a function that gives
+    a Secret or None where none is held, is called at the first call where sudo -n refused for want of one, and never
+    again, what it gave kept, with the forms a machine may say it back in; once sudo did not run the program with it
+    (refused), it is sent no more. The run's first send settles it: calls side by side wait for it, then send only
+    where sudo took it (taken), never where it refused it."""
 
     def __init__(self, source: Callable[[], Secret | None]) -> None:
         if not callable(source):
@@ -438,10 +446,12 @@ async def _session(
     env: Mapping[str, str],
     started: Callable[[Process], None] | None,
     runs: Callable[[str], bool],
+    proves: bool = True,
 ) -> _Session:
     """The second session, held: words, sudo -S's, started; the password's line alone, then sent, only once a line runs
     takes says sudo ran the program with it, within the time to say anything and REFUSAL_GRACE before until; standard
-    input closed, and its end read, all by until. password is marked taken once that line comes."""
+    input closed, and its end read, all by until. password is marked taken once that line comes, where it proves sudo
+    took it (proves)."""
     left = until - time.monotonic()
     wait = left - REFUSAL_GRACE if limits.silent is None else min(limits.silent, left - REFUSAL_GRACE)
     held = await runner.hold(job, target, words, env, started, left, dataclasses.replace(limits, seconds=left))
@@ -452,8 +462,9 @@ async def _session(
             given = True
             let_in = await _let_in(held, wait, runs)
             if let_in:
-                # sudo took it: calls side by side send it now, without waiting for this one's end.
-                password._settled(True)
+                if proves:
+                    # sudo took it: calls side by side send it now, without waiting for this one's end.
+                    password._settled(True)
                 await held.feed(sent)
         await held.close()
         result = await held.result()
@@ -564,24 +575,25 @@ async def helper(
             password._settled(None)
 
 
-def root_command(command: Sequence[str], become_exe: str = SUDO, password: bool = False) -> list[str]:
-    """command as root through become_exe by its path, in the C locale: under -n; or, with password, under -S -p '',
-    the shell by its path saying RAN first and then running it in its place."""
-    if password:
-        return [ENV, LOCALE, become_exe, "-S", "-p", "", "-H", "--", SH, "-c", SAYS_RAN, "sh", *command]
+def root_command(command: Sequence[str], become_exe: str = SUDO, word: str | None = None) -> list[str]:
+    """command as root through become_exe by its path, in the C locale: under -n; or, with word, under -S -p '', the
+    shell by its path saying RAN, then running it in its place only where the line it reads is word (_handshake)."""
+    if word is not None:
+        return [ENV, LOCALE, become_exe, "-S", "-p", "", "-H", "--", SH, "-c", _handshake(word), "sh", *command]
     return [ENV, LOCALE, become_exe, "-n", "-H", "--", *command]
+
+
+def _handshake(word: str) -> str:
+    """The shell's script: RAN, then one line read, and the command run in its place, GO first, only where it is word;
+    HELD and exit 1 where it is not, or ends."""
+    if not word.isalnum() or not word.isascii():
+        raise runner.Refused("the shell's word is letters and digits")
+    ran = f"echo '{RAN}' && IFS= read -r go && [ \"$go\" = '{word}' ] && echo '{GO}' && exec \"$@\""
+    return f"{ran}; echo '{HELD}'; exit 1"
 
 
 def _ran(line: str) -> bool:
     return line == RAN
-
-
-def _after_ran(result: runner.Result) -> runner.Result:
-    """result with the lines up to RAN's, and RAN's, dropped."""
-    lines = getattr(result, "lines", ())
-    if RAN not in lines:
-        return result
-    return dataclasses.replace(result, lines=tuple(lines[lines.index(RAN) + 1 :]))
 
 
 async def run_as_root(
@@ -596,9 +608,9 @@ async def run_as_root(
     become_exe: str = SUDO,
 ) -> runner.Result | NotRun:
     """command run once on target as root, under limits, stdin its own input: sudo -n first, and where that is refused
-    for want of a password and password gives one, a second session, as helper's, the shell's RAN its sign that sudo
-    ran it, and stdin sent only then. NotRun, sudo's words, where sudo did not run it; every form of the password struck
-    from what comes back."""
+    for want of a password and password gives one, a second session, as helper's, sent a word once the shell says RAN,
+    then stdin (_handshake). NotRun where sudo did not run the shell (sudo true), or the shell ran nothing (false);
+    every form of the password struck from what comes back, the lines up to GO dropped."""
     until = time.monotonic() + limits.seconds
     first = await runner.run(job, target, root_command(command, become_exe), stdin, limits, env)
     forms = () if password is None else password.forms()
@@ -622,25 +634,31 @@ async def run_as_root(
             return refusal
         if until - time.monotonic() <= REFUSAL_GRACE:
             return runner.TimedOut((), "")
-        words = root_command(command, become_exe, password=True)
-        session = await _session(job, target, words, stdin, password, secret, limits, until, env, None, _ran)
-        result = _struck(session.result, password.forms(), limits.said)
-        if not session.given:
-            return _after_ran(result)
-        if not (session.let_in or RAN in getattr(result, "lines", ())):
-            password._settled(False)
-            said = _one_line(getattr(result, "said", ""), password.forms())
-            return NotRun(f"{said} - {NOT_TAKEN}" if said else NOT_TAKEN, sudo=True)
-        password._settled(True)
-        if not session.let_in and isinstance(result, runner.Done) and not _nothing(stdin):
-            return runner.TimedOut(_after_ran(result).lines, result.said)
-        return _after_ran(result)
+        word = secrets.token_hex(16)
+        sent = [f"{word}\n", *(stdin if isinstance(stdin, (list, tuple)) else [] if stdin is None else [stdin])]
+        words = root_command(command, become_exe, word)
+        session = await _session(job, target, words, sent, password, secret, limits, until, env, None, _ran, False)
+        return _handed(session, _struck(session.result, password.forms(), limits.said), password)
     finally:
         if first_send:
             password._settled(None)
 
 
-def _nothing(given: runner.Input) -> bool:
-    """Whether given, a child's standard input, sends nothing: no Secret, and no byte or character."""
-    parts = given if isinstance(given, (list, tuple)) else [given]
-    return all(part is None or (isinstance(part, (bytes, str)) and not part) for part in parts)
+def _handed(session: _Session, result: runner.Result, password: Password) -> runner.Result | NotRun:
+    """run_as_root's second session told, by its lines before the strike: password refused where it was sent and RAN
+    never came, taken where GO came after RAN; NotRun where the shell ran nothing; result, the struck one, its lines
+    after GO, or after RAN where neither GO nor HELD came before the call ended."""
+    lines, kept = tuple(getattr(session.result, "lines", ())), tuple(getattr(result, "lines", ()))
+    if session.given and not (session.let_in or RAN in lines):
+        password._settled(False)
+        said = _one_line(getattr(result, "said", ""), password.forms())
+        return NotRun(f"{said} - {NOT_TAKEN}" if said else NOT_TAKEN, sudo=True)
+    if RAN not in lines:
+        return result
+    at = lines.index(RAN) + 1
+    if lines[at : at + 1] == (GO,):
+        password._settled(True)
+        return dataclasses.replace(result, lines=kept[at + 1 :])
+    if lines[at : at + 1] == (HELD,) or isinstance(result, runner.Done):
+        return NotRun(ASKED_NONE if session.let_in else LATE.format(session.wait), sudo=False)
+    return dataclasses.replace(result, lines=kept[at:])
