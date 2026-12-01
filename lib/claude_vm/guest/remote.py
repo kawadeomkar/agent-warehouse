@@ -643,7 +643,11 @@ async def run_as_root(
         if until - time.monotonic() <= REFUSAL_GRACE:
             return runner.TimedOut((), "")
         word = secrets.token_hex(16)
-        sent = [f"{word}\n", *(stdin if isinstance(stdin, (list, tuple)) else [] if stdin is None else [stdin])]
+        sent: list[bytes | str | Secret] = [f"{word}\n"]
+        if isinstance(stdin, (list, tuple)):
+            sent.extend(stdin)
+        elif isinstance(stdin, (bytes, str, Secret)):
+            sent.append(stdin)
         words = root_command(command, become_exe, word)
         session = await _session(job, target, words, sent, password, secret, limits, until, env, None, _ran, False)
         return _handed(session, _struck(session.result, password.forms(), limits.said), password)
@@ -663,6 +667,7 @@ def _handed(session: _Session, result: runner.Result, password: Password) -> run
         return NotRun(f"{said} - {NOT_TAKEN}" if said else NOT_TAKEN, sudo=True)
     if RAN not in lines:
         return result
+    assert not isinstance(result, runner.Silent)
     at = lines.index(RAN) + 1
     if lines[at : at + 1] == (GO,):
         password._settled(True)
