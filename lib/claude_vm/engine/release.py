@@ -9,7 +9,7 @@ import dataclasses
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from typing import Any
 
 from .. import text
@@ -139,7 +139,7 @@ def _done(result: object) -> bool:
     return isinstance(result, runner.Done) and result.status == 0
 
 
-def _why(result: object) -> str:
+def _why(result: runner.Result) -> str:
     said = text.one_line(getattr(result, "said", "") or "", 300) if isinstance(result, runner.Done) else ""
     return said or (ts_step.failure(result) if not isinstance(result, runner.Done) else "no reason given")
 
@@ -162,7 +162,7 @@ def said(released: Sequence[Released]) -> tuple[str, bool]:
     return f"Released - {'; '.join(parts)}.", any(each.left for each in released)
 
 
-async def caught(part: str, step) -> Released:
+async def caught(part: str, step: Awaitable[Released]) -> Released:
     """step's Released, or its failure said: a release that fails never stops the deletion (§16.4)."""
     try:
         return await step

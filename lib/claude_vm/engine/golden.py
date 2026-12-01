@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import proxmox
 from ..pve.answers import ProxmoxError, Task, VmConfig
-from ..pve.client import FILE, TASK_ENDED, Denied, Exists, Locked
+from ..pve.client import FILE, TASK_ENDED, Denied, Exists, Locked, Proxmox
 from ..pve.ownership import BUILD, GOLDEN, build_notes
 from ..schema.patterns import full
 from ..text import one_line
@@ -234,17 +234,21 @@ def select(host: Any, name: str, disk: str, base: Compared, *, key_digest: str, 
         key_digest,
         BUILD_NUMBER,
     )
+    key, size, named, sentence = made["key"], made["disk"], made["golden_name"], made["said"]
+    wants, exists = made["wanted"], made["exists"]
+    assert isinstance(key, str) and isinstance(size, str) and isinstance(named, str) and isinstance(sentence, str)
+    assert isinstance(wants, bool) and isinstance(exists, bool)
     return Choice(
         name,
         node,
-        key=made["key"],
+        key=key,
         base=int(made["base"]) if made["base"] else None,
-        disk=_size(made["disk"]) if made["disk"] else "",
+        disk=_size(size) if size else "",
         golden=int(made["golden"]) if made["golden"] else None,
-        golden_name=made["golden_name"],
-        wanted=made["wanted"],
-        exists=made["exists"],
-        said=made["said"],
+        golden_name=named,
+        wanted=wants,
+        exists=exists,
+        said=sentence,
     )
 
 
@@ -253,8 +257,10 @@ def wanted(choices: Sequence[Choice]) -> Wanted | None:
     found = proxmox.golden_targets({each.vm: dataclasses.asdict(each) for each in choices})
     if not found:
         return None
-    node = next(each.node for each in choices if each.key == found["key"])
-    return Wanted(found["key"], int(found["base"]), node, found["disk"], tuple(found["vms"]))
+    key, base, disk = found["key"], found["base"], found["disk"]
+    assert isinstance(key, str) and isinstance(base, int) and isinstance(disk, str)
+    node = next(each.node for each in choices if each.key == key)
+    return Wanted(key, int(base), node, disk, tuple(found["vms"]))
 
 
 def _delete(
@@ -341,7 +347,8 @@ def _stopped(host: Any, target: fleet.Target, owned: fleet.Owned) -> fleet.Owned
 def _deleted(
     host: Any, images: Sequence[tuple[fleet.Target, fleet.Owned]], stale: Sequence[str], *, busy: bool = False
 ) -> Collected:
-    deleted, said = [], []
+    deleted: list[int] = []
+    said: list[str] = []
     for target, owned in images:
         if str(target.vmid) not in stale:
             continue
@@ -364,7 +371,8 @@ def _deleted(
 def collect(host: Any, *, at: str | None = None) -> Collected:
     """The goldens of this engine's on host built more than COLLECT_AGE seconds ago, by proxmox.golden_collectable,
     deleted; none a run could still select, which MAX_AGE, half of it, holds."""
-    goldens, ages = [], []
+    goldens: list[tuple[fleet.Target, fleet.Owned]] = []
+    ages: list[dict[str, object]] = []
     for target, owned in _images(host):
         if not target.template:
             continue
@@ -385,7 +393,9 @@ def _room(host: Any, node: str) -> str:
         return ""
     if status.memory_total is None or status.memory_used is None:
         return ""
-    need = int(option(host, "proxmox_template_golden_memory_mb")) * 1024 * 1024
+    mebibytes = option(host, "proxmox_template_golden_memory_mb")
+    assert isinstance(mebibytes, int)
+    need = int(mebibytes) * 1024 * 1024
     free = status.memory_total - status.memory_used
     if free >= need:
         return ""
@@ -407,13 +417,13 @@ class _Building:
     owned: fleet.Owned | None = None
     since: float = 0.0
 
-    async def call(self, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
 
         return await asyncio.to_thread(function, *args, **kwargs)
 
     @property
-    def client(self) -> Any:
+    def client(self) -> Proxmox:
         return self.host.client
 
     async def _target(self) -> fleet.Target:
@@ -459,18 +469,24 @@ class _Building:
 
     def _settings(self) -> dict[str, object]:
         host = self.host
+        cores, memory = option(host, "proxmox_template_golden_cores"), option(host, "proxmox_template_golden_memory_mb")
+        assert isinstance(cores, int) and isinstance(memory, int)
         changes: dict[str, object] = {
-            "cores": int(option(host, "proxmox_template_golden_cores")),
-            "memory": int(option(host, "proxmox_template_golden_memory_mb")),
+            "cores": int(cores),
+            "memory": int(memory),
             "agent": "enabled=1",
             "ciuser": str(_value(host, "vm_user")),
             "ipconfig0": "ip=dhcp",
             "tags": [build_tag(host)],
         }
-        keys = [str(each) for each in (_value(host, "vm_ssh_public_keys") or ())]
+        listed = _value(host, "vm_ssh_public_keys") or ()
+        assert isinstance(listed, (list, tuple))
+        keys = [str(each) for each in listed]
         if keys:
             changes["sshkeys"] = "\n".join(keys)
-        nameservers = [str(each) for each in (_value(host, "vm_nameservers") or ())]
+        servers = _value(host, "vm_nameservers") or ()
+        assert isinstance(servers, (list, tuple))
+        nameservers = [str(each) for each in servers]
         if nameservers:
             changes["nameserver"] = " ".join(nameservers)
         if _value(host, "vm_searchdomain"):

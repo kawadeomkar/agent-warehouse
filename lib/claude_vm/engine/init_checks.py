@@ -153,7 +153,7 @@ class _Said:
     def __init__(self, job: Job) -> None:
         self.job = job
 
-    def emit(self, _kind: str, _machine: str | None, _text: str = "", **_data: object) -> None:
+    def emit(self, kind: str, machine: str | None, text: str = "", **data: object) -> None:
         return None
 
 
@@ -392,7 +392,7 @@ async def _node(at: _Run) -> str:
         result = await at.root_ssh(NODE_COMMAND)
         done = isinstance(result, runner.Done) and result.status == 0
         # One line, one name: held to the online nodes, which are held to Proxmox's format, as E5 holds it.
-        named = result.lines[0].strip() if done and len(result.lines) == 1 else ""
+        named = result.lines[0].strip() if isinstance(result, runner.Done) and done and len(result.lines) == 1 else ""
         if named not in online:
             if named:
                 seen = f"root SSH to {address} says it is {_name(one_line(named, 60), 'node')}"
@@ -676,6 +676,7 @@ async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: 
 
 def _key(at: _Run) -> None:
     keys = at.host.values["vm_ssh_public_keys"].value or ()
+    assert isinstance(keys, (list, tuple))
     if keys:
         at.say(OK, f"the VMs get {len(keys)} SSH key{'' if len(keys) == 1 else 's'}")
         return
@@ -707,7 +708,7 @@ def _keep(at: _Run) -> None:
     home, name, environ = at.host.home, at.host.name, at.host.environ
     try:
         layers = overrides.read(home, name, environ=environ)
-        own = {} if layers.host is None else layers.host.settings
+        own: Mapping[str, object] = {} if layers.host is None else layers.host.settings
         digest = layers.host.digest if layers.host is not None else overrides.MISSING
         for setting, value in staged.items():
             if own.get(setting) in (None, ""):
