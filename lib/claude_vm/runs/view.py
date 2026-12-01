@@ -86,7 +86,7 @@ class View:
 
     # --- where it is ------------------------------------------------------------------------------------------
     def _failed_in(self, stage: Stage) -> bool:
-        progress = self.run.progress(stage.key)
+        progress = self.run.stages[stage.key]
         parts = [*progress.parts.values(), *(part for step in progress.steps.values() for part in step.parts.values())]
         return any(part.outcome == "failed" for part in parts)
 
@@ -140,7 +140,7 @@ class View:
             if len(head) + len(body) + 2 <= rows - 1:
                 break
             body = self._stages(now, limit, glyph, fold=fold)
-        lines = [*head, *body, [], self._footer(now, limit, glyph)]
+        lines: list[Segments] = [*head, *body, [], self._footer(now, limit, glyph)]
         return [screen.render(screen.cut(line, limit), color) for line in lines]
 
     def _on(self) -> str:
@@ -389,7 +389,7 @@ class View:
             + [(failure.at, 1, number, failure) for number, failure in enumerate(failures)],
             key=lambda item: item[:3],
         )
-        out = []
+        out: list[tuple[str, str]] = []
         for _, _, _, item in said:
             if isinstance(item, model.Report):
                 out += self._report(item, cols, color)

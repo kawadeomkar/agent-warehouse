@@ -837,7 +837,9 @@ held off while the settings go back is raised at its default once they are back,
 first (`uninterrupted`), as the region's `NOFLSH` kept it from the terminal's own key. What is
 said above (`View.above`: each report whole, each failure) printed above the region after each event; and while it
 draws, standard error said above the region too, a whole line at a time, so that the ladder's `stopping` line at a
-Ctrl-C, or a warning, never lands inside the region. Where the stream is no terminal, what is said above and a line as
+Ctrl-C, or a warning, never lands inside the region (`live.py`'s `_Above`, whose encoding is the real stream's, read
+when asked: a property where typeshed's `TextIOBase` declares an attribute, so the type gate's finding on it is
+ignored). Where the stream is no terminal, what is said above and a line as
 each step and stage ends (`View.ended_lines`). With any `-v` (`RunWords.verbosity`), each event as one line, its kind,
 machine, text and data (`streamed`), and nothing drawn, as today any `-v` gives the stream. At the run's own end (the
 `end` event with no machine, which `attached.py` emits last, before it puts the terminal back as the run found it, so

@@ -140,6 +140,7 @@ class Event:
 
 
 Listener = Callable[[Event], None]
+Record = dict[str, object]
 
 
 def _plain(value: object) -> object:
@@ -160,6 +161,16 @@ def _plain(value: object) -> object:
     if isinstance(value, (list, tuple)):
         return [_plain(item) for item in value]
     raise TypeError(f"a job's record holds JSON's values, not a {type(value).__name__}")
+
+
+def as_mapping(value: object) -> dict[object, object]:
+    """value, a field of a record read, where it is a mapping; else {}."""
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value: object) -> list[object]:
+    """value, a field of a record read, where it is a list; else []."""
+    return value if isinstance(value, list) else []
 
 
 def _key(folder: Path) -> str:
@@ -224,7 +235,7 @@ class Job:
         """The descriptor holding this job's lock, where this process made the job; else None."""
         return _HELD.get(_key(self.folder))
 
-    def _load(self) -> dict:
+    def _load(self) -> Record:
         """The record as it is on disk, read strictly: FileNotFoundError or NotADirectoryError where there is none
         (not yet written, or the job dropped), ValueError where what is there is no record (it does not parse, is not a
         mapping, is nested past what Python's parser takes, or is a directory), and any other error of the read as
@@ -240,7 +251,7 @@ class Job:
             raise ValueError(f"job {self.id}'s record is not a mapping")
         return record
 
-    def read(self) -> dict:
+    def read(self) -> Record:
         """The record as it is on disk; {} where there is none (not yet written, or the job dropped) or it cannot be
         read: a reader is never refused."""
         try:
@@ -248,7 +259,7 @@ class Job:
         except (OSError, ValueError):
             return {}
 
-    def _change(self, change: Callable[[dict], dict], *, first: bool = False) -> dict:
+    def _change(self, change: Callable[[Record], Record], *, first: bool = False) -> Record:
         """The record read, changed and replaced whole, under the lock on its folder: of two writers, neither loses
         the other's change. Only `create` writes a record from nothing (`first`). Any other change reads it strictly:
         where it is gone, or is no record, `Gone` is raised and nothing is written, so a writer that comes after a
@@ -260,7 +271,7 @@ class Job:
         try:
             with store.locked(self.record):
                 if first:
-                    record = {}
+                    record: Record = {}
                 else:
                     try:
                         record = self._load()
@@ -276,7 +287,7 @@ class Job:
             raise Gone(f"job {self.id} has no folder: it was dropped") from None
         return record
 
-    def update(self, **fields: object) -> dict:
+    def update(self, **fields: object) -> Record:
         """fields written into the record, and the record as written. Every string is made plain, and a Secret is
         refused before anything is written; the fields `create` alone writes, or one method alone (OWN_WRITER), are
         refused; a job whose record is gone or is no record raises `Gone`, any other error reading it as itself."""
@@ -293,7 +304,7 @@ class Job:
         assert isinstance(given, dict)
         return self._change(lambda record: {**record, **given})
 
-    def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> dict:
+    def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> Record:
         """The clone of the VM name, of source onto vmid on node, written into this run's record before it is sent, and
         its UPID once its call answers ("" before), under `cloning`, the time of its first write kept (`at`); the record
         as written. Only the run that made the job writes it; a value of no clone's form is refused, nothing written."""
@@ -306,7 +317,7 @@ class Job:
         if upid != "" and not _word(upid):
             raise ValueError("a clone's UPID is one plain word, or empty before its call answers")
 
-        def change(record: dict) -> dict:
+        def change(record: Record) -> Record:
             kept = record.get("cloning")
             entries = dict(kept) if isinstance(kept, dict) else {}
             before = entries.get(name)
@@ -317,13 +328,13 @@ class Job:
 
         return self._change(change)
 
-    def uncloned(self, name: str, vmid: int) -> dict:
+    def uncloned(self, name: str, vmid: int) -> Record:
         """The clone of the VM name taken out of this run's record (`cloning`) where it names vmid, as one Proxmox
         refused, so that nothing was sent; the record as written. Only the run that made the job writes it."""
         if self._held_here() is None:
             raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
 
-        def change(record: dict) -> dict:
+        def change(record: Record) -> Record:
             kept = record.get("cloning")
             entries = dict(kept) if isinstance(kept, dict) else {}
             before = entries.get(name)
@@ -441,7 +452,7 @@ class Job:
         if event.kind == "end" and machine is not None:
             self._ended.add(machine)
 
-    def _recorded(self, event: Event) -> Callable[[dict], dict] | None:
+    def _recorded(self, event: Event) -> Callable[[Record], Record] | None:
         """How event changes the record, checked before anything is written; None where the record keeps nothing of
         it. A machine not yet made is named first by an event that says its name, which the record's `making` takes;
         a stand-in joined already names nothing."""
@@ -464,13 +475,13 @@ class Job:
 
         stand, named = machine, name
 
-        def making(record: dict) -> dict:
-            made = {**record, "making": {**(record.get("making") or {}), stand: named}}
+        def making(record: Record) -> Record:
+            made = {**record, "making": {**as_mapping(record.get("making")), stand: named}}
             return change(made) if change is not None else made
 
         return making
 
-    def _join(self, event: Event) -> Callable[[dict], dict]:
+    def _join(self, event: Event) -> Callable[[Record], Record]:
         """How a join changes the record, checked before anything is written: the identity (its machine) joins
         `machines`, the stand-in (its text) leaves `making`, its name is kept under the identity in `names`, and what
         the record keeps under the stand-in, its outcome, its NEXT STEPS lines and the run's wait (a section's too), is
@@ -493,21 +504,21 @@ class Job:
         def moved(key: object) -> object:
             return identity if key == stand else key
 
-        def joined(record: dict) -> dict:
-            making = {key: name for key, name in (record.get("making") or {}).items() if key != stand}
-            outcomes = record.get("machine_outcomes") or {}
+        def joined(record: Record) -> Record:
+            making = {key: name for key, name in as_mapping(record.get("making")).items() if key != stand}
+            outcomes = as_mapping(record.get("machine_outcomes"))
             steps = [
                 {**step, "machine": identity} if isinstance(step, dict) and step.get("machine") == stand else step
-                for step in record.get("next") or []
+                for step in as_list(record.get("next"))
             ]
             waiting = record.get("waiting")
             if isinstance(waiting, dict) and waiting.get("machine") == stand:
                 waiting = {**waiting, "machine": identity}
             return {
                 **record,
-                "machines": [*(record.get("machines") or []), identity],
+                "machines": [*as_list(record.get("machines")), identity],
                 "making": making,
-                "names": {**(record.get("names") or {}), identity: name},
+                "names": {**as_mapping(record.get("names")), identity: name},
                 "machine_outcomes": {moved(key): ended for key, ended in outcomes.items()},
                 "next": steps,
                 "waiting": waiting,
@@ -515,7 +526,7 @@ class Job:
 
         return joined
 
-    def _kept(self, event: Event) -> Callable[[dict], dict] | None:
+    def _kept(self, event: Event) -> Callable[[Record], Record] | None:
         """How an event of a kind the record keeps changes it (`waiting`, `next`, an `end`), checked before anything
         is written; None for a kind the record keeps nothing of."""
         machine, text, data = event.machine, event.text, dict(event.data)
@@ -530,7 +541,7 @@ class Job:
                 return lambda record: {**record, "waiting": None}
             mine = (data["section"], machine)
 
-            def cleared(record: dict) -> dict:
+            def cleared(record: Record) -> Record:
                 found = record.get("waiting")
                 if isinstance(found, dict) and (found.get("section"), found.get("machine")) == mine:
                     return {**record, "waiting": None}
@@ -542,9 +553,10 @@ class Job:
             if not isinstance(matter, str) or not matter:
                 raise ValueError("a NEXT STEPS line names its matter: emit('next', machine, line, matter=...)")
 
-            def next_steps(record: dict) -> dict:
-                steps, found = [], False
-                for step in record.get("next") or []:
+            def next_steps(record: Record) -> Record:
+                steps: list[object] = []
+                found = False
+                for step in as_list(record.get("next")):
                     if isinstance(step, dict) and (step.get("machine"), step.get("matter")) == (machine, matter):
                         found = True
                         if text:
@@ -564,8 +576,11 @@ class Job:
                 stage = data.get("stage", self._stages.get(machine))
                 ended = {"outcome": outcome, "stage": stage, "why": text}
 
-                def machine_end(record: dict) -> dict:
-                    return {**record, "machine_outcomes": {**(record.get("machine_outcomes") or {}), machine: ended}}
+                def machine_end(record: Record) -> Record:
+                    return {
+                        **record,
+                        "machine_outcomes": {**as_mapping(record.get("machine_outcomes")), machine: ended},
+                    }
 
                 return machine_end
             status = data.get("exit")
@@ -583,7 +598,7 @@ class Job:
 
 
 def create(
-    jobs_dir: str | os.PathLike,
+    jobs_dir: str | os.PathLike[str],
     verb: str,
     command: str,
     host: str | None,
@@ -631,7 +646,7 @@ def create(
         not isinstance(server, str) or server.split() != [server] or plain_text(server) != server
     ):
         raise ValueError("an MCP server's ID is one plain word")
-    record = {
+    fields: Record = {
         "id": "",
         "verb": verb,
         "command": command,
@@ -654,7 +669,7 @@ def create(
         "next": [],
         "machine_outcomes": {},
     }
-    record = _plain(record)
+    record = _plain(fields)
     assert isinstance(record, dict)
     jobs = files.folder(jobs_dir)
     for _ in range(8):
@@ -730,19 +745,20 @@ def state(job: Job) -> str | None:
     cannot be read is read as {}, as `read` reads it."""
     held = lock_held(job)
     try:
-        record = job._load()
+        record: Record = job._load()
     except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError):
         record = {}
-    if record.get("outcome") in OUTCOMES:
-        return record["outcome"]
+    outcome = record.get("outcome")
+    if isinstance(outcome, str) and outcome in OUTCOMES:
+        return outcome
     if held:
         return "cancelling" if record.get("stop") else "running"
     return "lost"
 
 
-def find(jobs_dir: str | os.PathLike, job_id: str) -> Job | None:
+def find(jobs_dir: str | os.PathLike[str], job_id: str) -> Job | None:
     """The job of that ID, which is sixteen hex digits and nothing else; None where there is none, or its record is
     not written yet. Read strictly, as pathlib did before Python 3.14: no record is a record that is not there (no
     such file, a folder that is no directory, a loop of links) or is no file; any other error of the look (a folder
@@ -762,7 +778,7 @@ def find(jobs_dir: str | os.PathLike, job_id: str) -> Job | None:
     return job if stat.S_ISREG(found.st_mode) else None
 
 
-def listed(jobs_dir: str | os.PathLike) -> list[Job]:
+def listed(jobs_dir: str | os.PathLike[str]) -> list[Job]:
     """Every job, newest first. A folder with no record, not yet written or being dropped, is passed over, and a job
     that vanishes while it is read is never an error."""
     try:

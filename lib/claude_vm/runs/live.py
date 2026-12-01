@@ -66,7 +66,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator, Mapping
-from typing import IO, Protocol
+from typing import IO, NoReturn, Protocol, override
 
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model
@@ -135,7 +135,16 @@ class Display:
         self._errors = errors
         self._gone: list[IO[str]] = []
 
-    def display(self, msg, color=None, stderr=False, screen_only=False, log_only=False, newline=True, caplevel=None):
+    def display(
+        self,
+        msg: str,
+        color: str | None = None,
+        stderr: bool = False,
+        screen_only: bool = False,
+        log_only: bool = False,
+        newline: bool = True,
+        caplevel: int | None = None,
+    ) -> None:
         if log_only:
             return
         out = self._errors if stderr else self._stream
@@ -149,7 +158,7 @@ class Display:
             if isinstance(error, BrokenPipeError):
                 _to_null(out)
 
-    def prompt_until(self, *args, **kwargs):
+    def prompt_until(self, *args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("a run asks its questions through runs/ask.py, which steps the region aside")
 
     do_var_prompt = prompt_until
@@ -170,18 +179,23 @@ class _Above(io.TextIOBase):
         self._partial = ""
 
     @property
-    def encoding(self):  # type: ignore[override]
+    @override
+    def encoding(self) -> str:  # §16.8  # pyrefly: ignore[bad-override]
         return getattr(self._real, "encoding", "utf-8")
 
+    @override
     def writable(self) -> bool:
         return True
 
+    @override
     def isatty(self) -> bool:
         return self._real.isatty()
 
+    @override
     def fileno(self) -> int:
         return self._real.fileno()
 
+    @override
     def write(self, text: str) -> int:
         with live_region.uninterrupted(), self._display._lock:
             lines = (self._partial + text).split("\n")
@@ -190,6 +204,7 @@ class _Above(io.TextIOBase):
                 self._said([(line, line) for line in lines])
         return len(text)
 
+    @override
     def flush(self) -> None:
         with contextlib.suppress(OSError, ValueError):
             self._real.flush()
@@ -260,8 +275,8 @@ class Live:
         if key in _VIEWS:
             raise RuntimeError(TWICE.format(job=job.id))
         record = job.read()
-        machines = record.get("machines") or []
-        making = record.get("making") or {}
+        machines = jobs.as_list(record.get("machines"))
+        making = jobs.as_mapping(record.get("making"))
         started = record.get("started")
         self.job = job
         self._stream = stream if stream is not None else sys.stdout
@@ -270,10 +285,10 @@ class Live:
         self._cancelled = cancelled
         named = dict(names or {})
         # A machine made by an earlier part of the run, joined, by its identity with its name (job.json's `names`).
-        named = {**{str(key): str(name) for key, name in dict(record.get("names") or {}).items()}, **named}
+        named = {**{str(key): str(name) for key, name in jobs.as_mapping(record.get("names")).items()}, **named}
         given = {str(machine): named.get(str(machine)) for machine in machines}
         # A machine the run is making with no identity yet, by its stand-in, with its name (job.json's `making`).
-        given.update({str(stand): str(name) for stand, name in dict(making).items()})
+        given.update({str(stand): str(name) for stand, name in making.items()})
         self.run = model.Run(declared, clock(), given)
         self.view = View(
             self.run,
@@ -346,7 +361,8 @@ class Live:
 
     def _said_held(self) -> None:
         """What was kept while a question was up, said now, each line to its stream, in the order it came."""
-        held, self._held = self._held, []
+        held = self._held
+        self._held = []
         for coloured, plain, stderr in held:
             self._print([(coloured, plain)], stderr=stderr)
 
