@@ -190,7 +190,12 @@ each `-L` the caller gives, `ExitOnForwardFailure=yes`, `ClearAllForwardings=no`
 family bound, as today's forward does whatever a person's settings say), made as a connection of its own
 (`ControlPath=none`), since a forward asked of a shared master would outlive the run on it. Its deadline is required,
 and its far end is the command `timeout <deadline> cat`, the deadline rounded up, in place of `-N`; its standard input
-is a pipe the run holds open and never writes, and the `Forwarded` it returns refuses `send`, `write` and `feed`. The
+is a pipe the run holds open and never writes: the `Forwarded` it returns keeps that pipe from its process
+(`process.stdin` is `None`), refuses every writer at the one place each takes the stream from (`_stdin`), and lets
+`close()` end it. Its line pins `SessionType=default` and `StdinNull=no` ahead of the person's options and
+configuration, since `ssh` takes the first value it is given: a `SessionType none` of a person's `~/.ssh/config` would
+make it `-N` again, which a closed pipe does not end, and a `StdinNull yes` would end it at once. Both need OpenSSH 8.7,
+which is why a connection that is no forward refuses them (`UNDOING_OPTIONS`) rather than pins them. The
 forward so ends on both sides the moment its run ends, however it ends (experiment 26): the local end is ended at its
 deadline, by its caller or at the run's end, and the far end's `cat` reads the end of its input once the channel or the
 pipe closes; where the run was killed outright (SIGKILL, an OOM kill), which ends nothing it holds,
