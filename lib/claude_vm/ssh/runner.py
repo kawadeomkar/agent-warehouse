@@ -40,12 +40,12 @@ through the host is settled, and from such a home that route is refused (`connec
 own, hands it bytes on its standard input, and reads its standard output a line at a time under a bound for one line,
 one for the whole, a deadline, and a time to say anything at all, and, where the caller sets one, a bound on its lines;
 its standard error is kept to a fixed size; on a breach its group is killed. `hold` starts the same command line and
-keeps it, its standard input open for a line written later and bytes after it, and its output read while it runs: the
-sign-ins' children, a helper call's where sudo is handed a password, and a save's tar, whose output is read as bytes
-(`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of its own whose far end is `cat`
-on a standard input the run holds open and never writes, bounded by `timeout` for the caller's deadline, so that it
-ends on both sides the moment the run ends, however it ends, and at its deadline where the connection outlives the run;
-nothing is recorded on the machine.
+keeps it, its standard input open for a line written later and bytes after it, and its output and its standard
+error read while it runs: the sign-ins' children, a helper call's where sudo is handed a password, and a save's tar,
+whose output is read as bytes (`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of
+its own whose far end is `cat` on a standard input the run holds open and never writes, bounded by `timeout` for the
+caller's deadline, so that it ends on both sides the moment the run ends, however it ends, and at its deadline where
+the connection outlives the run; nothing is recorded on the machine.
 `ansible_vars` gives layer 1's Ansible child the same options, so that its `ssh`, `sftp` and `scp` ride the same master.
 Every string a result holds is made plain (`text.plain_text`).
 
@@ -939,26 +939,63 @@ async def _send(stream: StreamWriter | None, given: Input) -> None:
             await stream.wait_closed()
 
 
-async def _said(stream: StreamReader | None, most: int) -> bytes:
-    """A child's standard error read to its end, the first most bytes kept: it never blocks on a full pipe."""
-    if stream is None:
-        return b""
-    kept = bytearray()
-    while chunk := await stream.read(CHUNK):
-        kept += chunk[: max(most - len(kept), 0)]
-    return bytes(kept)
+class _Said:
+    """A child's standard error read to its end, so it never blocks on a full pipe: its first most bytes kept, each
+    line of them given by next() as it comes, plain, the line that reaches most cut there; kept() what was kept,
+    plain."""
+
+    def __init__(self, stream: StreamReader | None, most: int) -> None:
+        import asyncio
+
+        self._most = most
+        self._kept = bytearray()
+        self._start = 0
+        self._given: asyncio.Queue[str | None] = asyncio.Queue()
+        self.reading = asyncio.ensure_future(self._read(stream))
+
+    async def _read(self, stream: StreamReader | None) -> None:
+        try:
+            while stream is not None and (chunk := await stream.read(CHUNK)):
+                self._keep(chunk[: max(self._most - len(self._kept), 0)])
+        finally:
+            self._line(len(self._kept), len(self._kept))
+            self._given.put_nowait(None)
+
+    def _keep(self, chunk: bytes) -> None:
+        self._kept += chunk
+        while (at := self._kept.find(b"\n", self._start)) >= 0:
+            self._line(at, at + 1, whole=True)
+        if len(self._kept) >= self._most:
+            self._line(len(self._kept), len(self._kept))
+
+    def _line(self, end: int, after: int, whole: bool = False) -> None:
+        if whole or self._start < end:
+            raw = bytes(self._kept[self._start : end])
+            self._given.put_nowait(text.plain_text(raw.decode("utf-8", "replace")))
+        self._start = after
+
+    async def next(self) -> str | None:
+        """The next line kept, or None once the stream has ended."""
+        line = await self._given.get()
+        if line is None:
+            self._given.put_nowait(None)
+        return line
+
+    def kept(self) -> str:
+        """What was kept, plain, as a result says it."""
+        return text.plain_text(bytes(self._kept).decode("utf-8", "replace")).strip()
 
 
-async def _collected(saying) -> str:
-    """What a child said on its standard error, plain, once it has ended: waited for SAID_GRACE at most."""
+async def _collected(said: _Said) -> str:
+    """What a child said on its standard error, plain, once it has ended: read to its end for SAID_GRACE at most, and
+    what was kept by then."""
     import asyncio
 
     try:
-        said = await asyncio.wait_for(asyncio.shield(saying), SAID_GRACE)
+        await asyncio.wait_for(asyncio.shield(said.reading), SAID_GRACE)
     except TimeoutError:
-        saying.cancel()
-        said = b""
-    return text.plain_text(said.decode("utf-8", "replace")).strip()
+        said.reading.cancel()
+    return said.kept()
 
 
 class _Output:
@@ -1079,7 +1116,7 @@ async def _ran(
         deadline = loop.time() + limits.seconds
         quiet = None if limits.silent is None else loop.time() + limits.silent
         sending = asyncio.ensure_future(_send(process.stdin, stdin))
-        saying = asyncio.ensure_future(_said(process.stderr, limits.said))
+        saying = _Said(process.stderr, limits.said)
         output = _Output(process.stdout, limits)
         timed_out = silent = False
         while True:
@@ -1105,7 +1142,8 @@ async def _ran(
         # However the call ends - a breach, its caller cancelled, started raising - nothing of it is left running.
         _kill(process)
         await _reaped(process)
-        pending = [task for task in (sending, saying) if task is not None and not task.done()]
+        reading = None if saying is None else saying.reading
+        pending = [task for task in (sending, reading) if task is not None and not task.done()]
         for task in pending:
             task.cancel()
         if pending:
@@ -1127,7 +1165,7 @@ class Held:
         self.process = process
         self._input = process.stdin
         self._output = _Output(process.stdout, limits)
-        self._saying = asyncio.ensure_future(_said(process.stderr, limits.said))
+        self._said = _Said(process.stderr, limits.said)
         self._timed_out = False
         self._reaping = None
         self._timer = None if deadline is None else loop.call_later(deadline, self._expire)
@@ -1218,6 +1256,12 @@ class Held:
             _kill(self.process)
             await self._ending()
 
+    async def errors(self) -> AsyncIterator[str]:
+        """What the child says on its standard error, a line at a time while it runs, plain: of its first Limits.said
+        bytes, which result()'s said keeps whole, the line that reaches that bound cut there; to its end."""
+        while (line := await self._said.next()) is not None:
+            yield line
+
     async def close(self) -> None:
         """The child's standard input closed: it reads its end."""
         stream = self._input
@@ -1251,7 +1295,7 @@ class Held:
         await self.process.wait()
         if self._timer is not None:
             self._timer.cancel()
-        said = await _collected(self._saying)
+        said = await _collected(self._said)
         return _result(self.process, self._output, said, timed_out=self._timed_out)
 
 
