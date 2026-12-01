@@ -181,12 +181,7 @@ PATTERNS: dict[str, Pattern] = {
     # init's --github-user.
     "github_user": Pattern("[A-Za-z0-9-]*", "a GitHub account's name: letters, digits and hyphens", ("octocat",)),
     # init's --token-secret-file; and aw's vault --file, the file that holds one secret.
-    "secret_file": Pattern(
-        "[A-Za-z0-9._/~+-]*",
-        "a file's path with no space or quote: letters, digits, dots, underscores, hyphens, plus signs, slashes and "
-        "tildes",
-        ("~/secrets/token",),
-    ),
+    "secret_file": Pattern(r"[^\x00-\x1f\x7f]*", "a file's path, with no control character", ("~/secrets/token",)),
     # init's --tailscale.
     "on_off": Pattern("(on|off)?", "on or off", ("on",), shown=False),
     # init's --certificate: a SHA-256 fingerprint, as openssl prints it after "sha256 Fingerprint=".

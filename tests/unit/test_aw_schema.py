@@ -226,7 +226,11 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     "proxmox_id": (["local-zfs", "vmbr1", "claude", ""], OUTSIDE_INIT_S),
     "token_user": (["deploy@pam", ""], OUTSIDE_INIT_S),
     "github_user": (["octo-cat", ""], OUTSIDE_INIT_S),
-    "secret_file": (["~/.config/pve-token", "pve-token", ""], OUTSIDE_INIT_S),
+    # This file's own beside them: a path with a space or a quote, as path takes one (X24 F5).
+    "secret_file": (
+        ["~/.config/pve-token", "pve-token", "", "~/my secrets/token", "a'b", "-lead"],
+        ["a\nb", "a\tb", "a\rb", "\x7f", "\x00"],
+    ),
     # GIVEN's off, the other host's on; test_tailscale_is_on_or_off.
     "on_off": (["on", "off", ""], ["yes"]),
     # This file's own: today's tests give --certificate none.
@@ -400,7 +404,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "proxmox_id": {"local-lvm": "local lvm"},
     "token_user": {"ansible@pve": "ansible@pve!ansible"},
     "github_user": {"octocat": "octo_cat"},
-    "secret_file": {"~/secrets/token": "~/my secrets/token"},
+    "secret_file": {"~/secrets/token": "~/secrets\ttoken"},
     "on_off": {"on": "yes"},
     "fingerprint": {EXAMPLE_FINGERPRINT: EXAMPLE_FINGERPRINT[:-3]},
     "assignment": {"vm_cores=8": "vm-cores=8"},

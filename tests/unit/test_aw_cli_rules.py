@@ -36,7 +36,7 @@ from claude_vm.schema import check as checks
 from claude_vm.schema import patterns, printer, rules
 from claude_vm.schema.patterns import full
 from claude_vm.schema.printer import said
-from claude_vm.schema.words import VERBS
+from claude_vm.schema.words import VERBOSE, VERBOSITY_MOST, VERBS
 
 DEPLOY = VERBS["deploy"]
 # How the dispatch refuses deploy, a verb that changes something, in a home with no fleet: the end of its line (the
@@ -255,6 +255,15 @@ PARSER_REFUSALS: dict[str, tuple[list[str], int, str]] = {
     ),
     "repeated-option-1": (["deploy", "--cores=8", "--cores=4", "alpha"], 1, f"error: {AW} deploy takes --cores once"),
     "repeated-option-2": (["deploy", "--check", "--check"], 1, f"error: {AW} deploy takes --check once"),
+    # -v past the five its help says (X24 F6).
+    "counted-1": (["deploy", "alpha", "-vvvvvv"], 1, f"error: {AW} deploy takes -v at most 5 times (-vvvvv)"),
+    # A character a terminal does not show as it is, which no line could say back (X24 F3).
+    "unshown-1": (
+        ["settings", "vm_note", "--value", "a\u202eb"],
+        1,
+        f"error: {AW} settings --value takes no value with a character a terminal does not show as it is, so no line"
+        " says it",
+    ),
 }
 # Each refusal at a terminal, by its rule's code and a number: the words, what is typed at deploy's question, the exit
 # status and the sentence the run ends with.
@@ -806,6 +815,29 @@ def test_a_token_file_relative_to_a_folder_whose_path_has_a_space_is_taken(home)
     said = "error: the host pve has no address yet: give it, as aw init --no-prompt --address <address>; nothing"
     assert result.stderr.startswith(drives + said), result.stderr
     assert not paths.fleet_dir(paths.home(REPO)).exists()
+
+
+def test_a_token_file_whose_own_path_has_a_space_is_taken(home) -> None:
+    # X24 F5: secret_file takes what mcp --vault-key-file's path takes, a space included, and a relative path beside it.
+    spaced = home / "my secrets"
+    spaced.mkdir()
+    (spaced / "token").write_text("01234567-89ab-cdef-0123-456789abcdef\n")
+    drives = f"aw drives the fleet in {paths.home(REPO).root}, which {paths.VARIABLE} names\n"
+    for typed in (str(spaced / "token"), "my secrets/token"):
+        assert parse.read(["init", "--token-secret-file", typed]).values == {"token_secret_file": typed}
+        result = run_launcher("init", "--token-secret-file", typed, home=home, cwd=home, first_on_path=(on_path(home),))
+        # The file is read: the run goes on to what it lacks, the host's address, and writes nothing.
+        assert result.returncode == 1 and result.stdout == "", result
+        assert result.stderr.startswith(drives + "error: the host pve has no address yet"), result.stderr
+    assert not paths.fleet_dir(paths.home(REPO)).exists()
+
+
+def test_v_is_taken_as_often_as_its_help_says_and_no_more() -> None:
+    assert f"-v to -{'v' * VERBOSITY_MOST}:" in (VERBOSE.help or "") and VERBOSITY_MOST == 5
+    assert checks.check("deploy", {"names": ["alpha"], "verbosity": VERBOSITY_MOST}) is None
+    assert parse.read(["deploy", "-vvvvv"]).values == {"verbosity": 5}
+    too_many = checks.check("deploy", {"names": ["alpha"], "verbosity": VERBOSITY_MOST + 1})
+    assert too_many == f"error: {checks.command('deploy')} takes -v at most 5 times (-vvvvv)"
 
 
 def test_host_for_s_names_are_split_at_its_commas_and_an_empty_one_is_dropped() -> None:
