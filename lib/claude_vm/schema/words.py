@@ -968,6 +968,17 @@ _VERBS: tuple[Verb, ...] = (
 # here: the add-on adds its row, with the fleet's lock, when it is built.
 VERBS: dict[str, Verb] = {verb.name: verb for verb in _VERBS}
 
+
+def writes(verb: str, values: Mapping[str, object]) -> bool:
+    """Whether a run of a verb that is no job writes the fleet's files with values, as the dispatch hands them to its
+    handler: settings with --value, --reset or the word edit; vault but with --list; host with a name; no other."""
+    if verb == "settings":
+        return values.get("value") is not None or values.get("reset") is True or values.get("name") == "edit"
+    if verb == "vault":
+        return values.get("list") is not True
+    return verb == "host" and bool(values.get("name"))
+
+
 # ---------------------------------------------------------------- the exit statuses ----
 
 # What every verb but status exits with, by meaning: no meaning has two numbers, and no number two meanings. A changing

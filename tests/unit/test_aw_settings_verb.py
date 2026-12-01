@@ -326,6 +326,8 @@ def test_a_run_of_aw_settings_starts_no_child(home, tmp_path, words) -> None:
     result = run_aw(*words, home=home, first_on_path=[folder])
     assert result.returncode == EXITS["done"], result.stderr
     assert not ran.exists(), ran.read_text()
+    # A read says no fleet's line, under AGENT_WAREHOUSE_HOME too (X48's B).
+    assert "aw drives the fleet in " not in result.stderr
     assert not [secret for secret in SECRETS if secret in result.stdout + result.stderr]
     assert "\x1b[" not in result.stdout
 
@@ -962,5 +964,11 @@ def test_a_run_of_aw_settings_writes_and_edit_with_no_terminal_refuses(home) -> 
     result = run_aw("settings", "vm_cores", "--value=6", home=home)
     assert result.returncode == EXITS["done"], result.stderr
     assert _literals(_fleet_file(where))["vm_cores"] == 6
+    # The home AGENT_WAREHOUSE_HOME names, said once before each write (X48's B, F18 and X3), edit's refusal too.
+    drives = f"aw drives the fleet in {home}, which {paths.VARIABLE} names"
+    assert result.stderr.splitlines() == [drives], result.stderr
+    result = run_aw("settings", "vm_cores", "--reset", home=home)
+    assert result.returncode == EXITS["done"] and result.stderr.splitlines() == [drives], result.stderr
     result = run_aw("settings", "edit", home=home)
     assert result.returncode == EXITS["refused"] and "at a terminal" in result.stderr
+    assert result.stderr.splitlines()[0] == drives and result.stderr.count(drives) == 1, result.stderr

@@ -534,6 +534,102 @@ def test_a_fleet_a_client_yml_points_at_is_said_and_the_default_is_not(monkeypat
     assert "".join(said) == f"aw drives the fleet in {elsewhere}, which fleet_home in {client} names\n"
 
 
+# The runs of the verbs that are no job, each with whether it writes the fleet's files (words.py's writes).
+WRITES_OR_READS = [
+    ("settings", {"name": "vm_cores", "value": "6"}, True),
+    ("settings", {"name": "vm_cores", "value": ""}, True),
+    ("settings", {"name": "vm_cores", "reset": True}, True),
+    ("settings", {"name": "edit"}, True),
+    ("settings", {"name": "edit", "host": "lab"}, True),
+    ("settings", {"name": "vm_cores", "json": True}, False),
+    ("settings", {"all": True}, False),
+    ("settings", {}, False),
+    ("vault", {"name": "github_token"}, True),
+    ("vault", {"name": "github_token", "file": "secret"}, True),
+    ("vault", {"name": "token", "host": "lab", "remove": True}, True),
+    ("vault", {}, True),
+    ("vault", {"rotate": True}, True),
+    ("vault", {"list": True}, False),
+    ("vault", {"list": True, "host": "lab"}, False),
+    ("host", {"name": "lab"}, True),
+    ("host", {"name": "lab", "remove": True}, True),
+    ("host", {}, False),
+    ("host", {"json": True}, False),
+    ("status", {}, False),
+    ("logs", {}, False),
+    ("cancel", {"job": "0123456789abcdef"}, False),
+]
+
+
+@pytest.mark.parametrize(("name", "values", "writing"), WRITES_OR_READS, ids=lambda each: str(each))
+def test_a_write_of_a_verb_that_is_no_job_says_which_fleet_it_drives_once_and_a_read_none(
+    monkeypatch, home, capsys, tmp_path, name, values, writing
+) -> None:
+    """X48 (F18, X3): settings --value under fleet_home rewrote another home's settings.yml with no word of which.
+    Under AGENT_WAREHOUSE_HOME and under a pointer a write says the line, once, before its handler; a read says none;
+    and in the checkout's own fleet neither does, nor is any refused for a fleet with no files."""
+    assert not VERBS[name].changes and dispatch.writes(name, values) is writing
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    order: list[str] = []
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **given: order.append("handler") or 0)
+    said: list[str] = []
+
+    class Err:
+        def write(self, text: str) -> None:
+            said.append(text)
+            order.extend(["said"] if text.endswith("\n") else [])
+
+    # Under the variable, the kit's home, whose fleet has no files yet.
+    assert dispatch.dispatch(REPO, _with_handler(name), before.RunWords(), values, err=Err()) == 0
+    drives = f"aw drives the fleet in {paths.home(REPO).root}, which {paths.VARIABLE} names\n"
+    assert ("".join(said), order) == ((drives, ["said", "handler"]) if writing else ("", ["handler"]))
+    # Under a pointer, and in the checkout's own fleet.
+    checkout, elsewhere = tmp_path / "checkout", tmp_path / "elsewhere"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    (checkout / ".aw" / "fleet").mkdir(parents=True)
+    (elsewhere / "fleet").mkdir(parents=True)
+    environ = {"HOME": str(tmp_path / "person")}
+    said.clear()
+    assert dispatch.dispatch(checkout, _with_handler(name), before.RunWords(), values, environ=environ, err=Err()) == 0
+    assert said == []
+    client = checkout / ".aw" / "client.yml"
+    client.write_text(f"fleet_home: {elsewhere}\n")
+    assert dispatch.dispatch(checkout, _with_handler(name), before.RunWords(), values, environ=environ, err=Err()) == 0
+    drives = f"aw drives the fleet in {elsewhere}, which fleet_home in {client} names\n"
+    assert "".join(said) == (drives if writing else "")
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(("name", "values", "writing"), [case for case in WRITES_OR_READS if case[0] != "status"])
+def test_writes_is_what_the_handler_of_settings_vault_and_host_does_with_the_values(
+    monkeypatch, name, values, writing
+) -> None:
+    """words.py's writes restates the branches of three handlers, so each case is held to the branch its handler takes:
+    settings's write, reset or edit against show; vault's every branch but the list, rotate being D13's; host's lock,
+    the fleet's for its one write."""
+    from claude_vm.fleet import settings_verb, vault_verb
+    from claude_vm.runs import lock_sets
+
+    taken: list[str] = []
+    if name == "settings":
+        for branch in ("write", "reset", "edit", "show"):
+            monkeypatch.setattr(settings_verb, branch, lambda run, *, _branch=branch, **given: taken.append(_branch))
+        settings_verb.settings(before.RunWords(), **values)
+        assert (taken[0] != "show") is writing, taken
+    elif name == "vault":
+        monkeypatch.setattr(vault_verb, "swept", lambda: None)
+        monkeypatch.setattr(vault_verb, "open_vault", lambda host: None)
+        for branch in ("listing", "edit", "removal", "put"):
+            monkeypatch.setattr(vault_verb, branch, lambda *given, _branch=branch: taken.append(_branch) or 0)
+        vault_verb.vault(before.RunWords(), **values)
+        assert (taken != ["listing"]) is writing, taken
+    elif name == "host":
+        assert (lock_sets.locks_for("host", values) == lock_sets.FLEET) is writing
+    else:
+        assert not writing and name not in ("settings", "vault", "host")
+
+
 def test_an_environment_without_the_packages_names_aw_install_but_for_install_and_help(monkeypatch, capsys) -> None:
     assert dispatch.lacking(("claude_vm", "no_such_module_of_aw")) == ["no_such_module_of_aw"]
     monkeypatch.setattr(dispatch, "lacking", lambda: ["ansible"])
