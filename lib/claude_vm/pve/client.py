@@ -912,7 +912,8 @@ class Proxmox:
 
     def read(self, path: str, query: Mapping[str, str] | None = None) -> Read:
         """GET any other path below the API, with query, for the reads status adds (a VM's history, its pending
-        changes, a storage's disks): its data as sent, frozen."""
+        changes, a running VM's system and file systems as its guest agent reports them, a storage's disks): its data
+        as sent, frozen."""
         if not isinstance(path, str) or not READ_PATH.fullmatch(path):
             raise ValueError("a path below the API is its parts, each a name, an ID or a UPID")
         if query is not None and not all(isinstance(k, str) and isinstance(v, str) for k, v in query.items()):
