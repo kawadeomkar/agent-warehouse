@@ -70,8 +70,8 @@ _VALUE = re.compile(r"""(?:"(?P<double>[^"\\]*)"|'(?P<single>[^']*)'|(?P<plain>[
 # YAML's null, which sets no pointer; and the first characters YAML reads as something other than a plain string.
 _NULL = ("", "~", "null", "Null", "NULL")
 _NOT_PLAIN = tuple("[]{},&*!|>%@`")
-_PROGRAM = Path("lib", "claude_vm", "fleet", "paths.py")
-_MOST_HOPS = 256
+_PROGRAM = Path("lib", "claude_vm")
+_MOST_LINKS = 40
 
 
 class Refused(ValueError):
@@ -330,10 +330,12 @@ def _another(place: Path, real: Path, aw: Path, folder: Path, whose: str, target
 
 def _hops(top: Path, names: tuple[str, ...]) -> list[Path]:
     """Each place the file system passes from the real folder top down names, in order, each a real folder and one
-    name: a link's own text is read in its turn, its parent the real folder it is in, never a path's text made real."""
+    name: a link's own text is read in its turn, its parent the real folder it is in, never a path's text made real.
+    Refused past the links the kernel follows (Linux's 40), never cut short unsaid."""
     here, todo = top, list(names)
     hops: list[Path] = []
-    while todo and len(hops) < _MOST_HOPS:
+    links = 0
+    while todo:
         name = todo.pop(0)
         if name == "..":
             here = here.parent
@@ -345,16 +347,26 @@ def _hops(top: Path, names: tuple[str, ...]) -> list[Path]:
         except OSError:
             here = step
             continue
+        links += 1
+        if links > _MOST_LINKS:
+            raise Refused(
+                f"{top.joinpath(*names)} goes through more than {_MOST_LINKS} links, more than the file system follows:"
+                f" a checkout's {CHECKOUT_HOME} reaches its fleet through none of them, so take them out"
+            )
         todo[:0] = target.parts[1:] if target.is_absolute() else target.parts
         here = Path(target.anchor) if target.is_absolute() else here
     return hops
 
 
 def _a_checkout_s(folder: Path, environ: Mapping[str, str]) -> bool:
-    """Whether folder is a checkout of agent-warehouse's `.aw`, by its identity, or by its name where it is none yet."""
-    named = folder.name == CHECKOUT_HOME or _identical(folder, folder.parent / CHECKOUT_HOME)
-    up = folder.parent
-    return named and kind(up, environ) == "checkout" and (up / _PROGRAM).is_file()
+    """Whether folder is a checkout of agent-warehouse's `.aw`, by its identity, or by its name where it is none yet;
+    one whose checkout cannot be told (an error of the look) is taken for one."""
+    if not (folder.name == CHECKOUT_HOME or _identical(folder, folder.parent / CHECKOUT_HOME)):
+        return False
+    try:
+        return kind(folder.parent, environ) == "checkout" and (folder.parent / _PROGRAM).is_dir()
+    except OSError:
+        return True
 
 
 def _places(aw: Path) -> Iterator[Path]:
@@ -372,7 +384,8 @@ def _places(aw: Path) -> Iterator[Path]:
 
 def _apart(this: Path, aw: Path, environ: Mapping[str, str], program: Path) -> None:
     """Refuse a place of this checkout's home (`_places`) that is, or goes through, a link and so reaches one of the
-    installed program's folders or lies within one (`inside`), or passes another checkout's home at any hop."""
+    installed program's folders or lies within one (`inside`), or passes another checkout's home at any hop. Where aw
+    is no link, a place that stays within it reaches no other home."""
     config, state, data = installed(environ, program)
     folders: list[tuple[Path, str, Path | None]] = [
         (config, "the installed program's home", config),
@@ -380,12 +393,13 @@ def _apart(this: Path, aw: Path, environ: Mapping[str, str], program: Path) -> N
         (data, "the installed program's data folder", None),
     ]
     top = _real(aw.parent)
+    own = not any(os.path.islink(hop) for hop in _hops(top, (aw.name,)))
     for place in _places(aw):
         hops = _hops(top, place.relative_to(aw.parent).parts)
         linked = [at for at, hop in enumerate(hops) if os.path.islink(hop)]
         if not linked:
             continue
-        found = [each for each in folders if inside(place, each[0])]
+        found = [each for each in folders if inside(place, each[0]) and not (own and inside(place, aw))]
         others = [hop for hop in hops[linked[0] + 1 :] if _a_checkout_s(hop, environ)]
         found += [(hop, f"the home of the checkout {hop.parent}", hop) for hop in others if not _same(hop.parent, this)]
         if found:
@@ -441,6 +455,8 @@ def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None
     target = _pointer(client, env)
     if target is None or _same(target, default):
         return _derived(default, how, env, "the fleet's home", program)
+    if _a_checkout_s(target, env):
+        _apart(target.parent, target, env, program)
     again = _pointer(target / CLIENT, env)
     # A target's own home named again is no pointer, as at the default home; any other is a second one.
     if again is not None and not _same(again, target):
