@@ -88,13 +88,15 @@ def _refused_whole(verb: str, word: str) -> bool:
 
 def _described(item: Option | Words) -> str:
     """A reference row's text: the help said and escaped and, where the value is held to a pattern, what it may be in
-    words, then the pattern itself as code, an HTML code element with &#124; for each | where it has one."""
+    words, then the pattern itself as code, an HTML code element where it has a |, with each |, backslash, * and _
+    written as a character reference."""
     text = reference.cell(said(item.help or "") + _form(item))
     if item.pattern is None:
         return text
     raw = PATTERNS[item.pattern].text
     assert not set("<>&`") & set(raw), raw
-    return f"{text}, held to " + (f"<code>{raw.replace('|', '&#124;')}</code>" if "|" in raw else f"`{raw}`")
+    written = "".join({"|": "&#124;", "\\": "&#92;", "*": "&#42;", "_": "&#95;"}.get(char, char) for char in raw)
+    return f"{text}, held to " + (f"<code>{written}</code>" if "|" in raw else f"`{raw}`")
 
 
 # A row's first line in aw help <verb>: its indent and its left side, then two spaces or more before its text.
@@ -660,7 +662,10 @@ def test_a_pattern_in_the_reference_neither_splits_its_cell_nor_shows_a_backslas
     }
     assert piped & shown >= {"stage", "sign_in", "sections", "editor", "attended", "on_off"}
     for name in piped & shown:
-        assert f"<code>{PATTERNS[name].text.replace('|', '&#124;')}</code>" in text, name
+        refs = {"|": "&#124;", "\\": "&#92;", "*": "&#42;", "_": "&#95;", "`": "&#96;"}
+        refs |= {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+        written = "".join(refs.get(char, char) for char in PATTERNS[name].text)
+        assert f"<code>{written}</code>" in text, name
     assert reference.code("(a|b)?") == "<code>(a&#124;b)?</code>" and reference.code("[a-z]+") == "`[a-z]+`"
 
 

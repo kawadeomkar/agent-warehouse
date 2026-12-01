@@ -113,7 +113,8 @@ def test_the_commands_are_the_table_s_then_the_repository_s_own_tasks(docs) -> N
     assert made.startswith(product + "\n### Develop\n") and made.count("### Develop") == 1
     recipes = re.findall(r"^\| `just ([a-z-]+)\b", made[len(product) :], re.M)
     assert sorted(recipes) == ["clean", "docs", "install", "lint", "test", "vagrant"]
-    assert "just install" in next(line for line in made.splitlines() if line.startswith("| `just clean"))
+    clean = made[made.index("| `just clean") :].split("\n| `", 1)[0]
+    assert "just install" in clean, clean
     assert source == "lib/claude_vm/schema/words.py, and the justfile's own tasks"
     assert re.findall(r"^\| `aw ([a-z-]+)\b", made, re.M) == [name for name in VERBS if name != reference.HELP]
 
@@ -164,6 +165,10 @@ def test_every_row_of_the_commands_renders_whole_on_github(docs) -> None:
     codes = {code for _, found in parser.rows for code in found}
     assert shown >= {"stage", "sign_in", "sections", "editor", "attended", "on_off"}
     assert sorted(name for name in shown - {None} if PATTERNS[name].text not in codes) == []
+    for shape in ("(a|b)*x*", "(a|b)_x_", "a`b", r"(stable|[0-9]+\.[0-9]+)?", "(a|b)<c>&d"):
+        probe = _Rows()
+        probe.feed(GITHUB.render(f"| a | b |\n|---|---|\n| x | {reference.code(shape)} |\n"))
+        assert ([cell.strip() for cell in probe.rows[-1][0]], probe.rows[-1][1]) == (["x", shape], [shape]), shape
 
 
 # Where a setting is kept, by its row's home and scope, and a secret, by its scope: every pair the tables hold.
