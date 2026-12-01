@@ -305,6 +305,35 @@ def _derived(
     return Home(root, root / STATE, root / KEY, how, pointer)
 
 
+def _another(place: Path, real: Path, aw: Path, folder: Path, whose: str, target: Path | None) -> str:
+    link = "is a link to" if os.path.islink(place) else "is"
+    where = whose if _same(real, folder) else f"inside {folder}, {whose}"
+    that, value = ("a fleet kept elsewhere", "/the/folder") if target is None else ("that fleet", target)
+    return (
+        f"{place} {link} {real}, {where}: a checkout's {CHECKOUT_HOME} reaches no other home through a link, so take it"
+        f" out; to drive {that} from this checkout, write fleet_home: {value} in {aw / CLIENT}"
+    )
+
+
+def _apart(program: Path, aw: Path, environ: Mapping[str, str]) -> None:
+    """Refuse a checkout's home, or a name of OWN at its top, that is by its identity (`inside`) one of the installed
+    program's folders or within one, or another checkout's home or within it."""
+    config, state, data = installed(environ, program)
+    folders: list[tuple[Path, str, Path | None]] = [
+        (config, "the installed program's home", config),
+        (state, "the installed program's state folder", None),
+        (data, "the installed program's data folder", None),
+    ]
+    for place in (aw, *(aw / name for name in OWN)):
+        real = _real(place)
+        homes = (up for up in (real, *real.parents) if up.name == CHECKOUT_HOME)
+        others = [up for up in homes if kind(up.parent, environ) == "checkout" and not _same(up.parent, program)]
+        found = [each for each in folders if inside(place, each[0])]
+        found += [(other, f"the home of the checkout {other.parent}", other) for other in others[:1]]
+        if found:
+            raise Refused(_another(place, real, aw, *found[0]))
+
+
 def kind(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> str | None:
     """What the program running is: ``"installed"``, a release, whose tree holds `release.json` and sits in a data
     folder's `releases/` (`sitting`, whatever environ says) - a clone of its tag, so told by both before its `.git`;
@@ -345,6 +374,8 @@ def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None
             f" (release.json), so the fleet's home is not known: set {VARIABLE} to its folder"
         )
     default = _default(program, how, env)
+    if how == "checkout":
+        _apart(program, default, env)
     client = default / CLIENT
     target = _pointer(client, env)
     if target is None or _same(target, default):

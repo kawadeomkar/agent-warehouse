@@ -39,6 +39,16 @@ path, plain or quoted, or `~/`; anything else YAML would read as more than a str
 would read as a pointer that the line does not say: the value on a line after the key, and a flow mapping that names
 it. `pointer_in` reads that line from a file's text, for `overrides.py`'s reader of `client.yml`, which is held to it.
 
+**No link is a way to another home.** A `fleet_home` line is the one way from a checkout to another fleet, a setting
+the checkout's folder records. So a checkout's `.aw`, or any of the four names `OWN` gives at its top, that is, by
+`inside` (the file system's identity, never a path's text), the installed program's home, state folder or data folder
+or lies within one, or another checkout's `.aw` or within it, is refused (`_apart`), before any `client.yml` is read
+and so before any verb reads a fleet's file or makes a job or a lock: a `.aw` linked to the installed home would
+otherwise read its fleet, open its vault with its key and put a run's job and lock in its state folder, with no word.
+The one sentence names the link and what it reaches, and the way out: take it out, and write `fleet_home` in the
+checkout's `.aw/client.yml`, naming that home where it is one. A `.aw` that is a link to a folder of no home is that
+checkout's own, as a folder there is.
+
 **The state and the key go with the home.** Whichever way the installed program's home is reached, by the variable or
 by a pointer, and however its path is spelled, its state folder and its key file are the installed program's own: a
 home is told to be that one by the file system's identity of both, never by their text (`inside`: each made a real
