@@ -77,8 +77,13 @@ REACHED = {
     "vault": "an ansible-vault file read without Ansible, and its lenient YAML, which hosts and status.settings read",
 }
 
-# Files of today's product that may name the new engine, each with why: empty until the cutover's changes fill it.
-ALLOWED: dict[str, str] = {}
+# Files of today's product that may name the new engine, each with why: the cutover's changes fill it.
+ALLOWED: dict[str, str] = {
+    "tools/docs.py": (
+        "its readers behind --from-table, the cutover's, import the one table, the settings table and the engine's"
+        " list of its writes inside themselves: just docs runs it without the switch and loads none of them"
+    ),
+}
 
 # The settings every ansible-playbook run of today's reads, where the engine's Ansible folder is never named: its
 # child's own configuration names it.

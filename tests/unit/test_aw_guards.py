@@ -240,6 +240,11 @@ FOUND: dict[str, set[str]] = {
         "test_docs.py::test_every_page_renders_the_same_on_github_and_on_the_site",
         "test_docs.py::test_every_mermaid_fence_becomes_a_diagram",
     },
+    "a row taken out of the engine's list of what it writes on the computer, and a pattern of the table's that a"
+    " code element renders short": {
+        "test_docs_table.py::test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones",
+        "test_docs_table.py::test_every_row_of_the_commands_renders_whole_on_github",
+    },
     "a page under docs/ that does not exist, named in a new module": {
         "test_docs.py::test_every_docs_page_the_repository_names_exists",
     },
