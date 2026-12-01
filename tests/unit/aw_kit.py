@@ -29,6 +29,9 @@ syntax tree for one):
   with `layer1=Layer1(play, connections)`, the run's system play swapped for a play of the test's own and each machine
   reached over F3's test-only local connection, as test_aw_configure.py's Swapped does in the test's own process, so
   that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start);
+- `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all, for a program of the test's
+  own (a stand-in editor, say) to start inside a run of the kit's, whose environment it inherits; a test never writes
+  that argv itself;
 - `run_launcher(*words, home=...)`: the launcher at the checkout's top, aw, which runs tools/aw, run by its path as a
   person runs it, in run_aw's environment and with the suite's own Python as PYTHON unless a test names another: this
   checkout's, a link to it, or a copy of it in a checkout a test made, and never this checkout's asked to install;
@@ -689,6 +692,13 @@ def _vault_s_own(
         built["TMPDIR"] = str(temporary(home))
     interpreter = list(interpreter)
     return [sys.executable, "-I", *interpreter, "-c", OWN_SHM, str(shm(home)), *argv[2 + len(interpreter) :]]
+
+
+def nested_aw(*words: str, home: Path) -> list[str]:
+    """tools/aw's argv with words, for a program of the test's own (a stand-in editor, say) to start inside a run the
+    kit started from home, whose environment it inherits, TMPDIR among it: a run of aw vault's with its SHM the kit's
+    shm (OWN_SHM), as run_aw starts one."""
+    return _vault_s_own(words, _argv(words, AW, home), (), home, None, {})
 
 
 @dataclasses.dataclass(frozen=True)
