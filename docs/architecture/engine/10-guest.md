@@ -753,6 +753,39 @@ report, the page still pending. `attend` returns whether the machine's Tailscale
 under way, the join's `seen`, for the record. `tests/unit/test_aw_signin_tailscale.py` carries `test_tailscale.py`'s
 web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines, and opens no page of the person's.
 
+**GitHub's device flow.** `lib/claude_vm/guest/signin/github.py`'s `attend(ctx)` is one attempt at today's
+`device_flow.yml` on one machine. It reads the settings as gh's step does (`layer2/github.py`'s `wanted`), with
+`github_projects_clone_protocol` and `login_desktop`, and gh's state by that step's `read`, and starts a flow only where
+`due` holds, today's `github_projects_login_due`: the run manages gh, the method takes the web (web, or auto with no
+token), gh reports its state, and it holds no login but one GitHub refused; a machine it does not sign in gets that
+step's report and no flow. The flow is `gh auth login --hostname github.com --git-protocol <protocol> --web
+--skip-ssh-key`, with `--scopes` where `github_login_scopes` sets any, run as the machine's account as a child the run
+holds (B3's `hold`), under today's wait of 930 seconds, which is also its far end's `timeout`, and under X26's wrapper,
+`lib/claude_vm/guest/signin/__init__.py`'s `WRAPPER`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)'
+aw-signin gh auth login …`. gh never reads its input and, with its channel gone, polls until its code expires, about
+fifteen minutes; `sshd` runs the command as the leader of a process group of its own, the process substitution alone
+holds the channel's input, so its `cat` reads its end however the channel ends (the flow ended here, the run's end
+killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0` ends the whole group, gh with it,
+while a gh that ends by itself keeps its exit status. Nothing is written on the machine for the flow and no pid is
+kept: the group is the record. Its output is read a line at a time as it comes, on both streams (`Held.lines()` and
+`errors()`): gh 2.106.0 with no terminal prints all of it on standard error. The code is the first word of GitHub's
+shape, `XXXX-XXXX`, within 30 seconds, else the flow is ended and the machine fails with what gh said, every page it
+named that is not GitHub's own withheld. The code goes on the run's redaction list at once, so no event, no record and
+no line of the text log carries it, and is shown in one line on standard error, which the live view says above its
+region and no listener writes down; the `waiting` event says the page, `https://github.com/login/device`, which is
+fixed and never a page read from gh. Under `login_desktop` that page is opened here by `desktop.page_opener`, as
+Tailscale's is, and the code given to `pbcopy`, `wl-copy` or `xclip` on its standard input. Then the run waits for the
+child to end, by an approval, gh's own expiry, the wait's limit or a stop of the run, which ends it; gh's state is read
+again, and the outcome is that state, never gh's words. A login gets the marker `gh-device-login`, the digest of the
+token gh stored (made on the machine, as gh's step makes it), mode 0600, which `destroy`'s release reads and gh's step
+never does, and gh's step's report; an attempt that did not sign in fails the machine with why, the code's expiry or
+gh's last line, and the command for a fresh code. `attend` returns a `Signin`: the machine, `signed_in` or
+`cancelled`, the page, and the code as a `Secret`. The base keeps `gh auth logout --hostname github.com` as the
+sign-out, which in gh 2.106.0 revokes that login's own token. `tests/unit/test_aw_signin_github.py` carries
+`test_github_auth.py`'s device-flow cases against `tests/unit/aw_signins.py`'s gh on stand-in machines, the endings
+with nothing of the flow left on the machine, the code in no event, record or text log, and a private repository
+cloned after the sign-in.
+
 **A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
 `common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
 listed form, and leave every other line, so the list only adds and a key that is on a machine and not in the list stays.
