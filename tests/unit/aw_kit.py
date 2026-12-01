@@ -87,22 +87,46 @@ MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE})
 # pytest's own, which it sets again for each phase of a test: kept in an engine test's process, never passed to a run.
 PYTEST_OWN = "PYTEST_CURRENT_TEST"
-# What macOS with Python 3.14 fails for a cause the code does not show, in CI's two runs on the draft pull request #310
-# (2026-11-22), where 3.13 on the same runner passes: each test marked by name, on that system and version alone, its
-# reason the card that finds the cause on a macOS run, C28. Every other system and version holds them whole.
+# What macOS with Python 3.14 does with a child asyncio watches (card C28, from its macOS runs of 2026-12-01): its
+# child watcher there, a thread for each child, takes the child's stop, so that waitid reads it at most once, at the
+# moment it comes, and never after, though the child stays stopped; route.py's ssh, which subprocess starts, is read at
+# every look, and so is every child on Linux and on 3.13 (docs/architecture/engine/8-runs.md, "A child the terminal
+# stopped"). Each mark is on that system and version alone, and expects only the failure of the one check that reads
+# the stop (raises=); every other check of its test holds there too.
 ON_MACOS_314 = sys.platform == "darwin" and sys.version_info[:2] == (3, 14)
-# The stopped-asking test's two rows of a child the run started itself, stopped by SIGTTIN or by SIGTTOU: the watch said
-# no stop in either run, where it said route.py's ssh in both. Strict, so a pass there fails the mark and is seen.
+
+
+class StopUnseen(AssertionError):
+    """The watch said no stop of a child the terminal stopped."""
+
+
+class StopGone(AssertionError):
+    """A stop waitid read once was gone at a later look, the child still stopped."""
+
+
+# The stopped-asking test's two rows of a child the run started itself, stopped by SIGTTIN or by SIGTTOU: the watch
+# said no stop in every run there. Strict, so a pass fails the mark and is seen.
 STOP_UNSEEN = pytest.mark.xfail(
     ON_MACOS_314,
-    reason="card C28: on macOS with Python 3.14 the watch said no stop of a child the run started itself",
+    reason="card C28: on macOS with Python 3.14 asyncio's child watcher takes a child's stop, never read by the watch",
+    raises=StopUnseen,
     strict=True,
 )
-# The children's test of a stopped child, in one of the two runs: the watch saw its SIGTTOU stop, and the test's own
-# waitid, which leaves a stop as it is, found none at once after. Not strict, since it passed in the other run.
+# The look at a child's stop sent to its group, as children.start starts it, turn by turn: read once at most and then
+# gone, in every run there. Strict.
+STOP_TAKEN = pytest.mark.xfail(
+    ON_MACOS_314,
+    reason="card C28: on macOS with Python 3.14 asyncio's child watcher takes a child's stop, read once at most",
+    raises=StopGone,
+    strict=True,
+)
+# The children's test of a stopped child, which reads the stop as asking does and then once more: whether asking's
+# poll comes in the moment the stop is still there differs from run to run (it failed in one of A34's two runs, passed
+# in C28's), so not strict.
 STOP_GONE = pytest.mark.xfail(
     ON_MACOS_314,
-    reason="card C28: on macOS with Python 3.14 a stop the watch saw was gone at the next look, once in two runs",
+    reason="card C28: on macOS with Python 3.14 asyncio's child watcher takes a child's stop, read once at most",
+    raises=StopGone,
     strict=False,
 )
 
