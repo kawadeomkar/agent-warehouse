@@ -851,8 +851,9 @@ child's result after B3's `end` is `Unreachable`, as over a VM. The stand-in rec
 in the test's stand-ins folder, `left()` names what is still running in a machine's, and the kit ends every process
 left in one once the test ends; `-O check` and `-O stop` answer as a live master would, and a forward is recorded and
 never opened. A `ProxyCommand` other than
-`none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, and the connection goes
-on only where it answers as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
+`none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, its standard error the
+`ssh`'s own (so what it leaves running holds that, as under OpenSSH), and the connection goes on only where it answers
+as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
 `ssh` by its path, given the test's own configuration (`-F` with `HOME`'s `.ssh/config`, or `/dev/null`, where the line
 gives none), since OpenSSH finds `~` in the account database and would read the developer's. `hop()` makes a stand-in
 Proxmox host the hop to the machines (16.4's routes), at one of RFC 5737's addresses or the fake Proxmox's own: its `-O

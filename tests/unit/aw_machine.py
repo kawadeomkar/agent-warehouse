@@ -30,7 +30,8 @@
   folder (aw_kit.SESSIONS), where `left(machine)` finds what still runs and engine_guard ends it once the test ends
   (aw_kit.end_sessions). -O check and -O stop answer as a live master would; a forward (-L) is recorded and never
   opened. A ProxyCommand other than none, the first given, is run as ssh runs one before the key is checked, its
-  %-tokens expanded, and the connection goes on only where it answers as an SSH server first does. ssh -G is answered by
+  %-tokens expanded, its standard error ssh's own, and the connection goes on only where it answers as an SSH server
+  first does. ssh -G is answered by
   this computer's own ssh, by its path, given the test's own configuration (-F with HOME's .ssh/config, or /dev/null,
   where the line gives no -F), which dials nothing and reads nothing of the developer's - after the seconds a file
   slow-G beside it holds, or ended by a signal where a file killed-G is there, as a person's Match exec may make it; it
@@ -663,20 +664,21 @@ if control is not None:
     log(calls, f"refused: -O {control}")
     said(f"stand-in ssh: -O {control} is not answered: a stand-in master answers check and stop alone", 255)
 # A ProxyCommand other than none, the first given: run as ssh runs one, its %-tokens expanded (%h the address, %p the
-# port, %r the account, %% a %), by /bin/sh with this ssh's environment, its standard error ssh's own; ssh goes on only
-# where its standard output begins as an SSH server's does, and otherwise says what ssh says of a proxy that closed
-# before the server spoke.
+# port, %r the account, %% a %), by /bin/sh with this ssh's environment, its standard error ssh's own, handed on as ssh
+# hands it, so that what the proxy leaves running holds it; ssh goes on only where its standard output begins as an SSH
+# server's does, and otherwise says what ssh says of a proxy that closed before the server spoke.
 proxy = first(options, "proxycommand")
 if proxy is not None and proxy.lower() != "none":
     tokens = {"h": address, "p": port, "r": account, "%": "%"}
     expanded = re.sub(r"%(.)", lambda found: tokens.get(found.group(1), found.group(0)), proxy)
+    sys.stderr.flush()
     try:
-        through = subprocess.run(["/bin/sh", "-c", expanded], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        through = subprocess.run(
+            ["/bin/sh", "-c", expanded], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60
+        )
     except subprocess.TimeoutExpired:
         log(calls, "refused: its proxy said nothing")
         said("Connection timed out during banner exchange\r\nConnection to UNKNOWN port 65535 timed out", 255)
-    sys.stderr.write(through.stderr.decode("utf-8", "replace"))
-    sys.stderr.flush()
     if not through.stdout.startswith(b"SSH-"):
         log(calls, "refused: its proxy reached no SSH server")
         said("kex_exchange_identification: Connection closed by remote host\r\n"
