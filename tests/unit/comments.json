@@ -7,7 +7,7 @@
   "lib/claude_vm/cli/main.py": 8,
   "lib/claude_vm/cli/mcp_backend.py": 16,
   "lib/claude_vm/cli/mcp_serve.py": 14,
-  "lib/claude_vm/cli/parse.py": 15,
+  "lib/claude_vm/cli/parse.py": 14,
   "lib/claude_vm/cli/reference.py": 6,
   "lib/claude_vm/cli/status.py": 2,
   "lib/claude_vm/cli/status_inputs.py": 30,

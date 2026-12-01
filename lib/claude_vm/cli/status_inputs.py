@@ -173,7 +173,7 @@ def _set(found: Mapping[tuple[str, str | None], Secret], name: str) -> bool:
 
 # Each command today's model and drawing name, by the key status/model.py's _line and tui/status.py read it under: its
 # verb and values, the VM's name status/model.py's LINE_NAME where it names one, so that each VM's is put in its place.
-LINES: Final = {
+LINES: Final[dict[str, tuple[str, Mapping[str, object]]]] = {
     "deploy": ("deploy", {"names": [PLACEHOLDER]}),
     "deploy_all": ("deploy", {}),
     "repair": ("deploy", {"names": [PLACEHOLDER], "only": "provision", "set": ["proxmox_vm_force_update=true"]}),
@@ -218,13 +218,23 @@ def _commands(name: str, host: str) -> dict[str, str]:
     }
 
 
+def _listed(value: object) -> list[str]:
+    assert isinstance(value, (list, tuple))
+    return list(value)
+
+
+def _count(value: object) -> int:
+    assert isinstance(value, int)
+    return int(value)
+
+
 def _vm(
     values: Mapping[str, overrides.Value],
     name: str,
     hostname: str,
     host: str,
     found: Mapping[tuple[str, str | None], Secret],
-) -> dict:
+) -> dict[str, object]:
     """What is known of the VM called name, whose tailnet name is hostname: today's VM block, made of the settings and
     whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""."""
     value = {key: one.value for key, one in values.items()}
@@ -235,7 +245,7 @@ def _vm(
     vpn = str(value["vpn"])
     tailscale = vpn == "tailscale"
     key_wanted = value["tailscale_auth_method"] != "web" and key is not None
-    tags = list(value["tailscale_advertise_tags"])
+    tags = _listed(value["tailscale_advertise_tags"])
     # An OAuth client's secret needs tags, without which tailscale refuses it on the VM: read for its kind alone.
     client = key is not None and key.reveal().startswith("tskey-client-")
     method = str(value["github_auth_method"])
@@ -252,15 +262,15 @@ def _vm(
     )
     return {
         "drift": {
-            "cores": int(value["vm_cores"]),
-            "memory": int(value["vm_memory_mb"]),
-            "balloon": int(value["vm_memory_min_mb"]),
+            "cores": _count(value["vm_cores"]),
+            "memory": _count(value["vm_memory_mb"]),
+            "balloon": _count(value["vm_memory_min_mb"]),
             "onboot": True,
             "disk": value["vm_disk_size"],
             "ciuser": user,
-            "sshkeys": list(value["vm_ssh_public_keys"]),
+            "sshkeys": _listed(value["vm_ssh_public_keys"]),
             "ipconfig0": value["vm_ipconfig"],
-            "nameserver": list(value["vm_nameservers"]),
+            "nameserver": _listed(value["vm_nameservers"]),
             "searchdomain": value["vm_searchdomain"],
         },
         "sized_tag": f"{value['vm_label']}-sized",
@@ -279,7 +289,7 @@ def _vm(
             "token_set": token_set,
             "configure_command": lines["github_configure"],
             "login_command": lines["github_login"],
-            "workflow_asked": "workflow" in value["github_login_scopes"],
+            "workflow_asked": "workflow" in _listed(value["github_login_scopes"]),
         },
         "tailscale": {
             "wanted": tailscale,
@@ -340,7 +350,7 @@ def _given(options: object) -> str:
     return f"{common} "
 
 
-def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir: str) -> dict:
+def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir: str) -> dict[str, object]:
     """How a VM is reached, but for its address: today's REACH, over ssh as the VM user, status's own options first."""
     given = _given(values["vm_ssh_options"].value)
     return {
@@ -384,7 +394,7 @@ def _fleet(
     token: Secret,
     host_flag: str,
     known_hosts: str,
-) -> dict:
+) -> dict[str, object]:
     """What the fleet is read with, and the report's own settings: today's FLEET and API blocks."""
     value = {key: one.value for key, one in values.items()}
     name, fields = reached.host.name, reached.fields
@@ -408,7 +418,7 @@ def _fleet(
         "ssh_config_legacy": "",
         "hosts": list(dict.fromkeys([LOCALHOST, name, *(other.name for other in reached.others)])),
         "template_wanted": template.wanted(value),
-        "forks": int(value["run_forks"]),
+        "forks": _count(value["run_forks"]),
         "route": value["vm_ssh_route"],
         "url": f"https://{at}:{fields.api_port}/api2/json",
         "headers": {"Authorization": f"PVEAPIToken={fields.token_user}!{fields.token_id}={token.reveal()}"},
@@ -444,7 +454,7 @@ def _fleet(
     }
 
 
-def _hop(reached: hosts.Reached, values: Mapping[str, overrides.Value], control_dir: str) -> dict:
+def _hop(reached: hosts.Reached, values: Mapping[str, overrides.Value], control_dir: str) -> dict[str, object]:
     """The Proxmox host's own settings, for the hop through it where the VMs are reached through it: host.yml's address,
     account, port and jump, and this computer's key and ssh for it."""
     fields = reached.fields
@@ -485,7 +495,7 @@ def load(
     *,
     environ: Mapping[str, str],
     noted: Callable[[model.Note], None] | None = None,
-) -> dict:
+) -> dict[str, object]:
     """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as today's settings.load gives them,
     for a run against host (None: the one fleet/hosts.py's reach picks) of the fleet at fleet, with opts' --set values
     on top; each note said on choosing the host handed to noted. Refused, in one sentence, before anything is sent: a
@@ -500,17 +510,14 @@ def load(
     except hosts.Refused as refused:
         raise Refused(_words(refused), refused.notes) from None
     name = reached.host.name
-    for note in reached.notes if noted else ():
-        noted(note)
+    if noted:
+        for note in reached.notes:
+            noted(note)
     try:
         values = overrides.resolve(fleet, name, run, environ=environ)
         machines = _machines(fleet, name, environ)
-        key = vaultkey.open(
-            fleet,
-            key_file=values["vault_key_file"].value,
-            key_command=values["vault_key_command"].value,
-            environ=environ,
-        )
+        key_file, key_command = overrides.vault_key(values)
+        key = vaultkey.open(fleet, key_file=key_file, key_command=key_command, environ=environ)
         opened = sealed.read(fleet, key) or {}
         control_dir = str(paths.control_dir(environ))
         known_hosts = str(paths.user_home(environ).joinpath(*hosts.ALIASES).parent / KNOWN_HOSTS)

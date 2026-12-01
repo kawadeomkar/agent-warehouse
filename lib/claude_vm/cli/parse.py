@@ -26,7 +26,9 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import NoReturn, override
 
 from claude_vm.schema import check as checks
 from claude_vm.schema.words import BEFORE, VERBS, Option, Verb, placeholder
@@ -44,8 +46,6 @@ _TWICE = "_given twice"
 # The word that ends the options elsewhere, which aw refuses: argparse's intermixed parse takes it and drops it, and
 # reads the words after it as options all the same.
 END_OF_OPTIONS = "--"
-# Python 3.14's argparse colours its text unless told not to; earlier ones have no such switch.
-_PLAIN = {"color": False} if sys.version_info >= (3, 14) else {}
 # Which word argparse takes for a negative number, and so for an option's value where a verb has no option that looks
 # like one: Python 3.13's -<digits> and -[<digits>].<digits>, on every Python. 3.14 takes any word that starts with -
 # and a digit (-\.?\d, read with match), so --value -1x was a value there and a refusal on 3.13; a value that starts
@@ -76,21 +76,31 @@ class _Unreadable(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+    def __init__(self, prog: str) -> None:
+        if sys.version_info >= (3, 14):
+            super().__init__(prog=prog, allow_abbrev=False, add_help=False, exit_on_error=False, color=False)
+        else:
+            super().__init__(prog=prog, allow_abbrev=False, add_help=False, exit_on_error=False)
         # Read where a word is parsed, which is where the rule is needed. An option string is tested as it is added by
         # each argument group's own matcher, argparse's, which this leaves as it is: no option of the table looks like a
         # number.
         self._negative_number_matcher = _NEGATIVE_NUMBER
 
-    def error(self, message: str):  # type: ignore[override]
+    @override
+    def error(self, message: str) -> NoReturn:
         raise _Unreadable(message)
 
 
 class _Once(argparse.Action):
     """A value, given once."""
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[object] | None,
+        option_string: str | None = None,
+    ) -> None:
         if getattr(namespace, self.dest, None) is not None:
             raise argparse.ArgumentError(self, _TWICE)
         setattr(namespace, self.dest, values)
@@ -99,10 +109,16 @@ class _Once(argparse.Action):
 class _Flag(argparse.Action):
     """A flag, given once."""
 
-    def __init__(self, option_strings, dest, **kwargs):
-        super().__init__(option_strings, dest, nargs=0, default=None, **kwargs)
+    def __init__(self, option_strings: Sequence[str], dest: str) -> None:
+        super().__init__(option_strings, dest, nargs=0, default=None)
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[object] | None,
+        option_string: str | None = None,
+    ) -> None:
         if getattr(namespace, self.dest, None):
             raise argparse.ArgumentError(self, _TWICE)
         setattr(namespace, self.dest, True)
@@ -114,7 +130,7 @@ def _spellings(option: Option) -> list[str]:
 
 def _parser(verb: str, options: tuple[Option, ...], takes_words: bool) -> tuple[_Parser, dict[str, Option]]:
     """The parser of one verb's words, or of the words before any verb, with each option argparse names an error by."""
-    parser = _Parser(prog=checks.command(verb), allow_abbrev=False, add_help=False, exit_on_error=False, **_PLAIN)
+    parser = _Parser(checks.command(verb))
     named: dict[str, Option] = {}
     for option in options:
         spellings = _spellings(option)

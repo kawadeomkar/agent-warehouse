@@ -84,14 +84,14 @@ NOT_KNOWN: Final = "not known"
 # What a storage's figure counts, where it counts less than every VM's.
 FLOOR: Final = "a floor: the VMs outside the pool are counted by their configurations, so a disk none names is not"
 POOL_ALONE: Final = "its disks' figure counts the pool's guests alone (proxmox_audit_scope: pool)"
-NOTHING: Final = {"count": 0, "vcpus": 0, "mem": 0, "running": 0, "nodes": []}
+NOTHING: Final[dict[str, object]] = {"count": 0, "vcpus": 0, "mem": 0, "running": 0, "nodes": []}
 
 
 @dataclass
 class _Read:
     """What was read of one member: its entry, its record's fields where the rule passed it, and why not."""
 
-    entry: dict
+    entry: dict[str, Any]
     fields: Mapping[str, Any] = field(default_factory=dict)
     refused: str = ""
 
@@ -100,7 +100,7 @@ def _plain(text: object, limit: int = 120) -> str:
     return one_line(str(text or ""), limit)
 
 
-def _item(level: str, vm: str, text: str, command: str = "") -> dict:
+def _item(level: str, vm: str, text: str, command: str = "") -> dict[str, str]:
     """An item of the report's attention, in the model's shape (status/model.py's _item)."""
     return {"level": level, "vm": vm, "source": "status", "subject": vm, "text": text, "command": command}
 
@@ -123,7 +123,7 @@ def disks(config: Mapping[str, Any]) -> list[tuple[str, int]]:
     return found
 
 
-def _not_templates(entries: Sequence[dict]) -> list[dict]:
+def _not_templates(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """The entries that are no template, as today's not_templates has it."""
     return [entry for entry in entries if not int(entry.get("template") or 0)]
 
@@ -143,14 +143,14 @@ class Pool:
         self.host = str(given["host"])
         self.host_flag = str(given["host_flag"])
         self.read: dict[int, _Read] = {}
-        self.configs: dict[int, dict] = {}
-        self.listing: list[dict] = []
+        self.configs: dict[int, dict[str, Any]] = {}
+        self.listing: list[dict[str, Any]] = []
         self.members_of: set[int] = set()
-        self.said: list[dict] = []
+        self.said: list[dict[str, str]] = []
         self.counted_outside = False
 
     # --- which VMs are the fleet's -------------------------------------------------------------------------------
-    def members(self, run: Any, api: Any, data: Sequence[Any], waited: Any) -> list[dict] | None:
+    def members(self, run: Any, api: Any, data: Sequence[Any], waited: Any) -> list[dict[str, Any]] | None:
         """The pool's members the one rule passes, each as the listing has it; each it refuses said. None, said by
         run.unread, where the pool's members cannot be read."""
         self.listing = [one for one in data if isinstance(one, dict)]
@@ -167,10 +167,14 @@ class Pool:
                 ),
             )
             return None
-        members = [one for one in pool["members"] if isinstance(one, dict) and one.get("type", "qemu") == "qemu"]
-        self.members_of = {one.get("vmid") for one in members}
+        members = {
+            key: one
+            for one in pool["members"]
+            if isinstance(one, dict) and one.get("type", "qemu") == "qemu" and isinstance(key := one.get("vmid"), int)
+        }
+        self.members_of = set(members)
         by_vmid = {one.get("vmid"): one for one in self.listing}
-        entries = {one.get("vmid"): {**one, **by_vmid.get(one.get("vmid"), {})} for one in members}
+        entries = {key: {**one, **by_vmid.get(key, {})} for key, one in members.items()}
         # A member on a node that is down cannot be read, so it is never judged, and is never a VM of the report: one
         # line says so. Every other member's configuration is read, a template's too, so that the twins are found among
         # them all as the engine finds them (pve/ownership.py's twins); a template is never a VM of the report.
@@ -231,7 +235,7 @@ class Pool:
             owned.append(entry)
         return _not_templates(sorted(owned, key=lambda one: one.get("vmid") or 0))
 
-    def _not_ours(self, entry: Mapping[str, Any], member: ownership.Member, why: str) -> dict:
+    def _not_ours(self, entry: Mapping[str, Any], member: ownership.Member, why: str) -> dict[str, str]:
         """The line of a member the rule refuses: one with no record in a fixed sentence and the line that deletes it,
         any other in the rule's own words."""
         name = _plain(entry.get("name") or f"VMID {member.vmid}")
@@ -252,15 +256,15 @@ class Pool:
         )
         return _item("todo", name, f"{text}; the line beside this deletes it all the same", deletes)
 
-    def ready(self, item: Mapping[str, Any]) -> Future | None:
+    def ready(self, item: Mapping[str, Any]) -> Future[dict[str, Any]] | None:
         """A VM's configuration this reader read already, as a finished future in the engine's shape."""
         if item.get("kind") != "config" or item.get("vmid") not in self.configs:
             return None
-        done: Future = Future()
+        done: Future[dict[str, Any]] = Future()
         done.set_result({**self.configs[item["vmid"]], "item": item})
         return done
 
-    def later(self, run: Any, requested: Sequence[Mapping[str, Any]]) -> list[dict]:
+    def later(self, run: Any, requested: Sequence[Mapping[str, Any]]) -> list[dict[str, object]]:
         """Under proxmox_audit_scope: node, where a section counts them, each VM outside the pool's configuration, its
         disks' storages and sizes being all that is kept of it (contents)."""
         if self.scope != "node" or not COUNTING & set(run.sections):
@@ -279,10 +283,12 @@ class Pool:
             and one.get("status", "unknown") != "unknown"
         ]
 
-    def contents(self, run: Any, contents: list[dict], results: Sequence[Mapping[str, Any]]) -> list[dict]:
+    def contents(
+        self, run: Any, contents: list[dict[str, Any]], results: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any]]:
         """Each storage's disks, with each VM outside the pool's that the storage did not list, made from its
         configuration: a volume of that storage, its VMID and its size, and nothing else."""
-        outside: dict[tuple[str, str], list[dict]] = {}
+        outside: dict[tuple[str, str], list[dict[str, object]]] = {}
         for result in results:
             item = result.get("item") if isinstance(result, Mapping) else None
             if not isinstance(item, Mapping) or item.get("kind") != "outside" or result.get("status") != 200:
@@ -309,7 +315,8 @@ class Pool:
 
     # --- what a VM is -----------------------------------------------------------------------------------------------
     def _fields(self, entry: Mapping[str, Any]) -> Mapping[str, Any]:
-        found = self.read.get(entry.get("vmid"))  # type: ignore[arg-type]
+        number = entry.get("vmid")
+        found = self.read.get(number) if isinstance(number, int) else None
         return found.fields if found else {}
 
     def joined(self, run: Any, entry: Mapping[str, Any]) -> bool:
@@ -334,14 +341,14 @@ class Pool:
             files,
         )
 
-    def wanted(self, run: Any, vm_settings: Mapping[str, Any], entry: Mapping[str, Any], config: Any) -> dict:
+    def wanted(self, run: Any, vm_settings: Mapping[str, Any], entry: Mapping[str, Any], config: Any) -> dict[str, Any]:
         """What the settings ask of the VM, its size its own where its record says it was made with one."""
         fields = self._fields(entry)
         sized = any(fields.get(part) for part in ("cores", "memory", "disk"))
         return {**vm_settings["drift"], "sized": sized}
 
     # --- the fleet and the report --------------------------------------------------------------------------------
-    def fleet(self, run: Any, fleet: dict, results: Sequence[Mapping[str, Any]]) -> dict:
+    def fleet(self, run: Any, fleet: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The fleet as the model made it, each VM's row from its record: its first deploy, its own repositories and
         its unapplied change; nothing outside the pool said as outside it, since it is the pool that is read; under
         proxmox_audit_scope: pool, the other VMs present and empty; each storage's figure said where it counts less;
@@ -361,7 +368,7 @@ class Pool:
             row["unapplied"] = NOT_KNOWN
             rows.append(row)
         fleet["vms"] = rows
-        fleet["pool_outside"], fleet["pool_read"] = [], True
+        fleet["pool_outside"], fleet["pool_read"] = list[dict[str, object]](), True
         counted = POOL_ALONE if self.scope == "pool" else FLOOR if self.counted_outside else ""
         if self.scope == "pool":
             fleet["others"] = dict(NOTHING)
@@ -371,7 +378,7 @@ class Pool:
             fleet["template"] = self._template(run, dict(fleet.get("template") or {}), results)
         return fleet
 
-    def _template(self, run: Any, shown: dict, results: Sequence[Mapping[str, Any]]) -> dict:
+    def _template(self, run: Any, shown: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The template's row, its drift pve/template.py's judgement of it on the engine's record: what differs, or
         nothing where it is as its settings would build it or is refused, which its own line says."""
         if shown.get("missing") or self.custom:
@@ -395,7 +402,7 @@ class Pool:
             self.said.append(_item("todo", "template", _plain(compared.said(), 400)))
         return shown
 
-    def _jobs(self, vms: Sequence[Mapping[str, Any]]) -> list[dict]:
+    def _jobs(self, vms: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
         """A line for each VM whose record names another computer's run (a run from <computer> since <time>, its job
         line's: pve/record.py's claim), or a job alone that this computer has no record of, which a run on another
         computer left; and for each whose job here ended without saying how (lost)."""
@@ -438,7 +445,7 @@ class Pool:
                 )
         return items
 
-    def report(self, run: Any, report: dict) -> dict:
+    def report(self, run: Any, report: dict[str, Any]) -> dict[str, Any]:
         """The finished report, with this reader's lines beside the model's, ranked as the model ranks them, and the
         document's run time where a control VM gives an age."""
         report = dict(report)
@@ -468,7 +475,7 @@ class Pool:
         return report
 
 
-def ranked(items: Sequence[dict], vms: Sequence[Mapping[str, Any]]) -> list[dict]:
+def ranked(items: Sequence[Mapping[str, Any]], vms: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """items once each and in the model's order: by level, worst first, then by the VM's place in the report."""
     seen: set[tuple[str, str, str]] = set()
     once = []

@@ -46,7 +46,7 @@ import posixpath
 import re
 import secrets
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, override
 
 from claude_vm.cli import mcp_backend, mcp_runs
 from claude_vm.mcp.config import Config, parse
@@ -54,6 +54,9 @@ from claude_vm.mcp.environment import run_env
 from claude_vm.mcp.results import error_result, text_result
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
+
+if TYPE_CHECKING:
+    from mcp.server.mcpserver.tools.base import Tool
 
 # The variables a run is given from the registration's arguments, never from the server's own environment: the fleet's
 # home (fleet/paths.py's VARIABLE) and the vault's key file (fleet/vaultkey.py's), which tests hold equal, and the
@@ -203,7 +206,7 @@ class Program:
         """None of the server's own: aw opens the sealed store itself, with no terminal, and says why it cannot."""
         return ""
 
-    def parameters(self, server: Any, tool: str, extra: str) -> tuple[dict, str] | None:
+    def parameters(self, server: Any, tool: str, extra: str) -> tuple[mcp_backend.Schema, str] | None:
         made = self.made().get(tool)
         return None if made is None else (made.schema, described(made, extra))
 
@@ -240,7 +243,7 @@ def job_of_log(listing: str, file: str) -> str | None:
     return None
 
 
-def tools(server: Any) -> list:
+def tools(server: Any) -> "list[Tool]":
     """The tools of the server over the program: today's reads served as they are, and logs and log, each with the
     table's schema."""
     from mcp.server.mcpserver.exceptions import ToolError
@@ -330,6 +333,7 @@ def build(argv: list[str], environ: dict[str, str]) -> Any:
     class Served(MCPServer):
         """The SDK's server, which first refuses an argument that is no property of the tool's schema."""
 
+        @override
         async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
             tool = listed.get(name)
             if tool is not None and server.config is not None:

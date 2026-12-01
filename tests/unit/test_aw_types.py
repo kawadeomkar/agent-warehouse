@@ -33,13 +33,6 @@ KEYS = {
 }
 EXEMPT = frozenset(
     {
-        "lib/claude_vm/cli/mcp_backend.py",
-        "lib/claude_vm/cli/mcp_runs.py",
-        "lib/claude_vm/cli/mcp_serve.py",
-        "lib/claude_vm/cli/parse.py",
-        "lib/claude_vm/cli/reference.py",
-        "lib/claude_vm/cli/status_inputs.py",
-        "lib/claude_vm/cli/status_pool.py",
         "lib/claude_vm/engine/configure.py",
         "lib/claude_vm/fleet/host_verb.py",
         "lib/claude_vm/fleet/hosts.py",
