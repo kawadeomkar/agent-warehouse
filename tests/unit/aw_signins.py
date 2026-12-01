@@ -3,13 +3,18 @@ and gh's device flow and logout as gh 2.106.0 behave held over ssh with no termi
 3, 5, 7 and 8; docs/architecture/engine/10-guest.md). Every other call goes to today's fakes, tests/molecule's
 fake_claude.sh and fake_gh.sh, sourced as they are, with their state files, which 2.x's tests keep.
 
-- claude never ends at its input's end, only at SIGTERM (143) or by its own outcome; prints the short page, then its
-  prompt with no newline; with BROWSER set, listens on 127.0.0.1 for its callback and runs BROWSER with the full page
-  and its output on /dev/null, so a page writer reaches the channel only through its parent's own output
-  (/proc/$PPID/fd/1); answers a code with no "#" on standard error and waits again; refuses with "Couldn't log in: ..."
-  and exit 1; and ends the attempt from its own callback, never through its standard input.
-- gh prints every line of its device flow on standard error and never reads its input; `auth logout` of a login the
-  device flow made prints gh's revoke line and records it in calls.log.
+- claude never ends at its input's end, only at SIGTERM (143), by its own outcome, or, so that a test that failed leaves
+  none on a lane, 900 seconds (LONGEST) after its input's end (the seconds of a file fake-deadline, where there is one),
+  logged "deadline", exit 1; prints the short page, then its prompt with no newline; with BROWSER set, listens on
+  127.0.0.1 for its callback and runs BROWSER with the full page, its input and output on /dev/null, so a page writer
+  reaches the channel only through its parent's own output (/proc/$PPID/fd/1); answers a code with no "#" on standard
+  error and waits again; refuses with "Couldn't log in: ..." and exit 1; and ends the attempt from its own callback,
+  never through its standard input, refusing one of another attempt's state or with no code as it refuses a code (the
+  strict side: X26 sent none). `--version` is 2.1.333's, or 2.1.296's under fake-2.1.296; fake-absent is the fake's, a
+  machine without Claude Code.
+- gh prints every line of its device flow on standard error, an empty line first, and never reads its input; `auth
+  logout` of a stored token with the `gho_` prefix, which the device flow gives, prints gh's revoke line and records it
+  in calls.log, and with no login stored, or a --user that is not the stored login, it refuses in gh's words, exit 1.
 
 Run on a machine as `<python> -I <this file> claude|gh <the program's words>`, by the wrappers `programs()` writes, with
 the standard library alone.
@@ -66,6 +71,8 @@ SIGNED_IN = "Login successful."
 SUCCESS_PAGE = "https://platform.claude.com/oauth/code/success?app=claude-code"
 CREDENTIALS = '{"claudeAiOauth": {"accessToken": "fake-access-token-0000"}}\n'
 TERM_STATUS = 143
+ABSENT = "bash: line 1: claude: command not found"
+VERSION = "{release} (Claude Code)"
 LONGEST = 900
 
 DEVICE_PAGE = "https://github.com/login/device"
@@ -90,6 +97,8 @@ NO_CODE = "error connecting to api.github.com\ncheck your internet connection or
 TWO_ACCOUNTS = "unable to determine which account to log out of, please specify `--hostname` and `--user`"
 REVOKED = "✓ Revoked GitHub CLI OAuth token for {login} (github.com)"
 LOGGED_OUT = "✓ Logged out of github.com account {login}"
+NOT_LOGGED_IN = "not logged in to any hosts"
+NOT_THAT_ACCOUNT = "not logged in to github.com account {login}"
 
 DEVICE_FLOW = '"auth login --hostname github.com --git-protocol "*" --web --skip-ssh-key"*'
 LOGOUT = '"auth logout --hostname github.com"|"auth logout --hostname github.com --user "*'
@@ -101,7 +110,8 @@ def programs(folder: Path, python: str) -> dict[str, str]:
     here = folder / "signins.py"
     return {
         "claude": (
-            f'#!/bin/sh\ncase "$1 $2" in\n  "auth login") exec "{python}" -I "{here}" claude "$@" ;;\nesac\n'
+            '#!/bin/sh\ncase "$1 $2" in\n'
+            f'  "auth login"|"--version ") exec "{python}" -I "{here}" claude "$@" ;;\nesac\n'
             f'. "{folder / "fake_claude.sh"}"\n'
         ),
         "gh": (
@@ -172,8 +182,8 @@ class _Callback(http.server.BaseHTTPRequestHandler):
             return
         query = urllib.parse.parse_qs(url.query)
         if not query.get("code", [""])[0] or query.get("state", [""])[0] != self.server.attempt:
-            _note(self.server.log, "callback refused")
             self.send_error(400)
+            self.server.outcome = "refused"
             return
         rejected = _knob(self.server.state, "fake-reject") is not None
         self.send_response(400 if rejected else 302)
@@ -199,30 +209,36 @@ def _serve(listener: _Listener, home: Path, release: str) -> None:
     while listener.outcome is None:
         listener.handle_request()
     _note(listener.log, "callback")
-    if listener.outcome == "rejected":
-        _note(listener.log, "rejected")
+    if listener.outcome in ("rejected", "refused"):
+        _note(listener.log, listener.outcome)
         _err(CALLBACK_REFUSED[release] + "\n")
         os._exit(1)
     _signed_in(home, listener.log, "accepted")
     os._exit(0)
 
 
-def _wait_for_ever(log: Path) -> None:
-    ends = time.monotonic() + LONGEST
+def _wait_for_ever(log: Path, state: Path) -> None:
+    ends = time.monotonic() + _seconds(state, "fake-deadline", LONGEST)
     while time.monotonic() < ends:
         time.sleep(0.5)
     _note(log, "deadline")
     os._exit(1)
 
 
-def claude_login(words: list[str]) -> int:
+def claude(words: list[str]) -> int:
     home = Path(os.environ["HOME"])
     state = home / ".claude" / "fake"
     state.mkdir(parents=True, exist_ok=True)
     log = state / "calls.log"
     _on_term(log)
     _note(log, " ".join(words))
+    if (state / "fake-absent").exists():
+        _err(ABSENT + "\n")
+        return 127
     release = OLD_RELEASE if (state / f"fake-{OLD_RELEASE}").exists() else CLAUDE_RELEASE
+    if words == ["--version"]:
+        _out(VERSION.format(release=release) + "\n")
+        return 0
     no_page = _knob(state, "fake-no-page")
     if no_page is not None:
         _write(2, no_page.decode("utf-8", "replace"))
@@ -249,7 +265,7 @@ def claude_login(words: list[str]) -> int:
         line = sys.stdin.buffer.readline()
         if not line:
             _note(log, "eof")
-            _wait_for_ever(log)
+            _wait_for_ever(log, state)
         code, hash_, rest = line.decode("utf-8", "replace").strip().partition("#")
         if not hash_ or not code or not rest:
             _note(log, "invalid")
@@ -313,16 +329,21 @@ def gh_logout(words: list[str], state: Path, log: Path) -> int:
     if (state / "fake-two-accounts").exists() and user is None:
         _err(TWO_ACCOUNTS + "\n")
         return 1
-    login = user or (_knob(state, "fake-login") or b"molecule").decode().strip()
     token = state / "fake-token"
     held = (_knob(state, "fake-token") or b"").decode().strip()
+    if not held:
+        _err(NOT_LOGGED_IN + "\n")
+        return 1
+    login = (_knob(state, "fake-login") or b"molecule").decode().strip()
+    if user is not None and user != login:
+        _err(NOT_THAT_ACCOUNT.format(login=user) + "\n")
+        return 1
     if held.startswith("gho_"):
         _err(REVOKED.format(login=login) + "\n")
         _note(log, f"revoked github.com {login}")
     token.unlink(missing_ok=True)
     (state / "fake-source").unlink(missing_ok=True)
-    if held:
-        _err(LOGGED_OUT.format(login=login) + "\n")
+    _err(LOGGED_OUT.format(login=login) + "\n")
     return 0
 
 
@@ -339,7 +360,7 @@ def gh(words: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     program, *words = argv
-    return claude_login(words) if program == "claude" else gh(words)
+    return claude(words) if program == "claude" else gh(words)
 
 
 if __name__ == "__main__":
