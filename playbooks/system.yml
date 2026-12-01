@@ -2,11 +2,12 @@
 # The new engine's system play: one machine's system layer, converged by its layer-1 child, which writes the one host's
 # inventory (named by the machine's identity), the configuration and the variables, and starts this play
 # (docs/architecture/engine.md §16.10). Today's three system roles, as they stand and under today's tags, after the
-# opening tasks of the guest play today's product runs: the wait, the base's check by raw, the facts, cloud-init's
-# wait and root's temporary directory, copied here as they stand (tests/unit/test_aw_layer1_play.py holds the two
-# equal). Then Tailscale's package, where it is the VPN, by the role's entry system under the tag tailscale, and never
-# in an image. Under the tag image alone, an image's part instead: the image entries of common and dev_tools. Nothing
-# here prompts, reports or calls a vendor: the sign-ins, layer 2 and the VPN's join are the engine's own.
+# opening tasks of the guest play today's product runs: the wait, the base's check by raw, the facts, cloud-init's wait
+# and root's temporary directory, copied here as they stand (tests/unit/test_aw_layer1_play.py holds the two equal).
+# Then Tailscale's package, where it is the VPN, by the role's entry system under the tag tailscale, and never in an
+# image; and under common's part, the page writer Claude's sign-in hands claude. Under the tag image alone, an image's
+# part instead: the image entries of common and dev_tools. Nothing here prompts, reports or calls a vendor: the
+# sign-ins, layer 2 and the VPN's join are the engine's own.
 #
 # Every task this play reaches calls a state module of ansible.builtin, or is a command, shell or raw with its reason
 # listed (tests/unit/test_aw_layer1_ratchet.py), so that the product needs no Galaxy collection.
@@ -274,6 +275,19 @@
         name: tailscale
         tasks_from: system
       tags: [tailscale]
+
+    # The page writer Claude's sign-in hands claude as its BROWSER, which writes the page claude gives it to claude's
+    # own output: one fixed file, root's, under common's part, never a sign-in's (docs/architecture/engine.md §16.10).
+    - name: Put Claude's sign-in page writer on the machine
+      ansible.builtin.copy:
+        dest: /usr/local/bin/aw-signin-page
+        content: |
+          #!/bin/sh
+          printf '\n%s\n' "$1" > "/proc/$PPID/fd/1"
+        owner: root
+        group: root
+        mode: "0755"
+      tags: [common]
 
     # An image's part of the system layer (engine.md §16.10, "An image"), run under the tag image alone and never in a
     # converge (never): the image entries of common and dev_tools as they stand, each imported so that the tag reaches
