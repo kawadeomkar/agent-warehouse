@@ -124,42 +124,47 @@ folder's removal. `tests/unit/test_aw_job.py` holds it all, each state made by a
 reads `lost` with nothing written after it, a child that outlives its killed run holds no lock, and the record is
 unlinked while the drop holds the folder's lock.
 
-**The text log: `textlog.py`.** Each run writes one plain-text log, a listener of its job's events registered before
-the live view: `<LOG_DIR>/<stamp>-<verb>[-<part>].log`, the stamp the run's start (`YYYYMMDD-HHMMSS`, as
-`tools/run-logged` names today's), the verb a row of the table whose run is a job, and the part one of the values of a
-pattern that is no machine's (deploy's `--only`, login's `--only`) or `check`, so that no word a person typed as a name
-becomes a file's (`name`). The folder is made where it is missing and kept at mode 0700; the file is made new at 0600,
-never through a link, and a second run of a verb in the same second takes the next free name (`-2.log`). Its first
-line names the job and its command; then each event is one line a line of its text, with its time, its kind, its
-machine by its name (the record's `names` and `making`, a first event's `name`, a join's: never a stand-in where a
-name is known; a join says the identity it joins) and what it carries; and a line of the program's own for what the
-ladder keeps off the terminal (the loop's own reports: `attached.py`'s `_unsaid`). Each line is written whole with one
-`os.write`, so it is on disk through any end of the process, `os._exit` and a kill among them; the descriptor is no
-child's. A log that cannot be made or written is said once on standard error, and the run goes on without it: the
-listener never raises. The record's `log` names the file. Where it goes (`logs(home, run)`): `LOG_DIR` as the
-environment gives it (`RunWords`), a relative one from the folder the run started in; `LOG_DIR` empty, no text log for
-a run at a terminal and the job's own folder for a detached one, which nobody could follow otherwise; not set, a
-checkout's `.logs/` where the fleet's home is the checkout's own, as today's justfile has it, and the state folder's
-`logs/` for the installed program and for a home `AGENT_WAREHOUSE_HOME` names, a test's among them. `runs.run` opens
-it once the run's locks are taken, after the prune, and closes it once the run has ended; a run whose ladder never
-began, and so left no job, leaves no log either.
+**The text log: `textlog.py`.** Each run writes one plain-text log, a listener of its job's events registered before the
+live view: `<LOG_DIR>/<stamp>-<verb>[-<part>].log`, the stamp the run's start (`YYYYMMDD-HHMMSS`, as `tools/run-logged`
+names today's), the verb a row of the table whose run is a job, and the part one of the values of a pattern that is no
+machine's (deploy's `--only`, login's `--only`) or `check`, so that no word a person typed as a name becomes a file's
+(`name`). The folder is made where it is missing and kept at mode 0700; the file is made new at 0600, never through a
+link, and a second run of a verb in the same second takes the next free name (`-2.log`). Its first line names the job
+and its command; then each event is one line a line of its text, with its time, its kind, its machine by its name (the
+record's `names` and `making`, a first event's `name`, a join's: never a stand-in where a name is known; a join says the
+identity it joins) and what it carries; and a line of the program's own for what the ladder keeps off the terminal (the
+loop's own reports: `attached.py`'s `_unsaid`). Each line is written whole with one `os.write`, so it is on disk through
+any end of the process, `os._exit` and a kill among them; the descriptor is no child's. A log that cannot be made or
+written is said once on standard error, and the run goes on without it: the listener never raises. The record's `log`
+names the file. Where it goes (`logs(home, run)`): `LOG_DIR` as the environment gives it (`RunWords`), a relative one
+from the folder the run started in; `LOG_DIR` empty, no text log for a run at a terminal and the job's own folder for a
+detached one, which nobody could follow otherwise; not set, a checkout's `.logs/` where the fleet's home is the
+checkout's own, as today's justfile has it, and the state folder's `logs/` for the installed program and for a home
+`AGENT_WAREHOUSE_HOME` names, a test's among them. A `LOG_DIR` given that lies in another home's places is refused
+(`paths.another_home`, by the file system's identity: the installed program's config, state or data folder, for a run
+whose home is not that program's, the deepest place that holds it deciding), so that a checkout's run never writes in
+that program's `state/logs/` nor prunes its logs there: it is refused as a link is, below, in one sentence that names
+this fleet's own logs folder, and the run goes on with no log. `runs.run` opens it once the run's locks are taken, after
+the prune, and closes it once the run has ended; a run whose ladder never began, and so left no job, leaves no log
+either.
 
 **The prune: `prune.py`.** When a run that writes a log starts, `prune(log_dir, jobs_dir, retention)` deletes what is
-older than `LOG_RETENTION_DAYS` (14 where it is not set; a value that is no whole number prunes nothing and says so),
-as `find -mtime +<days>` counts it, and three kinds of thing alone: a file at `LOG_DIR`'s top named as a log is
-(`LOG_NAME`, today's `[0-9]*-*.log`), never a link, and only where `LOG_DIR` is itself a folder: `runs.run` holds it
-to be one (textlog's `_kept`, never a link) before the prune, and a `LOG_DIR` that is a link has nothing in it pruned
-and the run no log; a job's folder, named by a job's ID, a directory and never a link, whose lock is free
-(`lock_held`), aged by its end, else its record's last change (a run killed outright), else the folder's own (a folder
-a drop could not empty, which has no record), the age read first and the lock only of a job old enough, so another
-run's `create`, whose lock is taken without waiting, never meets the prune's; and the short-lived directory that job's run
-left (`rundir.py`'s, which nothing else removes once its run was killed), only where the record names one of its form,
-`aw-run-<that job's ID>-…`, a directory, this account's. A job whose lock is held is a run that lives and is never
-pruned, whatever its age; one whose lock cannot be read is said by its ID and kept, never read as free. A log and a
-job's folder are held, before they go, to be entries of `LOG_DIR` and the jobs folder by their real paths, and a run's
-directory to be of its job's name and this account's, so the vault's key file, `client.yml` and the
-fleet's folder, which lie outside every one of them, are never reached, whatever a record says. Today's MCP server
-prunes its own jobs at a fixed 14 days (`lib/claude_vm/mcp/server.py`); this prune is the new engine's.
+older than `LOG_RETENTION_DAYS` (14 where it is not set; a value that is no whole number prunes nothing and says so), as
+`find -mtime +<days>` counts it, and three kinds of thing alone: a file at `LOG_DIR`'s top named as a log is
+(`LOG_NAME`, today's `[0-9]*-*.log`), never a link, and only where `LOG_DIR` is itself a folder: `runs.run` holds it to
+be one (textlog's `_kept`, never a link, never another home's) before the prune, and a `LOG_DIR` that is a link or
+another home's has nothing in it pruned and the run no log, its jobs pruned still; a job's folder, named by a job's ID,
+a directory and never a link, whose lock is free (`lock_held`), aged by its end, else its record's last change (a run
+killed outright), else the folder's own (a folder a drop could not empty, which has no record), the age read first and
+the lock only of a job old enough, so another run's `create`, whose lock is taken without waiting, never meets the
+prune's; and the short-lived directory that job's run left (`rundir.py`'s, which nothing else removes once its run was
+killed), only where the record names one of its form, `aw-run-<that job's ID>-…`, a directory, this account's. A job
+whose lock is held is a run that lives and is never pruned, whatever its age; one whose lock cannot be read is said by
+its ID and kept, never read as free. A log and a job's folder are held, before they go, to be entries of `LOG_DIR` and
+the jobs folder by their real paths, and a run's directory to be of its job's name and this account's, so the vault's
+key file, `client.yml` and the fleet's folder, which lie outside every one of them, are never reached, whatever a record
+says. Today's MCP server prunes its own jobs at a fixed 14 days (`lib/claude_vm/mcp/server.py`); this prune is the new
+engine's.
 
 **`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
 (`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its

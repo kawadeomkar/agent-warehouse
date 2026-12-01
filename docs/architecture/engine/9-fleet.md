@@ -51,8 +51,12 @@ and may publish, nor in the state folder, which can be made again and which a cl
 at the top of `.aw/`, and for the installed program in the data folder, never in the config folder that people keep
 in a public repository. Any other home keeps its key at its top, `<home>/vault-key`: a person who names a home
 chooses where its key lives. A home inside the installed program's state folder is refused, naming
-`AGENT_WAREHOUSE_HOME` (or the `fleet_home` that named it), since a cleanup may remove it. What a person backs up is
-`fleet/` and, apart from it, the key.
+`AGENT_WAREHOUSE_HOME` (or the `fleet_home` that named it), since a cleanup may remove it. `another_home(path, home)`
+says which of the installed program's config, state or data folders a path lies in, by `inside`, where that folder is
+not the home's own: the deepest of those and the home's root, state folder and key's folder that holds the path
+decides, the home's own on a tie, so a home that holds the installed folders (`HOME` itself) keeps its own state
+folder and not theirs. A run's `LOG_DIR` there is refused (16.8). What a person backs up is `fleet/` and, apart from
+it, the key.
 
 **No cleanup reaches the key.** Only `paths.py` and `vaultkey.py` name the key file, `vault-key` (an option such as
 `--vault-key-file` is not its name). Outside `fleet/` no module names `paths.KEY` or `paths.OWN`, no removal

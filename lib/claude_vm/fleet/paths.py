@@ -268,6 +268,20 @@ def _same(a: Path, b: Path) -> bool:
     return inside(a, b) and inside(b, a)
 
 
+def another_home(path: str | os.PathLike[str], where: Home, environ: Mapping[str, str] | None = None) -> Path | None:
+    """The folder of another home's that path lies in, by `inside`: the installed program's config, state or data
+    folder, where it is not where's own. The deepest of those and where's root, state folder and key's folder that holds
+    path decides, where's own on a tie; None where that is where's own or none holds path. It only reads."""
+    config, state, data = installed(environ)
+    places = [(where.root, True), (where.state, True), (where.key_file.parent, True)]
+    places += [(config, False), (state, False), (data, False)]
+    holding = [(len(_real(Path(os.path.abspath(f))).parts), own, f) for f, own in places if inside(path, f)]
+    if not holding:
+        return None
+    _, own, folder = max(holding, key=lambda each: each[:2])
+    return None if own else folder
+
+
 def _derived(
     root: Path, how: str, environ: Mapping[str, str], named: str, program: Path, pointer: Path | None = None
 ) -> Home:

@@ -192,6 +192,31 @@ def test_a_release_is_told_by_the_data_folder_it_sits_in_whatever_xdg_data_home_
     assert paths.sitting(data / "releases") is None
 
 
+def test_another_home_is_the_installed_program_s_folder_a_path_lies_in_and_never_the_home_s_own(tmp_path) -> None:
+    """Card C42 (X48's X8 and X9: a checkout's LOG_DIR in the installed program's state/logs/ pruned that program's
+    log). For a checkout's home, a path in the installed program's config, state or data folder is another home's, by
+    the file system's identity, a link's too; the deepest place that holds a path decides, so a home that holds the
+    installed folders (HOME itself, as a test's home is) keeps its own state folder and not theirs; and for the
+    installed program's own home none of its folders is another's."""
+    config, state, data = _installed(tmp_path)
+    environ = _environ(tmp_path)
+    program = _checkout(tmp_path / "checkout")
+    checkout = paths.home(program, environ)
+    for folder in (config, state, data):
+        assert paths.another_home(folder / "logs", checkout, environ) == folder
+    for own in (checkout.state / "logs", program / ".logs", tmp_path / "elsewhere"):
+        assert paths.another_home(own, checkout, environ) is None
+    state.mkdir(parents=True)
+    (tmp_path / "linked").symlink_to(state)
+    assert paths.another_home(tmp_path / "linked" / "logs", checkout, environ) == state
+    user = paths.home(program, _environ(tmp_path, **{VARIABLE: str(tmp_path / "user")}))
+    assert paths.another_home(state / "logs", user, environ) == state
+    assert paths.another_home(user.state / "logs", user, environ) is None
+    installed = paths.home(_release(data), environ)
+    for folder in (config, state, data):
+        assert paths.another_home(folder / "logs", installed, environ) is None
+
+
 @pytest.mark.parametrize("folder", ["releases", "checkouts"])
 def test_a_home_in_the_data_folder_s_releases_or_checkouts_is_refused(tmp_path, folder) -> None:
     """review/code/D18.md, finding 6: aw install replaces a release's folder, and a cleanup removes a checkout's
