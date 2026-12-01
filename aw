@@ -11,7 +11,8 @@
 #
 # install_env is install's one home: what just install does to the environment, from uv.lock, and git's pre-commit
 # hook, as just init puts it. It runs in three cases and no other: by itself, once, where the checkout's own
-# environment does not exist yet, which no run can be under way from (said on standard error, before the program);
+# environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
+# the folder it has one in where only XDG_DATA_HOME moved it);
 # for aw install --lock, which writes uv.lock and needs no environment; and for --install-env, the one word of the
 # launcher's own, which aw install's run passes it as a child that carries its job's marker (AGENT_WAREHOUSE_JOB). It
 # never installs into a virtualenv of your own unasked: where one lacks the packages, the program names aw install.
@@ -217,7 +218,21 @@ pick
 case $kind in
 managed)
   if ! [ -x "$python" ]; then
-    printf '%s\n' "This checkout has no Python environment yet: it is made first, from uv.lock, as $(program) install makes it." >&2
+    # The one the checkout has where XDG_DATA_HOME is unset, which a moved XDG_DATA_HOME leaves behind: said with both
+    # folders, before another is made.
+    kept=
+    if [ -n "${XDG_DATA_HOME:-}" ]; then
+      kept=$(cd "$checkout" && XDG_DATA_HOME='' tools/env-run --which)
+      kept=${kept#managed }
+      if [ "$kept" = "$python" ] || ! [ -x "$kept" ]; then
+        kept=
+      fi
+    fi
+    if [ -n "$kept" ]; then
+      printf '%s\n' "This checkout's own Python environment is in ${kept%/bin/python}, but XDG_DATA_HOME names another folder for it, ${python%/bin/python}, which has none yet: one is made there first, from uv.lock, as $(program) install makes it; leave XDG_DATA_HOME unset to run the one it has." >&2
+    else
+      printf '%s\n' "This checkout has no Python environment yet: it is made first, from uv.lock, as $(program) install makes it." >&2
+    fi
     (install_env) >&2
     if ! [ -x "$python" ]; then
       printf '%s\n' "error: uv made no Python at $python: run $(program) install again, and read what it says" >&2
