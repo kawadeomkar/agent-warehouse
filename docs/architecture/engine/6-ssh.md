@@ -119,7 +119,9 @@ so a password or a code is never in a word, a variable or a file: the VM user's 
 root step where sudo asks sends ahead of its own input on a held child's, sudo's alone ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). Its standard output is read a line at a time under
 `Limits`: a bound for one line, one for the whole, a deadline, and a time to say anything at all, and, where the caller
 sets one (`lines`, none by default), a bound on its lines; its standard error is kept to a fixed size, its first
-`said` bytes, and read to its end so the child never blocks on it, a line at a time as it comes (`_Said`). On a breach the child's group is killed, its `ProxyCommand` with it. The result is
+`said` bytes, and read to its end so the child never blocks on it, a line at a time as it comes (`_Said`); where it
+outlives the child, held open by a process in a session of its own, its reading ends `SAID_GRACE` (1 s) after the
+child, and `said` is what was kept by then, a part line with it. On a breach the child's group is killed, its `ProxyCommand` with it. The result is
 `Done(status, lines, said)`, or `Cut` (a line past its bound, more than the whole, more lines than its bound, a line
 with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255), each line and `said` made
 plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, held equal by the test: a line of 16
@@ -182,9 +184,11 @@ way and returns a `Held`: `send(line)` writes one line to the child's open stand
 there; `write(data)` writes bytes as they are, never a `Secret` or text, what follows a line once the child has
 answered it; `feed(given)` writes a command's own input as `run` takes one, bytes, text or a `Secret`, revealed only
 there, which follows sudo's password once the command runs; `lines()` yields what the child prints while it runs, a line at a time
-under the same bounds; `errors()` yields what it says on its standard error while it runs, a line at a time, plain,
-the lines of the bytes `said` keeps, the line that reaches that bound cut there, and the end's `said` is those lines
-whole, read or not: Claude Code asks its second question there, and gh prints its device code there; `read(size)` gives at most that many bytes of an output that is no lines, a tar stream, as
+under the same bounds; `errors()` yields what it says on its standard error, a line at a time, plain, from the
+child's start, those not yet read first: the lines of the bytes `said` keeps, the line that reaches that bound cut
+there, and the end's `said` is their join, stripped, read or not; it runs to the stream's end, which `result()` ends
+`SAID_GRACE` after the child, so it is read beside `result()`, not before it: Claude Code asks its second question
+there, and gh prints its device code there; `read(size)` gives at most that many bytes of an output that is no lines, a tar stream, as
 they come, its caller's bounds holding it, and is never mixed with `lines()`; `close()` closes its standard input; `end()` ends its group, `SIGTERM` and then `SIGKILL`;
 `result()` reads what is left and says how it ended. Its deadline is the caller's; the run's end ends every held child
 through the registry of `children.py`. `forward(job, target, specs, env, started, deadline=)` is a held `ssh` with
@@ -296,8 +300,10 @@ name, ssh's other names among them, which this machine's own `ssh -G` reads as t
 long home, its lines and its forward's carrying `ControlPath=none`, nothing refused; no secret in a word or a
 variable; each bound's result, a 255 after output with its lines and no more, and nothing left in the process table;
 a held child's lines while it runs and a line sent later; on a stand-in machine, a held child's standard error read
-a line at a time while it runs, the end's `said` the same bounded text, a line past the bound cut, and none where it
-says nothing; a forward's far end word for word, its standard input a pipe
+a line at a time while it runs, each before the next is said, the end's `said` the same bounded text, a line past
+the bound cut and given at once, none where it says nothing, and, where a process in a session of its own holds it
+open past the command's end, `said` what was kept by then, a part line with it, for a call and a held child alike; a
+forward's far end word for word, its standard input a pipe
 that takes nothing sent, and, on a stand-in machine (`tests/unit/aw_machine.py`), nothing of it left on either side
 long before its deadline once its pipe is closed, its `ssh` ended or its run killed with SIGKILL; the route's mark, one of three, through the hop only with a hop and none on the host,
 carried by `dataclasses.replace`, and no command line made of a machine's `Target` unmarked; and four rules by scans:
