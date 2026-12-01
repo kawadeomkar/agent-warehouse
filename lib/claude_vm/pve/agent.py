@@ -8,11 +8,13 @@ which takes nothing but what ipaddress.IPv4Address parses as one address that a 
 multicast, broadcast or the reserved range, and never "192.0.2.7" with a newline and a ProxyCommand after it, which
 would be a directive of its own in an SSH config. Of two good addresses on the card it takes the first, as today.
 
-wait_for_address() polls the agent, as today's product polls network-get-interfaces, pausing longer each time up to
-today's five seconds, until the card has such an address, within a deadline, and stops at once where waiting cannot
-help: a token without the agent's privilege (Denied, at the first 401 or 403), a VM that is not running (NotRunning,
-which is never waited on), a VM whose configuration turns no guest agent on (NoAgent, whose sentence names the setting
-that does), and a certificate that is not the host's (Unverified, or the transport's Untrusted). The agent not
+wait_for_address() reads the VM's configuration first, and then polls the agent, as today's product polls
+network-get-interfaces, pausing longer each time up to today's five seconds, until the card has such an address, within
+a deadline, and stops at once where waiting cannot help: a VM whose configuration turns no guest agent on, its agent key
+absent or off (NoAgent, whose sentence names the setting, before the agent is asked: Proxmox answers an agent turned off
+as one not started yet), a token without the agent's privilege (Denied, at the first 401 or 403), a VM that is not
+running (NotRunning, which is never waited on), and a certificate that is not the host's (Unverified, or the transport's
+Untrusted). The agent not
 answering yet, an answer with no such address, an answer of another shape, a poll that ran out of time, and a
 connection refused or reset - pveproxy restarting, the computer's network coming back, as likely seconds after a start
 as a node's 595 is - are "not yet". Each poll is held to what is left of the deadline and to the longest one agent
@@ -26,13 +28,13 @@ Standard library only; asyncio is imported by the coroutine that runs on it.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .. import checks, proxmox
 from ..vendors.transport import TimedOut, Unreachable, Untrusted
-from .answers import Interfaces, ProxmoxError
-from .client import Proxmox, Refused
+from .answers import Interfaces, ProxmoxError, VmConfig
+from .client import NoAgent, Proxmox, Refused
 
 if TYPE_CHECKING:
     import asyncio
@@ -106,11 +108,10 @@ async def wait_for_address(
     client: Proxmox, node: str, vmid: int, mac: str, deadline: float, cancelled: asyncio.Event
 ) -> str:
     """The address of the started VM vmid on node, on its network card whose MAC is mac (VmConfig.mac), from its guest
-    agent, polled within deadline seconds (DEADLINE is today's) with a pause between polls (PAUSES). Raises Denied at
-    the first 401 or 403, NotRunning at once for a VM that is not running, NoAgent at once for one with no guest agent
-    configured, Unverified (or Untrusted) at once for a certificate that is not the host's, NoAddress at the deadline,
-    and asyncio.CancelledError once cancelled is set, the run stopping, between polls or during one. A connection
-    refused or reset is not yet, said in NoAddress where it was the last poll's."""
+    agent, polled within deadline seconds (DEADLINE) once its configuration, read first, turns one on. Raises NoAgent
+    before the agent is asked where it does not, Denied at the first 401 or 403, NotRunning at once, Unverified (or
+    Untrusted) at once, NoAddress at the deadline, and asyncio.CancelledError once cancelled is set. A refusal, or a
+    connection refused or reset, is not yet, said in NoAddress where it was the last poll's."""
     import asyncio
 
     if not isinstance(client, Proxmox):
@@ -118,23 +119,38 @@ async def wait_for_address(
     if not isinstance(cancelled, asyncio.Event):
         raise TypeError("cancelled is the run's asyncio.Event")
     wanted, seconds = _mac(mac), _seconds(deadline)
+
+    def configuration(bound: float) -> VmConfig:
+        return client.config(node, vmid, deadline=bound)
+
+    def interfaces(bound: float) -> Interfaces:
+        return client.agent_interfaces(node, vmid, bound)
+
     end = time.monotonic() + seconds
     pauses = iter(PAUSES)
     said = ""
+    configured = False
     while True:
         if cancelled.is_set():
             raise asyncio.CancelledError(f"the run is stopping: VM {vmid}'s address is no longer waited for")
         left = end - time.monotonic()
         if left <= 0:
             raise NoAddress(vmid, wanted, seconds, said)
-        found, met = await _poll(client, node, vmid, left, cancelled)
-        if found is not None:
-            got = address(found, wanted)
-            if got is not None:
-                return got
-            said = "the last poll: its agent answered, with no IPv4 address on that card"
-        elif not isinstance(met, TimedOut) or not said:
-            # A poll that ran out of time keeps what an earlier one met: the deadline may have come during it.
+        if not configured:
+            read, met = await _poll(client, configuration, vmid, left, cancelled)
+            if read is not None:
+                _configured(read)
+                configured = True
+                continue
+        else:
+            found, met = await _poll(client, interfaces, vmid, left, cancelled)
+            if found is not None:
+                got = address(found, wanted)
+                if got is not None:
+                    return got
+                said = "the last poll: its agent answered, with no IPv4 address on that card"
+        # A poll that ran out of time keeps what an earlier one met: the deadline may have come during it.
+        if met is not None and (not isinstance(met, TimedOut) or not said):
             said = f"the last poll: {met}"
         pause = min(next(pauses, PAUSES[-1]), end - time.monotonic())
         if pause > 0:
@@ -144,18 +160,24 @@ async def wait_for_address(
                 pass
 
 
-async def _poll(
-    client: Proxmox, node: str, vmid: int, left: float, cancelled: asyncio.Event
-) -> tuple[Interfaces | None, Refused | TimedOut | Unreachable | None]:
-    """One poll of the agent, in a thread, held to left seconds and to the client's agent_call_most: what it reported,
-    and None; or None, and what the poll met where Proxmox refused it, it ran out of time, or its connection was refused
-    or reset (Unreachable, but never Untrusted, a certificate that does not verify). Denied, NotRunning, NoAgent,
-    Unverified and every other error pass as they are. Where cancelled is set first, asyncio.CancelledError: the
-    thread ends within its bound, sooner where its caller closes the client, and its answer is not read."""
+def _configured(config: VmConfig) -> None:
+    """NoAgent, naming the VM's agent setting, where its configuration turns no guest agent on."""
+    if not config.agent:
+        setting = config.values.get("agent")
+        raise NoAgent(config.vmid, None if setting is None else str(setting))
+
+
+async def _poll[Asked](
+    client: Proxmox, ask: Callable[[float], Asked], vmid: int, left: float, cancelled: asyncio.Event
+) -> tuple[Asked | None, Refused | TimedOut | Unreachable | None]:
+    """One read, ask(bound) in a thread, bound left seconds and the client's agent_call_most at most: what it read, and
+    None; or None, and what it met where Proxmox refused it, it ran out of time, or its connection was refused or reset
+    (Unreachable, never Untrusted). Every other error passes as it is. Where cancelled is set first,
+    asyncio.CancelledError: the thread ends within its bound, sooner where its caller closes the client, unread."""
     import asyncio
 
     bound = min(left, client.agent_call_most)
-    poll = asyncio.ensure_future(asyncio.to_thread(client.agent_interfaces, node, vmid, bound))
+    poll = asyncio.ensure_future(asyncio.to_thread(ask, bound))
     stop = asyncio.ensure_future(cancelled.wait())
     try:
         await asyncio.wait({poll, stop}, return_when=asyncio.FIRST_COMPLETED)

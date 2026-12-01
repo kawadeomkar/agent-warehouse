@@ -61,8 +61,12 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   with nothing sent. No lock is held across the request, so a call made while another asks it waits for nothing but
   its own request, within its own deadline: two first calls at once, two VMs' first polls, may each ask it.
 - **What an answer is, by its status alone.** A 401 or a 403 is `Denied`, never by its words, since Proxmox names a VM
-  in its reasons ("VM 4013 is not running"); a workflow stops at it, since it holds for every VM. A 3xx is an answer,
-  never followed, and so is every other status but a 200: `Refused`, with its status and Proxmox's reason, the status
+  in its reasons ("VM 4013 is not running"); a workflow stops at it, since it holds for every VM. Proxmox VE 9.2 says
+  `401 Authentication failed!`, its body empty, for a wrong, expired or regenerated secret and for a user disabled or
+  past its own `expire`, and `401 No ticket` for no token. A check made in a task, a resize's
+  `Datastore.AllocateSpace`, is taken at the call and ends the task `403 Permission check failed (<path>,
+  <privileges>)`: `follow` reads those words as `Denied` too, naming the path and the privileges (`IN_TASK_DENIED`).
+  A 3xx is an answer, never followed, and so is every other status but a 200: `Refused`, with its status and Proxmox's reason, the status
   line's words that the transport's `Answer` carries, made one line of plain text. A 200 that is not Proxmox's JSON, or
   lacks what its record cannot be without, is `Malformed`. The transport's own errors pass as they are.
 - **A certificate that is not what the host keeps** - the transport's `Untrusted`, anchor or none, and the pin's
@@ -83,8 +87,9 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
 - **The reads**, each returning a frozen record of `answers.py`, built by a plain parsing function there:
   `resources(kind)` (`/cluster/resources` of a `vm`, `storage` or `node`: Proxmox's schema takes no `pool`, which its
   answer names but a request may not ask for, and no row reads the SDN's zones), `pool(poolid)` (its comment and
-  members), `config(node, vmid, nic)` (with its `digest`, its identity, the SMBIOS UUID, through
-  `proxmox.smbios_uuid`, and the MAC of `nic` through `proxmox.net_mac`), `current(node, vmid)` (the VM's own state
+  members), `config(node, vmid, nic, deadline)` (with its `digest`, its identity, the SMBIOS UUID, through
+  `proxmox.smbios_uuid`, the MAC of `nic` through `proxmox.net_mac`, and `agent`, whether its `agent` key turns a guest
+  agent on, read from either form: `1`, `enabled=1,fstrim_cloned_disks=1`), `current(node, vmid)` (the VM's own state
   now), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
   `task_status(node, upid)` and `task_log(node, upid)`, `storages(node)` and `bridges(node)` (as `init` asks them
   today), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query)` for the reads `status`
@@ -95,11 +100,20 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   answer nested deeper than `MOST_DEPTH` (100), which no answer of Proxmox's is, is `Malformed`, never a
   `RecursionError`: `json.loads`, in C, lets one reach past Python's recursion limit.
 - **"Gone" is no error of the client's.** A read of a VM that is not there is `Refused`, Proxmox's 500 naming its
-  configuration's file: a workflow knows a VM is gone from `resources("vm")`, never from those words.
+  configuration's file: a workflow knows a VM is gone from `resources("vm")`, never from those words. The host's words
+  for what is not there are kept as constants beside the refusals, read through the client by the workflows that say
+  them, each as Proxmox VE 9.2 said it in experiment 6: `NO_POOL` (`500 pool '<pool>' does not exist`), `NO_CONFIG`
+  (`500 Configuration file 'nodes/<node>/qemu-server/<vmid>.conf' does not exist`, for a token with `VM.Audit` on
+  `/vms`; a token without it is `Denied` for that VM, as for one outside its pool, so that nothing takes a VM for gone
+  from a `Denied`), `NO_HISTORY` (a new VM's `rrddata`, `500 RRD error: ...: No such file or directory`: no history yet)
+  and `ALREADY_RUNNING` (a start of a running VM, taken at the call and failed in its task, `VM <vmid> already
+  running`, the start a lost run sent).
 - **Held before anything is sent.** Every name and ID that goes into a path is held to the form Proxmox gives it (a
   node, a pool, a VMID from 100, a UPID, an ACL path, a network card, a path below the API with no `.` or `..` part
   and no query), so that none can reach another path or a query; so is every value a write sends (a VM's name, a disk
-  and its size, a tag, a digest).
+  and its size, a tag, lowercase alone, since Proxmox reads a tag back lowercased under the datacenter's default tag
+  style, so a tag the engine writes is the one it reads back; a digest, `DIGEST`, exactly 40 lowercase hex characters,
+  the schema's `maxLength: 40`, which `answers.config` reads a configuration's by too).
 - **The writes, each sent once.** The transport sends no request but a `GET` twice, and one that left with no answer is
   its `Unknown`, passed as it is: a workflow settles it by reading the VM again, never by sending the write again.
   `clone(node, source, newid, name, pool, full, storage, description)` clones into the pool, a full clone by default,
@@ -155,13 +169,21 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   written, never escaped. Both lines read a path by one function, `_config_path`, as Proxmox reads it (ended at its
   first `?` or `#`, decoded whole, one last newline dropped, then its trailing `/`s), which the fleet's end and the
   syntax-tree scan call too.
-- **Proxmox's refusals of a write, typed.** Proxmox answers each with a 500, so its words tell them apart, each held
-  equal to the fake's constant, which experiment 6 corrects: `DigestMismatch`; `Locked` (a clone, a deletion or a backup
-  holds the VM, with Proxmox's word for the lock, or another task held its configuration's file longer than a write
-  waits, the lock `file`), which a workflow may try again - from a clone, its source's, at the call and in its task;
-  and a clone's `Exists`, whose VMID is
-  taken, at the call or in its task in any of Proxmox's three sentences (the file exists; the new VM's lock timed out
-  while another run's clone holds it; a container or another node's VM holds it). On `Exists` the workflow asks for the
+- **Proxmox's refusals of a write, typed.** Proxmox answers each with a 500, at the call or in the write's task, so its
+  words tell them apart, one function reading both (`_refusal`), each held equal to the fake's constant and to what a
+  Proxmox VE 9.2 host said in experiment 6 (VE 9.2.21, 2026-11-22). `DigestMismatch`, `checksum mismatch (file change by
+  other user?)`: at the call for a `PUT` of the configuration, the client's one configuration write; in the task for a
+  configuration `POST` or a resize whose digest is stale by its task's end. `Locked`, `VM is locked (<lock>)`: at the
+  call for a configuration write, in the task for a start and a resize, each taken at the call; and `file`, where the
+  VM's configuration file was held longer than its task waits, which the host gave a clone's new VM one second and a
+  power task ten: a shutdown or a stop sent within seconds of a start's end can fail so, and is sent again by the
+  workflow that sent it, never by the client, which sends a write once - from a clone, its source's, at the call and in
+  its task. A clone's `Exists`, whose VMID is taken, at the call (`unable to create VM <newid>: config file already
+  exists`, also where the token cannot see the VM there) or in its task: the loser of two clones racing for one VMID
+  fails after a second on the new VM's file lock, never with "already exists", and the VMID is the winner's either
+  way; the third sentence, a container's or another node's VM's, was not on the host and stays the source's reading
+  (`create_and_lock_config`). A clone's UPID names its source's VMID, not the new VM's, so `answers.task` takes the
+  new VM's from the call, never from a UPID. On `Exists` the workflow asks for the
   next free VMID again, and nothing is ever deleted at the VMID asked for, which on a host would be the VM of the run
   that came first. The new VM is proved by reading its own configuration once its task has ended, never by an ID a call
   returned. The engine's own clone joins the pool only when its task ends, so until then a write to it is `Denied`.
@@ -172,7 +194,7 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `community.proxmox` takes it: its worker logged a warning and went on (a person's template with `iothread` on another
   controller logs one at its start). Its status then holds how many (`warnings`) and the last lines of its log
   (`lines`), for the workflow to say. A task still running at the deadline is `TaskTimedOut`; one that ended otherwise
-  is `Exists` or `Locked` as above, else `TaskFailed` with Proxmox's error and the last lines of its log, each one line
+  is `Exists`, `Locked`, `DigestMismatch` or `Denied` as above, else `TaskFailed` with Proxmox's error and the last lines of its log, each one line
   of plain text. The log is read once the task has ended, each page held to what is left of the same deadline and
   `stop` read before it, and it never decides the outcome: the task's end is Proxmox's answer, already read, and its
   lines a courtesy. Where they cannot be read in that time, a read of them fails, or the run stops, a success is
@@ -243,9 +265,12 @@ of a configuration's write to one row, and the fake and the harness to no privil
 deadline)`, asks what the VM's agent reports of its network cards (`network-get-interfaces`, `VM.GuestAgent.Audit`) on a
 transport of its own, whose reads wait `AGENT_READ` (10 s) where every other read waits 30, since Proxmox asks the VM
 before it answers. Its connections are pinned as the client's others are. It answers an `Interfaces` record; a VM
-that is not running is `NotRunning`, and one whose configuration turns no guest agent on `NoAgent` (Proxmox says so
-before whether it runs), each told by Proxmox's words on its 500 as the writes' refusals are, read as Proxmox's whole
-sentence and never found within its words, where a VM's could be; an agent that does not answer yet is `Refused`. The agent runs inside the VM, so
+that is not running is `NotRunning`, and one whose configuration has no `agent` key at all `NoAgent` (Proxmox says
+`No QEMU guest agent configured` for that alone, before whether it runs), each told by Proxmox's words on its 500 as
+the writes' refusals are, read as Proxmox's whole sentence and never found within its words, where a VM's could be; an
+agent that does not answer yet is `Refused`, `QEMU guest agent is not running`, which Proxmox VE 9.2 says after three
+seconds of an agent turned on and not started, and at once of a VM whose configuration says `agent: 0`: no wait can tell
+the two apart, so the wait reads the configuration first (below). The agent runs inside the VM, so
 all it reports is the VM's to choose: of its answer the record keeps each card's name and MAC and each address's
 address, type and prefix where each is a plain value, and nothing the VM nests deeper.
 
@@ -254,13 +279,17 @@ address, type and prefix where each is a plain value, and nothing the VM nests d
   what `ipaddress.IPv4Address` parses as one address a card answers at, never `0.0.0.0`, multicast, broadcast, the
   reserved range, or an address with a newline and a `ProxyCommand` after it. Of two good addresses on the card it
   takes the first, as today. An answer of any other shape is no address, never an error.
-- `wait_for_address(client, node, vmid, mac, deadline, cancelled)` is a coroutine that polls the agent, each poll the
+- `wait_for_address(client, node, vmid, mac, deadline, cancelled)` is a coroutine that reads the VM's configuration
+  first and raises `NoAgent` at once, its sentence naming the VM's `agent` setting, where the key is absent or off (`0`,
+  or `enabled=0` in its long form), with no call to the agent sent; a VM of the engine's meets it only where a person
+  turned the agent off, since the settings call writes `agent: enabled=1`. A read that is refused, runs out of time or
+  meets a connection refused or reset is not yet, and is made again. Only then does it poll the agent, each read the
   blocking client in a thread, held to what is left of the deadline and to the longest one agent call usefully runs
   (the client's `agent_call_most`, `AGENT_READ` and `pin.CONNECT`: 15 s), with pauses growing to today's five seconds
   (`PAUSES`; `DEADLINE`, 300 s, is today's 60 polls), until the card has an address. A new client's first poll asks
   the version within the same bound. It stops at once where waiting cannot help - `Denied` at the first 401 or 403,
   `NotRunning` for a VM that is not running, at the first poll or the first after it stopped, `NoAgent` for one with
-  no guest agent configured, whose sentence names the `agent` setting that turns one on, and `Unverified` (or the
+  no `agent` key, whose sentence names the `agent` setting that turns one on, and `Unverified` (or the
   transport's `Untrusted`) for a certificate that is not the host's. A connection refused or reset, the transport's
   `Unreachable`, is not yet, as a node's 595 is: pveproxy restarting, or the computer's network coming back, seconds
   after a start. At the deadline it raises `NoAddress`, which says what the last poll met. It ends with
@@ -438,7 +467,11 @@ token may not make is `Denied` by the fake as Proxmox refuses it: a clone into t
 `Exists` at the call and in each of the three sentences of a task, through the fake's `clone-race`, with no `DELETE` in
 its request log; two `edit_config` calls that both land, and a writer that always loses raising after three tries;
 `Locked` while a deletion or a clone holds the VM, by a configuration's file lock, and from a clone's task its
-source's; a clone whose answer a tunnel of the test's own cuts, `Unknown` with one request in the fake's log; a failed
+source's; each refusal where experiment 6's host said it - a start and a resize of a VM a backup holds `Locked` from
+their task, a resize whose digest went stale by its task's end `DigestMismatch`, one by a token without
+`Datastore.AllocateSpace` `Denied` from its task with the path and the privilege, a clone's UPID naming its source
+and its `Task` the new VM, a tag with a capital and a digest of 41 characters refused with nothing sent, and the host's
+words for a pool, a VM and a history that are not there and for a start of a running VM (`test_aw_pve_reads.py`); a clone whose answer a tunnel of the test's own cuts, `Unknown` with one request in the fake's log; a failed
 task with its log, one that ended with warnings a success with its warnings' lines (the fake's `task-warn`), one past
 its deadline, each poll held to what is left of it; a log that cannot be read once its task ended - each of the
 transport's errors and the client's, a host that holds it past the deadline, no deadline left, and the run stopping as
@@ -474,8 +507,9 @@ and warnings apart by match the fake's constants; and no error of a write or a r
 token's secret where Proxmox's words echo it. `tests/unit/test_aw_pve_agent.py` runs the wait against the fake in the
 same way, with what a VM's agent reports planted as its root would make it say: an agent that fails its first two
 polls; one that never answers, ended at the deadline and not later; a token without the agent's privilege, `Denied`
-with one request made; a stopped VM, and one that stops while it is waited for; a VM with no guest agent configured,
-`NoAgent` with one request made; a connection refused or reset, not yet, and a certificate that is not the host's, at
+with one request made; a stopped VM, and one that stops while it is waited for; a VM whose configuration turns no
+agent on (no `agent` key, running or not, `0`, `enabled=0`), `NoAgent` by name with no call to the agent, and one
+turned on in either form waited on; a connection refused or reset, not yet, and a certificate that is not the host's, at
 once; the agent's own connection pinned, another CA's certificate and another fingerprint each `Unverified` with no
 request of its; each poll held to `agent_call_most`, and a new client's first, the version included, to the wait's
 deadline; a poll a stopping run left on a host that holds it, ended within its bound with one request sent once the
