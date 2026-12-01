@@ -45,7 +45,9 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 from claude_vm.guest import remote
+from claude_vm.schema.printer import said
 from claude_vm.schema.rules import CONFIGURE_ROLES
+from claude_vm.schema.words import Line
 from claude_vm.secret import struck_all
 from claude_vm.ssh import runner
 
@@ -159,9 +161,10 @@ def not_run(found: remote.NotRun, account: str, password: remote.Password | None
         return f"nothing ran as root on the machine: {found.said}"
     if password is not None and password.refused:
         return f"sudo on the machine did not take {account}'s password, the vault's vm_password: {found.said}"
-    return (
-        f"sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give it:"
-        " set vm_password there"
+    return said(
+        "sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give it:"
+        " {vault} puts it",
+        {"account": account, "vault": Line("vault", {"name": "vm_password"})},
     )
 
 

@@ -807,8 +807,9 @@ line that answers it, exit 1. In the run, the live view made first:
   standard input alone, never on a command's line, in a file or in what is said (its forms struck, and it is on the
   job's redaction list); a sudo that asks none is reached by `sudo -n` alone and the password is never sent. A
   `NotRun` is the step's failure, in layer 2's sentence (`step.not_run`): where the VM's sudo asks and no password is
-  held, its sudo step fails saying that the vault holds no `vm_password` to give it, and the VM is saved and deleted
-  unreleased, as below. The save stays the VM user's, never root's.
+  held, its sudo step fails saying that the vault holds no `vm_password` to give it and naming the command that puts
+  it (`aw vault vm_password`, through the printer), and the VM is saved and deleted unreleased, as below. The save
+  stays the VM user's, never root's.
   **Every end that keeps a VM whose units the pause stopped starts them again**, in reverse: a save that fails, a
   Ctrl-C during the save or the release, a release or a stop that fails, and a body ended at once. A VM this run
   started is stopped again first, and only a VM still running is resumed; a VM stopped, by that or by a stop sent
@@ -910,7 +911,9 @@ VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one a
 never asked; the OAuth client exchanged, and half of one; a sudo that asks with no password held, saved and deleted
 unreleased, said with what is missing; on a stand-in whose sudo asks, the sudo step, the pause and the release's root
 commands through `sudo -S` with the vault's `vm_password`, a VM so kept resumed the same way, the password in no word
-or variable of any child, file of the machines, event or text log, and with a sudo that asks none `sudo -n` alone;
+or variable of any child, file of the machines, event or text log, and on the job's redaction list, and with a sudo
+that asks none `sudo -n` alone; two VMs side by side, the first to settle refusing the password while the other, which
+the run started, reaches its sudo step, the other's password still its own, sent and taken, and that VM released;
 `destroy_release: false` said with what stays; the release's stage alone, with the save off; and a Ctrl-C during each
 release step and during its pause, a stop that fails after the release, and a body ended at once after the pause, the
 VM kept with Remote Control started again and no warning of work never awaited; none started again after a stop has
