@@ -120,8 +120,10 @@ root step where sudo asks sends ahead of its own input on a held child's, sudo's
 `Limits`: a bound for one line, one for the whole, a deadline, and a time to say anything at all, and, where the caller
 sets one (`lines`, none by default), a bound on its lines; its standard error is kept to a fixed size, its first
 `said` bytes, and read to its end so the child never blocks on it, a line at a time as it comes (`_Said`); where it
-outlives the child, held open by a process in a session of its own, its reading ends `SAID_GRACE` (1 s) after the
-child, and `said` is what was kept by then, a part line with it. On a breach the child's group is killed, its `ProxyCommand` with it. The result is
+outlives the child, held open by a process the `ssh`'s `ProxyCommand` left on this computer (a helper of a person's
+own jump, or a `ControlPersist` master that an `ssh -v` in it forked into a session of its own; the hop's, at `INFO`,
+holds none, by OpenSSH 9.6p1 on a lane; what the command leaves on the machine keeps the `ssh` itself running instead),
+its reading ends `SAID_GRACE` (1 s) after the child, and `said` is what was kept by then, a part line with it. On a breach the child's group is killed, its `ProxyCommand` with it. The result is
 `Done(status, lines, said)`, or `Cut` (a line past its bound, more than the whole, more lines than its bound, a line
 with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255), each line and `said` made
 plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, held equal by the test: a line of 16
@@ -301,8 +303,9 @@ long home, its lines and its forward's carrying `ControlPath=none`, nothing refu
 variable; each bound's result, a 255 after output with its lines and no more, and nothing left in the process table;
 a held child's lines while it runs and a line sent later; on a stand-in machine, a held child's standard error read
 a line at a time while it runs, each before the next is said, the end's `said` the same bounded text, a line past
-the bound cut and given at once, none where it says nothing, and, where a process in a session of its own holds it
-open past the command's end, `said` what was kept by then, a part line with it, for a call and a held child alike; a
+the bound cut and given at once, none where it says nothing, and, where a process a person's `ProxyCommand` left in a
+session of its own holds it open past the `ssh`'s end, `said` what was kept by then, a part line with it, for a call and
+a held child alike; a
 forward's far end word for word, its standard input a pipe
 that takes nothing sent, and, on a stand-in machine (`tests/unit/aw_machine.py`), nothing of it left on either side
 long before its deadline once its pipe is closed, its `ssh` ended or its run killed with SIGKILL; the route's mark, one of three, through the hop only with a hop and none on the host,

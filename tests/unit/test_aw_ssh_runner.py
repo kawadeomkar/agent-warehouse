@@ -1628,13 +1628,15 @@ PAST_SAID = (
     "printf 'one\\n\\033[31mred\\033[0m\\n' >&2; printf '%0100d\\n' 0 >&2; read -r go; printf 'late\\n' >&2;"
     " printf 'done\\n'"
 )
-# One that says a line and a part line on its standard error and leaves a process in a session of its own, its words
-# marked, that holds the command's standard error open past its end, to the file released (a minute at most); the
-# command prints its last once that process has made the file named apart in its session.
-OUTLIVES = (
-    "printf 'one\\ntw' >&2; python3 -c \"import os, time; os.setsid(); open('{apart}', 'w').close();"
-    " any(os.path.exists('released') or time.sleep(0.1) for _ in range(600))\" {marker} </dev/null >/dev/null &"
-    " i=0; while [ ! -e {apart} ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; printf 'done\\n'"
+# One that says a line and a part line on its standard error and prints its last.
+SAYS_PART = "printf 'one\\ntw' >&2; printf 'done\\n'"
+# A ProxyCommand of a person's own that leaves a process on this computer in a session of its own, its words marked,
+# holding the ssh's standard error, which it was handed, to the file released (a minute at most), and answers as an
+# SSH server first does.
+LEAVES = (
+    'python3 -c "import os, time; os.setsid();'
+    " any(os.path.exists('{released}') or time.sleep(0.1) for _ in range(600))\" {marker} </dev/null >/dev/null &"
+    " printf 'SSH-2.0-OpenSSH_9.6\\r\\n'"
 )
 
 
@@ -1723,18 +1725,21 @@ def test_a_held_child_that_says_nothing_on_its_standard_error_gives_no_line(tmp_
     assert asyncio.run(held()) == ([], runner.Done(0, ("done",), ""))
 
 
-def test_standard_error_held_open_past_the_command_s_end_gives_what_was_kept_by_then(
-    tmp_path, engine_guard, made
-) -> None:
-    """A process in a session of its own may hold a command's standard error open past the command's end: SAID_GRACE
-    after the command, said is what was kept by then, a part line with it, for a call and a held child alike, and
-    errors() gave the same lines, so that no line errors() gave is missing from the result (§16.6)."""
+def test_standard_error_held_open_past_the_ssh_s_end_gives_what_was_kept_by_then(tmp_path, engine_guard, made) -> None:
+    """What the ssh's ProxyCommand leaves on this computer holds the ssh's standard error past the ssh's end, which ssh
+    hands it: a person's own jump's helper, or a ControlPersist master an ssh -v in it forks into a session of its own
+    (OpenSSH 9.6p1 on a lane; the hop's, at INFO, holds none, and what a command leaves on the machine keeps the ssh
+    itself running). SAID_GRACE after the ssh, said is what was kept by then, a part line with it, for a call and a held
+    child alike, and errors() gave the same lines, so that no line errors() gave is missing from the result (§16.6)."""
     alpha = _alpha(tmp_path, engine_guard)
     marker = _marker()
-    command = ["sh", "-c", OUTLIVES.format(marker=marker, apart="held-apart")]
+    released = tmp_path / "released"
+    jump = {"ProxyCommand": LEAVES.format(released=released, marker=marker)}
+    target = aw_machine.target(alpha, routed_as="own", given=jump)
+    command = ["sh", "-c", SAYS_PART]
 
     async def held() -> tuple[list[str], runner.Result]:
-        child = await runner.hold(made, aw_machine.target(alpha), command, dict(os.environ), deadline=60)
+        child = await runner.hold(made, target, command, dict(os.environ), deadline=60)
         try:
             errors = child.errors()
             first = await _next(errors)
@@ -1745,12 +1750,12 @@ def test_standard_error_held_open_past_the_command_s_end_gives_what_was_kept_by_
 
     try:
         read, result = asyncio.run(held())
-        ran = _run(made, aw_machine.target(alpha), ["sh", "-c", OUTLIVES.format(marker=marker, apart="run-apart")])
+        ran = _run(made, target, command)
         holding = len(_by_argv(marker))
     finally:
-        (alpha.home / "released").touch()
+        released.touch()
     _gone(marker)
-    assert holding == 2, "both processes holding standard error outlived their commands"
+    assert holding == 2, "both processes holding the ssh's standard error outlived it"
     assert (read, result) == (["one", "tw"], runner.Done(0, ("done",), "one\ntw")), (read, result)
     assert ran == result, ran
 
