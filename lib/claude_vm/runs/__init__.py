@@ -155,9 +155,9 @@ def run(draft: Draft, body: Body) -> int:
 def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     """The prune, then the run's text log, for a run that writes one: LOG_DIR's, or a detached run's own in its job's
     folder where LOG_DIR is empty or its verb gave no logs (then with no prune). LOG_DIR is held to be a folder of its
-    own (textlog's _kept: never a link) before anything in it is pruned: one that is refused has nothing in it pruned
-    and gets no log, and the jobs are pruned still. What could not be done is said on standard error, and the run goes
-    on. at_a_terminal: whether the run is at a terminal, the draft's attached where it is not given."""
+    own (textlog's _kept: never a link, never another home's) before anything in it is pruned: one refused has nothing
+    in it pruned and gets no log, and the jobs are pruned still. What could not be done is said on standard error, and
+    the run goes on. at_a_terminal: whether the run is at a terminal, the draft's attached where it is not given."""
     from claude_vm.runs import prune, textlog
 
     if at_a_terminal is None:
@@ -174,7 +174,7 @@ def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     folder = logs.folder
     if folder is not None:
         try:
-            textlog._kept(folder)
+            textlog._kept(folder, logs.refused)
         except Exception as error:  # a LOG_DIR refused is pruned through never, and the run goes on with no log
             print(f"warning: no text log for this run: {error}", file=sys.stderr)
             for said in prune.prune(None, draft.jobs_dir, logs.retention).said:

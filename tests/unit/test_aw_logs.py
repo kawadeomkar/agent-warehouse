@@ -5,15 +5,17 @@ is a job, from a part its pattern holds and never a machine's name; the folder k
 0600, never through a link; LOG_DIR empty leaving a job's folder and no log for a run at a terminal, and a detached
 run's log in its job's folder; a run through runs.run writing its log and pruning first; a prune that deletes an old
 log, an old ended job, a lost one with the directory its run left and a folder with no record, and keeps a live job of
-any age, a link and whatever is not named as a log or a job; with LOG_RETENTION_DAYS=0 and every time set back a year,
-the home's vault-key, client.yml and fleet/ byte for byte as they were, whatever a record names; `aw logs` listing
-newest first and saying a lost job without changing its record; `aw logs <job>` printing its log and `--save` its path;
-`--follow`, at a terminal (aw_kit's aw_at_a_terminal), printing each line as the job writes it and ending with the job,
-its outcome and each machine's; a Ctrl-C there ending the follow with 130 and the job running on; an ID that is not
-sixteen hex digits refused; emit handing every listener the event whatever one before it raised; the record keeping the
-names given at create; and the loop's own reports going to the log. Every job another process holds is made by a Python
-of its own (CHILD), never by the test's, which would hold its lock for the test's life. What `aw logs` imports is
-tests/unit/test_aw_cli_imports.py's.
+any age, a link and whatever is not named as a log or a job; a checkout's LOG_DIR in the installed program's
+state/logs/, named relative or whole, refused in one sentence, that program's month-old log and job kept byte for byte
+and the run going on, its jobs pruned still, where a LOG_DIR outside every home gets its log and its prune; with
+LOG_RETENTION_DAYS=0 and every time set back a year, the home's vault-key, client.yml and fleet/ byte for byte as they
+were, whatever a record names; `aw logs` listing newest first and saying a lost job without changing its record; `aw
+logs <job>` printing its log and `--save` its path; `--follow`, at a terminal (aw_kit's aw_at_a_terminal), printing each
+line as the job writes it and ending with the job, its outcome and each machine's; a Ctrl-C there ending the follow with
+130 and the job running on; an ID that is not sixteen hex digits refused; emit handing every listener the event whatever
+one before it raised; the record keeping the names given at create; and the loop's own reports going to the log. Every
+job another process holds is made by a Python of its own (CHILD), never by the test's, which would hold its lock for the
+test's life. What `aw logs` imports is tests/unit/test_aw_cli_imports.py's.
 """
 
 from __future__ import annotations
@@ -29,8 +31,9 @@ from pathlib import Path
 
 import harness
 import pytest
-from aw_kit import aw_at_a_terminal, run_aw
+from aw_kit import aw_at_a_terminal, run_aw, run_launcher
 from harness import REPO
+from test_aw_install_checkout import NO_GIT_CONFIG, _checkout, _uv
 
 from claude_vm import runs
 from claude_vm.fleet import paths
@@ -43,6 +46,7 @@ from claude_vm.schema.words import EXITS, VERBS
 IDENTITY = "agent-warehouse-4c4c4544-0042-3510-8051-b4c04f4e4b33"
 OTHER = "agent-warehouse-4c4c4544-0042-3510-8051-b4c04f4e4b34"
 YEAR = 366 * 86400
+MONTH = 30 * 86400
 # A run in a Python of its own: it makes its job, with a text log in the folder it is given ("-" for no text log, ""
 # for LOG_DIR empty), emits its first stage, says its ID, and then, unless it is to be lost, says each line it is sent
 # ("say <text>") until "end" or the end of its input, and ends with its machine's end and its own.
@@ -404,6 +408,56 @@ def test_a_linked_log_dir_is_refused_before_anything_in_it_is_pruned_and_its_tar
         jobs.drop(made)
     assert sorted(path.name for path in target.iterdir()) == [old_log.name]
     assert old_log.read_text() == "a run of last year\n"
+
+
+@pytest.mark.parametrize("named", ["relative", "whole", "outside every home"])
+def test_a_checkout_s_log_dir_in_the_installed_program_s_state_is_refused_and_that_program_s_logs_kept(
+    home, tmp_path, jobs_dir, log_dir, named
+) -> None:
+    """Card C42, from X48's X8 and X9: a checkout's run with LOG_DIR the installed program's state/logs/, named from the
+    folder it starts in or whole, wrote its log there, and its prune deleted a month-old log of that program's. Such a
+    LOG_DIR is refused as a link is: one sentence naming this fleet's own logs folder, no log, nothing there written or
+    pruned, this fleet's jobs pruned still, and the run goes on. The installed program's places are made by its own
+    writers (CHILD) at the home AGENT_WAREHOUSE_HOME would give for its config folder, in the test's own HOME."""
+    config, state, _ = paths.installed()
+    theirs = paths.home(REPO, {**os.environ, paths.VARIABLE: str(config)})
+    assert theirs.state == state
+    _ran(paths.jobs_dir(theirs), paths.logs_dir(theirs))
+    for path in state.rglob("*"):
+        _back(path, MONTH)
+    before = _everything(state)
+    assert any(name.startswith("logs/") and name.endswith("-deploy.log") for name in before), before
+    old = jobs.Job(jobs_dir / _ran(jobs_dir, log_dir))
+    _rewrite(old, ended=time.time() - YEAR)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere_log = elsewhere / "20251007-203015-deploy.log"
+    elsewhere.mkdir()
+    elsewhere_log.write_text("a run of last year\n")
+    _back(elsewhere_log)
+    given = {
+        "relative": os.path.relpath(paths.logs_dir(theirs), home),
+        "whole": str(paths.logs_dir(theirs)),
+        "outside every home": str(elsewhere),
+    }[named]
+    env = {"PYTHON": sys.executable, **_uv(tmp_path), **NO_GIT_CONFIG, "LOG_DIR": given, "LOG_RETENTION_DAYS": "0"}
+    ran = run_launcher("install", home=home, launcher=_checkout(tmp_path, "co") / "aw", cwd=home, env=env)
+    assert ran.returncode == EXITS["done"], ran.stderr
+    [made] = [job for job in jobs.listed(jobs_dir) if job.read().get("verb") == "install"]
+    assert made.read()["outcome"] == "succeeded"
+    assert not old.folder.exists(), "a run whose LOG_DIR is refused prunes the jobs all the same"
+    said = [line for line in ran.stderr.splitlines() if not line.startswith("aw drives the fleet in ")]
+    if named == "outside every home":
+        assert said == ["uv stand-in says on stderr: sync"]
+        assert Path(made.read()["log"]).parent == elsewhere and not elsewhere_log.exists()
+    else:
+        folder = home.resolve() / given if named == "relative" else paths.logs_dir(theirs)
+        assert said == [
+            f"warning: no text log for this run: LOG_DIR {folder} is inside {state}, another fleet's: nothing is"
+            f" written or pruned there, and this fleet's own logs go to {log_dir} where LOG_DIR is unset",
+            "uv stand-in says on stderr: sync",
+        ]
+        assert made.read()["log"] is None and elsewhere_log.exists()
+    assert _everything(state) == before
 
 
 def test_a_prune_reads_a_job_s_age_before_its_lock_and_never_tries_a_young_one_s(jobs_dir, monkeypatch) -> None:
