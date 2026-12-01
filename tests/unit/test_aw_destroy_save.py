@@ -30,7 +30,7 @@ from test_aw_routes import _set
 
 from claude_vm import proxmox
 from claude_vm.engine import destroy, fleet, routes
-from claude_vm.fleet import hosts, paths
+from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import export
 from claude_vm.hosts.model import Request
 from claude_vm.pve import agent
@@ -88,14 +88,14 @@ class Stand:
     monkeypatch: pytest.MonkeyPatch
     machines: list[Machine] = dataclasses.field(default_factory=list)
 
-    def on(self, vmid: int, name: str, **given: object) -> Machine:
+    def on(self, vmid: int, name: str, service: str = SERVICE, **given: object) -> Machine:
         """A stand-in named name made VM vmid, its key filed in the product's known-hosts file, Remote Control running
         under this file's systemctl, and its record written again for its new SMBIOS UUID."""
         made = machine(self.root, name, **given)
         planted(self.fake.base, vmid, made)
         _record(self.fake, vmid, name=name)
         filed(made, Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
-        self.monkeypatch.setattr(destroy, "UNITS", str(_remote_control(made)))
+        self.monkeypatch.setattr(destroy, "UNITS", str(_remote_control(made, service)))
         self.machines.append(made)
         ssh_stand_in(self.root, self.machines)
         return made
@@ -125,15 +125,17 @@ def short() -> Iterator[Path]:
     shutil.rmtree(directory, ignore_errors=True)
 
 
-def _remote_control(made: Machine) -> Path:
-    """made's Remote Control, its path unit and its service, running under the stand-in systemctl: the units' folder."""
+def _remote_control(made: Machine, service: str = SERVICE) -> Path:
+    """made's Remote Control, its path unit and its service (service's), running under the stand-in systemctl: the
+    units' folder."""
+    named = (f"{service}.path", f"{service}.service")
     (made.bin / "systemctl").unlink()
     _executable(made.bin / "systemctl", SYSTEMCTL)
     units = made.system / "etc" / "systemd" / "system"
     units.mkdir(parents=True, exist_ok=True)
-    (units / UNITS[0]).write_text(f"[Path]\nPathExists={made.home}/.claude\n")
-    (units / UNITS[1]).write_text("[Service]\nExecStart=/bin/true\n")
-    for words in (["daemon-reload"], ["start", UNITS[0]], ["start", UNITS[1]]):
+    (units / named[0]).write_text(f"[Path]\nPathExists={made.home}/.claude\n")
+    (units / named[1]).write_text("[Service]\nExecStart=/bin/true\n")
+    for words in (["daemon-reload"], ["start", named[0]], ["start", named[1]]):
         env = {**os.environ, "STAND_IN": str(made.home)}
         subprocess.run([str(made.bin / "systemctl"), *words], env=env, check=True)
     (made.home / "systemctl.log").unlink()
@@ -245,6 +247,20 @@ def test_a_destroy_saves_a_stand_in_s_two_sessions_as_they_were_then_deletes_it(
     assert _systemctl(alpha) == [("stop", UNITS[0], True), ("stop", UNITS[1], True)]
     assert (folder / "projects" / VM_FOLDER / "memory" / "MEMORY.md").is_file()
     _fed(heard)
+
+
+@GNU
+def test_remote_control_is_paused_by_the_unit_its_setting_names(fake, stand, job, heard, tmp_path):
+    """claude_code_remote_control_service set (rc-alpha): the pause script is given that unit, read through
+    remote_control.unit as code and the handoff read it (card G40), and stops its path unit and service as root."""
+    where = paths.home(REPO)
+    expect = overrides.read(where, "pve").fleet.digest
+    overrides.set(where, "claude_code_remote_control_service", "rc-alpha", "pve", expect)
+    alpha = stand.on(ALPHA, "alpha", service="rc-alpha")
+    _sessions(alpha.home)
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved") == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    assert _systemctl(alpha) == [("stop", "rc-alpha.path", True), ("stop", "rc-alpha.service", True)]
 
 
 @pytest.mark.parametrize("sent", ["not an archive", "part way"])
