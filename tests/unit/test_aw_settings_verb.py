@@ -457,18 +457,27 @@ def test_today_s_secrets_are_refused_and_the_value_never_said(capsys, name) -> N
 
 
 @pytest.mark.parametrize(
-    ("name", "value"),
+    ("name", "value", "says"),
     [
-        ("vm_default_name", GITHUB),
-        ("vm_default_name", f"x{TOKENS['lab2']}x"),
-        ("vm_cores", GITHUB),
-        ("tailscale_advertise_tags", '["\\x' + format(ord(GITHUB[0]), "02x") + GITHUB[1:] + '"]'),
+        ("vm_default_name", GITHUB, "is"),
+        ("vm_default_name", f"x{TOKENS['lab2']}x", "holds"),
+        ("vm_default_name", f" {TOKENS['lab2']} ", "holds"),
+        ("vm_cores", GITHUB, "is"),
+        ("tailscale_advertise_tags", '["\\x' + format(ord(GITHUB[0]), "02x") + GITHUB[1:] + '"]', "holds"),
     ],
-    ids=["equal", "within", "before its type", "spelt with YAML's escapes"],
+    ids=["equal", "within", "with spaces", "before its type", "spelt with YAML's escapes"],
 )
-def test_a_value_that_holds_a_secret_the_vault_holds_is_refused_never_said(capsys, name, value) -> None:
-    err = _refused(capsys, _fleet(), "a secret the vault holds", name=name, value=value)
-    assert GITHUB[1:] not in err and TOKENS["lab2"] not in err
+def test_a_value_that_holds_a_secret_the_vault_holds_is_refused_never_said(capsys, name, value, says) -> None:
+    """Said "is" where the value is a secret and "holds" where it holds one (X46), and since a value given with --value
+    is in the shell's history whatever is refused, that is said, with the way that takes a secret off the command line:
+    never the value, nor which secret it holds."""
+    sentence = f"that value {says} a secret the vault holds, so {name} would hold it in the clear"
+    err = _refused(capsys, _fleet(), sentence, name=name, value=value)
+    assert GITHUB[1:] not in err and TOKENS["lab2"] not in err and "github_token" not in err
+    assert err.endswith(
+        "not written. It was not printed, but your shell's history may keep it: take it out there. A secret is put in"
+        " the vault with aw vault <name>, which never takes it on the command line\n"
+    ), err
 
 
 @pytest.mark.parametrize(

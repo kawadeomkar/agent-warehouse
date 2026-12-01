@@ -106,7 +106,8 @@ and no shard, no `-m engine` and no gate runs one (`tests/unit/test_aw_guards.py
 Most of the new engine's code runs in the test's own process, so that process is guarded as a run is.
 `engine_guard`, a fixture of the kit's that no test asks for, holds every test the `engine` marker selects, and no
 other, from setup to teardown: `HOME` and the XDG folders in the test's own home, the directory `aw_home` names
-`AGENT_WAREHOUSE_HOME`; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
+`AGENT_WAREHOUSE_HOME`, and `XDG_RUNTIME_DIR` a folder at 0700 beside it (`aw_kit.runtime`), where `aw vault`'s
+document goes; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
 `tailscale`, `gh` and `claude` (`harness._desktop`), and for its `ssh`, `ansible-playbook` and login keychain, macOS's
 `security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; every variable removed but
 `harness.PASSED_ON`'s names, the locale's, the kit's own and pytest's `PYTEST_CURRENT_TEST`; and `socket.getaddrinfo`

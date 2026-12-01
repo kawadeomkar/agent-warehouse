@@ -264,7 +264,11 @@ run** is `start_detached(argv, env, answer)`'s, the one child started before any
 `--detach` (`detached.py`, below): unmarked, since it makes its own job and marks its own children, in a session of its
 own, its standard input `/dev/null`, the signals at their defaults, its standard output and error both `answer`, the
 pipe its starter reads, and nothing else open, a lock's descriptor refused by the lock's name before anything starts;
-entered in no registry, since it is no child of a run's.
+entered in no registry, since it is no child of a run's. **A guard** is `start_guard(argv, env, end)`'s, a child that
+outlives its starter however that ends, SIGKILL included: unmarked, in a session of its own, so that no terminal stops
+it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
+alone holds, which the kernel closes when the starter is gone, its standard output and error `/dev/null`, the signals at
+their defaults and nothing else open, a lock's descriptor refused; in no registry. `aw vault`'s is the one ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine

@@ -58,7 +58,7 @@ from claude_vm.hosts import model
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
-from claude_vm.secret import Secret
+from claude_vm.secret import MARK, Secret
 from claude_vm.tui import screen
 
 type _Lines = list[list[tuple[str, str]]]
@@ -125,7 +125,11 @@ AGENT_REFUSED = (
 )
 # What a write says: a value that would put a secret in the clear, a vault it cannot hold the value against, the
 # shell's history, a value already written, and how the file is written.
-IN_THE_CLEAR = "that value is a secret the vault holds, so {name} would hold it in the clear: not written"
+IN_THE_CLEAR = "that value {is_or_holds} a secret the vault holds, so {name} would hold it in the clear: not written"
+IN_HISTORY = (
+    ". It was not printed, but your shell's history may keep it: take it out there. A secret is put in the vault with"
+    " {vault}, which never takes it on the command line"
+)
 VAULT_SHUT = "the vault cannot be opened, so the value cannot be held against the secrets it holds: nothing was written"
 HISTORY = ". The value given was not used or printed, but your shell's history keeps it"
 ALREADY = "{file} sets it already: nothing was written"
@@ -163,6 +167,10 @@ EDIT_HEAD = (
 
 class _Refused(Exception):
     """A read that cannot be made: its sentence, said as the run's error."""
+
+
+class _InTheClear(_Refused):
+    """A value that holds a secret the vault holds: IN_THE_CLEAR."""
 
 
 def _relative(home: paths.Home, path: Path) -> str:
@@ -701,14 +709,19 @@ def _hunted(read: Read) -> tuple[Secret, ...]:
     )
 
 
+def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: Sequence[Secret]) -> None:
+    """_InTheClear where texts hold a secret the vault holds, saying "is" where one of whole is one, else "holds"."""
+    if overrides.holds_a_secret(texts, held):
+        equal = any(each.struck(text) == MARK != text for each in held for text in whole)
+        raise _InTheClear(IN_THE_CLEAR.format(is_or_holds="is" if equal else "holds", name=row.name))
+
+
 def _typed(read: Read, row: registry.Row, given: str, held: Sequence[Secret]) -> object:
     """given as row's value (overrides.typed), refused where it holds a secret the vault holds: looked for in the text
     first and again in the value it parses to, which YAML's escapes could spell another way. Never says it back."""
-    if overrides.holds_a_secret([given], held):
-        raise _Refused(IN_THE_CLEAR.format(name=row.name))
+    _in_the_clear(row, [given], [given], held)
     value = overrides.typed(row, given, environ=read.environ)
-    if overrides.holds_a_secret(overrides.strings(value), held):
-        raise _Refused(IN_THE_CLEAR.format(name=row.name))
+    _in_the_clear(row, overrides.strings(value), [value] if isinstance(value, str) else [], held)
     return value
 
 
@@ -781,7 +794,10 @@ def write(run: Any, *, name: str, value: str, host: str | None = None, json: boo
             history = HISTORY if where in (VAULT, FILE) else ""
             raise _Refused(_why_not(read, name, why, where) + history)
         file, digest = _file(read, layers, row)
-        typed = _typed(read, row, value, _hunted(read))
+        try:
+            typed = _typed(read, row, value, _hunted(read))
+        except _InTheClear as refused:
+            raise _Refused(str(refused) + said(IN_HISTORY, {"vault": Line("vault", {"name": PLACEHOLDER})})) from None
         after = overrides.set(read.home, name, typed, read.host, digest, environ=read.environ)
     except REFUSALS as refused:
         return _refusal(refused)

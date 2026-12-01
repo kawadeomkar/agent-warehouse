@@ -457,6 +457,8 @@ def test_the_home_is_the_tests_own_and_so_are_home_and_the_xdg_folders(home, aw_
     assert home == aw_home == tmp_path / "aw-home" and home.is_dir()
     for name in (paths.VARIABLE, "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
         assert Path(os.environ[name]).is_relative_to(home), name
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    assert runtime == aw_kit.runtime(home) and runtime.parent == tmp_path and (runtime.stat().st_mode & 0o777) == 0o700
     # The engine's own resolver, in this process, finds the fleet there.
     where = paths.home(REPO)
     assert where.root == home and paths.state(where).is_relative_to(home) and paths.key_file(where).is_relative_to(home)
@@ -1240,10 +1242,20 @@ def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch)
     for name in ("SSH_AUTH_SOCK", "GH_TOKEN", "GIT_CONFIG_GLOBAL", "ANSIBLE_HOME", "PYTHONPATH", "CLAUDE_CONFIG_DIR"):
         monkeypatch.setenv(name, "/developer/own")
     env = environment(home)
-    kit = {paths.VARIABLE, "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "BROWSER"}
+    kit = {
+        paths.VARIABLE,
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_STATE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+        "BROWSER",
+    }
     assert [name for name in env if name not in PASSED_ON | kit and not name.startswith("LC_")] == []
     assert env[paths.VARIABLE] == env["HOME"] == str(home)
-    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER"})
+    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER", "XDG_RUNTIME_DIR"})
+    assert env["XDG_RUNTIME_DIR"] == str(aw_kit.runtime(home))
 
 
 @pytest.mark.parametrize("tool", [*harness.DESKTOP_TOOLS, *harness.GUARDED_TOOLS, *harness.REFUSED_TOOLS])

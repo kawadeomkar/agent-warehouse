@@ -249,18 +249,20 @@ ROWS: tuple[Row, ...] = (
         id="vault_edit",
         path=(
             "the document `aw vault` opens with no name, `vault.yml` at 0600 in a folder of its own at 0700,"
-            " `aw-vault-<pid>-<random>`, in the per-user temporary directory"
+            " `aw-vault-<pid>-<random>`, in the person's runtime folder (`XDG_RUNTIME_DIR`), else `/dev/shm`, else the"
+            " per-user temporary directory"
         ),
         what=(
             "the vault's secrets in the clear, the fleet's or with `--host` that host's token, each under its"
-            " description: the one file that ever holds them so, which on a disk that is not encrypted can outlive"
-            " its deletion"
+            " description: the one file that ever holds them so, which in the temporary directory, on a disk that is"
+            " not encrypted, can outlive its deletion"
         ),
         writer="`aw vault` (fleet/vault_verb.py's `_edited_once`), and the editor it opens on it",
         when="each `aw vault` with no name, while the editor is open",
         removed_by=(
-            "the edit, with its folder, once the editor ends, however it ends; one an `aw` killed meanwhile left, the"
-            " next `aw vault`, once that pid is no process; the secrets go to the vault"
+            "the edit, with its folder, once the editor ends, however it ends; one an `aw` killed meanwhile left, its"
+            " guard, once that `aw` is gone; one whose guard was killed too, the next `aw vault`, once that pid is no"
+            " process, or the person's logout; the secrets go to the vault"
         ),
         sources=(f"{FLEET}vault_verb.py",),
     ),
