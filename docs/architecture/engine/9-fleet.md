@@ -386,7 +386,16 @@ or the place answered with what does not open this vault: no age key, or another
 which age does not tell apart (`WrongKey`, from `sealed.py`'s `NotOpened`). A place that exists and fails is a
 refusal, and nothing after it is tried. A key file named in the fleet's folder, the state folder or the installed
 program's config folder is refused by name (`Misplaced`), by `paths.inside`, and a value that is no path is never
-said, since a key pasted there would be on the screen. Every refusal is a `sealed.Refused`, so a caller catches the
+said, since a key pasted there would be on the screen. **A process that holds the key dumps no core**: before a key
+file is read (`_read`, the one reader) or a key made, `undumpable` sets the process's core limit to none, soft and
+hard (`RLIMIT_CORE`), which its children inherit, the person's editor among them, and on Linux takes away its dumpable
+flag (`PR_SET_DUMPABLE` through `ctypes`), since a `core_pattern` piped to a program (apport, systemd-coredump) is handed
+the core whatever the limit; where either cannot be set, nothing is read or made (`Failed`). A process the flag is off
+in keeps its `/proc/<pid>` entries to root: another process of the person's cannot read its `environ`, `fd`, `cwd` or
+memory, nor trace it, while its `stat`, `status` and `cmdline` stay readable, so `ps` and the run's own reading of the
+process table (`proc.end_under`, `desktop.py`'s start) are unchanged, and a child gets the flag back at its `exec`, so
+a test's reading of a run's children is too; the flag stays off for the rest of the process, a test's own included.
+Every refusal is a `sealed.Refused`, so a caller catches the
 vault's and the key's as one, and exits 1, or 3 from `status`; nothing here reads the terminal, so a run with nobody
 there opens the vault as one at a terminal does.
 `tests/unit/test_aw_fleet_vaultkey.py` holds it, with a vault opened in a child with no terminal and standard input from
@@ -443,7 +452,9 @@ holds (its closed list, or today's `vault_` names), the host's address and the o
 row, made from each machine's name, set by a run), an internal value of today's defaults, a row that may hold a secret,
 one given for one run alone (`--set`) and one that is each machine's own are refused with today's sentence, which names
 `aw vault` where today's named `just vault`, and says a name back only where it is one the program knows. A value is
-typed by `overrides.typed`; before that and after it, a value that holds a secret the vault holds is refused, looked for
+typed by `overrides.typed`; before that and after it, a value that holds a secret the vault holds is refused, said to
+be one where it is one and to hold one otherwise, and with `--value`, which the shell's history keeps whatever is
+refused, the sentence says so and names `aw vault <name>` as the way to put a secret; looked for
 by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
 with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
 identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No refusal says the value back. A file the overrides' reader
@@ -512,12 +523,23 @@ takes one out, and one not there is said.
 `--file` and `--remove`, one of the two, `--list` alone). With no name, and only at a terminal, refused before anything
 is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
 its description, as `name: value`, a secret not set as `name:`, to `vault.yml` at 0600 in a folder of its own that
-`tempfile.mkdtemp` makes, runs the editor on it (vi and vim as `private` gives them, above), and deletes the folder once
-the editor ends, however it ends, any file the editor kept beside the document with it, a SIGTERM or SIGHUP held off
-meanwhile (`editor.held`). The folder is named `aw-vault-<pid>-<random>` for the program's process: an `aw` killed by
-SIGKILL, which no process can catch, leaves it, and each `aw vault` after deletes each such folder that is the person's
-own, at 0700, and whose pid is no process now (`os.kill(pid, 0)`: a pid of another account's, or used again, keeps it,
-so a live run's is never deleted; never by age), and says so; the document as left is held in memory meanwhile. Each
+`tempfile.mkdtemp` makes in the first of `_places`: the person's runtime folder, `XDG_RUNTIME_DIR`, where it is an
+absolute path to a folder at 0700 they own (logind's memory-backed `/run/user/<uid>`, removed at their last logout),
+else `/dev/shm` where they can write there, else the per-user temporary directory (macOS's `TMPDIR`), so that on
+Linux the document is never on a disk, where its deleted blocks outlive it. It runs the editor on it (vi and vim as
+`private` gives them, above), and deletes the folder once the editor ends, however it ends, any file the editor kept
+beside the document with it, a SIGTERM or SIGHUP held off meanwhile (`editor.held`). Before the document is written, a
+guard is started on the folder (`_guard`, through `children.start_guard`, [§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)): a small program of the interpreter's
+own (`GUARD`), in a session of its own, holding the read end of a pipe whose write end this process alone holds, which
+deletes the folder at the pipe's end and at nothing else, and signals no process. The verb closes its end once it has
+deleted the folder, and waits for the guard; an `aw` killed by SIGKILL, which no process can catch, has its end closed
+by the kernel, so the guard deletes the folder at once, not at some later command, while the editor, orphaned, is the
+person's to end, its file gone. A SIGKILL of the guard too leaves the folder, named `aw-vault-<pid>-<random>` for the
+program's process, in the runtime folder until the person's logout or the next `aw vault`, which deletes each such
+folder in each of `_places` that is the person's own, at 0700, and whose pid is no process now (`os.kill(pid, 0)`: a pid
+of another account's, or used again, keeps it, so a live run's is never deleted; never by age), and says so. The
+document as left is held in memory meanwhile, where a Ctrl-\ at the verb's own questions (`[Y/n]` and the hidden read)
+is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. Each
 line is a name, a colon and its value, the text after the colon without the spaces around it, as `settings edit` reads
 its lines; an empty value or a line taken out takes that secret out. A line that is no `name: value`, a name the
 document does not hold (said by its line alone, since the text before a colon may be part of a password pasted there), a
@@ -526,6 +548,6 @@ written to a new folder; once none is refused, its changes to what it showed are
 compare-and-swap on the map last read. Where another command wrote the vault meanwhile (`sealed.Changed`), nothing is
 written: the vault is read again, that is said, and the document is offered again as left, its changes still those made
 to what it first showed, written over the vault as it is then, so the other command's write of another secret is kept;
-`n` writes nothing. The document is the one file that ever holds the values in the clear: on a disk that is not
-encrypted it can outlive its deletion. No tool of the agents' server runs `vault`. `tests/unit/test_aw_vault_verb.py`
+`n` writes nothing. The document is the one file that ever holds the values in the clear: where it falls back to the
+temporary directory, on a disk that is not encrypted, it can outlive its deletion. No tool of the agents' server runs `vault`. `tests/unit/test_aw_vault_verb.py`
 holds it.

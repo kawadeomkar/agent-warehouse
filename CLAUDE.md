@@ -565,6 +565,12 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   reaches the key, and each change that removes files holds it byte for byte. The autouse `aw_home` (never
   session-scoped) points every test's home into its own directory, and the session fails on a change to a fleet
   folder of the developer's. `tests/unit/test_aw_fleet_paths.py` holds it.
+- **A process that holds the opened vault dumps no core, and no ending of `aw vault` leaves its document in a file.**
+  Read [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. `fleet/vaultkey.py`'s `undumpable` (core limit none, and on Linux not dumpable) runs before a key is read or
+  made; the document goes in the person's runtime folder, and a guard (`children.start_guard`) deletes its folder once
+  `aw` is gone, a SIGKILL included; a Ctrl-\ at the verb's own questions is a Ctrl-C. `tests/unit/test_aw_vault_verb.py`
+  holds it.
 - **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
   `tools/aw` only through its kit.** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
     - `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH` (the
@@ -883,9 +889,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
     - A child is started by `lib/claude_vm/runs/children.py`'s `start` alone, never `Popen`, `create_subprocess_exec`
       or another of Python's ways, but the person's editor for `settings edit` and `vault` (`fleet/editor.py`,
-      `STARTERS`), in the foreground, holding no lock; one meant to outlive its run is `outlive`'s, and a detached run
-      `start_detached`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is refused before a child
-      starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
+      `STARTERS`), in the foreground, holding no lock; one meant to outlive its run is `outlive`'s, a detached run
+      `start_detached`'s and a guard `start_guard`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is
+      refused before a child starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
 - **Every `ssh` the new engine starts carries `BatchMode=yes` and names the machine by its identity.** Read
   [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh) first. `lib/claude_vm/ssh/runner.py` builds
   every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which give
