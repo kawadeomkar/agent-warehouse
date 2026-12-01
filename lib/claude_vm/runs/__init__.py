@@ -25,9 +25,10 @@ pydantic, and never today's claude_vm.ansible. Imported by cli/ and engine/; not
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -154,9 +155,9 @@ def run(draft: Draft, body: Body) -> int:
 
 def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     """The prune, then the run's text log, for a run that writes one: LOG_DIR's, or a detached run's own in its job's
-    folder where LOG_DIR is empty or its verb gave no logs (then with no prune). LOG_DIR is held to be a folder of its
-    own (textlog's _kept: never a link, never another home's) before anything in it is pruned: one refused has nothing
-    in it pruned and gets no log, and the jobs are pruned still. What could not be done is said on standard error, and
+    folder where LOG_DIR is empty or its verb gave no logs (then with no prune). LOG_DIR is held once, here (textlog's
+    _kept: never a link, never another home's), its real path then pruned and logged in; one refused gets neither, its
+    record's `unlogged` says why, and the jobs are pruned still. What could not be done is said on standard error, and
     the run goes on. at_a_terminal: whether the run is at a terminal, the draft's attached where it is not given."""
     from claude_vm.runs import prune, textlog
 
@@ -174,12 +175,15 @@ def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     folder = logs.folder
     if folder is not None:
         try:
-            textlog._kept(folder, logs.refused)
+            folder = textlog._kept(folder, logs.home)
         except Exception as error:  # a LOG_DIR refused is pruned through never, and the run goes on with no log
             print(f"warning: no text log for this run: {error}", file=sys.stderr)
+            with contextlib.suppress(Exception):
+                made.update(unlogged=str(error).removeprefix("error: "))
             for said in prune.prune(None, draft.jobs_dir, logs.retention).said:
                 print(said, file=sys.stderr)
             return
+        logs = replace(logs, folder=folder)
     try:
         for said in prune.prune(folder, draft.jobs_dir, logs.retention).said:
             print(said, file=sys.stderr)

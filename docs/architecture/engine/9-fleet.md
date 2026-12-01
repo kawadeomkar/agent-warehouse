@@ -42,7 +42,8 @@ it. `pointer_in` reads that line from a file's text, for `overrides.py`'s reader
 **The state and the key go with the home.** Whichever way the installed program's home is reached, by the variable or
 by a pointer, and however its path is spelled, its state folder and its key file are the installed program's own: a
 home is told to be that one by the file system's identity of both, never by their text (`inside`: each made a real
-path, every link read, then the deepest part of the one that exists found among the other's parts by
+path as the kernel reads it, every link read and a `..` after a link its target's parent, never `..` taken out as text
+first, then the deepest part of the one that exists found among the other's parts by
 `os.path.samefile`, and the names below it, not made yet, compared as text), so a `~/.config` that is a link into a
 dotfiles folder changes nothing, and neither does a home spelled in another case on a disk that ignores case, as
 macOS's does by default. Two programs that drive one fleet share its jobs and its locks and
@@ -283,8 +284,8 @@ writer of the current host, the literal list of `host.yml`'s fields, and the sca
 
 **The fleet's folders: `files.py`.** Every folder of the fleet's and of its state is made by `folder(path)`: where it is
 missing, it and each missing folder above it at 0700, from the top down, the mode set and never left to the umask;
-where it is there, it must be a folder itself, never a link to one (`Unsafe`, said with what to do), and it keeps its
-mode, since the data folder already holds `tools/env-run`'s `checkouts/` at the umask's mode. A folder above the one
+where it is there, it must be a folder itself, never a link to one (`Unsafe`, said with what to do), its path read as
+the kernel reads it (`L/../logs`, `L` a link, is the folder beside `L`'s target), and it keeps its mode, since the data folder already holds `tools/env-run`'s `checkouts/` at the umask's mode. A folder above the one
 asked for that is there is the person's and taken as it is, a link among them (a `~/.config` kept in a dotfiles folder,
 macOS's `/var`). `write(path, text)` writes a file whole through `store.replace`, its folder made by `folder`, a new
 file at 0600, one that is there keeping its mode, and through a link the file it names replaced: a file is one a person

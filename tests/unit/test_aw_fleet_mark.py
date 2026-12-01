@@ -532,6 +532,23 @@ def test_a_link_where_a_folder_of_the_fleet_s_goes_is_refused_and_nothing_is_mad
         files.folder(plain / "below")
 
 
+def test_a_link_reached_through_dot_dot_after_a_link_is_refused_as_the_kernel_reads_the_path(
+    tmp_path, monkeypatch
+) -> None:
+    """Review 210, finding 1: `L/../logs`, L a link to `state/jobs`, is `state/logs` to the kernel, a link here; read
+    as text first it was `<cwd>/logs`, made anew, and the folder written through was the link's target."""
+    elsewhere = tmp_path / "elsewhere"
+    (tmp_path / "state" / "jobs").mkdir(parents=True)
+    elsewhere.mkdir()
+    (tmp_path / "state" / "logs").symlink_to(elsewhere)
+    (tmp_path / "L").symlink_to(tmp_path / "state" / "jobs")
+    monkeypatch.chdir(tmp_path)
+    for given in (tmp_path / "L" / ".." / "logs", "L/../logs"):
+        with pytest.raises(files.Unsafe, match="is a link, where a folder of the fleet's goes"):
+            files.folder(given)
+    assert list(elsewhere.iterdir()) == [] and not (tmp_path / "logs").exists()
+
+
 def test_a_link_above_the_folder_is_the_person_s_and_followed(tmp_path) -> None:
     # A ~/.config kept in a dotfiles folder, macOS's /var.
     dotfiles = tmp_path / "dotfiles"

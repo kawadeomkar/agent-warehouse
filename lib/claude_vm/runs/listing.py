@@ -135,6 +135,14 @@ def _log_of(found: Mapping[str, Any]) -> str | None:
     return log if isinstance(log, str) and log else None
 
 
+def _unlogged(found: Mapping[str, Any]) -> str:
+    """Why a job keeps no text log: its LOG_DIR refused, as its record's `unlogged` says, or LOG_DIR empty."""
+    why = found.get("unlogged")
+    if isinstance(why, str) and why:
+        return f"its run's LOG_DIR was refused ({one_line(why, None)})"
+    return "its run had LOG_DIR empty"
+
+
 def _say(data: bytes, rest: bytearray) -> None:
     """What a log gained, its whole lines printed plain; a part of a line kept in rest for the next read."""
     rest.extend(data)
@@ -198,10 +206,9 @@ def _held(job: jobs.Job) -> bool:
         raise Refused(f"error: job {job.id}'s lock cannot be read ({_why(error)}): it cannot be followed") from None
 
 
-def _followed(job: jobs.Job, path: str | None) -> int:
+def _followed(job: jobs.Job, path: str | None, unlogged: str) -> int:
     if path is None:
-        unlogged = f"Job {job.id} keeps no text log (its run had LOG_DIR empty): its outcome is said once it ends."
-        print(unlogged, file=sys.stderr)
+        print(f"Job {job.id} keeps no text log ({unlogged}): its outcome is said once it ends.", file=sys.stderr)
         while _held(job):
             time.sleep(POLL)
         _ended(job)
@@ -259,22 +266,23 @@ def logs(run: Any, *, job: str | None = None, follow: bool = False, save: bool =
         if found is None:
             listing = printer.line("logs", {}, refused=False)
             raise Refused(f"error: there is no job {job} in {plain_text(str(jobs_dir))}: {listing} lists the jobs")
-        path = _log_of(found.read())
+        kept = found.read()
+        path = _log_of(kept)
         if save:
             if path is None:
-                raise Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
+                raise Refused(f"error: job {found.id} keeps no text log: {_unlogged(kept)}")
             print(f"Job {found.id}'s log is kept on this computer already, at {plain_text(path)}")
             return EXITS["done"]
         if follow:
             try:
-                return _followed(found, path)
+                return _followed(found, path, _unlogged(kept))
             except KeyboardInterrupt:
                 sys.stdout.flush()
                 again = printer.line("logs", {"job": found.id, "follow": True}, refused=False)
                 print(f"\nStopped following job {found.id}: it goes on. Follow it again: {again}", file=sys.stderr)
                 return EXITS["cancelled"]
         if path is None:
-            raise Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
+            raise Refused(f"error: job {found.id} keeps no text log: {_unlogged(kept)}")
         return _printed(path, found)
     except Refused as refused:
         print(str(refused), file=sys.stderr)

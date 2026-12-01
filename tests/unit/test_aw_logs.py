@@ -7,7 +7,9 @@ run's log in its job's folder; a run through runs.run writing its log and prunin
 log, an old ended job, a lost one with the directory its run left and a folder with no record, and keeps a live job of
 any age, a link and whatever is not named as a log or a job; a checkout's LOG_DIR in the installed program's
 state/logs/, named relative or whole, refused in one sentence, that program's month-old log and job kept byte for byte
-and the run going on, its jobs pruned still, where a LOG_DIR outside every home gets its log and its prune; with
+and the run going on, its jobs pruned still, where a LOG_DIR outside every home gets its log and its prune; that
+LOG_DIR held where it is used, as the kernel reads it (`L/../logs`, a folder linked after the run's words were read),
+and `aw logs <job>` saying it was refused; with
 LOG_RETENTION_DAYS=0 and every time set back a year, the home's vault-key, client.yml and fleet/ byte for byte as they
 were, whatever a record names; `aw logs` listing newest first and saying a lost job without changing its record; `aw
 logs <job>` printing its log and `--save` its path; `--follow`, at a terminal (aw_kit's aw_at_a_terminal), printing each
@@ -457,6 +459,48 @@ def test_a_checkout_s_log_dir_in_the_installed_program_s_state_is_refused_and_th
             "uv stand-in says on stderr: sync",
         ]
         assert made.read()["log"] is None and elsewhere_log.exists()
+    assert _everything(state) == before
+
+
+@pytest.mark.parametrize("how", ["linked after its words were read", "through a link and .."])
+def test_a_log_dir_is_held_where_it_is_used_as_the_kernel_reads_it_and_aw_logs_says_it_was_refused(
+    home, tmp_path, jobs_dir, log_dir, capsys, how
+) -> None:
+    """Review 210: finding 1, `L/../logs` with L a link into the installed state's jobs/, is that state's logs/ to the
+    kernel, which a check of its text let through; Later 1 and 6, a folder made a link into that state after the run's
+    words were read (textlog.logs) and before its prune, which a check made with the words let through; Later 5, `aw
+    logs <job>` saying such a run had LOG_DIR empty. The folder is held where it is used, once, and the record keeps
+    why there is no log: that state byte for byte, no log, and `aw logs` saying the refusal."""
+    config, state, _ = paths.installed()
+    theirs = paths.home(REPO, {**os.environ, paths.VARIABLE: str(config)})
+    _ran(paths.jobs_dir(theirs), paths.logs_dir(theirs))
+    for path in state.rglob("*"):
+        _back(path, MONTH)
+    before = _everything(state)
+    if how == "through a link and ..":
+        (tmp_path / "L").symlink_to(paths.jobs_dir(theirs))
+        given = textlog.logs(paths.home(REPO), types.SimpleNamespace(log_dir="L/../logs"), cwd=str(tmp_path))
+        folder = tmp_path / "L" / ".." / "logs"
+    else:
+        given = textlog.logs(paths.home(REPO), types.SimpleNamespace(log_dir=str(tmp_path / "later" / "logs")))
+        (tmp_path / "later").symlink_to(state)
+        folder = tmp_path / "later" / "logs"
+    made = jobs.create(jobs_dir, "deploy", "aw deploy alpha", "pve", [], {"kind": "terminal"}, True)
+    try:
+        runs._logged(made, types.SimpleNamespace(logs=given, attached=True, jobs_dir=jobs_dir, verb="deploy"))
+        refusal = (
+            f"LOG_DIR {folder} is inside {state}, another fleet's: nothing is written or pruned there, and this"
+            f" fleet's own logs go to {log_dir} where LOG_DIR is unset"
+        )
+        assert capsys.readouterr().err.splitlines() == [f"warning: no text log for this run: {refusal}"]
+        assert (made.read()["log"], made.read()["unlogged"]) == (None, refusal)
+        for words in (("logs", made.id), ("logs", made.id, "--save")):
+            ran = run_aw(*words, home=home)
+            assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
+            assert ran.stderr == f"error: job {made.id} keeps no text log: its run's LOG_DIR was refused ({refusal})\n"
+    finally:
+        textlog.finish(made)
+        jobs.drop(made)
     assert _everything(state) == before
 
 

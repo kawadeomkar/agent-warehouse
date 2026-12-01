@@ -100,6 +100,7 @@ FIELDS = (
     "stop",  # a stop asked for, {"by": who, "at": when}, or None
     "directory",  # the run's short-lived directory
     "log",  # the run's plain-text log
+    "unlogged",  # §16.8
     "waiting",  # what it waits for, {"machine", "text", "since", ...}, or None
     "cloning",  # §16.8
     "next",  # NEXT STEPS: [{"machine", "matter", "line"}], a line removed once nothing is left
