@@ -70,7 +70,7 @@ def asked(ask: Mapping[str, object], parts: Iterable[str]) -> dict[str, object]:
     return {key: value for key, value in ask.items() if key in chosen or key in ALWAYS}
 
 
-def _document(outcome: remote.Outcome) -> dict:
+def _document(outcome: remote.Outcome) -> dict[str, object]:
     """The probe's answer in today's shape (status/reach.py's read): its last whole document; or, where it ended
     without one, the reads it sent before apt's simulation with the upgrades said not read; or why not."""
     if isinstance(outcome, remote.NotAnswered) and not outcome.reached:
@@ -108,7 +108,7 @@ async def document(
     limits: runner.Limits = runner.LIMITS,
     python: str = bundle.PYTHON,
     become_exe: str = remote.SUDO,
-) -> dict:
+) -> dict[str, object]:
     """What the probe read on target for ask, the probe's ask (asked's): as root where a part of AS_ROOT is asked,
     and where sudo refuses that, as the user once more within what is left of limits.seconds, root's part said not
     read; in today's shape."""
@@ -145,12 +145,14 @@ async def document(
     return found
 
 
-def _narrowed(records: dict, chosen: frozenset[str]) -> dict:
+def _narrowed(records: dict[str, object], chosen: frozenset[str]) -> dict[str, object]:
     """ssh_found's records with the parts not asked left out, and the VPN with Tailscale's."""
     kept = {**records, **{part: None for part in PARTS if part not in chosen}}
     if "tailscale" not in chosen:
         kept["vpn"] = None
-    kept["unread"] = {part: why for part, why in records["unread"].items() if part in chosen}
+    unread = records["unread"]
+    assert isinstance(unread, dict)
+    kept["unread"] = {part: why for part, why in unread.items() if part in chosen}
     return kept
 
 
@@ -168,7 +170,7 @@ async def read(
     limits: runner.Limits = runner.LIMITS,
     python: str = bundle.PYTHON,
     become_exe: str = remote.SUDO,
-) -> dict:
+) -> dict[str, object]:
     """found.py's records of parts on target, the machine name: ssh_found's, with settings, the machine's in status's
     shape, host the address its lines name and joined_before whether its Tailscale had a login (from Proxmox), each
     part not asked None and left out of what was not read."""
@@ -189,12 +191,18 @@ async def read(
     sections = sorted({SECTIONS[part] for part in chosen})
     records = _narrowed(ssh_found(found, settings, name, host, sections, joined_before), chosen)
     claude = settings.get("claude")
-    if records.get("claude") is not None and isinstance(claude, Mapping) and claude.get("method") == "npm":
-        records["claude"] = {**records["claude"], **await _npm_installed(job, target, env, limits)}
+    if (
+        isinstance(read := records.get("claude"), Mapping)
+        and isinstance(claude, Mapping)
+        and claude.get("method") == "npm"
+    ):
+        records["claude"] = {**read, **await _npm_installed(job, target, env, limits)}
     return records
 
 
-async def _npm_installed(job: Job, target: runner.Target, env: Mapping[str, str], limits: runner.Limits) -> dict:
+async def _npm_installed(
+    job: Job, target: runner.Target, env: Mapping[str, str], limits: runner.Limits
+) -> dict[str, object]:
     """Claude Code as npm's global list has it, read as the machine's user: whether it is installed, and its
     version."""
     result = await runner.run(job, target, list(npm.LIST), b"", limits, dict(env))

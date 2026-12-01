@@ -42,14 +42,14 @@ BASIC = "ansible.module_utils.basic"
 REFUSED = 2
 
 
-def _refused(text):
+def _refused(text: str) -> int:
     """One line on standard error, the verb not run."""
     sys.stderr.write(f"helper: {text}\n")
     sys.stderr.flush()
     return REFUSED
 
 
-def main(entry, asked):
+def main(entry: object, asked: object) -> int:
     """The verb entry names, its words after it, run with asked: its exit status."""
     if not isinstance(entry, list) or not entry or not all(isinstance(word, str) for word in entry):
         return _refused("no verb given")

@@ -1132,3 +1132,27 @@ def test_no_token_reaches_an_event_an_argument_or_the_run_s_folder(job, reach, a
         _run(job, made, _settings(url, token, vm_name=made.name, **over))
     assert _there(machines[0][0]) == ["pub-one", "pub-two", "secret"]
     assert _leaks(job, heard, *(made for made, _, _ in machines)) == []
+
+
+DONE = {
+    "folder": True,
+    "known_hosts": False,
+    "cloned": ["octo/one"],
+    "skipped_existing": [],
+    "leftovers": [],
+    "pulled": [],
+    "not_cloned": [{"name": "octo/two", "rc": 128, "said": "fatal: not found"}],
+    "not_pulled": [],
+    "left": [{"name": "octo/three", "rc": None, "said": "it has local changes"}],
+}
+
+
+@pytest.mark.parametrize(
+    "failure", [{"name": "octo/two", "said": "fatal"}, {"name": "octo/two", "rc": "128", "said": ""}]
+)
+def test_the_verb_s_document_is_of_its_kind_only_where_each_failure_holds_git_s_status_or_none(failure):
+    """The step says each failure the verb names by git's exit status where it gave none to say: a failure with no
+    rc, or one that is no whole number, makes the document not the verb's."""
+    assert clones._answered(DONE)
+    assert not clones._answered({**DONE, "not_cloned": [failure]})
+    assert not clones._answered({**DONE, "left": [failure]})

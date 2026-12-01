@@ -11,6 +11,7 @@ is called (docs/architecture/custom-code.md §7.10).
 """
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 _LIB = str(Path(__file__).resolve().parents[4])
@@ -25,7 +26,7 @@ class FilterModule:
     def filters(self):
         from claude_vm import plugin
 
-        found = {}
+        found: dict[str, Callable[..., object]] = {}
         for module, names in FILTERS.items():
             found |= plugin.filters(_LIB, module, names)
         return found

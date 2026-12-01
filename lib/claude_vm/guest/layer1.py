@@ -82,7 +82,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Protocol
 
 from claude_vm import checks
 from claude_vm.guest import events, image, keys, system
@@ -536,7 +536,11 @@ def _directory(job: Job) -> Path:
 # ---------------------------------------------------------------- the child ----
 
 
-def _peer_user(connected: object) -> int | None:
+class _Peer(Protocol):
+    def getsockopt(self, level: int, option: int, size: int, /) -> bytes: ...
+
+
+def _peer_user(connected: _Peer) -> int | None:
     """The user of the process at a Unix socket's other end, by the system's own word: SO_PEERCRED's on Linux,
     LOCAL_PEERCRED's xucred on macOS; None where neither is there."""
     import socket
@@ -584,7 +588,7 @@ async def _serve(path: Path, declared: Mapping[str, Secret]):
     return server
 
 
-def _said(printed, heard: events.Heard) -> str:
+def _said(printed: IO[bytes], heard: events.Heard) -> str:
     """The last MOST bytes the child printed, from the first line's start among them where they are not all of it,
     so that no secret on one line is cut in two before it is struck; struck and plain as an event's strings are."""
     size = os.fstat(printed.fileno()).st_size
@@ -752,7 +756,7 @@ async def _child(
     reading, writing = os.pipe()
     pipe = process = transport = server = None
     asking = directory / f"{SOCKET_PREFIX}{os.urandom(8).hex()}{SOCKET_SUFFIX}"
-    tasks: list[asyncio.Future] = []
+    tasks: list[asyncio.Future[events.Counts] | asyncio.Future[int]] = []
     try:
         if become is not None:
             server = await _serve(asking, {BECOME: become})

@@ -54,7 +54,7 @@ def unserved(document: Mapping[str, object], become: bool = False) -> list[str]:
 
 
 def variables(
-    path: str | os.PathLike, document: Mapping[str, object], *, secrets: Iterable[Secret], become: bool = False
+    path: str | os.PathLike[str], document: Mapping[str, object], *, secrets: Iterable[Secret], become: bool = False
 ) -> Path:
     """document written at path as the play's variables, by guest/variables.py's `write` and its rules, its names held
     to NAMES; refused, before anything is written, where it holds a setting the run cannot serve (unserved)."""

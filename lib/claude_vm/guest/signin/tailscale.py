@@ -96,7 +96,7 @@ def _say(ctx: Context, said: str, left: str) -> None:
     report.say(ctx.job, ctx.machine, tailscale.CHOSEN, said, left)
 
 
-async def _state(ctx: Context, want: tailscale.Wanted) -> tuple[Mapping | None, str]:
+async def _state(ctx: Context, want: tailscale.Wanted) -> tuple[Mapping[str, object] | None, str]:
     result = await tailscale.run(ctx, tailscale.STATUS)
     if isinstance(result, runner.Unreachable):
         raise Failed(f"{want.name} was not reached while its Tailscale sign-in was read: {tailscale.failure(result)}")

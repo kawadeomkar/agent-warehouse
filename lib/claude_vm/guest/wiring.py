@@ -256,7 +256,10 @@ def _laid() -> frozenset[str]:
     """The names a profile may lay: each setting the play's variables are made from, and each option of its roles."""
     sources = [*PLAY.values(), *(source for role in TABLE.values() for source in role.values())]
     options = {name for role in TABLE.values() for name, source in role.items() if source.kind == OPTION}
-    return frozenset({source.setting for source in sources if source.kind in (SETTING, CHOSEN)} | options)
+    return frozenset(
+        {source.setting for source in sources if source.kind in (SETTING, CHOSEN) and source.setting is not None}
+        | options
+    )
 
 
 def _profile(profile: object) -> Mapping[str, object]:

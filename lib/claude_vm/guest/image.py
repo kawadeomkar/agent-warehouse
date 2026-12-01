@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from claude_vm import golden
 from claude_vm.guest import system, wiring
@@ -162,7 +162,8 @@ def image_mode(repo: Path = REPO) -> dict[str, object]:
 
 
 def _imported(items: object) -> list[str]:
-    return [task[name] for task in golden.tasks(items) for name in IMPORTS if isinstance(task.get(name), str)]
+    walked = golden.tasks(cast("list[dict[str, object]] | None", items))
+    return [task[name] for task in walked for name in IMPORTS if isinstance(task.get(name), str)]
 
 
 def files(repo: Path = REPO) -> list[Path]:

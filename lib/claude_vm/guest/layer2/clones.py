@@ -61,7 +61,8 @@ import dataclasses
 import json
 import re
 import urllib.parse
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import TypedDict, TypeIs
 
 from claude_vm import sessions, text
 from claude_vm.fleet import registry
@@ -94,7 +95,7 @@ OPTIONS = {
     "github_projects_depth": "",
     "github_projects_clone_jobs": 8,
 }
-RUN_SET = {"vm_repos": None}
+RUN_SET: dict[str, object] = {"vm_repos": None}
 # The clone protocols, as the setting's row gives them: https, where git's credential is gh's; else ssh, where git has
 # a key of the person's own and GitHub's published host keys are trusted.
 PROTOCOLS = registry.row("github_projects_clone_protocol").choices
@@ -299,10 +300,15 @@ FIELDS = ("name", "full_name", "clone_url", "ssh_url", "default_branch", "fork",
 USER_FIELDS = ("login", "name", "id", "type")
 
 
-def filter_repos(repos, include_forks, include_archived, no_branch=lambda repo: False):
+def filter_repos(
+    repos: Iterable[Mapping[str, object]],
+    include_forks: bool,
+    include_archived: bool,
+    no_branch: Callable[[Mapping[str, object]], bool] = lambda repo: False,
+) -> list[dict[str, object]]:
     """github_repos.py's filter_repos, copied whole: forks and archived ones out unless asked for, each kept with the
     listing's fields and whether it is empty, sorted by name in any case."""
-    selected = []
+    selected: list[dict[str, object]] = []
     for repo in repos:
         if repo.get("fork") and not include_forks:
             continue
@@ -427,6 +433,24 @@ def wanted(ctx: Context) -> Wanted:
 # ------------------------------------------------------------------ the listing ----
 
 
+class _Failure(TypedDict):
+    name: str
+    said: str
+    rc: int | None
+
+
+class _Done(TypedDict):
+    folder: bool
+    known_hosts: bool
+    cloned: list[str]
+    skipped_existing: list[str]
+    leftovers: list[str]
+    pulled: list[str]
+    not_cloned: list[_Failure]
+    not_pulled: list[_Failure]
+    left: list[_Failure]
+
+
 @dataclasses.dataclass(frozen=True)
 class Listing:
     """What the machine's listing said: each repository with the fields the selection reads and whether it has no
@@ -478,7 +502,7 @@ async def listing(ctx: Context, want: Wanted, python: str, account: bool) -> Lis
         result = await ctx.run([python, "-I", "-c", LISTING, asked], limits=LISTED, stdin=[want.gh.token, "\n"])
     else:
         result = await ctx.run(["sh", "-c", WITH_GH, "sh", python, LISTING, asked], limits=LISTED)
-    lines = []
+    lines: list[object] = []
     if isinstance(result, runner.Done):
         try:
             lines = [remote.loads(line) for line in result.lines]
@@ -491,9 +515,10 @@ async def listing(ctx: Context, want: Wanted, python: str, account: bool) -> Lis
         said = _said(want, _failure(result))
         raise Failed(f"The repositories of {want.username} could not be listed on {want.gh.name}: {said}")
     end = lines[-1]
+    assert isinstance(end, dict)
     user = end["user"]
     return Listing(
-        tuple(line["repo"] for line in lines[:-1]),
+        tuple(line["repo"] for line in lines[:-1] if isinstance(line, dict)),
         end["total"],
         {field: user.get(field) for field in USER_FIELDS} if user else {},
         end["token"],
@@ -625,7 +650,7 @@ class State:
     listing: Listing
     selection: Selection
     keys: tuple[str, ...]
-    plan: Mapping[str, object]
+    plan: _Done
 
     @property
     def organisation(self) -> bool:
@@ -717,7 +742,8 @@ class Clones:
 
     def difference(self, state: State) -> Difference | None:
         """What the run would do to the checkouts and the identity: never a token."""
-        plan, said = state.plan, []
+        plan = state.plan
+        said: list[str] = []
         if state.writes:
             said.append(f"git's {' and '.join(state.writes)} set")
         if not plan["folder"]:
@@ -810,7 +836,7 @@ class Clones:
 
     async def _verb(
         self, ctx: Context, want: Wanted, folder: str, selection: Selection, keys: Sequence[str], *, check: bool
-    ) -> Mapping[str, object]:
+    ) -> _Done:
         """The helper's verb clones on the machine, as its account: see guest/helper/clones.py."""
         asked = {
             "dir": folder,
@@ -857,14 +883,14 @@ class Clones:
             raise Failed(f"{state.folder} could not be made on the machine: {_failure(result)}")
 
     @staticmethod
-    def _say(ctx: Context, state: State, done: Mapping[str, object]) -> None:
+    def _say(ctx: Context, state: State, done: _Done) -> None:
         # Here alone, as github.py does: guest/ is imported where the engine is not.
         from claude_vm.engine import report
 
         report.say(ctx.job, ctx.machine, "github_identity", *reported(state, done))
 
 
-def _answered(document: object) -> bool:
+def _answered(document: object) -> TypeIs[_Done]:
     """Whether the verb's document is one of its kind."""
     if not isinstance(document, dict):
         return False
@@ -877,16 +903,22 @@ def _answered(document: object) -> bool:
         failures = document.get(key)
         if not (isinstance(failures, list) and all(isinstance(one, dict) for one in failures)):
             return False
-        if not all(isinstance(one.get("name"), str) and isinstance(one.get("said"), str) for one in failures):
+        if not all(
+            isinstance(one.get("name"), str) and isinstance(one.get("said"), str) and _code(one) for one in failures
+        ):
             return False
     return True
+
+
+def _code(failure: Mapping[str, object]) -> bool:
+    return "rc" in failure and (failure["rc"] is None or isinstance(failure["rc"], int))
 
 
 def _shown(names: object) -> list[str]:
     return [text.one_line(str(name), 100) for name in names] if isinstance(names, list) else []
 
 
-def reported(state: State, done: Mapping[str, object]) -> tuple[str, str]:
+def reported(state: State, done: _Done) -> tuple[str, str]:
     """The step's report and its NEXT STEPS line under github_identity, as clone.yml's three messages say them, and
     the checkouts the pull left as they are (done, the verb's document), each with why."""
     want, selection, name = state.want, state.selection, state.want.gh.name
