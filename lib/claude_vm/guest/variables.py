@@ -360,7 +360,7 @@ def _content(document: Mapping[str, object], *, secrets: Iterable[Secret], names
 
 
 def write(
-    path: str | os.PathLike, document: Mapping[str, object], *, secrets: Iterable[Secret], names: Iterable[str]
+    path: str | os.PathLike[str], document: Mapping[str, object], *, secrets: Iterable[Secret], names: Iterable[str]
 ) -> Path:
     """document written to path as the play's variables file, every string wrapped and each rule above held, its names
     among names, the names the play takes, at MODE, whole: a file of its own beside path, then put in its place, so that
@@ -417,7 +417,7 @@ def _nesting(content: str) -> None:
             opened -= 1
 
 
-def held(path: str | os.PathLike, names: Iterable[str]) -> Path:
+def held(path: str | os.PathLike[str], names: Iterable[str]) -> Path:
     """path, a variables file held to what `write` makes: JSON, a mapping of the names the play takes (names), none
     the connection's, every string wrapped, and nothing else `write` refuses. Refused, before any child reads it, with
     what is wrong and never a value of it."""

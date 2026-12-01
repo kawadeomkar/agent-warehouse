@@ -50,7 +50,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from claude_vm import checks
 from claude_vm.runs import job as jobs
@@ -101,6 +101,14 @@ TEXTS = (
 
 # What check mode makes of a task.
 VERDICTS = ("would change", "would not change", "not evaluated")
+
+
+class _Task(TypedDict):
+    task: str
+    part: str | None
+    kinds: set[str]
+    unrun: bool
+    diffs: list[str]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -156,7 +164,7 @@ class Heard:
         self._redacted = tuple(redacted)
         self._counted = {"failed": 0, "unreachable": 0, "changed": 0}
         self._recap: dict[str, int] | None = None
-        self._tasks: list[dict] = []
+        self._tasks: list[_Task] = []
 
     # ---------------------------------------------------------------- what a string becomes ----
 
@@ -230,11 +238,12 @@ class Heard:
             self._step(self.clean(event.get("name"), NAME_MOST), status=STATUS[kind])
             return
         task = self.clean(event.get("task"), NAME_MOST)
-        data: dict[str, object] = {"status": STATUS[kind], "part": self.clean(event.get("part"), NAME_MOST) or None}
+        part = self.clean(event.get("part"), NAME_MOST) or None
+        data: dict[str, object] = {"status": STATUS[kind], "part": part}
         data["task"] = task
         if kind == "task":
             data["handler"] = event.get("handler") is True
-            self._tasks.append({"task": task, "part": data["part"], "kinds": set(), "unrun": False, "diffs": []})
+            self._tasks.append({"task": task, "part": part, "kinds": set(), "unrun": False, "diffs": []})
             self._step(task, **data)
             return
         self._result(kind, event, data)
@@ -249,8 +258,9 @@ class Heard:
         current = self._tasks[-1]
         current["unrun"] = current["unrun"] or unrun
         if kind == "diff":
-            if data.get("diff"):
-                current["diffs"].append(data["diff"])
+            diff = data.get("diff")
+            if isinstance(diff, str) and diff:
+                current["diffs"].append(diff)
         elif kind != "retry":
             current["kinds"].add(kind)
 

@@ -40,6 +40,8 @@ import os
 import re
 import shutil
 import urllib.parse
+from collections.abc import Mapping
+from typing import TypedDict
 
 PARTIAL = ".aw-partial"
 # A folder name git and the projects folder can both take: no separator, no leading dot.
@@ -51,11 +53,31 @@ KNOWN_HOSTS = "~/.ssh/known_hosts"
 URLS = ("clone_url", "ssh_url")
 
 
+class _Request(TypedDict):
+    name: object
+    url: str
+    dest: str
+    branch: str
+    origins: list[str]
+
+
+class _Asked(TypedDict):
+    dir: str
+    url: str
+    depth: int
+    jobs: int
+    timeout: int
+    pull: bool
+    check: bool
+    repos: list[dict[str, object]]
+    known_hosts: list[str]
+
+
 class Refused(Exception):
     """What the verb was asked is not what it takes: why."""
 
 
-def remove(path):
+def remove(path: str) -> None:
     """Remove a file, a link or a folder at path; a link is removed, never followed."""
     if os.path.islink(path) or not os.path.isdir(path):
         os.unlink(path)
@@ -63,13 +85,13 @@ def remove(path):
         shutil.rmtree(path)
 
 
-def last_line(text):
+def last_line(text: str) -> str:
     """The last non-empty line of text, which is where git says what went wrong."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return lines[-1] if lines else ""
 
 
-def git_run(argv, timeout):
+def git_run(argv: list[str], timeout: int) -> tuple[dict[str, object] | None, str]:
     """Run a git command: (None, its output), or ({rc, said}, "") where it failed or ran out of time."""
     import signal
     import subprocess
@@ -95,7 +117,7 @@ def git_run(argv, timeout):
     return None, stdout.decode(errors="replace")
 
 
-def clone(git, repo, depth, timeout):
+def clone(git: str, repo: _Request, depth: int, timeout: int) -> dict[str, object] | None:
     """Clone one repository into its partial folder, rename it into place, and fetch its submodules, as
     ansible.builtin.git does unless told not to; None, or what failed. A submodule that cannot be fetched is said and
     leaves the checkout, so the next run finds it there and goes on."""
@@ -112,7 +134,7 @@ def clone(git, repo, depth, timeout):
     return _submodules(git, repo, timeout)
 
 
-def _submodules(git, repo, timeout):
+def _submodules(git: str, repo: _Request, timeout: int) -> dict[str, object] | None:
     if not os.path.exists(os.path.join(repo["dest"], ".gitmodules")):
         return None
     failure, _ = git_run([git, "-C", repo["dest"], "submodule", "update", "--quiet", "--init", "--recursive"], timeout)
@@ -125,7 +147,7 @@ def _submodules(git, repo, timeout):
 SCP = re.compile(r"(?:[^@/:]+@)?([^/:]+):(?!//)(.+)")
 
 
-def repository(url):
+def repository(url: str) -> tuple[str, str] | None:
     """A repository's URL as one key, whatever its spelling: the host and the path in lower case, as GitHub names
     them, a trailing .git and slashes aside, and https://, ssh:// or the scp form alike; None for no such URL."""
     url = url.strip()
@@ -145,12 +167,12 @@ def repository(url):
     return (host.lower(), path.strip("/").lower()) if path.strip("/") else None
 
 
-def _left(name, said):
+def _left(name: object, said: str) -> tuple[dict[str, object], bool]:
     """A checkout the pull leaves as it is, why: said in the run's report, never a failure."""
     return {"name": name, "rc": None, "said": said, "left": True}, False
 
 
-def pull(git, repo, timeout):
+def pull(git: str, repo: _Request, timeout: int) -> tuple[dict[str, object] | None, bool]:
     """A checkout that was there before brought to its default branch's tip by a fast-forward alone: (None or what
     stopped it, whether it moved). Only the repository the folder is itself, never one git finds around it or through a
     link, whose origin is the repository's own as its config holds it, in any spelling of its URL, and which is on the
@@ -190,33 +212,34 @@ def pull(git, repo, timeout):
     return None, moved
 
 
-def plan(repos, dest_dir, field):
+def plan(repos: list[dict[str, object]], dest_dir: str, field: str) -> tuple[list[_Request], list[dict[str, object]]]:
     """Each repository as what to clone, or why it cannot be: (requests, refused)."""
-    requests, refused = [], []
+    requests: list[_Request] = []
+    refused: list[dict[str, object]] = []
     for repo in repos:
         name, full_name = repo.get("name", ""), repo.get("full_name") or repo.get("name", "")
-        url = repo.get(field)
-        if not FOLDER.fullmatch(name or ""):
+        url, branch = repo.get(field), repo.get("default_branch")
+        if not isinstance(name, str) or not FOLDER.fullmatch(name):
             refused.append({"name": full_name, "rc": None, "said": "its name is not a folder name"})
-        elif not url or not repo.get("default_branch"):
+        elif not isinstance(url, str) or not url or not isinstance(branch, str) or not branch:
             refused.append({"name": full_name, "rc": None, "said": f"the listing gives no {field} or branch"})
         else:
             dest = os.path.join(dest_dir, name)
-            origins = [one for one in (repo.get("clone_url"), repo.get("ssh_url")) if one]
-            request = {"name": full_name, "url": url, "dest": dest, "branch": repo["default_branch"]}
-            requests.append({**request, "origins": origins})
+            origins = [one for one in (repo.get("clone_url"), repo.get("ssh_url")) if isinstance(one, str) and one]
+            requests.append({"name": full_name, "url": url, "dest": dest, "branch": branch, "origins": origins})
     return requests, refused
 
 
-def known_hosts(keys, check):
+def known_hosts(keys: list[str], check: bool) -> bool:
     """The account's known_hosts given each key line for github.com: whether it changed, or would."""
     path = os.path.expanduser(KNOWN_HOSTS)
-    lines = []
+    lines: list[str] = []
     if os.path.lexists(path):
         with open(path, "rb") as held:
             lines = held.read().decode("utf-8", "replace").splitlines()
     by_type = {key.split(" ")[0]: key for key in keys}
-    kept, changed = [], False
+    kept: list[str] = []
+    changed = False
     for line in lines:
         fields = line.split()
         other = len(fields) >= 3 and fields[0] == HOST and fields[1] in by_type
@@ -242,28 +265,46 @@ def known_hosts(keys, check):
     return changed
 
 
-def _held(asked):
+def _held(asked: Mapping[str, object]) -> _Asked:
     """asked held to what the verb takes; Refused naming what is not."""
-    if not isinstance(asked.get("dir"), str) or not os.path.isabs(asked["dir"]):
+    folder = asked.get("dir")
+    if not isinstance(folder, str) or not os.path.isabs(folder):
         raise Refused("dir is the projects folder, an absolute path")
-    if asked.get("url") not in URLS:
+    url = asked.get("url")
+    if not isinstance(url, str) or url not in URLS:
         raise Refused(f"url is one of {', '.join(URLS)}")
+    numbers: dict[str, int] = {}
     for name, least in (("depth", 0), ("jobs", 1), ("timeout", 0)):
         value = asked.get(name)
         if not isinstance(value, int) or isinstance(value, bool) or value < least:
             raise Refused(f"{name} is a whole number, {least} or more")
+        numbers[name] = value
+    flags: dict[str, bool] = {}
     for name in ("pull", "check"):
-        if not isinstance(asked.get(name), bool):
+        flag = asked.get(name)
+        if not isinstance(flag, bool):
             raise Refused(f"{name} is true or false")
+        flags[name] = flag
     repos = asked.get("repos")
     if not isinstance(repos, list) or not all(isinstance(repo, dict) for repo in repos):
         raise Refused("repos is a list of repositories, each an object")
     keys = asked.get("known_hosts")
     if not isinstance(keys, list) or not all(isinstance(key, str) and KEY.fullmatch(key) for key in keys):
         raise Refused("known_hosts is a list of key lines, each its type and its base64")
+    return {
+        "dir": folder,
+        "url": url,
+        "depth": numbers["depth"],
+        "jobs": numbers["jobs"],
+        "timeout": numbers["timeout"],
+        "pull": flags["pull"],
+        "check": flags["check"],
+        "repos": repos,
+        "known_hosts": keys,
+    }
 
 
-def run(asked, git):
+def run(asked: _Asked, git: str) -> dict[str, object]:
     """What the verb does, or would where asked["check"]: its document."""
     folder, check = asked["dir"], asked["check"]
     there = os.path.isdir(folder)
@@ -277,13 +318,20 @@ def run(asked, git):
             remove(path)
     existing = [request for request in requests if os.path.lexists(request["dest"])]
     missing = [request for request in requests if not os.path.lexists(request["dest"])]
-    cloned, pulled, not_pulled, left = [], [], [], []
+    cloned: list[object] = []
+    pulled: list[object] = []
+    not_pulled: list[dict[str, object]] = []
+    left: list[dict[str, object]] = []
     if missing and not check:
         from concurrent.futures import ThreadPoolExecutor
 
         depth, timeout = asked["depth"], asked["timeout"]
+
+        def clone_one(request: _Request) -> dict[str, object] | None:
+            return clone(git, request, depth, timeout)
+
         with ThreadPoolExecutor(max_workers=min(asked["jobs"], len(missing))) as pool:
-            outcomes = list(pool.map(lambda request: clone(git, request, depth, timeout), missing))
+            outcomes = list(pool.map(clone_one, missing))
         for request, outcome in zip(missing, outcomes):
             if outcome:
                 not_cloned.append(outcome)
@@ -313,10 +361,10 @@ def run(asked, git):
     }
 
 
-def main(asked):
+def main(asked: Mapping[str, object]) -> None:
     """The verb, run with asked: one JSON document on standard output."""
     try:
-        _held(asked)
+        held = _held(asked)
     except Refused as refused:
         print(json.dumps({"error": str(refused)}), flush=True)
         return
@@ -324,4 +372,4 @@ def main(asked):
     if git is None:
         print(json.dumps({"error": "git is not installed on the machine"}), flush=True)
         return
-    print(json.dumps(run(asked, git)), flush=True)
+    print(json.dumps(run(held, git)), flush=True)

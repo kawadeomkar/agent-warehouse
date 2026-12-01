@@ -50,6 +50,8 @@ from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
 if TYPE_CHECKING:
+    import socket
+
     from claude_vm.runs.job import Job
 
 # The one-task play that takes a key's lines off, in a folder of its own beside this module: nothing else is beside
@@ -169,7 +171,7 @@ def held(fingerprint: object) -> str:
 # ---------------------------------------------------------------- what this computer's ssh offers ----
 
 
-def _exactly(connection, size: int) -> bytes:
+def _exactly(connection: socket.socket, size: int) -> bytes:
     data = b""
     while len(data) < size:
         chunk = connection.recv(size - len(data))
@@ -211,7 +213,8 @@ def agent_keys(socket_path: object) -> tuple[bytes, ...]:
         if body[0] != AGENT_ANSWER:
             return ()
         (count,) = struct.unpack(">I", body[1:5])
-        blobs, at = [], 5
+        blobs: list[bytes] = []
+        at = 5
         for _ in range(count):
             (blob, _comment), at = _strings(body, at, 2)
             blobs.append(blob)
@@ -275,7 +278,7 @@ def _resolved(text: str, env: Mapping[str, str], shown: Mapping[str, Sequence[st
     }
     unknown = False
 
-    def put(found: re.Match) -> str:
+    def put(found: re.Match[str]) -> str:
         nonlocal unknown
         value = tokens.get(found[1]) if found[1] is not None else env.get(found[2])
         if not value:

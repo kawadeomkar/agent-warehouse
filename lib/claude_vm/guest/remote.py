@@ -60,7 +60,7 @@ import math
 import re
 import secrets
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from claude_vm import text
@@ -69,6 +69,7 @@ from claude_vm.secret import Secret, struck_all, struck_end
 from claude_vm.ssh import runner
 
 if TYPE_CHECKING:
+    import asyncio
     from asyncio.subprocess import Process
 
     from claude_vm.runs.job import Job
@@ -165,7 +166,7 @@ class Password:
         self._refused = False
         self._taken = False
         # The first send's, while it is under way: an asyncio future, done once it is settled.
-        self._settling = None
+        self._settling: asyncio.Future[None] | None = None
 
     @property
     def taken(self) -> bool:
@@ -416,6 +417,7 @@ async def _let_in(held: runner.Held, wait: float, started: Callable[[str], bool]
     import asyncio
 
     lines = held.lines()
+    assert isinstance(lines, AsyncGenerator)
     until = time.monotonic() + wait
     try:
         while (left := until - time.monotonic()) > 0:
@@ -498,6 +500,7 @@ async def _with_password(
     outcome = _outcome(result, limits, True, until, password.forms())
     if not session.given:
         return outcome
+    assert not isinstance(result, runner.Silent)
     if not (session.let_in or _after_started(result.lines) is not None):
         password._settled(False)
         if isinstance(outcome, NotRun):
