@@ -351,8 +351,10 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
     }
     assert registry.PROXMOX_TAG.pattern == pve_client.TAG.pattern
     assert registry.GITHUB_USER.pattern == patterns.PATTERNS["github_user"].text
-    for tag in ("a,b", "a;b", "a b", "-a", "", "a" * 101):
+    for tag in ("a,b", "a;b", "a b", "-a", "", "a" * 101, "Agent-warehouse", "X6-Upper"):
         assert not registry.PROXMOX_TAG.allows(tag), tag
+    # Proxmox reads a tag back lowercased (experiment 6), so a label with a capital would be written again every run.
+    assert registry.PROXMOX_TAG.allows("agent-warehouse")
     # A pool: from a letter, no /, which makes a nested pool on Proxmox VE 9.2, no space or colon, at most 64
     # characters; or none, the fleet's own. engine/access.py's POOL_NAME and POOL_RULE are this one rule, never a copy.
     for pool in ("", "aw-fleet", "dev.vms_1", "P" + "p" * 63):
