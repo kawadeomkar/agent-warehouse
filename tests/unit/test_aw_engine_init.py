@@ -125,7 +125,6 @@ from claude_vm.engine import access, certificate
 from claude_vm.engine import init as engine_init
 from claude_vm.fleet import hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.hosts.model import Request
-from claude_vm.init import init_answer_rule
 from claude_vm.pve import pin
 from claude_vm.pve import script as pve_script
 from claude_vm.pve.client import Proxmox, Token
@@ -159,6 +158,21 @@ PASTED_FORMS = (
     f"'{PASTED_SECRET}'",
     f"secret: {PASTED_SECRET}",
     f"{PASTED_SECRET}.",
+)
+# The secret a little off, which no test of its shape finds (review/code/H39b.md 1): its hyphens as dashes, a space or
+# a no-break space inside, spaces for its hyphens or none, a character cut or mistyped, other digits, a mark inside.
+NEAR_FORMS = (
+    *(PASTED_SECRET.replace("-", dash) for dash in ("\u2010", "\u2011", "\u2013", "\u2212")),
+    f"{PASTED_SECRET[:12]} {PASTED_SECRET[12:]}",
+    f"{PASTED_SECRET[:12]}\u00a0{PASTED_SECRET[12:]}",
+    PASTED_SECRET.replace("-", " "),
+    PASTED_SECRET.replace("-", ""),
+    PASTED_SECRET[:-1],
+    PASTED_SECRET[1:],
+    PASTED_SECRET.replace("0", "O", 1),
+    "".join(chr(ord(each) + 0xFEE0) for each in PASTED_SECRET),
+    PASTED_SECRET.replace("0", "\u0660"),
+    *(f"{PASTED_SECRET[:4]}{mark}{PASTED_SECRET[4:]}" for mark in ("\u0301", "\u034f", "\u3164")),
 )
 # What init may record as made: the engine's own default names, by what each is, and nothing for a name the person
 # gave (card E19, the owner's answer of 2026-11-23 on review 28's E4.md 4); and of what the offer made (card E7, review
@@ -559,14 +573,15 @@ def test_the_secret_given_two_ways_or_not_as_a_secret_is_refused_unsaid_and_noth
     )
     variable = _init(fake, *_given(fake), env={engine_init.SECRET_VARIABLE: "not-a-secret"})
     assert variable.returncode == 1 and "not-a-secret" not in variable.stderr
+    not_a_file = f"error: {engine_init.NO_FILE}\n"
     folder = _init(fake, *_given(fake, secret=tmp_path))
-    not_a_file = f"error: --token-secret-file names {tmp_path}, which is not a file\n"
     assert (folder.returncode, folder.stderr) == (1, not_a_file)
-    shaped = engine_init.SHAPED_AS_SECRET.format(rule=init_answer_rule("uuid"), variable=engine_init.SECRET_VARIABLE)
-    for pasted in PASTED_FORMS:
-        ran = _init(fake, *_given(fake), "--token-secret-file", pasted)
-        assert (ran.returncode, ran.stderr) == (1, f"error: {shaped}\n"), (pasted, ran)
-        assert PASTED_SECRET not in (ran.stdout + ran.stderr).lower(), (pasted, ran)
+    assert str(tmp_path) not in folder.stdout + folder.stderr
+    for typed in (*PASTED_FORMS, *NEAR_FORMS, "secrets/tokn.txt"):
+        ran = _init(fake, *_given(fake), "--token-secret-file", typed)
+        assert (ran.returncode, ran.stderr) == (1, not_a_file), (typed, ran)
+        assert typed.strip() not in ran.stdout + ran.stderr, (typed, ran)
+        assert PASTED_SECRET not in (ran.stdout + ran.stderr).lower(), (typed, ran)
     named = tmp_path / "named"
     named.mkdir()
     for pasted in PASTED_FORMS:
@@ -577,6 +592,21 @@ def test_the_secret_given_two_ways_or_not_as_a_secret_is_refused_unsaid_and_noth
             ran,
         )
     # None of them made a job, a folder or a file: each was refused before the run.
+    assert _untouched()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file of mode 000")
+def test_a_secret_file_that_cannot_be_read_is_refused_without_its_path(fake, tmp_path) -> None:
+    """review/code/H39b.md 2: a file that is there but cannot be read is refused, and the path typed is not said, as no
+    refusal of --token-secret-file says it: what was typed may be the secret pasted, a file of that name made by
+    mistake."""
+    unread = tmp_path / PASTED_SECRET
+    unread.write_text("not-a-secret-of-the-fake-made-for-a-test\n")
+    unread.chmod(0)
+    ran = _init(fake, *_given(fake), "--token-secret-file", PASTED_SECRET, cwd=tmp_path)
+    said = engine_init.UNREADABLE.format(why=os.strerror(errno.EACCES))
+    assert (ran.returncode, ran.stderr) == (1, f"error: {said}\n"), ran
+    assert PASTED_SECRET not in ran.stdout + ran.stderr and str(tmp_path) not in ran.stdout + ran.stderr, ran
     assert _untouched()
 
 
