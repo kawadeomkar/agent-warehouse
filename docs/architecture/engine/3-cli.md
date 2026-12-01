@@ -25,9 +25,10 @@ word that starts with `-` and a digit it takes for a negative number, and so for
 Python (`-1`, `-.5`, `-1.5`; any other is given with `=`), read where a word is parsed, each argument group testing an
 option string by its own matcher, as no option of the table looks like a number. An
 option is taken as `--long value` and as `--long=value`, which is how a value that starts with `-` is given, and is
-given once, but for `--set`, given once for each setting, and `-v`, counted. `--`, which elsewhere ends the options, is
-refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that starts with `-` is
-given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and read the words
+given once, but for `--set`, given once for each setting, and `-v`, counted, five times at most. `--`, which elsewhere
+ends the options, is refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that
+starts with `-` is given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and
+read the words
 after it as options all the same. That has `argparse`'s own two exceptions, on every Python: a word with a space in it
 (`--value '-1 x'`) and a lone `-` are taken as a word or a value, and each then meets its pattern. Every verb whose
 run is a job gets `--detach`, from the table's column, and no other verb has it. The values, only those given, then go

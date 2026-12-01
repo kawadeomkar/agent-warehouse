@@ -1,20 +1,22 @@
 """The command line read against the one table of verbs and options (docs/architecture/engine.md §16.3).
 
-`read(words)` takes the words typed after aw: the words before the verb (words.py's BEFORE), the verb, and its words
-and options, split by `argparse` into the table's slots, for the one verb typed only, and held by the one check
+`read(words)` takes the words typed after aw: the words before the verb (words.py's BEFORE), the verb, and its words and
+options, split by `argparse` into the table's slots, for the one verb typed only, and held by the one check
 (lib/claude_vm/schema/check.py). It returns what was given, or raises `Refused` with one sentence of the project's own:
-argparse's own error text, usage block and exit status never reach a person, and no sentence says a value back.
+argparse's own error text, usage block and exit status never reach a person, and no sentence says a value of free text
+back.
 
 `argparse` is set as the design requires: abbreviations off (a prefix of an option is an option the verb has not got),
-its own help off (aw help is H6's, from the table), errors raised rather than printed and exited on, and its colours
-off from Python 3.14, where they would write escape codes into a file; and which word that starts with - it takes for
-a negative number, and so for an option's value, is Python 3.13's rule on every Python. An option is taken as `--long
+its own help off (aw help is H6's, from the table), errors raised rather than printed and exited on, and its colours off
+from Python 3.14, where they would write escape codes into a file; and which word that starts with - it takes for a
+negative number, and so for an option's value, is Python 3.13's rule on every Python. An option is taken as `--long
 value` and as `--long=value`, which is how a value that starts with - is given; an option is given once, but `--set`,
-given once for each setting, and `-v`, counted. Every verb whose run is a job takes `--detach` (words.py's `changes`),
-and no other. `--`, which elsewhere ends the options, is refused wherever it stands, before argparse sees it: no verb
-takes a word that starts with -, a value that does is given as `--option=value`, and argparse's intermixed parse would
-drop it and read the words after it as options all the same. argparse's own two exceptions hold on every Python: a word
-with a space in it, and a lone -, are taken as a word or a value, each then held to its pattern.
+given once for each setting, and `-v`, counted, five times at most. Every verb whose run is a job takes `--detach`
+(words.py's `changes`), and no other. `--`, which elsewhere ends the options, is refused wherever it stands, before
+argparse sees it: no verb takes a word that starts with -, a value that does is given as `--option=value`, and
+argparse's intermixed parse would drop it and read the words after it as options all the same. argparse's own two
+exceptions hold on every Python: a word with a space in it, and a lone -, are taken as a word or a value, each then held
+to its pattern.
 
 Standard library only: a refusal imports nothing the engine needs.
 """

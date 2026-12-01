@@ -301,14 +301,15 @@ SET = Option(
     "name=value",
 )
 # The system layer's verbosity, on the same verbs but status, which runs no system layer.
+VERBOSITY_MOST = 5
 VERBOSE = Option(
     None,
     "v",
     "counted",
     None,
     "verbosity",
-    "Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run "
-    "drawn live",
+    f"Say more of what the system layer does on each machine, -v to -{'v' * VERBOSITY_MOST}: any -v shows its stream in"
+    " place of the run drawn live",
     refused(VERBOSE_REFUSED),
 )
 
