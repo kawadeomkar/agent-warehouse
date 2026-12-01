@@ -250,8 +250,7 @@ def _far_end_ran(made: aw_machine.Machine) -> bool:
 
 
 def _group_left(group: int) -> bool:
-    """Whether a process of the group is left: the forward's ssh here, its group's leader, and its far end's command on
-    a stand-in machine, which runs in the ssh's group."""
+    """Whether a process of the group is left: the forward's ssh here, its group's leader."""
     try:
         os.killpg(group, 0)
     except ProcessLookupError:
@@ -259,6 +258,12 @@ def _group_left(group: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _left(group: int, made: aw_machine.Machine) -> bool:
+    """Whether anything of a forward is left: its ssh here, or its far end's command on the stand-in machine made, which
+    runs in a session of its own, as sshd runs one, found by the pid the stand-in recorded (aw_machine.left)."""
+    return _group_left(group) or aw_machine.left(made) != []
 
 
 def _state(pid: int) -> str:
@@ -1726,10 +1731,10 @@ def test_a_forward_leaves_nothing_on_either_side_at_once_after_its_run_was_kille
         group = int(pid)
         _until(lambda: _far_end_ran(alpha), "the forward's far end started on the machine")
         time.sleep(0.5)
-        assert _group_left(group), "the forward ended while its run held it"
+        assert _group_left(group) and aw_machine.left(alpha), "the forward ended while its run held it"
         run.kill()
         run.wait(timeout=10)
-        _until(lambda: not _group_left(group), "nothing of the forward left on either side", timeout=LEFT)
+        _until(lambda: not _left(group, alpha), "nothing of the forward left on either side", timeout=LEFT)
         assert [call["outcome"] for call in alpha.calls()] == ["forward, never opened"]
         assert alpha.calls()[0]["argv"][-1] == f"timeout {deadline} cat"
     finally:
@@ -1753,15 +1758,16 @@ def test_a_forward_leaves_nothing_on_either_side_at_its_run_s_end(tmp_path, engi
         try:
             await asyncio.to_thread(_until, lambda: _far_end_ran(alpha), "the forward's far end started on the machine")
             await asyncio.sleep(0.5)
-            assert child.process.returncode is None and _group_left(child.process.pid), "ended while held"
+            assert child.process.returncode is None and aw_machine.left(alpha), "ended while held"
             await (child.close() if ending == "close" else child.end())
             return child.process.pid, await asyncio.wait_for(child.result(), LEFT)
         finally:
             await child.end()
 
     group, result = asyncio.run(held())
-    assert result == runner.Done(0, (), "") if ending == "close" else result.status < 0, result
-    _until(lambda: not _group_left(group), "nothing of the forward left on either side", timeout=LEFT)
+    # Ended by B3's end, the ssh exits 255 as OpenSSH's does at SIGTERM: Unreachable, never the command's answer.
+    assert result == runner.Done(0, (), "") if ending == "close" else isinstance(result, runner.Unreachable), result
+    _until(lambda: not _left(group, alpha), "nothing of the forward left on either side", timeout=LEFT)
     assert [call["argv"][-1] for call in alpha.calls()] == [f"timeout {FAR} cat"]
 
 

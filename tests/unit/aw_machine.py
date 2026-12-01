@@ -19,21 +19,23 @@
   HostKeyAlias (or the address), in the files of the first UserKnownHostsFile, as ssh checks it: one filed passes, none
   filed is refused under yes and filed under accept-new, another filed is refused, each in ssh's words; appends its
   words and the names of its environment's variables to that machine's `calls.log`; runs the command after the address
-  with /bin/sh -c in the machine's home as sshd runs one with no terminal, in a session of its own on pipes it holds,
-  with that HOME, its bin/ first on PATH, the test's own failing stand-ins next and the system's folders last, and
-  nothing else of the test's environment, the home's `.bashrc` read first where it has one, as bash run by sshd reads
-  it; copies its standard input to the command's, and the command's output and error to its own until both end, so
-  that its own end closes the command's input and nothing more (experiment X26: a command that never reads it goes on);
-  and records the session by its leader's pid in the test's stand-ins folder (aw_kit.SESSIONS), where `left(machine)`
-  finds what still runs and engine_guard ends it once the test ends (aw_kit.end_sessions). -O check and
-  -O stop answer as a live master would; a forward (-L) is recorded and never opened. A ProxyCommand other than none,
-  the first given, is run as ssh runs one before the key is checked, its %-tokens expanded, and the connection goes on
-  only where it answers as an SSH server first does. ssh -G is answered by this computer's own ssh, by its path, given
-  the test's own configuration (-F with HOME's .ssh/config, or /dev/null, where the line gives no -F), which dials
-  nothing and reads nothing of the developer's - after the seconds a file slow-G beside it holds, or ended by a signal
-  where a file killed-G is there, as a person's Match exec may make it; it never runs this computer's ssh otherwise,
-  never reads or writes this computer's own ~/.ssh, and refuses a command that names a sudo by its path, which on a lane
-  would be this computer's own and run as root on the runner.
+  with /bin/sh -c in the machine's home as sshd runs one with no terminal, in a session of its own out of its own
+  process tree (a keeper forked away from it waits for the command and hands its status back on a pipe), on pipes it
+  holds, with that HOME, its bin/ first on PATH, the test's own failing stand-ins next and the system's folders last,
+  and nothing else of the test's environment, the home's `.bashrc` read first where it has one, as bash run by sshd
+  reads it; copies its standard input to the command's, and the command's output and error to its own until both end, so
+  that its own end, or an attached run's end of everything under it, closes the command's input, output and error and
+  sends it nothing (experiment X26: a command that never reads or writes them goes on); exits 255 at SIGHUP, SIGINT,
+  SIGQUIT and SIGTERM, as ssh's client loop does; and records the session by its leader's pid in the test's stand-ins
+  folder (aw_kit.SESSIONS), where `left(machine)` finds what still runs and engine_guard ends it once the test ends
+  (aw_kit.end_sessions). -O check and -O stop answer as a live master would; a forward (-L) is recorded and never
+  opened. A ProxyCommand other than none, the first given, is run as ssh runs one before the key is checked, its
+  %-tokens expanded, and the connection goes on only where it answers as an SSH server first does. ssh -G is answered by
+  this computer's own ssh, by its path, given the test's own configuration (-F with HOME's .ssh/config, or /dev/null,
+  where the line gives no -F), which dials nothing and reads nothing of the developer's - after the seconds a file
+  slow-G beside it holds, or ended by a signal where a file killed-G is there, as a person's Match exec may make it; it
+  never runs this computer's ssh otherwise, never reads or writes this computer's own ~/.ssh, and refuses a command that
+  names a sudo by its path, which on a lane would be this computer's own and run as root on the runner.
 - `hop(root)` makes a stand-in Proxmox host the hop to the machines (engine/routes.py), in the modes `hop_modes()` sets:
   its -O check and -O stop are answered from a file at the socket's path (live, or stale for a socket nothing listens
   at), its master's open writes that file or is refused as a login, and a forward through it (-W) meets the host
@@ -350,7 +352,7 @@ os.execvpe(args[0], args, env)
 # machine's calls.log - its words, the names of its environment's variables and what it did - and a call to an address
 # no machine has, or one that asks ssh -G, a line of unrouted.log beside it.
 SSH = r'''
-import base64, binascii, hashlib, hmac, json, os, pwd, re, selectors, shlex, subprocess, sys, threading, time
+import base64, binascii, hashlib, hmac, json, os, pwd, re, selectors, shlex, signal, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "machines.json")) as table:
@@ -492,6 +494,64 @@ def recorded():
     once the test ends (aw_kit.end_sessions)."""
     with open(machine["sessions"], "a") as kept:
         kept.write(json.dumps({"machine": machine["name"], "session": os.getpid()}) + "\n")
+
+
+def command_run(line, env, given):
+    """In the command's own process: a session of its own, recorded, its standard input, output and error the ends of
+    given, nothing else of this ssh's held, every signal at its default, then /bin/sh -c line in the machine's home.
+    Never returns."""
+    try:
+        os.setsid()
+        recorded()
+        for at, fd in enumerate(given):
+            os.dup2(fd, at)
+        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+        for each in signal.valid_signals():
+            if each not in (signal.SIGKILL, signal.SIGSTOP):
+                try:
+                    signal.signal(each, signal.SIG_DFL)
+                except (OSError, ValueError):
+                    pass
+        os.chdir(machine["home"])
+        os.execve("/bin/sh", ["/bin/sh", "-c", line], env)
+    finally:
+        os._exit(127)
+
+
+def detached(line, env, given, status):
+    """In this ssh's child: a keeper of the command forked out of this ssh's tree, as sshd's own process is on the
+    machine. The child makes a session of its own and ends at once, so the keeper is the system's (init's); the keeper
+    starts the command, holds nothing of this ssh's but status, waits for the command and writes its status there, a
+    signal's as its negative number. Never returns."""
+    try:
+        os.setsid()
+        if os.fork() == 0:
+            try:
+                command = os.fork()
+                if command == 0:
+                    command_run(line, env, given)
+                nothing = os.open(os.devnull, os.O_RDWR)
+                for at in (0, 1, 2):
+                    os.dup2(nothing, at)
+                os.closerange(3, status)
+                os.closerange(status + 1, os.sysconf("SC_OPEN_MAX"))
+                _, waited = os.waitpid(command, 0)
+                try:
+                    os.write(status, str(os.waitstatus_to_exitcode(waited)).encode())
+                except OSError:
+                    pass
+            finally:
+                os._exit(0)
+    finally:
+        os._exit(0)
+
+
+def killed(signum, frame=None):
+    """ssh's own end at SIGHUP, SIGINT, SIGQUIT or SIGTERM, as OpenSSH's client loop ends: 255, said only at
+    LogLevel VERBOSE or above."""
+    if verbose:
+        os.write(2, f"Killed by signal {signum}.\r\n".encode())
+    os._exit(255)
 
 
 def written(fd, data):
@@ -753,26 +813,31 @@ env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["ho
 # it prints comes before anything of the command's.
 if os.path.isfile(os.path.join(machine["home"], ".bashrc")):
     line = '. "$HOME/.bashrc"\n' + line
-# As sshd runs a command with no terminal: in a session of its own, on pipes this ssh holds, so that this ssh's end,
-# however it ends, closes the command's standard input and output and nothing more, and the command goes on where it
-# reads and writes neither; a signal to this ssh's group never reaches it, nor its kill -TERM 0 this ssh.
-process = subprocess.Popen(
-    ["/bin/sh", "-c", line],
-    cwd=machine["home"],
-    env=env,
-    stdin=subprocess.DEVNULL if "n" in flags else subprocess.PIPE,
-    stdout=subprocess.PIPE,
-    stderr=subprocess.PIPE,
-    start_new_session=True,
-    preexec_fn=recorded,
-)
-if process.stdin is not None:
-    threading.Thread(target=relayed, args=(os.dup(process.stdin.fileno()),), daemon=True).start()
-    process.stdin.close()
+# As sshd runs a command with no terminal: in a session of its own, out of this ssh's process tree, on pipes this ssh
+# holds, so that this ssh's end, however it comes, closes the command's input, output and error and sends it nothing,
+# and nothing that ends this ssh's group or the run's tree reaches the command.
+reading, feeding = (None, None) if "n" in flags else os.pipe()
+output, output_end = os.pipe()
+error, error_end = os.pipe()
+status, status_end = os.pipe()
+nothing = os.open(os.devnull, os.O_RDONLY) if reading is None else None
+child = os.fork()
+if child == 0:
+    detached(line, env, (nothing if reading is None else reading, output_end, error_end), status_end)
+os.waitpid(child, 0)
+for each in (reading, nothing, output_end, error_end, status_end):
+    if each is not None:
+        os.close(each)
+verbose = (first(options, "loglevel") or "").upper() in ("VERBOSE", "DEBUG", "DEBUG1", "DEBUG2", "DEBUG3")
+for each in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
+    if signal.getsignal(each) != signal.SIG_IGN:
+        signal.signal(each, killed)
+if feeding is not None:
+    threading.Thread(target=relayed, args=(feeding,), daemon=True).start()
 # The command's output and error copied to this ssh's until both end, as sshd closes the channel only then: a process
 # the command left that still holds either keeps this ssh waiting, as it keeps ssh. Where this ssh's own is closed,
 # the command's is closed too, and its next write fails.
-outputs = {process.stdout.fileno(): 1, process.stderr.fileno(): 2}
+outputs = {output: 1, error: 2}
 watching = selectors.DefaultSelector()
 for each in outputs:
     watching.register(each, selectors.EVENT_READ)
@@ -788,10 +853,12 @@ while outputs:
             watching.unregister(key.fd)
             os.close(key.fd)
             del outputs[key.fd]
-status = process.wait()
-# A command ended by a signal has no status ssh can pass on: 255, as ssh exits. Gone at once, with its input's copy
-# still waiting on this ssh's standard input, as ssh ends once the channel has closed.
-os._exit(255 if status < 0 else status)
+answered = b""
+while chunk := os.read(status, 64):
+    answered += chunk
+# A command ended by a signal has no status ssh can pass on, nor one whose keeper was ended: 255, as ssh exits. Gone at
+# once, with its input's copy still waiting on this ssh's standard input, as ssh ends once the channel has closed.
+os._exit(int(answered) if answered and int(answered) >= 0 else 255)
 '''
 
 
