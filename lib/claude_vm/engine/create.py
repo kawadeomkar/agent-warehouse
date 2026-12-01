@@ -6,7 +6,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
 **The steps of one VM**, each an event of the run and each safe to run again:
 
 1. Before anything is created: a VM with no key in vm_ssh_public_keys and no console password (the vault's
-   vm_password) is refused with today's sentence; one with a password and no key is made, as today.
+   vm_password) is refused with today's sentence; one with a password and no key is made, as today. So is one whose
+   common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
+   (guest/system.py's unserved).
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
    sentence says why, and the card that builds the template (E13). Nor is one with no cloud-init drive, which a VM's
@@ -65,6 +67,7 @@ from typing import TYPE_CHECKING
 
 from .. import proxmox
 from ..fleet import overrides
+from ..guest import system
 from ..pve import agent
 from ..pve import record as block
 from ..pve.answers import Task, VmConfig
@@ -962,6 +965,8 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
         keys = values["vm_ssh_public_keys"] or ()
         if not keys and host.password is None:
             raise fleet.Refused(UNREACHABLE)
+        if values.get(system.PASSWORDLESS) is False and host.password is None:
+            raise fleet.Refused("; ".join(system.unserved({system.PASSWORDLESS: False})))
         try:
             source = await asyncio.to_thread(
                 template.compare, host.client, values, pool=host.pool, host_flag=host.host_flag

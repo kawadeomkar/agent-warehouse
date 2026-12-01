@@ -1745,6 +1745,19 @@ def test_the_console_password_is_the_vault_s_and_never_in_the_host_s_repr(made) 
         assert PASSWORD not in repr(host)
 
 
+def test_passwordless_sudo_off_with_no_vm_password_is_refused_before_anything_is_sent(made) -> None:
+    """A VM whose sudo would ask the password the vault does not hold could never be configured: neither layer 1 nor a
+    root step of layer 2 could become root on it (card F24a; review 145, F24.md's fourth low), so it is not made."""
+    sent = len(made.sent())
+    ran = made.deploy("delta", "--set", "common_user_passwordless_sudo=false")
+    _ok(ran, 1)
+    assert (
+        "common_user_passwordless_sudo is false, so sudo asks the VM user's password, and the fleet's vault holds none"
+        " to become root with: set vm_password there" in " ".join(ran.stderr.split())
+    )
+    assert made.writes(sent) == [] and not [entry for entry in made.sent()[sent:] if entry["path"].endswith("/clone")]
+
+
 def test_a_vm_with_a_console_password_and_no_key_is_made(made) -> None:
     where = paths.home(REPO)
     values = overrides.resolve(where, "pve")

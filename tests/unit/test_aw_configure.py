@@ -62,7 +62,7 @@ from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
-from claude_vm.guest import layer1, system
+from claude_vm.guest import layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -432,10 +432,8 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     ]
 
 
-def test_the_vms_password_reaches_layer_1_as_become_and_the_play_by_its_lookup_never_in_a_file(
-    made, job, heard, swapped
-) -> None:
-    # Card F24: the vault's vm_password, handed layer1.run as become, reaches the tasks as common_user_password.
+def _vm_password(value: str) -> None:
+    """The fleet's vault given value as vm_password."""
     where = paths.home(REPO)
     values = overrides.resolve(where, "pve")
     key = vaultkey.open(
@@ -445,7 +443,49 @@ def test_the_vms_password_reaches_layer_1_as_become_and_the_play_by_its_lookup_n
         environ=os.environ,
     )
     before = dict(sealed.read(where, key) or {})
-    sealed.write(where, key, {**before, secrets.entry("vm_password"): Secret(BECOME)}, expect=before)
+    sealed.write(where, key, {**before, secrets.entry("vm_password"): Secret(value)}, expect=before)
+
+
+class _Handed:
+    """A step of layer 2 that keeps the Context it is handed, and changes nothing."""
+
+    name = "handed"
+
+    def __init__(self, part: str, kept: list) -> None:
+        self.part, self.kept = part, kept
+
+    async def probe(self, ctx) -> None:
+        self.kept.append(ctx)
+
+    async def apply(self, ctx, state) -> bool:
+        return False
+
+    def difference(self, state) -> None:
+        return None
+
+
+def test_layer_2_s_steps_are_handed_the_vms_password_one_for_the_vm(made, job, heard, swapped, monkeypatch) -> None:
+    """Card F24a: every part of layer 2 on a VM is handed one remote.Password, the vault's vm_password, so a root step
+    where the VM's sudo asks sends it (tests/unit/test_aw_layer2_become.py), and a refusal holds for the VM's run."""
+    _vm_password(BECOME)
+    [(_, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    seen: list = []
+    monkeypatch.setattr(configure, "layer_2", lambda part: (_Handed(part, seen),))
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert done.outcome == "succeeded", _ends(heard)
+    assert len(seen) >= 2 and len({id(ctx.password) for ctx in seen}) == 1
+    [password] = {id(ctx.password): ctx.password for ctx in seen}.values()
+    assert isinstance(password, remote.Password)
+    held = password.secret()
+    assert held is not None and held.reveal() == BECOME
+
+
+def test_the_vms_password_reaches_layer_1_as_become_and_the_play_by_its_lookup_never_in_a_file(
+    made, job, heard, swapped
+) -> None:
+    # Card F24: the vault's vm_password, handed layer1.run as become, reaches the tasks as common_user_password.
+    _vm_password(BECOME)
     [(_, machine)] = _provisioned(made, "delta").values()
     swapped.machines[machine.identity] = machine
     tasks = _tasks()
