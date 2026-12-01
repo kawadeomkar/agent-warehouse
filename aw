@@ -135,10 +135,9 @@ install_env() {
   pick
   case $kind in
   own)
-    # Refused, with how to make one, for a Python that is no virtualenv's.
-    tools/env-run --bin >/dev/null
     # The floor, pyproject.toml's requires-python, before uv starts, as the Python named says its version (the first
-    # line: "Python 3.12.7"), in just install's sentence: below 3.13 is 0.x to 3.9.x, 3.10.x, 3.11.x and 3.12.x.
+    # line: "Python 3.12.7"), in just install's sentence: below 3.13 is 0.x to 3.9.x, 3.10.x, 3.11.x and 3.12.x. Before
+    # tools/env-run --bin, which refuses it too, but naming just install where this names the program.
     version=$("$named" --version 2>&1 | sed -n 1p)
     case $version in
     "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
@@ -146,6 +145,8 @@ install_env() {
       exit 1
       ;;
     esac
+    # Refused, with how to make one, for a Python that is no virtualenv's.
+    tools/env-run --bin >/dev/null
     prefix=$("$python" -I -c 'import sys; print(sys.prefix)')
     reinstall=$("$python" -I tools/stale_scripts.py)
     # $reinstall is words: --reinstall-package <name>, for each.
