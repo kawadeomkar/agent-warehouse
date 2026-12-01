@@ -11,10 +11,10 @@ said signed in, auto and no extra scopes, whatever github_auth, github_auth_meth
 The scan reads every file of the new engine's engine/, cli/ and guest/ and finds each read with a name written out: a
 `.get()`, a subscript, or a step's `_setting(ctx, name)`, of a mapping named settings, value or values (or ending
 _settings), the name a literal or a module's constant of one. Each such name is a row, an option passed through, a
-secret's, what the module's RUN_SET says a run sets for itself, a field of the verbs' table read from the handler's own
-options (values, as the parser gives them), or one of OTHER's: a mapping so named that holds no run's settings, by its
-file and its name, with the names read from it and what it holds. A name none of these is fails by its file, line and
-name. Today's lib/claude_vm/status/, which reads the role variables, is not read, and reads as it does.
+secret's, what the module's RUN_SET says a run sets for itself, a field of the verbs' table read from a mapping named
+values (as the parser gives a handler its options), or one of OTHER's: a mapping so named that holds no run's settings,
+by its file and its name, with the names read from it and what it holds. A name none of these is fails by its file, line
+and name. Today's lib/claude_vm/status/, which reads the role variables, is not read, and reads as it does.
 """
 
 from __future__ import annotations
@@ -80,11 +80,16 @@ def _constants(tree: ast.Module) -> dict[str, str]:
 
 
 def _run_set(tree: ast.Module) -> set[str]:
-    """The names the module's RUN_SET says a run sets for itself."""
+    """The names the module's RUN_SET, annotated or not, says a run sets for itself."""
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(each, "id", None) == "RUN_SET" for each in node.targets):
-            if isinstance(node.value, ast.Dict):
-                return {key.value for key in node.value.keys if isinstance(key, ast.Constant)}
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if any(getattr(each, "id", None) == "RUN_SET" for each in targets) and isinstance(value, ast.Dict):
+            return {key.value for key in value.keys if isinstance(key, ast.Constant)}
     return set()
 
 
@@ -193,12 +198,19 @@ def test_a_name_that_is_no_setting_fails_by_its_file_line_and_name() -> None:
         'e = values.get("take_over")\n'
         'f = self.values.get("take_over")\n'
         'g = report.get("no_such_setting")\n'
+        'M: Final = "claude_code_install_methods"\n'
+        "h = value.get(M)\n"
+        'i = value["github_projects_auth_method"]\n'
+        'RUN_SET: dict[str, object] = {"vm_repos": None}\n'
+        'j = _setting(ctx, "vm_repos")\n'
     )
     assert unknown("engine/x.py", source, settings, fields) == [
         "engine/x.py:2 self.settings github_projects_auth",
         "engine/x.py:4 settings no_such_setting",
         "engine/x.py:5 _setting github_projects_login_scopes",
         "engine/x.py:7 self.values take_over",
+        "engine/x.py:10 value claude_code_install_methods",
+        "engine/x.py:11 value github_projects_auth_method",
     ]
 
 
