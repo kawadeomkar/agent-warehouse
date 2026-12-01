@@ -91,7 +91,7 @@ PROGRAM: Final = "aw"
 SYSTEM_ROOT: Final = "/"
 SYSTEM_TIMEOUT: Final = 5
 # Claude Code's method, the role's option passed through, its own default where none is set: layer 2's steps read the
-# same (guest/layer2/remote_control.py), and Remote Control's unit through its unit().
+# same (guest/layer2/remote_control.py). Remote Control's unit is read through remote_control.unit().
 INSTALL_METHOD: Final = "claude_code_install_method"
 # The gh login's marker as today's settings give the probe it, from the VM user's home.
 GH_MARKER: Final = "./" + states.GITHUB_MARKER.removeprefix("~/")
