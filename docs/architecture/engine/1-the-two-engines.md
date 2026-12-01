@@ -7,12 +7,14 @@ The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
   `tools/aw` itself, and `tools/comments`, which names the new engine's files to hold them to the comment rule),
   and no module of `lib/claude_vm/` outside the new subpackages, names `tools/aw` or imports a
   module of the new engine. A Python file is read as a syntax tree: its imports, the relative ones resolved, the
-  strings it holds, and the module it hands to `plugin.filters`. Any other file is read as text, so `ansible.cfg`,
-  which every run of today's reads, never names the new engine's Ansible folder: only the configuration the engine
-  writes for its own Ansible child does. The test's allow list holds one file before the cutover, `tools/docs.py`:
-  its readers behind `--from-table` (the one table, the settings table and the engine's list of what it writes on
-  the computer) import the new engine inside themselves, so that `just docs`, which runs it without the switch,
-  loads none of it. The cutover makes those readers the default and fills the rest of the list.
+  strings it holds, and the module it hands to `plugin.filters`, each placed at the function or class of the file's
+  top level that holds it, or at the file where none does. Any other file is read as text, so `ansible.cfg`, which
+  every run of today's reads, never names the new engine's Ansible folder: only the configuration the engine writes
+  for its own Ansible child does. Before the cutover the test's allow list holds three functions of one file, the
+  readers behind `tools/docs.py`'s `--from-table` (the one table, the settings table and the engine's list of what
+  it writes on the computer), each importing the new engine inside itself; a naming anywhere else in the file fails,
+  so `just docs`, which runs it without the switch, loads none of it. The cutover makes those readers the default
+  and fills the rest of the list.
 - **The new engine reuses only what it names.** Of today's `lib/claude_vm/`, the new subpackages and `tools/aw` import
   only the modules and packages in the test's `REUSED`, each with the reason it is reused, at the top of a file or
   inside a function. `records` and `refs` are not among them, since the table of verbs and the printer of a command

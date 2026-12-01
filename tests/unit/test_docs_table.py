@@ -2,10 +2,11 @@
 
 K26 deletes playbooks/vars/controller_writes.yml on the strength of the first test: the section made from the engine's
 own list (lib/claude_vm/engine/controller_writes.py) holds every row of today's list, and the rows the new engine adds
-to it. The commands come from the one table through cli/reference.py, the writer help shares, then the justfile's
-recipes that name no verb; the settings from the settings table and the vault's named secrets. Text from a source is
+to it. The commands come from the one table through cli/reference.py, the writer help shares, then the repository's
+own tasks from the justfile; the settings from the settings table and the vault's named secrets. Text from a source is
 escaped as today's readers escape it. A run without the switch loads nothing of the new engine, so just docs, which
-tests/unit/test_docs.py holds, is today's (docs/architecture/engine.md §16.1).
+tests/unit/test_docs.py holds, is today's; test_aw_layout.py holds that the three readers alone name the new engine
+(docs/architecture/engine.md §16.1).
 """
 
 from __future__ import annotations
@@ -29,12 +30,12 @@ from claude_vm.schema.words import BEFORE, VERBS
 
 TODAYS = REPO / "playbooks" / "vars" / "controller_writes.yml"
 # The rows the report and the trims add to today's list: the fleet's folder, the vault's key file, the state folder's
-# job folders and lock files, and a run's temporary directory.
-NEW_ROWS = ("fleet", "vault_key", "jobs", "locks", "run_dir")
+# job folders and lock files, a run's temporary directory, and the release folders and the launcher (H14).
+NEW_ROWS = ("fleet", "vault_key", "jobs", "locks", "run_dir", "releases", "launcher")
 # What today's list names in a line of its own that the engine's leaves out, each with why.
 LEFT_OUT = {
     "~/.ansible/tmp": "layer 1's Ansible keeps its local_tmp in the run's own directory (guest/layer1.py): run_dir",
-    "~/.ansible/galaxy_cache": "ansible-galaxy's, which the repository's just install runs and the engine does not",
+    "~/.ansible/galaxy_cache": "ansible-galaxy's, which just install, a task of the repository's own, runs",
     "~/.cache/pre-commit": "a contributor's tool, the repository's lint",
     "~/.cache/ansible-compat": "a contributor's tool, the repository's lint",
     "~/.cache/molecule": "a contributor's tool, the repository's scenarios",
@@ -63,7 +64,7 @@ def test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones(d
     by_id = {row.id: row for row in listed.ROWS}
     today = [entry["id"] for entry in yaml.safe_load(TODAYS.read_text())["code_controller_writes"]]
     assert len(today) >= 9 and [id_ for id_ in (*today, *NEW_ROWS) if id_ not in by_id] == []
-    section = docs.controller_writes_from()
+    section = docs.controller_writes_from()[0]
     rows = [_cells(line) for line in _table_rows(section)][1:]
     assert len(rows) == len(listed.ROWS)
     for id_ in (*today, *NEW_ROWS):
@@ -77,7 +78,7 @@ def test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones(d
 
 def test_every_place_today_s_list_names_apart_is_in_the_section_or_left_out_with_why(docs) -> None:
     also = " ".join(yaml.safe_load(TODAYS.read_text())["code_controller_also"])
-    section = docs.controller_writes_from()
+    section = docs.controller_writes_from()[0]
     named = set(HOME_PATH.findall(also))
     assert len(named) >= 7
     assert sorted(path for path in named if path not in section and path not in LEFT_OUT) == []
@@ -94,7 +95,8 @@ def test_text_from_the_list_is_escaped_as_today(docs) -> None:
         removed_by=" padded ",
         setting="a_setting",
     )
-    made = docs.controller_writes_from([row], ["<also> `<kept>`"])
+    made, source = docs.controller_writes_from([row], ["<also> `<kept>`"])
+    assert source == "lib/claude_vm/engine/controller_writes.py"
     assert made.splitlines()[2:] == [
         "| `~/<a>\\|b` (`a_setting`) | a &lt;name&gt; \\| b &amp; c | `<code>` and <code>x\\|y</code>"
         " | [a link](<y>) | padded |",
@@ -104,12 +106,15 @@ def test_text_from_the_list_is_escaped_as_today(docs) -> None:
 
 
 def test_the_commands_are_the_table_s_then_the_repository_s_own_tasks(docs) -> None:
-    made = docs.commands_from_table()
+    """After the table's verbs, under one heading, the tasks the cutover keeps in the justfile, install among them,
+    which just clean's row names: no other recipe that names a verb."""
+    made, source = docs.commands_from_table()
     product = reference.commands()
-    assert made.startswith(product + "\n###")
+    assert made.startswith(product + "\n### Develop\n") and made.count("### Develop") == 1
     recipes = re.findall(r"^\| `just ([a-z-]+)\b", made[len(product) :], re.M)
-    today = re.findall(r"^\| `just ([a-z-]+)\b", docs.commands(), re.M)
-    assert recipes and recipes == [name for name in today if name not in VERBS]
+    assert sorted(recipes) == ["clean", "docs", "install", "lint", "test", "vagrant"]
+    assert "just install" in next(line for line in made.splitlines() if line.startswith("| `just clean"))
+    assert source == "lib/claude_vm/schema/words.py, and the justfile's own tasks"
     assert re.findall(r"^\| `aw ([a-z-]+)\b", made, re.M) == [name for name in VERBS if name != reference.HELP]
 
 
@@ -145,7 +150,7 @@ def test_every_row_of_the_commands_renders_whole_on_github(docs) -> None:
     """review 11 (H29.md 6): inside an HTML code element a page's text is read as Markdown still, so a pattern with a |
     and a backslash, a pair of * or _, or a backtick would lose a character or a cell. Every row is rendered as GitHub
     renders it, has its two cells, and gives each pattern it shows back whole from its code element."""
-    made = docs.commands_from_table()
+    made, _ = docs.commands_from_table()
     parser = _Rows()
     parser.feed(GITHUB.render(made))
     assert len(parser.rows) == len(_table_rows(made)) > 0
@@ -161,23 +166,57 @@ def test_every_row_of_the_commands_renders_whole_on_github(docs) -> None:
     assert sorted(name for name in shown - {None} if PATTERNS[name].text not in codes) == []
 
 
+# Where a setting is kept, by its row's home and scope, and a secret, by its scope: every pair the tables hold.
+KEPT_IN = {
+    ("fleet", "global"): "the fleet",
+    ("fleet", "machine"): "the fleet, for each machine",
+    ("host", "host"): "each host",
+    ("client", "global"): "this computer",
+    ("client", "host"): "this computer, for each host",
+    ("client", "machine"): "this computer, for each machine",
+    ("run", "global"): "no file: one run's `--set`",
+}
+KEPT_FOR = {"global": "the fleet", "host": "each host"}
+
+
 def test_the_settings_section_has_a_row_for_every_setting_and_every_secret(docs) -> None:
-    made = docs.settings_from_table()
+    made, source = docs.settings_from_table()
+    assert source == "lib/claude_vm/fleet/registry.py and secrets.py"
     assert [line for line in made.splitlines() if line.startswith("### ")] == [
         *(f"### `{group}`" for group in registry.GROUPS),
         "### Secrets, in the vault",
     ]
     rows = {_cells(line)[0]: _cells(line) for line in _table_rows(made)}
-    kept = {"fleet": "the fleet", "host": "each host", "client": "this computer", "run": "one run"}
     for row in registry.rows():
         cells = rows[f"`{row.name}`"]
-        assert len(cells) == 6 and cells[1].startswith(f"`{row.type}`"), row.name
+        choices = ", ".join(f"`{choice}`" for choice in row.choices)
+        assert len(cells) == 6 and cells[1] == f"`{row.type}`" + (f", one of {choices}" if choices else ""), row.name
         assert cells[2].startswith("worked out: ") == callable(row.default), row.name
-        assert kept[row.home] in cells[3] and (row.scope != "machine" or "each machine" in cells[3]), row.name
+        assert cells[3] == KEPT_IN[row.home, row.scope], row.name
         assert cells[4] == ("yes" if row.secret else ""), row.name
+        assert cells[5] == docs._described(row.description), row.name
+    assert {cells[1] for cells in rows.values() if ", one of " in cells[1]}, "no setting's choices are shown"
     for each in secrets.ROWS:
-        assert len(rows[f"`{each.name}`"]) == 3, each.name
+        cells = rows[f"`{each.name}`"]
+        assert cells[1:] == [KEPT_FOR[each.scope], docs._described(each.description)], each.name
     assert len(_table_rows(made)) == len(registry.GROUPS) + 1 + len(registry.rows()) + len(secrets.ROWS)
+
+
+def test_a_setting_s_description_is_escaped_as_today(docs) -> None:
+    """A description is text from a source: a placeholder outside code is escaped, so it reads as text rather than
+    vanishing as an HTML tag; a | is kept from splitting the cell; a docs/ page is linked from docs/reference/."""
+    said = "Point aliases at <name>.<domain> & a | b, as `<x> | y` shows (docs/guides/vscode.md)."
+    assert docs._described(said) == (
+        "Point aliases at &lt;name&gt;.&lt;domain&gt; &amp; a \\| b, as `<x> \\| y` shows"
+        " ([docs/guides/vscode.md](../guides/vscode.md))."
+    )
+    made, _ = docs.settings_from_table()
+    prose = {row.name: re.sub(r"`[^`]*`", "", row.description) for row in registry.rows()}
+    placeholders = [name for name, text in prose.items() if re.search(r"<[a-z]", text)]
+    assert placeholders
+    for name in placeholders:
+        line = next(line for line in made.splitlines() if line.startswith(f"| `{name}` |"))
+        assert "&lt;" in _cells(line)[5] and not re.search(r"<[a-z]", re.sub(r"`[^`]*`", "", _cells(line)[5])), name
 
 
 def _imports(*args: str) -> tuple[subprocess.CompletedProcess, set[str]]:
@@ -200,6 +239,6 @@ def test_the_switch_alone_reads_the_new_engine() -> None:
     switched, loaded = _imports("--from-table")
     assert switched.returncode == 1 and {"claude_vm.cli", "claude_vm.engine", "claude_vm.fleet"} <= loaded
     said = next(line for line in switched.stderr.splitlines() if line.startswith("Out of date: "))
-    assert "roles/" not in said, said
+    assert "roles/" not in said and "Run just docs" not in said and "commit none of it" in said, said
     pages = ("docs/reference/commands.md", "docs/reference/settings.md", "docs/architecture/security-model.md")
     assert all(page in said for page in pages), said

@@ -27,15 +27,15 @@ so context goes above and below it and survives every run:
 
 With --from-table, three sections are read from the new engine's tables instead, as the cutover will have them:
 
-    commands            the one table of verbs (lib/claude_vm/schema/words.py), written by
-                        lib/claude_vm/cli/reference.py's commands(), then the justfile's recipes that
-                        name no verb: the repository's own tasks
-    settings            the settings table (lib/claude_vm/fleet/registry.py) and the vault's named
-                        secrets (lib/claude_vm/fleet/secrets.py)
-    controller-writes   the engine's list, lib/claude_vm/engine/controller_writes.py
+    commands            the one table of verbs (schema/words.py), written by cli/reference.py's
+                        commands(), then the repository's own tasks (REPOSITORY_TASKS) from the justfile
+    settings            the settings table (fleet/registry.py) and the vault's named secrets
+                        (fleet/secrets.py)
+    controller-writes   the engine's own list (engine/controller_writes.py)
 
-Each of those readers imports the new engine inside itself, so a run without the switch loads none of it
-(docs/architecture/engine.md §16.1). The role pages are docsible's either way.
+Those three readers alone name the new engine, each inside itself, so a run without the switch loads none of it
+(docs/architecture/engine.md §16.1). Each gives its section and the source the page names. The role pages are
+docsible's either way.
 
 A role without a page gets one, holding only its title and the markers. Text taken from a source is
 escaped outside code spans, so a placeholder such as <name> reads as text on GitHub and on the site
@@ -160,10 +160,11 @@ def _option(parameter: dict) -> str:
     return spelled if parameter["value"] is not None else f"{spelled} {parameter['name']}"
 
 
-def commands(leave_out: frozenset[str] = frozenset()) -> str:
-    """One table per group of the justfile: every public recipe but help and those named in leave_out, its usage and
-    [doc], and a row for each of its options and the words it takes, with each one's help. Only these fields of
-    `just --json` are read, and the layout is this script's own, so a newer just generates the same page."""
+def commands(leave_out: frozenset[str] = frozenset(), group: str | None = None) -> str:
+    """One table per group of the justfile, or one under group where it is given: every public recipe but help and
+    those named in leave_out, its usage and [doc], and a row for each of its options and the words it takes, with each
+    one's help. Only these fields of `just --json` are read, and the layout is this script's own, so a newer just
+    generates the same page."""
     justfile = json.loads(_just("--json"))
     recipes = justfile["recipes"]
     # Each recipe has one name, and this page lists no other: an alias fails here rather than go unlisted.
@@ -174,7 +175,7 @@ def commands(leave_out: frozenset[str] = frozenset()) -> str:
         recipe = recipes[name]
         if recipe["private"] or name == "help" or name in leave_out:
             continue
-        groups.setdefault(_attribute(recipe, "group") or "other", []).append(name)
+        groups.setdefault(group or _attribute(recipe, "group") or "other", []).append(name)
     out = []
     for group, names in groups.items():
         out += [f"### {group.capitalize()}", "", "| Recipe | What it does |", "|---|---|"]
@@ -440,13 +441,21 @@ def controller_writes() -> str:
 # ---------------------------------------------------------- from the tables ----
 
 
-def commands_from_table() -> str:
-    """The product's verbs as the one table's writer gives them (cli/reference.py), then the justfile's recipes that
-    name no verb, as the repository's own tasks."""
+# The justfile's recipes that are the repository's own tasks, which the cutover keeps: install is aw install's, run
+# from the checkout. Every other recipe that names a verb of aw's is the product's, which the one table lists.
+REPOSITORY_TASKS = ("install", "lint", "test", "docs", "vagrant", "clean")
+# The heading the repository's tasks share on the commands page.
+REPOSITORY_GROUP = "develop"
+
+
+def commands_from_table() -> tuple[str, str]:
+    """The product's verbs as the one table's writer gives them (cli/reference.py), then the repository's own tasks
+    from the justfile, under one heading; and the source the page names."""
     from claude_vm.cli import reference
     from claude_vm.schema.words import VERBS
 
-    return reference.commands() + "\n" + commands(leave_out=frozenset(VERBS))
+    tasks = commands(leave_out=frozenset(VERBS) - set(REPOSITORY_TASKS), group=REPOSITORY_GROUP)
+    return reference.commands() + "\n" + tasks, "lib/claude_vm/schema/words.py, and the justfile's own tasks"
 
 
 # Where a setting is kept, by its row's home, and for whom, by its scope where the home alone does not say it.
@@ -475,9 +484,9 @@ def _described(text: str) -> str:
     return _prose([text]).replace("|", "\\|")
 
 
-def settings_from_table() -> str:
+def settings_from_table() -> tuple[str, str]:
     """One table for each group of the settings table: each setting's type, default, where it is kept, whether it may
-    hold a secret, and its description; then the vault's named secrets."""
+    hold a secret, and its description; then the vault's named secrets; and the source the page names."""
     from claude_vm.fleet import registry, secrets
 
     out = []
@@ -495,17 +504,18 @@ def settings_from_table() -> str:
     for each in secrets.ROWS:
         kept = "the fleet" if each.scope == "global" else "each host"
         out.append(f"| `{each.name}` | {kept} | {_described(each.description)} |")
-    return "\n".join(out + [""])
+    return "\n".join(out + [""]), "lib/claude_vm/fleet/registry.py and secrets.py"
 
 
-def controller_writes_from(rows=None, also=None) -> str:
+def controller_writes_from(rows=None, also=None) -> tuple[str, str]:
     """What the new engine writes on the computer outside the checkout, from its one list (engine/controller_writes.py),
-    or from the rows and lines given in its stead."""
+    or from the rows and lines given in its stead; and the source the page names."""
     from claude_vm.engine import controller_writes as listed
 
     rows = listed.ROWS if rows is None else rows
     fields = [(w.path, w.setting, w.what, w.writer, w.when, w.removed_by) for w in rows]
-    return writes_table(fields, list(listed.ALSO if also is None else also))
+    section = writes_table(fields, list(listed.ALSO if also is None else also))
+    return section, "lib/claude_vm/engine/controller_writes.py"
 
 
 # ---------------------------------------------------------------- main ----
@@ -516,13 +526,13 @@ def expected(from_table: bool = False) -> dict[Path, str]:
     pages: dict[Path, str] = {}
     page = DOCS / "reference" / "commands.md"
     if from_table:
-        made, source = commands_from_table(), "lib/claude_vm/schema/words.py, and the justfile's own tasks"
+        made, source = commands_from_table()
     else:
         made, source = commands(), "the justfile's recipes, their `[doc]` and `[arg]` help"
     pages[page] = inject(page, page.read_text(), "commands", made, source)
     page = DOCS / "reference" / "settings.md"
     if from_table:
-        made, source = settings_from_table(), "lib/claude_vm/fleet/registry.py and secrets.py"
+        made, source = settings_from_table()
     else:
         made = settings()
         source = "inventory/group_vars/all/local.yml.example and vault.yml.example, the defaults and argument_specs"
@@ -537,11 +547,18 @@ def expected(from_table: bool = False) -> dict[Path, str]:
         pages[page] = role_page(role, page, text)
     page = DOCS / "architecture" / "security-model.md"
     if from_table:
-        made, source = controller_writes_from(), "lib/claude_vm/engine/controller_writes.py"
+        made, source = controller_writes_from()
     else:
         made, source = controller_writes(), "playbooks/vars/controller_writes.yml"
     pages[page] = inject(page, page.read_text(), "controller-writes", made, source)
     return pages
+
+
+# What --check says with the switch: today's readers write the pages up to the cutover.
+FROM_TABLE_ADVICE = (
+    "That is the new engine's tables against today's pages, which just docs keeps writing from today's sources until"
+    " the cutover: commit none of it before then."
+)
 
 
 def main() -> int:
@@ -561,7 +578,8 @@ def main() -> int:
             path.write_text(text)
     if args.check and stale:
         names = ", ".join(str(p) for p in stale)
-        print(f"Out of date: {names}. Run just docs and commit the result.", file=sys.stderr)
+        advice = FROM_TABLE_ADVICE if args.from_table else "Run just docs and commit the result."
+        print(f"Out of date: {names}. {advice}", file=sys.stderr)
         return 1
     for path in stale:
         print(f"wrote {path}")
