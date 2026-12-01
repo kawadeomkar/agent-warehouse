@@ -761,14 +761,16 @@ def state(job: Job) -> str | None:
 
 def find(jobs_dir: str | os.PathLike[str], job_id: str) -> Job | None:
     """The job of that ID, which is sixteen hex digits and nothing else; None where there is none, or its record is
-    not written yet. Read strictly, as pathlib did before Python 3.14: no record is a record that is not there (no
-    such file, a folder that is no directory, a loop of links) or is no file; any other error of the look (a folder
-    whose mode forbids it, a disk's error) is raised as itself, never said as no such job, where Python 3.14's
-    Path.is_file() takes every error for no file."""
+    not written yet (no such file, a folder that is no directory, a loop of links, no file). Any other error of the
+    look (a folder whose mode forbids it, a disk's error, which Python 3.14's Path.is_file() would take for no file) is
+    raised as itself, never said as no such job; so is a job's folder that is a link, which is never followed."""
     if not _is_id(job_id):
         return None
     job = Job(Path(jobs_dir) / job_id)
     try:
+        if stat.S_ISLNK(os.lstat(job.folder).st_mode):
+            said = plain_text(str(job.folder))
+            raise OSError(f"{said} is a link, which is never followed: no job is read through it")
         found = os.stat(job.record)
     except (FileNotFoundError, NotADirectoryError):
         return None
@@ -780,10 +782,10 @@ def find(jobs_dir: str | os.PathLike[str], job_id: str) -> Job | None:
 
 
 def listed(jobs_dir: str | os.PathLike[str]) -> list[Job]:
-    """Every job, newest first. A folder with no record, not yet written or being dropped, is passed over, and a job
-    that vanishes while it is read is never an error."""
+    """Every job, newest first. A folder with no record, not yet written or being dropped, or that is a link, is
+    passed over, and a job that vanishes while it is read is never an error."""
     try:
-        names = [entry.name for entry in os.scandir(jobs_dir)]
+        names = [entry.name for entry in os.scandir(jobs_dir) if not entry.is_symlink()]
     except OSError:
         return []
     found = []

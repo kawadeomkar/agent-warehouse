@@ -44,17 +44,24 @@ the checkout's folder records. So a place of a checkout's `.aw` that is, or goes
 where it reaches the installed program's home, state folder or data folder or lies within one, by `inside` (the file
 system's identity, never a path's text), or where any hop of its links passes another checkout's `.aw`. The places are
 the `.aw` itself, the four names `OWN` gives at its top, the fleet's `hosts/` and each host's folder, and the names of
-`BENEATH_STATE`. Each link's text is read in its turn, from the real folder it is in, and a hop is a checkout's `.aw`
-by its identity, its parent a checkout of agent-warehouse (one that holds `lib/claude_vm/fleet/paths.py`), so the `.aw`
-of another project is none. The check comes before any `client.yml` is read, and so before any verb reads a fleet's
+`BENEATH_STATE`. Each link's text is read in its turn, from the real folder it is in, as the kernel reads it, and as
+many links are followed as Linux follows, 40: a walk cut there is refused, never ended unsaid. A hop is a checkout's
+`.aw` by its identity, or by its name where it is not there yet, its parent a checkout of agent-warehouse (one that
+holds `lib/claude_vm/`, as every tree of the project does, today's 2.x among them), so the `.aw` of another project is
+none; a checkout that cannot be told, for an error of the look, is taken for one. A sparse checkout without `lib/` is
+not told. Where `.aw` is no link, a place whose real path stays within it reaches no other home, though `.aw` itself
+lies in an installed folder. The check comes before any `client.yml` is read, and so before any verb reads a fleet's
 file or makes a job or a lock; on the variable's road too, where `AGENT_WAREHOUSE_HOME` names a checkout's `.aw`, as
-`aw mcp` registers it for every run of the agents' server. A `.aw` linked to the installed home would otherwise read
-its fleet, open its vault with its key and put a run's job and lock in its state folder, with no word. The one sentence
-names the link and what it reaches, and the way out: take it out, and write `fleet_home` in the checkout's
-`.aw/client.yml`, naming that home where it is one, quoted where its path would not be read back whole. A `.aw` that
-is a link to a folder of no home is that checkout's own, as a folder there is; and a place that is no link and goes
-through none is never refused, so where the installed program's home is a link to a checkout's real `.aw`, the two
-programs drive one fleet, its state folder and key the installed program's, as below.
+`aw mcp` registers it for every run of the agents' server, and on the pointer's, where `fleet_home` names one. A `.aw`
+linked to the installed home would otherwise read its fleet, open its vault with its key and put a run's job and lock
+in its state folder, with no word. The one sentence names the link and what it reaches, and the way out: take it out,
+and write `fleet_home` in the checkout's `.aw/client.yml`, naming that home where it is one, quoted where its path
+would not be read back whole. A `.aw` that is a link to a folder of no home is that checkout's own, as a folder there
+is; and a place that is no link and goes through none is never refused, so where the installed program's home is a
+link to a checkout's real `.aw`, the two programs drive one fleet, its state folder and key the installed program's,
+as below. Below the places, the readers follow no link: `fleet.json` is opened never through one (`record.read`), as
+the settings, a host's `host.yml` and the key are, a job's folder that is a link is refused by `jobs.find` and passed
+over by `jobs.listed`, and a `vault.age` linked from another fleet opens with no key but that fleet's.
 
 **The state and the key go with the home.** Whichever way the installed program's home is reached, by the variable or
 by a pointer, and however its path is spelled, its state folder and its key file are the installed program's own: a
