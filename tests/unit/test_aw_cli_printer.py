@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -474,31 +475,42 @@ SPREAD = [
 ]
 
 
+def _own(item: Option | Words) -> list[str]:
+    """A slot's own examples: its pattern's, and its own."""
+    return [*PATTERNS[item.pattern].examples, *([item.example] if item.example else [])] if item.pattern else []
+
+
 def _tried(item: Option | Words) -> list[str]:
-    """What a slot is given: its pattern's own examples and its own, then SPREAD."""
-    own = [*PATTERNS[item.pattern].examples, *([item.example] if item.example else [])] if item.pattern else []
-    return list(dict.fromkeys([*own, *SPREAD]))
+    """What a slot is given: its own examples, then SPREAD."""
+    return list(dict.fromkeys([*_own(item), *SPREAD]))
+
+
+def _slots(verb: Verb) -> list[tuple[Option | Words, Callable[[str], dict[str, object]]]]:
+    """verb's slots, each with what makes its values of one word: every option that takes a value, --set's as its whole
+    word and as a setting's value, and the verb's words, but words it refuses whole."""
+    slots: list[tuple[Option | Words, Callable[[str], dict[str, object]]]] = []
+    for option in checks.options_of(verb):
+        if option.kind == "value":
+            slots.append((option, lambda value, field=option.field: {field: value}))
+        elif option.kind == "repeatable":
+            slots.append((option, lambda value, field=option.field: {field: [value]}))
+            slots.append((option, lambda value, field=option.field: {field: [f"vm_note={value}"]}))
+    words = verb.words
+    if words is not None and not words.refused:
+        slots.append((words, lambda value: {words.field: [value] if words.plural else value}))
+    return slots
 
 
 def _spread(verb: Verb) -> list[dict[str, object]]:
-    """verb's values, each slot alone given what _tried gives it: every option that takes a value, --set's as its whole
-    word and as a setting's value, and the verb's words, but words it refuses whole."""
-    cases: list[dict[str, object]] = []
-    for option in checks.options_of(verb):
-        for value in _tried(option):
-            if option.kind == "value":
-                cases.append({option.field: value})
-            elif option.kind == "repeatable":
-                cases += [{option.field: [value]}, {option.field: [f"vm_note={value}"]}]
-    if verb.words is not None and not verb.words.refused:
-        words = verb.words
-        cases += [{words.field: [value] if words.plural else value} for value in _tried(words)]
-    return cases
+    """verb's values, each slot alone given what _tried gives it."""
+    return [given(value) for item, given in _slots(verb) for value in _tried(item)]
 
 
 @pytest.mark.parametrize("verb", list(VERBS.values()), ids=list(VERBS))
 def test_the_check_takes_a_value_exactly_where_the_printer_writes_a_line_for_it(verb: Verb, monkeypatch) -> None:
-    """X24 F3: the parser takes no value that no line can say, so the round trip is total over what the check takes."""
+    """X24 F3: the parser takes no value that no line can say, so the round trip is total over what the check takes;
+    and the check itself refuses each slot's own example it takes with an unshown character added, since the printer's
+    refusal of one is the check's and no witness of it (review/code/H39.md 3)."""
     taken = 0
     for values in _spread(verb):
         held = checks.formed(verb.name, values)
@@ -511,6 +523,11 @@ def test_the_check_takes_a_value_exactly_where_the_printer_writes_a_line_for_it(
         _round_trip(verb.name, values, monkeypatch)
         taken += 1
     assert taken or not _spread(verb), verb.name
+    for item, given in _slots(verb):
+        examples = [example for example in _own(item) if checks.formed(verb.name, given(example)) is None]
+        assert examples or not _own(item), (verb.name, item)
+        for example, character in itertools.product(examples, ("\u202e", "\x85")):
+            assert checks.formed(verb.name, given(example + character)) is not None, (verb.name, item, example)
 
 
 # ---------------------------------------------------------------- what is never printed ----
