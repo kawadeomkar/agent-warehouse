@@ -300,7 +300,9 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
     )
     try:
         record = json.loads(job.record.read_text())
-        assert list(record) == [name for name in jobs.FIELDS if name not in ("outcome", "exit", "ended", "why")]
+        assert list(record) == [
+            name for name in jobs.FIELDS if name not in ("unlogged", "outcome", "exit", "ended", "why")
+        ]
         assert record == {
             "id": job.id,
             "verb": "deploy",

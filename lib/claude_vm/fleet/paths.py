@@ -135,7 +135,7 @@ def installed(
 def sitting(program_root: str | os.PathLike[str]) -> Path | None:
     """The data folder a release at program_root sits in, by its real path: <data>/releases/<tag>, holding its
     release.json, <data> a folder named as the program's data folder is. None where program_root is no release."""
-    real = _real(Path(os.path.abspath(program_root)))
+    real = _real(Path(program_root))
     if (real / "release.json").is_file() and real.parent.name == RELEASES and real.parent.parent.name == NAME:
         return real.parent.parent
     return None
@@ -253,7 +253,7 @@ def inside(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool
     then the deepest part of folder that exists found among path's parts by its identity (os.path.samefile), never by
     its text, so that a disk that ignores case spells no folder two ways; the names below it that do not exist yet are
     compared as text. It only reads."""
-    path, folder = _real(Path(os.path.abspath(path))), _real(Path(os.path.abspath(folder)))
+    path, folder = _real(Path(path)), _real(Path(folder))
     top, wanted = _anchored(folder)
     here, names = _anchored(path)
     while True:
@@ -275,7 +275,7 @@ def another_home(path: str | os.PathLike[str], where: Home, environ: Mapping[str
     config, state, data = installed(environ)
     places = [(where.root, True), (where.state, True), (where.key_file.parent, True)]
     places += [(config, False), (state, False), (data, False)]
-    holding = [(len(_real(Path(os.path.abspath(f))).parts), own, f) for f, own in places if inside(path, f)]
+    holding = [(len(_real(Path(f)).parts), own, f) for f, own in places if inside(path, f)]
     if not holding:
         return None
     _, own, folder = max(holding, key=lambda each: each[:2])

@@ -67,36 +67,27 @@ _OPEN: dict[str, TextLog] = {}
 class Logs:
     """Where a run's text log goes and how long logs are kept, as the run is given them: folder None where LOG_DIR is
     empty (a run at a terminal writes none, a detached one writes into its job's folder); retention LOG_RETENTION_DAYS
-    as given, the prune's to read; part the part of the log's name, or None; refused the sentence that refuses folder,
-    another home's (`logs`), or None."""
+    as given, the prune's to read; part the part of the log's name, or None; home the fleet's home a LOG_DIR given is
+    held against where it is used (`_kept`), or None."""
 
     folder: Path | None
     retention: str = RETENTION_DAYS
     part: str | None = None
-    refused: str | None = None
+    home: paths.Home | None = None
 
 
 def logs(home: paths.Home, run: object, *, part: str | None = None, cwd: str | None = None) -> Logs:
     """The run's Logs, from its own words (cli/before.py's RunWords: log_dir and log_retention_days, None where the
     environment does not set them) and the fleet's home: LOG_DIR as given, from cwd (the folder the run started in)
-    where it is relative, refused where it lies in another home's places (paths.another_home); else a checkout's
-    `.logs/` where the home is the checkout's own, and the state folder's `logs/` for any other."""
+    where it is relative, with the home it is held against where it is used (`_kept`); else a checkout's `.logs/` where
+    the home is the checkout's own, and the state folder's `logs/` for any other."""
     given = getattr(run, "log_dir", None)
     kept = getattr(run, "log_retention_days", None)
     retention = kept if isinstance(kept, str) else RETENTION_DAYS
     if isinstance(given, str):
         if not given:
             return Logs(None, retention, part)
-        folder = Path(os.path.join(cwd or os.getcwd(), given))
-        other = paths.another_home(folder, home)
-        refused = None
-        if other is not None:
-            own = plain_text(str(default_folder(home)))
-            refused = (
-                f"LOG_DIR {plain_text(str(folder))} is inside {plain_text(str(other))}, another fleet's: nothing is"
-                f" written or pruned there, and this fleet's own logs go to {own} where LOG_DIR is unset"
-            )
-        return Logs(folder, retention, part, refused)
+        return Logs(Path(os.path.join(cwd or os.getcwd(), given)), retention, part, home)
     return Logs(default_folder(home), retention, part)
 
 
@@ -129,13 +120,21 @@ def name(started: float, verb: str, part: str | None = None, again: int = 1) -> 
     return f"{stamp}-{verb}{f'-{part}' if part else ''}{f'-{again}' if again > 1 else ''}.log"
 
 
-def _kept(folder: Path, refused: str | None = None) -> None:
-    """folder made where it is missing (fleet/files.py's folder: never through a link), and kept at 0700, as
-    tools/run-logged keeps LOG_DIR; an error is raised, paths.Refused with refused, where given, before anything."""
-    if refused is not None:
-        raise paths.Refused(refused)
+def _kept(folder: Path, home: paths.Home | None = None) -> Path:
+    """folder's real path, made where it is missing (fleet/files.py's folder: never through a link) and kept at 0700, as
+    tools/run-logged keeps LOG_DIR: the one folder a run then prunes and writes its log in. paths.Refused before
+    anything where folder lies in another home's places than home's (paths.another_home); any other error raised."""
+    other = None if home is None else paths.another_home(folder, home)
+    if home is not None and other is not None:
+        own = plain_text(str(default_folder(home)))
+        raise paths.Refused(
+            f"LOG_DIR {plain_text(str(folder))} is inside {plain_text(str(other))}, another fleet's: nothing is written"
+            f" or pruned there, and this fleet's own logs go to {own} where LOG_DIR is unset"
+        )
     files.folder(folder)
-    os.chmod(folder, paths.DIR_MODE)
+    real = Path(os.path.realpath(folder))
+    os.chmod(real, paths.DIR_MODE)
+    return real
 
 
 def _open(folder: Path, started: float, verb: str, part: str | None) -> tuple[Path, int]:
@@ -250,7 +249,8 @@ def _clock(when: float) -> str:
 def start(job: jobs.Job, given: Logs, verb: str, attached: bool) -> TextLog | None:
     """The run's text log opened, listening to its job's events, its first line the job and its command, and its path
     written into the record's `log`; None where the run writes none (LOG_DIR empty at a terminal) or it cannot be made,
-    which is said on standard error, the run going on without it."""
+    which is said on standard error, the run going on without it. given.home is not read: runs.run holds LOG_DIR
+    against another home's places once, before its prune (`_kept`), and gives the folder it found here."""
     folder = given.folder
     if folder is None:
         if attached:
@@ -261,7 +261,7 @@ def start(job: jobs.Job, given: Logs, verb: str, attached: bool) -> TextLog | No
     when = started if isinstance(started, (int, float)) and not isinstance(started, bool) else time.time()
     try:
         if folder != job.folder:
-            _kept(folder, given.refused)
+            folder = _kept(folder)
         path, held = _open(folder, when, verb, given.part)
     except (OSError, ValueError) as error:
         _warn(f"no text log for this run: {plain_text(str(error))}")

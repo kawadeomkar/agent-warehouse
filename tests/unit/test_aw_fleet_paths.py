@@ -197,7 +197,8 @@ def test_another_home_is_the_installed_program_s_folder_a_path_lies_in_and_never
     log). For a checkout's home, a path in the installed program's config, state or data folder is another home's, by
     the file system's identity, a link's too; the deepest place that holds a path decides, so a home that holds the
     installed folders (HOME itself, as a test's home is) keeps its own state folder and not theirs; and for the
-    installed program's own home none of its folders is another's."""
+    installed program's own home none of its folders is another's. `L/../logs`, L a link to their `jobs/`, is their
+    `logs/`, as the kernel reads it (review 210, finding 1)."""
     config, state, data = _installed(tmp_path)
     environ = _environ(tmp_path)
     program = _checkout(tmp_path / "checkout")
@@ -209,6 +210,10 @@ def test_another_home_is_the_installed_program_s_folder_a_path_lies_in_and_never
     state.mkdir(parents=True)
     (tmp_path / "linked").symlink_to(state)
     assert paths.another_home(tmp_path / "linked" / "logs", checkout, environ) == state
+    (state / "jobs").mkdir()
+    (tmp_path / "L").symlink_to(state / "jobs")
+    assert paths.inside(tmp_path / "L" / ".." / "logs", state)
+    assert paths.another_home(tmp_path / "L" / ".." / "logs", checkout, environ) == state
     user = paths.home(program, _environ(tmp_path, **{VARIABLE: str(tmp_path / "user")}))
     assert paths.another_home(state / "logs", user, environ) == state
     assert paths.another_home(user.state / "logs", user, environ) is None
