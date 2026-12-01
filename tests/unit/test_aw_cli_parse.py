@@ -557,7 +557,8 @@ WRITES_OR_READS = [
     ("host", {"json": True}, False),
     ("status", {}, False),
     ("logs", {}, False),
-    ("cancel", {"job": "0123456789abcdef"}, False),
+    ("cancel", {"job": "0123456789abcdef"}, True),
+    ("cancel", {}, True),
 ]
 
 
@@ -601,13 +602,80 @@ def test_a_write_of_a_verb_that_is_no_job_says_which_fleet_it_drives_once_and_a_
     assert capsys.readouterr().err == ""
 
 
+def test_cancel_of_another_home_s_job_says_which_fleet_it_drives_before_its_handler(monkeypatch, tmp_path) -> None:
+    """Review 213, finding 2: cancel records its stop in the job's record of the home a pointer or the variable named,
+    and signals that home's run, so it says the line first, with a job named or none, as a write does."""
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    order: list[str] = []
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **given: order.append("handler") or 0)
+    checkout, elsewhere = tmp_path / "checkout", tmp_path / "elsewhere"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    (checkout / ".aw").mkdir()
+    (checkout / ".aw" / "client.yml").write_text(f"fleet_home: {elsewhere}\n")
+    elsewhere.mkdir()
+    client = checkout / ".aw" / "client.yml"
+    for values in ({"job": "0123456789abcdef"}, {}):
+        said: list[str] = []
+        order.clear()
+
+        class Err:
+            def write(self, text: str, said: list[str] = said) -> None:
+                said.append(text)
+                order.extend(["said"] if text.endswith("\n") else [])
+
+        environ = {"HOME": str(tmp_path / "person")}
+        verb = _with_handler("cancel")
+        assert dispatch.dispatch(checkout, verb, before.RunWords(), values, environ=environ, err=Err()) == 0
+        assert "".join(said) == f"aw drives the fleet in {elsewhere}, which fleet_home in {client} names\n"
+        assert order == ["said", "handler"]
+
+
+@pytest.mark.parametrize("spelled", ["as it is", "with a slash", "through a link"])
+def test_the_variable_naming_the_program_s_own_home_says_no_line_for_a_write_or_a_job(
+    monkeypatch, tmp_path, spelled
+) -> None:
+    """Review 213, finding 1: the agents' server sets AGENT_WAREHOUSE_HOME to its registered home for every child, the
+    checkout's own .aw in the common case, so a line keyed to the variable alone came back with every settings_set as a
+    warning. The variable naming the program's own home, however spelled, is no other fleet: a write and a job say
+    nothing; naming another folder, both say it."""
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **given: 0)
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    (checkout / ".aw" / "fleet").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(checkout / ".aw")
+    named = {
+        "as it is": str(checkout / ".aw"),
+        "with a slash": f"{checkout / '.aw'}/",
+        "through a link": str(tmp_path / "link"),
+    }
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "fleet").mkdir(parents=True)
+    runs = (("settings", {"name": "vm_cores", "value": "6"}), ("deploy", {"names": ["alpha"]}))
+    for folder, line in ((named[spelled], False), (str(elsewhere), True)):
+        environ = {"HOME": str(tmp_path / "person"), paths.VARIABLE: folder}
+        for name, values in runs:
+            said: list[str] = []
+
+            class Err:
+                def write(self, text: str, said: list[str] = said) -> None:
+                    said.append(text)
+
+            verb = _with_handler(name)
+            assert dispatch.dispatch(checkout, verb, before.RunWords(), values, environ=environ, err=Err()) == 0
+            drives = f"aw drives the fleet in {elsewhere}, which {paths.VARIABLE} names\n"
+            assert "".join(said) == (drives if line else ""), (name, folder)
+
+
 @pytest.mark.parametrize(("name", "values", "writing"), [case for case in WRITES_OR_READS if case[0] != "status"])
 def test_writes_is_what_the_handler_of_settings_vault_and_host_does_with_the_values(
     monkeypatch, name, values, writing
 ) -> None:
     """words.py's writes restates the branches of three handlers, so each case is held to the branch its handler takes:
     settings's write, reset or edit against show; vault's every branch but the list, rotate being D13's; host's lock,
-    the fleet's for its one write."""
+    the fleet's for its one write. cancel writes always: it records its stop in the job's record (review 213)."""
     from claude_vm.fleet import settings_verb, vault_verb
     from claude_vm.runs import lock_sets
 
@@ -627,7 +695,7 @@ def test_writes_is_what_the_handler_of_settings_vault_and_host_does_with_the_val
     elif name == "host":
         assert (lock_sets.locks_for("host", values) == lock_sets.FLEET) is writing
     else:
-        assert not writing and name not in ("settings", "vault", "host")
+        assert writing is (name == "cancel") and name not in ("settings", "vault", "host")
 
 
 def test_an_environment_without_the_packages_names_aw_install_but_for_install_and_help(monkeypatch, capsys) -> None:

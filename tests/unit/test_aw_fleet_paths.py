@@ -221,6 +221,26 @@ def test_the_variable_naming_the_installed_home_keeps_its_state_and_key(tmp_path
     assert (where.root, where.state, where.key_file) == (config, state, data / "vault-key")
 
 
+def test_own_is_the_program_s_default_home_by_identity_and_never_another(tmp_path) -> None:
+    """Review 213, finding 1: own tells the dispatch where the variable names no other fleet, the checkout's .aw for a
+    checkout and the config folder's for the installed program, however spelled; from a checkout the installed home
+    is another fleet, and a program that is neither has no home of its own."""
+    config, _, data = _installed(tmp_path)
+    checkout, release = _checkout(tmp_path / "checkout"), _release(data)
+    (checkout / ".aw").mkdir()
+    (tmp_path / "link").symlink_to(checkout / ".aw")
+    (tmp_path / "copy").mkdir()
+
+    def own(program: Path, named: Path | str) -> bool:
+        environ = _environ(tmp_path, **{VARIABLE: str(named)})
+        return paths.own(paths.home(program, environ), program, environ)
+
+    assert own(checkout, checkout / ".aw") and own(checkout, f"{checkout}/.aw/") and own(checkout, tmp_path / "link")
+    assert own(release, config) and own(release, f"{config}/")
+    assert not own(checkout, config) and not own(release, checkout / ".aw")
+    assert not own(checkout, tmp_path / "elsewhere") and not own(tmp_path / "copy", tmp_path / "copy" / ".aw")
+
+
 def test_the_variable_takes_a_home_folder_and_refuses_a_relative_one(tmp_path) -> None:
     program = _checkout(tmp_path / "checkout")
     assert paths.home(program, _environ(tmp_path, **{VARIABLE: "~/fleet"})).root == tmp_path / "user" / "fleet"
