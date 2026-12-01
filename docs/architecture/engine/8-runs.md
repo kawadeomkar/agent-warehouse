@@ -29,6 +29,7 @@ fleet's folders (`fleet/files.py`).
 | `pid`, `started` | Its process and when it started: information for a person and for a machine's `job` line, never read to decide a state |
 | `deadline`, `stop` | When a detached run is stopped; a stop asked for, `{"by", "at"}` |
 | `directory`, `log` | The run's short-lived directory, and its plain-text log |
+| `unlogged` | Why a run given a `LOG_DIR` keeps no log: that `LOG_DIR`'s refusal (a link, another home's), written only then |
 | `waiting` | What it waits for, such as a page in the browser, or nothing |
 | `cloning` | Each clone a deploy sends, by the VM's name, `{"vmid", "node", "source", "upid", "at"}`: the new VMID, its node and the source's VMID written before the clone is sent, its UPID once its call answers (`""` before), and when it was first written; taken out where Proxmox refused the clone, so that nothing was made, or once the run saw its end; what finds the clone of a run that no longer runs (16.4) |
 | `next` | NEXT STEPS, records `{machine, matter, line}`, a line removed once nothing is left |
@@ -141,12 +142,15 @@ from the folder the run started in; `LOG_DIR` empty, no text log for a run at a 
 detached one, which nobody could follow otherwise; not set, a checkout's `.logs/` where the fleet's home is the
 checkout's own, as today's justfile has it, and the state folder's `logs/` for the installed program and for a home
 `AGENT_WAREHOUSE_HOME` names, a test's among them. A `LOG_DIR` given that lies in another home's places is refused
-(`paths.another_home`, by the file system's identity: the installed program's config, state or data folder, for a run
-whose home is not that program's, the deepest place that holds it deciding), so that a checkout's run never writes in
-that program's `state/logs/` nor prunes its logs there: it is refused as a link is, below, in one sentence that names
-this fleet's own logs folder, and the run goes on with no log. `runs.run` opens it once the run's locks are taken, after
-the prune, and closes it once the run has ended; a run whose ladder never began, and so left no job, leaves no log
-either.
+(`paths.another_home`, by the file system's identity, a `..` after a link read as the kernel reads it: the installed
+program's config, state or data folder, for a run whose home is not that program's, the deepest place that holds it
+deciding), so that a checkout's run never writes in that program's `state/logs/` nor prunes its logs there: it is
+refused as a link is, below, in one sentence that names this fleet's own logs folder, the record's `unlogged` keeps
+that sentence, and the run goes on with no log. The folder is decided once, where it is used: `runs.run` holds it
+(textlog's `_kept`) just before the prune, not when the run's words are read, so a folder linked meanwhile is refused
+too, and its real path is the one folder the prune and the log both go to. `runs.run` opens the log once the run's
+locks are taken, after the prune, and closes it once the run has ended; a run whose ladder never began, and so left no
+job, leaves no log either.
 
 **The prune: `prune.py`.** When a run that writes a log starts, `prune(log_dir, jobs_dir, retention)` deletes what is
 older than `LOG_RETENTION_DAYS` (14 where it is not set; a value that is no whole number prunes nothing and says so), as
@@ -173,7 +177,8 @@ With a job, its text log as written, each line made plain; `--save` says where i
 written as it goes. With `--follow`, the log and then each line added, read as the file grows, until the job's lock is
 free, and then whatever the file gained, since a run writes its end before its lock goes; then its outcome, and each
 machine's by its name (`names`, and `making` for one not yet made). Ctrl-C ends the follow, says the job goes on and
-exits 130. A job with no log is said so; its follow waits for its end all the same. A job whose lock cannot be read is
+exits 130. A job with no log is said so, with why: its run's `LOG_DIR` empty, or refused as its record's `unlogged`
+says; its follow waits for its end all the same. A job whose lock cannot be read is
 said so, never as `lost`. Before any job is read, a fleet's record whose jobs store is newer than this program reads is
 refused by name (`record.refuse_newer`). `tests/unit/test_aw_logs.py` holds the log, the prune and `logs`.
 
