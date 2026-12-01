@@ -1089,12 +1089,15 @@ no block of its VM and its key in place.
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
 of today's `playbooks/code.yml` in plain code, over today's pure decisions unchanged - the editor's plan as data
 (`editors/registry.py`'s `editor_open_plan`), the projects directory and `code`'s own directory (`sessions.py`), and the
-editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). The plan reads the settings by the table's
-names: GitHub's sign-in by the rows `github_auth`, `github_auth_method` and `github_login_scopes`, never by the role's
+editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). The plan reads the settings by the table's names:
+GitHub's sign-in by the rows `github_auth`, `github_auth_method` and `github_login_scopes`, never by the role's
 variables those rows set, and Remote Control's unit by `claude_code_remote_control_service`, the role's option passed
-through, which `guest/layer2/remote_control.py`'s `unit` reads for `code`, the handoff and `destroy` alike, with the
-role's default where it is set nowhere; every name the engine reads from a run's settings is a row or an option passed
-through (`tests/unit/test_aw_settings_read.py`). Refused before anything is written, each in one
+through, which `guest/layer2/remote_control.py`'s `unit` reads for `code`, the handoff, `destroy` and `status` alike,
+with the role's default where it is set nowhere. A name written out in a read of `engine/`, `cli/` and `guest/` from a
+mapping named `settings`, `value` or `values` (a `.get`, a subscript or a step's `_setting`) is a row, an option passed
+through, a secret's name, a name the step's `RUN_SET` declares, or a field of the verbs' table read from the handler's
+own options; a mapping so named that holds no run's settings is listed with its names
+(`tests/unit/test_aw_settings_read.py`). Refused before anything is written, each in one
 sentence, exit 1: an editor `code` cannot open; the managed SSH file off (`claude_ssh_config`); more than one name and
 a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`);
 then, from a live read that changes nothing (`fleet.requested`, `change=False`, and `fleet.refusal`): a VM not there or

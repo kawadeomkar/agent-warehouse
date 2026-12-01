@@ -90,10 +90,9 @@ ASKED_LIMIT: Final = 25
 PROGRAM: Final = "aw"
 SYSTEM_ROOT: Final = "/"
 SYSTEM_TIMEOUT: Final = 5
-# Claude Code's method and Remote Control's unit, the role's options passed through, each its own default where none is
-# set: layer 2's steps read the same (guest/layer2/remote_control.py).
+# Claude Code's method, the role's option passed through, its own default where none is set: layer 2's steps read the
+# same (guest/layer2/remote_control.py), and Remote Control's unit through its unit().
 INSTALL_METHOD: Final = "claude_code_install_method"
-REMOTE_CONTROL_UNIT: Final = "claude_code_remote_control_service"
 # The gh login's marker as today's settings give the probe it, from the VM user's home.
 GH_MARKER: Final = "./" + states.GITHUB_MARKER.removeprefix("~/")
 TAILSCALE_DIR: Final = "/var/lib/agent-warehouse"
@@ -243,7 +242,7 @@ def _vm(
     projects = value["vm_projects_dir"] or ""
     user = value["vm_user"]
     claude_method = value.get(INSTALL_METHOD) or remote_control.OPTIONS[INSTALL_METHOD]
-    unit = value.get(REMOTE_CONTROL_UNIT) or remote_control.OPTIONS[REMOTE_CONTROL_UNIT]
+    unit = remote_control.unit(value)
     # Whether Remote Control is wanted, decided where layer 2 decides it.
     wanted = remote_control.remote_control_wanted(
         {
