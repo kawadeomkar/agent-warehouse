@@ -216,8 +216,8 @@ PATTERNS: dict[str, Pattern] = {
     ),
     # install's --version: a release, as its tag names it, with or without its v.
     "release": Pattern(
-        r"(v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z]+(\.[0-9a-z]+)*)?)?",
-        "a release as its tag names it: three whole numbers joined by dots, with or without a v before them",
+        r"(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?",
+        "a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them",
         ("v3.0.0", "3.0.0-rc.1"),
     ),
     # install's --without: the optional part an installed program goes without.
