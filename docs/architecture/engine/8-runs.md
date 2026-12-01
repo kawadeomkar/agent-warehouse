@@ -496,7 +496,8 @@ subreaper one run's end would cut another run's connection through the host. The
 experiment 37 tried it with a real Ansible child mid-task, a real `ssh` step and a forward, on Linux and on macOS, and
 the trials of `tests/unit/test_aw_trials.py` try the built run the same way (and the locks with several processes, for
 experiment 40). The ladder ends everything it started on the computer at every end but `kill -9`, so no watcher and no
-supervisor stands beside it. What it does not end is a far end: the task in flight runs to its end on the machine (no
+supervisor stands beside it; after a `kill -9` layer 1's child ends its own play at its next event, the pipe's reader
+gone ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). What it does not end is a far end: the task in flight runs to its end on the machine (no
 later task begins), an `ssh` step's command until its own limit ends it there
 ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)). A closed window sends SIGHUP twice
 under zsh, the kernel's and the shell's, a few milliseconds apart, and once under bash 3.2; the second is taken as
