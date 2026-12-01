@@ -30,8 +30,10 @@ outlive its run - the editor, a page's opener - is `outlive`'s: unmarked, in a s
 registry, and left out of the tree a run's end remembers and ends (`outliving`), so that no end of the run reaches it.
 A detached run, which the starter of `--detach` starts before any job exists (runs/detached.py), is `start_detached`'s:
 unmarked, since it makes its own job and marks its own children, in a session of its own, its standard output and
-error the one pipe its starter reads, never a lock, and in no registry. Nothing here reads the process table, and
-nothing is written to a file.
+error the one pipe its starter reads, never a lock, and in no registry. A guard, which ends at the end of the pipe
+whose write end its starter alone holds, so that it outlives the starter however that ends (fleet/vault_verb.py's), is
+`start_guard`'s: unmarked, in a session of its own, its standard input that pipe's read end, never a lock, and in no
+registry. Nothing here reads the process table, and nothing is written to a file.
 
 Standard library only; asyncio and subprocess are imported inside the functions that start a child.
 """
@@ -361,14 +363,30 @@ def start_detached(argv: Sequence[str], env: Mapping[str, str], answer: int) -> 
     return _in_a_session(words, env, answer)
 
 
-def _in_a_session(words: list[str], env: Mapping[str, str], out: int) -> subprocess.Popen[bytes]:
-    """words started unmarked in a session of their own, standard input /dev/null and standard output and error out,
-    every signal at its default and no other descriptor open: a child meant to outlive its run, or a detached run."""
+def start_guard(argv: Sequence[str], env: Mapping[str, str], end: int) -> subprocess.Popen[bytes]:
+    """argv started as a guard, and its process: unmarked, in a session of its own, its standard input end, the read end
+    of a pipe whose write end its starter alone holds, its standard output and error /dev/null, the signals at their
+    defaults and no other descriptor open, never a lock's; in no registry. All is checked before anything starts."""
+    import subprocess
+
+    if isinstance(end, bool) or not isinstance(end, int) or end < 0:
+        raise TypeError("a guard's end is the descriptor of its pipe's read end, by its number")
+    words = _argv(argv)
+    _refuse_locks([end])
+    return _in_a_session(words, env, subprocess.DEVNULL, end)
+
+
+def _in_a_session(
+    words: list[str], env: Mapping[str, str], out: int, given: int | None = None
+) -> subprocess.Popen[bytes]:
+    """words started unmarked in a session of their own, standard input given (/dev/null where it is None) and standard
+    output and error out, every signal at its default and no other descriptor open: a child meant to outlive its run,
+    a detached run, or a guard."""
     import subprocess
 
     return subprocess.Popen(
         words,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if given is None else given,
         stdout=out,
         stderr=out,
         env=unmarked(env),

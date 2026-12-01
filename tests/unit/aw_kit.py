@@ -5,7 +5,8 @@ A test of the new engine is a file tests/unit/test_aw_*.py. tests/unit/conftest.
 which `just test engine` runs alone, and registers this kit, so that its fixtures are every test's:
 
 - `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME
-  and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), failing stand-ins first
+  and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder
+  at 0700 beside it (`runtime`), where aw vault's document goes, failing stand-ins first
   on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
   over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it,
   and every process still in a session the stand-in ssh started a machine's command in is ended (`end_sessions`);
@@ -101,8 +102,18 @@ STOP_GONE = pytest.mark.xfail(
 )
 
 
+def runtime(home: Path) -> Path:
+    """The person's runtime folder of every run from home, XDG_RUNTIME_DIR, made at 0700 on first use: beside the home,
+    never in it, as logind's /run/user/<uid> is a folder of the person's own that no fleet holds."""
+    folder = home.parent / f"{home.name}.runtime"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
 def home_variables(home: Path) -> dict[str, str]:
-    """What points a run at home: the fleet's home (AGENT_WAREHOUSE_HOME), the person's (HOME), its XDG folders."""
+    """What points a run at home: the fleet's home (AGENT_WAREHOUSE_HOME), the person's (HOME), its XDG folders, and its
+    runtime folder (runtime)."""
     return {
         paths.VARIABLE: str(home),
         "HOME": str(home),
@@ -110,6 +121,7 @@ def home_variables(home: Path) -> dict[str, str]:
         "XDG_STATE_HOME": str(home / ".local" / "state"),
         "XDG_DATA_HOME": str(home / ".local" / "share"),
         "XDG_CACHE_HOME": str(home / ".cache"),
+        "XDG_RUNTIME_DIR": str(runtime(home)),
     }
 
 
