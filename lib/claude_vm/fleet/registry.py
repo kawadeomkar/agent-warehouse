@@ -161,11 +161,11 @@ VERSION_FROM_AN_AGENT = ValueRule(r"stable|latest|[0-9]+\.[0-9]+\.[0-9]+", "stab
 
 # ---------------------------------------------------------------- what a value must be beyond its type ----
 
-# vm_label: one tag as Proxmox takes one (pve-common's pve-tag format), which a , or a ; would make two; held equal to
+# vm_label: one tag as Proxmox reads one back, lowercase, which a , or a ; would make two; held equal to
 # pve/client.py's TAG, which the writes send, by tests/unit/test_aw_fleet_registry.py.
 PROXMOX_TAG = ValueRule(
-    r"[A-Za-z0-9_][A-Za-z0-9_+.-]{0,99}",
-    "one Proxmox tag: letters, digits, _, +, . and -, starting with a letter, a digit or _",
+    r"[a-z0-9_][a-z0-9_+.-]{0,99}",
+    "one Proxmox tag: lowercase letters, digits, _, +, . and -, starting with a letter, a digit or _",
 )
 # github_username: a GitHub account's name as init --github-user takes one (schema/patterns.py's github_user, held
 # equal by the same test), or none.

@@ -236,12 +236,16 @@ def pool(value: Any, poolid: str) -> Pool:
 
 # ------------------------------------------------------------------------------------------ a VM's config ----
 
+# test: tests/unit/test_aw_pve_writes.py::test_a_digest_of_41_characters_is_refused_before_anything_is_sent
+DIGEST = re.compile(r"[0-9a-f]{40}")
+
 
 @dataclasses.dataclass(frozen=True)
 class VmConfig:
     """GET .../config: a VM's configuration with its digest, which a write sends back; its name, notes, tags, template
     flag and lock; its identity, the SMBIOS UUID Proxmox gives every VM it creates or clones ("" for none); the MAC of
-    the network card asked for ("" for none); and every key as it was sent."""
+    the network card asked for ("" for none); every key as it was sent; and whether its agent key turns a guest agent
+    on (agent)."""
 
     node: str
     vmid: int
@@ -254,12 +258,25 @@ class VmConfig:
     identity: str
     mac: str
     values: Mapping[str, Any]
+    agent: bool = False
+
+
+def _agent(value: Any) -> bool:
+    """Whether a configuration's agent key turns a guest agent on: [enabled=]<boolean> first, then its other options."""
+    # test: tests/unit/test_aw_pve_agent.py::test_a_configuration_s_agent_key_is_read_in_either_form
+    for part in _text(value).split(","):
+        key, sep, given = part.partition("=")
+        if not sep:
+            key, given = "enabled", key
+        if key.strip() == "enabled":
+            return _flag(given)
+    return False
 
 
 def config(value: Any, node: str, vmid: int, nic: str) -> VmConfig:
     entry = _mapping(value, "a VM's configuration")
     digest = _text(entry.get("digest"))
-    if not re.fullmatch(r"[0-9a-f]{40,64}", digest):
+    if not DIGEST.fullmatch(digest):
         raise Malformed(f"Proxmox answered the configuration of VM {vmid} with no digest")
     values = {key: one for key, one in entry.items() if key != "digest"}
     return VmConfig(
@@ -274,6 +291,7 @@ def config(value: Any, node: str, vmid: int, nic: str) -> VmConfig:
         identity=proxmox.smbios_uuid(values),
         mac=proxmox.net_mac(_text(values.get(nic)), ""),
         values=_frozen(values),
+        agent=_agent(values.get("agent")),
     )
 
 
