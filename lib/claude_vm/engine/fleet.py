@@ -370,9 +370,9 @@ def open_for_run(home: paths.Home, reached: hosts.Reached, words: Sequence[str],
     name = reached.host.name
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, name, first, environ=environ)
-    key = vaultkey.open(
-        home, key_file=values["vault_key_file"].value, key_command=values["vault_key_command"].value, environ=environ
-    )
+    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
+    assert isinstance(key_file, str) and isinstance(key_command, (list, tuple))
+    key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, name, run, environ=environ)
@@ -404,7 +404,9 @@ def _running(host: Host, node: str, vmid: int) -> bool:
         return False
 
 
-def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, twins: tuple[int, ...]) -> Target:
+def _member(
+    host: Host, entry: Resource, number: int, config: VmConfig | None, unread: str, twins: tuple[int, ...]
+) -> Target:
     """The target a pool's member is, from its configuration where it was read (config), else from the listing alone,
     unread saying why; twins, the VMIDs of the other members that carry its UUID, which _members read beside it. It
     carries the Member the one rule judges: pve/ownership.py's Member.read of the configuration with those twins, the
@@ -418,7 +420,7 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
             identity="",
             host=host.name,
             node=entry.node,
-            vmid=entry.vmid,
+            vmid=number,
             user=host.user,
             template=entry.template,
             unread=unread,
@@ -427,7 +429,7 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
             maxmem=entry.maxmem,
             maxdisk=entry.maxdisk,
         )
-        unknown = ownership.Member(entry.name, entry.node, entry.vmid, template=entry.template, unread=unread)
+        unknown = ownership.Member(entry.name, entry.node, vmid=number, template=entry.template, unread=unread)
         object.__setattr__(target, "member", unknown)
         return target
     # Its SMBIOS UUID as Proxmox gives it (proxmox.smbios_uuid), the name its SSH host key is filed under.
@@ -465,9 +467,9 @@ def _members(host: Host, pool: Pool) -> tuple[Target, ...]:
     """Every VM of the pool, as a target: its configuration read from its own endpoint, a member the token may not read
     (NoAccess on it, which the pool's listing still names) or that cannot be read said as such and never changed; and
     the VMIDs that carry one UUID marked on each of them."""
-    read: list[tuple[Resource, VmConfig | None, str]] = []
+    read: list[tuple[Resource, int, VmConfig | None, str]] = []
     for entry in pool.members:
-        if entry.type != QEMU or entry.vmid is None:
+        if entry.type != QEMU or (number := entry.vmid) is None:
             continue
         config, unread = None, ""
         try:
@@ -482,11 +484,11 @@ def _members(host: Host, pool: Pool) -> tuple[Target, ...]:
                 f"the configuration of {entry.name or 'the VM'} (VMID {entry.vmid}) could not be read"
                 f" ({one_line(sentence(error), SAID_MOST)}): it is never changed or deleted"
             )
-        read.append((entry, config, unread))
-    found = ownership.twins(config for _, config, _ in read if config is not None)
+        read.append((entry, number, config, unread))
+    found = ownership.twins(config for _, _, config, _ in read if config is not None)
     return tuple(
-        _member(host, entry, config, unread, found.get(config.vmid, ()) if config is not None else ())
-        for entry, config, unread in read
+        _member(host, entry, number, config, unread, found.get(config.vmid, ()) if config is not None else ())
+        for entry, number, config, unread in read
     )
 
 
@@ -710,6 +712,7 @@ def _outside(
     not, or that an entry listed with no name could not be read; Refused for a VM of such a name found there, as today's
     role refuses an existing VM it does not own, and for a clone in flight there that names no VM yet, but at a VMID of
     waited, a clone of a name to create by a job that no longer runs, which the run waits for (§16.4)."""
+    held: Mapping[str, bool]
     try:
         held = host.client.permissions(EVERY_VM).privileges
     except (Denied, Answered, Malformed):
@@ -791,6 +794,7 @@ def _other(host: Host, name: str) -> tuple[Proxmox, str]:
     pool = values["proxmox_pool"].value
     if not pool:
         raise Refused(f"{name} names no pool (proxmox_pool)")
+    assert isinstance(pool, str)
     return client_for(name, fields, anchor, values, host.tokens, host.environ), pool
 
 
@@ -800,6 +804,7 @@ def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
     others = [name for name in host.layout.folders() if name != host.name and not model.name_refusal(name)]
     if not others:
         return []
+    placed: dict[str, str]
     try:
         placed = host.layout.origins(list(names))
     except hosts.Refused:
@@ -882,10 +887,11 @@ def requested(
             if rule is not None:
                 raise Refused(sentence(rule))
         everyone = _members(host, pool)
+        new: list[str] = []
         if chosen:
             targets, new = _by_name(host, everyone, chosen, create)
         else:
-            (targets, lines), new = _every(host, everyone, change, unrecorded), []
+            targets, lines = _every(host, everyone, change, unrecorded)
         if change:
             targets = [
                 _kept(

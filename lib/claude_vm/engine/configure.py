@@ -58,7 +58,7 @@ the VPNs' where they are used.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .. import sessions
@@ -330,9 +330,11 @@ class Configuring:
         found = dict(self.values)
         for row in registry.rows():
             value = self.host.values.get(row.name)
-            computed = callable(row.default) and list(inspect.signature(row.default).parameters) == ["machine"]
-            if computed and value is not None and value.layer == overrides.DEFAULT and value.value is None:
-                found[row.name] = row.default(machine=self.name)
+            default = row.default
+            if not callable(default) or list(inspect.signature(default).parameters) != ["machine"]:
+                continue
+            if value is not None and value.layer == overrides.DEFAULT and value.value is None:
+                found[row.name] = default(machine=self.name)
         found.update(self.host.secrets)
         held = self.target.record
         found.update(
@@ -352,7 +354,7 @@ class Configuring:
     def provision_line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host.host_flag)
 
-    async def call(self, function, *args, **kwargs):
+    async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
 
         return await asyncio.to_thread(function, *args, **kwargs)
@@ -560,6 +562,8 @@ class Configuring:
         if not self.plan.remove_key:
             return
         self.step("key")
+        listed = self.values.get("vm_ssh_public_keys") or ()
+        assert isinstance(listed, (list, tuple))
         removed = await keys.remove(
             self.ctx.job,
             reached,
@@ -567,7 +571,7 @@ class Configuring:
             name=self.name,
             host_flag=self.host.host_flag,
             env=dict(self.host.environ),
-            listed=tuple(self.values.get("vm_ssh_public_keys") or ()),
+            listed=tuple(listed),
             redacted=self.secrets,
         )
         noun = "line" if removed.lines == 1 else "lines"

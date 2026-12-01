@@ -799,10 +799,14 @@ class Opening:
             return None
         return lines[1] if lines[0] == "there" and len(lines) > 1 else ""
 
-    def plan(self, target: fleet.Target, settled: Mapping[str, Any], where: str, probe: Mapping[str, object]) -> dict:
+    def plan(
+        self, target: fleet.Target, settled: Mapping[str, Any], where: str, probe: Mapping[str, object]
+    ) -> dict[str, Any]:
         """The editor's plan of the window, from code.yml's inputs, as the registry returns it: unchanged."""
         setting = str(self.settings.get("editor") or "")
         flag = f" --editor {self.key}" if self.key != setting else ""
+        scopes = self.settings.get("github_projects_login_scopes") or ()
+        assert isinstance(scopes, (list, tuple))
         inputs = {
             "vm": vm_of(target),
             "target": settled["target"],
@@ -824,7 +828,7 @@ class Opening:
             "github_signed_in": self.settings.get("github_projects_auth") is not False
             and str(self.settings.get("github_projects_auth_method") or "auto") != "token",
             "clone_protocol": str(self.settings.get("github_projects_clone_protocol") or "https"),
-            "login_scopes": ",".join(str(each) for each in self.settings.get("github_projects_login_scopes") or ()),
+            "login_scopes": ",".join(str(each) for each in scopes),
             "remote_control_unit": str(
                 self.settings.get("claude_code_remote_control_service") or "claude-remote-control"
             ),
@@ -836,7 +840,7 @@ class Opening:
         except ValueError as error:
             raise Failed(f"{self.editor_name}'s window could not be planned: {one_line(str(error), 300)}") from None
 
-    async def editor_here(self, target: fleet.Target, settled: Mapping[str, Any], where: str) -> dict:
+    async def editor_here(self, target: fleet.Target, settled: Mapping[str, Any], where: str) -> dict[str, Any]:
         """The editor on this computer, and the plan of its window, refused where it refuses; given the
         extension it lacks, for SETTINGS_FAMILY's."""
         self.step("editor-here")
@@ -914,7 +918,11 @@ class Opening:
         """The handoff's writes: the copies, and with --session the checkout's fast-forward. Then the carry's."""
         self.step("copy-sessions")
         try:
-            await self.handoff.write(lambda text: report.say(self.ctx, self.machine, MATTER, text, ""))
+
+            def say(text: str) -> None:
+                report.say(self.ctx, self.machine, MATTER, text, "")
+
+            await self.handoff.write(say)
             await self.carry.write()
         except handoff.Stopped as stopped:
             raise Failed(stopped.sentence, refused=stopped.refused) from None
@@ -1017,8 +1025,7 @@ def notes_text(values: Mapping[str, object]) -> str:
 
     environment = jinja2.Environment(trim_blocks=True, keep_trailing_newline=True, undefined=Undefined)
     environment.filters["bool"] = boolean
-    environment.globals["lookup"] = lookup
-    return environment.from_string(NOTES_TEMPLATE.read_text()).render(values)
+    return environment.from_string(NOTES_TEMPLATE.read_text(), globals={"lookup": lookup}).render(values)
 
 
 async def window(ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False) -> bool:
