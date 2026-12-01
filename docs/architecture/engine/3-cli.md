@@ -181,41 +181,55 @@ while any run that changes something lives, and its steps are the run's children
 are the computer's, not one fleet's, so past the choice of release it also holds a lock of their own, an exclusive
 `flock` of `releases/.lock` (`runs/locks.py`'s `releases`), and is refused while another install holds it. The
 `release_signers` of the program that runs is read before anything else, so nothing the run fetches or removes can
-change what it checks against. Which release: `git ls-remote --tags` of the repository the running release's
-`release.json` names, the newest tag the `release` pattern takes with no prerelease, installed only where it is newer
-than the running release's version (else the run says there is no newer release and does nothing, so a repository that
-loses its newest tag cannot move anyone back), or the one `--version` names, with or without its `v`, older or newer.
-Where `releases/<tag>/` holds that tag's `release.json` it is a kept, whole release: `current` naming it already,
-nothing is done; else `current` is switched to it and nothing is fetched or synced again, so a rollback costs no network
-and a kept release is never removed. A link there, or a `release.json` of another tag, is refused in a sentence. A
-folder without a `release.json` is a leftover of a run that ended early and is removed, never where it is the tree of
-the program that runs (refused: run `aw install` from the installed program). The fetch: `git clone --no-local --depth 1
---branch <tag>` into a staging folder beside it, `releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit; git
-takes the environment's proxy itself. The check: `release.verify` against the running program's `release_signers` as
-read, through a copy beside the staging folder, never the new tree's own, so each release vouches for the next and a
-change of key is signed by the old one. Only then is the staging folder renamed to `releases/<tag>/`, before the sync,
-since a uv environment's scripts name its real path and would not survive a rename. The environment: `uv sync --locked
+change what it checks against, and is copied for the checks into a folder `mkdtemp` makes outside `releases/`, a path no
+tree leads to. Which release: `git ls-remote --tags` of the repository the running release's `release.json` names, the
+newest tag the `release` pattern takes (three numbers of at most 9 digits, so none is past Python's digit limit) with no
+prerelease, installed only where it is newer than the running release's version, a final release newer than its own
+numbers' prerelease (else the run says there is no newer release and does nothing, so a repository that loses its newest
+tag cannot move anyone back), or the one `--version` names, with or without its `v`, older or newer, a kept whole
+release of that name being taken before the repository is asked, so a rollback costs no network. Where `releases/<tag>/`
+holds that tag's readable `release.json` it is a kept, whole release: `current` naming it already, nothing is done; else
+it is checked as a fetched tree is, by its own `.git` and no network (its `HEAD` at the tag's commit, the tag against
+the running program's `release_signers`), refused and left as it is where it fails, so a release whose key was retired
+does not come back; its environment's `python -I -c pass` is run, the environment synced again where it fails; then
+`current` is switched to it, nothing fetched, and a kept release is never removed. A link there, or a `release.json` of
+another tag, is refused in a sentence. A folder without a readable `release.json` is a leftover of a run that ended
+early and is removed, never where it is the tree of the program that runs (refused: run `aw install` from the installed
+program). The fetch: `git clone --no-local --no-checkout --depth 1 --branch <tag>` into a staging folder beside it,
+`releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit, every git that writes the tree given `-c
+core.hooksPath=/dev/null -c core.fsmonitor=false`, so that no hook (the person's, or one a hooks folder of theirs or a
+relative `core.hooksPath` finds in the tree) and no monitor runs; git takes the environment's proxy itself. The check:
+`release.verify` against the running program's `release_signers` as read, through the copy, never the new tree's own, so
+each release vouches for the next and a change of key is signed by the old one. Only then is the tree checked out (`git
+checkout --force --detach` of the tag's commit), so that a filter or anything else the person's git config runs on a
+tree's files runs on a checked one alone, and the staging folder renamed to `releases/<tag>/`, before the sync, since a
+uv environment's scripts name its real path and would not survive a rename. The environment: `uv sync --locked
 --managed-python --python 3.14 --no-default-groups --group mcp` (no `--group` with `--without mcp`; never `dev` or
 `docs`), in the release's tree by its real path, into its own `.venv` by its real path (`UV_PROJECT_ENVIRONMENT`), so
-that nothing in it names `current`. Then `release.json` (the tag and the repository) is written into the tree, last of
-its steps: it marks the release whole. On a refusal, or any step that fails, the staging folder or the unwhole
-`releases/<tag>/` is removed, and a write that fails (`OSError`) ends the run in a sentence, nothing switched. Then the
-launcher is written where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's launcher or a
-dangling link among them, is left and said), and last `current` is switched by one rename of a link made beside it, so
-that a run killed at any step before leaves the release before running. The release before is kept, and nothing removes
-a release's folder yet, which the run says. Every child here, as `verify`'s, is handed the run's environment without its
-`GIT_` variables and with `PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree
-a release brought. The trust in a release tree's `.git/config` rests on git having written it: this run's own `git
-clone`, and for a first install the person's clone, whose `origin` alone is read. **A first install** has no release
-before it: the person clones the tag, checks it with `git verify-tag` and the one signers line the documentation gives,
-and runs that clone's own `./aw install --from .`, which does the steps above from the fetch on, cloning the tag `HEAD`
-is at (exactly one release's) from the clone itself and checking it against the clone's `release_signers`, and records
-the clone's `origin` as the repository later installs fetch from; the clone is left a checkout. `--from` names the tree
-of the `aw` that runs and no other, takes no `--version` or `--lock`, and is refused to the installed program; `--newer`
-and `--rollback` are refused as not built (H15). A fleet's home inside the data folder's `releases/` or `checkouts/` is
-refused (`fleet/paths.py`), since `install` replaces the one and a cleanup removes the other.
-`tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare repository of its
-own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case; and
+that nothing in it names `current`. Then `release.json` (the tag and the repository) is written under a scratch name and
+renamed into the tree, last of its steps: it marks the release whole. On a refusal, or any step that fails, the staging
+folder or the unwhole `releases/<tag>/` is removed, and a write that fails (`OSError`) before the switch ends the run in
+a sentence, nothing switched. Then the launcher is written where no file is at `~/.local/bin/aw` (another file there, a
+link to a checkout's launcher or a dangling link among them, is left and said), and last `current` is switched by one
+rename of a link made beside it, so that a run killed at any step before leaves the release before running; a sentence
+that cannot be printed after the switch fails nothing. The release before is kept, and nothing removes a release's
+folder yet, which the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_`
+variables and with `PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a
+release brought. The trust in a release tree's `.git/config` rests on git having written it: this run's own `git clone`,
+and for a first install the person's clone, whose `origin` alone is read. **A first install** has no release before it:
+the person clones the tag, checks it with `git verify-tag` and the one signers line the documentation gives, and runs
+that clone's own `./aw install --from .`, which does the steps above from the fetch on, cloning the tag `HEAD` is at
+(one release's; where several name it, the one final release among them, which it says) from the clone itself and
+checking it against the clone's `release_signers`, and records the clone's `origin` as the repository later installs
+fetch from; the clone is left a checkout. An `origin` that names a user or a password (an SSH address's user alone
+excepted) is refused, in a sentence that does not say it, since `release.json` and the run's log would keep it; and
+where `current` names a release no older than the clone's, it is refused, and the sentence names `aw install --version`
+of the installed program, which goes back. `--from` names the tree of the `aw` that runs and no other, takes no
+`--version` or `--lock`, and is refused to the installed program; `--newer` and `--rollback` are refused as not built
+(H15). A fleet's home inside the data folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since
+`install` replaces the one and a cleanup removes the other. `tests/unit/test_aw_install.py` holds it, with releases the
+test signs with keys of its own in a bare repository of its own and a stand-in `uv`, the vault's key file beside
+`releases/` byte for byte after every case, the person's git config sending hooks into the tree among them; and
 `tests/unit/test_aw_release_signers.py` holds the tracked `release_signers` to the owner's one key.
 
 **A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
