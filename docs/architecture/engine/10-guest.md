@@ -559,7 +559,9 @@ reaches sudo on standard input alone, never a word, a variable or a file; a wron
 never reads the step's input as another, and once sudo did not take it the machine's `Password` is refused and sent no
 more; a machine whose sudo asks none is reached by `sudo -n` alone and the password is never read. Each form of it is struck from what the command says back, as a helper's answer is, and it is on the
 job's redaction list from configure's start. Configure hands each VM's steps one `Password` of its own, whose source is
-the vault's `vm_password`; where none is held, or sudo did not take it, the step fails, said. A VM whose
+the vault's `vm_password`; where none is held, or sudo did not take it, the step fails, said (`step.not_run`'s
+sentence). Destroy makes one for each VM the same way, for its sudo step, its pause, its release and its resume
+(section 16.4). A VM whose
 `common_user_passwordless_sudo` is false with no `vm_password` is refused by `--only provision` before anything is
 created (`engine/create.py`), since no configure could become root on it. `tests/unit/test_aw_layer2_become.py` holds
 it: on a stand-in whose sudo asks, root reached by `sudo -S` read once, the step's `Secret` input after the password,
