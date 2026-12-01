@@ -186,7 +186,7 @@ class Question:
                 return choice.value
         return None
 
-    def menu(self) -> dict:
+    def menu(self) -> dict[str, object]:
         """The question as tui/choose.py's menu: its answers, the default marked first."""
         values = [choice.value for choice in self.choices]
         return {
@@ -212,7 +212,7 @@ async def ask(
     import asyncio
 
     # The choices as given: the Question makes them a tuple of Choice, refusing a str for the whole of them.
-    built = Question(question, default, choices, hidden)  # type: ignore[arg-type]
+    built = Question(question, default, choices, hidden)  # pyrefly: ignore[bad-argument-type]
     if context.cancelled.is_set():
         raise asyncio.CancelledError("the run is stopping: no question is asked")
     fd = terminal()
@@ -353,7 +353,7 @@ async def _line(context: Context, fd: int, out: IO[str], prompt: str, *, echo: b
     return got.decode(errors="replace").rstrip("\r\n")
 
 
-async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str:
+async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
     """A choice picked from tui/choose.py's menu, its keys read on the loop: a read left waiting while no key comes, so
     that none is lost between two looks at the terminal's size, and ended with the menu."""
     import asyncio
@@ -390,7 +390,7 @@ async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str
     return answer
 
 
-async def _typed_choice(context: Context, built: Question, fd: int, out: IO[str]) -> str:
+async def _typed_choice(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
     """A choice typed where the menu cannot be drawn: the question, its choices numbered, and a number, a value or its
     words read; one that is none of them asked once more, and a second left at the default, said."""
     listed = "\n".join(

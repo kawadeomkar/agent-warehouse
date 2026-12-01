@@ -41,6 +41,7 @@ Standard library only; select, subprocess and claude_vm.proc are imported inside
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import signal
 import sys
@@ -295,13 +296,16 @@ def under_way(job: Job) -> None:
             view = view[os.write(1, view) :]
     log = textlog.of(job)
     target = log.fd if log is not None else None
-    null = os.open(os.devnull, os.O_WRONLY) if target is None else None
+    null = None
+    if target is None:
+        target = null = os.open(os.devnull, os.O_WRONLY)
     try:
         for fd in (1, 2):
-            os.dup2(null if target is None else target, fd, inheritable=os.get_inheritable(fd))
+            os.dup2(target, fd, inheritable=os.get_inheritable(fd))
     finally:
         if null is not None:
             os.close(null)
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):
-            stream.reconfigure(line_buffering=True)
+            if isinstance(stream, io.TextIOWrapper):
+                stream.reconfigure(line_buffering=True)

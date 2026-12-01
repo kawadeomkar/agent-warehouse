@@ -252,6 +252,7 @@ class StageProgress(Progress):
 
     def __init__(self, spec: Stage, book: _Book) -> None:
         super().__init__(spec, book)
+        self.stage = spec
         self.steps: dict[str, Progress] = {step.key: Progress(step, book) for step in spec.steps}
 
 
@@ -517,7 +518,7 @@ class Run:
             # The host's own stages (the template's) are no machine's to end. A step it cuts short counts always; a
             # stage only where nothing of that stage was said for the machine: a step of it that failed said why.
             cut = False
-            for progress in (each for each in self.stages.values() if each.spec.each_machine):
+            for progress in (each for each in self.stages.values() if each.stage.each_machine):
                 for step in progress.steps.values():
                     if step.open_for(machine):
                         cut = step.end(machine, closed, text, now) or cut
@@ -590,7 +591,7 @@ class Run:
     def marks(self, stage: str, step: str | None = None) -> dict[str, str]:
         """Each machine of the run's mark in a stage or a step, in the run's order; none for a stage whose work is not
         each machine's."""
-        if not self.stages[stage].spec.each_machine:
+        if not self.stages[stage].stage.each_machine:
             return {}
         return {machine: self.mark(machine, stage, step) for machine in self.machines}
 
@@ -601,7 +602,7 @@ class Run:
     def running_stage(self) -> str | None:
         """The stage the run is at: the last under way that is not quiet, else the last under way, else None."""
         found = self.running()
-        loud = [key for key in found if not self.stages[key].spec.quiet]
+        loud = [key for key in found if not self.stages[key].stage.quiet]
         return (loud or found or [None])[-1]
 
     def seconds(
@@ -694,7 +695,7 @@ class Run:
         """Everything the run keeps under old kept under new, each in its place, so that the order of each (a row, a
         report, a NEXT STEPS line) is as it was: each of JOINED, in its order."""
 
-        def renamed(found: dict) -> None:
+        def renamed[K, V](found: dict[K, V], old: K, new: K) -> None:
             kept = [(new if key == old else key, value) for key, value in found.items()]
             found.clear()
             found.update(kept)
@@ -702,14 +703,14 @@ class Run:
         # machines: the row, where it was.
         self.machines[:] = [new if machine == old else machine for machine in self.machines]
         # names
-        renamed(self.names)
+        renamed(self.names, old, new)
         # parts: the machine's own part in each stage and each step, with its times and how it ended.
         for progress in self._progresses():
-            renamed(progress.parts)
+            renamed(progress.parts, old, new)
         # ends: the order its end came in, which says what of every machine's it reads (Progress.of).
-        renamed(self._book.ends)
+        renamed(self._book.ends, old, new)
         # reached: the stage its own last stage event named.
-        renamed(self._reached)
+        renamed(self._reached, old, new)
         # waits
         for wait in self.waits:
             if wait.machine == old:
@@ -718,9 +719,9 @@ class Run:
         self.reports[:] = [replace(each, machine=new) if each.machine == old else each for each in self.reports]
         self.failures[:] = [replace(each, machine=new) if each.machine == old else each for each in self.failures]
         # outcomes
-        renamed(self.outcomes)
+        renamed(self.outcomes, old, new)
         # latest
-        renamed(self.latest)
+        renamed(self.latest, old, new)
         # next: its NEXT STEPS lines, each kept by (machine, matter).
         lines = [((new if machine == old else machine, matter), line) for (machine, matter), line in self._next.items()]
         self._next.clear()

@@ -42,7 +42,7 @@ import os
 import signal
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING
 
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
@@ -95,7 +95,7 @@ class Child:
     asyncio's for one `start` started, and subprocess's for route.py's `ssh` (`watched`)."""
 
     kind: str
-    process: Process | subprocess.Popen
+    process: Process | subprocess.Popen[bytes]
     program: str
 
     @property
@@ -112,7 +112,7 @@ _OPENING: list[Process] = []
 HOP_OPEN = "ControlMaster=yes"
 # The children meant to outlive their run that this process started, entered in no registry: outliving() gives those
 # still running. Kept, so that none is collected while it runs.
-_OUTLIVING: list[subprocess.Popen] = []
+_OUTLIVING: list[subprocess.Popen[bytes]] = []
 
 
 def _job_id(job: jobs.Job) -> str:
@@ -250,7 +250,7 @@ def asking(job: jobs.Job) -> list[tuple[Child, int]]:
     changed it first, as OpenSSH's readpassphrase turns the echo off before it reads. Read without reaping it or
     changing anything (waitid with WNOWAIT): asyncio or route.py still reaps it, and a child stopped for any other
     reason is not one."""
-    found = []
+    found: list[tuple[Child, int]] = []
     for child in watched(job):
         try:
             seen = os.waitid(os.P_PID, child.pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
@@ -266,9 +266,9 @@ async def start(
     argv: Sequence[str],
     own: str,
     env: Mapping[str, str],
-    stdin: object,
-    stdout: object,
-    stderr: object,
+    stdin: int | IO[bytes] | IO[str] | None,
+    stdout: int | IO[bytes] | IO[str] | None,
+    stderr: int | IO[bytes] | IO[str] | None,
     kind: str,
     pass_fds: Sequence[int] = (),
     cwd: str | os.PathLike[str] | None = None,
@@ -309,7 +309,6 @@ async def start(
     handed = [*pass_fds, *(found for found in map(_descriptor, (stdin, stdout, stderr)) if found is not None)]
     _refuse_locks([*handed, *_inherited(stdout, stderr)])
     environment = unmarked(env) if kind == MASTER else {**env, MARKER: job_id}
-    kept = {"process_group": 0} if own == GROUP else {"start_new_session": True}
     process = await asyncio.create_subprocess_exec(
         *words,
         stdin=stdin,
@@ -320,7 +319,8 @@ async def start(
         pass_fds=tuple(pass_fds),
         preexec_fn=_default_signals,
         cwd=cwd,
-        **kept,
+        process_group=0 if own == GROUP else None,
+        start_new_session=own != GROUP,
     )
     if kind != MASTER:
         # Entered under its kind for the run's end; a shared master never, since no run ends one.
@@ -330,7 +330,7 @@ async def start(
     return process
 
 
-def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subprocess.Popen:
+def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subprocess.Popen[bytes]:
     """argv started as a child of the job's run that is meant to outlive it - the editor, a page's opener - and its
     process. It carries no marker (unmarked), as a shared master does, runs in a session of its own, so the terminal
     neither stops it nor hangs it up, with the signals at their defaults, its standard streams on /dev/null and no other
@@ -346,7 +346,7 @@ def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subpr
     return process
 
 
-def start_detached(argv: Sequence[str], env: Mapping[str, str], answer: int) -> subprocess.Popen:
+def start_detached(argv: Sequence[str], env: Mapping[str, str], answer: int) -> subprocess.Popen[bytes]:
     """argv started as a detached run (runs/detached.py), and its process: the one child started before any job exists,
     by the starter of `--detach`, which holds no job and so marks nothing. Unmarked, since the run makes its own job and
     marks its own children; in a session of its own, so no terminal stops it, hangs it up or reaches it with a Ctrl-C;
@@ -361,7 +361,7 @@ def start_detached(argv: Sequence[str], env: Mapping[str, str], answer: int) -> 
     return _in_a_session(words, env, answer)
 
 
-def _in_a_session(words: list[str], env: Mapping[str, str], out: int) -> subprocess.Popen:
+def _in_a_session(words: list[str], env: Mapping[str, str], out: int) -> subprocess.Popen[bytes]:
     """words started unmarked in a session of their own, standard input /dev/null and standard output and error out,
     every signal at its default and no other descriptor open: a child meant to outlive its run, or a detached run."""
     import subprocess
