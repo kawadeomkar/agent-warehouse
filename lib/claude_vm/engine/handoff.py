@@ -15,6 +15,7 @@ from typing import Any
 
 from .. import sessions
 from ..guest import bundle, remote
+from ..guest.layer2 import remote_control
 from ..schema.printer import said
 from ..schema.words import Line
 from ..ssh import runner
@@ -26,7 +27,6 @@ PYTHON = bundle.PYTHON
 INSTALLED = ("/usr/local/bin/claude", "/usr/bin/claude")
 SIZE = "256M"
 NO_BOUND = ("", "0", "false", "none")
-UNIT = "claude-remote-control"
 FOLDER_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 EXCEPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
 PARTIAL = (23, 24)
@@ -304,7 +304,7 @@ class Handoff:
         self.commit, self.upstream = str(here["branch_head"]), str(here.get("upstream_branch") or "")
         asked = {"paths": [entry["checkout"]], "status": True, "branch": branch, "busy": True}
         self.git_there = (await self.helper_there("git_checkouts_info", asked, READING))["checkouts"][0]
-        unit = str(self.opening.settings.get("claude_code_remote_control_service") or UNIT)
+        unit = remote_control.unit(self.opening.settings)
         result = await self.on_machine("remote-control", [unit])
         self.remote_control = isinstance(result, runner.Done) and result.status == 0
         there = self.git_there
