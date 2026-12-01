@@ -30,6 +30,7 @@ mark.py's, and no record ever takes a copy of it.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -178,18 +179,29 @@ def _parsed(where: Path, text: str) -> FleetRecord:
         raise Unreadable(f"error: {said} is not a fleet's record: {error}") from None
 
 
+def _unfollowed(found: str, flags: int) -> int:
+    return os.open(found, flags | os.O_NOFOLLOW)
+
+
 def read(where: paths.Home) -> FleetRecord | None:
     """The record of the fleet whose home is where; None where fleet.json is not there. Unreadable where what is there
-    is no record, Newer where its format is newer than this program reads; any other error of the read as itself."""
+    is no record or is a link, never followed; Newer where its format is newer than this program reads; any other error
+    of the read as itself."""
     found = path(where)
     try:
-        with open(found, encoding="utf-8") as stream:
+        with open(found, encoding="utf-8", opener=_unfollowed) as stream:
             text = stream.read(MOST + 1)
     except FileNotFoundError:
         return None
     except (IsADirectoryError, UnicodeDecodeError) as error:
         why = "it is a folder" if isinstance(error, IsADirectoryError) else "it is not text"
         raise Unreadable(f"error: {plain_text(str(found))} is not a fleet's record: {why}") from None
+    except OSError:
+        if not os.path.islink(found):
+            raise
+        raise Unreadable(
+            f"error: {plain_text(str(found))} is a link, which is never followed: put the fleet's record itself there"
+        ) from None
     if len(text) > MOST:
         raise Unreadable(f"error: {plain_text(str(found))} is not a fleet's record: it is larger than one is")
     return _parsed(found, text)

@@ -32,6 +32,7 @@ from harness import GIT_ENV, PASSED_ON, repo_files, repo_texts
 
 from claude_vm import route
 from claude_vm.fleet import overrides, paths, record, sealed, vaultkey
+from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
 
 REPO = Path(__file__).resolve().parents[2]
@@ -92,10 +93,9 @@ def _checkout(where: Path, *, worktree: bool = False) -> Path:
 
 
 def _agent_warehouse(where: Path, *, worktree: bool = False) -> Path:
-    """A checkout of agent-warehouse: a checkout that holds this program's own fleet/paths.py."""
+    """A checkout of agent-warehouse: a checkout that holds lib/claude_vm/, as every tree of the project has."""
     _checkout(where, worktree=worktree)
-    (where / "lib" / "claude_vm" / "fleet").mkdir(parents=True)
-    (where / "lib" / "claude_vm" / "fleet" / "paths.py").write_text("")
+    (where / "lib" / "claude_vm").mkdir(parents=True)
     return where
 
 
@@ -826,8 +826,7 @@ def test_a_aw_in_a_project_that_is_no_checkout_of_agent_warehouse_is_no_checkout
     (program / ".aw").symlink_to(project / ".aw")
     where = paths.home(program, _environ(tmp_path))
     assert (where.root, where.state) == (program / ".aw", program / ".aw" / "state")
-    (project / "lib" / "claude_vm" / "fleet").mkdir(parents=True)
-    (project / "lib" / "claude_vm" / "fleet" / "paths.py").write_text("")
+    (project / "lib" / "claude_vm").mkdir(parents=True)
     assert _refusal(program, _environ(tmp_path)).startswith(
         f"{program / '.aw'} is a link to {project / '.aw'}, the home of the checkout {project}: "
     )
@@ -862,6 +861,224 @@ def test_the_fleet_home_line_the_refusal_names_is_read_back_whole_where_its_path
     client.write_text(said.rpartition("write ")[2].rpartition(f" in {client}")[0] + "\n")
     where = paths.home(program, environ)
     assert (where.root, where.state) == (config, user / ".local" / "state" / "agent-warehouse")
+
+
+def _resolved(path: Path) -> Path:
+    return Path(os.path.realpath(path))
+
+
+def test_a_link_inside_this_checkout_s_own_aw_that_stays_inside_it_reaches_no_other_home(tmp_path) -> None:
+    """Review 215, 1 (H3, H4, K2): where .aw is no link, a link inside it that stays inside it reaches no other home,
+    though the installed home is a link to that .aw or the checkout lies in the installed data folder: it was refused
+    with "take it out" and a way out that could not pass. A link that leaves .aw for an installed folder (K4), and
+    another checkout's .aw linked to the installed home (K5), are still refused."""
+    config, state, data = _installed(tmp_path)
+    environ = _environ(tmp_path)
+    program = _checkout(tmp_path / "checkout")
+    aw = program / ".aw"
+    (aw / "fleets" / "a").mkdir(parents=True)
+    config.parent.mkdir(parents=True)
+    config.symlink_to(aw)
+    (aw / "fleet").symlink_to("fleets/a")
+    shared = (aw, state, data / "vault-key")
+    where = paths.home(program, environ)
+    assert (where.root, where.state, where.key_file) == shared
+    (aw / "client.yml").write_text(f"fleet_home: {config}\n")
+    where = paths.home(program, environ)
+    assert (where.root, where.state, where.key_file) == shared
+    installed = paths.home(_release(data), environ)
+    assert (installed.state, installed.key_file) == shared[1:]
+    state.mkdir(parents=True)
+    (aw / "state").symlink_to(state)
+    assert _refusal(program, environ).startswith(
+        f"{aw / 'state'} is a link to {_resolved(state)}, the installed program's state folder: "
+    )
+    (aw / "state").unlink()
+    second = _checkout(tmp_path / "second", worktree=True)
+    (second / ".aw").symlink_to(config)
+    assert _refusal(second, environ).startswith(
+        f"{second / '.aw'} is a link to {_resolved(aw)}, the installed program's home: "
+    )
+    inner = _checkout(data / "kept" / "checkout")
+    (inner / ".aw" / "fleets" / "a").mkdir(parents=True)
+    (inner / ".aw" / "fleet").symlink_to("fleets/a")
+    where = paths.home(inner, environ)
+    assert (where.root, where.state, where.key_file) == (
+        inner / ".aw",
+        inner / ".aw" / "state",
+        inner / ".aw" / "vault-key",
+    )
+
+
+def test_another_checkout_is_told_by_lib_claude_vm_so_a_checkout_at_2x_keeps_its_home(tmp_path) -> None:
+    """Review 215, 2 (C1, K6): git leaves a checkout's .aw, the fleet the new engine made there, where it is when the
+    tree is switched to one without fleet/paths.py (today's 2.x, an older commit), and a worktree's .aw linked to it
+    drove that fleet, its state and its key, unsaid. Another checkout is told by lib/claude_vm/, which every tree of
+    the project holds and a project of the person's own does not."""
+    environ = _environ(tmp_path)
+    old = _checkout(tmp_path / "old")
+    (old / "lib" / "claude_vm").mkdir(parents=True)
+    (old / "lib" / "claude_vm" / "route.py").write_text("")
+    mine = paths.home(old, environ)
+    record.write(mine, record.first(record.new_id()))
+    sealed.create(mine, vaultkey.make_key(paths.key_file(mine)))
+    with locks.exclusive(paths.state(mine), "aw vault --rotate"):
+        pass
+    before = _sums(old / ".aw")
+    worktree = _checkout(tmp_path / "worktree", worktree=True)
+    (worktree / ".aw").symlink_to(old / ".aw")
+    assert _refusal(worktree, environ).startswith(
+        f"{worktree / '.aw'} is a link to {_resolved(old / '.aw')}, the home of the checkout {_resolved(old)}: "
+    )
+    assert _sums(old / ".aw") == before
+
+
+def test_a_link_below_the_places_is_never_followed_by_the_fleet_s_readers(tmp_path) -> None:
+    """Review 215, 3 (D1, D2, D3): fleet.json linked to the installed one made the checkout's record name the installed
+    fleet, which init takes as its own, and a job's folder linked to an installed job's let aw cancel write into its
+    record. Neither reader follows a link, as the settings' and the key's do not: the record is refused, the job's
+    folder is refused by find and passed over by listed; a linked vault.age opens with no key of the checkout's."""
+    _installed_fleet(tmp_path)
+    config, state, data = _installed(tmp_path)
+    job = "0123456789abcdef"
+    (state / "jobs" / job / "job.json").write_text('{"started": 1.0}\n')
+    before = _sums(config, state, data)
+    program = _checkout(tmp_path / "checkout")
+    where = paths.home(program, _environ(tmp_path))
+    paths.fleet_dir(where).mkdir(parents=True)
+    for name in ("fleet.json", "vault.age"):
+        (paths.fleet_dir(where) / name).symlink_to(config / "fleet" / name)
+    paths.jobs_dir(where).mkdir(parents=True)
+    (paths.jobs_dir(where) / job).symlink_to(state / "jobs" / job)
+    assert paths.home(program, _environ(tmp_path)) == where
+    with pytest.raises(record.Unreadable) as refused:
+        record.read(where)
+    assert str(refused.value) == (
+        f"error: {record.path(where)} is a link, which is never followed: put the fleet's record itself there"
+    )
+    with pytest.raises(OSError, match=r"is a link, which is never followed: no job is read through it\Z"):
+        jobs.find(paths.jobs_dir(where), job)
+    assert jobs.listed(paths.jobs_dir(where)) == []
+    with pytest.raises(sealed.Refused):
+        sealed.read(where, vaultkey.make_key(paths.key_file(where)))
+    assert _sums(config, state, data) == before
+
+
+def test_fleet_home_naming_another_checkout_s_aw_is_held_as_the_variable_naming_it_is(tmp_path) -> None:
+    """Review 215, 4 (E1, E2, E3): a checkout's .aw linked to the installed home is refused on its own run and under
+    the variable, but fleet_home naming it from another checkout took the installed state folder and key. The
+    pointer's target is held as the variable's is."""
+    _installed_fleet(tmp_path)
+    config, state, data = _installed(tmp_path)
+    before = _sums(config, state, data)
+    first = _agent_warehouse(tmp_path / "first")
+    (first / ".aw").symlink_to(config)
+    sentence = _refusal(first, _environ(tmp_path))
+    assert sentence.startswith(f"{first / '.aw'} is a link to {_resolved(config)}, the installed program's home: ")
+    assert _refusal(first, _environ(tmp_path, **{VARIABLE: str(first / ".aw")})) == sentence
+    second = _agent_warehouse(tmp_path / "second", worktree=True)
+    (second / ".aw").mkdir()
+    (second / ".aw" / "client.yml").write_text(f"fleet_home: {first / '.aw'}\n")
+    assert _refusal(second, _environ(tmp_path)) == sentence
+    assert _sums(config, state, data) == before
+
+
+def test_the_walk_follows_the_links_the_kernel_does_and_refuses_a_loop_where_it_is_cut(tmp_path, monkeypatch) -> None:
+    """Review 215, 5 and 6 (B, A1, A2): the walk was cut at 256 names, unsaid, so 30 links through deep folders, which
+    the kernel follows to another checkout's .aw, passed it unseen; and no test made a loop, so a walk with no bound
+    went untold. It counts the links as Linux does, 40, and refuses where it is cut."""
+    environ = _environ(tmp_path)
+    first = _agent_warehouse(tmp_path / "first")
+    (first / ".aw" / "fleet").mkdir(parents=True)
+    second = _checkout(tmp_path / "second", worktree=True)
+    deep = tmp_path.joinpath("deep", *(f"d{at}" for at in range(12)))
+    deep.mkdir(parents=True)
+    last = first / ".aw"
+    for at in range(30):
+        (deep / f"l{at}").symlink_to(last)
+        last = deep / f"l{at}"
+    (second / ".aw").symlink_to(last)
+    assert os.path.samefile(second / ".aw", first / ".aw")
+    assert f", the home of the checkout {_resolved(first)}: " in _refusal(second, environ)
+    (second / ".aw").unlink()
+    read, followed = os.readlink, []
+
+    def counted(path):
+        followed.append(path)
+        assert len(followed) < 1000, "the walk follows a loop of links with no end"
+        return read(path)
+
+    monkeypatch.setattr(paths.os, "readlink", counted)
+    cut = (
+        f"{_resolved(second) / '.aw'} goes through more than 40 links, more than the file system follows: a checkout's"
+        " .aw reaches its fleet through none of them, so take them out"
+    )
+    (second / ".aw").symlink_to(".aw")
+    assert _refusal(second, environ) == cut
+    (second / ".aw").unlink()
+    (second / "x").symlink_to(".aw")
+    (second / ".aw").symlink_to("x")
+    followed.clear()
+    assert _refusal(second, environ) == cut
+
+
+def test_dot_dot_after_a_link_is_walked_as_the_kernel_walks_it(tmp_path) -> None:
+    """Review 215, 6 (G1): L/../.aw, L a link to first/sub, is first/.aw to the kernel, never this checkout's .aw as
+    the text made normal would read it."""
+    first = _agent_warehouse(tmp_path / "first")
+    (first / "sub").mkdir()
+    (first / ".aw" / "fleet").mkdir(parents=True)
+    second = _checkout(tmp_path / "second", worktree=True)
+    (second / "L").symlink_to(first / "sub")
+    (second / ".aw").symlink_to("L/../.aw")
+    assert os.path.samefile(second / ".aw", first / ".aw")
+    assert _refusal(second, _environ(tmp_path)).startswith(
+        f"{second / '.aw'} is a link to {_resolved(first / '.aw')}, the home of the checkout {_resolved(first)}: "
+    )
+
+
+def test_the_variable_naming_a_checkout_s_aw_that_links_to_itself_is_that_checkout_s_own(tmp_path) -> None:
+    """Review 215, 6: under the variable, the .aw it names is held as its own checkout's, never as the running
+    program's: a link in it that passes that .aw is no other checkout's home."""
+    first = _agent_warehouse(tmp_path / "first")
+    (first / ".aw" / "fleets" / "a").mkdir(parents=True)
+    (first / ".aw" / "fleet").symlink_to(first / ".aw" / "fleets" / "a")
+    second = _agent_warehouse(tmp_path / "second", worktree=True)
+    where = paths.home(second, _environ(tmp_path, **{VARIABLE: str(first / ".aw")}))
+    assert (where.root, where.state) == (first / ".aw", first / ".aw" / "state")
+    assert paths.home(first, _environ(tmp_path)).root == first / ".aw"
+
+
+def test_a_link_to_another_checkout_s_aw_not_there_yet_is_refused_by_its_name(tmp_path) -> None:
+    """Review 215, 6 (B5): a .aw not made yet has no identity to be told by; its name in a checkout of agent-warehouse
+    tells it, so the first init through the link would make that checkout's home."""
+    later = _agent_warehouse(tmp_path / "later")
+    second = _checkout(tmp_path / "second", worktree=True)
+    (second / ".aw").symlink_to(later / ".aw")
+    assert _refusal(second, _environ(tmp_path)).startswith(
+        f"{second / '.aw'} is a link to {_resolved(later) / '.aw'}, the home of the checkout {_resolved(later)}: "
+    )
+
+
+def test_a_checkout_that_cannot_be_told_is_taken_for_one_so_the_link_is_refused(tmp_path, monkeypatch) -> None:
+    """Review 215, 8: Python 3.13's Path.is_file raises where a folder's mode forbids the look, where 3.14 says no
+    file, so a link through such a folder to a .aw raised a bare error from home. A checkout that cannot be told is
+    taken for one, which refuses and so fails safe."""
+    other = _checkout(tmp_path / "other")
+    (other / ".aw").mkdir()
+    program = _checkout(tmp_path / "checkout")
+    (program / ".aw").symlink_to(other / ".aw")
+    told = paths.kind
+
+    def forbidden(root, environ=None):
+        if _resolved(root) == _resolved(other):
+            raise PermissionError(13, "Permission denied", str(root))
+        return told(root, environ)
+
+    monkeypatch.setattr(paths, "kind", forbidden)
+    assert _refusal(program, _environ(tmp_path)).startswith(
+        f"{program / '.aw'} is a link to {_resolved(other / '.aw')}, the home of the checkout {_resolved(other)}: "
+    )
 
 
 # ---------------------------------------------------------------- reads only ----
