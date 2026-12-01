@@ -902,9 +902,12 @@ def requested(
             )
         outside = True
         now = time.time()
-        waiting = tuple(each for each in lost if each.name in new and now - each.at <= DEADLINES["clone"])
+        waiting = tuple(
+            each for each in lost if each.name in new and (each.upid or now - each.at <= DEADLINES["clone"])
+        )
         if new:
-            outside, more = _outside(host, everyone, new, [each.vmid for each in waiting])
+            recent = [each.vmid for each in waiting if now - each.at <= DEADLINES["clone"]]
+            outside, more = _outside(host, everyone, new, recent)
             lines += more
         if create:
             lines += _elsewhere(host, chosen)
