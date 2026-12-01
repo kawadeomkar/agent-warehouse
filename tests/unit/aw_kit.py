@@ -44,8 +44,8 @@ syntax tree for one):
   record, for the tests of what a write sends: the one place outside pve/ownership.py's Member.read that marks a
   Member read (tests/unit/test_aw_ownership.py's scan names it); every other test owns through a read.
 
-`STOP_UNSEEN` (strict) and `STOP_GONE` mark, on macOS with Python 3.14 alone, the tests of a stop at the terminal that
-fail there for a cause card C28 finds.
+`STOP_UNSEEN`, `STOP_TAKEN` (both strict) and `STOP_GONE` mark, on macOS with Python 3.14 alone, the tests of a stop
+at the terminal that fail there, for the cause card C28 found.
 
 docs/architecture/testing.md §11.1 says how the suite holds them.
 """
@@ -88,11 +88,12 @@ HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE})
 # pytest's own, which it sets again for each phase of a test: kept in an engine test's process, never passed to a run.
 PYTEST_OWN = "PYTEST_CURRENT_TEST"
 # What macOS with Python 3.14 does with a child asyncio watches (card C28, from its macOS runs of 2026-12-01): its
-# child watcher there, a thread for each child, takes the child's stop, so that waitid reads it at most once, at the
-# moment it comes, and never after, though the child stays stopped; route.py's ssh, which subprocess starts, is read at
-# every look, and so is every child on Linux and on 3.13 (docs/architecture/engine/8-runs.md, "A child the terminal
-# stopped"). Each mark is on that system and version alone, and expects only the failure of the one check that reads
-# the stop (raises=); every other check of its test holds there too.
+# child watcher there, a thread for each child that macOS's waitid wakes on a stop as on an end, hands the loop a reap,
+# and from then waitid reads the stop at most once, though the child stays stopped; route.py's ssh, which subprocess
+# starts, is read at every look, and so is every child on Linux, where asyncio watches through a pidfd
+# (docs/architecture/engine/8-runs.md, "A child the terminal stopped"). Each mark is on that system and version alone,
+# and expects only the failure of the one check that reads the stop (raises=); every other check of its test holds
+# there too.
 ON_MACOS_314 = sys.platform == "darwin" and sys.version_info[:2] == (3, 14)
 
 
