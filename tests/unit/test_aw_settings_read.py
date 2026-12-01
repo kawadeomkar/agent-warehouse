@@ -9,12 +9,12 @@ name no row or role has - reads None whatever the person set, and the default it
 said signed in, auto and no extra scopes, whatever github_auth, github_auth_method and github_login_scopes said.
 
 The scan reads every file of the new engine's engine/, cli/ and guest/ and finds each read with a name written out: a
-`.get()`, a subscript, or a step's `_setting(ctx, name)`, of a mapping named settings or values (or ending _settings),
-the name a literal or a module's constant of one. Each such name is a row, an option passed through, a secret's, what
-the module's RUN_SET says a run sets for itself, a field of the verbs' table read from the handler's own options
-(values, as the parser gives them), or one of OTHER's: a mapping so named that holds no run's settings, by its file and
-its name, with the names read from it and what it holds. A name none of these is fails by its file, line and name.
-Today's lib/claude_vm/status/, which reads the role variables, is not read, and reads as it does.
+`.get()`, a subscript, or a step's `_setting(ctx, name)`, of a mapping named settings, value or values (or ending
+_settings), the name a literal or a module's constant of one. Each such name is a row, an option passed through, a
+secret's, what the module's RUN_SET says a run sets for itself, a field of the verbs' table read from the handler's own
+options (values, as the parser gives them), or one of OTHER's: a mapping so named that holds no run's settings, by its
+file and its name, with the names read from it and what it holds. A name none of these is fails by its file, line and
+name. Today's lib/claude_vm/status/, which reads the role variables, is not read, and reads as it does.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from claude_vm.schema import check, words
 
 LIB = REPO / "lib" / "claude_vm"
 SCANNED = ("engine", "cli", "guest")
-RECEIVER = re.compile(r"(?:[a-z_]*_)?settings\Z|values\Z")
+RECEIVER = re.compile(r"(?:[a-z_]*_)?settings\Z|values?\Z")
 HANDLER_S_OWN = "values"
 OTHER = {
     ("engine/carry.py", "settings"): (
@@ -46,11 +46,16 @@ OTHER = {
     ("engine/golden.py", "base_config.values"): ({"scsi0"}, "the base template's configuration, as Proxmox gives it"),
     ("cli/status_pool.py", "run.settings"): (
         {"tag"},
-        "status's run, whose settings are today's, from the role variables (lib/claude_vm/status/settings.py)",
+        "status's run, whose settings are the status model's own names, which cli/status_inputs.py's load makes from"
+        " the rows",
     ),
     ("cli/status_pool.py", "vm_settings"): (
         {"drift"},
         "status's settings of one VM, in the shape today's status gives them",
+    ),
+    ("guest/variables.py", "value"): (
+        {"__ansible_unsafe"},
+        "a value of the system layer's variables, in the wrapped form Ansible's JSON decoder reads",
     ),
     ("guest/states.py", "settings"): (
         {"asked", "claude"},
@@ -60,12 +65,17 @@ OTHER = {
 
 
 def _constants(tree: ast.Module) -> dict[str, str]:
-    """The module's own names bound once at its top to a string."""
+    """The module's own names bound at its top to a string, annotated (`X: Final = "..."`) or not."""
     found: dict[str, str] = {}
     for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                found[node.targets[0].id] = node.value.value
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        else:
+            continue
+        if isinstance(target, ast.Name) and isinstance(value, ast.Constant) and isinstance(value.value, str):
+            found[target.id] = value.value
     return found
 
 

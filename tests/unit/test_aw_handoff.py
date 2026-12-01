@@ -488,6 +488,16 @@ def _fetched(world: World) -> None:
     _git(world.checkout, "fetch", "--quiet", "origin")
 
 
+def test_session_asks_whether_remote_control_runs_of_the_unit_its_setting_names(world) -> None:
+    """claude_code_remote_control_service set (rc-alpha): `systemctl is-active` is asked of that unit, read through
+    remote_control.unit as code and destroy read it (card G40), never of the role's default."""
+    world.session()
+    since = len(world.machine.calls())
+    _done(_code(world, "claude_code_remote_control_service=rc-alpha", session=ID, editor="vscode"))
+    asked = [words for words in _vm_words(world.machine, since) if words[:2] == ["systemctl", "is-active"]]
+    assert asked == [["systemctl", "is-active", "--quiet", "rc-alpha"]], asked
+
+
 def test_session_s_branch_with_commits_of_the_vm_s_own_is_left_as_it_is(world) -> None:
     world.session()
     _fetched(world)
