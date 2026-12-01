@@ -19,19 +19,24 @@ emit's events and in the run's own text log, and is the mask alone where the mas
 own words are never masked, so a short registered value leaves every event and the recap's counts whole; one machine's
 steps and its end carry the one key, its identity, that the run's record names, with the name a person chose beside it;
 a control sequence reaches the text log as plain text; a diff is written only in a run given --diff, and never for a
-no_log task; the pipe closed by its reader ends the writing and the play goes on without a traceback; a listener that
-fails ends the child; and the reader's own rules - a line that is no event, one too long, a line cut at the pipe's end,
-the counts, the fields kept - on lines of the test's own."""
+no_log task; the pipe closed by its reader, or by a kill -9 of a parent that holds it, ends the play after the task in
+flight, with no task past it and nothing of its tree left, in rounds with the stop at any hook; the first failed write
+makes every hook of the main thread from then on raise KeyboardInterrupt, with no signal sent; a listener that fails
+ends the child; and the reader's own rules - a line that is no event, one too long, a line cut at
+the pipe's end, the counts, the fields kept - on lines of the test's own."""
 
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import importlib.util
 import json
 import os
+import random
 import select
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -206,6 +211,18 @@ class _Serving:
         self.loop.close()
 
 
+def _prepared(job: jobs.Job, made_machine: Machine, asked: bool = False) -> tuple[Path, Path]:
+    """Layer 1's configuration and inventory of one host, written into job's run directory, as layer 1 writes them."""
+    directory = rundir.made(job)
+    assert directory is not None
+    config = directory / layer1.CONFIG
+    config.write_text(layer1.configuration_text(directory))
+    inventory = directory / "inventory.yml"
+    document = layer1.inventory_document(target(made_machine), "alpha", layer1_host(made_machine), asked)
+    inventory.write_text(json.dumps(document))
+    return config, inventory
+
+
 class Raw:
     """ansible-playbook started by the test as layer 1 starts it - its configuration, inventory, environment and
     words - with the events pipe's read end the test's own; given become, the run's socket answering it."""
@@ -220,15 +237,9 @@ class Raw:
         events_pipe: bool = True,
         become: str | None = None,
     ):
-        directory = rundir.made(job)
-        assert directory is not None
-        config = directory / layer1.CONFIG
-        config.write_text(layer1.configuration_text(directory))
-        inventory = directory / "inventory.yml"
         asked = become is not None
-        document = layer1.inventory_document(target(made_machine), "alpha", layer1_host(made_machine), asked)
-        inventory.write_text(json.dumps(document))
-        secrets = directory / "aw-secrets-raw.sock" if asked else None
+        config, inventory = _prepared(job, made_machine, asked)
+        secrets = config.parent / "aw-secrets-raw.sock" if asked else None
         self.serving = _Serving(secrets, become) if secrets is not None and become is not None else None
         self.reading, writing = os.pipe()
         env = layer1.environment(dict(os.environ), config, writing, secrets=secrets)
@@ -627,32 +638,229 @@ def test_a_task_s_own_diff_keyword_writes_no_diff_in_a_run_not_given_diff(made, 
 # ---------------------------------------------------------------- the pipe's end ----
 
 
-@pytest.mark.parametrize("when", ["before the play", "in the play"])
-def test_the_pipe_closed_by_its_reader_ends_the_writing_and_the_play_goes_on_without_a_traceback(
-    made, root, tmp_path, when
-) -> None:
-    alpha = _alpha(root)
-    play = _play(
-        tmp_path,
-        {"name": "ping", "ansible.builtin.ping": {}},
-        _command("wait", alpha, "n=0; while [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done; test -e go"),
-        _command("after", alpha, "touch after"),
+INTERRUPTED = "User interrupted execution"
+# The exit status ansible-core's command line gives a KeyboardInterrupt (ExitCode.KEYBOARD_INTERRUPT).
+INTERRUPTED_STATUS = 99
+
+
+def _waiting_play(folder: Path, made_machine: Machine) -> Path:
+    """A first task, one that waits for the file go in the machine's home (it says it began with waiting), and two after
+    it, the first of which leaves the file after."""
+    return _play(
+        folder,
+        _command("first", made_machine, "touch first"),
+        _command(
+            "wait",
+            made_machine,
+            "touch waiting; n=0; while [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done; test -e go",
+        ),
+        _command("after", made_machine, "touch after"),
         {"name": "says after", "ansible.builtin.debug": {"msg": "after"}},
     )
+
+
+def _waited(path: Path) -> None:
+    deadline = time.monotonic() + PLAY_MOST
+    while not path.exists():
+        if time.monotonic() > deadline:
+            pytest.fail(f"{path.name} did not appear within {PLAY_MOST} s")
+        time.sleep(0.05)
+
+
+def _gone(remembered: dict[int, str]) -> list[int]:
+    """The remembered processes still running after PLAY_MOST seconds at most; none once every one has ended."""
+    deadline = time.monotonic() + PLAY_MOST
+    while (left := _still(remembered)) and time.monotonic() < deadline:
+        pass
+    return left
+
+
+def _started(pid: int) -> str:
+    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+
+@pytest.mark.parametrize("when", ["before the play", "in the play"])
+def test_the_pipe_closed_by_its_reader_ends_the_play_after_the_task_in_flight(made, root, tmp_path, when) -> None:
+    """The first write that fails ends the play as a Ctrl-C does: before the play, no task runs; in it, the task in
+    flight runs to its end and no task starts after it (X39). The child's tree is gone when it has ended."""
+    alpha = _alpha(root)
+    play = _waiting_play(tmp_path, alpha)
     if when == "before the play":
         (alpha.home / "go").touch()
     raw = Raw(made, alpha, play, tmp_path)
     if when == "before the play":
         raw.close()
+        remembered = {raw.child.pid: _started(raw.child.pid)}
     else:
         assert raw.read(until=lambda data: b'"task":"wait"' in data) is False
+        _waited(alpha.home / "waiting")
+        remembered = {raw.child.pid: _started(raw.child.pid), **proc.snapshot(raw.child.pid)}
         raw.close()
         (alpha.home / "go").touch()
-    assert raw.ended() == 0, raw.printed.read_text()
-    # The play went on to its end, and said nothing of the pipe: no traceback, no failing callback.
-    assert (alpha.home / "after").exists()
-    printed = raw.printed.read_text()
-    assert "Traceback" not in printed and "callback" not in printed.lower() and "pipe" not in printed, printed
+    printed = raw.printed
+    assert raw.ended() == INTERRUPTED_STATUS, printed.read_text()
+    assert not (alpha.home / "after").exists()
+    assert (alpha.home / "first").exists() is (when == "in the play")
+    said = printed.read_text()
+    assert INTERRUPTED in said and "Traceback" not in said and "pipe" not in said, said
+    assert _gone(remembered) == []
+
+
+HOLDER = r"""
+import json, os, subprocess, sys
+spec = json.loads(sys.argv[1])
+reading, writing = os.pipe()
+env = dict(spec["env"], **{spec["variable"]: str(writing)})
+with open(spec["printed"], "wb") as out:
+    child = subprocess.Popen(
+        spec["argv"], env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, pass_fds=(writing,),
+        start_new_session=True,
+    )
+os.close(writing)
+with open(spec["pid"] + ".part", "w") as said:
+    said.write(str(child.pid))
+os.rename(spec["pid"] + ".part", spec["pid"])
+with open(spec["heard"], "ab", buffering=0) as heard:
+    while chunk := os.read(reading, 65536):
+        heard.write(chunk)
+sys.exit(child.wait())
+"""
+
+
+@pytest.mark.parametrize("holder", ["killed", "alive"])
+def test_a_child_whose_reader_dies_with_its_parent_s_kill_9_ends_after_the_task_in_flight(
+    made, root, tmp_path, holder
+) -> None:
+    """X39's case: the run that holds the pipe's read end and started the child in a session of its own dies of
+    kill -9 while a task runs. The orphan ends at that task's end, starts no task after it and leaves nothing of its
+    tree; with its run alive, the same play runs to its end."""
+    alpha = _alpha(root)
+    play = _waiting_play(tmp_path, alpha)
+    config, inventory = _prepared(made, alpha)
+    env = layer1.environment(dict(os.environ), config, 0)
+    printed, heard, said = tmp_path / "printed.txt", tmp_path / "heard.jsonl", tmp_path / "child.pid"
+    spec = {
+        "argv": layer1.argv(inventory, play),
+        "env": env,
+        "variable": layer1.EVENTS_VARIABLE,
+        "printed": str(printed),
+        "heard": str(heard),
+        "pid": str(said),
+    }
+    parent = subprocess.Popen([sys.executable, "-c", HOLDER, json.dumps(spec)], start_new_session=True)
+    try:
+        _waited(said)
+        _waited(alpha.home / "waiting")
+        child = int(said.read_text())
+        remembered = {child: _started(child), **proc.snapshot(child)}
+        assert len(remembered) >= 2, remembered
+        if holder == "killed":
+            os.kill(parent.pid, signal.SIGKILL)
+            assert parent.wait(PLAY_MOST) == -signal.SIGKILL
+        (alpha.home / "go").touch()
+        if holder == "alive":
+            assert parent.wait(PLAY_MOST) == 0, printed.read_text()
+        assert _gone(remembered) == [], printed.read_text()
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait()
+    text = printed.read_text()
+    assert "Traceback" not in text, text
+    if holder == "killed":
+        assert not (alpha.home / "after").exists() and INTERRUPTED in text, text
+    else:
+        assert (alpha.home / "after").exists() and INTERRUPTED not in text, text
+        assert [json.loads(line)["event"] for line in heard.read_bytes().splitlines()][-1] == "stats"
+
+
+ROUNDS = 40
+AT_ONCE = 4
+GROUPS = 8
+ITEMS = 3
+_CREATING = threading.Lock()
+
+
+def _rounds_play(folder: Path, made_machine: Machine, prefix: str) -> tuple[Path, list[str]]:
+    """GROUPS pairs of tasks, a command and a loop of ITEMS commands, whose items Ansible's results thread hands the
+    callback; each leaves a mark named prefix, its task and its item. The play and its tasks' names in order."""
+    tasks = []
+    for group in range(1, GROUPS + 1):
+        tasks.append(_command(f"m{group}", made_machine, f"touch {prefix}m{group}."))
+        looped = _command(f"l{group}", made_machine, f"touch {prefix}l{group}.{{{{ item }}}}")
+        tasks.append({**looped, "loop": list(range(ITEMS))})
+    return _play(folder, *tasks), [task["name"] for task in tasks]
+
+
+def _a_round(made_machine: Machine, folder: Path, number: int, seed: int) -> None:
+    chosen = random.Random(seed)
+    prefix = f"r{number}-"
+    play, order = _rounds_play(folder, made_machine, prefix)
+    with _CREATING:
+        job = jobs.create(
+            paths.jobs_dir(paths.home(REPO)), "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
+        )
+        rundir.make(job)
+    try:
+        raw = Raw(job, made_machine, play, folder)
+        stop_after = chosen.randint(1, 20)
+        assert raw.read(until=lambda data: data.count(b"\n") >= stop_after) is False
+        time.sleep(chosen.uniform(0, 0.25))
+        os.kill(raw.child.pid, signal.SIGSTOP)
+        try:
+            os.set_blocking(raw.reading, False)
+            try:
+                while chunk := os.read(raw.reading, 65536):
+                    raw.data += chunk
+            except BlockingIOError:
+                pass
+            raw.close()
+            remembered = {raw.child.pid: _started(raw.child.pid), **proc.snapshot(raw.child.pid)}
+        finally:
+            os.kill(raw.child.pid, signal.SIGCONT)
+        try:
+            raw.child.wait(PLAY_MOST)
+        except subprocess.TimeoutExpired:
+            shown = subprocess.run(
+                ["ps", "-o", "pid,ppid,stat,args", "-p", ",".join(str(pid) for pid in remembered)],
+                capture_output=True,
+                text=True,
+            ).stdout
+            raw.ended()
+            said = raw.printed.read_text()
+            pytest.fail(f"round {number} (seed {seed}): no end within {PLAY_MOST} s\n{shown}\n{said}")
+        status = raw.ended()
+        whole = raw.data[: raw.data.rfind(b"\n") + 1]
+        read = [json.loads(line) for line in whole.splitlines()]
+        tasks = [event["task"] for event in read if event["event"] == "task"]
+        last = order.index(tasks[-1]) if tasks else -1
+        past = [name for name in order[last + 1 :] if list(made_machine.home.glob(f"{prefix}{name}.*"))]
+        said = raw.printed.read_text()
+        where = f"round {number} (seed {seed}), stopped after {stop_after} lines at {tasks[-1:]}"
+        assert status == INTERRUPTED_STATUS and INTERRUPTED in said and "Traceback" not in said, f"{where}: {said}"
+        assert past == [], f"{where}: tasks past the one in flight ran: {past}"
+        assert _gone(remembered) == [], where
+    finally:
+        rundir.remove(job)
+        jobs.drop(job)
+
+
+def test_in_rounds_with_the_stop_at_any_hook_no_task_starts_past_the_one_in_flight(home, root, tmp_path) -> None:
+    """ROUNDS plays, AT_ONCE at a time, each frozen (SIGSTOP) at a random moment, its pipe read whole and closed, then
+    let go: the failed write lands on a play's or a task's start, a result in the main thread or a loop's item in the
+    results thread, while a worker is forked or runs. Every one ends interrupted, with no task past the last whose
+    start was written (in flight) and nothing of its tree left. A SIGINT of the callback's to its own process hung
+    plays for good: Ansible's handler of it ends the worker at once, holding the results queue's write lock, on which
+    the play's cleanup then waits."""
+    alpha = _alpha(root)
+    seeds = random.Random().sample(range(10**6), ROUNDS)
+    with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+        ran = [
+            pool.submit(_a_round, alpha, tmp_path / f"round-{number}", number, seed)
+            for number, seed in enumerate(seeds)
+        ]
+        for each in ran:
+            each.result()
 
 
 def test_a_listener_that_fails_ends_the_child_with_its_tree_and_its_error_is_raised(made, root, tmp_path) -> None:
@@ -955,25 +1163,101 @@ def test_a_short_registered_value_in_the_callback_s_own_words_leaves_the_kinds_a
     assert heard[0].text == f"plays {mask}" and heard[-1].data["counts"]["changed"] == 1
 
 
-def test_a_fault_of_a_hook_is_written_as_an_event_and_a_closed_pipe_ends_the_writing(monkeypatch) -> None:
+def test_a_fault_of_a_hook_is_written_as_an_event_never_raised_into_ansible(monkeypatch) -> None:
     _, made_callback, reading, writing = _in_process(monkeypatch)
     try:
         # A result that is none: the hook's fault, its type alone, never raised into Ansible.
         made_callback.v2_runner_on_ok(object())
         assert _drained(reading) == [{"event": "fault", "hook": "v2_runner_on_ok", "error": "AttributeError"}]
+    finally:
         os.close(reading)
-        reading = -1
-        previous = signal.signal(signal.SIGPIPE, signal.SIG_IGN)
-        try:
-            made_callback.v2_playbook_on_play_start(_Named("after the close"))
-            made_callback.v2_playbook_on_play_start(_Named("and after that"))
-        finally:
-            signal.signal(signal.SIGPIPE, previous)
-        assert made_callback._fd is None
+        os.close(writing)
+
+
+class _Recorded:
+    """Every SIGINT this process takes, recorded and nothing raised; SIGPIPE ignored, as Python has it."""
+
+    def __enter__(self) -> list[int]:
+        self.sent: list[int] = []
+        self.previous = signal.signal(signal.SIGINT, lambda signum, frame: self.sent.append(signum))
+        self.piped = signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+        return self.sent
+
+    def __exit__(self, *raised: object) -> None:
+        signal.signal(signal.SIGINT, self.previous)
+        signal.signal(signal.SIGPIPE, self.piped)
+
+
+@pytest.mark.parametrize("failing", ["EPIPE", "EBADF"])
+def test_the_first_failed_write_raises_in_the_main_thread_and_so_does_every_later_hook_with_no_signal_sent(
+    monkeypatch, failing
+) -> None:
+    """Before the stop, v2_runner_on_start writes nothing and raises nothing. The first write that fails, its reader
+    gone (EPIPE) or another error (EBADF, said once as a warning), raises KeyboardInterrupt in the main thread, and so
+    does every hook it calls later, a task's start and the start of its worker among them, with nothing written. No
+    SIGINT: Ansible's handler of one ends the worker in flight at once, which can leave the play hung for good."""
+    _, made_callback, reading, writing = _in_process(monkeypatch)
+    warned: list[str] = []
+    monkeypatch.setattr(made_callback._display, "warning", warned.append)
+    try:
+        made_callback.v2_runner_on_start(None, None)
+        made_callback.v2_playbook_on_play_start(_Named("before the stop"))
+        assert [event["event"] for event in _drained(reading)] == ["play"]
+        if failing == "EPIPE":
+            os.close(reading)
+            reading = -1
+        else:
+            os.close(writing)
+            writing = -1
+        with _Recorded() as sent:
+            with pytest.raises(KeyboardInterrupt):
+                made_callback.v2_playbook_on_play_start(_Named("the failed write"))
+            assert made_callback._fd is None
+            later = (
+                lambda: made_callback.v2_playbook_on_task_start(_Named("the next task"), False),
+                lambda: made_callback.v2_playbook_on_handler_task_start(_Named("a handler")),
+                lambda: made_callback.v2_runner_on_start(None, None),
+                lambda: made_callback.v2_playbook_on_play_start(_Named("the next play")),
+            )
+            for hook in later:
+                with pytest.raises(KeyboardInterrupt):
+                    hook()
+            assert sent == []
+        assert len(warned) == (failing == "EBADF")
+        if reading >= 0:
+            assert _drained(reading) == []
     finally:
         for left in (reading, writing):
             if left >= 0:
                 os.close(left)
+
+
+def test_a_failed_write_in_the_results_thread_returns_and_the_main_thread_s_next_hook_raises(monkeypatch) -> None:
+    """Ansible hands a loop's items and a retry to the callback from its results thread, where no KeyboardInterrupt
+    ends the play: the failed write there returns, and so do the thread's later hooks, with no signal sent; the main
+    thread's next hook, the task in flight's result or a later task's start, raises."""
+    _, made_callback, reading, writing = _in_process(monkeypatch)
+    os.close(reading)
+    raised: list[BaseException] = []
+
+    def results_thread() -> None:
+        try:
+            made_callback.v2_playbook_on_play_start(_Named("an item's result"))
+            made_callback.v2_playbook_on_play_start(_Named("and the next"))
+        except BaseException as error:
+            raised.append(error)
+
+    try:
+        with _Recorded() as sent:
+            thread = threading.Thread(target=results_thread)
+            thread.start()
+            thread.join(PLAY_MOST)
+            assert raised == [] and made_callback._fd is None
+            with pytest.raises(KeyboardInterrupt):
+                made_callback.v2_runner_on_start(None, None)
+            assert sent == []
+    finally:
+        os.close(writing)
 
 
 def test_a_string_past_the_callback_s_bound_keeps_its_end_from_a_line_break_never_a_part_of_a_line() -> None:

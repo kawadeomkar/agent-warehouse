@@ -31,9 +31,12 @@ left out, said by its length. The run strikes every string of the structure of e
 plain, and only then makes the structure text (events.py): this module writes, and decides nothing of what a person
 reads.
 
-Writing is under a lock, since Ansible calls a callback from its main thread and its results thread. A pipe whose
-reader has gone (EPIPE) ends the writing, and the play goes on, unheard and without a traceback; any other error writing
-is said once, as a warning in the child's own output.
+Writing is under a lock, since Ansible calls a callback from its main thread and its results thread. The first write
+that fails (EPIPE, its reader gone, or any other error, said once as a warning: no reader, no run) ends the writing and
+the play: from then on every hook the main thread calls raises KeyboardInterrupt, Ctrl-C's own end of a play, the
+failed one where it was the main thread's, the task in flight's result where it was the results thread's, and
+v2_runner_on_start, the last call before a task's worker is forked: no task starts past the one in flight. No signal
+is sent (docs/architecture/engine.md §16.10).
 """
 
 from __future__ import annotations
@@ -63,6 +66,7 @@ from ansible.plugins.callback import CallbackBase
 if TYPE_CHECKING:
     from ansible.executor.stats import AggregateStats
     from ansible.executor.task_result import CallbackTaskResult
+    from ansible.inventory.host import Host
     from ansible.playbook.play import Play
     from ansible.playbook.task import Task
     from ansible.utils.display import Display
@@ -223,6 +227,7 @@ class CallbackModule(CallbackBase):
         self._lock = threading.Lock()
         self._diff = bool(context.CLIARGS.get("diff", False))
         self._unmasked_said = False
+        self._stopped = False
 
     # ---------------------------------------------------------------- the pipe ----
 
@@ -231,6 +236,7 @@ class CallbackModule(CallbackBase):
         written = {field: value if field in OWN else _written(value) for field, value in event.items()}
         line = json.dumps(written, ensure_ascii=True, separators=(",", ":"), default=str) + "\n"
         with self._lock:
+            self._held()
             if self._fd is None:
                 return
             if _UNMASKED and not self._unmasked_said:
@@ -241,11 +247,22 @@ class CallbackModule(CallbackBase):
             try:
                 while data:
                     data = data[os.write(self._fd, data) :]
-            except BrokenPipeError:
-                self._fd = None
             except OSError as error:
-                self._fd = None
-                self._display.warning(f"the events pipe could not be written ({error.strerror}): the play goes on")
+                self._stop(error)
+
+    def _stop(self, error: OSError) -> None:
+        """The writing and the play ended, once: KeyboardInterrupt in the main thread, now or at its next hook."""
+        self._fd = None
+        self._stopped = True
+        if not isinstance(error, BrokenPipeError):
+            self._display.warning(f"the events pipe could not be written ({error.strerror}): the play ends")
+        self._held()
+
+    def _held(self) -> None:
+        """Once stopped, KeyboardInterrupt in the main thread, which starts every task; nothing in another."""
+        # §16.10
+        if self._stopped and threading.current_thread() is threading.main_thread():
+            raise KeyboardInterrupt
 
     # ---------------------------------------------------------------- what a result says ----
 
@@ -303,6 +320,10 @@ class CallbackModule(CallbackBase):
     @_hook
     def v2_playbook_on_handler_task_start(self, task: Task) -> None:
         self._write({"event": "task", **_about(task), "handler": True})
+
+    @override
+    def v2_runner_on_start(self, host: Host, task: Task) -> None:
+        self._held()
 
     @override
     @_hook
