@@ -74,7 +74,7 @@ LAYERS = ("default", "fleet", "host", "client", "run")
 DEFAULT, FLEET, HOST, CLIENT, RUN = LAYERS
 # The overrides' file in the fleet's folder and in each host's, and the folder of the hosts.
 SETTINGS = "settings.yml"
-HOSTS = "hosts"
+HOSTS = paths.HOSTS
 # The two maps under a file's top level: client.yml's by a host's name, and the fleet's and client.yml's by
 # <host>/<machine>.
 MAPS = {FLEET: ("machines",), HOST: (), CLIENT: ("hosts", "machines")}
