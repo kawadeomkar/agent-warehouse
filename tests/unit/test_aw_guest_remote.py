@@ -6,7 +6,7 @@ cases, reached through B3's runner and the stand-in ssh; the machine's python3 i
 of the test's where a machine's root has put another program in its place.
 
 - The bounds: an answer over the size bound, or past the bound on its lines, refused whole within the call's time; its
-  parse ended within the call's time; a verb out of its time ended with its tree (proc.py's) and the lines it sent
+  parse ended within the call's time; a verb out of its time ended with its tree on the machine and the lines it sent
   before kept; nothing said within its time, and an address no machine has, not reached; a value with a control
   character, a key too, made one plain line; NaN, Infinity, a number past a float and a nesting past the bound refused;
   a machine whose python3 does not run the bootstrap refused; what a shell prints at login before the bootstrap's line
@@ -45,11 +45,11 @@ from pathlib import Path
 
 import pytest
 from aw_kit import environment, searched_for
-from aw_machine import Machine, filed, machine, ssh_stand_in, target, unbounded
+from aw_machine import Machine, filed, left, machine, ssh_stand_in, target, unbounded
 from harness import REPO, _executable
 from test_status_vms import CASES, EDITORS
 
-from claude_vm import proc, text
+from claude_vm import text
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, remote, states
 from claude_vm.runs import job as jobs
@@ -373,14 +373,15 @@ def test_a_verb_out_of_its_time_is_ended_with_its_tree(tmp_path, engine_guard, j
     # gh hangs: it says its own pid and the probe's, its parent, and waits.
     (alpha.bin / "gh").unlink()
     _executable(alpha.bin / "gh", f'#!/bin/sh\necho "$$ $PPID" > "{pids}"\nexec sleep 300\n')
-    ssh: list = []
     tree: list[int] = []
 
     async def run() -> remote.Outcome:
         async def watch() -> None:
             while not pids.exists() or not pids.read_text().endswith("\n"):
                 await asyncio.sleep(0.05)
-            tree.extend(proc.descendants(ssh[0].pid))
+            # The far end's tree as on a VM: the session the machine's sshd started the command in, never under the
+            # local ssh.
+            tree.extend(left(alpha))
 
         watching = asyncio.ensure_future(watch())
         try:
@@ -393,7 +394,6 @@ def test_a_verb_out_of_its_time_is_ended_with_its_tree(tmp_path, engine_guard, j
                 python="python3",
                 env=dict(os.environ),
                 limits=runner.Limits(seconds=4),
-                started=ssh.append,
             )
         finally:
             await asyncio.wait_for(watching, 10)
@@ -402,12 +402,13 @@ def test_a_verb_out_of_its_time_is_ended_with_its_tree(tmp_path, engine_guard, j
     assert answer == remote.NotAnswered("it took longer than 4 s", reached=True, lines=({"started": True},)), answer
     gh, probe = (int(word) for word in pids.read_text().split())
     assert gh in tree and probe in tree, (gh, probe, tree)
-    left = list(tree)
+    still = list(tree)
     until = time.monotonic() + 10
-    while left and time.monotonic() < until:
-        left = [pid for pid in left if _alive(pid)]
+    while still and time.monotonic() < until:
+        still = [pid for pid in still if _alive(pid)]
         time.sleep(0.05)
-    assert left == [], f"left running of the verb's tree: {left}"
+    assert still == [], f"left running of the verb's tree: {still}"
+    assert left(alpha) == []
 
 
 def _alive(pid: int) -> bool:

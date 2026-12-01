@@ -837,15 +837,20 @@ connection that names one machine's identity at another's address is refused, as
 sibling's address is refused rests on. `filed()` files a machine's key under its identity, in the file `target()`
 checks unless given another. The stand-in records every call in that machine's `calls.log` (its words and the names of
 its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home as `sshd` runs one
-with no terminal: in a session of its own (so `/dev/tty` fails at once), on pipes the stand-in holds, with that home,
-its `bin/` first on `PATH` and the test's own failing stand-ins next, and nothing else of the test's environment; its
-standard input is copied to the command's whole, and the command's output and error to its own until both end. So the
-end of the local `ssh`, the runner's or a kill, closes the command's input and nothing more: a command that never reads
-it goes on, as on a VM (experiment X26), and only a wrapper that ends the command's group at its input's end leaves
-nothing; a `kill -TERM 0` in the command reaches its own session alone. The stand-in records each session by its
-leader's pid in the test's stand-ins folder, `left()` names what is still running in a machine's, and the kit ends
-every process left in one once the test ends; `-O check`
-and `-O stop` answer as a live master would, and a forward is recorded and never opened. A `ProxyCommand` other than
+with no terminal: in a session of its own (so `/dev/tty` fails at once), out of the stand-in's own process tree (a
+keeper forked away from it, which the system then holds, starts the command, waits for it and hands its status back on
+a pipe), on pipes the stand-in holds, with that home, its `bin/` first on `PATH` and the test's own failing stand-ins
+next, and nothing else of the test's environment; its standard input is copied to the command's whole, and the
+command's output and error to its own until both end. So the end of the local `ssh`, the runner's, a kill, or an
+attached run's own at a Ctrl-C, a `SIGTERM` or its settling, which reach everything under the run and nothing of a VM's,
+closes the command's input, output and error and sends it nothing: a command that never reads or writes them goes on,
+as on a VM (experiment X26), and only a wrapper that ends the command's group at its input's end leaves nothing; a
+`kill -TERM 0` in the command reaches its own session alone. The stand-in takes `SIGHUP`, `SIGINT`, `SIGQUIT` and
+`SIGTERM` as OpenSSH's client loop does, exiting 255 (`Killed by signal N.` said from `LogLevel=VERBOSE` up), so a held
+child's result after B3's `end` is `Unreachable`, as over a VM. The stand-in records each session by its leader's pid
+in the test's stand-ins folder, `left()` names what is still running in a machine's, and the kit ends every process
+left in one once the test ends; `-O check` and `-O stop` answer as a live master would, and a forward is recorded and
+never opened. A `ProxyCommand` other than
 `none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, and the connection goes
 on only where it answers as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
 `ssh` by its path, given the test's own configuration (`-F` with `HOME`'s `.ssh/config`, or `/dev/null`, where the line
