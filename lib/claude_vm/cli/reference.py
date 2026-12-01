@@ -1,6 +1,6 @@
 """The command reference's tables, written from the one table (docs/architecture/engine.md §16.3): what the wiki's
 docs/reference/commands.md shows between its generated markers, in the form tools/docs.py's commands() writes them from
-the justfile today. The cutover points tools/docs.py at commands() (K's); until then only its test calls it.
+the justfile today. tools/docs.py --from-table calls commands(), and the cutover makes that its default.
 
 One table for each group of verbs, help aside as today's page leaves it: a row for each verb, its usage line and its
 doc, and under it a row for each of its options, --detach last on a verb whose run is a job, and one for the words it

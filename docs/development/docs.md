@@ -45,6 +45,12 @@ value in a role's `vars/main.yml`, a task file, a recipe's
 `just docs` runs; add it to the `nav` in `zensical.toml`. Text taken from a source is escaped outside
 code spans, so a placeholder such as `<name>` reads as text rather than vanishing as an HTML tag.
 
+`tools/docs.py --from-table` reads three of the sections from the new engine's tables instead, the readers the
+cutover makes the default: the commands from the one table of verbs, followed by the `justfile`'s recipes that name no
+verb; the settings from the settings table and the vault's named secrets; and what the project writes on the computer
+from the engine's own list, `lib/claude_vm/engine/controller_writes.py`. `tests/unit/test_docs_table.py` holds that
+the last keeps every row of today's list.
+
 The example files are parsed strictly: in `local.yml.example` a setting is a commented `# name: value`
 line under a `# --- Section ---` banner, in `vault.yml.example` an uncommented one, and the generator
 stops on a name listed twice, a setting with no default anywhere, or an example whose type differs from
