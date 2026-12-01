@@ -59,7 +59,7 @@ from .. import route as hop_words
 from ..fleet import hosts, overrides, paths, registry, sealed
 from ..guest import bundle, remote
 from ..hosts import model
-from ..pve.client import FILE, Locked, ProxmoxError, Stopped, TaskFailed
+from ..pve.client import FILE, TASK_ENDED, Locked, ProxmoxError, Stopped
 from ..runs.stages import Declared, Stage, Step
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
@@ -556,7 +556,7 @@ def _unsure(paused: Paused, error: Exception, task: object) -> None:
     """paused marked not known where a stop's end is not (TaskTimedOut, a poll's error, a POST answered by none):
     never resumed then, but said (§16.4)."""
     unknown = task is not None or isinstance(error, Unknown)
-    if paused.units and unknown and not isinstance(error, (TaskFailed, Locked, Stopped)):
+    if paused.units and unknown and not isinstance(error, (*TASK_ENDED, Stopped)):
         paused.unknown = STOP_UNKNOWN
 
 
@@ -669,7 +669,7 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
             if task is not None:
                 try:
                     _warned(ctx, key, await _call(client.follow, task, None, None))
-                except (TaskFailed, Locked):
+                except TASK_ENDED:
                     raise
                 except (ProxmoxError, TransportError) as error:
                     # A task whose end is not known (its deadline, a poll that failed): the listing says.
@@ -725,7 +725,7 @@ async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: Ho
         await _call(client.follow, start.task, None, ctx.stopping)
     except (ProxmoxError, TransportError, asyncio.CancelledError) as error:
         sent = start.task is not None or isinstance(error, (Unknown, asyncio.CancelledError))
-        start.unread = sent and not isinstance(error, (TaskFailed, Locked))
+        start.unread = sent and not isinstance(error, TASK_ENDED)
         raise
     if target.mac:
         try:
@@ -867,7 +867,7 @@ async def _start_ended(host: fleet.Host, start: Started) -> str:
         return START_UNKNOWN
     try:
         await _call(host.client.follow, start.task, float(attached.STOP_GRACE), None)
-    except (TaskFailed, Locked):
+    except TASK_ENDED:
         pass
     except (ProxmoxError, TransportError) as error:
         return one_line(fleet.sentence(error), 300).rstrip(".")

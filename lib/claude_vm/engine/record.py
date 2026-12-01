@@ -311,9 +311,9 @@ def image(client: Proxmox, vm: Owned, made: Record, *, name: str | None = None) 
 
 
 def label(client: Proxmox, vm: Owned, value: str) -> None:
-    """Give vm, an Owned, the label value, the setting vm_label's, beside the tags it has, under the digest of the read:
-    nothing sent where it carries it already, as Proxmox gives tags back, in lower case. TypeError where vm is no Owned;
-    ValueError for a value that is not one tag Proxmox takes, as the setting's own rule holds it (fleet/registry.py's
+    """Give vm, an Owned, the label value, the setting vm_label's, beside the tags it has, sent back as Proxmox gave
+    them, either case, under the digest of the read: nothing sent where it carries it already. TypeError where vm is no
+    Owned; ValueError for a value that is not one lowercase tag, as the setting's own rule holds it (fleet/registry.py's
     PROXMOX_TAG)."""
     _owned(vm)
     if not isinstance(value, str):
