@@ -122,7 +122,7 @@ class Host:
     trust_kind: str | None = None
     fingerprint: str = ""
     tls_ca_file: str | None = None
-    filed: bool = True
+    filed: bool = False
 
     @classmethod
     def of(cls, name: str, fields: hosts.HostFile, anchor: str | None, tls_ca_file: str | None = None) -> Host:
@@ -138,6 +138,7 @@ class Host:
             trust_kind=fields.trust_kind if held else None,
             fingerprint=fields.fingerprint if held else "",
             tls_ca_file=tls_ca_file,
+            filed=True,
         )
 
     @property

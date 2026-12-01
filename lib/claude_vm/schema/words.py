@@ -959,8 +959,11 @@ VERBS: dict[str, Verb] = {verb.name: verb for verb in _VERBS}
 
 
 def writes(verb: str, values: Mapping[str, object]) -> bool:
-    """Whether a run of a verb that is no job writes the fleet's files with values, as the dispatch hands them to its
-    handler: settings with --value, --reset or the word edit; vault but with --list; host with a name; no other."""
+    """Whether a run of a verb that is no job writes the fleet's files or a job's with values, as the dispatch hands
+    them to its handler: settings with --value, --reset or the word edit; vault but with --list; host with a name;
+    cancel, always; no other."""
+    if verb == "cancel":
+        return True
     if verb == "settings":
         return values.get("value") is not None or values.get("reset") is True or values.get("name") == "edit"
     if verb == "vault":

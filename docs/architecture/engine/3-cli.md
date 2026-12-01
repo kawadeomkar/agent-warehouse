@@ -68,10 +68,13 @@ whatever `PYTHON` names; an environment that lacks the packages the engine needs
 recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
 is a job, but `init` and `install`, which come before any fleet, is refused where the fleet's files do not exist, naming
 `aw init`, and says on standard error which fleet it drives where `AGENT_WAREHOUSE_HOME` or a `fleet_home` line chose
-it. So does, once and before its handler, a run of a verb that is no job but writes the fleet's files, as `words.py`'s
-`writes` says from its values: `settings` with `--value`, `--reset` or the word `edit`, `vault` but with `--list`, and
-`host` with a name; a read says nothing, and a write in the checkout's own fleet or the installed program's nothing
-either. A refusal is one line on standard error and exit status 1.
+it. So does, once and before its handler, a run of a verb that is no job but writes the fleet's files or a job's, as
+`words.py`'s `writes` says from its values: `settings` with `--value`, `--reset` or the word `edit`, `vault` but with
+`--list`, `host` with a name, and `cancel`, which records its stop in the job's record and signals its run; a read says
+nothing, and a write or a job in the checkout's own fleet or the installed program's nothing either, however it was
+reached: `AGENT_WAREHOUSE_HOME` naming the program's own home, as the agents' server sets it for every child, is no
+other fleet (`fleet/paths.py`'s `own`, by the file system's identity), so an agent's `settings_set` carries no
+warning of it. A refusal is one line on standard error and exit status 1.
 
 **Help: `help.py`, and the command reference: `reference.py`.** `help` is a verb of the table whose handler is
 `help.py`'s `main`, so `aw help` runs as any verb does, and `aw` alone is `aw help`. It prints two levels, as

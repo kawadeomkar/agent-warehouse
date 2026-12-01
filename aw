@@ -224,7 +224,7 @@ managed)
     if [ -n "${XDG_DATA_HOME:-}" ]; then
       kept=$(cd "$checkout" && XDG_DATA_HOME='' tools/env-run --which)
       kept=${kept#managed }
-      if [ "$kept" = "$python" ] || ! [ -x "$kept" ]; then
+      if ! [ -x "$kept" ]; then
         kept=
       fi
     fi
