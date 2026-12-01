@@ -169,7 +169,7 @@ run ends its child's group too.
   that neither reads its input nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, and after every end of
   its run, the run's `kill -9` included, under the shared master's session or, once its connection has gone, under init
   (experiment 37). So `run` bounds each command at its far end by its own limit, `timeout <seconds>` around it, and
-  `hold` by its deadline where it has one (`runner.bounded`), as a forward is bounded by its far end's `sleep`; the
+  `hold` by its deadline where it has one (`runner.bounded`), as a forward's far end is by its deadline; the
   seconds are rounded up, so the local end, which started first, is ended first and is what the caller sees. A remote
   terminal (`-tt`), which would end the far end with its client, is not the way: `RequestTTY=no` was chosen against it.
   A step a stopped run leaves may so finish on the machine within its limit, and the run's stopping line says so
@@ -188,13 +188,17 @@ they come, its caller's bounds holding it, and is never mixed with `lines()`; `c
 through the registry of `children.py`. `forward(job, target, specs, env, started, deadline=)` is a held `ssh` with
 each `-L` the caller gives, `ExitOnForwardFailure=yes`, `ClearAllForwardings=no` and `AddressFamily=any` (each loopback
 family bound, as today's forward does whatever a person's settings say), made as a connection of its own
-(`ControlPath=none`), since a forward asked of a shared master would outlive the run on it; its standard input is
-`/dev/null`. Its deadline is required, and its far end is the command `sleep <deadline>`, rounded up, in place of `-N`:
-the local end ends it first, at its deadline, by its caller or at the run's end, and where the run was killed outright
-(SIGKILL, an OOM kill), which ends nothing it holds, the far end's `sleep` ends the forward by itself and lets this
-computer's port go, once its deadline has passed and the connections through it have closed: `ssh` ends once its command
-has and no forwarded connection is open, so a browser's kept connection to the callback holds it until it closes.
-Nothing is recorded on the machine.
+(`ControlPath=none`), since a forward asked of a shared master would outlive the run on it. Its deadline is required,
+and its far end is the command `timeout <deadline> cat`, the deadline rounded up, in place of `-N`; its standard input
+is a pipe the run holds open and never writes, and the `Forwarded` it returns refuses `send`, `write` and `feed`. The
+forward so ends on both sides the moment its run ends, however it ends (experiment 26): the local end is ended at its
+deadline, by its caller or at the run's end, and the far end's `cat` reads the end of its input once the channel or the
+pipe closes; where the run was killed outright (SIGKILL, an OOM kill), which ends nothing it holds,
+the kernel closes the pipe, `ssh` passes its end on to `cat`, and the forward ends by itself and lets this computer's
+port go: `ssh` ends once its command has and no forwarded connection is open, so a browser's kept connection to the
+callback holds it until it closes. `-N` would leave a killed run's forward listening here for good, and a far end's
+`sleep` would be left on the machine after every end until its deadline; `timeout` still ends the far end at its
+deadline where a connection outlives its run. Nothing is recorded on the machine.
 
 **The one control directory and the route: `connections.py`.** Every shared connection, a machine's master and the
 hop's, lives in one control directory that every run on the computer shares, `~/.ansible/cp`, which `fleet/paths.py`'s
@@ -284,8 +288,9 @@ standard input: the options and their order, word for word, for every form; the 
 name, ssh's other names among them, which this machine's own `ssh -G` reads as the one refused; the Proxmox host from a
 long home, its lines and its forward's carrying `ControlPath=none`, nothing refused; no secret in a word or a
 variable; each bound's result, a 255 after output with its lines and no more, and nothing left in the process table;
-a held child's lines while it runs and a line sent later; a forward's far end ending it within its deadline after its
-run was killed with SIGKILL; the route's mark, one of three, through the hop only with a hop and none on the host,
+a held child's lines while it runs and a line sent later; a forward's far end word for word, its standard input a pipe
+that takes nothing sent, and, on a stand-in machine (`tests/unit/aw_machine.py`), nothing of it left on either side
+long before its deadline once its pipe is closed, its `ssh` ended or its run killed with SIGKILL; the route's mark, one of three, through the hop only with a hop and none on the host,
 carried by `dataclasses.replace`, and no command line made of a machine's `Target` unmarked; and four rules by scans:
 a child named `ssh` is started in the new subpackages only from `ssh/`; no option is made of a value a machine supplied
 but its address; `accept-new` is written in `ssh/` only for a first use and the Proxmox host; and the runner carries
