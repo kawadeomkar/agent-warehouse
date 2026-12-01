@@ -59,7 +59,7 @@ def folder(path: str | os.PathLike[str]) -> Path:
     """path as a folder of the fleet's, made where it is missing: it and each missing folder above it at DIR_MODE,
     from the top down. One that is there is held to be a folder itself, never a link (`Unsafe`), and keeps its mode.
     Returns path, made absolute, its `..` read as the kernel reads it (after a link, the link's target's parent)."""
-    where = Path(os.getcwd(), path)
+    where = Path(path).absolute()
     missing: list[Path] = []
     here = where
     while True:

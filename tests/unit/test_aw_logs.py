@@ -38,7 +38,7 @@ from harness import REPO
 from test_aw_install_checkout import NO_GIT_CONFIG, _checkout, _uv
 
 from claude_vm import runs
-from claude_vm.fleet import paths
+from claude_vm.fleet import files, paths
 from claude_vm.runs import attached, prune, textlog
 from claude_vm.runs import job as jobs
 from claude_vm.schema.patterns import PATTERNS
@@ -253,21 +253,24 @@ def test_a_verb_whose_run_is_no_job_has_no_log(verb) -> None:
 
 def test_the_folder_is_kept_at_0700_and_each_log_made_new_at_0600_never_through_a_link(tmp_path) -> None:
     made = tmp_path / "a" / "logs"
-    textlog._kept(made)
+    os.close(textlog._kept(made).fd)
     assert made.stat().st_mode & 0o777 == 0o700
     folder = tmp_path / "open"
     folder.mkdir(mode=0o755)
     folder.chmod(0o755)
-    textlog._kept(folder)
-    assert folder.stat().st_mode & 0o777 == 0o700
-    started = time.mktime((2026, 10, 7, 20, 30, 15, 0, 0, -1))
-    target = tmp_path / "elsewhere"
-    target.write_text("kept\n")
-    (folder / "20261007-203015-deploy.log").symlink_to(target)
-    first, held = textlog._open(folder, started, "deploy", None)
-    os.close(held)
-    second, held = textlog._open(folder, started, "deploy", None)
-    os.close(held)
+    held = textlog._kept(folder)
+    try:
+        assert folder.stat().st_mode & 0o777 == 0o700
+        started = time.mktime((2026, 10, 7, 20, 30, 15, 0, 0, -1))
+        target = tmp_path / "elsewhere"
+        target.write_text("kept\n")
+        (folder / "20261007-203015-deploy.log").symlink_to(target)
+        first, fd = textlog._open(held, started, "deploy", None, folder)
+        os.close(fd)
+        second, fd = textlog._open(held, started, "deploy", None, folder)
+        os.close(fd)
+    finally:
+        os.close(held.fd)
     # The link's name is taken: the next free names are used, and the link's target is never written.
     assert (first.name, second.name) == ("20261007-203015-deploy-2.log", "20261007-203015-deploy-3.log")
     assert all(path.stat().st_mode & 0o777 == 0o600 for path in (first, second))
@@ -504,6 +507,86 @@ def test_a_log_dir_is_held_where_it_is_used_as_the_kernel_reads_it_and_aw_logs_s
     assert _everything(state) == before
 
 
+# Review 214's swaps of a LOG_DIR after its check, each placed by wrapping the one function named, and what the run's
+# stderr then says of it.
+MOVED = "moved or replaced while the run held it"
+SWAPS = {
+    "S1 the folder, after files.folder": ("files.folder", "after", "folder", "cannot be held as a folder of its own"),
+    "S2 a folder above, after another_home": ("another_home", "after", "above", "another fleet's"),
+    "S3 a folder above, as the prune starts": ("prune", "before", "above", MOVED),
+    "S3 a folder above, after the prune": ("prune", "after", "above", MOVED),
+    "S4 the folder, after the prune": ("prune", "after", "folder", MOVED),
+    "S5 a folder above, in and back around the folder's open": ("os.open", "around", "above", MOVED),
+}
+# Where each swap is placed: the one function wrapped.
+WRAPPED = {"files.folder": (files, "folder"), "another_home": (paths, "another_home"), "prune": (prune, "prune")}
+
+
+@pytest.mark.parametrize("swap", list(SWAPS))
+def test_a_log_dir_swapped_after_its_check_has_neither_its_prune_nor_its_log_go_there_and_aw_logs_says_so(
+    home, tmp_path, jobs_dir, capsys, monkeypatch, swap
+) -> None:
+    """Review 214, finding 1: a second process of the same account swaps LOG_DIR, or a folder above it, for a link into
+    the installed state after the run checked it; by name the prune and the log then went into that state, or a folder
+    refused once the prune was done was said as LOG_DIR empty. The folder is held by a descriptor from its check on,
+    the prune and the log go through it, and the folder is held again to be at its real path: that state byte for byte,
+    no log, and the record's `unlogged` said by `aw logs` (S5: swapped in and back around the open, held by
+    samestat)."""
+    config, state, _ = paths.installed()
+    theirs = paths.home(REPO, {**os.environ, paths.VARIABLE: str(config)})
+    _ran(paths.jobs_dir(theirs), paths.logs_dir(theirs))
+    for path in state.rglob("*"):
+        _back(path, MONTH)
+    before = _everything(state)
+    above, moved = tmp_path / "above", tmp_path / "moved"
+    folder = above / "logs"
+    folder.mkdir(parents=True)
+    where, when, what, said = SWAPS[swap]
+
+    def swapped() -> None:
+        os.rename(above if what == "above" else folder, moved)
+        os.symlink(state if what == "above" else paths.logs_dir(theirs), above if what == "above" else folder)
+
+    def wrapped(real):
+        def wrapper(*args, **kwargs):
+            if when == "around" and not (args and args[0] == folder and kwargs == {} and args[1] & os.O_DIRECTORY):
+                return real(*args, **kwargs)
+            if when in ("before", "around") and not moved.exists():
+                swapped()
+            found = real(*args, **kwargs)
+            if when == "around":
+                os.unlink(above)
+                os.rename(moved, above)
+            elif not moved.exists():
+                swapped()
+            return found
+
+        return wrapper
+
+    given = textlog.logs(paths.home(REPO), types.SimpleNamespace(log_dir=str(folder), log_retention_days="0"))
+    made = jobs.create(jobs_dir, "deploy", "aw deploy alpha", "pve", [], {"kind": "terminal"}, True)
+    try:
+        owner, name = WRAPPED.get(where, (os, "open"))
+        monkeypatch.setattr(owner, name, wrapped(getattr(owner, name)))
+        runs._logged(made, types.SimpleNamespace(logs=given, attached=True, jobs_dir=jobs_dir, verb="deploy"))
+        monkeypatch.undo()
+        err = capsys.readouterr().err.splitlines()
+        assert len(err) == 1 and err[0].startswith("warning: no text log for this run: ") and said in err[0], err
+        record = made.read()
+        assert record["log"] is None and isinstance(record.get("unlogged"), str), record
+        assert said in record["unlogged"] and not record["unlogged"].startswith("error: "), record
+        ran = run_aw("logs", made.id, home=home)
+        assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
+        refused = f"its run's LOG_DIR was refused ({record['unlogged']})"
+        assert ran.stderr == f"error: job {made.id} keeps no text log: {refused}\n", ran
+    finally:
+        monkeypatch.undo()
+        textlog.finish(made)
+        jobs.drop(made)
+    assert _everything(state) == before
+    assert [path for path in tmp_path.rglob("*.log") if not path.is_relative_to(state)] == []
+
+
 def test_a_prune_reads_a_job_s_age_before_its_lock_and_never_tries_a_young_one_s(jobs_dir, monkeypatch) -> None:
     # A folder another run's create is making: its lock file there, no record yet, made this instant.
     young = jobs_dir / "3f9a0c1e7b2d4a58"
@@ -613,6 +696,21 @@ def test_logs_of_a_job_that_keeps_no_log_says_so(home, jobs_dir) -> None:
         ran = run_aw(*words, home=home)
         assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
         assert ran.stderr == f"error: job {job_id} keeps no text log: its run had LOG_DIR empty\n"
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["LOG_DIR empty", "LOG_DIR refused"])
+def test_follow_of_a_job_with_no_log_says_why_and_then_its_outcome(home, jobs_dir, refused) -> None:
+    """Review 214, finding 4: `--follow` of a job that keeps no log says why, as `aw logs <job>` does, its record's
+    `unlogged` where its LOG_DIR was refused, and then waits for its end and says its outcome."""
+    job = jobs.Job(jobs_dir / _ran(jobs_dir, ""))
+    why = "its run had LOG_DIR empty"
+    if refused:
+        _rewrite(job, unlogged="LOG_DIR /x is a link, where a folder of the fleet's goes")
+        why = "its run's LOG_DIR was refused (LOG_DIR /x is a link, where a folder of the fleet's goes)"
+    ran = run_aw("logs", job.id, "--follow", home=home)
+    assert ran.returncode == EXITS["done"], ran
+    assert ran.stderr == f"Job {job.id} keeps no text log ({why}): its outcome is said once it ends.\n", ran
+    assert ran.stdout.splitlines()[0] == f"Job {job.id} succeeded, exit 0: deployed", ran
 
 
 def test_follow_prints_each_line_as_it_is_written_and_ends_with_the_job(home, jobs_dir, running) -> None:
