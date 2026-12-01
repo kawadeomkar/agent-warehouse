@@ -121,7 +121,7 @@ class Source:
         return f"the key file {shown}" if self.default else f"{shown}, the file vault_key_file names"
 
 
-def _shown(path: str | os.PathLike | None) -> str:
+def _shown(path: str | os.PathLike[str] | None) -> str:
     return plain_text(str(path))
 
 
@@ -130,7 +130,7 @@ def _words(error: OSError) -> str:
     return one_line(error.strerror or type(error).__name__)
 
 
-def _absolute(given: str | os.PathLike, environ: Mapping[str, str], named: str) -> Path:
+def _absolute(given: str | os.PathLike[str], environ: Mapping[str, str], named: str) -> Path:
     """given as an absolute path, ~ or ~/ at its start the user's home. A value still relative is refused naming
     named, and never said: a key pasted where its file's path goes would be on the screen."""
     text = os.fspath(given)
@@ -173,7 +173,9 @@ def _held(where: paths.Home, path: Path, named: str) -> Path:
     return path
 
 
-def place(where: paths.Home, key_file: str | os.PathLike | None, *, environ: Mapping[str, str] | None = None) -> Path:
+def place(
+    where: paths.Home, key_file: str | os.PathLike[str] | None, *, environ: Mapping[str, str] | None = None
+) -> Path:
     """The file vault_key_file names for the fleet at where: its value as the caller resolved it, `""` (or None) the
     home's own key file, `paths.key_file`; held to lie in no folder a key file is never in (Misplaced)."""
     env = os.environ if environ is None else environ
@@ -185,7 +187,7 @@ def place(where: paths.Home, key_file: str | os.PathLike | None, *, environ: Map
 def source(
     where: paths.Home,
     *,
-    key_file: str | os.PathLike | None,
+    key_file: str | os.PathLike[str] | None,
     key_command: Sequence[str],
     environ: Mapping[str, str] | None = None,
 ) -> Source | None:
@@ -246,11 +248,9 @@ def _read(found: Source) -> bytes:
 
 
 def _is_age_key(text: str) -> bool:
-    import pyrage
-    from pyrage import x25519
-
+    pyrage = sealed.age()
     try:
-        x25519.Identity.from_str(text)
+        pyrage.x25519.Identity.from_str(text)
     except pyrage.IdentityError:
         return False
     return True
@@ -309,7 +309,7 @@ def _unmade(found: Source, file: Path) -> str:
 def open(
     where: paths.Home,
     *,
-    key_file: str | os.PathLike | None,
+    key_file: str | os.PathLike[str] | None,
     key_command: Sequence[str],
     environ: Mapping[str, str] | None = None,
 ) -> Secret:
@@ -343,13 +343,12 @@ def open(
     return key
 
 
-def make_key(path: str | os.PathLike) -> Secret:
+def make_key(path: str | os.PathLike[str]) -> Secret:
     """A new age key, written to path and returned: `O_EXCL`, never through a link, at 0600 whatever the umask, and only
     where nothing is there, so a key is never written over. Its folder is made at 0700 through files.folder where it is
     missing; one that is there is the person's, taken as it is. Refused, with nothing written over, where anything is
     there or the file cannot be made; a write cut short leaves what it wrote, said, and never removed here."""
-    from pyrage import x25519
-
+    x25519 = sealed.age().x25519
     where = Path(os.path.abspath(path))
     if not os.path.isdir(where.parent):
         try:

@@ -55,10 +55,11 @@ import math
 import os
 import re
 import stat
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any, override
 
 from claude_vm import store
 from claude_vm.fleet import files as fleet_files
@@ -507,14 +508,16 @@ def _loader():
             for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
         }
 
-        def compose_node(self, parent, index):
+        @override
+        def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
             event = self.peek_event()
             if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
                 raise yaml.composer.ComposerError(None, None, "found an anchor or an alias", event.start_mark)
             return super().compose_node(parent, index)
 
-        def construct_mapping(self, node, deep=False):
-            seen = []
+        @override
+        def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
+            seen: list[object] = []
             for key_node, _ in node.value:
                 if key_node.tag == "tag:yaml.org,2002:merge":
                     raise yaml.constructor.ConstructorError(None, None, "found a merge", key_node.start_mark)
@@ -524,7 +527,8 @@ def _loader():
                 seen.append(key)
             return super().construct_mapping(node, deep=deep)
 
-        def construct_object(self, node, deep=False):
+        @override
+        def construct_object(self, node: yaml.Node, deep: bool = False) -> Any:
             # The safe constructor raises Python's own error, which may say the value, for a scalar it cannot make one
             # of: refused here, by the node's line. An integer past Python's limit of digits is one: written in
             # hexadecimal, octal or binary it is read past the limit, and a write of the file or a printer fails on it.
@@ -538,7 +542,7 @@ def _loader():
                 raise yaml.constructor.ConstructorError(None, None, UNREADABLE, node.start_mark) from None
             return data
 
-    def decimal(loader, node) -> int:
+    def decimal(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
         # In decimal, a leading zero and all; anything else tagged an integer (!!int 0x10, and the 1_000, the spaces
         # and the other scripts' digits Python's int takes) is refused by its line.
         text = loader.construct_scalar(node)
@@ -573,7 +577,7 @@ def _lines(text: str) -> dict[tuple[str, ...], int]:
     loader = _loader()(text)
     found: dict[tuple[str, ...], int] = {}
 
-    def walk(node, under: tuple[str, ...]) -> None:
+    def walk(node: object, under: tuple[str, ...]) -> None:
         import yaml
 
         if not isinstance(node, yaml.MappingNode) or len(under) > 2:
@@ -632,7 +636,9 @@ def _digest(data: bytes | None) -> str:
     return MISSING if data is None else hashlib.sha256(data).hexdigest()
 
 
-def _raw(text: str, path: Path, what: tuple[str, str] = SETTING) -> tuple[dict, dict[tuple[str, ...], int]]:
+def _raw(
+    text: str, path: Path, what: tuple[str, str] = SETTING
+) -> tuple[dict[object, object], dict[tuple[str, ...], int]]:
     """A file's text as a plain mapping, with the line each key is on: refused where it is no mapping of literals.
     what names one of what the file holds and all of them, as a refusal says them."""
     import yaml
@@ -657,7 +663,7 @@ def _raw(text: str, path: Path, what: tuple[str, str] = SETTING) -> tuple[dict, 
     return data, lines
 
 
-def literals(path: Path, what: tuple[str, str] = SETTING) -> tuple[dict, dict[tuple[str, ...], int]]:
+def literals(path: Path, what: tuple[str, str] = SETTING) -> tuple[dict[object, object], dict[tuple[str, ...], int]]:
     """A file of literals the fleet keeps, as a plain mapping, with the line each key is on by the keys that lead to
     it: the one reader of such a file, the three files of overrides and a host's host.yml (fleet/hosts.py) alike. Empty
     where the file is not there. Refused, by its path and line, where it holds more than MOST bytes, is not UTF-8,
@@ -722,7 +728,12 @@ def _machine_key(host: str, machine: str) -> str:
 
 
 def _settings(
-    data: object, path: Path, lines: dict, kind: str, under: tuple[str, ...], environ: Mapping[str, str]
+    data: object,
+    path: Path,
+    lines: Mapping[tuple[str, ...], int],
+    kind: str,
+    under: tuple[str, ...],
+    environ: Mapping[str, str],
 ) -> dict[str, object]:
     """The settings of a mapping at under in a file of kind, each held to its row and kept where its home is."""
     at = f"{path} line {lines.get(under, 1)}"
@@ -749,7 +760,12 @@ def _settings(
 
 
 def _map(
-    data: dict, path: Path, lines: dict, kind: str, name: str, environ: Mapping[str, str]
+    data: Mapping[object, object],
+    path: Path,
+    lines: Mapping[tuple[str, ...], int],
+    kind: str,
+    name: str,
+    environ: Mapping[str, str],
 ) -> dict[str, dict[str, object]]:
     """A file's map name: each entry's key held to a host's name (hosts) or <host>/<machine> (machines), and its
     settings."""
@@ -780,7 +796,13 @@ def _pointed(text: str, path: Path, environ: Mapping[str, str]) -> Path | None:
         raise Refused(str(error)) from None
 
 
-def _own(data: dict, pointed: Path | None, path: Path, lines: dict, environ: Mapping[str, str]) -> dict[str, object]:
+def _own(
+    data: Mapping[object, object],
+    pointed: Path | None,
+    path: Path,
+    lines: Mapping[tuple[str, ...], int],
+    environ: Mapping[str, str],
+) -> dict[str, object]:
     """client.yml's keys that are no setting: fleet_home, as YAML reads it, held equal to what fleet/paths.py read from
     its one line, so that this file and the fleet's home never read it apart; and current_host, a host's name."""
     home = data.get("fleet_home")
@@ -804,7 +826,7 @@ def _own(data: dict, pointed: Path | None, path: Path, lines: dict, environ: Map
     return {"fleet_home": pointed, "current_host": current}
 
 
-def _file(path: Path, data: bytes | None, kind: str, environ: Mapping[str, str]) -> tuple[File, dict]:
+def _file(path: Path, data: bytes | None, kind: str, environ: Mapping[str, str]) -> tuple[File, dict[object, object]]:
     """A file of kind as read from its bytes, and its plain mapping, which a write changes."""
     text = "" if data is None else _text(data, path)
     pointed = _pointed(text, path, environ) if kind == CLIENT else None
@@ -857,16 +879,19 @@ def read(home: paths.Home, host: str | None, *, environ: Mapping[str, str] | Non
 def _from_files(row: Row, layers: Layers, host: str | None, machine: str | None) -> tuple[str, object] | None:
     """The value of row its home's file sets for host and machine, with the layer; None where none does."""
     key = None if host is None or machine is None else _machine_key(host, machine)
+    found: Mapping[str, object]
     if row.home == FLEET:
-        found = layers.fleet.machines.get(key, {}) if row.scope == "machine" else layers.fleet.settings
+        found = layers.fleet.settings
+        if row.scope == "machine":
+            found = {} if key is None else layers.fleet.machines.get(key, {})
         return (FLEET, found[row.name]) if row.name in found else None
     if row.home == HOST:
-        settings = {} if layers.host is None else layers.host.settings
-        return (HOST, settings[row.name]) if row.name in settings else None
+        found = {} if layers.host is None else layers.host.settings
+        return (HOST, found[row.name]) if row.name in found else None
     if row.home == CLIENT:
         if row.scope == "host":
             found = {} if host is None else layers.client.hosts.get(host, {})
-        elif row.scope == "machine" and row.name in layers.client.machines.get(key, {}):
+        elif row.scope == "machine" and key is not None and row.name in layers.client.machines.get(key, {}):
             found = layers.client.machines[key]
         else:
             found = layers.client.settings
@@ -956,6 +981,19 @@ def resolve(
     return resolved
 
 
+def vault_key(values: Mapping[str, Value]) -> tuple[str, Sequence[str]]:
+    """vault_key_file's and vault_key_command's values, as `resolve` gave them, for vaultkey.open: Refused where either
+    is not of its row's type."""
+    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
+    if (
+        not isinstance(key_file, str)
+        or not isinstance(key_command, (list, tuple))
+        or not all(isinstance(word, str) for word in key_command)
+    ):
+        raise Refused("vault_key_file takes a path and vault_key_command a list of words")
+    return key_file, key_command
+
+
 # ---------------------------------------------------------------- writing one value ----
 
 
@@ -978,7 +1016,7 @@ def _place(home: paths.Home, row: Row, host: str | None, machine: str | None) ->
     return _Place(path, kind, ())
 
 
-def _dumped(raw: dict) -> str:
+def _dumped(raw: Mapping[object, object]) -> str:
     """A plain mapping as a file of settings: one key on each line, block style, nothing folded; empty, nothing."""
     import yaml
 
@@ -1010,7 +1048,7 @@ def _folders(home: paths.Home, place: _Place) -> None:
 def _write(
     home: paths.Home,
     place: _Place,
-    change: Callable[[dict], None],
+    change: Callable[[dict[object, object]], None],
     expect: str,
     environ: Mapping[str, str],
     own: Mapping[str, object] = MappingProxyType({}),
@@ -1021,7 +1059,7 @@ def _write(
     and replaced atomically. Returns the digest of what the file holds after. A change that writes nothing into a file
     whose folder is not there makes no folder."""
     if not place.path.parent.is_dir():
-        nothing: dict = {}
+        nothing: dict[object, object] = {}
         change(nothing)
         if not nothing:
             if expect != MISSING:
@@ -1101,7 +1139,7 @@ def set_many(
     they are all kept in, for host: all of them or, where one is refused or the file changed since it was read
     (compare-and-swap on expect), none. Names kept in more than one file are refused. Returns the file's digest."""
     env = os.environ if environ is None else environ
-    changes: list[Callable[[dict], None]] = []
+    changes: list[Callable[[dict[object, object]], None]] = []
     places: list[_Place] = []
     for name, value in values.items():
         row = _row(name)
@@ -1119,7 +1157,7 @@ def set_many(
     if len({place.path for place in places}) != 1:
         raise Refused("those settings are kept in more than one file: nothing was written")
 
-    def change(raw: dict) -> None:
+    def change(raw: dict[object, object]) -> None:
         for each in changes:
             each(raw)
 
@@ -1131,27 +1169,31 @@ def placed(home: paths.Home, name: str, host: str | None) -> Path:
     return _place(home, _row(name), host, None).path
 
 
-def _setting(place: _Place, name: str, kept: object) -> Callable[[dict], None]:
+def _setting(place: _Place, name: str, kept: object) -> Callable[[dict[object, object]], None]:
     """The change that puts a setting's value where place says, in a file's mapping."""
 
-    def change(raw: dict) -> None:
+    def change(raw: dict[object, object]) -> None:
         within = raw
         for key in place.under:
-            within = within.setdefault(key, {})
+            nested = within.setdefault(key, {})
+            assert isinstance(nested, dict)
+            within = nested
         within[name] = kept
 
     return change
 
 
-def _taking_out(place: _Place, name: str) -> Callable[[dict], None]:
+def _taking_out(place: _Place, name: str) -> Callable[[dict[object, object]], None]:
     """The change that takes a setting out of where place says, in a file's mapping: a map left empty goes with it."""
 
-    def change(raw: dict) -> None:
+    def change(raw: dict[object, object]) -> None:
         chain = [raw]
         for key in place.under:
             if key not in chain[-1]:
                 return
-            chain.append(chain[-1][key])
+            nested = chain[-1][key]
+            assert isinstance(nested, dict)
+            chain.append(nested)
         if name not in chain[-1]:
             return
         del chain[-1][name]
@@ -1172,7 +1214,7 @@ def set_current(home: paths.Home, host: str, expect: str, *, environ: Mapping[st
     name = _host_name(host)
     place = _Place(paths.client_file(home), CLIENT, ())
 
-    def change(raw: dict) -> None:
+    def change(raw: dict[object, object]) -> None:
         raw["current_host"] = name
 
     return _write(home, place, change, expect, env, own={"current_host": name})

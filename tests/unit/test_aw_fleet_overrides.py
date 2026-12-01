@@ -580,6 +580,29 @@ def test_a_default_worked_out_from_another_row_follows_that_row_s_value(home) ->
     assert overrides.resolve(where, None)["vm_ssh_public_keys"].value == ["ssh-ed25519 AAAAC3Nza you@here"]
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("vault_key_file", 1),
+        ("vault_key_file", None),
+        ("vault_key_command", "a-command"),
+        ("vault_key_command", ["a", 1]),
+        ("vault_key_command", {"a": "b"}),
+    ],
+)
+def test_the_vault_key_s_two_settings_are_read_typed_through_one_reader(name: str, value: object) -> None:
+    """vault_key is the one reader of the two settings vaultkey.open takes, engine/'s and fleet/'s alike: resolve holds
+    each to its row's type first, so a file or --set never reaches its refusal, and a value of another type is refused
+    in one sentence, never handed on as an object."""
+    where = _where()
+    found = overrides.resolve(where, None)
+    assert overrides.vault_key(found) == (str(paths.key_file(where)), [])
+    run = overrides.run_values(["vault_key_command=pass"], secrets=())
+    assert overrides.vault_key(overrides.resolve(where, None, run))[1] == ["pass"]
+    with pytest.raises(Refused, match=r"\Avault_key_file takes a path and vault_key_command a list of words\Z"):
+        overrides.vault_key({**found, name: Value(name, value, "fleet")})
+
+
 def test_resolve_refuses_a_value_for_one_run_no_row_takes() -> None:
     where = _where()
     with pytest.raises(Refused, match="no setting's name"):

@@ -370,8 +370,7 @@ def open_for_run(home: paths.Home, reached: hosts.Reached, words: Sequence[str],
     name = reached.host.name
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, name, first, environ=environ)
-    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
-    assert isinstance(key_file, str) and isinstance(key_command, (list, tuple))
+    key_file, key_command = overrides.vault_key(values)
     key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)

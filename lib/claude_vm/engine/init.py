@@ -606,10 +606,9 @@ def _read(home: paths.Home, layout: hosts.Layout, typed: Given, environ: Mapping
         fleet = record.read(home)
         run = _run_values(typed.settings, known, environ)
         values = overrides.resolve(home, name, run, environ=environ)
+        key_file, key_command = overrides.vault_key(values)
     except (hosts.Refused, overrides.Refused, paths.Refused, record.Refused) as error:
         raise Refused(str(error)) from None
-    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
-    assert isinstance(key_file, str) and isinstance(key_command, (list, tuple))
     try:
         key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
     except vaultkey.NoKey as error:
@@ -1085,8 +1084,7 @@ def _sealed_in(
     wrote: list[str] = []
     key = found.key
     if key is None:
-        key_file = found.values["vault_key_file"].value
-        assert isinstance(key_file, str)
+        key_file = overrides.vault_key(found.values)[0]
         place = vaultkey.place(home, key_file, environ=environ)
         key = vaultkey.make_key(place)
         wrote.append(f"the vault's key ({_written(home, place)})")

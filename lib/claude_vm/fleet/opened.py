@@ -86,7 +86,9 @@ class Host:
     # The VMs' console password (the vault's vm_password), None where the vault holds none: sent as cloud-init's
     # cipassword when a VM is created (card G3), never said.
     password: Secret | None = dataclasses.field(default=None, repr=False)
-    secrets: Mapping[str, Secret] = dataclasses.field(default_factory=lambda: MappingProxyType({}), repr=False)
+    secrets: Mapping[str, Secret] = dataclasses.field(
+        default_factory=lambda: MappingProxyType[str, Secret]({}), repr=False
+    )
 
     def __enter__(self) -> Host:
         return self
@@ -158,9 +160,11 @@ def client_for(
     # The address and port as a URL has them: an IPv6 address in brackets.
     at = f"[{fields.address}]" if ":" in fields.address else fields.address
     url = f"https://{at}:{fields.api_port}"
+    ca_file, proxy_setting = values["tls_ca_file"].value, values["network_proxy"].value
+    assert isinstance(ca_file, str) and isinstance(proxy_setting, str)
     try:
-        pinned = pin.kept(anchor, fields.fingerprint if anchor is not None else "", values["tls_ca_file"].value or None)
-        through = proxy.choose(values["network_proxy"].value, environ, url)
+        pinned = pin.kept(anchor, fields.fingerprint if anchor is not None else "", ca_file or None)
+        through = proxy.choose(proxy_setting, environ, url)
         token = Token(f"{fields.token_user}!{fields.token_id}", secret)
     except (ValueError, OSError, Unusable) as error:
         raise Refused(f"{name}'s API cannot be reached as its files say: {sentence(error)}") from None
@@ -200,12 +204,8 @@ def connect(
                 said("the fleet has no record of its own (fleet.json) yet: {init} writes it", {"init": Line("init")})
             )
         if vault is None:
-            key = vaultkey.open(
-                home,
-                key_file=values["vault_key_file"].value,
-                key_command=values["vault_key_command"].value,
-                environ=env,
-            )
+            key_file, key_command = overrides.vault_key(values)
+            key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
             vault = sealed.read(home, key) or {}
         tokens = _tokens(vault)
         kept = _fleets(vault)
@@ -221,13 +221,15 @@ def connect(
                 {"name": name, "init": Line("init", {"host": name})},
             )
         )
+    nic, user, default_name = values["proxmox_nic"].value, values["vm_user"].value, values["vm_default_name"].value
+    assert isinstance(pool, str) and isinstance(nic, str) and isinstance(user, str) and isinstance(default_name, str)
     return Host(
         name=name,
         client=client_for(name, reached.fields, reached.anchor, values, tokens, env),
         pool=pool,
-        nic=values["proxmox_nic"].value,
-        user=values["vm_user"].value,
-        default_name=values["vm_default_name"].value,
+        nic=nic,
+        user=user,
+        default_name=default_name,
         aliases=values["claude_ssh_config"].value is not False,
         fleet=fleet,
         layout=layout,
