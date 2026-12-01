@@ -31,7 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from aw_kit import aw_at_a_terminal, environment, run_aw, runtime, shm
+from aw_kit import aw_at_a_terminal, environment, nested_aw, run_aw, runtime, shm
 from fleet_fixture import pinned
 from harness import REPO
 from pyrage import x25519
@@ -88,6 +88,8 @@ STAND_IN = textwrap.dedent(
         assert not old or old in text, old
         text = new + text if not old else text.replace(old, new, 1)
     path.write_text(text, encoding="utf-8")
+    if step.get("decoy"):
+        os.mkdir(step["decoy"], 0o700)
     if step.get("run"):
         import subprocess
         subprocess.run(step["run"], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
@@ -154,7 +156,8 @@ def _holding(*roots: Path) -> list[str]:
 def _editor(tmp_path: Path, home: Path, *steps: dict) -> tuple[dict[str, str], Path]:
     """The environment of a run whose editor is the stand-in, outside the home and the temporary folder it scans, each
     run of it a step: what it is to look for in the document (has), its edits, (old, new) with old "" putting new first,
-    and then: kill (SIGKILL itself), wait (say OPEN and wait to be ended) or exit with exit's status."""
+    a folder it makes at 0700 (decoy), a program it runs (run), and then: kill (SIGKILL itself), wait (say OPEN and wait
+    to be ended) or exit with exit's status."""
     own = tmp_path / "editor"
     own.mkdir()
     (own / "plan.json").write_text(json.dumps(list(steps)))
@@ -568,14 +571,19 @@ def test_an_editor_that_is_vim_by_its_name_or_its_file_is_given_the_words_that_k
 def test_a_put_made_while_the_editor_is_open_is_kept_and_the_document_offered_again(
     home, tmp_path, answer: bytes, runs: str
 ) -> None:
+    """A second aw vault that puts a secret while the editor is open is started through the kit (nested_aw), so its
+    sweep looks in the test's own places: a folder of a dead aw's that the editor makes in the test's shm, after the
+    first aw's sweep, is deleted by it, and nothing in this machine's /dev/shm is listed or deleted."""
     where, key = _fleet()
     file = tmp_path / "password"
     file.write_text(PASSWORD + "\n")
-    put = [sys.executable, "-I", str(REPO / "tools" / "aw"), "vault", "vm_password", "--file", str(file)]
-    first = {"edits": [[f"github_token: {GITHUB}\n", ""]], "run": put}
+    put = nested_aw("vault", "vm_password", "--file", str(file), home=home)
+    decoy = shm(home) / "aw-vault-999999999-decoy"
+    first = {"edits": [[f"github_token: {GITHUB}\n", ""]], "decoy": str(decoy), "run": put}
     env, own = _editor(tmp_path, home, first, {"has": {"kept": "github_token"}})
     status, output = _at(home, env, act=_answering(answer))
     assert vault_verb.MEANWHILE in output and (own / "runs").read_text() == runs, output
+    assert not decoy.exists() and vault_verb.SWEPT.format(folder=decoy) in output, output
     kept = {"token@lab": TOKENS["lab"], "token@lab2": TOKENS["lab2"], "vm_password": PASSWORD}
     if runs == "2":
         assert status == EXITS["done"] and _seen(own, 1)["has"] == {"kept": False}

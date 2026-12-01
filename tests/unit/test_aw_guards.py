@@ -753,10 +753,16 @@ KIT = {"run_aw", "aw_at_a_terminal", "imports_of", "run_launcher"}
 KIT_NAMES = ("AW", "LAUNCHER")
 # tools/aw in a string: alone, at the end of a path, or in a command line.
 NAMES_AW = re.compile(r"(?<![\w-])tools/aw(?![\w.-])")
+# Python as a program, by its name or a path to it.
+PYTHON = re.compile(r"(?:\S*/)?python[0-9.]*\Z")
 
 
 def _callee(node: ast.Call) -> str:
-    return getattr(node.func, "attr", getattr(node.func, "id", ""))
+    return _callee_name(node.func)
+
+
+def _callee_name(node: ast.AST) -> str:
+    return getattr(node, "attr", getattr(node, "id", ""))
 
 
 def _parts(node: ast.AST) -> list[str | None]:
@@ -820,18 +826,37 @@ def _bound(
             return bound
 
 
+def _argv_of_aw(node: ast.AST, bound: set[str]) -> bool:
+    """Whether node is a list or tuple written out whose program is Python (sys.executable, or a python by its name)
+    and a later word of which names tools/aw: an argv that runs it, whatever it is handed to."""
+    if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+        return False
+    first, *rest = node.elts
+    python = isinstance(first, ast.Constant) and isinstance(first.value, str) and PYTHON.match(first.value)
+    return bool(python or _callee_name(first) == "executable") and any(_names_aw(word, bound) for word in rest)
+
+
 def _runs_aw(source: str) -> list[int]:
     """The lines where source starts tools/aw other than through the kit: a call that starts a program, given
-    anything that names it."""
+    anything that names it; or an argv that runs it (_argv_of_aw), handed to a call or a stand-in's plan alike, but
+    one a comparison reads."""
     tree = ast.parse(source)
     bound = _bound(ast.walk(tree))
+    compared = {
+        id(each) for node in ast.walk(tree) if isinstance(node, ast.Compare) for each in (node.left, *node.comparators)
+    }
     return sorted(
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE))
-        and _callee(node) not in KIT
-        and any(_names_aw(arg, bound) for arg in [*node.args, *(keyword.value for keyword in node.keywords)])
+        {
+            node.lineno
+            for node in ast.walk(tree)
+            if (
+                isinstance(node, ast.Call)
+                and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE))
+                and _callee(node) not in KIT
+                and any(_names_aw(arg, bound) for arg in [*node.args, *(keyword.value for keyword in node.keywords)])
+            )
+            or (id(node) not in compared and _argv_of_aw(node, bound))
+        }
     )
 
 
@@ -845,7 +870,7 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
         for path in files
         if path.name != "aw_kit.py" and (lines := _runs_aw(path.read_text()))
     }
-    assert found == {}, "run tools/aw through aw_kit's run_aw, aw_at_a_terminal or imports_of"
+    assert found == {}, "run tools/aw through aw_kit's run_aw, aw_at_a_terminal or imports_of, or nested_aw's argv"
 
 
 @pytest.mark.parametrize(
@@ -876,6 +901,15 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
         ('subprocess.run(["git", "ls-files", "tools"])', False),
         ("pytest.mark.parametrize('source', [\"COMMAND = ['tools/aw', 'deploy']\"])", False),
         ('subprocess.run(["ls", "tools/awful"])', False),
+        ('put = [sys.executable, "-I", str(REPO / "tools" / "aw"), "vault"]\nfirst = {"run": put}', True),
+        ('_editor(tmp_path, home, {"run": ("python3", "-I", str(REPO / "tools/aw"), "status")})', True),
+        ('from aw_kit import AW\nplan = [{"run": [sys.executable, "-I", "-c", CODE, str(AW), "vault"]}]', True),
+        ('step = {"run": ["/usr/bin/python3.14", "tools/aw", "help"]}', True),
+        ('put = nested_aw("vault", "vm_password", "--file", str(file), home=home)\nfirst = {"run": put}', False),
+        ('assert ran.args[:3] == [sys.executable, "-I", str(AW)]', False),
+        ('assert main([str(REPO / "tools" / "aw"), "status"]) == 0', False),
+        ('step = {"run": [sys.executable, "-I", str(REPO / "tools" / "check")]}', False),
+        ('words = ["python3", "-m", "pytest", "tests/aw"]', False),
     ],
 )
 def test_the_scan_for_a_run_of_tools_aw_sees_each_way(source, runs) -> None:

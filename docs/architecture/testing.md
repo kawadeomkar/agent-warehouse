@@ -107,8 +107,9 @@ other, from setup to teardown: `HOME` and the XDG folders in the test's own home
 document goes; `vault_verb.SHM` a folder of the test's own (`aw_kit.shm`), and `vaultkey.undumpable` a stand-in that
 records each caller and never lowers the process's core limit or takes its dumpable flag, so that the next test's
 children start as the machine would start them; a run of `aw vault` through the kit has its `SHM` the same folder
-(`OWN_SHM`) and, where its test gives none, its `TMPDIR` one of the test's own (`aw_kit.temporary`), so that its sweep
-lists and deletes nothing of the machine's own; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
+(`OWN_SHM`) and, where its test gives none, its `TMPDIR` one of the test's own (`aw_kit.temporary`), and so has one a
+program of the test's own starts inside a kit's run, a stand-in editor's put say, by `aw_kit.nested_aw`'s argv, so that
+its sweep lists and deletes nothing of the machine's own; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
 `tailscale`, `gh` and `claude` (`harness._desktop`), and for its `ssh`, `ansible-playbook` and login keychain, macOS's
 `security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; every variable removed but
 `harness.PASSED_ON`'s names, the locale's, the kit's own and pytest's `PYTEST_CURRENT_TEST`; and `socket.getaddrinfo`
@@ -171,7 +172,8 @@ pytest over `tests/unit/`, file by file:
   `home`, the stand-ins are first on `PATH`, only the listed names are left, a lookup or connection past loopback is
   refused and one to a server on loopback is not; no test file starts `tools/aw` but through the kit, each file read
   as a syntax tree for a call that starts a program, the suite's own launchers among them, given a string, a path
-  built of `tools` and `aw`, or a name bound to one; each stand-in is first on a run's `PATH`, and one that was
+  built of `tools` and `aw`, or a name bound to one, and for an argv written out whose program is Python and a later
+  word of which names `tools/aw`, whatever takes it, a stand-in's plan among them (one a comparison reads aside); each stand-in is first on a run's `PATH`, and one that was
   reached fails the test; a run inherits the listed names alone, a test's `env=` cannot lift a guard, and
   `first_on_path` goes ahead of the stand-ins and keeps them, for a run and in the test's own process, and takes only a
   folder of the test's own directory; in a pytest of its own, a `PATH` a test set, by its `monkeypatch` or by hand,
