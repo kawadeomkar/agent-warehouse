@@ -230,27 +230,34 @@ def test_a_clone_is_recorded_before_it_is_sent_and_its_upid_once_it_answers(jobs
     same VMID, a new VMID written over it; each VM by its name, beside the others; a value of no clone's form refused,
     nothing written. Only the run that made the job writes it: test_only_the_run_that_made_a_job_emits_listens_or_drops.
     """
-    made.cloning("delta", vmid=9001, node="pve")
+    made.cloning("delta", vmid=9001, node="pve", source=9000)
     first = made.read()["cloning"]["delta"]
-    assert {key: first[key] for key in ("vmid", "node", "upid")} == {"vmid": 9001, "node": "pve", "upid": ""}
+    assert {key: first[key] for key in ("vmid", "node", "source", "upid")} == {
+        "vmid": 9001,
+        "node": "pve",
+        "source": 9000,
+        "upid": "",
+    }
     upid = "UPID:pve:00001000:00002000:6740A1B2:qmclone:9000:aw@pve!engine:"
-    made.cloning("delta", vmid=9001, node="pve", upid=upid)
+    made.cloning("delta", vmid=9001, node="pve", source=9000, upid=upid)
     assert made.read()["cloning"]["delta"] == {**first, "upid": upid}
-    made.cloning("echo", vmid=9002, node="pve")
-    made.cloning("delta", vmid=9003, node="pve")
+    made.cloning("echo", vmid=9002, node="pve", source=9000)
+    made.cloning("delta", vmid=9003, node="pve", source=9000)
     found = made.read()["cloning"]
     assert sorted(found) == ["delta", "echo"] and (found["delta"]["vmid"], found["delta"]["upid"]) == (9003, "")
     assert found["delta"]["at"] >= first["at"]
     before = made.read()
-    for name, vmid, node, given in (
-        ("", 9001, "pve", ""),
-        ("delta", 99, "pve", ""),
-        ("delta", True, "pve", ""),
-        ("delta", 9001, "", ""),
-        ("delta", 9001, "pve", "line\nbreak"),
+    for name, vmid, node, source, given in (
+        ("", 9001, "pve", 9000, ""),
+        ("delta", 99, "pve", 9000, ""),
+        ("delta", True, "pve", 9000, ""),
+        ("delta", 9001, "", 9000, ""),
+        ("delta", 9001, "pve", 99, ""),
+        ("delta", 9001, "pve", "9000", ""),
+        ("delta", 9001, "pve", 9000, "line\nbreak"),
     ):
         with pytest.raises(ValueError):
-            made.cloning(name, vmid=vmid, node=node, upid=given)
+            made.cloning(name, vmid=vmid, node=node, source=source, upid=given)
     assert made.read() == before
     # Only cloning() writes the field, with its checks: never update.
     with pytest.raises(ValueError, match="by Job.cloning alone"):
@@ -259,8 +266,8 @@ def test_a_clone_is_recorded_before_it_is_sent_and_its_upid_once_it_answers(jobs
 
 
 def test_a_clone_proxmox_refused_is_taken_out_of_the_record_where_it_names_that_vmid(jobs_dir, made) -> None:
-    made.cloning("delta", vmid=9001, node="pve")
-    made.cloning("echo", vmid=9002, node="pve")
+    made.cloning("delta", vmid=9001, node="pve", source=9000)
+    made.cloning("echo", vmid=9002, node="pve", source=9000)
     made.uncloned("delta", 9005)
     assert sorted(made.read()["cloning"]) == ["delta", "echo"]
     made.uncloned("delta", 9001)
@@ -504,7 +511,7 @@ def test_only_the_run_that_made_a_job_emits_listens_or_drops(jobs_dir, home) -> 
         for act in (
             lambda: found.emit("report", "alpha", "x"),
             lambda: found.listen(print),
-            lambda: found.cloning("alpha", vmid=9001, node="pve"),
+            lambda: found.cloning("alpha", vmid=9001, node="pve", source=9000),
             lambda: found.uncloned("alpha", 9001),
         ):
             with pytest.raises(RuntimeError, match="not this process's"):

@@ -457,6 +457,44 @@ def task_status(value: Any, node: str, upid: str) -> TaskStatus:
 
 
 @dataclasses.dataclass(frozen=True)
+class Running:
+    """GET /nodes/<node>/tasks?source=active: one task that runs on node, as the listing gives it - its UPID, its type,
+    its ID (a clone's: its source's VMID), the user and the token's ID that made it, and when it started (epoch
+    seconds)."""
+
+    node: str
+    upid: str
+    type: str
+    id: str
+    user: str
+    tokenid: str
+    starttime: int
+
+
+def running(value: Any, node: str) -> tuple[Running, ...]:
+    """The listing's tasks, each with a UPID of Proxmox's form and a start time: an entry of neither is passed over."""
+    found = []
+    for entry in _list(value, "a node's running tasks"):
+        if not isinstance(entry, Mapping):
+            continue
+        upid, start = _text(entry.get("upid")), _int(entry.get("starttime"))
+        if not UPID.fullmatch(upid) or start is None:
+            continue
+        found.append(
+            Running(
+                node,
+                upid,
+                _text(entry.get("type")),
+                _text(entry.get("id")),
+                _text(entry.get("user")),
+                _text(entry.get("tokenid")),
+                start,
+            )
+        )
+    return tuple(found)
+
+
+@dataclasses.dataclass(frozen=True)
 class TaskLog:
     """GET /nodes/<node>/tasks/<upid>/log: the lines asked for, from the line start (0, the first), each made one line
     of plain text."""

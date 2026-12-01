@@ -674,7 +674,7 @@ class _Recorder:
         self.removed: list[tuple[str, int]] = []
         self.fails = fails
 
-    def cloning(self, name: str, *, vmid: int, node: str, upid: str = "") -> None:
+    def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> None:
         failure = self.fails.pop("upid" if upid else "vmid", None)
         if failure is not None:
             raise failure
@@ -966,7 +966,9 @@ def _lost_job(host: str = "pve", age: float = 0.0, outcome: str | None = None, *
     job_id = os.urandom(8).hex()
     folder = paths.jobs_dir(paths.home(REPO)) / job_id
     folder.mkdir(parents=True)
-    entries = {name: {"upid": "", "node": "pve", "at": time.time() - age, **entry} for name, entry in cloning.items()}
+    at = time.time() - age
+    kept = {"upid": "", "node": "pve", "source": TEMPLATE, "at": at}
+    entries = {name: {**kept, **entry} for name, entry in cloning.items()}
     record = {"id": job_id, "verb": "deploy", "host": host, "started": time.time() - age, "cloning": entries}
     (folder / "job.json").write_text(json.dumps({**record, **({"outcome": outcome} if outcome else {})}))
     return job_id
@@ -974,9 +976,9 @@ def _lost_job(host: str = "pve", age: float = 0.0, outcome: str | None = None, *
 
 def test_only_a_recent_clone_of_the_name_by_a_job_of_this_host_that_no_longer_runs_is_waited_for(made) -> None:
     """A job lost, or ended failed or cancelled, may have left its clone in flight: each is read, and its clone of a
-    name to create recorded within the deadline waited for, and one past it whose task was recorded, read once. One
-    that succeeded or was declined, one that runs, one of another name or host, one past the deadline with no task,
-    and an entry of no clone's form, a time to come or none among them, are passed over."""
+    name to create waited for, within the deadline, or read once past it. One that succeeded or was declined, one that
+    runs, one of another name or host, and an entry of no clone's form, a time to come or none among them, or no
+    source, are passed over."""
     deadline = DEADLINES["clone"]
     recent = _lost_job(delta={"vmid": FIRST})
     old = _lost_job(age=deadline + 60, delta={"vmid": SECOND})
@@ -991,11 +993,12 @@ def test_only_a_recent_clone_of_the_name_by_a_job_of_this_host_that_no_longer_ru
     _lost_job(delta={"vmid": 9015, "at": time.time() + fleet.SKEW + 600})
     _lost_job(delta={"vmid": 9016, "at": float("inf")})
     _lost_job(delta={"vmid": 9017, "at": float("nan")})
+    _lost_job(delta={"vmid": 9019, "source": None})
     stale = _lost_job(age=deadline + 60, delta={"vmid": 9018, "upid": UPID})
     running = jobs.create(
         paths.jobs_dir(paths.home(REPO)), "deploy", "aw deploy delta", "pve", [], {"kind": "terminal"}, True
     )
-    running.cloning("delta", vmid=9010, node="pve")
+    running.cloning("delta", vmid=9010, node="pve", source=TEMPLATE)
     where = paths.home(REPO)
     try:
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
@@ -1014,6 +1017,7 @@ def test_only_a_recent_clone_of_the_name_by_a_job_of_this_host_that_no_longer_ru
             assert sorted((each.job, each.name, each.node, each.vmid, each.upid) for each in asked.lost) == sorted(
                 [
                     (recent, "delta", "pve", FIRST, ""),
+                    (old, "delta", "pve", SECOND, ""),
                     (failed, "delta", "pve", 9007, ""),
                     (cancelled, "delta", "pve", 9012, ""),
                     (stale, "delta", "pve", 9018, UPID),
@@ -1098,11 +1102,144 @@ def test_a_lost_clone_s_wait_ends_at_its_deadline_and_the_run_is_refused(pooled,
     ended = "failed" if by == "its VMID" else "was lost"
     left = f"a run of this computer's, job {job_id}, {ended} while it cloned delta at VMID {FIRST}, and no VM joined"
     assert left in ran.stderr and "within its clone's deadline: nothing was changed" in ran.stderr, ran.stderr
-    # A 5xx refusal of the clone keeps its entry: the sentence says that where none began, nothing is there.
-    assert "where no clone began there (one Proxmox refused with a 5xx), nothing is there to delete" in ran.stderr
+    # Where the run failed with no UPID, as a 5xx refusal leaves it, the sentence says that where none began, nothing is
+    # there; a lost run's clone is the next run's to take up (review 187's finding 4).
+    if by == "its VMID":
+        assert "where no clone began there (one Proxmox refused with a 5xx), nothing is there to delete" in ran.stderr
+    else:
+        assert "has ended, run this again: the VM it made there, in that run's first form, is taken up" in ran.stderr
+        assert "delete" not in ran.stderr.split("deadline: nothing was changed")[1], ran.stderr
     assert pooled.writes(sent) == [] and len(_clones(pooled)) == (0 if by == "its VMID" else 1)
     _pve(pooled.base, "PUT", "fake/task-polls", polls=0)
     _pve(pooled.base, "PUT", "fake/task-end")
+
+
+def _held_and_killed(fake: Made) -> jobs.Job:
+    """A deploy killed while the fake holds its clone's answer, the clone then let go to run on: its job, lost, whose
+    record names the clone with no UPID, set back by hand past its deadline."""
+    state = fake.directory / "pve"
+    _pve(fake.base, "PUT", "fake/task-polls", polls=10**6)
+    _pve(fake.base, "PUT", "fake/hold", suffix=f"qemu/{TEMPLATE}/clone", methods="POST")
+    try:
+        job, entry = _killed(fake, lambda: _held(state).startswith("POST "))
+    finally:
+        (state / "release").touch()
+    assert (entry["vmid"], entry["upid"], entry["source"]) == (FIRST, "", TEMPLATE), entry
+    kept = json.loads((job.folder / "job.json").read_text())
+    kept["cloning"]["delta"]["at"] = time.time() - DEADLINES["clone"] - 5
+    (job.folder / "job.json").write_text(json.dumps(kept))
+    return job
+
+
+@pytest.mark.parametrize("fixture", ["pooled", "made"])
+def test_a_clone_with_no_upid_still_running_past_its_deadline_is_never_cloned_over(request, fixture) -> None:
+    """Review 187's finding 1: a run killed between its clone's send and its answer leaves no UPID, and its clone may
+    outlive the deadline. Past it, the node's running tasks are listed once: this token's own clone of the template,
+    begun since the record was written, refuses the run, nothing sent, under the pool's scope as under the node's
+    (where the clone under lock is refused as in flight first); once it has ended, the lost run's VM is taken up."""
+    fake = request.getfixturevalue(fixture)
+    stand_in = fake.stand_in("one", FIRST)
+    job = _held_and_killed(fake)
+    assert jobs.state(job) == "lost" and FIRST not in fake.members()
+    sent = len(fake.sent())
+    ran = fake.deploy("delta")
+    _ok(ran, EXITS["refused"])
+    if fixture == "pooled":
+        assert f"job {job.id}, was lost while it cloned delta at VMID {FIRST}" in ran.stderr, ran.stderr
+        assert "run this again: the VM it made there, in that run's first form, is taken up" in ran.stderr
+        listed = [each for each in fake.sent()[sent:] if each["path"].endswith("/nodes/pve/tasks")]
+        assert [each["params"] for each in listed] == [
+            {"source": "active", "typefilter": "qmclone", "vmid": str(TEMPLATE)}
+        ], listed
+    else:
+        assert f'A VM named "delta" (VMID {FIRST}) is being cloned' in ran.stderr, ran.stderr
+    assert fake.writes(sent) == [] and [int(each["params"]["newid"]) for each in _clones(fake)] == [FIRST]
+    _pve(fake.base, "PUT", "fake/task-polls", polls=0)
+    _pve(fake.base, "PUT", "fake/task-end")
+    _ok(fake.deploy("delta"))
+    assert (fake.record(FIRST).uuid, fake.record(FIRST).provisioned) == (stand_in.uuid, True)
+    assert [int(each["params"]["newid"]) for each in _clones(fake)] == [FIRST]
+
+
+@pytest.mark.parametrize("listing", ["none running", "another token's", "refused"])
+def test_a_no_upid_entry_past_its_deadline_with_no_clone_of_this_token_s_running_is_passed_over(pooled, listing):
+    """Past the deadline, an entry with no UPID whose listing shows no clone of the template by this token - none
+    running, or only another token's - is passed over, and the VM made; a listing that fails refuses the run, saying
+    why, nothing sent."""
+    if listing == "another token's":
+        # Before the stand-in, whose UUID the next clone takes.
+        _pve(pooled.base, "PUT", "fake/task-polls", polls=10**6)
+        _pve(pooled.base, "POST", f"nodes/pve/qemu/{TEMPLATE}/clone", newid=9005, name="other", full=1)
+        _pve(pooled.base, "PUT", "fake/task-polls", polls=0)
+    stand_in = pooled.stand_in("one", FIRST)
+    _lost_job(age=DEADLINES["clone"] + 60, delta={"vmid": SECOND})
+    if listing == "refused":
+        _pve(pooled.base, "PUT", "fake/refuse", suffix="nodes/pve/tasks", methods="GET")
+    sent = len(pooled.sent())
+    ran = pooled.deploy("delta")
+    if listing == "refused":
+        _ok(ran, EXITS["refused"])
+        assert f"delta (VMID {SECOND}): the clones running on pve could not be listed" in ran.stderr, ran.stderr
+        assert pooled.writes(sent) == []
+        return
+    _ok(ran)
+    assert (pooled.record(FIRST).uuid, pooled.record(FIRST).provisioned) == (stand_in.uuid, True)
+    assert [int(each["params"]["newid"]) for each in _clones(pooled) if each["params"]["name"] == "delta"] == [FIRST]
+
+
+def test_only_a_clone_begun_since_the_record_less_the_skew_refuses_the_run(made, monkeypatch) -> None:
+    """The token's own clones of the source the listing gives refuse the run only where one began no earlier than the
+    record's time less SKEW: one begun before was another run's."""
+    at = time.time() - DEADLINES["clone"] - 60
+    lost = fleet.Lost(JOB, "delta", "pve", FIRST, "", at, "failed", TEMPLATE)
+    ctx = SimpleNamespace(emit=lambda *_, **__: None, cancelled=threading.Event(), stopping=threading.Event())
+    where = paths.home(REPO)
+    for start, refused in ((at - fleet.SKEW - 5, False), (at - fleet.SKEW + 5, True), (time.time(), True)):
+        running = answers.Running("pve", UPID, "qmclone", str(TEMPLATE), "root@pam", "", int(start))
+        monkeypatch.setattr(Proxmox, "clones_running", lambda *_, running=running: (running,))
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
+            if refused:
+                with pytest.raises(fleet.Refused, match=f"VMID {FIRST}, and no VM joined the pool"):
+                    asyncio.run(create._waited(ctx, host, lost))
+            else:
+                asyncio.run(create._waited(ctx, host, lost))
+
+
+def test_the_token_s_running_clones_are_its_own_alone(made) -> None:
+    # Another token's clone of the template runs; the engine's token lists its own alone, as Proxmox lists them, and
+    # leaves out every other one where it holds Sys.Audit on the node, which lists them all.
+    engine_grant(made.base, "/nodes/pve", "Sys.Audit")
+    _pve(made.base, "PUT", "fake/task-polls", polls=10**6)
+    _pve(made.base, "POST", f"nodes/pve/qemu/{TEMPLATE}/clone", newid=9005, name="other", full=1)
+    where = paths.home(REPO)
+    try:
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
+            listed = _pve(made.base, "GET", "nodes/pve/tasks", source="active")["data"]
+            assert [each["id"] for each in listed] == [str(TEMPLATE)], listed
+            assert host.client.clones_running("pve", TEMPLATE) == ()
+            mine = host.client.clone("pve", TEMPLATE, 9006, "echo", ENGINE_POOL, description=_first_form(JOB))
+            [found] = host.client.clones_running("pve", TEMPLATE)
+            assert (found.upid, found.type, found.id) == (mine.upid, "qmclone", str(TEMPLATE))
+            assert host.client.clones_running("pve", 9006) == ()
+    finally:
+        _pve(made.base, "PUT", "fake/task-polls", polls=0)
+        _pve(made.base, "PUT", "fake/task-end")
+
+
+def test_a_clone_in_flight_at_a_vmid_a_record_past_its_deadline_names_is_refused_as_one(made) -> None:
+    """Review 187's finding 2: _outside lets a clone under lock pass only at a VMID a record within its deadline names.
+    Past it, another clone of the name in flight there, under the node's scope, is refused as one, nothing sent, though
+    the record's own task has long ended."""
+    _pve(made.base, "PUT", "fake/task-polls", polls=10**6)
+    _pve(made.base, "POST", f"nodes/pve/qemu/{TEMPLATE}/clone", newid=FIRST, name="delta", pool=ENGINE_POOL, full=1)
+    _lost_job(age=DEADLINES["clone"] + 60, delta={"vmid": FIRST, "upid": UPID})
+    sent = len(made.sent())
+    ran = made.deploy("delta")
+    _ok(ran, EXITS["refused"])
+    assert f'A VM named "delta" (VMID {FIRST}) is being cloned' in ran.stderr, ran.stderr
+    assert made.writes(sent) == []
+    _pve(made.base, "PUT", "fake/task-polls", polls=0)
+    _pve(made.base, "PUT", "fake/task-end")
 
 
 @contextlib.contextmanager
@@ -1192,6 +1329,8 @@ def test_a_clone_still_running_past_its_deadline_is_never_cloned_over(pooled, en
     ran = pooled.deploy("delta")
     _ok(ran, EXITS["refused"])
     assert f"VMID {FIRST}, and no VM joined the pool {ENGINE_POOL} there within its clone's deadline" in ran.stderr
+    way = "run this again: the VM it made there" if end == "lost" else "delete that VM in Proxmox where it is delta"
+    assert way in ran.stderr and "5xx" not in ran.stderr, ran.stderr
     assert pooled.writes(sent) == [] and [int(each["params"]["newid"]) for each in _clones(pooled)] == [FIRST]
     _pve(pooled.base, "PUT", "fake/task-polls", polls=0)
     _pve(pooled.base, "PUT", "fake/task-end")

@@ -213,8 +213,8 @@ class Requested:
 class Lost:
     """A clone a job of this computer's that no longer runs recorded before it sent it (runs/job.py's `cloning`): the
     job's ID, the VM's name, its node and VMID, the clone's UPID ("" where its call never answered), when it was
-    recorded and the job's state (ENDED); task, the clone's Task as that record keeps it, which owns the first form
-    it left where the job is lost (owned(), §16.4)."""
+    recorded, the job's state (ENDED) and the source's VMID; task, the clone's Task as that record keeps it, which owns
+    the first form it left where the job is lost (owned(), §16.4)."""
 
     job: str
     name: str
@@ -223,6 +223,7 @@ class Lost:
     upid: str
     at: float
     state: str = "lost"
+    source: int = 0
 
     @property
     def task(self) -> Task:
@@ -233,13 +234,21 @@ ENDED = ("lost", "failed", "cancelled")  # §16.4
 SKEW = 60.0  # §16.4
 
 
+def _a_vmid(value: object) -> int | None:
+    """value where it is a VMID Proxmox gives, else None."""
+    if isinstance(value, int) and not isinstance(value, bool) and answers.LEAST_VMID <= value <= answers.MOST_VMID:
+        return value
+    return None
+
+
 def _lost(job: str, name: str, entry: object, state: str = "lost") -> Lost | None:
     """The Lost a job record's `cloning` entry for name is, None for one of no clone's form, its time among them: not
     a finite number, or later than SKEW past now."""
     if not isinstance(entry, Mapping):
         return None
-    vmid, node, upid, at = (entry.get(key) for key in ("vmid", "node", "upid", "at"))
-    if isinstance(vmid, bool) or not isinstance(vmid, int) or not answers.LEAST_VMID <= vmid <= answers.MOST_VMID:
+    node, upid, at = (entry.get(key) for key in ("node", "upid", "at"))
+    vmid, source = _a_vmid(entry.get("vmid")), _a_vmid(entry.get("source"))
+    if vmid is None or source is None:
         return None
     if not isinstance(node, str) or not checks.proxmox_name(node, "node"):
         return None
@@ -247,7 +256,7 @@ def _lost(job: str, name: str, entry: object, state: str = "lost") -> Lost | Non
         return None
     if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at > time.time() + SKEW:
         return None
-    return Lost(job, name, node, vmid, upid, float(at), state)
+    return Lost(job, name, node, vmid, upid, float(at), state, source)
 
 
 def lost_clones(host: Host, names: Sequence[str]) -> tuple[Lost, ...]:
@@ -902,9 +911,7 @@ def requested(
             )
         outside = True
         now = time.time()
-        waiting = tuple(
-            each for each in lost if each.name in new and (each.upid or now - each.at <= DEADLINES["clone"])
-        )
+        waiting = tuple(each for each in lost if each.name in new)
         if new:
             recent = [each.vmid for each in waiting if now - each.at <= DEADLINES["clone"]]
             outside, more = _outside(host, everyone, new, recent)

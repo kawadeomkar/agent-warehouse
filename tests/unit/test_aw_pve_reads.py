@@ -363,6 +363,8 @@ def test_any_other_read_status_adds_its_data_frozen(fleet) -> None:
         ("task_log", ("pve", "UPID:pve:00000001:00000000:00000000:qmstart:1:root/../x@pam:")),
         ("task_log", ("pve", "UPID:pve:00000001:00000000:00000000:qm?x:1:root@pam:")),
         ("storages", ("pve", "images&enabled=0")),
+        ("clones_running", ("../pve", 9000)),
+        ("clones_running", ("pve", 99)),
         ("permissions", ("vms",)),
         ("read", ("../version",)),
         ("read", ("nodes/pve/qemu/9010/rrddata?cf=MAX",)),

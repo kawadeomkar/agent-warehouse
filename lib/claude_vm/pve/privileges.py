@@ -124,6 +124,8 @@ CALLS = (
     # and the engine reads the tasks it made.
     Call("task_status", "GET", "/nodes/{node}/tasks/{upid}/status", "Sys.Audit", "node"),
     Call("task_log", "GET", "/nodes/{node}/tasks/{upid}/log", "Sys.Audit", "node"),
+    # §16.5
+    Call("clones_running", "GET", "/nodes/{node}/tasks", None, None),
     # A node's storages for VM disks, each listed where Datastore.Audit or Datastore.AllocateSpace is held on it
     # (pve-storage's PVE/API2/Storage/Status.pm, check_any); its bridges, each where SDN.Use or SDN.Audit is held on it
     # (pve-manager's PVE/API2/Network.pm, check_sdn_bridge): SDN.Use first, which a clone's bridge needs too.
