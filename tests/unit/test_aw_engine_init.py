@@ -147,6 +147,19 @@ EVERY = ("--storage", "local-lvm", "--bridge", "vmbr0", "--github-user", "octoca
 OTHER = "00000000-0000-4000-8000-000000000000"
 # A token's secret typed where its file is named, of the shape pveum prints, low in entropy as OTHER is.
 PASTED_SECRET = "abcdef00-0000-4000-8000-000000000000"
+# The token's secret as it is pasted where its file is named (X24 F1, review/code/H39.md 1): bare, in capitals, padded,
+# in Proxmox's API header, after the token's full ID, and with a quote, a comma, a label or a full stop.
+PASTED_FORMS = (
+    PASTED_SECRET,
+    PASTED_SECRET.upper(),
+    f" {PASTED_SECRET} ",
+    f"PVEAPIToken=ansible@pve!automation={PASTED_SECRET}",
+    f"ansible@pve!automation={PASTED_SECRET.upper()}",
+    f"{PASTED_SECRET},",
+    f"'{PASTED_SECRET}'",
+    f"secret: {PASTED_SECRET}",
+    f"{PASTED_SECRET}.",
+)
 # What init may record as made: the engine's own default names, by what each is, and nothing for a name the person
 # gave (card E19, the owner's answer of 2026-11-23 on review 28's E4.md 4); and of what the offer made (card E7, review
 # 55), a role of E1's three (engine/access.py's), and a grant of one of them to the engine's user or its token, on a
@@ -230,11 +243,11 @@ def _home() -> paths.Home:
 DRIVES = "aw drives the fleet in "
 
 
-def _init(fake: Fake, *words: str, env: dict | None = None, ssh: Path | None = None):
-    """aw init run as a person runs it, with nobody there, from the short home, the fake's refusing ssh first on PATH
-    (or ssh, a folder of the test's own): its standard error without the dispatch's line that names the fleet's
+def _init(fake: Fake, *words: str, env: dict | None = None, ssh: Path | None = None, cwd: Path | None = None):
+    """aw init run as a person runs it, with nobody there, from the short home (or cwd), the fake's refusing ssh first
+    on PATH (or ssh, a folder of the test's own): its standard error without the dispatch's line that names the fleet's
     home."""
-    ran = run_aw("init", *words, home=_home().root, env=env, first_on_path=(ssh or fake.ssh,))
+    ran = run_aw("init", *words, home=_home().root, env=env, cwd=cwd, first_on_path=(ssh or fake.ssh,))
     ran.stderr = "".join(line for line in ran.stderr.splitlines(keepends=True) if not line.startswith(DRIVES))
     _only_the_engine_s_names()
     return ran
@@ -549,18 +562,20 @@ def test_the_secret_given_two_ways_or_not_as_a_secret_is_refused_unsaid_and_noth
     folder = _init(fake, *_given(fake, secret=tmp_path))
     not_a_file = f"error: --token-secret-file names {tmp_path}, which is not a file\n"
     assert (folder.returncode, folder.stderr) == (1, not_a_file)
-    # The token's secret itself typed where its file is named (X24 F1), as pveum prints it and in capitals: it names no
-    # file, and is never said back, in any form.
     shaped = engine_init.SHAPED_AS_SECRET.format(rule=init_answer_rule("uuid"), variable=engine_init.SECRET_VARIABLE)
-    for pasted in (PASTED_SECRET, PASTED_SECRET.upper()):
+    for pasted in PASTED_FORMS:
         ran = _init(fake, *_given(fake), "--token-secret-file", pasted)
-        assert (ran.returncode, ran.stderr) == (1, f"error: {shaped}\n"), ran
-        assert PASTED_SECRET not in (ran.stdout + ran.stderr).lower(), ran
-    # A file named so is a file all the same: no path is refused for its name.
-    named = tmp_path / PASTED_SECRET
-    named.write_text("not-a-secret-of-the-fake-made-for-a-test\n")
-    ran = _init(fake, *_given(fake, secret=named))
-    assert ran.returncode == 1 and ran.stderr.startswith("error: --token-secret-file is not the 36-character"), ran
+        assert (ran.returncode, ran.stderr) == (1, f"error: {shaped}\n"), (pasted, ran)
+        assert PASTED_SECRET not in (ran.stdout + ran.stderr).lower(), (pasted, ran)
+    named = tmp_path / "named"
+    named.mkdir()
+    for pasted in PASTED_FORMS:
+        (named / pasted).write_text("not-a-secret-of-the-fake-made-for-a-test\n")
+        ran = _init(fake, *_given(fake), "--token-secret-file", pasted, cwd=named)
+        assert ran.returncode == 1 and ran.stderr.startswith("error: --token-secret-file is not the 36-character"), (
+            pasted,
+            ran,
+        )
     # None of them made a job, a folder or a file: each was refused before the run.
     assert _untouched()
 
