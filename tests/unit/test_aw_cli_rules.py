@@ -823,7 +823,11 @@ def test_a_token_file_relative_to_a_folder_whose_path_has_a_space_is_taken(home)
     spaced.mkdir()
     result = run_launcher("init", "--token-secret-file=secret", home=home, cwd=spaced, first_on_path=(on_path(home),))
     drives = f"aw drives the fleet in {paths.home(REPO).root}, which {paths.VARIABLE} names\n"
-    said = f"error: --token-secret-file names {spaced / 'secret'}, which is not a file\n"
+    said = (
+        "error: --token-secret-file names no file, and the path typed is not said, in case it is the token's secret"
+        " pasted in its place: put the secret in a file only you can read and give that file's path, or export"
+        " AGENT_WAREHOUSE_TOKEN_SECRET\n"
+    )
     assert (result.returncode, result.stdout, result.stderr) == (1, "", drives + said)
     assert not paths.fleet_dir(paths.home(REPO)).exists()
     # The file there, it is read: the run goes on to what it lacks, the host's address, and writes nothing.
