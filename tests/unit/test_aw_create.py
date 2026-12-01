@@ -591,6 +591,21 @@ def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(mad
     assert made.filed() == filed
 
 
+def test_a_person_s_capital_tag_its_template_passes_on_is_sent_back_as_it_was_beside_the_label(made) -> None:
+    """Review 186's medium 2: a person's tag with a capital, which a case-sensitive tag style keeps and a clone takes
+    from its template, is sent back as it was beside the label, never a ValueError; the label alone is the engine's
+    lowercase tag."""
+    _pve(made.base, "PUT", f"nodes/pve/qemu/{TEMPLATE}/config", tags="Prod", **{"fake-verbatim-tags": 1})
+    made.stand_in("one", FIRST)
+    _ok(made.deploy("delta"))
+    tags = [
+        entry["params"]["tags"]
+        for entry in made.sent()
+        if entry["path"].endswith(f"/qemu/{FIRST}/config") and "tags" in entry["params"]
+    ]
+    assert tags == ["Prod,agent-warehouse"], tags
+
+
 def test_a_vm_no_key_and_no_password_would_reach_is_refused_before_anything_is_sent(made) -> None:
     (made.home / ".ssh" / "id_ed25519.pub").unlink()
     sent = len(made.sent())

@@ -272,6 +272,30 @@ def test_a_save_that_fails_keeps_the_vm_and_resumes_remote_control(fake, stand, 
     _fed(heard)
 
 
+def test_a_stop_whose_task_ended_403_after_the_save_resumes_remote_control_and_says_the_refusal(
+    fake, stand, job, heard, tmp_path
+):
+    """Review 186's medium 1: the stop after a save, its task ended with a 403's words, ended refused (Denied, one of
+    client.TASK_ENDED), its end read: the VM still runs, so Remote Control, paused for the save, is started again,
+    and the refusal is said, never that the stop's end could not be read."""
+    alpha = stand.on(ALPHA, "alpha")
+    _sessions(alpha.home)
+    refused = f"403 Permission check failed (/vms/{ALPHA}, VM.PowerMgmt)"
+    _pve(fake.base, "PUT", "fake/task-fail", type="qmstop", error=refused)
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved") == EXITS["failed"], _ends(heard)
+    assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running"
+    assert _systemctl(alpha) == [
+        ("stop", UNITS[0], True),
+        ("stop", UNITS[1], True),
+        ("start", UNITS[1], True),
+        ("start", UNITS[0], True),
+    ]
+    [(_, text, outcome)] = _ends(heard)
+    assert outcome == "failed" and f"VM.PowerMgmt on /vms/{ALPHA}" in text, text
+    said = _reports(heard)
+    assert destroy.STOP_UNKNOWN not in said + text and "Could not start Remote Control again" not in said, said
+
+
 def test_a_stopped_vm_started_for_its_save_is_stopped_again_when_kept_the_listing_lagging(
     fake, stand, job, heard, tmp_path
 ):

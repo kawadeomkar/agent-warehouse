@@ -111,9 +111,11 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
 - **Held before anything is sent.** Every name and ID that goes into a path is held to the form Proxmox gives it (a
   node, a pool, a VMID from 100, a UPID, an ACL path, a network card, a path below the API with no `.` or `..` part
   and no query), so that none can reach another path or a query; so is every value a write sends (a VM's name, a disk
-  and its size, a tag, lowercase alone, since Proxmox reads a tag back lowercased under the datacenter's default tag
-  style, so a tag the engine writes is the one it reads back; a digest, `DIGEST`, exactly 40 lowercase hex characters,
-  the schema's `maxLength: 40`, which `answers.config` reads a configuration's by too).
+  and its size, a tag in Proxmox's own format, `PVE_TAG`, either case, so that a person's tag a VM carries, which a
+  case-sensitive tag style keeps as written, is sent back as it was; a digest, `DIGEST`, exactly 40 lowercase hex characters,
+  the schema's `maxLength: 40`, which `answers.config` reads a configuration's by too). The engine's own tag (the
+  setting `vm_label`, which `record.label` holds, and a build VM's) is `TAG`, lowercase alone, since Proxmox reads a
+  tag back lowercased under the datacenter's default tag style, so a tag the engine writes is the one it reads back.
 - **The writes, each sent once.** The transport sends no request but a `GET` twice, and one that left with no answer is
   its `Unknown`, passed as it is: a workflow settles it by reading the VM again, never by sending the write again.
   `clone(node, source, newid, name, pool, full, storage, description)` clones into the pool, a full clone by default,
@@ -194,8 +196,10 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `community.proxmox` takes it: its worker logged a warning and went on (a person's template with `iothread` on another
   controller logs one at its start). Its status then holds how many (`warnings`) and the last lines of its log
   (`lines`), for the workflow to say. A task still running at the deadline is `TaskTimedOut`; one that ended otherwise
-  is `Exists`, `Locked`, `DigestMismatch` or `Denied` as above, else `TaskFailed` with Proxmox's error and the last lines of its log, each one line
-  of plain text. The log is read once the task has ended, each page held to what is left of the same deadline and
+  is `Exists`, `Locked`, `DigestMismatch` or `Denied` as above, else `TaskFailed` with Proxmox's error and the last
+  lines of its log, each one line of plain text. `TASK_ENDED` names those five, every refusal `follow` reads from a task's
+  end: a workflow that tells a task that ended, refused, from one whose end is not known (`destroy`'s deletion, its
+  stop's paused units and its start's, `golden`'s build VM) takes `TASK_ENDED` for the first, never a list of its own. The log is read once the task has ended, each page held to what is left of the same deadline and
   `stop` read before it, and it never decides the outcome: the task's end is Proxmox's answer, already read, and its
   lines a courtesy. Where they cannot be read in that time, a read of them fails, or the run stops, a success is
   returned with no lines, and a failure is `TaskFailed` with none, whatever stopped the read; lines read before then
@@ -470,7 +474,8 @@ its request log; two `edit_config` calls that both land, and a writer that alway
 source's; each refusal where experiment 6's host said it - a start and a resize of a VM a backup holds `Locked` from
 their task, a resize whose digest went stale by its task's end `DigestMismatch`, one by a token without
 `Datastore.AllocateSpace` `Denied` from its task with the path and the privilege, a clone's UPID naming its source
-and its `Task` the new VM, a tag with a capital and a digest of 41 characters refused with nothing sent, and the host's
+and its `Task` the new VM, a tag of the engine's with a capital refused and a person's sent back as it was, a digest of
+41 characters refused with nothing sent, and the host's
 words for a pool, a VM and a history that are not there and for a start of a running VM (`test_aw_pve_reads.py`); a clone whose answer a tunnel of the test's own cuts, `Unknown` with one request in the fake's log; a failed
 task with its log, one that ended with warnings a success with its warnings' lines (the fake's `task-warn`), one past
 its deadline, each poll held to what is left of it; a log that cannot be read once its task ended - each of the
