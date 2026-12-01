@@ -113,7 +113,7 @@ KINDS = {"ca": "its CA", "node": "the node's own certificate"}
 class Host:
     """What the certificate's step knows of a host: its name, the address and port its API is reached at, and what it
     keeps now - its anchor's text (None for none), the anchor's kind and the fingerprint recorded beside it - with this
-    computer's setting tls_ca_file, read only where it keeps no anchor."""
+    computer's setting tls_ca_file, read only where it keeps no anchor; filed, whether a host.yml holds the address."""
 
     name: str
     address: str
@@ -122,6 +122,7 @@ class Host:
     trust_kind: str | None = None
     fingerprint: str = ""
     tls_ca_file: str | None = None
+    filed: bool = True
 
     @classmethod
     def of(cls, name: str, fields: hosts.HostFile, anchor: str | None, tls_ca_file: str | None = None) -> Host:
@@ -154,8 +155,11 @@ class Host:
         return f"{hosts.HOSTS_REL}/{self.name}/{hosts.ANCHOR}"
 
     @property
-    def host_file_said(self) -> str:
-        return f"{hosts.HOSTS_REL}/{self.name}/{hosts.HOST_FILE}"
+    def address_said(self) -> str:
+        """Where the address a refusal asks to be checked is: the host's host.yml, or the address given, with none."""
+        if not self.filed:
+            return f"the address given, {self.address}"
+        return f"the address in {hosts.HOSTS_REL}/{self.name}/{hosts.HOST_FILE}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -390,7 +394,7 @@ async def _found(host: Host, read: Read | None, no_ssh: str) -> _Found | Refusal
         if not shown["fingerprint"]:
             return Refusal(
                 f"https://{host.endpoint} presented no certificate to read ({one_line(shown['why'], 200)}), and"
-                f" {no_ssh}: nothing was sent with the token. Check the address in {host.host_file_said}, and that"
+                f" {no_ssh}: nothing was sent with the token. Check {host.address_said}, and that"
                 " the host is up"
             )
         kept = (
@@ -416,15 +420,15 @@ async def _found(host: Host, read: Read | None, no_ssh: str) -> _Found | Refusal
     if not presented["fingerprint"]:
         return Refusal(
             f"https://{host.endpoint} presented no certificate to read ({one_line(presented['why'], 200)}), so nothing"
-            f" shows that the Proxmox host answers there, and nothing was sent with the token. Check the address in"
-            f" {host.host_file_said}, and that the host is up",
+            f" shows that the Proxmox host answers there, and nothing was sent with the token. Check"
+            f" {host.address_said}, and that the host is up",
             impostor=True,
         )
     if not (presented["host"] or (own != "" and presented["fingerprint"] == pem_fingerprint(own))):
         return Refusal(
             f"https://{host.endpoint} presents a certificate (SHA-256 {presented['fingerprint']}) that is none of the"
             f" host's, as root SSH to {host.address} reads them, so something other than the Proxmox host answers"
-            f" there, and nothing was sent with the token. Check the address in {host.host_file_said}, and what"
+            f" there, and nothing was sent with the token. Check {host.address_said}, and what"
             " answers at it",
             impostor=True,
         )

@@ -2163,7 +2163,7 @@ async def _the_host(
     if fields is not None:
         host = certificate.Host.of(name, dataclasses.replace(fields, address=address), state.anchor, tls_ca_file)
     else:
-        host = certificate.Host(name=name, address=address, tls_ca_file=tls_ca_file)
+        host = certificate.Host(name=name, address=address, tls_ca_file=tls_ca_file, filed=False)
     reader = root_ssh
     if reader is None and job is not None:
         reader = _root_ssh(job, address, fields, found.values, environ)
