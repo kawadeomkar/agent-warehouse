@@ -564,13 +564,16 @@ it reaches the person, is the owner's to ask for.
 
 On macOS with Python 3.14 the watch does not see a child `start` made, which asyncio started (C28's CI runs). There
 asyncio, with no pidfd, watches each child from a thread of its own (`_ThreadedChildWatcher`), which waits for its end
-with `waitid` and then has the loop reap it with `waitpid`; once that thread has woken on the stop, `waitid` and
-`WNOWAIT` read the stop at one look at most, often none, and none after, though the child stays stopped. Which call
-takes it is not pinned: a thread's `waitid` alone beside a `subprocess` child took nothing. `route.py`'s `ssh`, which
+with `waitid(WEXITED | WNOWAIT)` and then has the loop's thread reap it with `waitpid(pid, 0)`. macOS's `waitid` wakes
+that thread on a stop too, so the loop's thread is handed a reap of a child that has not ended; from then `waitid` and
+`WNOWAIT` read the stop at one look at most, often none, though the child stays stopped. Whether that `waitpid` holds
+the loop's thread until the child ends, and so every timer of the run's with it, is read from asyncio's code and not
+yet seen in a run; a thread's `waitid` alone beside a `subprocess` child took nothing. `route.py`'s `ssh`, which
 `subprocess` starts, is read at every look, and on Linux asyncio watches through a pidfd and takes nothing. So there a
-question the runner's `ssh` asks waits stopped and silent until the runner's 20 seconds to say anything end it, or a
-Ctrl-C does, and fails as a silence, as the reader in a group of its own does above. The tests say it in
-`aw_kit.py`'s marks ([§11.1](../testing.md#111-unit--just-test-unit)).
+question the runner's `ssh` asks waits stopped and unsaid until a bound or a Ctrl-C ends it, and fails as a silence, as
+the reader in a group of its own does above; where the loop's thread is held, only a second Ctrl-C, a hangup or a
+SIGTERM, whose handler ends the tree, ends it. The tests say it in `aw_kit.py`'s marks
+([§11.1](../testing.md#111-unit--just-test-unit)).
 
 **Nothing holds the process once its record is written.** The engine's blocking calls (`asyncio.to_thread`, a
 `run_in_executor` of the default) run on the ladder's own executor, the loop's default: each call on a daemon thread of
