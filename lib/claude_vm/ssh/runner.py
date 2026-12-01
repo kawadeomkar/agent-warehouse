@@ -42,10 +42,10 @@ one for the whole, a deadline, and a time to say anything at all, and, where the
 its standard error is kept to a fixed size; on a breach its group is killed. `hold` starts the same command line and
 keeps it, its standard input open for a line written later and bytes after it, and its output read while it runs: the
 sign-ins' children, a helper call's where sudo is handed a password, and a save's tar, whose output is read as bytes
-(`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of its own whose far end is the
-command `sleep` for the caller's deadline, so that where the run that holds it was killed and could end it no more it
-ends by itself, once its deadline has passed and the connections through it have closed; nothing is recorded on the
-machine.
+(`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of its own whose far end is `cat`
+on a standard input the run holds open and never writes, bounded by `timeout` for the caller's deadline, so that it
+ends on both sides the moment the run ends, however it ends, and at its deadline where the connection outlives the run;
+nothing is recorded on the machine.
 `ansible_vars` gives layer 1's Ansible child the same options, so that its `ssh`, `sftp` and `scp` ride the same master.
 Every string a result holds is made plain (`text.plain_text`).
 
@@ -212,6 +212,7 @@ _ROUTED_FROM_SAID = {
 
 # The longest a forward is held, in seconds: a sign-in's wait on a person, a few minutes, well within it.
 FORWARD_MOST = 24 * 60 * 60
+NO_INPUT = "a forward takes no input: its standard input is held open and never written, and nothing was sent"
 
 # The way out of a refused setting of the Proxmox host's: where the new engine keeps each one.
 HOST_WAY_OUT = (
@@ -680,17 +681,15 @@ def bounded(command: Sequence[str], seconds: float) -> list[str]:
 
 
 def _far_end(seconds: object) -> list[str]:
-    """What a forward runs at its far end: sleep for seconds, rounded up, so that the local end, ended at seconds, ends
-    it first, and the far end ends it where nothing here can."""
+    """What a forward runs at its far end: cat on the standard input the run holds, bounded by seconds (bounded)."""
     if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not 0 < seconds <= FORWARD_MOST:
         raise Refused(f"a forward's deadline is a number of seconds, more than 0 and at most {FORWARD_MOST}")
-    return ["sleep", str(math.ceil(seconds))]
+    return bounded(["cat"], seconds)
 
 
 def forward_argv(target: Target, specs: Sequence[str], seconds: float) -> list[str]:
     """The command line of a forward to target for seconds: ssh, a forward's options, each of specs as one -L, and the
-    far end's command, sleep for seconds, which ends the forward by itself where the run that held it was killed, once
-    the connections through it have closed."""
+    far end's command (_far_end), which ends the forward on both sides once the run's end closes its standard input."""
     if isinstance(specs, (str, bytes)) or not isinstance(specs, Sequence) or not specs:
         raise Refused("a forward is given one -L spec or more")
     for spec in specs:
@@ -1253,6 +1252,20 @@ class Held:
         return _result(self.process, self._output, said, timed_out=self._timed_out)
 
 
+class Forwarded(Held):
+    """A held forward (forward): its standard input a pipe held open and never written, whose end its far end reads;
+    send, write and feed refused."""
+
+    async def send(self, line: str | Secret) -> None:
+        raise Refused(NO_INPUT)
+
+    async def write(self, data: bytes) -> None:
+        raise Refused(NO_INPUT)
+
+    async def feed(self, given: Input) -> None:
+        raise Refused(NO_INPUT)
+
+
 def _deadline(deadline: object) -> None:
     if deadline is not None and (
         not isinstance(deadline, (int, float)) or isinstance(deadline, bool) or not 0 < deadline < math.inf
@@ -1260,7 +1273,7 @@ def _deadline(deadline: object) -> None:
         raise Refused("a held child's deadline is a finite number of seconds, more than 0, or none")
 
 
-async def _held(
+async def _held[H: Held](
     job: Job,
     words: list[str],
     stdin: object,
@@ -1268,7 +1281,8 @@ async def _held(
     env: Mapping[str, str],
     started: Callable[[Process], None] | None,
     deadline: float | None,
-) -> Held:
+    kind: type[H],
+) -> H:
     import asyncio
 
     if not isinstance(limits, Limits):
@@ -1279,7 +1293,7 @@ async def _held(
     try:
         if started is not None:
             started(process)
-        return Held(process, limits, deadline)
+        return kind(process, limits, deadline)
     except BaseException:
         _kill(process)
         await _reaped(process)
@@ -1302,7 +1316,7 @@ async def hold(
 
     _deadline(deadline)
     words = argv(target, command if deadline is None else bounded(command, deadline))
-    return await _held(job, words, asyncio.subprocess.PIPE, limits, env, started, deadline)
+    return await _held(job, words, asyncio.subprocess.PIPE, limits, env, started, deadline, Held)
 
 
 async def forward(
@@ -1313,14 +1327,11 @@ async def forward(
     started: Callable[[Process], None] | None = None,
     *,
     deadline: float,
-) -> Held:
-    """A held ssh to target with each of specs as a -L, ExitOnForwardFailure=yes, made as a connection of its own
-    (ControlPath=none), since a forward asked of a shared master would outlive the run on it. It is ended at deadline
-    seconds, which a forward requires, by its caller or at the run's end; and its far end is sleep for deadline, so that
-    where the run was killed and nothing here can end it, it ends by itself once its deadline has passed and the
-    connections through it have closed: ssh ends once its command has and no forwarded connection is open. Its standard
-    input is /dev/null: nothing is sent to it."""
+) -> Forwarded:
+    """A held ssh to target with each of specs as a -L (forward_argv), a connection of its own, ended at deadline
+    seconds, which a forward requires, by its caller or at the run's end; its standard input a pipe the Forwarded holds
+    and never writes, so that its far end ends with the run however the run ends (§16.6)."""
     import asyncio
 
     words = forward_argv(target, specs, deadline)
-    return await _held(job, words, asyncio.subprocess.DEVNULL, LIMITS, env, started, deadline)
+    return await _held(job, words, asyncio.subprocess.PIPE, LIMITS, env, started, deadline, Forwarded)
