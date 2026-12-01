@@ -796,6 +796,41 @@ with nothing of the flow left on the machine, the code in no event, record or te
 detached run whose text log holds no code, `due`'s gates and the login it leaves unchecked, and a private repository
 cloned after the sign-in.
 
+**Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
+as the machine's user, for as long as the person takes; nothing waits on the machine once that child is gone, and
+nothing is written there for a sign-in: no pipe, no pidfile, no record of the run (experiment X26). `start(ctx)` finds
+`claude` where today's role does (`bash -lc 'command -v claude'`, an absolute path, since `shlex.join` would quote a
+`~`), and holds, through B3's `hold`, `env BROWSER=/usr/local/bin/aw-signin-page bash -c 'exec "$@" < <(exec
+2>/dev/null; cat; kill -TERM 0)' aw-claude-signin <claude> auth login`. The wrapper is one constant, with nothing in it
+from the machine or the person: Claude Code 2.1.333 with no terminal does not end when its channel does, and `sshd`
+runs a command of a session with no terminal as the leader of its own process group, so the process substitution,
+which alone holds the channel's input, reads its end however the channel ends - the input closed, the `ssh` ended, the
+run killed, the connection lost - and `kill -TERM 0` ends the whole group, claude, the `BROWSER` it started and the
+substitution; `exec 2>/dev/null` keeps the substitution off the channel's error stream, so an attempt that ends by
+itself keeps its own exit status. The group is the record: no pid is read or kept. claude starts its `BROWSER` with its
+output on `/dev/null`, and with none it prints only a short page with no port, so the system play puts a page writer
+at `/usr/local/bin/aw-signin-page` once, root's, mode 0755, under common's part (`PAGE_WRITER`, two lines that print
+the page they are handed on a line of their own to `/proc/$PPID/fd/1`, claude's own output, after its prompt, which has
+no newline). claude's output is read by bytes, 64 KiB of it kept, so that the prompt is never a line cut short:
+`pages()` takes the short page, the paste's, and the full one, whose `redirect_uri` gives the callback's port (1 to
+65535, from the full page alone), each held to `claude_code_login_page_pattern` (`PAGE_PATTERN`, held equal to the
+role's) and one plain URL; a page that is not Claude's is never offered, and with no full page the paste alone is. The
+attempt is then `waiting`, a `Signin` value with its ID, the machine's identity, the state (`starting`, `waiting`,
+`signed_in`, `cancelled`, `failed`), the pages and the port, and why, never the code. `complete(attempt, code)` writes
+the code, a `Secret` read hidden by the caller, as one line to the child's standard input by `Held.send`, which alone
+reveals it; a line on standard error after it while claude still runs, a second later, is claude asking for the whole
+code again (`That doesn't look like the full code ...` since 2.1.333, `Invalid code ...` before: never keyed on the
+words), asked once more and then the attempt's end. The outcome is the child's exit status through the wrapper - 0
+signed in, once the probe reads the credentials file there (F2's `claude` part); 1 refused, claude's words quoted
+through `plain_text` on one line; 143 ended - read once its output and error are read to their end. `outcome(attempt)`
+waits for the child to end by itself, as it does once the browser's return reaches claude's own callback through
+F17's forward. `end(attempt)` closes the child's standard input, gives the wrapper a few seconds, then ends the local
+`ssh` (B3's `end`); a Ctrl-C, the run's end and a killed run end the child just the same, through C2's registry or the
+kernel's close of its pipe, and the wrapper ends claude on the machine. Two sign-ins of one machine never overlap (G12's
+queue, the machine's lock), so no rule is kept for an earlier attempt still waiting. `tests/unit/test_aw_signin_claude.py`
+carries `test_claude_login.py`'s cases that are the problem's own against F38's stand-in claude, which, like 2.1.333,
+does not end at its input's end, on stand-in machines whose `ssh` runs a command as `sshd` does (F39).
+
 **A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
 `common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
 listed form, and leave every other line, so the list only adds and a key that is on a machine and not in the list stays.
