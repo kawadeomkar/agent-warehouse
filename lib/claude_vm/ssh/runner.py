@@ -942,7 +942,7 @@ async def _send(stream: StreamWriter | None, given: Input) -> None:
 class _Said:
     """A child's standard error read to its end, so it never blocks on a full pipe: its first most bytes kept, each
     line of them given by next() as it comes, plain, the line that reaches most cut there; kept() what was kept,
-    plain."""
+    plain and stripped."""
 
     def __init__(self, stream: StreamReader | None, most: int) -> None:
         import asyncio
@@ -1257,8 +1257,10 @@ class Held:
             await self._ending()
 
     async def errors(self) -> AsyncIterator[str]:
-        """What the child says on its standard error, a line at a time while it runs, plain: of its first Limits.said
-        bytes, which result()'s said keeps whole, the line that reaches that bound cut there; to its end."""
+        """What the child says on its standard error, a line at a time, plain, from its start, those not yet read
+        first: of its first Limits.said bytes, the line that reaches that bound cut there; result()'s said is their
+        join, stripped. It runs to the stream's end, which result() ends SAID_GRACE after the child: read it beside
+        result(), not before it."""
         while (line := await self._said.next()) is not None:
             yield line
 

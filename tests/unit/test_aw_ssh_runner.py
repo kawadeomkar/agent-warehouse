@@ -1615,16 +1615,26 @@ def test_a_held_child_past_its_deadline_is_ended(tmp_path, stand_in, made) -> No
     _gone(marker)
 
 
-# A command on a stand-in machine that says two lines on its standard error a second apart, the file `two` made just
-# before the second, then waits for a line, says a third, waits for one more and prints its last.
+# A command on a stand-in machine that says two lines on its standard error a second apart or more, the second once
+# the file read-one is made, which the test makes once it has read the first (a minute at most), then waits for a line,
+# says a third, waits for one more and prints its last.
 TWO_APART = (
-    "printf 'one\\n' >&2; sleep 1; : > two; printf 'two\\n' >&2; read -r code;"
-    " printf 'asked again\\n' >&2; read -r code; printf 'done\\n'"
+    "printf 'one\\n' >&2; sleep 1; i=0; while [ ! -e read-one ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done;"
+    " printf 'two\\n' >&2; read -r code; printf 'asked again\\n' >&2; read -r code; printf 'done\\n'"
 )
-# One that says past BYTES.said on its standard error, with an escape sequence, then prints its last: 17 bytes kept of
-# its first two lines, 47 of its third, and nothing of its fourth.
+# One that says past BYTES.said on its standard error, with an escape sequence, then waits for a line, says one more
+# and prints its last: 17 bytes kept of its first two lines, 47 of its third, and nothing of its fourth.
 PAST_SAID = (
-    "printf 'one\\n\\033[31mred\\033[0m\\n' >&2; printf '%0100d\\n' 0 >&2; printf 'late\\n' >&2; printf 'done\\n'"
+    "printf 'one\\n\\033[31mred\\033[0m\\n' >&2; printf '%0100d\\n' 0 >&2; read -r go; printf 'late\\n' >&2;"
+    " printf 'done\\n'"
+)
+# One that says a line and a part line on its standard error and leaves a process in a session of its own, its words
+# marked, that holds the command's standard error open past its end, to the file released (a minute at most); the
+# command prints its last once that process has made the file named apart in its session.
+OUTLIVES = (
+    "printf 'one\\ntw' >&2; python3 -c \"import os, time; os.setsid(); open('{apart}', 'w').close();"
+    " any(os.path.exists('released') or time.sleep(0.1) for _ in range(600))\" {marker} </dev/null >/dev/null &"
+    " i=0; while [ ! -e {apart} ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; printf 'done\\n'"
 )
 
 
@@ -1633,19 +1643,29 @@ def _next(errors, seconds: float = 30):
     return asyncio.wait_for(errors.__anext__(), seconds)
 
 
+async def _all(errors, seconds: float = 30) -> list[str]:
+    """Every line errors() has left, waited for seconds at most."""
+
+    async def read() -> list[str]:
+        return [line async for line in errors]
+
+    return await asyncio.wait_for(read(), seconds)
+
+
 def test_a_held_child_s_standard_error_is_read_a_line_at_a_time_while_it_runs(tmp_path, engine_guard, made) -> None:
     """Claude Code asks its second question on its standard error after a line was sent, with the child still running,
     and gh prints its device code there (X26 sections 3 and 5): on a stand-in machine each line is read as it is said,
-    before the next and before the child ends; the end's said is every line, read or not; no Secret sent is kept."""
+    the next said only once it was read, before the child ends; the end's said is every line, read or not; errors()
+    read again gives nothing more; no Secret sent is kept."""
     alpha = _alpha(tmp_path, engine_guard)
 
-    async def held() -> tuple[list[str], list[bool], bool, list[str], runner.Result]:
+    async def held() -> tuple[list[str], list[bool], list[str], list[str], runner.Result]:
         target = aw_machine.target(alpha)
         child = await runner.hold(made, target, ["sh", "-c", TWO_APART], dict(os.environ), deadline=60)
         try:
             errors = child.errors()
             read, running = [await _next(errors)], [child.process.returncode is None]
-            before_two = not (alpha.home / "two").exists()
+            (alpha.home / "read-one").touch()
             read.append(await _next(errors))
             running.append(child.process.returncode is None)
             await child.send(Secret(CANARY))
@@ -1653,33 +1673,40 @@ def test_a_held_child_s_standard_error_is_read_a_line_at_a_time_while_it_runs(tm
             running.append(child.process.returncode is None)
             await child.send("whole")
             result = await asyncio.wait_for(child.result(), 30)
-            return read, running, before_two, [line async for line in errors], result
+            return read, running, await _all(errors), await _all(child.errors()), result
         finally:
             await child.end()
 
-    read, running, before_two, rest, result = asyncio.run(held())
-    assert (read, running, before_two, rest) == (["one", "two", "asked again"], [True, True, True], True, [])
+    read, running, rest, again, result = asyncio.run(held())
+    assert (read, running, rest, again) == (["one", "two", "asked again"], [True, True, True], [], [])
     assert result == runner.Done(0, ("done",), "one\ntwo\nasked again"), result
     assert CANARY not in repr(result)
     assert searched_for([CANARY], alpha.directory) == []
 
 
 def test_a_held_child_s_standard_error_is_kept_to_its_bound_as_a_call_keeps_it(tmp_path, engine_guard, made) -> None:
-    """The lines given are those of the bytes said keeps, plain: the line that reaches the bound cut there, as a call's
-    said is, and nothing after it; the end's said the same bounded text a bounded call gives."""
+    """The lines given are those of the bytes said keeps, plain: the line that reaches the bound cut there and given at
+    once, with the child still running, as a call's said is cut, and nothing after it; the end's said the same bounded
+    text a bounded call gives."""
     alpha = _alpha(tmp_path, engine_guard)
     kept = "one\nred\n" + "0" * 47
 
-    async def held() -> tuple[list[str], runner.Result]:
+    async def held() -> tuple[list[str], list[str], list[str], runner.Result]:
         target = aw_machine.target(alpha)
         child = await runner.hold(made, target, ["sh", "-c", PAST_SAID], dict(os.environ), deadline=60, limits=BYTES)
         try:
-            return [line async for line in child.errors()], await asyncio.wait_for(child.result(), 30)
+            errors = child.errors()
+            read = [await _next(errors) for _ in range(3)]
+            await child.send("go")
+            rest = await _all(errors)
+            result = await asyncio.wait_for(child.result(), 30)
+            return read, rest, await _all(child.errors()), result
         finally:
             await child.end()
 
-    read, result = asyncio.run(held())
-    assert (read, result) == (["one", "red", "0" * 47], runner.Done(0, ("done",), kept)), (read, result)
+    read, rest, again, result = asyncio.run(held())
+    assert (read, rest, again) == (["one", "red", "0" * 47], [], []), (read, rest, again)
+    assert result == runner.Done(0, ("done",), kept), result
     assert _run(made, aw_machine.target(alpha), ["sh", "-c", PAST_SAID], limits=BYTES) == result
 
 
@@ -1689,11 +1716,43 @@ def test_a_held_child_that_says_nothing_on_its_standard_error_gives_no_line(tmp_
     async def held() -> tuple[list[str], runner.Result]:
         child = await runner.hold(made, aw_machine.target(alpha), ["printf", "done\\n"], dict(os.environ), deadline=60)
         try:
-            return [line async for line in child.errors()], await asyncio.wait_for(child.result(), 30)
+            return await _all(child.errors()), await asyncio.wait_for(child.result(), 30)
         finally:
             await child.end()
 
     assert asyncio.run(held()) == ([], runner.Done(0, ("done",), ""))
+
+
+def test_standard_error_held_open_past_the_command_s_end_gives_what_was_kept_by_then(
+    tmp_path, engine_guard, made
+) -> None:
+    """A process in a session of its own may hold a command's standard error open past the command's end: SAID_GRACE
+    after the command, said is what was kept by then, a part line with it, for a call and a held child alike, and
+    errors() gave the same lines, so that no line errors() gave is missing from the result (§16.6)."""
+    alpha = _alpha(tmp_path, engine_guard)
+    marker = _marker()
+    command = ["sh", "-c", OUTLIVES.format(marker=marker, apart="held-apart")]
+
+    async def held() -> tuple[list[str], runner.Result]:
+        child = await runner.hold(made, aw_machine.target(alpha), command, dict(os.environ), deadline=60)
+        try:
+            errors = child.errors()
+            first = await _next(errors)
+            result = await asyncio.wait_for(child.result(), 30)
+            return [first, *await _all(errors)], result
+        finally:
+            await child.end()
+
+    try:
+        read, result = asyncio.run(held())
+        ran = _run(made, aw_machine.target(alpha), ["sh", "-c", OUTLIVES.format(marker=marker, apart="run-apart")])
+        holding = len(_by_argv(marker))
+    finally:
+        (alpha.home / "released").touch()
+    _gone(marker)
+    assert holding == 2, "both processes holding standard error outlived their commands"
+    assert (read, result) == (["one", "tw"], runner.Done(0, ("done",), "one\ntw")), (read, result)
+    assert ran == result, ran
 
 
 def test_a_forward_is_held_on_a_pipe_until_its_end_and_takes_no_input(tmp_path, stand_in, made) -> None:
