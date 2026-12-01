@@ -1820,6 +1820,19 @@ def test_the_host_s_address_and_its_token_are_asked_first_and_a_host_nothing_ans
     assert _files() == files
 
 
+def test_a_host_with_no_files_yet_that_nothing_answers_is_refused_naming_the_address_given(fake, secret_file) -> None:
+    """X48's X1: before init has written a host's files, its refusal asked for the address to be checked in
+    fleet/hosts/pve/host.yml, which it never wrote. It names the address given, and writes nothing."""
+    files = _files()
+    ran = _init(fake, "--no-prompt", "--address", "127.0.0.1", "--token-secret-file", str(secret_file))
+    assert ran.returncode == 1, ran
+    [refused] = [line for line in ran.stderr.splitlines() if line.startswith("error: ")]
+    assert refused.startswith("error: https://127.0.0.1:8006 presented no certificate to read ("), refused
+    assert refused.endswith("Check the address given, 127.0.0.1, and that the host is up"), refused
+    assert HOST_FILE not in ran.stdout + ran.stderr
+    assert _files() == files
+
+
 def test_init_in_the_background_of_its_terminal_is_a_run_with_nobody_there_and_ends(fake) -> None:
     # Review 54, E5.md 2: aw init & at a terminal. Standard input is a terminal whose foreground the run is not, which
     # runs/ask.py's terminal() takes for nobody to ask, and init decides by it too: E4's run, its words unchanged,
