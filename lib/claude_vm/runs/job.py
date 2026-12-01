@@ -112,6 +112,7 @@ FIELDS = (
 
 # What only `create` writes: the job's ID, and the run's process and start, which a person reads and `cancel` signals.
 CREATED = ("id", "pid", "started")
+OWN_WRITER = ("cloning",)  # §16.8
 
 # The jobs this process made, by their folder's real path, each with the descriptor that holds its lock: only the
 # process that made a job emits its events or drops it, and `state` reads its own job from what it holds, a shortcut
@@ -277,11 +278,14 @@ class Job:
 
     def update(self, **fields: object) -> dict:
         """fields written into the record, and the record as written. Every string is made plain, and a Secret is
-        refused before anything is written; the fields `create` alone writes are refused; a job whose record is gone
-        or is no record raises `Gone`, and any other error reading it is raised as itself."""
+        refused before anything is written; the fields `create` alone writes, or one method alone (OWN_WRITER), are
+        refused; a job whose record is gone or is no record raises `Gone`, any other error reading it as itself."""
         fixed = sorted(name for name in fields if name in CREATED)
         if fixed:
             raise ValueError(f"a job's {', '.join(fixed)} is written by create alone, never changed")
+        own = sorted(name for name in fields if name in OWN_WRITER)
+        if own:
+            raise ValueError(f"a job's {', '.join(own)} is written by Job.{own[0]} alone, never by update")
         unknown = sorted(name for name in fields if name not in FIELDS)
         if unknown:
             raise ValueError(f"a job's record has no field {', '.join(unknown)} that may be written")
@@ -309,6 +313,22 @@ class Job:
             same = isinstance(before, dict) and before.get("vmid") == vmid and before.get("node") == node
             at = before.get("at") if same and isinstance(before, dict) else time.time()
             entries[name] = {"vmid": vmid, "node": node, "upid": upid, "at": at}
+            return {**record, "cloning": entries}
+
+        return self._change(change)
+
+    def uncloned(self, name: str, vmid: int) -> dict:
+        """The clone of the VM name taken out of this run's record (`cloning`) where it names vmid, as one Proxmox
+        refused, so that nothing was sent; the record as written. Only the run that made the job writes it."""
+        if self._held_here() is None:
+            raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
+
+        def change(record: dict) -> dict:
+            kept = record.get("cloning")
+            entries = dict(kept) if isinstance(kept, dict) else {}
+            before = entries.get(name)
+            if isinstance(before, dict) and before.get("vmid") == vmid:
+                del entries[name]
             return {**record, "cloning": entries}
 
         return self._change(change)
