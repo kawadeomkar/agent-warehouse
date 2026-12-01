@@ -459,8 +459,25 @@ value of a vaulted file, a secret or not, is registered there. The callback's ow
 recap's count names, a fault's fields) are never masked, so a registered value as short as a letter leaves every event
 readable and the recap's counts whole. Where the masking fails, the string is written as `$REDACTED$` alone, and the
 failure is said once, a `fault` of the hook `mask_secrets` the reader says as its own sentence, never as a run with no
-recap. A string past 256 KiB keeps its end from a line break, after the masking, never a part of a line. A
-pipe whose reader has gone ends the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
+recap. A string past 256 KiB keeps its end from a line break, after the masking, never a part of a line.
+
+**No reader, no run.** The first write to the pipe that fails (EPIPE, its reader gone, or any other error, said once as
+a warning in the child's output) ends the writing and the play: from then on every hook Ansible's main thread calls
+raises `KeyboardInterrupt`, the end a Ctrl-C gives a play, and the child ends with Ansible's own "User interrupted
+execution" (exit 99). The main thread starts every task, and `v2_runner_on_start` is its last call before a task's
+worker is forked, so no task starts after the stop. A write that fails in Ansible's results thread (a loop's item, a
+retry), where a raise ends nothing, returns, and the main thread's next hook, the task in flight's result, raises. A
+play whose run died, by `kill -9` or a crash, so ends at the latest at the end of the task in flight; that task's own
+command may still finish on the machine, as after every ending
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). Experiment 39 found the play
+otherwise converging the machine to its end with no run behind it, beside a second run that had taken the freed lock;
+no sweep of orphans stands in its place. No signal is sent. A SIGINT to the child's own process, which experiment 39
+tried, reaches ansible-core's handler, which sends SIGINT to the worker in flight, and that worker exits at once, the
+results queue's write lock held where it was sending a result (a loop's item): the play's own cleanup then waits on
+that lock for good, to put its last word on the queue, and the child never ends (the rounds below, put back, hung in
+their first plays). A SIGINT is also lost where ansible-core's main thread handles it while it forks a worker
+(ansible/ansible#87812); a `KeyboardInterrupt` the hook raises itself is never handled in a fork.
+`lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
 run's process, a line at most 4 MiB, and hands each event, as it comes, to the job's `emit` ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) as a `step` event of
 the machine, keyed by its identity, the one key of a machine in every event of a run, as `job.json`'s `machines` and a
 machine's `end` have it, with the name a person chose beside it (`name`) for what is drawn: its text the task's or the
@@ -495,7 +512,12 @@ quoting it with no exception written; `masked` the locked ansible-core's `mask_s
 writing the mask, said once, the kinds and the recap whole; a value as short as `e` registered, every event heard and
 the recap's counts read right; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
 and its end keyed by the one identity the record names; a control sequence reaching the log as plain text; the diff's
-two rules; the pipe closed by its reader before and in the play; a listener's failure; and the reader's own rules on
+two rules; the pipe closed by its reader before and in the play, and by a `kill -9` of a parent that holds it (X39's
+case), each ending interrupted with no task after the one in flight and nothing of its tree left, where the same play
+with its reader alive runs to its end; 40 plays frozen at a random moment and their pipes closed, so that the failed
+write lands on a task's start, a result or a loop's item, each ending the same way; in the callback's own process, the
+first failed write raising in the main thread, every later hook of it raising, and no SIGINT sent, and a failed write
+in another thread returning; a listener's failure; and the reader's own rules on
 lines of its own.
 
 **The deep diff (`deploy --check`, card F21).** `layer1.check` runs the same child as `layer1.run` with `--check
