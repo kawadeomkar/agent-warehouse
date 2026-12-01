@@ -805,44 +805,51 @@ home a command run under its `sudo` is given, and a `bin/` of stand-ins found fi
 `python3` that is the test's own Python, on every system (macOS's own is 3.9), and a `sudo` of its own. The `claude` and
 the `gh` sign in as Claude Code 2.1.333 and gh 2.106.0 do held over `ssh` with no terminal (experiment X26), and hand
 every other call to the fakes, `tests/molecule/fake_claude.sh` and `tests/molecule/fake_gh.sh`, sourced as they are,
-which 2.x's tests keep: `claude auth login` never ends at its input's end, only at SIGTERM, which it logs; prints the
-short page, then its prompt with no newline; with `BROWSER` set listens on `127.0.0.1` for its callback and runs
-`BROWSER` with the full page and its output on `/dev/null`, so that a page writer reaches the channel only through
-`/proc/$PPID/fd/1`; answers a code with no `#` on standard error and waits again; refuses one with `Couldn't log in: …`
-and exit 1; and ends its attempt from its own callback, never through its standard input. gh's device flow prints every
-line on standard error and never reads its input, and its logout of a login the device flow made prints gh's revoke line
-and records it. The `sudo` runs as the same user, with sudo's `env_reset` and `secure_path` (`root/` its `HOME`, the
-machine's `PATH` whatever the caller's), takes `-l`, `-v`, `-k`,
-`-K` and the long options and refuses a shell, records each call's `-n` and `-S`, and, made with a password, refuses
-`-n` for want of one and on `-S` reads a line an attempt, each to its newline or carriage return: a wrong one is
+which 2.x's tests keep: `claude auth login` never ends at its input's end, only at SIGTERM, which it logs and ends with
+143, by its own outcome, or 900 seconds after its input's end (the seconds of a file `fake-deadline`, where there is
+one), logged and exit 1, so that a stand-in a failed test left does not stay on a lane; prints the short page, then its
+prompt with no newline; with `BROWSER` set listens on `127.0.0.1` for its callback and runs `BROWSER` with the full
+page, its input and output on `/dev/null`, so that a page writer reaches the channel only through `/proc/$PPID/fd/1`;
+answers a code with no `#` on standard error and waits again; refuses one with `Couldn't log in: …` and exit 1; and ends
+its attempt from its own callback, never through its standard input. A callback of another attempt's state or with no
+code ends the attempt as a refused code does, `Couldn't log in: …` and exit 1: the strict side, the stand-in's choice,
+X26 having sent no such callback. `claude --version` is `2.1.333 (Claude Code)`, or `2.1.296 (Claude Code)` under a file
+`fake-2.1.296` of the stand-in's own, and the fake's `fake-absent` holds for every call, the sign-in too: bash's line
+and 127. gh's device flow prints every line on standard error, an empty line first, and never reads its input, and its
+logout of a stored token with the `gho_` prefix, which the device flow gives, prints gh's revoke line and records it;
+with no login stored, or a `--user` that is not the stored login, the logout refuses in gh's words
+(`not logged in to any hosts`, `not logged in to github.com account <name>`), exit 1. The `sudo` runs as the same user,
+with sudo's `env_reset` and `secure_path` (`root/` its `HOME`, the machine's `PATH` whatever the caller's), takes `-l`,
+`-v`, `-k`, `-K` and the long options and refuses a shell, records each call's `-n` and `-S`, and, made with a password,
+refuses `-n` for want of one and on `-S` reads a line an attempt, each to its newline or carriage return: a wrong one is
 followed by the next line, up to sudo's three, as experiment M-2 saw sudo do, so a caller that sends anything after the
 password's line before sudo has answered loses it as an attempt. `ssh_stand_in()` gives the folder of an `ssh` that a
 test puts first on its own `PATH` (`first_on_path`): it reads the runner's words as `ssh` reads them, refuses with 255
-an address no machine has and words whose first `StrictHostKeyChecking` is neither `yes` nor `accept-new` or whose
-first `BatchMode` is not `yes`, and checks the key of the machine at the address as `ssh` checks it, under the first
+an address no machine has and words whose first `StrictHostKeyChecking` is neither `yes` nor `accept-new` or whose first
+`BatchMode` is not `yes`, and checks the key of the machine at the address as `ssh` checks it, under the first
 `HostKeyAlias` (or the address) in the files of the first `UserKnownHostsFile` (or `~/.ssh`'s two, `~` the test's own
 home), never in this computer's own `~/.ssh`: the machine's key filed there passes; none filed is refused under `yes`
 and filed under `accept-new`, as a first use files it; another filed is refused; each refusal in `ssh`'s words. So a
 connection that names one machine's identity at another's address is refused, as the rule that a VM reporting a
-sibling's address is refused rests on. `filed()` files a machine's key under its identity, in the file `target()`
-checks unless given another. The stand-in records every call in that machine's `calls.log` (its words and the names of
-its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home, with no terminal (so
+sibling's address is refused rests on. `filed()` files a machine's key under its identity, in the file `target()` checks
+unless given another. The stand-in records every call in that machine's `calls.log` (its words and the names of its
+variables, never their values), and runs the command with `/bin/sh -c` in the machine's home, with no terminal (so
 `/dev/tty` fails at once, as under `sshd`), with that home, its `bin/` first on `PATH` and the test's own failing
-stand-ins next, and nothing else of the test's environment, its standard input passed through untouched; `-O check`
-and `-O stop` answer as a live master would, and a forward is recorded and never opened. A `ProxyCommand` other than
-`none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, and the connection goes
-on only where it answers as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
+stand-ins next, and nothing else of the test's environment, its standard input passed through untouched; `-O check` and
+`-O stop` answer as a live master would, and a forward is recorded and never opened. A `ProxyCommand` other than `none`,
+the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, and the connection goes on
+only where it answers as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
 `ssh` by its path, given the test's own configuration (`-F` with `HOME`'s `.ssh/config`, or `/dev/null`, where the line
 gives none), since OpenSSH finds `~` in the account database and would read the developer's. `hop()` makes a stand-in
-Proxmox host the hop to the machines (16.4's routes), at one of RFC 5737's addresses or the fake Proxmox's own: its
-`-O check` and `-O stop` answered from a file at the socket's path (live, or stale for a socket nothing listens at), its
+Proxmox host the hop to the machines (16.4's routes), at one of RFC 5737's addresses or the fake Proxmox's own: its `-O
+check` and `-O stop` answered from a file at the socket's path (live, or stale for a socket nothing listens at), its
 master's open writing that file or refused as a login is, and a forward through it (`-W`) meeting, in the mode
 `hop_modes()` sets, the host refusing to forward, `ssh` failing to use it, a machine that says nothing, a login that
-never ends, or the machine's `sshd`'s first words. `planted()` makes a VM of the
-Proxmox fake that machine: its guest agent reports the machine's address on the VM's own card, and its SMBIOS UUID is
-the identity's. An adopted machine is a stand-in made without it. Layer 1 meets a stand-in only in a play of one task
-over its test-only `local` connection (`layer1_host()`), which touches only the machine's directory, since the real
-roles would run as root on the computer running the tests: they converge in a Molecule container.
+never ends, or the machine's `sshd`'s first words. `planted()` makes a VM of the Proxmox fake that machine: its guest
+agent reports the machine's address on the VM's own card, and its SMBIOS UUID is the identity's. An adopted machine is a
+stand-in made without it. Layer 1 meets a stand-in only in a play of one task over its test-only `local` connection
+(`layer1_host()`), which touches only the machine's directory, since the real roles would run as root on the computer
+running the tests: they converge in a Molecule container.
 
 What the module's own code writes is under the test's directory, but a machine is a directory, not a confinement: a
 command on one can still write the computer's `/tmp`, reach a file by its absolute path and read its ancestors'
