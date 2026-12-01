@@ -1684,7 +1684,8 @@ def test_a_running_member_s_system_and_disks_are_read_by_the_agent_s_privilege_a
 ) -> None:
     """status's reads of a running VM's guest agent, its system and its file systems (card B37): the engine's token
     reads them of a member of its pool, by the role on the pool; given everything that role holds but
-    VM.GuestAgent.Audit, it is refused each, as Proxmox refuses it, on the VM's path, and still reads the VM."""
+    VM.GuestAgent.Audit, it is refused each on the VM's path, either of the agent's two privileges named, as Proxmox
+    refuses it (experiment X6's refusal of network-get-interfaces), and still reads the VM."""
     base, token = enforced
     _pve(base, "PUT", "fake/agent-ready-after", polls=0)
     osinfo, fsinfo = (f"nodes/pve/qemu/9010/agent/{call}" for call in ("get-osinfo", "get-fsinfo"))
@@ -1694,7 +1695,9 @@ def test_a_running_member_s_system_and_disks_are_read_by_the_agent_s_privilege_a
     _pve(base, "PUT", "access/acl", path=f"/pool/{ENGINE_POOL}", roles=ENGINE_ROLE, delete=1, **whom)
     engine_grant(base, f"/pool/{ENGINE_POOL}", ",".join(sorted(privileges.needed("pool") - {"VM.GuestAgent.Audit"})))
     for path in (osinfo, fsinfo):
-        assert _call(base, "GET", path, token) == _refused("/vms/9010", "VM.GuestAgent.Audit"), path
+        assert _call(base, "GET", path, token) == _refused(
+            "/vms/9010", "VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted"
+        ), path
     assert _ok(base, "GET", "nodes/pve/qemu/9010/config", token)["name"] == "alpha"
 
 

@@ -80,6 +80,8 @@ TODAYS = Counter(
     }
 )
 PLACEHOLDERS = {"node", "vmid", "upid", "storage", "bridge", "pool"}
+# Either privilege Proxmox takes for a command of the guest agent (qemu-server's register_command, any => 1).
+GUEST_AGENT = ("VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted")
 
 
 def _names(path: Path, skipped: tuple[str, ...] = ()) -> Counter:
@@ -268,10 +270,10 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
         ("POST", "/nodes/pve/qemu/9010/template", "VM.Allocate"),
         ("DELETE", "/nodes/pve/qemu/9010", "VM.Allocate"),
         # What a VM's guest agent reports of its network cards, for its address.
-        ("GET", "/nodes/pve/qemu/9010/agent/network-get-interfaces", "VM.GuestAgent.Audit"),
+        ("GET", "/nodes/pve/qemu/9010/agent/network-get-interfaces", GUEST_AGENT),
         # What a running VM's guest agent reports of its system and its file systems, which status shows.
-        ("GET", "/nodes/pve/qemu/9010/agent/get-osinfo", "VM.GuestAgent.Audit"),
-        ("GET", "/nodes/pve/qemu/9010/agent/get-fsinfo", "VM.GuestAgent.Audit"),
+        ("GET", "/nodes/pve/qemu/9010/agent/get-osinfo", GUEST_AGENT),
+        ("GET", "/nodes/pve/qemu/9010/agent/get-fsinfo", GUEST_AGENT),
     ]:
         assert [(call.privilege, at) for call, at in for_request(method, path)] == [(privilege, ("/vms/9010",))], path
 
@@ -302,9 +304,10 @@ def test_a_call_no_row_names_has_none(method: str, path: str) -> None:
 def test_every_read_status_makes_of_a_fleet_s_vms_is_a_row_and_its_agent_s_are_read_s_on_the_vm() -> None:
     """status reads, of each VM it lists, its configuration and its agent's network cards, and of each running one its
     guest agent's report of its system and its file systems (status/engine.py's second wave), each by the engine's
-    token: every one is a call with its rows, the agent's three VM.GuestAgent.Audit on the VM, as Proxmox checks them
-    (qemu-server's PVE/API2/Qemu/Agent.pm), which the role on the pool holds already. A read with no row is refused by
-    the fake's enforcement and fails the test that sent it at its fleet's end (experiment X63, card B37)."""
+    token: every one is a call with its rows, the agent's three VM.GuestAgent.Audit or VM.GuestAgent.Unrestricted on the
+    VM, as Proxmox checks them (qemu-server's PVE/API2/Qemu/Agent.pm), of which the role on the pool holds the first. A
+    read with no row is refused by the fake's enforcement and fails the test that sent it at its fleet's end (experiment
+    X63, card B37)."""
     from claude_vm.status import engine
 
     vms = [
@@ -321,8 +324,8 @@ def test_every_read_status_makes_of_a_fleet_s_vms_is_a_row_and_its_agent_s_are_r
     ]
     for path in agent[:2]:
         rows = [(call.name, call.privileges, call.kinds, at) for call, at in for_request("GET", path)]
-        assert rows == [("read", ("VM.GuestAgent.Audit",), ("vm",), ("/vms/9010",))], path
-    assert "VM.GuestAgent.Audit" in needed("pool")
+        assert rows == [("read", GUEST_AGENT, ("vm",), ("/vms/9010",))], path
+    assert "VM.GuestAgent.Audit" in needed("pool") and "VM.GuestAgent.Unrestricted" not in needed("pool")
 
 
 def test_needed_is_what_the_rows_check_on_a_kind_and_on_a_pool_what_its_members_take_from_it() -> None:
