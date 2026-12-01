@@ -46,7 +46,7 @@ MANAGED_PYTHON = "3.14"
 OPTIONAL = "mcp"
 LAUNCHER = (".local", "bin", "aw")
 PINNED = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
-SSH = {"ssh", "git+ssh", "ssh+git"}
+SSH_URLS = ("ssh://", "git+ssh://", "ssh+git://")
 
 IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 ({cards}): a checkout gets a newer version with git pull,"
@@ -364,7 +364,7 @@ def _with_user(origin: str) -> bool:
         user, password = parts.username, parts.password
     except ValueError:
         return True
-    return password is not None or (user is not None and parts.scheme not in SSH)
+    return password is not None or (user is not None and not origin.lower().startswith(SSH_URLS))
 
 
 def _removed(path: Path) -> None:
