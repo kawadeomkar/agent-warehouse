@@ -30,7 +30,7 @@ fleet's folders (`fleet/files.py`).
 | `deadline`, `stop` | When a detached run is stopped; a stop asked for, `{"by", "at"}` |
 | `directory`, `log` | The run's short-lived directory, and its plain-text log |
 | `waiting` | What it waits for, such as a page in the browser, or nothing |
-| `cloning` | Each clone a deploy sends, by the VM's name, `{"vmid", "node", "upid", "at"}`: the new VMID and its node written before the clone is sent, its UPID once its call answers (`""` before), and when it was first written; taken out where Proxmox refused the clone, so that nothing was sent; what finds the clone of a run that no longer runs (16.4) |
+| `cloning` | Each clone a deploy sends, by the VM's name, `{"vmid", "node", "upid", "at"}`: the new VMID and its node written before the clone is sent, its UPID once its call answers (`""` before), and when it was first written; taken out where Proxmox refused the clone, so that nothing was made, or once the run saw its end; what finds the clone of a run that no longer runs (16.4) |
 | `next` | NEXT STEPS, records `{machine, matter, line}`, a line removed once nothing is left |
 | `machine_outcomes` | Each machine's outcome, the stage it reached, and why |
 | `outcome`, `exit`, `ended`, `why` | At the end: `succeeded`, `failed`, `cancelled` or `declined` (the person's answer ended it, never a failure), the exit status, when, and why |
