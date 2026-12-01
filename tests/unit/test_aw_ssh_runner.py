@@ -65,7 +65,7 @@ SECOND = "reaped" if sys.platform == "darwin" and sys.version_info < (3, 14) els
 # The stand-in ssh: what it was given, a call a line in calls.jsonl beside it; its standard input in stdin.bin where it
 # reads one; then what the command (the word after the address) asks.
 STAND_IN = r"""
-import json, os, shlex, subprocess, sys, time
+import json, os, shlex, signal, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
@@ -73,6 +73,12 @@ with open(os.path.join(here, "calls.jsonl"), "a") as out:
     out.write(json.dumps({"argv": argv, "env": dict(os.environ), "pid": os.getpid(), "group": os.getpgrp()}) + "\n")
 after = argv[argv.index("--") + 2:]
 command = shlex.split(after[0]) if after else ["forward"]
+if command[0] == "timeout":
+    # The far end's bound: once its seconds are up the far end's command ends, and ssh with it, passing on timeout's
+    # 124, whatever this computer did meanwhile.
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(124))
+    signal.alarm(int(command[1]))
+    command = command[2:]
 what, rest = command[0], command[1:]
 
 
@@ -136,6 +142,9 @@ elif what == "wait":
 elif what == "spill":
     linger(rest[0])
     say("z" * int(rest[1]))
+    time.sleep(300)
+elif what == "still":
+    # A command that neither reads nor writes, named by the mark in its own words, and nothing under it.
     time.sleep(300)
 elif what == "forward":
     # ssh -N: nothing runs at the far end, and the connection lives until something here ends it.
@@ -889,7 +898,7 @@ def test_the_proxmox_host_takes_its_account_port_key_and_ssh_from_its_fields(tmp
     result = _run(made, target, ["say", "on the host"])
     assert result == runner.Done(0, ("on the host",), "")
     [call] = _calls(stand_in)
-    assert call["argv"] == words[1:-1] + ["say 'on the host'"]
+    assert call["argv"] == words[1:-1] + ["timeout 45 say 'on the host'"]
 
 
 @pytest.mark.parametrize(
@@ -1011,7 +1020,10 @@ def test_the_proxmox_host_from_a_long_home_connects_alone_as_a_machine_does(stan
     host = runner.proxmox_host("pve.example.test", "root", "/" + "c" * 80)
     assert _run(made, host, ["say", "on the host"]) == runner.Done(0, ("on the host",), "")
     [call] = _calls(stand_in)
-    assert "ControlPath=none" in call["argv"] and call["argv"][-2:] == ["pve.example.test", "say 'on the host'"]
+    assert "ControlPath=none" in call["argv"] and call["argv"][-2:] == [
+        "pve.example.test",
+        "timeout 45 say 'on the host'",
+    ]
 
 
 def test_a_command_that_is_not_a_list_of_words_starts_nothing(tmp_path, stand_in, made) -> None:
@@ -1055,6 +1067,73 @@ def test_a_call_hands_its_input_and_gets_its_lines_with_the_secret_on_standard_i
     assert searched_for([CANARY], stand_in / "calls.jsonl") == []
     assert CANARY not in repr(result)
     assert call["argv"][call["argv"].index("BatchMode=yes") - 1] == "-o"
+
+
+@pytest.mark.parametrize(("seconds", "said"), [(30, "30"), (2.1, "3"), (0.2, "1")])
+def test_a_command_is_bounded_at_its_far_end_by_timeout_for_its_seconds_rounded_up(seconds, said) -> None:
+    assert runner.bounded(["printf", "%s\\n", "a b"], seconds) == ["timeout", said, "printf", "%s\\n", "a b"]
+    with pytest.raises(runner.Refused):
+        runner.bounded("printf a", seconds)
+
+
+@pytest.mark.parametrize("seconds", [0, -1, float("nan"), float("inf"), True, "60", None])
+def test_a_far_end_s_bound_is_a_finite_number_of_seconds(tmp_path, seconds) -> None:
+    with pytest.raises(runner.Refused, match="a far end's bound is a number of seconds"):
+        runner.bounded(["true"], seconds)
+    with pytest.raises(runner.Refused):
+        _run(None, _machine(tmp_path), ["true"], limits=dataclasses.replace(runner.LIMITS, seconds=float("inf")))
+
+
+def test_a_call_s_far_end_is_bounded_by_its_limit_and_a_held_child_s_by_its_deadline(tmp_path, stand_in, made) -> None:
+    # Experiment 37: sshd sends a command no signal when the ssh here ends, so the command ends at its own bound there.
+    target = _machine(tmp_path)
+    assert _run(made, target, ["say", "one"], limits=DEADLINE) == runner.Done(0, ("one",), "")
+
+    async def held(deadline: float | None) -> runner.Result:
+        child = await runner.hold(made, target, ["exit", "0", "two"], dict(os.environ), deadline=deadline)
+        return await child.result()
+
+    assert asyncio.run(held(4.5)) == runner.Done(0, (), "two")
+    assert asyncio.run(held(None)) == runner.Done(0, (), "two")
+    ran = [call["argv"][-1] for call in _calls(stand_in)]
+    assert ran == ["timeout 3 say one", "timeout 5 exit 0 two", "exit 0 two"]
+
+
+def test_a_call_s_far_end_ends_by_its_limit_after_its_run_was_killed(tmp_path, stand_in, home) -> None:
+    """A run killed outright (SIGKILL) ends nothing it holds, and sshd signals no command: the ssh step's command ends
+    at its far end by its own limit, and its ssh with it, as a forward's does by its sleep (experiment 37)."""
+    marker, seconds = _marker(), 3
+    argv = [
+        sys.executable,
+        "-I",
+        "-c",
+        KILLED_CALL,
+        str(REPO / "lib"),
+        str(paths.jobs_dir(paths.home(REPO))),
+        IDENTITY,
+        ADDRESS,
+        str(CONTROL),
+        str(tmp_path / "known_hosts"),
+        str(seconds),
+    ]
+    env = {**os.environ, "AW_STILL_MARK": marker}
+    run = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, text=True, preexec_fn=harness._default_signals)
+    try:
+        _until(lambda: _by_argv(marker) != [], "the call's far end up")
+        assert run.pid not in _by_argv(marker)
+        run.kill()
+        run.wait(timeout=10)
+        began = time.monotonic()
+        _until(lambda: _by_argv(marker) == [], "the call ended by itself", timeout=seconds + 10)
+        assert time.monotonic() - began < seconds + 5
+        [call] = _calls(stand_in)
+        assert call["argv"][-1] == f"timeout {seconds} still {marker}"
+    finally:
+        run.kill()
+        run.wait(timeout=10)
+        for pid in _by_argv(marker):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
 
 def test_a_call_says_how_the_child_ended(tmp_path, stand_in, made) -> None:
@@ -1524,6 +1603,16 @@ async def main():
 
 asyncio.run(main())
 """
+
+
+# The same run with an ssh step in place of the forward: a command that never ends, named by the test's mark.
+KILLED_CALL = KILLED_RUN.replace(
+    """    await runner.forward(job, target, ["127.0.0.1:5000:127.0.0.1:5000"], env, deadline=float(deadline))
+    print("held", flush=True)
+    await asyncio.sleep(300)""",
+    """    limits = runner.Limits(seconds=float(deadline), silent=None)
+    await runner.run(job, target, ["still", os.environ["AW_STILL_MARK"]], None, limits, env)""",
+)
 
 
 def test_a_forward_s_far_end_ends_it_within_its_deadline_after_its_run_was_killed(tmp_path, stand_in, home) -> None:

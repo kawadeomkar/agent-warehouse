@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import SSH_FOLDER, Machine
+from aw_machine import SSH_FOLDER, Machine, unbounded
 from harness import REPO, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
@@ -198,7 +198,7 @@ def _vm_words(machine: Machine, since: int = 0) -> list[list[str]]:
     for call in machine.calls()[since:]:
         if call["outcome"] == "ran":
             argv = call["argv"]
-            found.append(argv[argv.index("rsync") :] if "--server" in argv else shlex.split(argv[-1]))
+            found.append(argv[argv.index("rsync") :] if "--server" in argv else shlex.split(unbounded(argv[-1])))
     return found
 
 
