@@ -383,14 +383,14 @@ def open_for_run(home: paths.Home, reached: hosts.Reached, words: Sequence[str],
 
 
 def _pool(host: Host) -> Pool:
-    """The host's pool, with its comment and its members: Refused where Proxmox refuses the token for it, it is not
-    there, or the host does not answer."""
+    """The host's pool, with its comment and its members: Refused where Proxmox does not take the token, the pool is
+    not there, or the host does not answer."""
     try:
         return host.client.pool(host.pool)
     except Denied as error:
         raise Refused(
-            f"{error}: the token cannot read the pool {host.pool} on {host.name}, where the fleet's VMs are, so"
-            " nothing was read. Check the token's grant on the pool"
+            f"{error}: the token was not taken for the pool {host.pool} on {host.name}, where the fleet's VMs are,"
+            " so nothing was read. Check the token's secret, its expiry and its user's"
         ) from None
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"the pool {host.pool} on {host.name} could not be read: {sentence(error)}") from None

@@ -1494,7 +1494,9 @@ def test_a_configuration_s_write_is_held_key_by_key_to_the_privilege_proxmox_che
     log.unlink()
 
 
-def test_a_node_s_storages_and_bridges_and_a_storage_s_disks_take_either_of_their_privileges(enforced) -> None:
+def test_a_node_s_storages_and_bridges_take_either_privilege_and_a_storage_s_content_datastore_audit_alone(
+    enforced,
+) -> None:
     """Datastore.Audit or Datastore.AllocateSpace on the storage (pve-storage's Status.pm), SDN.Use or SDN.Audit on the
     bridge (pve-manager's Network.pm); the cluster's own listing of storages takes Datastore.Audit alone
     (PVE/API2/Cluster.pm), and so does a storage's content, whose disks experiment 6 found listed with it alone
@@ -1577,8 +1579,8 @@ def test_decided_log_names_every_row_a_request_was_decided_by_and_no_other(enfor
     here, whole, request by request. The cluster's listing of VMs logs the rows it showed its entries by, the VM's and
     its pool's, and not the storage's or the node's it filed; a read logs its row on its path; a write of one key its
     first check, any VM.Config.*, and the row that covers it and no other row of the write; a clone each of its four
-    rows on its path; its task, read by the token that made it,
-    nothing; and a call that needs nothing its row, by nothing."""
+    rows on its path, and of a source with no network card three, its bridges' placed on no path; its task, read by
+    the token that made it, nothing; and a call that needs nothing its row, by nothing."""
     base, token = enforced
     log = tmp_path / "pve" / "decided.log"
 
@@ -1605,6 +1607,9 @@ def test_decided_log_names_every_row_a_request_was_decided_by_and_no_other(enfor
     assert logged == sorted((row, "path", "POST", f"/{CLONE}") for row in clone)
     _, logged = decided("GET", f"nodes/pve/tasks/{upid}/status")
     assert logged == []
+    _ok(base, "PUT", "nodes/pve/qemu/9000/config", delete="net0")
+    _, logged = decided("POST", CLONE, newid=9021, name="echo", pool=ENGINE_POOL)
+    assert logged == sorted((row, "path", "POST", f"/{CLONE}") for row in clone[:3])
     _, logged = decided("GET", "version")
     assert logged == [(_row("version"), "nothing", "GET", "/version")]
 

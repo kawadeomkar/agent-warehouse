@@ -231,9 +231,9 @@ read for each call from Proxmox's source and corrected by what experiment 6 foun
 2026-11-22 (below). A row says what Proxmox checks, in the three shapes its checks take:
 
 - **Either of two privileges.** A row's `privilege` may be a tuple of alternatives, any of which suffices: a node's
-  storages and a storage's disks take `Datastore.Audit` or `Datastore.AllocateSpace` (pve-storage's `check_any`), a
-  node's bridges `SDN.Use` or `SDN.Audit` (pve-manager's `check_sdn_bridge`), and of a configuration's keys
-  `nameserver` and `searchdomain` `VM.Config.Cloudinit` or `VM.Config.Network`.
+  storages take `Datastore.Audit` or `Datastore.AllocateSpace` (pve-storage's `check_any`; a storage's disks take
+  `Datastore.Audit` alone, below), a node's bridges `SDN.Use` or `SDN.Audit` (pve-manager's `check_sdn_bridge`), and of
+  a configuration's keys `nameserver` and `searchdomain` `VM.Config.Cloudinit` or `VM.Config.Network`.
 - **Either of two paths.** A row's `on` may be a tuple of kinds, the privilege held on any of them sufficing: a clone's
   `VM.Allocate` is held on the pool it names or on its new VM's path (`pool`, then `new`), and with no pool named on the
   new VM's alone, as the call's declared check, an `or` of the two, asks it.

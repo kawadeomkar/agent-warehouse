@@ -622,6 +622,16 @@ def test_a_token_refused_the_guest_agent_ends_the_read_at_once(fake) -> None:
     assert len(asked) == 1
 
 
+def test_a_token_proxmox_does_not_take_is_said_at_the_pool_s_read_with_what_takes_a_token(fake) -> None:
+    """The pool's read by its poolid needs no privilege (experiment 6, auth/pool-writes; card E14): its Denied is a
+    token not taken, so the sentence sends the person to the token's secret, its expiry and its user, never a grant."""
+    _pve(fake.base, "PUT", f"access/users/{ENGINE_USER}", enable=0)
+    sentence = _refused()
+    assert sentence.startswith("Proxmox did not take the token (401) to GET "), sentence
+    assert f": the token was not taken for the pool {ENGINE_POOL} on " in sentence
+    assert sentence.endswith("Check the token's secret, its expiry and its user's") and "grant" not in sentence
+
+
 # -------------------------------------------------------------------------------- a deploy that would create ----
 
 

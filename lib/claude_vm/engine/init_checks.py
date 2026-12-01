@@ -311,19 +311,11 @@ async def _api(at: _Run) -> bool:
 async def _pool(at: _Run) -> None:
     """The pool is there, and its mark names this fleet with controller=none (D2)."""
     from ..pve.answers import ProxmoxError
-    from ..pve.client import Denied
     from ..vendors.transport import TransportError
 
     pool = at.host.pool
     try:
         found = await at.call(at.client.pool, pool)
-    except Denied as error:
-        at.say(
-            PROBLEM,
-            f"the token may not read the pool {pool} ({_error(error)})",
-            at.fix("{init} at a terminal, with root SSH to the host, grants it there (answer y)"),
-        )
-        return
     except (ProxmoxError, TransportError, ValueError) as error:
         at.say(
             PROBLEM,
