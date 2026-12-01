@@ -1472,6 +1472,8 @@ def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
             ("permissions", lambda: client.permissions(f"/pool/{ENGINE_POOL}")),
             ("read", lambda: client.read("nodes/pve/qemu/9010/rrddata", {"timeframe": "day"})),
             ("read", lambda: client.read("nodes/pve/qemu/9010/pending")),
+            ("read", lambda: client.read("nodes/pve/qemu/9010/agent/get-osinfo")),
+            ("read", lambda: client.read("nodes/pve/qemu/9010/agent/get-fsinfo")),
             ("read", lambda: client.read("nodes/pve/storage/local-lvm/content")),
             ("agent_interfaces", lambda: client.agent_interfaces("pve", 9010)),
             ("clone", lambda: made.append(client.clone("pve", 9000, 9020, "delta", ENGINE_POOL))),

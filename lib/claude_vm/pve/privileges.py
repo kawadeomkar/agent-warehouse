@@ -133,6 +133,8 @@ CALLS = (
     Call("permissions", "GET", "/access/permissions", None, None),
     Call("read", "GET", "/nodes/{node}/qemu/{vmid}/rrddata", "VM.Audit", "vm"),
     Call("read", "GET", "/nodes/{node}/qemu/{vmid}/pending", "VM.Audit", "vm"),
+    Call("read", "GET", "/nodes/{node}/qemu/{vmid}/agent/get-osinfo", "VM.GuestAgent.Audit", "vm"),
+    Call("read", "GET", "/nodes/{node}/qemu/{vmid}/agent/get-fsinfo", "VM.GuestAgent.Audit", "vm"),
     # §16.5
     Call("read", "GET", CONTENT, "Datastore.Audit", "storage"),
     Call("read", "GET", CONTENT, "VM.Config.Disk", "vm"),

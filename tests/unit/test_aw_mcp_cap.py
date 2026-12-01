@@ -21,7 +21,7 @@ import urllib.parse
 import pytest
 from aw_kit import run_aw
 from fleet_fixture import HOST, NODE, recorded, refusing_ssh, whole_fleet
-from harness import _pve, _pve_vm, fake_fleet
+from harness import _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_mcp_jobs import Raw, _calls, _said, _text, made_world
 
@@ -44,14 +44,11 @@ TWO = {
 }
 
 
-@pytest.fixture
-def capped(home, tmp_path, engine_guard):
-    """E4's whole fleet against the fake with five VMs an agent's run made and one a person's, and the agents' server's
-    world over it: (world, the fake's address)."""
+def _capped(home, tmp_path, engine_guard, enforce=False):
     pki = proxmox_pki(tmp_path / "pki", key_usage=True)
     directory = tmp_path / "fake"
     directory.mkdir()
-    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
+    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=enforce):
         whole_fleet(home, base, directory, pki)
         for vmid, name in MORE:
             _pve_vm(base, vmid, name)
@@ -62,6 +59,20 @@ def capped(home, tmp_path, engine_guard):
             (world.control / "settings.json").unlink()
             (world.control / "host.json").write_text(json.dumps(PVE))
             yield world, base
+
+
+@pytest.fixture
+def capped(home, tmp_path, engine_guard):
+    """E4's whole fleet against the fake with five VMs an agent's run made and one a person's, and the agents' server's
+    world over it: (world, the fake's address)."""
+    yield from _capped(home, tmp_path, engine_guard)
+
+
+@pytest.fixture
+def capped_held(home, tmp_path, engine_guard):
+    """capped, with the fake holding the engine's token to the table of privileges (harness.fake_fleet's enforce): the
+    test fails at its end where a request of the token's was a call no row of the table names."""
+    yield from _capped(home, tmp_path, engine_guard, enforce=True)
 
 
 def _destroyed(base: str, vmid: int) -> None:
@@ -122,6 +133,20 @@ def test_a_sixth_create_is_refused_before_any_job_and_neither_a_person_s_vm_nor_
     assert _status_hosts(world)[2:] == [HOST, "attic"]
     assert unknown.is_error and "attic" in _text(unknown), _text(unknown)
     assert len(_started(world)) == 1 and not world.jobs_dir.exists()
+
+
+def test_the_cap_s_read_of_the_host_s_vms_is_one_the_table_of_privileges_covers_whole(capped_held, tmp_path) -> None:
+    """The cap's read, aw status --json --only vms, with alpha and beta running and their agents answering: it reads
+    each running VM's system and file systems through its guest agent with the engine's token, and every request of
+    the token's is one a row of the table names, which the fake checks at the fleet's end (experiment X63 found the
+    read's get-osinfo and get-fsinfo outside the table; card B37); the count is what it is without the check."""
+    world, base = capped_held
+    _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+    (sixth,) = _calls(world, ("deploy", {"names": ["eta"]}))
+    _refused(sixth, DEFAULT, DEFAULT)
+    assert _status_hosts(world) == [None]
+    read = {request["path"].rsplit("/", 1)[-1] for request in _pve_requests(tmp_path / "fake")}
+    assert {"get-osinfo", "get-fsinfo"} <= read
 
 
 def test_a_vm_an_agent_made_destroyed_lets_the_next_create_run(capped) -> None:

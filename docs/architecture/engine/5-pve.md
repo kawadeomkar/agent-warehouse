@@ -290,9 +290,11 @@ held (pve-storage's `PVE/API2/Storage/Status.pm`, `check_any`), its bridges wher
 `clone_vm` and `check_storage_access_clone`); a write's `tags` are checked by a rule of their own
 (`assert_tag_permissions`), which under the datacenter's default, free tags, asks `VM.Config.Options`; a resize (`N-14`
 row 10) needs `VM.Config.Disk` on the VM and, in its task, `Datastore.AllocateSpace` on the storage its disk is on
-(`resize_vm`); a start, a shutdown and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and the guest
-agent's network cards `VM.GuestAgent.Audit`, or `VM.GuestAgent.Unrestricted`, which the engine is never granted
-(`PVE/API2/Qemu/Agent.pm`).
+(`resize_vm`); a start, a shutdown and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and what
+the guest agent reports, a VM's network cards for its address (`agent_interfaces`) and a running VM's system and file
+systems, which `status` reads of each (`get-osinfo` and `get-fsinfo`, rows of `read`), `VM.GuestAgent.Audit` on the
+VM, or `VM.GuestAgent.Unrestricted`, which the engine is never granted (qemu-server's `PVE/API2/Qemu/Agent.pm`,
+`register_command`, for each command of its `$guest_agent_commands` that names `VM.GuestAgent.Audit`).
 
 A resize needs `Datastore.AllocateSpace` on the storage its disk is on, which its VM's configuration names. No call
 writes a pool, so of `Pool.*` the table names `Pool.Audit` alone, and the role on the pool holds no other: a new VM joins
