@@ -6,7 +6,8 @@ which `just test engine` runs alone, and registers this kit, so that its fixture
 
 - `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME
   and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder
-  at 0700 beside it (`runtime`), where aw vault's document goes, failing stand-ins first
+  at 0700 beside it (`runtime`), where aw vault's document goes, vault_verb.SHM a folder of its own (`shm`), and
+  vaultkey.undumpable a stand-in that records each call (`Guard.undumpable`), failing stand-ins first
   on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
   over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it,
   and every process still in a session the stand-in ssh started a machine's command in is ended (`end_sessions`);
@@ -19,8 +20,9 @@ syntax tree for one):
   (`harness.PASSED_ON`) and the home's own, never this process's whole one; with failing stand-ins first on PATH, for
   a browser opener, a clipboard and this machine's tailscale, gh and claude (`harness._desktop`), and for its ssh,
   ansible-playbook and login keychain (`harness._refused`), and a test's own programs ahead of them only by
-  `first_on_path`; stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; and a
-  test that fails if the run reached a stand-in;
+  `first_on_path`; stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; a
+  run of `aw vault` with its sweep's places the test's own (`OWN_SHM`: SHM `shm`, and TMPDIR `temporary` where the
+  test gives none); and a test that fails if the run reached a stand-in;
 - `aw_at_a_terminal(*words, home=...)`: the same at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`);
   with `background=True`, in a process group of its own that is never the terminal's foreground, as a shell's `aw init
   &` starts it, under a session leader of the kit's own that ends it, and fails the test, where the terminal stops it;
@@ -106,6 +108,25 @@ def runtime(home: Path) -> Path:
     """The person's runtime folder of every run from home, XDG_RUNTIME_DIR, made at 0700 on first use: beside the home,
     never in it, as logind's /run/user/<uid> is a folder of the person's own that no fleet holds."""
     folder = home.parent / f"{home.name}.runtime"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
+def shm(home: Path) -> Path:
+    """The memory-backed folder every run of aw vault from home takes for /dev/shm (vault_verb.SHM), as an engine test's
+    own process does, made at 0700 on first use beside the home: so that the sweep of a test's aw vault
+    (vault_verb.swept) lists and deletes nothing of this machine's own /dev/shm."""
+    folder = home.parent / f"{home.name}.shm"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
+def temporary(home: Path) -> Path:
+    """The temporary folder (TMPDIR) of a run of aw vault from home whose test gives none, made at 0700 on first use
+    beside the home: so that its sweep deletes nothing of this machine's own temporary folder."""
+    folder = home.parent / f"{home.name}.tmp"
     folder.mkdir(mode=0o700, exist_ok=True)
     folder.chmod(0o700)
     return folder
@@ -253,13 +274,15 @@ class Offline(OSError):
 class Guard:
     """An engine test's guard: the folder of its stand-ins, and each lookup or connection it refused, said. Its changes
     are a MonkeyPatch of its own, which a test's monkeypatch.undo() never reaches; own is the test's own directory, and
-    first the folders of its own programs a test put first on PATH (first_on_path)."""
+    first the folders of its own programs a test put first on PATH (first_on_path); undumpable, the function that called
+    vaultkey.undumpable, by its name, at each call, which the guard stands in for in this process."""
 
     stand_ins: Path
     refused: list[str]
     own: Path
     patch: pytest.MonkeyPatch
     first: list[Path] = dataclasses.field(default_factory=list)
+    undumpable: list[str] = dataclasses.field(default_factory=list)
 
     def first_on_path(self, folder: str | Path) -> Path:
         """A folder of the test's own programs - a stand-in ssh, say - first on PATH in the test's own process, ahead of
@@ -334,6 +357,15 @@ def _offline(monkeypatch: pytest.MonkeyPatch, guard: Guard) -> None:
 GUARD = pytest.StashKey[Guard]()
 
 
+def _kept_dumpable(monkeypatch: pytest.MonkeyPatch, guard: Guard, home: Path) -> None:
+    """vaultkey.undumpable recorded in guard and never run in this process, whose core limit and dumpable flag stay as
+    they were for the next test's children, a core test's stand-in among them; vault_verb.SHM the test's own (shm)."""
+    from claude_vm.fleet import vault_verb, vaultkey
+
+    monkeypatch.setattr(vaultkey, "undumpable", lambda: guard.undumpable.append(sys._getframe(1).f_code.co_name))
+    monkeypatch.setattr(vault_verb, "SHM", str(shm(home)))
+
+
 @pytest.fixture(autouse=True)
 def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
     """An engine test's own process kept off this machine, as a run of tools/aw is: for every test the `engine` marker
@@ -360,6 +392,7 @@ def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
         patch.setenv("BROWSER", str(root / ".desktop" / "open"))
         guard = Guard(root, [], aw_home.parent, patch)
         _offline(patch, guard)
+        _kept_dumpable(patch, guard, aw_home)
         request.node.stash[GUARD] = guard
         yield guard
         guard.held("at its teardown")
@@ -450,7 +483,7 @@ def _run(
         # python runs code (-c) in tools/aw's place: imports_of's one module.
         argv = [sys.executable, "-I", *interpreter, "-c", code]
     elif argv is None:
-        argv = _argv(words, program, where, interpreter)
+        argv = _vault_s_own(words, _argv(words, program, where, interpreter), interpreter, home, env, env_of_run)
     text = stdin if isinstance(stdin, str) else None
     process = subprocess.Popen(
         argv,
@@ -619,6 +652,45 @@ runpy.run_path(program, run_name="__main__")
 """
 
 
+# tools/aw run with vault_verb.SHM the folder given first, the kit's shm: the words after it are tools/aw's path and its
+# own, which it is run with, as itself, once SHM is patched in, as SWAPPED patches its three.
+OWN_SHM = r"""
+import runpy, sys
+from pathlib import Path
+
+shm, program = sys.argv[1], sys.argv[2]
+lib = str(Path(program).resolve().parents[1] / "lib")
+sys.path.insert(0, lib)
+from claude_vm import plugin
+
+plugin.own(lib)
+from claude_vm.fleet import vault_verb
+
+vault_verb.SHM = shm
+sys.argv = sys.argv[2:]
+runpy.run_path(program, run_name="__main__")
+"""
+
+
+def _vault_s_own(
+    words: Iterable[str],
+    argv: list[str],
+    interpreter: Iterable[str],
+    home: Path,
+    env: Mapping[str, str] | None,
+    built: dict[str, str],
+) -> list[str]:
+    """argv, tools/aw's (_argv), of a run of aw vault from home with the places its sweep looks in the test's own: its
+    SHM the kit's shm (OWN_SHM), and in built its TMPDIR the kit's temporary where the test's env gives none; any other
+    run's argv as it is."""
+    if next((word for word in words if not word.startswith("-")), None) != "vault":
+        return argv
+    if "TMPDIR" not in (env or {}):
+        built["TMPDIR"] = str(temporary(home))
+    interpreter = list(interpreter)
+    return [sys.executable, "-I", *interpreter, "-c", OWN_SHM, str(shm(home)), *argv[2 + len(interpreter) :]]
+
+
 @dataclasses.dataclass(frozen=True)
 class Layer1:
     """Layer 1 as a run of aw_at_a_terminal takes it: play, a play of the test's own in its own folder, in the system
@@ -655,6 +727,8 @@ def aw_at_a_terminal(
             "connections": {key: dict(value) for key, value in layer1.connections.items()},
         }
         argv = [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
+    else:
+        argv = _vault_s_own(words, argv, (), home, env, built)
     if background:
         argv = [sys.executable, "-I", "-c", BACKGROUND, *argv]
     rc, output = harness._at_a_pseudo_terminal(argv, where, built, **terminal)

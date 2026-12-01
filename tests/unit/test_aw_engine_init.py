@@ -79,6 +79,7 @@ import errno
 import json
 import os
 import re
+import resource
 import select
 import shlex
 import shutil
@@ -89,6 +90,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -184,9 +186,10 @@ OWN_POOL, OWN_USER, OWN_TOKEN = "dev-vms", "ops@pve", "tools"
 # A recording ssh, for a run's PATH: each call's words and whole environment, a JSON line of calls.jsonl beside it; then
 # refused as the refusing ssh refuses an address no machine has.
 RECORDER = r"""
-import json, os, sys
+import json, os, resource, sys
+core = list(resource.getrlimit(resource.RLIMIT_CORE))
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.jsonl"), "a") as out:
-    out.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}) + "\n")
+    out.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ), "core": core}) + "\n")
 sys.stderr.write("ssh: connect to host port 22: No route to host\n")
 sys.exit(255)
 """
@@ -554,6 +557,42 @@ def test_the_secret_from_the_variable_is_in_no_child_s_environment_root_ssh_s_am
     ]
     assert held == [], held
     _sealed(fake.secret)
+
+
+def test_a_new_fleet_s_init_holds_the_secret_in_a_process_kept_from_a_core_before_any_key_is_made(fake) -> None:
+    """A new fleet's init is undumpable from its start, long before its writes make the key: a run refused at root
+    SSH, which never makes one, holding the token's secret from the variable, starts its child with the core limit
+    none, hard included, which a child inherits from its parent's (vaultkey.undumpable), whatever the limit init was
+    started with."""
+    if resource.getrlimit(resource.RLIMIT_CORE)[1] == 0:
+        pytest.skip("this machine's hard core limit is 0, so a run's limit of none shows nothing")
+    mark_pool(fake.base, record.new_id())
+    with_port(fake.port)
+    recorder = _recording_ssh(_home().root.parent / "recording")
+    refused = _init(fake, "--no-prompt", env={engine_init.SECRET_VARIABLE: fake.secret}, ssh=recorder)
+    assert refused.returncode == 1 and "root SSH to 127.0.0.1 did not answer" in refused.stderr, refused
+    assert not os.path.lexists(paths.key_file(_home()))
+    calls = _json_lines(recorder / "calls.jsonl")
+    assert calls and [call["core"] for call in calls] == [[0, 0]] * len(calls), calls
+
+
+def test_init_is_undumpable_before_it_takes_the_secret_and_refused_where_it_cannot_be(monkeypatch, capsys) -> None:
+    """init's handler calls vaultkey.undumpable first of all, while the token's secret is still in the variable, before
+    the variable is taken or a file read; where this process cannot be kept from a core, init is refused in
+    vaultkey's sentence and nothing is read."""
+    seen: list[str | None] = []
+
+    def no_core() -> None:
+        seen.append(os.environ.get(engine_init.SECRET_VARIABLE))
+        raise vaultkey.Failed(vaultkey.NO_CORE.format(why="a test's own"))
+
+    secret = "11111111-1111-4111-8111-111111111111"
+    monkeypatch.setenv(engine_init.SECRET_VARIABLE, secret)
+    monkeypatch.setattr(vaultkey, "undumpable", no_core)
+    status = engine_init.init(types.SimpleNamespace(set=()), no_prompt=True)
+    assert (status, seen) == (EXITS["refused"], [secret])
+    assert capsys.readouterr().err == vaultkey.NO_CORE.format(why="a test's own") + "\n"
+    assert os.environ[engine_init.SECRET_VARIABLE] == secret
 
 
 def test_the_secret_given_two_ways_or_not_as_a_secret_is_refused_unsaid_and_nothing_is_made(

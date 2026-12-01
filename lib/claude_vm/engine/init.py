@@ -2614,10 +2614,14 @@ async def _asked(
 
 
 def init(run: Any, **values: object) -> int:
-    """init's handler (words.py's row): the token's secret taken out of the environment first, the values held to their
-    kinds, a home that is a link refused, and the fleet's folder written, as
+    """init's handler (words.py's row): this process undumpable first (vaultkey's), then the token's secret taken out of
+    the environment, the values held to their kinds, a home that is a link refused, and the fleet's folder written, as
     its run, under the fleet's lock: at a terminal with no --no-prompt asking what is unset (attended), drawn live,
     else with nobody there. The exit status."""
+    try:
+        vaultkey.undumpable()
+    except vaultkey.Failed as error:
+        return _refused(str(error))
     # First of all: nothing started from here on holds the token's secret in its environment.
     variable = taken()
     if values.get("print_commands") is True and values.get("check") is not True:

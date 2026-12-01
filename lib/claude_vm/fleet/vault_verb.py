@@ -372,14 +372,15 @@ def _private(folder: str) -> bool:
     return stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and stat.S_IMODE(found.st_mode) == 0o700
 
 
-def _places() -> list[Path]:
-    """Where the document's folder is made, the first, and where swept looks: XDG_RUNTIME_DIR where it is an absolute
-    path to a folder at 0700 this account owns, SHM where this account can write there, then the per-user temporary
-    directory; each once, by its real path."""
+def _places(environ: Mapping[str, str] | None = None) -> list[Path]:
+    """Where the document's folder is made, the first, and where swept looks: XDG_RUNTIME_DIR of environ (this
+    process's unless given) where it is an absolute path to a folder at 0700 this account owns, a link followed to the
+    folder it names, SHM where this account can write there, then the per-user temporary directory; each once, by its
+    real path."""
     import tempfile
 
     found: list[Path] = []
-    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    runtime = (os.environ if environ is None else environ).get("XDG_RUNTIME_DIR", "")
     if os.path.isabs(runtime) and _private(runtime):
         found.append(Path(runtime))
     if os.path.isdir(SHM) and os.access(SHM, os.W_OK | os.X_OK):
