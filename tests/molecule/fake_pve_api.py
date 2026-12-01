@@ -2020,6 +2020,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(
                 200, [resource(vm) for vm in VMS.values() if vm["node"] == node and guest_type(vm) == "qemu"]
             )
+        if rest == ["tasks"] and method == "GET":
+            # The node's tasks, as experiment 6 saw them listed: each entry its status's fields, the user and the
+            # token's ID apart, a clone's ID its source's VMID; the token's own alone, every one where it holds
+            # Sys.Audit on the node; source=active, the running ones; typefilter and vmid, of that type and ID alone.
+            # A poll it is not.
+            at = f"/nodes/{node}"
+            audit = DECLARED_AUDIT in (acl_privileges(self.owner, at) if self.made else privileges(token.group(2), at))
+            listed = [
+                task_status(upid, record)
+                for upid, record in TASK_RECORDS.items()
+                if (audit or record["owner"] == self.owner)
+                and (params.get("source") != "active" or record["status"] == "running")
+                and params.get("typefilter", record["type"]) == record["type"]
+                and params.get("vmid", str(record["vmid"])) == str(record["vmid"])
+            ]
+            return self._reply(200, listed)
         if rest[:1] == ["tasks"] and rest[2:] == ["status"]:
             # Running to as many polls as it was made to run for, then stopped: it ends at the first poll after them.
             record = TASK_RECORDS.get(rest[1])

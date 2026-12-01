@@ -100,6 +100,7 @@ from .answers import (
     ProxmoxError,
     Read,
     Resource,
+    Running,
     Storage,
     Task,
     TaskLog,
@@ -864,6 +865,16 @@ class Proxmox:
         """GET whether a task runs, and how it ended."""
         node, upid = _node(node), _upid(upid)
         return answers.task_status(self._get(f"nodes/{node}/tasks/{upid}/status"), node, upid)
+
+    def clones_running(self, node: str, source: int) -> tuple[Running, ...]:
+        """GET the clones of source that run on node, this token's own alone: Proxmox lists a token's own tasks to it,
+        and every one where it holds Sys.Audit on the node, whose others are left out here."""
+        node, source = _node(node), _vmid(source)
+        query = {"source": "active", "typefilter": "qmclone", "vmid": str(source)}
+        user, _, tokenid = self._token.id.partition("!")
+        found = answers.running(self._get(f"nodes/{node}/tasks", query), node)
+        mine = ("qmclone", str(source), user, tokenid)
+        return tuple(each for each in found if (each.type, each.id, each.user, each.tokenid) == mine)
 
     def task_log(self, node: str, upid: str, start: int = 0, limit: int = 50, deadline: float | None = None) -> TaskLog:
         """GET a task's log, limit lines from line start (0, the first), each made plain, within deadline seconds where

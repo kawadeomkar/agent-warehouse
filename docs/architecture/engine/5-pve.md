@@ -91,7 +91,8 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `proxmox.smbios_uuid`, the MAC of `nic` through `proxmox.net_mac`, and `agent`, whether its `agent` key turns a guest
   agent on, read from either form: `1`, `enabled=1,fstrim_cloned_disks=1`), `current(node, vmid)` (the VM's own state
   now), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
-  `task_status(node, upid)` and `task_log(node, upid)`, `storages(node)` and `bridges(node)` (as `init` asks them
+  `task_status(node, upid)` and `task_log(node, upid)`, `clones_running(node, source)` (this token's own running
+  clones of source, which need no privilege), `storages(node)` and `bridges(node)` (as `init` asks them
   today), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query)` for the reads `status`
   adds. A listing's status is the one the cluster last polled, up to ten seconds old, and is never read for what the
   same run changed: `resources`' docstring says so and names `current`.

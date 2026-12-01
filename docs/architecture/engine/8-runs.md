@@ -30,14 +30,14 @@ fleet's folders (`fleet/files.py`).
 | `deadline`, `stop` | When a detached run is stopped; a stop asked for, `{"by", "at"}` |
 | `directory`, `log` | The run's short-lived directory, and its plain-text log |
 | `waiting` | What it waits for, such as a page in the browser, or nothing |
-| `cloning` | Each clone a deploy sends, by the VM's name, `{"vmid", "node", "upid", "at"}`: the new VMID and its node written before the clone is sent, its UPID once its call answers (`""` before), and when it was first written; taken out where Proxmox refused the clone, so that nothing was made, or once the run saw its end; what finds the clone of a run that no longer runs (16.4) |
+| `cloning` | Each clone a deploy sends, by the VM's name, `{"vmid", "node", "source", "upid", "at"}`: the new VMID, its node and the source's VMID written before the clone is sent, its UPID once its call answers (`""` before), and when it was first written; taken out where Proxmox refused the clone, so that nothing was made, or once the run saw its end; what finds the clone of a run that no longer runs (16.4) |
 | `next` | NEXT STEPS, records `{machine, matter, line}`, a line removed once nothing is left |
 | `machine_outcomes` | Each machine's outcome, the stage it reached, and why |
 | `outcome`, `exit`, `ended`, `why` | At the end: `succeeded`, `failed`, `cancelled` or `declined` (the person's answer ended it, never a failure), the exit status, when, and why |
 
 `update(**fields)` reads the record, merges the fields and replaces it whole with `store.replace` under
 `store.locked`, so the run and another process recording a stop lose neither change; `cloning(name, vmid=, node=,
-upid=)` writes one clone's entry the same way, by the run that made the job alone, keeping the time of its first write
+source=, upid=)` writes one clone's entry the same way, by the run that made the job alone, keeping the time of its first write
 for the same VMID, and refusing a value of no clone's form; `uncloned(name, vmid)` takes it out where it names that
 VMID. A name `FIELDS` lacks is refused, and so is `cloning` (`OWN_WRITER`), which only those two write,
 and so are `id`, `pid` and `started` (`CREATED`), which only `create` writes: `cancel` signals the recorded pid only

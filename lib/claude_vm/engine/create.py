@@ -145,7 +145,12 @@ LOST = (
 LEFT = (
     "{name}: a run of this computer's, job {job}, {ended} while it cloned {name} at VMID {vmid}, and no VM joined the"
     " pool {pool} there within its clone's deadline: nothing was changed. Once any clone at VMID {vmid} has ended,"
-    " delete that VM in Proxmox where it is {name}, then run this again; where no clone began there (one Proxmox"
+    " {then}"
+)
+LEFT_ADOPTED = "run this again: the VM it made there, in that run's first form, is taken up then."
+LEFT_DELETED = "delete that VM in Proxmox where it is {name}, then run this again."
+LEFT_UNBEGUN = (
+    "delete that VM in Proxmox where it is {name}, then run this again; where no clone began there (one Proxmox"
     " refused with a 5xx), nothing is there to delete."
 )
 ENDED = {"lost": "was lost", "failed": "failed", "cancelled": "was cancelled"}
@@ -443,7 +448,7 @@ class Making:
     async def _clone(self) -> None:
         source = self.source
         assert source is not None and source.template_id is not None
-        client, mine = self.host.client, self.mine
+        client, mine, template_id, node = self.host.client, self.mine, source.template_id, source.node
         assert mine is not None
         first = record.Record(kind=fleet.KIND, name=self.name, stage="cloning", job=mine.line())
         notes = block.render("", first.fields())
@@ -464,7 +469,7 @@ class Making:
                     # and never once the run is stopping, when nothing is sent.
                     await shared.enter_async_context(self.ctx.shield(f"the clone of {self.name}"))
                     try:
-                        await self.call(self.ctx.job.cloning, self.name, vmid=newid, node=source.node)
+                        await self.call(self.ctx.job.cloning, self.name, vmid=newid, node=node, source=template_id)
                     except (OSError, jobs.Gone) as error:
                         raise Failed(said(UNRECORDED, {"name": self.name, "why": one_line(str(error), 200)})) from None
                     try:
@@ -490,7 +495,10 @@ class Making:
                             await self._uncloned(newid)
                         raise
                     try:
-                        await self.call(self.ctx.job.cloning, self.name, vmid=newid, node=source.node, upid=task.upid)
+                        upid = task.upid
+                        await self.call(
+                            self.ctx.job.cloning, self.name, vmid=newid, node=node, source=template_id, upid=upid
+                        )
                     except (OSError, jobs.Gone) as error:
                         filled = {"name": self.name, "vmid": newid, "why": one_line(str(error), 200)}
                         gone = isinstance(error, jobs.Gone)
@@ -863,9 +871,10 @@ def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:
 
 async def _waited(ctx: Context, host: fleet.Host, lost: fleet.Lost) -> None:
     """A clone sent by a run of this computer's that no longer runs, waited for within its deadline (§16.4): its task
-    followed to its end where its UPID was recorded (past the deadline, read once), else its VMID read until it joins
-    the pool, or, where the token reads every VM, until nothing is listed there. A clone that ended failed left
-    nothing; fleet.Refused (LEFT) at the deadline, or where it still runs past it; asyncio.CancelledError at a stop."""
+    followed to its end where its UPID was recorded, else its VMID read until it joins the pool, or, where the token
+    reads every VM, until nothing is listed there; past the deadline, its task read once, or with no UPID, this token's
+    clones of its source running since. A clone that ended failed left nothing; fleet.Refused (LEFT) at the deadline,
+    or where it still runs past it; asyncio.CancelledError at a stop."""
     import asyncio
     import time
 
@@ -874,8 +883,18 @@ async def _waited(ctx: Context, host: fleet.Host, lost: fleet.Lost) -> None:
     ended = ENDED.get(lost.state, ENDED["lost"])
     report.say(ctx, None, "fleet", f"{vm}: waiting for the clone job {lost.job} sent, whose run {ended}", "")
     left = lost.at + DEADLINES["clone"] - time.time()
+    then = LEFT_ADOPTED if lost.state == "lost" else LEFT_DELETED if lost.upid else LEFT_UNBEGUN
     filled = {"name": lost.name, "job": lost.job, "ended": ended, "vmid": lost.vmid, "pool": host.pool}
-    refused = fleet.Refused(LEFT.format(**filled))
+    refused = fleet.Refused(LEFT.format(**filled, then=then.format(name=lost.name)))
+    if not lost.upid and left <= 0:
+        try:
+            found = await asyncio.to_thread(client.clones_running, lost.node, lost.source)
+        except (ProxmoxError, TransportError) as error:
+            why = f"{vm}: the clones running on {lost.node} could not be listed ({fleet.sentence(error)})"
+            raise fleet.Refused(why) from None
+        if any(each.starttime >= lost.at - fleet.SKEW for each in found):
+            raise refused
+        return
     if lost.upid and left <= 0:
         try:
             ran = (await asyncio.to_thread(client.task_status, lost.node, lost.upid)).running

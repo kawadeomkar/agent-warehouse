@@ -1476,6 +1476,7 @@ def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
             ("clone", lambda: made.append(client.clone("pve", 9000, 9020, "delta", ENGINE_POOL))),
             ("task_status", lambda: [client.task_status("pve", upid) for upid in (made[0].upid, others)]),
             ("task_log", lambda: [client.task_log("pve", upid) for upid in (made[0].upid, others)]),
+            ("clones_running", lambda: client.clones_running("pve", 9000)),
             *[
                 (
                     "write_config",
