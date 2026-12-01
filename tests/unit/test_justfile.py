@@ -450,6 +450,7 @@ def test_the_floor_is_one_version() -> None:
     assert ruff["per-file-target-version"]["lib/**"] == f"py{major}{minor}"
     assert JUSTFILE.read_text().count(f"needs Python {major}.{minor} or later") == 1
     assert f"make one of Python {major}.{minor} or later" in (REPO / "tools" / "env-run").read_text()
+    assert (REPO / "tools" / "env-run").read_text().count(f"needs Python {major}.{minor} or later") == 1
 
 
 def _pinned_core() -> str:
@@ -2541,6 +2542,35 @@ def test_env_run_refuses_a_python_that_is_no_virtualenv(tmp_path: Path, args: li
     result = _env_run(*args, python=str(python))
     assert result.returncode != 0 and result.stdout == ""
     assert f"error: [{python}] is not the Python of a virtualenv" in result.stderr
+
+
+@pytest.mark.parametrize("version", BELOW)
+@pytest.mark.parametrize("given", ["PYTHON", "python3"])
+@pytest.mark.parametrize("args", [["--bin"], ["python", "-c", "print('ran')"]], ids=["--bin", "a tool"])
+def test_env_run_refuses_a_virtualenv_below_the_floor_in_just_install_s_sentence(
+    tmp_path: Path, version: str, given: str, args: list[str]
+) -> None:
+    """X48's P12: --bin and a tool's run took a 3.12 virtualenv, so a hook or a recipe from a shell where one is active
+    ran its tools. Both refuse it in just install's sentence, and run nothing; --which only names it, for just install
+    and the launcher, which refuse it themselves."""
+    python = _python_reporting(tmp_path, version, "python" if given == "PYTHON" else "python3")
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "PYTHON": str(python)}
+    if given == "python3":
+        env.update(PATH=f"{python.parent}{os.pathsep}{os.environ['PATH']}", PYTHON="")
+    named = python if given == "PYTHON" else "python3"
+    result = _env_run_in(env, *args)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == BELOW_THE_FLOOR.format(named=named, version=version) + "\n"
+    which = _env_run_in(env, "--which")
+    assert (which.returncode, which.stdout) == (0, f"own {named}\n")
+
+
+@pytest.mark.parametrize("version", AT_OR_ABOVE)
+def test_env_run_takes_a_virtualenv_at_or_above_the_floor(tmp_path: Path, version: str) -> None:
+    python = _python_reporting(tmp_path, version)
+    result = _env_run("python", "-c", "import sys; print(sys.prefix)", python=str(python))
+    assert (result.returncode, result.stdout.strip(), result.stderr) == (0, sys.prefix, "")
+    assert _env_run("--bin", python=str(python)).stdout.strip() == ENVIRONMENT
 
 
 def test_env_run_s_way_out_makes_a_virtualenv_the_floor_takes(tmp_path: Path) -> None:
