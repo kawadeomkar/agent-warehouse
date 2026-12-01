@@ -159,9 +159,11 @@ elif what == "forward":
     linger(os.environ.get("AW_FORWARD_MARK", "no-mark"))
     time.sleep(300)
 elif what == "cat":
-    # The far end's command: ssh ends when it does, at its input's end; it names the forward's mark until then.
+    # The far end's command: ssh ends when it does, at its input's end, and what it read is recorded in stdin.bin; it
+    # names the forward's mark until then.
     mark = os.environ.get("AW_FORWARD_MARK", "no-mark")
-    os.execv(sys.executable, [sys.executable, "-c", "import sys; sys.stdin.buffer.read()", mark])
+    read = "import sys; data = sys.stdin.buffer.read(); open(sys.argv[1], 'ab').write(data)"
+    os.execv(sys.executable, [sys.executable, "-c", read, os.path.join(here, "stdin.bin"), mark])
 """
 
 
@@ -870,6 +872,20 @@ def test_a_forward_s_far_end_is_cat_bounded_by_its_deadline_each_l_its_own_conne
     )
     # ControlPath=none is no socket at all, which ssh -G leaves unsaid.
     assert "controlpath" not in shown and len(shown["localforward"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("line", "name", "pinned"), [("SessionType none", "sessiontype", "default"), ("StdinNull yes", "stdinnull", "no")]
+)
+def test_a_forward_runs_its_far_end_on_its_input_whatever_a_person_s_config_says(tmp_path, line, name, pinned) -> None:
+    """A person's SessionType none would make the forward -N again, which a closed pipe never ends, and StdinNull yes
+    would end it at once: the forward's line pins each ahead of their configuration, which ssh reads after it (review
+    196, finding 6). A connection that is no forward refuses them in vm_ssh_options rather than pins them."""
+    words = runner.forward_argv(_machine(tmp_path), ["127.0.0.1:5000:127.0.0.1:5000"], 60)
+    config = tmp_path / "config"
+    config.write_text(f"Host *\n  {line}\n")
+    assert _shown(words[1:-1], config)[name] == [pinned]
+    assert not [word for word in runner.argv(_machine(tmp_path), ["true"]) if word.lower().startswith(f"{name}=")]
 
 
 @pytest.mark.parametrize("spec", ["5000", "127.0.0.1:5000:127.0.0.1", "-oProxyCommand=x", "a b:1:c:2", "1:h:2\n"])
@@ -1596,7 +1612,8 @@ def test_a_held_child_past_its_deadline_is_ended(tmp_path, stand_in, made) -> No
 
 def test_a_forward_is_held_on_a_pipe_until_its_end_and_takes_no_input(tmp_path, stand_in, made) -> None:
     """Its standard input is a pipe the run holds open, so that its far end's cat runs until the run's end, and never
-    writes: a line sent, bytes written or input fed are refused, and the far end still runs after them."""
+    writes: the pipe is kept from its process, a line sent, bytes written or input fed are refused, the far end still
+    runs after them, and once the pipe is closed it has read nothing (review 196, finding 1)."""
     marker = _marker()
     specs = ["127.0.0.1:5000:127.0.0.1:5000"]
 
@@ -1604,21 +1621,43 @@ def test_a_forward_is_held_on_a_pipe_until_its_end_and_takes_no_input(tmp_path, 
         env = {**os.environ, "AW_FORWARD_MARK": marker}
         child = await runner.forward(made, _machine(tmp_path), specs, env, deadline=60)
         try:
+            assert isinstance(child, runner.Forwarded) and child.process.stdin is None
             await asyncio.to_thread(_until, lambda: _by_argv(marker) != [], "the forward's far end up")
             for given in (child.send("anything"), child.send(Secret(CANARY)), child.write(b"x\n"), child.feed(b"x")):
                 with pytest.raises(runner.Refused, match="a forward takes no input"):
                     await given
             await asyncio.sleep(0.5)
             assert child.process.returncode is None and _by_argv(marker) != []
+            await child.close()
+            return await asyncio.wait_for(child.result(), LEFT)
         finally:
             await child.end()
-        return await child.result()
 
-    assert asyncio.run(held()).status < 0
+    assert asyncio.run(held()) == runner.Done(0, (), "")
     _gone(marker)
     [call] = _calls(stand_in)
     assert call["argv"] == runner.forward_argv(_machine(tmp_path), specs, 60)[1:] and call["piped"] is True
-    assert not (stand_in / "stdin.bin").exists()
+    assert (stand_in / "stdin.bin").read_bytes() == b""
+
+
+def test_every_writer_of_a_held_child_takes_its_input_from_one_place() -> None:
+    """A held child's standard input is read in Held only by __init__, which keeps it, and by _stdin, which every
+    writer calls, and close: so a Forwarded, which overrides _stdin to refuse and keeps the pipe from its process,
+    refuses a writer Held gains later too, and a write through process.stdin has no stream (review 196, finding 4)."""
+    classes = {node.name: node for node in ast.parse(RUNNER.read_text()).body if isinstance(node, ast.ClassDef)}
+    found = {}
+    for name in ("Held", "Forwarded"):
+        for method in classes[name].body:
+            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for node in ast.walk(method):
+                    if isinstance(node, ast.Attribute) and node.attr in ("stdin", "_input"):
+                        found.setdefault(f"{name}.{method.name}", set()).add(node.attr)
+    assert found == {
+        "Held.__init__": {"stdin", "_input"},
+        "Held._stdin": {"_input"},
+        "Held.close": {"_input"},
+        "Forwarded.__init__": {"stdin"},
+    }, found
 
 
 # A run that holds a forward and is then killed: its child process makes a job, holds the forward and says so, with
