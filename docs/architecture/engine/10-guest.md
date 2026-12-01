@@ -801,9 +801,18 @@ VM. `machine()` gives each an identity made for the test (`agent-warehouse-<a UU
 address from RFC 5737's documentation ranges, never a real network's, and a directory that holds its home, made for a
 state as today's stand-in VMs make theirs (`tests/unit/test_status_vms.py`), the files the probe reads, `root/`, the
 home a command run under its `sudo` is given, and a `bin/` of stand-ins found first on its `PATH`: today's
-`systemctl`, `dpkg-query` and `getent`, the fakes' `gh`, `tailscale` and `claude`, a `python3` that is the test's own
-Python, on every system (macOS's own is 3.9), and a `sudo` of its own. That `sudo` runs as the same user, with sudo's
-`env_reset` and `secure_path` (`root/` its `HOME`, the machine's `PATH` whatever the caller's), takes `-l`, `-v`, `-k`,
+`systemctl`, `dpkg-query` and `getent`, the fakes' `tailscale`, a `claude` and a `gh` of `tests/unit/aw_signins.py`, a
+`python3` that is the test's own Python, on every system (macOS's own is 3.9), and a `sudo` of its own. The `claude` and
+the `gh` sign in as Claude Code 2.1.333 and gh 2.106.0 do held over `ssh` with no terminal (experiment X26), and hand
+every other call to the fakes, `tests/molecule/fake_claude.sh` and `tests/molecule/fake_gh.sh`, sourced as they are,
+which 2.x's tests keep: `claude auth login` never ends at its input's end, only at SIGTERM, which it logs; prints the
+short page, then its prompt with no newline; with `BROWSER` set listens on `127.0.0.1` for its callback and runs
+`BROWSER` with the full page and its output on `/dev/null`, so that a page writer reaches the channel only through
+`/proc/$PPID/fd/1`; answers a code with no `#` on standard error and waits again; refuses one with `Couldn't log in: …`
+and exit 1; and ends its attempt from its own callback, never through its standard input. gh's device flow prints every
+line on standard error and never reads its input, and its logout of a login the device flow made prints gh's revoke line
+and records it. The `sudo` runs as the same user, with sudo's `env_reset` and `secure_path` (`root/` its `HOME`, the
+machine's `PATH` whatever the caller's), takes `-l`, `-v`, `-k`,
 `-K` and the long options and refuses a shell, records each call's `-n` and `-S`, and, made with a password, refuses
 `-n` for want of one and on `-S` reads a line an attempt, each to its newline or carriage return: a wrong one is
 followed by the next line, up to sudo's three, as experiment M-2 saw sudo do, so a caller that sends anything after the
