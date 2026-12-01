@@ -6,11 +6,12 @@
   a directory that holds `home/`, its HOME, made for a state as today's stand-in VMs make theirs
   (tests/unit/test_status_vms.py's `_vms`, held equal by a test), `system/`, the files the probe reads, made by the same
   `_tree`, `root/`, the home a command run under sudo is given, and `bin/`, the stand-ins a command finds first: today's
-  systemctl, dpkg-query and getent, tests/molecule's fake gh, tailscale and claude, a python3 that is the test's own
-  Python, coreutils' timeout as the runner's far end uses it, and a sudo of its own. That sudo runs the command as the
-  same user, with root/ as its HOME and its secure_path as its PATH, and records each call's -n and -S in the machine's
-  `sudo.log`; made with `sudo_password=`, it refuses -n for want of one and on -S reads a line an attempt, up to sudo's
-  three, each kept as a digest only.
+  systemctl, dpkg-query and getent, tests/molecule's fake tailscale, a claude and a gh whose sign-ins behave as Claude
+  Code 2.1.333's and gh 2.106.0's do over a held child and whose every other call is tests/molecule's fake's
+  (tests/unit/aw_signins.py), a python3 that is the test's own Python, coreutils' timeout as the runner's far end uses
+  it, and a sudo of its own. That sudo runs the command as the same user, with root/ as its HOME and its secure_path
+  as its PATH, and records each call's -n and -S in the machine's `sudo.log`; made with `sudo_password=`, it refuses
+  -n for want of one and on -S reads a line an attempt, up to sudo's three, each kept as a digest only.
 - `ssh_stand_in(root, machines)` gives the folder of an `ssh` for the first place on a run's PATH
   (`engine_guard.first_on_path`, or `first_on_path=` for a run of the kit's). It reads B3's words as ssh reads them;
   refuses with status 255 an address no machine has, and words whose first StrictHostKeyChecking is neither yes nor
@@ -73,6 +74,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+import aw_signins
 import harness
 import pytest
 from aw_kit import stand_ins
@@ -792,9 +794,8 @@ def _programs(root: Path) -> Path:
         "systemctl": SYSTEMCTL,
         "dpkg-query": DPKG_QUERY,
         "getent": GETENT,
-        "gh": (FAKES / "fake_gh.sh").read_text(),
+        **aw_signins.programs(folder, sys.executable),
         "tailscale": (FAKES / "fake_tailscale.sh").read_text(),
-        "claude": (FAKES / "fake_claude.sh").read_text(),
         "python": STAND_INS["python"],
         # The test's own Python, as a machine's python3: one Python on every system, never macOS's own 3.9. Plain, as
         # a machine's is: today's python wrapper would take its HOME from its own folder, bin/.
@@ -805,6 +806,9 @@ def _programs(root: Path) -> Path:
         "timeout": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "timeout.py"}" "${{LC_CTYPE-{UNSET}}}" "$@"\n',
     }
     (folder / "sudo.py").write_text(SUDO)
+    (folder / "signins.py").write_text(Path(aw_signins.__file__).read_text())
+    for fake in ("fake_claude.sh", "fake_gh.sh"):
+        (folder / fake).write_text((FAKES / fake).read_text())
     (folder / "timeout.py").write_text(TIMEOUT)
     for name, text in texts.items():
         harness._executable(folder / name, text)
@@ -929,9 +933,8 @@ def machine(
         marker=marker,
         projects=projects,
     )
-    # The interpreter of a play over the local connection (layer1_host), and of fake_claude.sh's listener: today's
-    # wrapper, whose HOME and STAND_IN are the folder of the link, the home, and whose PATH starts with the machine's
-    # bin/, the folder beside it.
+    # The interpreter of a play over the local connection (layer1_host): today's wrapper, whose HOME and STAND_IN are
+    # the folder of the link, the home, and whose PATH starts with the machine's bin/, the folder beside it.
     (made.home / "python").symlink_to(programs / "python")
     _tree(made.system, **dict(tree or {}))
     digest = None if sudo_password is None else hashlib.sha256(sudo_password.encode()).hexdigest()
