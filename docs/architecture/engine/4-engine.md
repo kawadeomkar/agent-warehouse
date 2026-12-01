@@ -341,7 +341,8 @@ anchor held to a fingerprint, the certificate the address presents, or, inside `
 as root SSH read it: never the node's file, whose chain would make an anchor of each intermediate. A yes is the person's
 answer `True` and nothing else. A `Kept` carries the `Pin` made of what it keeps (`pinned`), the one connection its
 caller sends the token through, so that no caller makes it again from what it wrote or read back; a `Refusal` carries
-none, and its `impostor` says only why. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor
+none, and its `impostor` says only why; it asks for the address to be checked in the host's `host.yml`, or, for a host
+whose files `init` has not written yet (`Host`'s `filed` false), the address given. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor
 with its kind and fingerprint. `tests/unit/test_aw_engine_certificate.py` holds it against local TLS servers made as Proxmox
 makes its certificates, each case of today's `init_check.yml` carried, the host's files read over root SSH from a
 stand-in machine (`tests/unit/aw_machine.py`, 16.10), and the rules that nothing in `engine/` builds a TLS context but
