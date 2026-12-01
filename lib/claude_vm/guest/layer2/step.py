@@ -16,7 +16,8 @@ child is started with, and the cancel flag (the run's `cancelled`, an object who
 stopping). `run(command, ...)` is the SSH runner's one bounded call on the machine, as its account or, with `as_root`,
 through the machine's sudo by its path (`become_exe`, the stand-in's by name in a test) as guest/remote.py's
 `run_as_root` runs it: `sudo -n`, and where sudo wants a password, the run's `password` (remote.Password, the vault's
-vm_password) on standard input alone to `sudo -S -p ''`; where none is held, or sudo did not take it, the call fails.
+vm_password) on standard input alone to `sudo -S -p ''`, and the step's input only once the shell sudo ran has read
+the call's word; where none is held, sudo did not take it, or the shell ran nothing, the call fails.
 `emit(kind, text, **data)` is one event of the run about the machine.
 
 `run_steps(ctx, steps)` runs a machine's steps in their order: for each, unless the run is stopping, a `step` event
@@ -138,7 +139,7 @@ class Context:
     ) -> runner.Result:
         """command run once on the machine through the SSH runner, under limits, stdin its standard input (a Secret's
         value read by the runner alone): see command, and with as_root, remote.run_as_root under the run's password.
-        Failed where sudo did not run it."""
+        Failed where it did not run."""
         words = self.command(command)
         if not as_root:
             return await runner.run(self.job, self.target, words, stdin, limits, dict(self.env))
@@ -148,6 +149,8 @@ class Context:
         )
         if not isinstance(found, remote.NotRun):
             return found
+        if not found.sudo:
+            raise Failed(f"nothing ran as root on the machine: {found.said}")
         account = self.target.account
         if password is not None and password.refused:
             said = found.said
