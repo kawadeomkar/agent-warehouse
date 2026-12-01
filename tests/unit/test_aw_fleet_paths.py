@@ -161,8 +161,8 @@ def test_a_release_is_told_by_release_json_before_its_git(tmp_path) -> None:
 
 def test_a_release_json_anywhere_but_a_folder_of_the_data_folder_s_releases_tells_no_release(tmp_path) -> None:
     """review/code/D1.md, finding 10: a checkout that gains a stray release.json stays a checkout and drives its own
-    fleet, never the installed program's; nor is a folder beneath a release, or one in another data folder, a
-    release."""
+    fleet, never the installed program's; nor is a folder beneath a release, or one in a folder not named as a data
+    folder is, a release."""
     environ, data = _environ(tmp_path), _installed(tmp_path)[2]
     stray = _checkout(tmp_path / "checkout")
     (stray / "release.json").write_text("{}\n")
@@ -176,6 +176,20 @@ def test_a_release_json_anywhere_but_a_folder_of_the_data_folder_s_releases_tell
     assert paths.kind(elsewhere, environ) == "checkout"
     shown = _environ(tmp_path, XDG_DATA_HOME=str(tmp_path))
     assert paths.kind(_release(tmp_path / "agent-warehouse"), shown) == "installed"
+
+
+def test_a_release_is_told_by_the_data_folder_it_sits_in_whatever_xdg_data_home_says(tmp_path) -> None:
+    """review/code/H14q.md, finding 4: a release run under another XDG_DATA_HOME is still the installed program, its
+    key and its releases the data folder's it sits in; the variable names the data folder of anything else."""
+    data = _installed(tmp_path)[2]
+    release = _release(data)
+    moved = _environ(tmp_path, XDG_DATA_HOME=str(tmp_path / "other"))
+    assert paths.kind(release, moved) == "installed" and paths.sitting(release) == data
+    assert paths.installed(moved, release)[2] == data
+    assert paths.installed(moved)[2] == paths.installed(moved, _checkout(tmp_path / "checkout"))[2]
+    assert paths.installed(moved)[2] == tmp_path / "other" / "agent-warehouse"
+    assert paths.home(release, moved).key_file == data / "vault-key"
+    assert paths.sitting(data / "releases") is None
 
 
 @pytest.mark.parametrize("folder", ["releases", "checkouts"])

@@ -294,7 +294,7 @@ ROWS: tuple[Row, ...] = (
     Row(
         id="launcher",
         path="`~/.local/bin/aw`",
-        what="the installed program's launcher: two lines that start the interpreter behind `current` on its program",
+        what="the installed program's launcher: `current` resolved once, then its release's interpreter on its program",
         writer="`aw install` of the installed program, where no file is there",
         when="the first install, and any after it that finds none",
         removed_by="you",
