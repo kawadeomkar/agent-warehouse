@@ -64,6 +64,7 @@ engine/record.py and today's checks.py, hosts/ and text.py at import.
 from __future__ import annotations
 
 import dataclasses
+import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 
@@ -71,9 +72,9 @@ from .. import checks
 from ..fleet import hosts, mark, overrides, paths, sealed, vaultkey
 from ..fleet.opened import LOCALHOST, Host, Refused, client_for, connect, sentence
 from ..hosts import model
-from ..pve import agent, ownership
+from ..pve import agent, answers, ownership
 from ..pve.answers import Malformed, Pool, ProxmoxError, Resource, Task, VmConfig
-from ..pve.client import VM_NAME, Denied, NoAgent, NotRunning, Proxmox
+from ..pve.client import DEADLINES, VM_NAME, Denied, NoAgent, NotRunning, Proxmox
 from ..pve.client import Refused as Answered
 from ..pve.ownership import IDENTITY, KIND, Owned
 from ..schema.patterns import PATTERNS, full
@@ -88,6 +89,7 @@ __all__ = [
     "KIND",
     "LOCALHOST",
     "Host",
+    "Lost",
     "Missing",
     "NotOwned",
     "Owned",
@@ -101,6 +103,7 @@ __all__ = [
     "built",
     "connect",
     "count_made_by_agent",
+    "lost_clones",
     "members",
     "open_for_run",
     "owned",
@@ -202,6 +205,73 @@ class Requested:
     said: tuple[str, ...] = ()
     outside: bool = True
     names: tuple[str, ...] = ()
+    lost: tuple[Lost, ...] = ()
+
+
+@dataclasses.dataclass(frozen=True)
+class Lost:
+    """A clone a lost job of this computer's recorded before it sent it (runs/job.py's `cloning`): the job's ID, the
+    VM's name, its node and VMID, the clone's UPID ("" where its call never answered) and when it was recorded; task,
+    the clone's Task as that record keeps it, which owns the first form it left (owned(), §16.4)."""
+
+    job: str
+    name: str
+    node: str
+    vmid: int
+    upid: str
+    at: float
+
+    @property
+    def task(self) -> Task:
+        return Task(self.node, self.upid, "clone", self.vmid)
+
+
+def _lost(job: str, name: str, entry: object) -> Lost | None:
+    """The Lost a job record's `cloning` entry for name is, None for one of no clone's form."""
+    if not isinstance(entry, Mapping):
+        return None
+    vmid, node, upid, at = (entry.get(key) for key in ("vmid", "node", "upid", "at"))
+    if isinstance(vmid, bool) or not isinstance(vmid, int) or not answers.LEAST_VMID <= vmid <= answers.MOST_VMID:
+        return None
+    if not isinstance(node, str) or not checks.proxmox_name(node, "node"):
+        return None
+    if not isinstance(upid, str) or (upid and not answers.UPID.fullmatch(upid)):
+        return None
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return None
+    return Lost(job, name, node, vmid, upid, float(at))
+
+
+def lost_clones(host: Host, names: Sequence[str]) -> tuple[Lost, ...]:
+    """Each clone of a name of names that a job of this computer's against host recorded before it sent it, where that
+    job is lost (runs/job.py's state: its process gone, no end written), newest job first: what a clone in flight or
+    left in its first form by a lost run is told by, where nothing on Proxmox tells it from no VM (§16.4). Refused
+    where this computer's jobs cannot be read."""
+    from ..runs import job as jobs
+
+    found: list[Lost] = []
+    try:
+        for each in jobs.listed(paths.jobs_dir(host.home)):
+            if jobs.state(each) != "lost":
+                continue
+            kept = each.read()
+            entries = kept.get("cloning")
+            if kept.get("host") != host.name or not isinstance(entries, Mapping):
+                continue
+            found += [lost for name in names if (lost := _lost(each.id, name, entries.get(name))) is not None]
+    except OSError as error:
+        raise Refused(f"this computer's jobs could not be read, so no lost run's clone is known ({error})") from None
+    return tuple(found)
+
+
+def _adopted(target: Target, lost: Sequence[Lost]) -> Owned:
+    """owned(target), or where it is a lost job's clone left in its first form, owned by that job and its clone as its
+    record keeps them (§16.4): NotOwned as owned() says it."""
+    for each in lost:
+        if (each.name, each.node, each.vmid) == (target.name, target.node, target.vmid):
+            if not refusal(target, each.job, each.task):
+                return owned(target, job=each.job, clone=each.task)
+    return owned(target)
 
 
 # ------------------------------------------------------------------------------------------ the one check ----
@@ -615,10 +685,13 @@ def _by_name(
 # ----------------------------------------------------------------------------------- a deploy that creates ----
 
 
-def _outside(host: Host, everyone: Sequence[Target], new: Sequence[str]) -> tuple[bool, list[str]]:
+def _outside(
+    host: Host, everyone: Sequence[Target], new: Sequence[str], waited: Sequence[int] = ()
+) -> tuple[bool, list[str]]:
     """Whether each name to create was looked for among the host's VMs outside the pool, and the lines that say it was
     not, or that an entry listed with no name could not be read; Refused for a VM of such a name found there, as today's
-    role refuses an existing VM it does not own, and for a clone in flight there that names no VM yet."""
+    role refuses an existing VM it does not own, and for a clone in flight there that names no VM yet, but at a VMID of
+    waited, a lost job's clone of a name to create, which the run waits for (§16.4)."""
     try:
         held = host.client.permissions(EVERY_VM).privileges
     except (Denied, Answered, Malformed):
@@ -653,6 +726,8 @@ def _outside(host: Host, everyone: Sequence[Target], new: Sequence[str]) -> tupl
                 continue
         name = entry.name or (config.name if config is not None else "")
         lock = config.lock if config is not None else ""
+        if lock == CLONING and entry.vmid in waited:
+            continue
         if not name:
             if lock == CLONING:
                 raise Refused(
@@ -777,6 +852,7 @@ def requested(
         )
     chosen = tuple(names) or ((host.default_name,) if create else ())
     _hold(host, chosen, create)
+    lost = lost_clones(host, chosen) if create else ()
     lines: list[str] = []
     try:
         pool = _pool(host)
@@ -798,7 +874,7 @@ def requested(
                     target,
                     address=target.address,
                     shared=target.shared,
-                    owned=owned(target, unrecorded=True) if unrecorded else owned(target),
+                    owned=owned(target, unrecorded=True) if unrecorded else _adopted(target, lost),
                 )
                 for target in targets
             ]
@@ -816,8 +892,10 @@ def requested(
                 " pool in Proxmox"
             )
         outside = True
+        now = time.time()
+        waiting = tuple(each for each in lost if each.name in new and now - each.at <= DEADLINES["clone"])
         if new:
-            outside, more = _outside(host, everyone, new)
+            outside, more = _outside(host, everyone, new, [each.vmid for each in waiting])
             lines += more
         if create:
             lines += _elsewhere(host, chosen)
@@ -826,4 +904,4 @@ def requested(
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
     listed = tuple(each.name for each in everyone if each.name)
-    return Requested(addressed, tuple(new), tuple(lines), outside, listed)
+    return Requested(addressed, tuple(new), tuple(lines), outside, listed, waiting)
