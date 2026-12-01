@@ -562,18 +562,16 @@ connect through it once by hand to accept its host key. It is ended with what is
 second; the step that waited on it sees it killed, its machine's failure. Giving such a question the terminal, so that
 it reaches the person, is the owner's to ask for.
 
-On macOS with Python 3.14 the watch does not see a child `start` made, which asyncio started (C28's CI runs). There
-asyncio, with no pidfd, watches each child from a thread of its own (`_ThreadedChildWatcher`), which waits for its end
-with `waitid(WEXITED | WNOWAIT)` and then has the loop's thread reap it with `waitpid(pid, 0)`. macOS's `waitid` wakes
-that thread on a stop too, so the loop's thread is handed a reap of a child that has not ended; from then `waitid` and
-`WNOWAIT` read the stop at one look at most, often none, though the child stays stopped. Whether that `waitpid` holds
-the loop's thread until the child ends, and so every timer of the run's with it, is read from asyncio's code and not
-yet seen in a run; a thread's `waitid` alone beside a `subprocess` child took nothing. `route.py`'s `ssh`, which
-`subprocess` starts, is read at every look, and on Linux asyncio watches through a pidfd and takes nothing. So there a
-question the runner's `ssh` asks waits stopped and unsaid until a bound or a Ctrl-C ends it, and fails as a silence, as
-the reader in a group of its own does above; where the loop's thread is held, only a second Ctrl-C, a hangup or a
-SIGTERM, whose handler ends the tree, ends it. The tests say it in `aw_kit.py`'s marks
-([§11.1](../testing.md#111-unit--just-test-unit)).
+On macOS with Python 3.14 the watch does not see a child `start` made, which asyncio started (C28's CI runs; C43
+fixes it). There asyncio, with no pidfd, watches each child from a thread of its own (`_ThreadedChildWatcher`), which
+waits for its end with `waitid(WEXITED | WNOWAIT)`; macOS wakes that call on a stop too. On 3.14.10 the thread then
+takes the stop with `waitid(WSTOPPED | WNOHANG)`, which has no `WNOWAIT`, and waits again: from then no look reads the
+stop, though the child stays stopped, and the loop runs on. On 3.14.9, by its code, the thread instead hands the loop's
+thread a reap, `waitpid(pid, 0)`, which would hold the loop until the child ends. `route.py`'s `ssh`, which
+`subprocess` starts, is read at every look, as is a child beside a thread in `waitid` alone or followed by `waitpid`;
+on Linux asyncio watches through a pidfd and takes nothing. So there a question the runner's `ssh` asks waits stopped
+and unsaid until a bound or a Ctrl-C ends it, and fails as a silence, as the reader in a group of its own does above.
+The tests say it in `aw_kit.py`'s marks ([§11.1](../testing.md#111-unit--just-test-unit)).
 
 **Nothing holds the process once its record is written.** The engine's blocking calls (`asyncio.to_thread`, a
 `run_in_executor` of the default) run on the ladder's own executor, the loop's default: each call on a daemon thread of

@@ -1156,11 +1156,11 @@ def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
     if sys.platform == "darwin" and rc == 1 and not output:
         # Once in CI's two runs on the draft pull request #310 (2026-11-22), on macOS with Python 3.13, for the second
         # case: the run ended with the status it ends with, within its bound, and its pseudo-terminal gave not one byte
-        # of what it wrote. Run once more (review/code/A34.md 1): a second run that is right is card C28's flake, and
+        # of what it wrote. Run once more (review/code/A34.md 1): a second run that is right is card C44's flake, and
         # two silent ends in a row fail as a steady fault at the assertion below.
         again, said_again = aw_at_a_terminal(*args, home=home, size=WINDOW, timeout=60)
         if again == 1 and reached.encode() in said_again and b"Did you mean" not in said_again:
-            pytest.xfail("card C28: on macOS a run's pseudo-terminal gave none of what it wrote, and the next all")
+            pytest.xfail("card C44: on macOS a run's pseudo-terminal gave none of what it wrote, and the next all")
         rc, output = again, said_again
     said = output.decode(errors="replace")
     assert rc == 1 and reached in said and "Did you mean" not in said, said
