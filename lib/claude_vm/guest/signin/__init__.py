@@ -1,3 +1,39 @@
-"""The sign-ins a person attends on a machine (docs/architecture/engine.md §16.10): tailscale.py, Tailscale's web login,
-one tailscale up an attempt and its page read once. Imported by engine/; nothing of today's product imports it.
+"""The sign-ins a person attends on a machine (docs/architecture/engine.md §16.10): tailscale.py, Tailscale's web
+login, one tailscale up an attempt and its page read once; github.py, GitHub's device flow, gh held as an ssh child.
+Here, what they share: X26's wrapper of a held sign-in's command, and a page opened on this computer. Imported by
+engine/; nothing of today's product imports it.
 """
+
+from __future__ import annotations
+
+import contextlib
+import shutil
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+from claude_vm import desktop
+from claude_vm.runs import children
+
+if TYPE_CHECKING:
+    from claude_vm.runs.job import Job
+
+# §16.10
+WRAPPER = ("bash", "-c", 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)')
+NAME = "aw-signin"
+
+
+def wrapped(command: Sequence[str]) -> list[str]:
+    """command as a held sign-in runs it on a machine: under WRAPPER, bash's $0 NAME, so that the end of its channel
+    ends its whole group there, however the channel ends."""
+    return [*WRAPPER, NAME, *command]
+
+
+def open_page(job: Job, page: str, env: Mapping[str, str]) -> None:
+    """page opened in this computer's browser, by desktop.page_opener over env's BROWSER and openers, as a child meant
+    to outlive the run; nothing where none is found or it cannot start."""
+    found = [where for name in desktop.OPENERS if (where := shutil.which(name, path=env.get("PATH")))]
+    argv = desktop.page_opener(page, env.get("BROWSER"), found)
+    if argv:
+        # §16.10
+        with contextlib.suppress(OSError):
+            children.outlive(job, argv, env)
