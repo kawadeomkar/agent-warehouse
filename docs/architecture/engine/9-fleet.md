@@ -362,8 +362,9 @@ default `paths.key_file`: at the top of a checkout's `.aw/` or of a named home, 
 program. `make_key(path)` makes one with `pyrage` and writes it `O_EXCL`, never through a link, at 0600 whatever the
 umask, its folder made at 0700 through `files.folder` where it is missing, and only where nothing is there: a key is
 never written over, and nothing here removes, moves or rewrites one. A run finds it in one order, from the values its
-caller resolved (`vault_key_file` and `vault_key_command`, each caller's read through `overrides.vault_key`, which
-refuses a value of another type than its row's), so the module reads no file of settings: first
+caller resolved (`vault_key_file` and `vault_key_command`, read out of the values by `overrides.vault_key` alone, which
+refuses a value of another type than its row's: `tests/unit/test_aw_fleet_overrides.py` scans the new engine for any
+other read, `cli/status_inputs.py` its one exception until card A17e), so the module reads no file of settings: first
 `AGENT_WAREHOUSE_VAULT_KEY_FILE`, the one override, for a script and the agents' server, the path of a file read and
 never run, even where its mode lets it run, and never waited on (a pipe or a folder there is no file); then
 `vault_key_command`, whose place this is and whose running is not built yet, so a run where it is set refuses rather

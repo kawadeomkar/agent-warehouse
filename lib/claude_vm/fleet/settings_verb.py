@@ -61,6 +61,8 @@ from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 from claude_vm.secret import Secret
 from claude_vm.tui import screen
 
+type _Lines = list[list[tuple[str, str]]]
+
 # The program's root, where fleet/paths.py works out the fleet's home from: a checkout or an installed release.
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The width every line is held to.
@@ -70,8 +72,6 @@ GROUPS_SAID = {"connection": "this computer's own SSH to the machines: its optio
 # Where a vault's name is kept, as a row says it.
 VAULT_FILE = "fleet/vault.age"
 # The settings verb's options, as the usage's JSON lists them.
-type _Lines = list[list[tuple[str, str]]]
-
 OPTIONS = ("NAME", "--all", "--changed", "--json", "--host", "--value", "--reset")
 # The word that opens the settings in an editor, in place of a setting's name: no setting is named so.
 EDIT = "edit"
