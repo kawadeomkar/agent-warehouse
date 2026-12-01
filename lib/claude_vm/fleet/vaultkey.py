@@ -46,7 +46,7 @@ Every refusal is a `sealed.Refused`, so a caller catches the vault's and the key
 `status`. No refusal says the key, a value given where a path goes, or anything a file held. A run with nobody at the
 terminal opens the vault as one at a terminal does: nothing here reads the terminal or asks.
 
-**A process that holds the key dumps no core.** Before a key file is read or a key made, `undumpable` sets this
+**A process that holds the key dumps no core.** Before the key is looked for or a key made, `undumpable` sets this
 process's core limit to none, soft and hard, which its children inherit, and on Linux takes away its dumpable flag
 (`PR_SET_DUMPABLE`), since a `core_pattern` piped to a program is handed the core whatever the limit; where either
 cannot be set, nothing is read or made (`Failed`).
@@ -251,9 +251,8 @@ def undumpable() -> None:
 def _read(found: Source) -> bytes:
     """What the file of found holds, at most MOST and a byte: Failed, in the system's words, where it cannot be read or
     is no file, and before anything of it is read where it is open to another account (OPEN_TO_OTHERS). Opened to
-    read and never run, whatever its owner's run bit, and without waiting on a pipe; this process undumpable first."""
+    read and never run, whatever its owner's run bit, and without waiting on a pipe."""
     assert found.path is not None
-    undumpable()
     try:
         handle = os.open(found.path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError as error:
@@ -346,7 +345,8 @@ def open(
     """The vault's key, from the first place that exists (`source`), once the fleet's vault at where opens with it, or
     with no vault yet once it is an age key from the key file. Raises NoKey, Failed or WrongKey, one sentence each,
     Misplaced, or NoVaultYet where there is no vault yet and the place is the variable's file or a command; the vault's
-    own refusals are sealed.py's, raised as they are."""
+    own refusals are sealed.py's, raised as they are. This process is undumpable before the key is looked for."""
+    undumpable()
     env = os.environ if environ is None else environ
     found = source(where, key_file=key_file, key_command=key_command, environ=env)
     if found is None:

@@ -27,6 +27,7 @@ import logging
 import os
 import pickle
 import re
+import resource
 import shutil
 import socket
 import subprocess
@@ -43,7 +44,7 @@ from harness import PASSED_ON, REPO, repo_files
 from test_aw_layout import NEW
 from test_aw_transport import _imports
 
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, vault_verb, vaultkey
 from claude_vm.secret import MARK, Secret
 
 UNIT = REPO / "tests" / "unit"
@@ -462,6 +463,18 @@ def test_the_home_is_the_tests_own_and_so_are_home_and_the_xdg_folders(home, aw_
     # The engine's own resolver, in this process, finds the fleet there.
     where = paths.home(REPO)
     assert where.root == home and paths.state(where).is_relative_to(home) and paths.key_file(where).is_relative_to(home)
+
+
+def test_an_engine_test_s_own_process_is_never_made_undumpable_and_its_shm_is_its_own(home, engine_guard) -> None:
+    """The kit stands in for vaultkey.undumpable in an engine test's own process, recording each caller, so that the
+    core limit and the dumpable flag its later tests' children start with stay as the process found them; and
+    vault_verb.SHM is the test's own (aw_kit.shm), so that an aw vault in this process sweeps nothing of this
+    machine's."""
+    before = resource.getrlimit(resource.RLIMIT_CORE)
+    vaultkey.undumpable()
+    assert engine_guard.undumpable == [sys._getframe().f_code.co_name]
+    assert resource.getrlimit(resource.RLIMIT_CORE) == before
+    assert vault_verb.SHM == str(aw_kit.shm(home)) and aw_kit.shm(home).parent == home.parent
 
 
 # ---------------------------------------------------------------- an engine test's own process ----

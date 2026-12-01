@@ -460,6 +460,31 @@ def test_ansible_s_vault_password_file_is_never_read_and_is_no_refusal(
     assert "ANSIBLE" not in _refused(refused, seen)
 
 
+# ---------------------------------------------------------------- no core ----
+
+
+def _no_core() -> None:
+    raise vaultkey.Failed(vaultkey.NO_CORE.format(why="a test's own"))
+
+
+def test_the_process_is_undumpable_before_the_key_is_looked_for_or_made(
+    home: Path, fleet, engine_guard, monkeypatch, seen
+) -> None:
+    """open calls undumpable before it looks for the key, so that a fleet with no key file yet, init's road, is kept
+    from a core as the key file's reader is, and make_key before it makes one (the kit stands in for undumpable in this
+    process and records its callers). Where it fails, nothing is looked for, read or made: Failed, its sentence."""
+    with pytest.raises(vaultkey.NoKey):
+        _open(fleet, home)
+    assert engine_guard.undumpable == ["open"]
+    monkeypatch.setattr(vaultkey, "undumpable", _no_core)
+    with pytest.raises(vaultkey.Failed) as refused:
+        _open(fleet, home)
+    assert _refused(refused, seen) == vaultkey.NO_CORE.format(why="a test's own")
+    with pytest.raises(vaultkey.Failed):
+        vaultkey.make_key(paths.key_file(fleet))
+    assert not os.path.lexists(paths.key_file(fleet))
+
+
 # ---------------------------------------------------------------- no place at all ----
 
 

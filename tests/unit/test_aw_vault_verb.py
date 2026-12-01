@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import resource
 import shlex
 import signal
 import subprocess
@@ -30,7 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from aw_kit import aw_at_a_terminal, environment, run_aw, runtime
+from aw_kit import aw_at_a_terminal, environment, run_aw, runtime, shm
 from fleet_fixture import pinned
 from harness import REPO
 from pyrage import x25519
@@ -615,14 +616,16 @@ def test_an_aw_killed_while_its_editor_is_open_leaves_no_plaintext_within_a_seco
 
 def test_a_folder_an_aw_killed_with_its_guard_left_is_deleted_by_the_next_vault(home, tmp_path) -> None:
     """The fallback, for a guard killed too: each folder of an aw that is gone, the person's own at 0700, in the runtime
-    folder and in the temporary folder alike, is deleted by the next aw vault and said; one of a live process, or open
-    to others, is kept."""
+    folder, in the memory-backed folder (SHM) and in the temporary folder alike, is deleted by the next aw vault and
+    said; one of a live process, or open to others, is kept. Every place is the test's own (the kit's runtime and shm),
+    and only the lines that name them are read: no test's sweep deletes or says anything of this machine's own."""
     _fleet()
     dead = 999_999_999
     with pytest.raises(ProcessLookupError):
         os.kill(dead, 0)
     left = []
-    for root in (runtime(home), _tmp(tmp_path)):
+    roots = (runtime(home), shm(home), _tmp(tmp_path))
+    for root in roots:
         folder = root / f"aw-vault-{dead}-left"
         folder.mkdir(mode=0o700)
         folder.chmod(0o700)
@@ -636,8 +639,10 @@ def test_a_folder_an_aw_killed_with_its_guard_left_is_deleted_by_the_next_vault(
     open_to_others.chmod(0o755)
     ran = run_aw("vault", "--list", home=home, env={"TMPDIR": str(_tmp(tmp_path))})
     assert ran.returncode == EXITS["done"], ran.stderr
-    assert ran.stderr == "".join(vault_verb.SWEPT.format(folder=each) + "\n" for each in left)
+    own = [line for line in ran.stderr.splitlines(keepends=True) if any(str(root) in line for root in roots)]
+    assert own == [vault_verb.SWEPT.format(folder=each) + "\n" for each in left], ran.stderr
     assert [each.name for each in runtime(home).iterdir()] == [alive.name]
+    assert [each.name for each in shm(home).iterdir()] == []
     assert [each.name for each in _tmp(tmp_path).iterdir()] == [open_to_others.name]
     alive.rmdir()
     open_to_others.rmdir()
@@ -665,8 +670,56 @@ def test_a_ctrl_backslash_at_the_hidden_question_writes_nothing_and_ends_as_a_ct
     _nothing_left(home, tmp_path)
 
 
-# A program that opens the test's vault as a run does, with core dumps on as far as its hard limit lets it (ulimit -c
-# unlimited), says its core limit before and after and its dumpable flag, then ends by a SIGQUIT, as a Ctrl-\\ ends it.
+def test_ctrl_backslash_s_handler_is_put_back_as_it_was_found_and_after_a_ctrl_c() -> None:
+    """_quit_as_ctrl_c's block takes SIGQUIT as a Ctrl-C and, once it ends, by its end or by the KeyboardInterrupt a
+    Ctrl-\\ raised in it, gives SIGQUIT back the handler it found: a function of the program's, or the default."""
+
+    def own(_signal: int, _frame: object) -> None:
+        return None
+
+    found = signal.signal(signal.SIGQUIT, own)
+    try:
+        with vault_verb._quit_as_ctrl_c():
+            assert signal.getsignal(signal.SIGQUIT) is vault_verb._quitting
+        assert signal.getsignal(signal.SIGQUIT) is own
+        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+            signal.raise_signal(signal.SIGQUIT)
+        assert signal.getsignal(signal.SIGQUIT) is own
+        signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+            signal.raise_signal(signal.SIGQUIT)
+        assert signal.getsignal(signal.SIGQUIT) == signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGQUIT, found)
+
+
+def test_the_runtime_folder_is_taken_only_at_0700_by_an_absolute_path_and_a_link_to_one_is_followed(tmp_path) -> None:
+    """XDG_RUNTIME_DIR is where the document's folder is made only where it is an absolute path to a folder at 0700 of
+    this account's; a link to one is taken by the link's path, since the folder it names is what is checked, and the
+    document's own folder is made at 0700 in it. Else the next place is the first: a folder open to others, a link to
+    one, a relative path, or none there."""
+    after = vault_verb._places({})
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    private.chmod(0o700)
+    link = tmp_path / "link"
+    link.symlink_to(private)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o755)
+    to_shared = tmp_path / "to-shared"
+    to_shared.symlink_to(shared)
+    assert vault_verb._places({"XDG_RUNTIME_DIR": str(private)}) == [private, *after]
+    assert vault_verb._places({"XDG_RUNTIME_DIR": str(link)}) == [link, *after]
+    relative = os.path.relpath(private)
+    assert not os.path.isabs(relative) and os.path.isdir(relative)
+    for refused in (str(shared), str(to_shared), relative, str(tmp_path / "missing"), ""):
+        assert vault_verb._places({"XDG_RUNTIME_DIR": refused}) == after, refused
+
+
+# A program that opens the test's vault as a run does, with core dumps on up to its hard limit (ulimit -c unlimited),
+# which the test's own process left as it found it, since the kit stands in for vaultkey.undumpable there; it says its
+# core limit before and after the vault is opened and its dumpable flag, then ends by a SIGQUIT, as a Ctrl-\\ ends it.
 QUITS = """\
 import ctypes, json, resource, signal, sys
 sys.path.insert(0, {lib!r})
@@ -684,12 +737,17 @@ signal.raise_signal(signal.SIGQUIT)
 """
 
 
-def test_a_process_that_opened_the_vault_dumps_no_core_when_it_quits(home, tmp_path) -> None:
+def test_a_process_that_opened_the_vault_dumps_no_core_when_it_quits(home, tmp_path, engine_guard) -> None:
     """A process that read the vault's key keeps a core of its memory nowhere, whatever ends it: its core limit none,
     soft and hard, and on Linux not dumpable, since a core_pattern piped to apport is handed the core whatever the limit
     (X46: a core of aw held every secret and the key). The kernel says no core was dumped, and no file of its folder,
-    where a plain core_pattern puts one, holds a secret or the key."""
+    where a plain core_pattern puts one, holds a secret or the key. The stand-in starts with core dumps on: the test's
+    own process ran the kit's stand-in for undumpable when it made the key, never the real one, which would have set
+    the hard limit its children inherit to 0 and left nothing for the stand-in's own call to show."""
+    if resource.getrlimit(resource.RLIMIT_CORE)[1] == 0:
+        pytest.skip("this machine's hard core limit is 0, so no process here starts with core dumps on")
     _where, key = _fleet()
+    assert engine_guard.undumpable == ["make_key"]
     folder = tmp_path / "quits"
     folder.mkdir()
     process = subprocess.Popen(
@@ -707,7 +765,7 @@ def test_a_process_that_opened_the_vault_dumps_no_core_when_it_quits(home, tmp_p
     process.returncode = os.waitstatus_to_exitcode(waited)
     assert os.WIFSIGNALED(waited) and os.WTERMSIG(waited) == signal.SIGQUIT, waited
     assert not os.WCOREDUMP(waited)
-    assert said["before"][0] == said["before"][1] and said["after"] == [0, 0], said
+    assert said["before"][0] == said["before"][1] and said["before"] != [0, 0] and said["after"] == [0, 0], said
     assert said["dumpable"] == (0 if sys.platform.startswith("linux") else None), said
     assert said["opened"] == sorted(["token@lab", "token@lab2", "github_token"]), said
     kept = (GITHUB.encode(), key.reveal().encode())
