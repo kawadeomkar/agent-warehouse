@@ -5,6 +5,7 @@ directory, and here, the editor's own command lines - a new one failing by name,
 runner; the helpers, today's lists (code.yml's and playbooks/vars/vscode.yml's) and playbooks/files/' files; the
 folders a checkout is looked for in, the time zone, the editor's command found on PATH, the home and the folder's
 refusals, said with what the projects directory holds; the editor and the managed file refused before anything is read;
+VS Code's plan following github_auth, github_auth_method, github_login_scopes and Remote Control's unit as set;
 and inside deploy, a window that failed said with the line that opens it later, or the deploy that starts the VM, and
 the stage skipped, never failed.
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import json
 import os
 import shlex
 import stat
@@ -44,7 +46,7 @@ from test_aw_create import FIRST, Made, _making, _ok
 
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
-from claude_vm.engine import aliases, carry, code
+from claude_vm.engine import aliases, carry, code, fleet
 from claude_vm.ssh import runner
 
 CODE_PY = REPO / "lib" / "claude_vm" / "engine" / "code.py"
@@ -234,9 +236,9 @@ def _host(**values: object) -> SimpleNamespace:
     )
 
 
-def _opening(asked: code.Asked, answers: dict[str, list[str]], **values: object) -> code.Opening:
+def _opening(asked: code.Asked, answers: dict[str, list[str]], *, key: str = "zed", **values: object) -> code.Opening:
     """An Opening whose reads on the VM answer from answers, by name, and record what they were given."""
-    opening = code.Opening(_Ctx(), _host(**values), asked, "zed")  # type: ignore[arg-type]
+    opening = code.Opening(_Ctx(), _host(**values), asked, key)  # type: ignore[arg-type]
     opening.asked_reads = []  # type: ignore[attr-defined]
 
     async def read(name: str, words, reach: str) -> runner.Done:
@@ -249,6 +251,38 @@ def _opening(asked: code.Asked, answers: dict[str, list[str]], **values: object)
 
 def _folder(opening: code.Opening, home: str = "/home/dev") -> dict:
     return asyncio.run(opening.folder(home, "203.0.113.10"))
+
+
+TARGET = fleet.Target("vm", "delta", "", "pve", "pve", 100, "dev")
+SIGNED_IN = "Signed in to GitHub."
+
+
+def _plan(**values: object) -> tuple[str, dict]:
+    """VS Code's plan of delta's window under the settings values, as text, and the session notes' values beside it."""
+    opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode", **values)
+    settled = _folder(opening)
+    probe = {"which": ["/usr/bin/code"], "settings_file": "", "settings_exists": False, "settings_text": ""}
+    plan = opening.plan(TARGET, settled, "203.0.113.10", probe)
+    assert not plan["refusals"], plan["refusals"]
+    return json.dumps(plan), opening.notes_values(TARGET, settled, plan, False, "")
+
+
+def test_code_s_plan_says_the_github_sign_in_and_the_remote_control_unit_the_settings_set() -> None:
+    """Each by the settings table's name (card G40): github_auth, github_auth_method and github_login_scopes, which the
+    role's github_projects_auth and its siblings are set through, and claude_code_remote_control_service, the role's
+    option passed through, whose default is layer 2's (remote_control.unit)."""
+    plan, notes = _plan()
+    assert SIGNED_IN in plan and "/etc/systemd/system/claude-remote-control.path" in plan
+    assert (notes["github_auth"], notes["code_remote_control_unit"]) == (True, "claude-remote-control")
+    plan, notes = _plan(github_auth=False)
+    assert SIGNED_IN not in plan and notes["github_auth"] is False
+    assert SIGNED_IN not in _plan(github_auth_method="token")[0]
+    assert SIGNED_IN in _plan(github_auth_method="web")[0]
+    assert "workflow,admin:org" in _plan(github_login_scopes=["workflow", "admin:org"])[0]
+    assert "workflow,admin:org" not in _plan(github_login_scopes=[])[0]
+    plan, notes = _plan(claude_code_remote_control_service="rc-alpha")
+    assert "/etc/systemd/system/rc-alpha.path" in plan and "claude-remote-control" not in plan
+    assert notes["code_remote_control_unit"] == "rc-alpha"
 
 
 def test_the_folder_settled_and_code_s_directory_looked_for_in_a_checkout() -> None:

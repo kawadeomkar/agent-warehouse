@@ -111,7 +111,6 @@ MATTER = "destroy"
 SUDO = remote.SUDO
 PYTHON = bundle.PYTHON
 UNITS = "/etc/systemd/system"
-SERVICE = "claude_code_remote_control_service"
 METHOD = "claude_code_install_method"
 SSHD = 180.0
 PAUSE = 2.0
@@ -1097,8 +1096,8 @@ def _root() -> list[str]:
 def _service(host: fleet.Host) -> str:
     from ..guest.layer2 import remote_control
 
-    found = host.values.get(SERVICE)
-    return str((found.value if found is not None else "") or remote_control.OPTIONS[SERVICE])
+    found = host.values.get(remote_control.SERVICE)
+    return remote_control.unit({} if found is None else {remote_control.SERVICE: found.value})
 
 
 async def _paused(
