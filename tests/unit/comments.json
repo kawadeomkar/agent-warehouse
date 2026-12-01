@@ -76,7 +76,7 @@
   "lib/claude_vm/pve/commands.py": 14,
   "lib/claude_vm/pve/ownership.py": 14,
   "lib/claude_vm/pve/pin.py": 8,
-  "lib/claude_vm/pve/privileges.py": 38,
+  "lib/claude_vm/pve/privileges.py": 3,
   "lib/claude_vm/pve/record.py": 36,
   "lib/claude_vm/pve/script.py": 6,
   "lib/claude_vm/pve/template.py": 29,

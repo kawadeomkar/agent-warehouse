@@ -17,23 +17,43 @@ the same and said. A role held exactly that holds more (the audit role, the clon
 and said with the line that fixes it, or as granted already where its grants are there. A grant of the engine's roles to
 the list's user or token that the list does not make is said with the line that removes it, and left. The host a
 sentence's init line reaches is given by every caller of check and plan. The module imports the standard library alone.
+
+What the grants let the token do (card E14, the table corrected from experiment 6 on Proxmox VE 9.2.21, 2026-11-22):
+E2's script, rendered for the host, run against the stand-in pveum (tests/molecule/fake_pve_cli.py), and what it made
+there made again in the fake Proxmox API, which holds the token to the one table: a create's calls and status's succeed
+with the token under either scope; under `pool` a read outside the pool is refused, and under `node` it succeeds where a
+write, a start and a deletion there are refused. Each with a case of its own: a clone refused without `SDN.Use` on its
+source's bridge, at the call, where a start is not; another fleet's pool read by its `poolid` with nothing held on it; a
+storage's content listing the pool's guests' disks and no other VM's; a write of no key, from a token holding no
+`VM.Config.*` on the VM, the 403 before `no options specified`; and the role pinned whole, the fifteen privileges, each
+on the kind of path init grants it on.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import os
 import shlex
+import ssl
+import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
 import pytest
-from aw_kit import imports_of
-from harness import ENGINE_POOL, ENGINE_ROLE, ENGINE_TOKEN, ENGINE_USER
+from aw_kit import imports_of, owned_as_recorded
+from harness import ENGINE_POOL, ENGINE_ROLE, ENGINE_TOKEN, ENGINE_USER, _pve, _pve_cli, _pve_cli_state, fake_fleet
+from pki import proxmox_pki
 
 from claude_vm.engine import access
 from claude_vm.engine import init as engine_init
 from claude_vm.fleet import hosts, mark, record, registry
-from claude_vm.pve import privileges
+from claude_vm.pve import pin, privileges
+from claude_vm.pve.client import Denied, Proxmox, Token
 from claude_vm.pve.privileges import Call
+from claude_vm.secret import Secret
 
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 OTHER = "0d6c9b1e-2f3a-4b5c-8d7e-6f5a4b3c2d1e"
@@ -45,6 +65,8 @@ USER = "agent-warehouse@pve"
 TOKEN = "agent-warehouse@pve!aw"
 TEMPLATE = 9500
 GUEST_PATHS = "/vms"
+# The fake Proxmox's certificate authority, cheap enough to make again on each worker (tests/unit/conftest.py).
+EACH_WORKER = {"pki"}
 
 
 def _host(**changes: object) -> access.Host:
@@ -765,3 +787,254 @@ def test_the_module_imports_nothing_outside_the_standard_library(home) -> None:
     assert "claude_vm.engine.access" in added, sorted(added)
     assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
     assert not added & {"asyncio", "subprocess"}
+
+
+# ---------------------------------------------------------------- what the grants let the token do (card E14) ----
+
+# The fake Proxmox's template, a guest made a member of the pool, one left outside it, the VMID a clone makes, and a
+# bridge none of init's grants reaches.
+SOURCE = 9000
+MEMBER = 9010
+OUTSIDE = 9011
+STOPPED = 9012
+NEW = 9020
+UNGRANTED_BRIDGE = "vmbr9"
+KEYS = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyDoNotUse+/= dev@mac"
+# What experiment 6 found the engine's role needs, each on the kind of path init grants it on: fifteen, each refused a
+# call of the base without it, and none more.
+FIFTEEN = {
+    "pool": {
+        "VM.Allocate",
+        "VM.Clone",
+        "VM.Audit",
+        "VM.Config.Options",
+        "VM.Config.Cloudinit",
+        "VM.Config.CPU",
+        "VM.Config.Memory",
+        "VM.Config.Disk",
+        "VM.PowerMgmt",
+        "VM.GuestAgent.Audit",
+        "Pool.Audit",
+    },
+    "storage": {"Datastore.AllocateSpace", "Datastore.Audit"},
+    "bridge": {"SDN.Use"},
+    "node": {"Sys.Audit"},
+}
+
+
+@pytest.fixture(scope="module")
+def pki(tmp_path_factory):
+    return proxmox_pki(tmp_path_factory.mktemp("pki"), key_usage=True)
+
+
+@dataclasses.dataclass(frozen=True)
+class Granted:
+    """The fake Proxmox at base, its state in directory, holding what E2's script made for host, and the token it
+    made, held to the one table."""
+
+    base: str
+    directory: Path
+    host: access.Host
+    token: Token
+    pki: dict
+
+    def client(self) -> Proxmox:
+        return Proxmox(self.base, pin.kept(self.pki["ca"]), self.token)
+
+    def owned(self, client: Proxmox, vmid: int):
+        """The VM at vmid as a write takes it, from the token's own read of it now."""
+        return owned_as_recorded(client.config("pve", vmid))
+
+    def raw(self, method: str, endpoint: str, **params: object) -> tuple[int, str]:
+        """One request of the token's sent as it is, past the client's own refusals: its status and Proxmox's
+        reason."""
+        body = urllib.parse.urlencode(params).encode()
+        request = urllib.request.Request(
+            f"{self.base}/api2/json/{endpoint}",
+            data=body if method != "GET" else None,
+            method=method,
+            headers={"Authorization": f"PVEAPIToken={self.token.id}={self.token.secret.reveal()}"},
+        )
+        unverified = ssl.create_default_context()
+        unverified.check_hostname = False
+        unverified.verify_mode = ssl.CERT_NONE
+        try:
+            with urllib.request.urlopen(request, timeout=10, context=unverified) as answer:
+                return answer.status, answer.reason
+        except urllib.error.HTTPError as refused:
+            return refused.code, refused.reason
+
+
+def _scripted(directory: Path, host: access.Host) -> dict:
+    """What E2's script, rendered for host and run as `sh -s` on a fresh host, made there: the stand-in's state."""
+    stand_in = _pve_cli(directory / "stand-in")
+    ran = subprocess.run(
+        ["/bin/sh", "-s", "--"],
+        input=access.as_script(host, host_flag=""),
+        env={"PATH": os.pathsep.join([str(stand_in), "/usr/bin", "/bin"]), "LC_ALL": "C"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return _pve_cli_state(stand_in)
+
+
+def _granted(directory: Path, pki: dict, scope: str):
+    """The fake Proxmox holding, under enforcement, the pool, roles, user, token and grants E2's script made for a
+    host of scope on the stand-in, each made again through the API as it stands there; the template and MEMBER the
+    pool's members, and every guest agent answering at once."""
+    host = _host(audit_scope=scope)
+    made = _scripted(directory, host)
+    certificate = (pki["cert"], pki["key"])
+    for base in fake_fleet(directory, certificate=certificate, enforce=True):
+        _pve(base, "POST", "pools", poolid=host.pool, comment=made["pools"][host.pool]["comment"])
+        for role in access.ROLES:
+            if role in made["roles"]:
+                _pve(base, "POST", "access/roles", roleid=role, privs=",".join(made["roles"][role]))
+        _pve(base, "POST", "access/users", userid=host.user)
+        token_id = f"{host.user}!{host.token}"
+        privsep = made["tokens"][token_id]["privsep"]
+        secret = _pve(base, "POST", f"access/users/{host.user}/token/{host.token}", privsep=privsep)["data"]["value"]
+        for acl in made["acls"]:
+            whom = "tokens" if "!" in acl["ugid"] else "users"
+            grant = {"path": acl["path"], "roles": acl["roleid"], "propagate": acl["propagate"], whom: acl["ugid"]}
+            _pve(base, "PUT", "access/acl", **grant)
+        _pve(base, "PUT", "pools", poolid=host.pool, vms=f"{SOURCE},{MEMBER}")
+        _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+        yield Granted(base, directory, host, Token(token_id, Secret(secret)), pki)
+
+
+@pytest.fixture(params=[access.NODE_SCOPE, "pool"])
+def granted(request, tmp_path, pki):
+    yield from _granted(tmp_path, pki, request.param)
+
+
+@pytest.fixture
+def node_scope(tmp_path, pki):
+    yield from _granted(tmp_path, pki, access.NODE_SCOPE)
+
+
+@pytest.fixture
+def pool_scope(tmp_path, pki):
+    yield from _granted(tmp_path, pki, "pool")
+
+
+def test_the_role_is_the_fifteen_privileges_experiment_6_found_each_on_its_kind_of_path() -> None:
+    assert {kind: set(privileges.needed(kind)) for kind in FIFTEEN} == FIFTEEN
+    assert set(access.engine_privileges()) == set().union(*FIFTEEN.values())
+    assert len(access.engine_privileges()) == 15
+
+
+def test_a_create_s_calls_and_status_s_succeed_with_the_token_the_script_granted(granted) -> None:
+    """Every call of a create, the clone into the pool to the deletion, and every read of status's, each answered: the
+    fake refuses one the token lacks a row's privilege for, and fails the test at its end on a call no row names."""
+    pool = granted.host.pool
+    with granted.client() as client:
+        client.version()
+        client.permissions(f"/pool/{pool}")
+        assert [storage.storage for storage in client.storages("pve")] == ["local-lvm"]
+        assert [bridge.iface for bridge in client.bridges("pve")] == ["vmbr0"]
+        client.node_status("pve")
+        client.next_id()
+        newid = NEW
+        cloned = client.clone("pve", SOURCE, newid, "delta", pool, storage="local-lvm", description="made")
+        client.follow(cloned)
+        client.task_log("pve", cloned.upid)
+        assert client.clones_running("pve", SOURCE) == ()
+        for changes in (
+            {"description": "the record", "tags": ["agent-warehouse"], "onboot": 1},
+            {"ciuser": "dev", "sshkeys": KEYS, "ipconfig0": "ip=dhcp", "nameserver": "192.0.2.53"},
+            {"cores": 2, "memory": 2048},
+        ):
+            client.write_config(granted.owned(client, newid), changes)
+        client.follow(client.resize(granted.owned(client, newid), "scsi0", "+1G"))
+        client.follow(client.start(granted.owned(client, newid)))
+        assert client.current("pve", newid).status == "running"
+        client.agent_interfaces("pve", MEMBER)
+        for kind in ("vm", "storage", "node"):
+            assert client.resources(kind)
+        assert {member.vmid for member in client.pool(pool).members} == {SOURCE, MEMBER, newid}
+        client.read(f"nodes/pve/qemu/{MEMBER}/rrddata", {"timeframe": "day", "cf": "AVERAGE"})
+        client.read(f"nodes/pve/qemu/{MEMBER}/pending")
+        client.read("nodes/pve/storage/local-lvm/content")
+        client.follow(client.stop(granted.owned(client, newid)))
+        client.follow(client.delete(granted.owned(client, newid)))
+
+
+def test_under_pool_a_read_outside_the_pool_is_refused(pool_scope) -> None:
+    with pool_scope.client() as client:
+        with pytest.raises(Denied) as refused:
+            client.config("pve", OUTSIDE)
+        assert refused.value.status == 403
+        assert OUTSIDE not in {vm.vmid for vm in client.resources("vm")}
+    said = (403, f"Permission check failed (/vms/{OUTSIDE}, VM.Audit)")
+    assert pool_scope.raw("GET", f"nodes/pve/qemu/{OUTSIDE}/config") == said
+
+
+def test_under_node_a_read_outside_the_pool_succeeds_and_a_write_a_start_and_a_deletion_there_are_refused(
+    node_scope,
+) -> None:
+    """The grant on /vms is the audit role, VM.Audit alone (E1's second role): it reads every guest and changes none."""
+    with node_scope.client() as client:
+        assert OUTSIDE in {vm.vmid for vm in client.resources("vm")}
+        outside = node_scope.owned(client, STOPPED)
+        for change in (
+            lambda: client.write_config(outside, {"description": "not ours"}),
+            lambda: client.start(outside),
+            lambda: client.delete(outside),
+        ):
+            with pytest.raises(Denied) as refused:
+                change()
+            assert refused.value.status == 403
+    assert node_scope.raw("GET", f"nodes/pve/qemu/{STOPPED}/status/current")[0] == 200
+
+
+def test_a_clone_without_sdn_use_on_its_source_s_bridge_is_refused_at_the_call_and_a_start_is_not(pool_scope) -> None:
+    """Experiment 6 (least/d-SDN.Use): the clone is the 403 on the bridge its source's network card is on, nothing
+    made; a start of a VM on that bridge is taken."""
+    pool = pool_scope.host.pool
+    card = f"virtio=BC:24:11:00:23:28,bridge={UNGRANTED_BRIDGE}"
+    _pve(pool_scope.base, "PUT", f"nodes/pve/qemu/{SOURCE}/config", net0=card)
+    with pool_scope.client() as client:
+        with pytest.raises(Denied) as refused:
+            client.clone("pve", SOURCE, NEW, "delta", pool, storage="local-lvm")
+        assert refused.value.status == 403
+        clone = {"newid": NEW, "name": "delta", "pool": pool, "full": 1, "storage": "local-lvm"}
+        said = (403, f"Permission check failed (/sdn/zones/localnetwork/{UNGRANTED_BRIDGE}, SDN.Use)")
+        assert pool_scope.raw("POST", f"nodes/pve/qemu/{SOURCE}/clone", **clone) == said
+        assert NEW not in {vm.vmid for vm in client.resources("vm")}
+        _pve(pool_scope.base, "PUT", "pools", poolid=pool, vms=str(STOPPED))
+        _pve(pool_scope.base, "PUT", f"nodes/pve/qemu/{STOPPED}/config", net0=card)
+        client.follow(client.start(pool_scope.owned(client, STOPPED)))
+
+
+def test_another_fleet_s_pool_is_read_by_its_poolid_with_nothing_held_on_it(pool_scope) -> None:
+    """Experiment 6 (least/d-Pool.Audit, auth/pool-writes): its comment, the mark included, and every member, one the
+    token may not read among them; a pool that is not there, Proxmox's 500 for it, not a 403."""
+    other = f"agent-warehouse fleet={OTHER} controller=none"
+    _pve(pool_scope.base, "POST", "pools", poolid="aw-other", comment=other)
+    _pve(pool_scope.base, "PUT", "pools", poolid="aw-other", vms=str(OUTSIDE))
+    with pool_scope.client() as client:
+        read = client.pool("aw-other")
+        assert (read.comment, [member.vmid for member in read.members]) == (other, [OUTSIDE])
+    assert pool_scope.raw("GET", "pools?poolid=aw-none") == (500, "pool 'aw-none' does not exist")
+
+
+def test_a_storage_s_content_lists_the_pool_s_guests_disks_and_no_other_vm_s(granted) -> None:
+    """Experiment 6 (reads/full, reads/ro): a disk is listed only where the token holds VM.Config.Disk on its VM,
+    which the audit role on /vms does not give."""
+    with granted.client() as client:
+        listed = client.read("nodes/pve/storage/local-lvm/content").data
+    assert sorted({volume["vmid"] for volume in listed}) == [SOURCE, MEMBER]
+
+
+def test_a_write_of_no_key_from_a_token_holding_no_vm_config_privilege_is_the_403(node_scope) -> None:
+    """Experiment 6 (least/ro, w:nothing): the write's first check, any VM.Config.* on the VM, before update_vm_api's
+    500, which a token holding some gets."""
+    with node_scope.client() as client:
+        outside, member = (client.config("pve", vmid).digest for vmid in (OUTSIDE, MEMBER))
+    refused = node_scope.raw("PUT", f"nodes/pve/qemu/{OUTSIDE}/config", digest=outside)
+    assert refused == (403, f"Permission check failed (/vms/{OUTSIDE}, {'|'.join(privileges.CONFIG_ANY)})")
+    assert node_scope.raw("PUT", f"nodes/pve/qemu/{MEMBER}/config", digest=member) == (500, "no options specified")

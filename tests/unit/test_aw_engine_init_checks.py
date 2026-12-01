@@ -243,8 +243,6 @@ def test_a_pool_that_is_not_there_is_a_problem_said_never_a_traceback(lab) -> No
     lab.set_up()
     where = paths.home(REPO)
     overrides.set(where, "proxmox_pool", "not-there", "pve", overrides.read(where, "pve").host.digest)
-    # Granted there, so that the read reaches the pool's absence, Proxmox's 500 (X6), past the privilege's 403.
-    engine_grant(lab.made.base, "/pool/not-there", "Pool.Audit")
     ran = lab.aw("--check")
     assert ran.returncode == 1 and "Traceback" not in ran.stderr, ran
     assert any(each.startswith(f"{PROBLEM}the pool not-there could not be read") for each in _lines(ran, PROBLEM)), (

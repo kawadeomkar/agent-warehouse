@@ -1326,19 +1326,28 @@ def test_a_clone_takes_a_storage_its_node_has_and_another_node_where_its_storage
 # ---------------------------------------------------------------------- the engine's table, enforced ---
 # With PUT /fake/enforce?on=1 the fake holds a made token's every request to lib/claude_vm/pve/privileges.py, deciding
 # each by acl_privileges, which answers GET /access/permissions too: so the rules the cases above hold, hold here.
-def _enforced(directory: Path, storage: bool = True):
+def _enforced(directory: Path, storage: bool = True, bridge: bool = True):
     """The fake with the engine's pool, role, user and token, that token held to the table, and the template and alpha
-    members of the pool; with storage, the engine's storage granted as init grants it. Its URL, and the token."""
+    members of the pool; with storage, the engine's storage granted as init grants it, and with bridge the template's
+    bridge. Its URL, and the token."""
     for base in fake_fleet(directory, engine=True, enforce=True):
         _ok(base, "PUT", "pools", poolid=ENGINE_POOL, vms="9000,9010")
         if storage:
             engine_grant(base, "/storage/local-lvm", ",".join(sorted(privileges.needed("storage"))))
+        if bridge:
+            engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
         yield base, engine_token(directory)
 
 
 @pytest.fixture
 def enforced(tmp_path: Path):
     yield from _enforced(tmp_path)
+
+
+@pytest.fixture
+def unbridged(tmp_path: Path):
+    """enforced, with nothing granted on the template's bridge."""
+    yield from _enforced(tmp_path, bridge=False)
 
 
 def _refused(path: str, *privileges: str) -> tuple[int, str]:
@@ -1348,8 +1357,8 @@ def _refused(path: str, *privileges: str) -> tuple[int, str]:
 
 
 def _declared(vmid: int) -> tuple[int, str]:
-    """A configuration write's declared check refused on VM vmid: any of CONFIG_ANY, as Proxmox says it."""
-    return _refused(f"/vms/{vmid}", *SAID["CONFIG_ANY"].split(SAID["PRIVILEGES_JOINED"]))
+    """A configuration write's first check refused on VM vmid: any of the table's CONFIG_ANY, as Proxmox says it."""
+    return _refused(f"/vms/{vmid}", *privileges.CONFIG_ANY)
 
 
 def _refused_any() -> tuple[int, str]:
@@ -1400,7 +1409,9 @@ def test_with_vm_audit_on_vms_the_engine_s_token_reads_the_node_s_other_vms_and_
 
 
 def test_a_clone_is_refused_without_each_privilege_it_needs_and_nothing_is_made(tmp_path: Path) -> None:
-    for base, token in _enforced(tmp_path, storage=False):
+    """Experiment 6 (least/d-*): a clone's rows in the table's order, the bridge its source's network card is on last
+    (least/d-SDN.Use, at the call)."""
+    for base, token in _enforced(tmp_path, storage=False, bridge=False):
         _pve(base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,nas:nfs")
         for given, refused in [
             # No pool named: VM.Allocate on the new VM's own path, which the role on the pool alone does not reach; a
@@ -1414,6 +1425,10 @@ def test_a_clone_is_refused_without_each_privilege_it_needs_and_nothing_is_made(
             assert _call(base, "POST", CLONE, token, newid=9020, name="refused", **given) == refused, given
         assert 9020 not in _vms(base)
         engine_grant(base, "/storage/local-lvm", "Datastore.AllocateSpace")
+        given = {"newid": 9020, "name": "refused", "pool": ENGINE_POOL}
+        assert _call(base, "POST", CLONE, token, **given) == _refused("/sdn/zones/localnetwork/vmbr0", "SDN.Use")
+        assert 9020 not in _vms(base)
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", "SDN.Use")
         assert (
             _task(base, _ok(base, "POST", CLONE, token, newid=9020, name="made", pool=ENGINE_POOL))["exitstatus"]
             == "OK"
@@ -1480,9 +1495,11 @@ def test_a_configuration_s_write_is_held_key_by_key_to_the_privilege_proxmox_che
 
 
 def test_a_node_s_storages_and_bridges_and_a_storage_s_disks_take_either_of_their_privileges(enforced) -> None:
-    """Datastore.Audit or Datastore.AllocateSpace on the storage (pve-storage's Status.pm and Content.pm), SDN.Use or
-    SDN.Audit on the bridge (pve-manager's Network.pm); the cluster's own listing of storages takes Datastore.Audit
-    alone (PVE/API2/Cluster.pm)."""
+    """Datastore.Audit or Datastore.AllocateSpace on the storage (pve-storage's Status.pm), SDN.Use or SDN.Audit on the
+    bridge (pve-manager's Network.pm); the cluster's own listing of storages takes Datastore.Audit alone
+    (PVE/API2/Cluster.pm), and so does a storage's content, whose disks experiment 6 found listed with it alone
+    (reads/ro, least/d-Datastore.Audit): the table's row, Datastore.Audit, refuses the call to Datastore.AllocateSpace
+    alone, which Proxmox answers with no disk."""
     base, token = enforced
     _pve(base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,nas:nfs,slow:dir")
     _pve(base, "PUT", "fake/bridges", node="pve", bridges="vmbr0,vmbr1,vmbr2")
@@ -1491,10 +1508,10 @@ def test_a_node_s_storages_and_bridges_and_a_storage_s_disks_take_either_of_thei
     engine_grant(base, "/sdn/zones/localnetwork/vmbr1", "SDN.Audit")
     assert [s["storage"] for s in _ok(base, "GET", "nodes/pve/storage", token)] == ["local-lvm", "nas"]
     assert [s["storage"] for s in _ok(base, "GET", "cluster/resources", token, type="storage")] == ["local-lvm"]
-    assert _call(base, "GET", "nodes/pve/storage/nas/content", token)[0] == 200
-    assert _call(base, "GET", "nodes/pve/storage/slow/content", token) == _refused(
-        "/storage/slow", "Datastore.Audit", "Datastore.AllocateSpace"
-    )
+    assert _call(base, "GET", "nodes/pve/storage/local-lvm/content", token)[0] == 200
+    for storage in ("nas", "slow"):
+        refused = _refused(f"/storage/{storage}", "Datastore.Audit")
+        assert _call(base, "GET", f"nodes/pve/storage/{storage}/content", token) == refused
     assert [bridge["iface"] for bridge in _ok(base, "GET", "nodes/pve/network", token)] == ["vmbr0", "vmbr1"]
 
 
@@ -1525,14 +1542,14 @@ def test_a_task_is_read_by_its_owner_and_another_s_only_with_sys_audit_on_its_no
     assert _ok(base, "GET", f"nodes/pve/tasks/{upid}/status", token)["exitstatus"] == "OK"
 
 
-def test_a_listing_shows_the_engine_s_token_only_what_its_rows_name_on_each_entry(enforced) -> None:
-    base, token = enforced
+def test_a_listing_shows_the_engine_s_token_only_what_its_rows_name_on_each_entry(unbridged) -> None:
+    base, token = unbridged
     _pve(base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,nas:nfs")
     _ok(base, "POST", "pools", poolid="other")
     assert [s["storage"] for s in _ok(base, "GET", "nodes/pve/storage", token)] == ["local-lvm"]
     assert [s["storage"] for s in _ok(base, "GET", "cluster/resources", token, type="storage")] == ["local-lvm"]
     assert [p["poolid"] for p in _ok(base, "GET", "pools", token)] == [ENGINE_POOL]
-    assert _call(base, "GET", "pools", token, poolid="other") == _refused("/pool/other", "Pool.Audit")
+    assert [p["poolid"] for p in _ok(base, "GET", "pools", token, poolid="other")] == ["other"]
     assert _ok(base, "GET", "nodes/pve/network", token) == []
     assert not any("maxcpu" in node for node in _ok(base, "GET", "cluster/resources", token, type="node"))
     engine_grant(base, "/sdn/zones/localnetwork/vmbr0", "SDN.Use")
@@ -1558,9 +1575,10 @@ def test_decided_log_names_every_row_a_request_was_decided_by_and_no_other(enfor
     """The both-ways test (tests/unit/test_aw_pve_writes.py) reads which rows the fake decided a request by from its
     decided.log alone, so a fake that logged a row it did not decide would hide a row nothing checks: the log is held
     here, whole, request by request. The cluster's listing of VMs logs the rows it showed its entries by, the VM's and
-    its pool's, and not the storage's or the node's it filed; a read logs its row on its path; a write of one key the
-    row that covers it and no other row of the write; a clone each of its three rows on its path; its task, read by the
-    token that made it, nothing; and a call that needs nothing its row, by nothing."""
+    its pool's, and not the storage's or the node's it filed; a read logs its row on its path; a write of one key its
+    first check, any VM.Config.*, and the row that covers it and no other row of the write; a clone each of its four
+    rows on its path; its task, read by the token that made it,
+    nothing; and a call that needs nothing its row, by nothing."""
     base, token = enforced
     log = tmp_path / "pve" / "decided.log"
 
@@ -1577,9 +1595,13 @@ def test_decided_log_names_every_row_a_request_was_decided_by_and_no_other(enfor
     read, logged = decided("GET", config)
     assert logged == [(_row("config"), "path", "GET", f"/{config}")]
     _, logged = decided("PUT", config, digest=read["digest"], cores=2)
-    assert logged == [(_row("write_config", key="cores"), "path", "PUT", f"/{config}")]
+    first = privileges.CALLS.index(
+        privileges.Call("write_config", "PUT", privileges.CONFIG, privileges.CONFIG_ANY, "vm")
+    )
+    wrote = [first, _row("write_config", key="cores")]
+    assert logged == sorted((row, "path", "PUT", f"/{config}") for row in wrote)
     upid, logged = decided("POST", CLONE, newid=9020, name="delta", pool=ENGINE_POOL)
-    clone = [_row("clone", "vm"), _row("clone", "pool"), _row("clone", "storage")]
+    clone = [_row("clone", "vm"), _row("clone", "pool"), _row("clone", "storage"), _row("clone", "bridge")]
     assert logged == sorted((row, "path", "POST", f"/{CLONE}") for row in clone)
     _, logged = decided("GET", f"nodes/pve/tasks/{upid}/status")
     assert logged == []
@@ -1710,7 +1732,7 @@ def test_a_write_is_held_to_its_declared_check_before_no_options_specified_and_a
     500."""
     base, token = enforced
     config = "nodes/pve/qemu/9011/config"
-    refused = _refused("/vms/9011", *SAID["CONFIG_ANY"].split("|"))
+    refused = _declared(9011)
     assert _call(base, "PUT", config, token) == refused
     engine_grant(base, "/vms/9011", "VM.Config.CDROM")
     assert _call(base, "PUT", config, token, digest="0" * 40) == (SAID["NO_OPTIONS_STATUS"], SAID["NO_OPTIONS"])
