@@ -1164,23 +1164,37 @@ def test_a_kept_connection_the_server_closed_is_put_aside_before_a_post(serve, p
 # Whether the system refuses a connection to a socket that is bound and never listens, as Linux does, answering it
 # with a reset. macOS drops it in silence, so a connection there waits out its connect limit (review/code/B25.md 1, and
 # CI's first run on the draft pull request #310). A port bound, read and closed is refused by both, at the cost of the
-# moment between its close and the connection, in which another test's server could be given it.
+# moment between its close and the connection, in which another test's server could be given it: so it is tried only
+# where the kept socket is silent (review/code/A34.md 4). A listener whose accept queue is full drops a connection in
+# silence on Linux, which holds the silent sentence there too (review/code/A34.md 3).
 REFUSES_A_BOUND_PORT = sys.platform == "linux"
 # The connect limit of the transports below, short, so that a connection nothing answers in silence waits little.
 SILENT_FOR = 0.5
+NOTHING_ANSWERS = [
+    pytest.param("kept", id="a socket bound and never listening"),
+    pytest.param("full", id="a listener whose queue is full"),
+    pytest.param(
+        "closed",
+        id="a port bound and closed, where a kept socket is silent",
+        marks=pytest.mark.skipif(REFUSES_A_BOUND_PORT, reason="the kept socket is refused here, with no free moment"),
+    ),
+]
 
 
-@pytest.mark.parametrize("kept", [True, False], ids=["a socket bound and never listening", "a port bound and closed"])
-def test_a_connection_nothing_answers_is_unreachable(pki, fast, kept) -> None:
-    """Both ways are refused on Linux, at once, which the transport says as a connection that could not be made. On
-    macOS the socket kept is not refused but dropped in silence, said as no connection within the connect limit; a
-    port closed is refused there too."""
-    with socket.socket() as bound:
+@pytest.mark.parametrize("way", NOTHING_ANSWERS)
+def test_a_connection_nothing_answers_is_unreachable(pki, fast, way) -> None:
+    """A socket kept bound is refused on Linux, at once, which the transport says as a connection that could not be
+    made, and dropped in silence on macOS, said as no connection within the connect limit. A listener whose queue is
+    full, its one place taken by a connection never accepted, is silent; a port closed is refused."""
+    with socket.socket() as bound, socket.socket() as held:
         bound.bind(("127.0.0.1", 0))
         port = bound.getsockname()[1]
-        if not kept:
+        if way == "full":
+            bound.listen(0)
+            held.connect(("127.0.0.1", port))
+        if way == "closed":
             bound.close()
-        refused = REFUSES_A_BOUND_PORT or not kept
+        refused = way == "closed" or (way == "kept" and REFUSES_A_BOUND_PORT)
         for method in ("GET", "POST"):
             with Transport(f"https://127.0.0.1:{port}", _context(pki["ca"]), AGENT, connect=SILENT_FOR) as client:
                 with pytest.raises(Unreachable) as unreachable:

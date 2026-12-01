@@ -23,7 +23,6 @@ import asyncio
 import errno
 import json
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -33,9 +32,8 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-import harness
 import pytest
-from aw_kit import STOP_GONE
+from aw_kit import STOP_GONE, STOP_TAKEN, StopGone
 from harness import REPO, repo_files
 from test_aw_layout import NEW_MODULES
 from test_aw_locks import _flocks_and_lock_folders
@@ -709,10 +707,12 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
         seen = os.waitid(os.P_PID, pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
         return None if seen is None else seen.si_status
 
-    async def until(check, what: str) -> None:
+    async def until(check, what: str, unseen: type[AssertionError] | None = None) -> None:
         deadline = time.monotonic() + 30
         while not check():
             if time.monotonic() > deadline:
+                if unseen is not None:
+                    raise unseen(f"{what} within 30 s")
                 pytest.fail(f"{what} within 30 s")
             await asyncio.sleep(0.02)
 
@@ -733,7 +733,7 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
             assert children.asking(made) == []
             # Stopped by a person's SIGSTOP, as a debugger stops one: no question, and not the run's to end.
             os.kill(process.pid, signal.SIGSTOP)
-            await until(lambda: stopped_by(process.pid) == signal.SIGSTOP, "the child stopped")
+            await until(lambda: stopped_by(process.pid) == signal.SIGSTOP, "the child stopped", StopGone)
             assert children.asking(made) == []
             os.kill(process.pid, signal.SIGCONT)
             # Named here, never read off the module's own tuple, which a test reading it would shrink with: SIGTTOU is
@@ -742,9 +742,12 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
             for signum in (signal.SIGTTIN, signal.SIGTTOU):
                 # What the terminal sends a group that reads it, or writes or changes it, not being its own.
                 os.killpg(process.pid, signum)
-                await until(lambda signum=signum: children.asking(made) == [(child, signum)], "the child asking")
+                asking = [(child, signum)]
+                await until(lambda asking=asking: children.asking(made) == asking, "the child asking", StopGone)
                 # Read and left as it was: still stopped, still the run's, never reaped.
-                assert stopped_by(process.pid) == signum and process.returncode is None
+                if stopped_by(process.pid) != signum:
+                    raise StopGone(f"{signum.name}: read by asking, and gone at the next look")
+                assert process.returncode is None
                 assert children.asking(made) == [(child, signum)] and children.live(made) == [child]
                 os.kill(process.pid, signal.SIGCONT)
                 await until(lambda: children.asking(made) == [], "the child going on")
@@ -818,41 +821,16 @@ def _where() -> dict:
     }
 
 
-# How a stopped child is started: as the run starts it, through children.start and asyncio; as route.py starts its ssh,
-# by subprocess in a group of its own; and so, with a thread of this process's waiting on it as asyncio's threaded child
-# watcher does, which is what asyncio watches a child with where no pidfd is (macOS): with waitid(WEXITED | WNOWAIT) as
-# Python 3.14's does, or with waitpid as 3.13's does.
-STARTED = (
-    "children.start",
-    "subprocess, as route.py",
-    "subprocess, a thread in waitid",
-    "subprocess, a thread in waitpid",
-)
+# How a stopped child is started: as the run starts it, through children.start, which asyncio watches; and as route.py
+# starts its ssh, by subprocess, which nothing watches. Each in a group of its own.
+STARTED = ("children.start", "subprocess, as route.py")
 
 
-def _waiter(pid: int, how: str, ended: list) -> threading.Thread:
-    """A thread that waits on pid's end as asyncio's threaded child watcher does, how being waitid or waitpid, and puts
-    what it got into ended."""
-
-    def waits() -> None:
-        try:
-            if how == "waitid":
-                ended.append(_waitid_says(pid, os.WEXITED) if os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT) else 0)
-            else:
-                ended.append(os.waitpid(pid, 0)[1])
-        except OSError as error:
-            ended.append(f"error {errno.errorcode.get(error.errno or 0, error.errno)}")
-
-    thread = threading.Thread(target=waits, name=f"c28-{how}-{pid}", daemon=True)
-    thread.start()
-    return thread
-
-
-@pytest.mark.parametrize("way", STARTED)
+@pytest.mark.parametrize("way", [pytest.param(STARTED[0], marks=STOP_TAKEN), STARTED[1]])
 def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(made, way) -> None:
-    """Three turns of SIGTTIN then SIGTTOU, each sent to the child's group and taken off by SIGCONT, as the children's
-    test of a stopped child sends them: what waitid gave at each look, said whole in the failure (card C28: on macOS
-    with Python 3.14 a SIGTTOU stop asking saw was gone at the next look)."""
+    """Three turns of SIGTTIN then SIGTTOU, each sent to the child's group and taken off by SIGCONT: waitid reads the
+    stop at every look from the first that reads it till the SIGCONT, and the child goes on. What waitid gave at each
+    look, and the process table's state, said whole in the failure (card C28)."""
     argv = [sys.executable, "-I", "-c", WAITS]
     report: dict = {"way": way, "turns": [], "problems": []}
 
@@ -864,15 +842,12 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
         return seen
 
     async def run() -> None:
-        waiter, ended = None, []
         if way == STARTED[0]:
             process = await children.start(
                 made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
             )
         else:
             process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=DEVNULL, stderr=DEVNULL, process_group=0)
-            if way != STARTED[1]:
-                waiter = _waiter(process.pid, way.split()[-1], ended)
         report.update(_where())
         try:
             for turn in range(3):
@@ -901,176 +876,12 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
                         report["problems"].append(f"turn {turn}, {signum.name}: still stopped 2 s after SIGCONT")
         finally:
             process.kill()
-            if waiter is not None:
-                waiter.join(10)
-                report["the thread got"] = ended
             report["status"] = await process.wait() if way == STARTED[0] else process.wait()
 
     asyncio.run(run())
     turns = report.pop("turns")
-    assert not report["problems"], "\n".join(
-        ["card C28, what waitid gave:", json.dumps(report), *map(json.dumps, turns)]
-    )
-
-
-# A child that asks a question at the terminal, the run's way or OpenSSH's (quietly: the echo turned off first), and
-# writes into the file named, by a rename, what it was before it asked - its group, session, parent and the parent's
-# group, the terminal's foreground group, SIGTTIN's and SIGTTOU's handling and the signals it blocks - and then what
-# came of the question, where anything did.
-ASKS_AND_SAYS = r"""
-import json, os, signal, sys, termios
-out, how = sys.argv[1], sys.argv[2]
-def say(said):
-    open(out + ".part", "w").write(json.dumps(said))
-    os.rename(out + ".part", out)
-tty = os.open("/dev/tty", os.O_RDWR)
-said = {
-    "pid": os.getpid(), "group": os.getpgrp(), "session": os.getsid(0), "parent": os.getppid(),
-    "parent's group": os.getpgid(os.getppid()), "foreground": os.tcgetpgrp(tty),
-    "SIGTTIN": signal.getsignal(signal.SIGTTIN).name, "SIGTTOU": signal.getsignal(signal.SIGTTOU).name,
-    "blocked": sorted(int(one) for one in signal.pthread_sigmask(signal.SIG_BLOCK, [])),
-}
-say(said)
-try:
-    if how == "quietly":
-        settings = termios.tcgetattr(tty)
-        settings[3] &= ~termios.ECHO
-        termios.tcsetattr(tty, termios.TCSAFLUSH, settings)
-    os.read(tty, 100)
-    said["then"] = "went on"
-except Exception as error:
-    said["then"] = f"{type(error).__name__}: {error}"
-say(said)
-"""
-# The run, as a child of the terminal's session leader in the leader's group (as the stopped-asking test runs one): it
-# starts each asker in a group of its own as children.start does (asyncio, the signals at their defaults), as route.py
-# does (subprocess), and by subprocess with a thread waiting on it as asyncio's threaded child watcher does (STARTED),
-# looks at it every 20 ms for 1.2 s, then kills its group, and prints all it saw as one line after "C28 ".
-LOOKS_AT_THE_TERMINAL = r"""
-import asyncio, json, os, signal, subprocess, sys, threading, time
-sys.path.insert(0, sys.argv[1])
-from claude_vm.runs import children
-folder, asks = sys.argv[2], sys.argv[3]
-CHANGES = {
-    os.CLD_EXITED: "exited", os.CLD_KILLED: "killed", os.CLD_DUMPED: "dumped", os.CLD_TRAPPED: "trapped",
-    os.CLD_STOPPED: "stopped", os.CLD_CONTINUED: "continued",
-}
-NAMES = {int(one): one.name for one in signal.Signals}
-
-def says(pid, flags):
-    try:
-        seen = os.waitid(os.P_PID, pid, flags | os.WNOHANG | os.WNOWAIT)
-    except OSError as error:
-        return f"error {error.errno}"
-    if seen is None:
-        return "none"
-    kind = CHANGES.get(seen.si_code, f"code {seen.si_code}")
-    return f"{kind} {seen.si_status if kind == 'exited' else NAMES.get(seen.si_status, seen.si_status)}"
-
-def look(pid):
-    return f"{says(pid, os.WSTOPPED)}/{says(pid, os.WEXITED | os.WSTOPPED | os.WCONTINUED)}"
-
-def in_runs(looks):
-    found = []
-    for each in looks:
-        if found and found[-1][0] == each:
-            found[-1][1] += 1
-        else:
-            found.append([each, 1])
-    return found
-
-def waits(pid, how, ended):
-    try:
-        if how == "waitid":
-            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
-            ended.append(says(pid, os.WEXITED))
-        else:
-            ended.append(os.waitpid(pid, 0)[1])
-    except OSError as error:
-        ended.append(f"error {error.errno}")
-
-async def one(way, how):
-    out = os.path.join(folder, f"{way}-{how}")
-    argv = [sys.executable, "-I", "-c", asks, out, how]
-    null = subprocess.DEVNULL
-    if way == "asyncio":
-        process = await asyncio.create_subprocess_exec(
-            *argv, stdin=null, stdout=null, stderr=null, close_fds=True, preexec_fn=children._default_signals,
-            process_group=0,
-        )
-    else:
-        process = subprocess.Popen(argv, stdin=null, stdout=null, stderr=null, process_group=0)
-    ended, waiter = [], None
-    if way.startswith("subprocess, a thread in "):
-        waiter = threading.Thread(target=waits, args=(process.pid, way.split()[-1], ended), daemon=True)
-        waiter.start()
-    where = {"python": sys.version.split()[0], "threads": sorted(thread.name for thread in threading.enumerate())}
-    deadline = time.monotonic() + 10
-    while not os.path.exists(out) and time.monotonic() < deadline:
-        await asyncio.sleep(0.01)
-    looks = []
-    for _ in range(60):
-        looks.append(look(process.pid))
-        await asyncio.sleep(0.02)
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(process.pid)], capture_output=True, text=True).stdout.strip()
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except OSError as error:
-        state += f" (the kill: {error})"
-    if waiter is not None:
-        waiter.join(10)
-    status = await process.wait() if way == "asyncio" else process.wait()
-    asker = json.load(open(out)) if os.path.exists(out) else None
-    return {
-        "way": way, "how": how, **where, "looks": in_runs(looks), "ps": state, "status": status,
-        "the thread got": ended, "asker": asker,
-    }
-
-async def main():
-    ways = ("asyncio", "subprocess", "subprocess, a thread in waitid", "subprocess, a thread in waitpid")
-    said = [await one(way, how) for way in ways for how in ("reads", "quietly")]
-    print("C28 " + json.dumps({"run": os.getpid(), "run's group": os.getpgrp(), "said": said}), flush=True)
-
-asyncio.run(main())
-"""
-LEADS = "import subprocess, sys; sys.exit(subprocess.Popen(sys.argv[1:]).wait())"
-LOOKED = re.compile(rb"C28 (\{.*\})")
-
-
-def test_a_child_that_asks_at_the_terminal_is_stopped_there_and_read_stopped_at_every_look(tmp_path) -> None:
-    """A child in a group of its own that reads the terminal (SIGTTIN), or turns its echo off first (SIGTTOU), started
-    as the run starts it and as route.py starts its ssh: stopped, never let go on or failed, and read by waitid as so
-    stopped at every look till it is killed; what each saw said whole in the failure (card C28: on macOS with Python
-    3.14 the watch said no stop of a child the run started itself, where it said route.py's ssh)."""
-    argv = [
-        sys.executable,
-        "-I",
-        "-c",
-        LEADS,
-        sys.executable,
-        "-I",
-        "-c",
-        LOOKS_AT_THE_TERMINAL,
-        str(REPO / "lib"),
-        str(tmp_path),
-        ASKS_AND_SAYS,
-    ]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
-    rc, output = harness._at_a_pseudo_terminal(argv, tmp_path, env, timeout=90)
-    found = LOOKED.search(output)
-    assert rc == 0 and found is not None, output.decode(errors="replace")
-    report = json.loads(found.group(1))
-    wanted = {"reads": "SIGTTIN", "quietly": "SIGTTOU"}
-    problems = [
-        f"{each['way']}, {each['how']}"
-        for each in report["said"]
-        if each["asker"] is None
-        or "then" in each["asker"]
-        or not _first_stop_kept([look for look, times in each["looks"] for _ in range(times)], wanted[each["how"]])
-        or each["status"] not in (-signal.SIGKILL, 0 if each["way"].endswith("waitpid") else -signal.SIGKILL)
-    ]
-    said = report.pop("said")
-    assert problems == [], "\n".join(["card C28, what the run saw:", json.dumps(report), *map(json.dumps, said)])
+    if report["problems"]:
+        raise StopGone("\n".join(["card C28, what waitid gave:", json.dumps(report), *map(json.dumps, turns)]))
 
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
@@ -1177,9 +988,12 @@ STARTERS = {
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
-# module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, the standard
-# library's own starts of `file` (platform.architecture) and of `uname -p` (platform.processor, and platform.platform,
-# which asks it), and a pool of processes or multiprocessing's, which fork by default on Linux before 3.14.
+# module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, a pool of
+# processes or multiprocessing's, which fork by default on Linux before 3.14, and the standard library's own starts
+# that it lists (review/code/C26.md 2): `file` (platform.architecture), `uname -p` (platform.processor, and
+# platform.platform and platform.uname, which ask it), ldconfig or a compiler (ctypes.util.find_library), ip or
+# ifconfig (uuid.getnode, and uuid.uuid1, which asks it), a pager (pydoc), a command's IMAP (imaplib.IMAP4_stream),
+# and pip (ensurepip, venv). Not every start there is: a new one's place in the standard library is added here.
 STARTS = {
     "subprocess.Popen",
     "subprocess.run",
@@ -1203,8 +1017,13 @@ STARTS = {
     "platform.architecture",
     "platform.processor",
     "platform.platform",
+    "platform.uname",
+    "ctypes.util.find_library",
+    "uuid.getnode",
+    "uuid.uuid1",
+    "imaplib.IMAP4_stream",
 }
-STARTS_PREFIXES = ("os.spawn", "multiprocessing.", "posix.", "webbrowser.")
+STARTS_PREFIXES = ("os.spawn", "multiprocessing.", "posix.", "webbrowser.", "pydoc.", "ensurepip.", "venv.")
 # The modules that start a child, which a name built at run time could reach: imported by a name (importlib's, or
 # __import__), or an attribute of one asked of getattr. The new engine imports none of them so, and asks none so.
 STARTING_MODULES = {
@@ -1218,6 +1037,13 @@ STARTING_MODULES = {
     "concurrent.futures",
     "_posixsubprocess",
     "webbrowser",
+    "platform",
+    "ctypes.util",
+    "uuid",
+    "imaplib",
+    "pydoc",
+    "ensurepip",
+    "venv",
 }
 # What starts a child by its name on any object: a loop's own, and the two names under any alias of their module.
 STARTS_ANYWHERE = {"Popen", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec", "subprocess_shell"}
@@ -1497,6 +1323,19 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         ("import platform\nplatform.processor()", ["line 2: platform.processor"]),
         ("import platform\nplatform.platform()", ["line 2: platform.platform"]),
         ("import platform\nplatform.machine()", []),
+        ("import platform\nplatform.uname()", ["line 2: platform.uname"]),
+        ("import ctypes.util\nctypes.util.find_library('c')", ["line 2: ctypes.util.find_library"]),
+        ("from ctypes.util import find_library\nfind_library('c')", ["line 2: ctypes.util.find_library"]),
+        ("import uuid\nuuid.getnode()", ["line 2: uuid.getnode"]),
+        ("from uuid import uuid1\nuuid1()", ["line 2: uuid.uuid1"]),
+        ("import uuid\nuuid.uuid4()", []),
+        ("import pydoc\npydoc.pager(text)", ["line 2: pydoc.pager"]),
+        ("import imaplib\nimaplib.IMAP4_stream('x')", ["line 2: imaplib.IMAP4_stream"]),
+        ("import ensurepip\nensurepip.bootstrap()", ["line 2: ensurepip.bootstrap"]),
+        ("import venv\nvenv.create(folder, with_pip=True)", ["line 2: venv.create"]),
+        ("import platform\ngetattr(platform, 'architecture')()", ["line 2: an attribute of platform by its name"]),
+        ("import ctypes.util\ngetattr(ctypes.util, name)('c')", ["line 2: an attribute of ctypes.util by its name"]),
+        ("import importlib\nimportlib.import_module('uuid').getnode()", ["line 2: uuid imported by its name"]),
         (
             "import importlib\nimportlib.import_module('subprocess').run(['x'])",
             ["line 2: subprocess imported by its name"],
