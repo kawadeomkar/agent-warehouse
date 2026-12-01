@@ -49,8 +49,10 @@ a parser's flag: `tests/unit/test_aw_guest_helper.py` runs the script on a Pytho
 where it is pulled, as on a lane, or a `python3.10` of the computer's, the test skipped where neither is), which
 compiles every carried file with its own parser, finds each import in its own standard library, runs the probe and hands
 a verb what follows the script; and ruff's rules that would write past 3.10 (UP017, B905) are kept off the helper's
-folder, which `lib/**`'s `py313` would otherwise reach. The rule `just status` rests on is held over the whole bundle at
-run time: the script started by a test-only bootstrap that first sets an audit hook (PEP 578), every program its Python
+folder, which `lib/**`'s `py313` would otherwise reach; and since a run reaches no more than it runs, Pyrefly reads
+the helper's files the type gate holds at 3.10 too (`tests/unit/test_aw_types.py`), where a later Python's name read
+inside a function no test runs fails. The rule `just status` rests on is held over the whole bundle at run time:
+the script started by a test-only bootstrap that first sets an audit hook (PEP 578), every program its Python
 starts one of `ALLOWED`'s reads or `git_checkouts.py`'s, every file opened without a flag that writes, no file-system
 write, no socket made, connected or looked up through, no signal sent and no library loaded (`ctypes`); beside it,
 statically, each carried file starts a program only in the functions named with what each starts, those the probe never
@@ -151,9 +153,11 @@ and no sparse file (its map is as long as the sender makes it). A name past what
 system takes is left out, not the save failed; at most 50 entries left out are named, each by its first 200
 characters, plain. What follows the archive's end is read to the stream's end, 1 MiB at most, so that `ssh` never
 writes to a pipe already closed, and a stream that stops part way through a block is no whole archive. The stream is
-read by a thread (`asyncio.to_thread`), since `tarfile` reads as a file is read, each read the loop's own (`_Pulled`),
-within 300 seconds of silence and 3600 in all, so a machine that sends a block and stops ends the save and never holds
-the run. Past any bound the save fails whole, what arrived before kept and said; so do an entry asked for that did not
+read by a thread (`asyncio.to_thread`), since `tarfile` reads as a file is read, each read the loop's own (`_Pulled`,
+which only reads: the stream mode asks no more, though typeshed's file object for `tarfile.open` asks write, seek and
+tell too, so the type gate's finding on that call is ignored), within 300 seconds of silence and 3600 in all, so a
+machine that sends a block and stops ends the save and never holds the run. Past any bound the save fails whole, what
+arrived before kept and said; so do an entry asked for that did not
 arrive (GNU tar exits 2 for a name it cannot find and sends the rest), an exit of tar's but 0 and 1 (1, a file that
 changed as it was read, still sent), and ssh's own 255 ("its ssh exited 255"). `save` answers `Saved` (what was
 saved, the files and the entries left out, the list's own refused among them) or `NotSaved` (why, and whether the

@@ -87,11 +87,12 @@ def _config() -> dict:
     return tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pyrefly"]
 
 
-def _failing(paths: list[str]) -> set[str]:
-    """The paths of those given in which the gate's configuration, its exemptions emptied, finds an error."""
+def _failing(paths: list[str], *flags: str) -> set[str]:
+    """The paths of those given in which the gate's configuration, its exemptions emptied, finds an error: under
+    Pyrefly's flags given too."""
     pyrefly = Path(sys.executable).parent / "pyrefly"
     ran = subprocess.run(
-        [str(pyrefly), "check", "--config", "pyproject.toml", "--python-interpreter-path", sys.executable]
+        [str(pyrefly), "check", "--config", "pyproject.toml", "--python-interpreter-path", sys.executable, *flags]
         + ["--project-excludes", "**/__pycache__/**", "--output-format", "json", *paths],
         cwd=REPO,
         stdin=subprocess.DEVNULL,
@@ -197,6 +198,16 @@ def test_the_exemptions_are_exempt_and_every_one_still_exists():
     assert not taken, f"a file off [tool.pyrefly]'s project-excludes leaves EXEMPT in the same change: {sorted(taken)}"
     gone = [path for path in exempt if not (REPO / path).is_file()]
     assert not gone, f"take a file that no longer exists off [tool.pyrefly]'s project-excludes: {gone}"
+
+
+def test_the_helper_s_held_files_pass_the_preset_at_the_machine_s_python_3_10():
+    """The helper runs on the machine's Python 3.10 (§16.10), and the gate reads it at 3.13: a later Python's name,
+    read inside a function no floor test runs, passes both, and fails here."""
+    helper = sorted(path.relative_to(REPO).as_posix() for path in (REPO / "lib/claude_vm/guest/helper").glob("*.py"))
+    held = [path for path in helper if path not in EXEMPT]
+    assert "lib/claude_vm/guest/helper/clones.py" in held
+    failing = sorted(_failing(held, "--python-version", "3.10"))
+    assert not failing, f"these use what Python 3.10 has not: {failing}"
 
 
 def test_every_exempted_file_still_fails_the_preset():
