@@ -6,9 +6,10 @@ today's fakes pass what the real programs fail (its section 8). So a machine's c
 only at SIGTERM, which it logs; prints the short page, then its prompt with no newline; with BROWSER set runs it with
 its output discarded, so that the system layer's page writer reaches the channel through /proc/$PPID/fd/1 alone;
 answers a code with no "#" on standard error and waits again; refuses a code with "Couldn't log in: ..." and exit 1; and
-ends its attempt from its own callback on its port, never through its standard input. A machine's gh prints every line
-of its device flow on standard error and never reads its input, and its logout of a device-flow login prints gh's
-revoke line and records it. Every other call is today's fake's, as it was.
+ends its attempt from its own callback on its port, never through its standard input, a callback of another attempt or
+with no code refused as a code is. A machine's gh prints every line of its device flow on standard error, an empty line
+first, and never reads its input, and its logout of a token with the gho_ prefix, which the device flow gives, prints
+gh's revoke line and records it. Every other call is today's fake's, as it was.
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ import asyncio
 import http.client
 import os
 import re
+import signal
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -26,6 +29,7 @@ import pytest
 import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from aw_signins import (
+    ABSENT,
     APPROVED,
     CALLBACK_REFUSED,
     CLAUDE_RELEASE,
@@ -37,6 +41,8 @@ from aw_signins import (
     FIRST_COPY,
     LOGGED_IN,
     LOGGED_OUT,
+    NOT_LOGGED_IN,
+    NOT_THAT_ACCOUNT,
     NOT_WHOLE,
     OLD_RELEASE,
     OPEN_PAGE,
@@ -46,6 +52,7 @@ from aw_signins import (
     REVOKED,
     SIGNED_IN,
     SUCCESS_PAGE,
+    TERM_STATUS,
     TWO_ACCOUNTS,
     VISIT,
 )
@@ -69,6 +76,8 @@ RECORDER = (
     'echo "the browser\'s own output"\n'
     'echo "the browser\'s own error" >&2\n'
 )
+# The recorder, its standard input named first: claude's /dev/null, never the channel.
+STDIN_REPORTER = '#!/bin/sh\nreadlink "/proc/$$/fd/0" > "$HOME/browser-stdin"\n' + RECORDER.removeprefix("#!/bin/sh\n")
 SHORT = re.compile(r"https://claude\.ai/oauth/authorize\?z-([A-Za-z0-9_-]{43})\Z")
 CODE = "f38-canary-code"
 WAIT = 20
@@ -180,9 +189,9 @@ async def _until(condition, what: str) -> None:
     pytest.fail(f"never {what}")
 
 
-async def _still_running(held: runner.Held) -> bool:
+async def _still_running(held: runner.Held, seconds: float = 1.0) -> bool:
     try:
-        await asyncio.wait_for(asyncio.shield(held.process.wait()), 1.0)
+        await asyncio.wait_for(asyncio.shield(held.process.wait()), seconds)
     except TimeoutError:
         return True
     return False
@@ -272,6 +281,45 @@ def test_claude_never_ends_at_its_input_s_end(job, alpha):
     assert _log(_claude(alpha))[:2] == ["auth login", "eof"]
 
 
+def test_claude_ends_itself_its_deadline_after_its_input_s_end_and_not_before(job, alpha):
+    """fake-deadline's seconds in place of the 900 that keep a stand-in a failed test left from staying on a lane."""
+    bound = 5.0
+    _knob(_claude(alpha), "fake-deadline", f"{bound}\n")
+
+    async def go():
+        held = await _hold(job, alpha, LOGIN)
+        try:
+            await _prompted(held)
+            await held.close()
+            closed = time.monotonic()
+            await _until(lambda: "eof" in _log(_claude(alpha)), "read its input's end")
+            running = await _still_running(held, bound - 1.0)
+            await _drained(held)
+            return running, time.monotonic() - closed, await _result(held)
+        finally:
+            await held.end()
+
+    running, took, result = asyncio.run(go())
+    assert running is True and bound <= took < bound + 3.0, (running, took)
+    assert result == runner.Done(1, (), ""), result
+    assert _log(_claude(alpha)) == ["auth login", "eof", "deadline"]
+
+
+def test_claude_ends_with_143_at_a_sigterm_of_its_own(job, alpha):
+    async def go():
+        held = await _hold(job, alpha, ["sh", "-c", 'echo $$ > "$HOME/claude.pid"; exec claude auth login'])
+        try:
+            await _prompted(held)
+            os.kill(int((alpha.home / "claude.pid").read_text()), signal.SIGTERM)
+            await _drained(held)
+            return await _result(held)
+        finally:
+            await held.end()
+
+    assert asyncio.run(go()) == runner.Done(TERM_STATUS, (), "")
+    assert _log(_claude(alpha)) == ["auth login", "TERM"]
+
+
 @pytest.mark.parametrize(("command", "folder"), [(LOGIN, _claude), (DEVICE_FLOW, _gh)], ids=["claude", "gh"])
 def test_x26_s_wrapper_ends_the_stand_in_by_sigterm_which_it_logs(job, alpha, command, folder):
     """The pair F16 and F18 run: the stand-in alone stays at its input's end; wrapped, that end is its SIGTERM."""
@@ -308,6 +356,25 @@ def test_claude_runs_browser_with_the_full_page_and_its_output_discarded(job, al
     challenge, rest = _shown(shown)
     _full((alpha.home / "browser-page").read_text().strip(), challenge)
     assert rest == SIGNED_IN + "\n" and result == runner.Done(0, (), ""), (rest, result)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the browser names its standard input through Linux's /proc")
+def test_claude_runs_browser_with_its_standard_input_on_dev_null(job, alpha, tmp_path):
+    browser = _browser(tmp_path, STDIN_REPORTER)
+
+    async def go():
+        held = await _hold(job, alpha, _with_browser(browser))
+        try:
+            await _prompted(held)
+            await _until((alpha.home / "browser-page").exists, "ran BROWSER")
+            await held.send(f"{CODE}#state")
+            await _drained(held)
+            return await _result(held)
+        finally:
+            await held.end()
+
+    assert asyncio.run(go()) == runner.Done(0, (), "")
+    assert (alpha.home / "browser-stdin").read_text() == "/dev/null\n"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the page writer reaches its parent's output through Linux's /proc")
@@ -393,18 +460,26 @@ async def _callback(job: jobs.Job, made: Machine, browser: Path, *paths: str) ->
 
 def test_the_callback_on_its_port_ends_the_attempt_with_nothing_pasted(job, alpha, tmp_path):
     browser = _browser(tmp_path, RECORDER)
-    paths = (
-        f"/other?code={CODE}&state={{state}}",
-        f"/callback?code={CODE}&state=another-attempt",
-        "/callback?state={state}",
-        f"/callback?code={CODE}&state={{state}}",
-    )
+    paths = (f"/other?code={CODE}&state={{state}}", f"/callback?code={CODE}&state={{state}}")
     answers, running, shown, result = asyncio.run(_callback(job, alpha, browser, *paths))
-    assert answers == [404, 400, 400, (302, SUCCESS_PAGE)] and running is True, answers
+    assert answers == [404, (302, SUCCESS_PAGE)] and running is True, answers
     assert _shown(shown)[1] == SIGNED_IN + "\n" and result == runner.Done(0, (), ""), (shown, result)
     assert (alpha.home / ".claude" / ".credentials.json").exists()
-    assert _log(_claude(alpha)) == ["auth login", "callback refused", "callback refused", "callback", "accepted"]
+    assert _log(_claude(alpha)) == ["auth login", "callback", "accepted"]
     _nowhere(alpha, CODE)
+
+
+@pytest.mark.parametrize(
+    "path", [f"/callback?code={CODE}&state=another-attempt", "/callback?state={state}"], ids=["state", "no-code"]
+)
+def test_a_callback_of_another_attempt_or_with_no_code_is_couldn_t_log_in_and_exit_1(job, alpha, tmp_path, path):
+    """The strict side, the stand-in's choice: X26 sent no such callback, so what 2.1.333 does with one is not known."""
+    browser = _browser(tmp_path, RECORDER)
+    answers, _, shown, result = asyncio.run(_callback(job, alpha, browser, path))
+    assert answers == [400] and _shown(shown)[1] == "", (answers, shown)
+    assert result == runner.Done(1, (), CALLBACK_REFUSED[CLAUDE_RELEASE]), result
+    assert not (alpha.home / ".claude" / ".credentials.json").exists()
+    assert _log(_claude(alpha)) == ["auth login", "callback", "refused"]
 
 
 def test_a_callback_whose_code_is_refused_is_couldn_t_log_in_and_exit_1(job, alpha, tmp_path):
@@ -438,16 +513,30 @@ def test_claude_s_other_attempts_are_today_s_fake_s_state_files(job, alpha, tmp_
     assert _log(folder) == [*["auth login"] * 2, "gone", "auth login", "refused", "auth login", "accepted"]
 
 
+def test_claude_on_a_machine_without_claude_code_is_bash_s_line_and_127_whatever_it_is_asked(job, alpha):
+    _knob(_claude(alpha), "fake-absent")
+    assert _whole(job, alpha, LOGIN) == (127, "", ABSENT)
+    assert _run(job, alpha, ["claude", "--version"]) == runner.Done(127, (), ABSENT)
+    assert _run(job, alpha, ["claude", "auth", "status"]) == runner.Done(127, (), ABSENT)
+    assert _log(_claude(alpha)) == ["auth login", "--version", "auth status"]
+
+
+def test_claude_s_version_is_its_release_s(job, alpha):
+    assert _run(job, alpha, ["claude", "--version"]) == runner.Done(0, (f"{CLAUDE_RELEASE} (Claude Code)",), "")
+    _knob(_claude(alpha), f"fake-{OLD_RELEASE}")
+    assert _run(job, alpha, ["claude", "--version"]) == runner.Done(0, (f"{OLD_RELEASE} (Claude Code)",), "")
+    assert _log(_claude(alpha)) == ["--version", "--version"]
+
+
 def test_claude_s_other_calls_are_today_s_fake_s(job, alpha):
     signed_out = _run(job, alpha, ["claude", "auth", "status"])
     assert signed_out.status == 1 and '"loggedIn": false' in signed_out.lines[0], signed_out
     assert _whole(job, alpha, LOGIN, f"{CODE}#state\n".encode())[0] == 0
     signed_in = _run(job, alpha, ["claude", "auth", "status"])
     assert signed_in.status == 0 and '"loggedIn": true' in signed_in.lines[0], signed_in
-    assert _run(job, alpha, ["claude", "--version"]) == runner.Done(0, ("2.1.296 (Claude Code)",), "")
     assert _run(job, alpha, ["claude", "auth", "logout"]).status == 0
     assert not (alpha.home / ".claude" / ".credentials.json").exists()
-    assert _log(_claude(alpha)) == ["auth status", "auth login", "accepted", "auth status", "--version", "auth logout"]
+    assert _log(_claude(alpha)) == ["auth status", "auth login", "accepted", "auth status", "auth logout"]
 
 
 # ----------------------------------------------------------------------------------------------------- gh ----
@@ -476,6 +565,13 @@ def test_gh_prints_every_device_flow_line_on_standard_error_and_never_reads_its_
     assert result == runner.Done(0, (), "\n".join([*_device_flow_said(), *_approved()])), result
     assert (_gh(alpha) / "fake-token").read_text() == DEVICE_TOKEN + "\n"
     assert _log(_gh(alpha)) == [" ".join(DEVICE_FLOW[1:])]
+
+
+def test_gh_s_device_flow_begins_with_an_empty_line(job, alpha):
+    """Seen on its standard error put on its output: B3's runner gives what a child said stripped."""
+    _knob(_gh(alpha), "fake-approve-after", "0")
+    status, shown, said = _whole(job, alpha, ["sh", "-c", f"{' '.join(DEVICE_FLOW)} 2>&1"])
+    assert (status, said) == (0, "") and shown.startswith(f"\n{CLIPBOARD[0]}\n"), (status, shown, said)
 
 
 def test_gh_does_not_end_with_its_channel(job, alpha):
@@ -527,16 +623,20 @@ def test_gh_s_logout_of_a_device_flow_login_prints_the_revoke_and_records_it(job
     assert _run(job, alpha, LOGOUT) == runner.Done(0, (), expected)
     assert _log(folder) == [" ".join(LOGOUT[1:]), "revoked github.com molecule"]
     assert not (folder / "fake-token").exists()
-    # Signed out already: nothing to revoke, and nothing said.
-    assert _run(job, alpha, LOGOUT) == runner.Done(0, (), "")
+    # Signed out already: gh's words, exit 1.
+    assert _run(job, alpha, LOGOUT) == runner.Done(1, (), NOT_LOGGED_IN)
     assert _log(folder)[-1] == " ".join(LOGOUT[1:])
 
 
-def test_gh_s_logout_of_a_token_given_on_its_input_revokes_nothing(job, alpha):
+def test_gh_s_logout_revokes_only_a_stored_token_with_the_gho_prefix_and_refuses_another_account(job, alpha):
     folder = _gh(alpha)
     _knob(folder, "fake-token", "ghp_given0000000000\n")
     _knob(folder, "fake-source", "GH_TOKEN")
-    assert _run(job, alpha, [*LOGOUT, "--user", "octo"]) == runner.Done(0, (), LOGGED_OUT.format(login="octo"))
+    octo = runner.Done(1, (), NOT_THAT_ACCOUNT.format(login="octo"))
+    assert _run(job, alpha, [*LOGOUT, "--user", "octo"]) == octo
+    assert (folder / "fake-token").exists() and (folder / "fake-source").exists()
+    molecule = runner.Done(0, (), LOGGED_OUT.format(login="molecule"))
+    assert _run(job, alpha, [*LOGOUT, "--user", "molecule"]) == molecule
     assert not (folder / "fake-token").exists() and not (folder / "fake-source").exists()
     assert not any(line.startswith("revoked") for line in _log(folder))
     _knob(folder, "fake-token", DEVICE_TOKEN + "\n")
