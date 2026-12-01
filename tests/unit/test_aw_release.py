@@ -22,7 +22,7 @@ from aw_kit import searched_for
 from aw_machine import Machine, ssh_stand_in
 from harness import FAKES, REPO, _executable, _pve, _start
 from pki import proxmox_pki
-from test_aw_destroy import ALPHA, Fake, _fleet, _ok
+from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _ok
 from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _remote_control_next, _reports, _status, _systemctl
 from test_aw_layer2_become import FORMS, PASSWORD
 from test_aw_tailscale_api import API_TOKEN, CLIENT_ID, CLIENT_SECRET, DENIED_TOKEN, _certifi
@@ -46,6 +46,7 @@ NODE = "nALPHA1CNTRL"
 GH_TOKEN = "gho_unittestreleasetoken0000"
 RELEASED = "Released - Claude Code: Remote Control stopped (its session stays in the Claude app, offline); signed out"
 LEFT = "its Tailscale device, if it was on your tailnet, stays until you delete it at"
+OTHER = "g41 made-up, another machine's sudo password"
 
 
 @pytest.fixture
@@ -197,6 +198,11 @@ def _calls(made: Machine) -> dict[str, str]:
         "tailscale": made.home / ".tailscale-fake" / "calls.log",
     }
     return {tool: (log.read_text() if log.exists() else "") for tool, log in logs.items()}
+
+
+def _sudo(made: Machine) -> list[tuple[bool, bool, int, str]]:
+    """Each sudo call made's stand-in took, in order: -n, -S, the lines it read, and its outcome."""
+    return [(call["n"], call["S"], call["read"], call["outcome"]) for call in made.sudo_calls()]
 
 
 def _nowhere_holds(root: Path, *secrets: str) -> None:
@@ -485,7 +491,7 @@ def test_a_vm_whose_sudo_fails_is_saved_then_deleted_unreleased(
     said = _reports(heard)
     missing = (
         f"Not released - sudo on it failed (sudo on the machine asks {alpha.account} for a password, and the fleet's"
-        " vault holds no vm_password to give it: set vm_password there) - so"
+        " vault holds no vm_password to give it: aw vault vm_password puts it) - so"
     )
     assert missing in said and f"- so {LEFT}" in said, said
     assert ("Claude Code sessions: none on it to save." in said) == save, said
@@ -525,10 +531,12 @@ def test_a_vm_whose_sudo_asks_is_paused_saved_released_as_root_and_deleted_the_p
     assert "status --json" in calls["tailscale"] and "logout" in calls["tailscale"].splitlines(), calls
     assert ("stop", UNITS[0], True) in _systemctl(alpha) and ("stop", UNITS[1], True) in _systemctl(alpha)
     # Every root command: sudo -n refused, then sudo -S reading the one line, the password, and running it.
-    sudo = [(call["n"], call["S"], call["read"], call["outcome"]) for call in alpha.sudo_calls()]
+    sudo = _sudo(alpha)
     pairs = [(True, False, 0, "refused: a password is required"), (False, True, 1, "ran")]
     assert len(sudo) >= 10 and sudo == pairs * (len(sudo) // 2), sudo
+    assert seen, "no child was seen"
     assert not [form for form in FORMS for argv, env in seen if form in " ".join(argv) + json.dumps(env)]
+    assert any(each.reveal() == PASSWORD for each in job.redacted), job.redacted
     dumped = tmp_path / "events.json"
     dumped.write_text(json.dumps([[event.kind, event.text, dict(event.data)] for event in heard], default=str))
     assert searched_for(FORMS, dumped, job.folder, log.path, stand.root) == []
@@ -550,7 +558,7 @@ def test_a_vm_whose_sudo_asks_kept_after_its_release_gets_remote_control_back_th
         alpha
     )
     assert NOT_RESUMED not in _reports(heard) and _remote_control_next(heard) == []
-    sudo = [(call["n"], call["S"], call["read"], call["outcome"]) for call in alpha.sudo_calls()]
+    sudo = _sudo(alpha)
     assert sudo[-2:] == [(True, False, 0, "refused: a password is required"), (False, True, 1, "ran")], sudo
 
 
@@ -565,8 +573,30 @@ def test_a_vm_whose_sudo_asks_none_is_released_by_sudo_n_alone_and_the_password_
     assert _released(("alpha",), job, secrets, password=PASSWORD, **saving) == EXITS["done"], _ends(heard)
     assert ALPHA not in fake.listed() and api.deleted() == [NODE]
     assert "Tailscale: removed from your tailnet." in _reports(heard), _reports(heard)
-    sudo = [(call["n"], call["S"], call["read"], call["outcome"]) for call in alpha.sudo_calls()]
+    sudo = _sudo(alpha)
     assert len(sudo) >= 5 and set(sudo) == {(True, False, 0, "ran")}, sudo
+
+
+def test_a_vm_whose_password_is_refused_first_leaves_another_vm_its_own_password_and_its_release(
+    fake, stand, api, job, heard, monkeypatch
+):
+    """G41, review 208's P3: alpha, running, refuses the vault's vm_password, its refusal under way for the whole of
+    its sudo step's wait; gamma, stopped, is started by the run and reaches its own sudo step meanwhile. Each VM has a
+    Password of its own, settled by its own first send, so gamma's sudo takes it and gamma is released; one Password
+    shared by the run would leave gamma waiting on alpha's refusal, sent none, and deleted unreleased."""
+    alpha = _signed_in(stand, monkeypatch, sudo_password=OTHER)
+    gamma = stand.on(GAMMA, "gamma", login=True, ts={"joined": "", "node-id": "nGAMMA3CNTRL"}, sudo_password=PASSWORD)
+    (gamma.root_home / ".tailscale-fake").symlink_to(gamma.home / ".tailscale-fake")
+    secrets = {"tailscale_api_token": API_TOKEN}
+    assert _released(("alpha", "gamma"), job, secrets, password=PASSWORD) == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed() and GAMMA not in fake.listed()
+    asked, ran = (True, False, 0, "refused: a password is required"), (False, True, 1, "ran")
+    assert _sudo(alpha) == [asked, (False, True, 1, "refused: no password")], _sudo(alpha)
+    found = _sudo(gamma)
+    assert len(found) >= 10 and found == [asked, ran] * (len(found) // 2), found
+    said = _reports(heard)
+    assert said.count("sudo on the machine did not take") == 1, said
+    assert "logout" in _calls(gamma)["tailscale"].splitlines(), _calls(gamma)
 
 
 def test_with_destroy_release_off_the_vm_is_deleted_unreleased_and_said(fake, stand, api, job, heard, monkeypatch):
