@@ -48,7 +48,7 @@ import inspect
 import json as json_text
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +70,8 @@ GROUPS_SAID = {"connection": "this computer's own SSH to the machines: its optio
 # Where a vault's name is kept, as a row says it.
 VAULT_FILE = "fleet/vault.age"
 # The settings verb's options, as the usage's JSON lists them.
+type _Lines = list[list[tuple[str, str]]]
+
 OPTIONS = ("NAME", "--all", "--changed", "--json", "--host", "--value", "--reset")
 # The word that opens the settings in an editor, in place of a setting's name: no setting is named so.
 EDIT = "edit"
@@ -310,13 +312,9 @@ class Read:
         """The vault opened with its key, to read which names it holds: what it cannot open is said once, as a note."""
         from claude_vm.fleet import sealed, vaultkey
 
+        key_file, key_command = overrides.vault_key(self.values)
         try:
-            key = vaultkey.open(
-                self.home,
-                key_file=self.values["vault_key_file"].value,
-                key_command=self.values["vault_key_command"].value,
-                environ=self.environ,
-            )
+            key = vaultkey.open(self.home, key_file=key_file, key_command=key_command, environ=self.environ)
             self.opened = dict(sealed.read(self.home, key) or {})
         except (vaultkey.Refused, sealed.Refused) as error:
             self.unread = VAULT_UNREAD + str(error).removeprefix("error: ")
@@ -418,10 +416,10 @@ def source(row: Mapping[str, Any]) -> tuple[str, str]:
     return where, "m" if row["home"] == "vault" else "d" if where == "default" else "y"
 
 
-def table(rows: Sequence[Mapping[str, Any]], heading) -> list[list]:
+def table(rows: Sequence[Mapping[str, Any]], heading: Callable[[Mapping[str, Any]], str]) -> _Lines:
     """Rows under their headings, every line within WIDTH: a value longer than its column is cut with "…" (the
     one-name view shows it whole), and a source that does not fit beside it goes whole to the next line."""
-    lines: list[list] = []
+    lines: _Lines = []
     names = min(max((len(row["name"]) for row in rows), default=10), 44)
     values = max(8, min(26, max((len(shown(row)) for row in rows), default=8)))
     current = None
@@ -443,7 +441,7 @@ def table(rows: Sequence[Mapping[str, Any]], heading) -> list[list]:
     return lines
 
 
-def tail(rows: Sequence[Mapping[str, Any]]) -> list[list]:
+def tail(rows: Sequence[Mapping[str, Any]]) -> _Lines:
     mine = sum(1 for row in rows if row.get("changed") and row["kind"] != "secret")
     kept = sum(1 for row in rows if row.get("changed") and row["home"] == "vault")
     counted = f"{screen.plural(mine, 'setting')} set in your files"
@@ -452,7 +450,7 @@ def tail(rows: Sequence[Mapping[str, Any]]) -> list[list]:
     return [[], [screen.seg(f"{counted}.", "d")], [screen.seg(said(TAIL, {"set": _SET, "vault": _VAULT}), "d")]]
 
 
-def _field(label: str, words: str, style: str = "") -> list[list]:
+def _field(label: str, words: str, style: str = "") -> _Lines:
     """A labelled field of the one-name view, wrapped under its value."""
     pieces = screen.fill(words, WIDTH - 12)
     return [
@@ -461,7 +459,7 @@ def _field(label: str, words: str, style: str = "") -> list[list]:
     ]
 
 
-def one(row: Mapping[str, Any]) -> list[list]:
+def one(row: Mapping[str, Any]) -> _Lines:
     """One setting or option, explained: its value, where it was set, its default, the line that changes it, why it is
     no setting where it is none, and what it does."""
     where = f"role {row['role']}, entry point {row['entry_point']}" if row.get("entry_point") else row["role"] or ""
@@ -486,7 +484,7 @@ def one(row: Mapping[str, Any]) -> list[list]:
     return lines
 
 
-def _print(lines: list[list]) -> None:
+def _print(lines: _Lines) -> None:
     color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     for line in lines:
         print(screen.render(line, color))
@@ -514,7 +512,7 @@ def usage(as_json: bool) -> int:
         roles = [{"role": name, "description": about, "variables": count} for name, about, count in groups]
         print(json_text.dumps({"roles": roles, "options": list(OPTIONS)}, indent=2))
         return EXITS["done"]
-    lines = [[screen.seg(USAGE[0])], [screen.seg(USAGE[1], "d")], []]
+    lines: _Lines = [[screen.seg(USAGE[0])], [screen.seg(USAGE[1], "d")], []]
     lines.append([screen.seg("Groups", "h"), screen.seg(" " * 77), screen.seg("settings", "d")])
     for name, about, count in groups:
         lines.append([screen.seg(f"  {name:<18} {text.one_line(about, 66):<66}{count:>4}")])
@@ -690,13 +688,9 @@ def _hunted(read: Read) -> tuple[Secret, ...]:
 
     if not os.path.lexists(sealed.path(read.home)):
         return ()
+    key_file, key_command = overrides.vault_key(read.values)
     try:
-        key = vaultkey.open(
-            read.home,
-            key_file=read.values["vault_key_file"].value,
-            key_command=read.values["vault_key_command"].value,
-            environ=read.environ,
-        )
+        key = vaultkey.open(read.home, key_file=key_file, key_command=key_command, environ=read.environ)
         opened = sealed.read(read.home, key) or {}
     except (vaultkey.Refused, sealed.Refused) as error:
         raise _Refused(f"{VAULT_SHUT} ({str(error).removeprefix('error: ')})") from None
@@ -917,7 +911,9 @@ def _changes(
     return changes, refusals
 
 
-def _moved(read: Read, layers: overrides.Layers, now: overrides.Layers, changes: Sequence[tuple]) -> list[str]:
+def _moved(
+    read: Read, layers: overrides.Layers, now: overrides.Layers, changes: Sequence[tuple[registry.Row, object]]
+) -> list[str]:
     """Each file the changes are written in that another write changed since layers was read, as a sentence names it."""
     moved = []
     for row, _ in changes:
@@ -930,7 +926,7 @@ def _moved(read: Read, layers: overrides.Layers, now: overrides.Layers, changes:
 def _apply(read: Read, layers: overrides.Layers, changes: Sequence[tuple[registry.Row, object]]) -> int:
     """The changes written, each file once with all its changes (set_many), the files in the order the document
     gives them; where one is refused, what was written before it said, and which files those are."""
-    groups: dict[str, tuple[str, dict[str, object], list[str], list[list]]] = {}
+    groups: dict[str, tuple[str, dict[str, object], list[str], _Lines]] = {}
     for row, value in changes:
         file, digest = _file(read, layers, row)
         _digest, values, removed, lines = groups.setdefault(file, (digest, {}, [], []))
@@ -941,7 +937,7 @@ def _apply(read: Read, layers: overrides.Layers, changes: Sequence[tuple[registr
             values[row.name] = value
             written = text.one_line(f"wrote {row.name}: {json_text.dumps(value, ensure_ascii=False)}", 1000)
             lines.append([screen.seg(f"{written} in {file}", "y")])
-    said_lines: list[list] = []
+    said_lines: _Lines = []
     done: list[str] = []
     for file, (digest, values, removed, lines) in groups.items():
         try:

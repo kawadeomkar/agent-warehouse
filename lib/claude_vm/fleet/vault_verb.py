@@ -137,9 +137,8 @@ def open_vault(host: str | None) -> Opened:
             print(f"{note.level}: {note.text}", file=sys.stderr)
     name = None if reached is None else reached.host.name
     values = overrides.resolve(home, name, environ=environ)
-    key = vaultkey.open(
-        home, key_file=values["vault_key_file"].value, key_command=values["vault_key_command"].value, environ=environ
-    )
+    key_file, key_command = overrides.vault_key(values)
+    key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
     opened = sealed.read(home, key)
     if opened is None:
         raise _Refused(missing)
@@ -198,7 +197,8 @@ def _from_file(given: str) -> str:
         mode = os.fstat(fd).st_mode
         if stat.S_ISDIR(mode):
             raise _Refused(FILE_UNREAD.format(why=os.strerror(errno.EISDIR)))
-        chunks, size = [], 0
+        chunks: list[bytes] = []
+        size = 0
         while size <= MOST and (chunk := os.read(fd, MOST + 1 - size)):
             chunks.append(chunk)
             size += len(chunk)
