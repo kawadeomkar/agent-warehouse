@@ -1095,9 +1095,9 @@ variables those rows set, and Remote Control's unit by `claude_code_remote_contr
 through, which `guest/layer2/remote_control.py`'s `unit` reads for `code`, the handoff, `destroy` and `status` alike,
 with the role's default where it is set nowhere. A name written out in a read of `engine/`, `cli/` and `guest/` from a
 mapping named `settings`, `value` or `values` (a `.get`, a subscript or a step's `_setting`) is a row, an option passed
-through, a secret's name, a name the step's `RUN_SET` declares, or a field of the verbs' table read from the handler's
-own options; a mapping so named that holds no run's settings is listed with its names
-(`tests/unit/test_aw_settings_read.py`). Refused before anything is written, each in one
+through, a secret's name, a name the step's `RUN_SET` declares, or a field of the verbs' table read from a mapping named
+`values`, as the parser gives a handler its options; a mapping so named that holds no run's settings is listed with its
+names (`tests/unit/test_aw_settings_read.py`). Refused before anything is written, each in one
 sentence, exit 1: an editor `code` cannot open; the managed SSH file off (`claude_ssh_config`); more than one name and
 a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`);
 then, from a live read that changes nothing (`fleet.requested`, `change=False`, and `fleet.refusal`): a VM not there or
