@@ -40,6 +40,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -458,6 +459,15 @@ def test_an_env_of_null_is_no_env_and_the_key_no_setting_manages_still_goes():
     alone = claude_settings.File(True, True, '{"env": {"ANTHROPIC_API_KEY": "old"}}')
     text, changes = claude_settings.planned(alone, {"env": None, "theme": "dark"})
     assert json.loads(text) == {"theme": "dark"} and changes == ("env removed", "theme set")
+
+
+@pytest.mark.parametrize("env", [5, "A=1", ["A"]])
+def test_an_env_that_is_neither_null_nor_a_mapping_is_refused_before_anything_is_written(env):
+    """An env of another kind was written into settings.json as it came, or removed whole where the key was there."""
+    with pytest.raises(step.Failed, match="^claude_code_settings' env is a mapping of environment variables"):
+        claude_settings.managed(SimpleNamespace(settings={"claude_code_settings": {"env": env, "theme": "dark"}}))
+    held = {"claude_code_settings": {"env": None, "theme": "dark"}, "claude_code_version": "2.1.0"}
+    assert claude_settings.managed(SimpleNamespace(settings=held)) == {"env": None, "theme": "dark"}
 
 
 @pytest.mark.parametrize("why", ["console", "blocker"])

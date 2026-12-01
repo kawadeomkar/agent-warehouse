@@ -1156,3 +1156,31 @@ def test_the_verb_s_document_is_of_its_kind_only_where_each_failure_holds_git_s_
     assert clones._answered(DONE)
     assert not clones._answered({**DONE, "not_cloned": [failure]})
     assert not clones._answered({**DONE, "left": [failure]})
+
+
+LISTED = {
+    "name": "one",
+    "full_name": "octo/one",
+    "clone_url": "https://github.com/octo/one.git",
+    "ssh_url": "git@github.com:octo/one.git",
+    "default_branch": "main",
+}
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"name": 5}, "its name is not a folder name"),
+        ({"clone_url": ["https://github.com/octo/one.git"]}, "the listing gives no clone_url or branch"),
+        ({"default_branch": 5}, "the listing gives no clone_url or branch"),
+        ({"ssh_url": 5}, None),
+    ],
+)
+def test_a_listed_value_of_the_wrong_type_is_refused_by_the_listing_s_sentence_or_left_out_as_an_origin(given, said):
+    """A name, URL or branch that is no string is refused as an empty one is; an origin that is no string is not one
+    the clone may have."""
+    requests, refused = verb.plan([{**LISTED, **given}], "/work", "clone_url")
+    if said is not None:
+        assert requests == [] and refused == [{"name": "octo/one", "rc": None, "said": said}]
+    else:
+        assert refused == [] and [request["origins"] for request in requests] == [[LISTED["clone_url"]]]

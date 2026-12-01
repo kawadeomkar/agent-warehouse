@@ -180,6 +180,8 @@ def managed(ctx: Context) -> dict[str, object]:
     given = dict[str, object]() if given is None else given
     if not isinstance(given, Mapping) or not all(isinstance(key, str) for key in given):
         raise Failed("claude_code_settings is a mapping of settings.json's settings, by their names")
+    if given.get("env") is not None and not isinstance(given.get("env"), Mapping):
+        raise Failed("claude_code_settings' env is a mapping of environment variables, by their names, or null")
     try:
         json.dumps(given)
     except (TypeError, ValueError):
