@@ -10,9 +10,9 @@ Then a table of the options given before any verb, but the hidden one. The usage
 one, so a placeholder such as <name> reads as text on GitHub and on the site: tests/unit/test_aw_cli_help.py holds the
 two escapes equal. Where the table holds an option's value or the words to a pattern, the cell ends as help's row does,
 with what a value may be in words (the check's `form_of`, the item's own words and example where the table gives
-them), and then, as a definition, the pattern itself as code: a code span, or an HTML code element with each | written
-&#124; where the pattern has one, since a | splits a GitHub table's cell and \\| inside a code span shows its backslash
-on the site, as tools/docs.py writes a value with one.
+them), and then, as a definition, the pattern itself as code: a code span, or an HTML code element with each |, \\, *, _
+and ` written as a character reference where the pattern has a | or a `, since a | splits a GitHub table's cell, \\|
+inside a code span shows its backslash on the site, and Markdown is still read inside an HTML element.
 
 Standard library, schema/ (the printer among it) and help.py only.
 """
@@ -39,6 +39,8 @@ HELP = "help"
 VERB_HEAD = ("| Command | What it does |", "|---|---|")
 BEFORE_ANY = "Before the command"
 BEFORE_HEAD = ("| Option | What it does |", "|---|---|")
+# test: tests/unit/test_docs_table.py::test_every_row_of_the_commands_renders_whole_on_github
+IN_CODE = str.maketrans({"|": "&#124;", "\\": "&#92;", "*": "&#42;", "_": "&#95;", "`": "&#96;"})
 # What comes between a cell's form and its pattern.
 HELD_TO = ", held to "
 
@@ -58,11 +60,10 @@ def cell(text: str) -> str:
 
 
 def code(text: str) -> str:
-    """text as code in a table's cell: a code span, or, where text has a |, an HTML code element with each | written
-    &#124;, as tools/docs.py writes a value with one, so the cell is neither split on GitHub nor shown with a backslash
-    on the site."""
-    if "|" in text:
-        return f"<code>{html.escape(text, quote=False).replace('|', '&#124;')}</code>"
+    """text as code in a table's cell: a code span, or, where text has a | or a backtick, an HTML code element with what
+    Markdown would read there written as character references (IN_CODE)."""
+    if "|" in text or "`" in text:
+        return f"<code>{html.escape(text, quote=False).translate(IN_CODE)}</code>"
     return f"`{text}`"
 
 
