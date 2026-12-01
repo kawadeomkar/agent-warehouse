@@ -32,7 +32,8 @@ hop and `just status` use, and the same for every fleet on the computer.
 **One way from one home to the other.** A line `fleet_home: <path>` in the default home's `client.yml` points a
 checkout at the installed program's home, or the reverse. It is followed once: a `client.yml` there that points again
 is refused, one that names its own folder is none, and under `AGENT_WAREHOUSE_HOME` no pointer is read. The returned
-home names the `client.yml` it followed, so a changing run can say which fleet it drives. The value is one absolute
+home names the `client.yml` it followed, so a changing run, and a write of `settings`, `vault` or `host`, can say which
+fleet it drives (16.3's dispatch), as each does under `AGENT_WAREHOUSE_HOME` too. The value is one absolute
 path, plain or quoted, or `~/`; anything else YAML would read as more than a string is refused, and so is a form YAML
 would read as a pointer that the line does not say: the value on a line after the key, and a flow mapping that names
 it. `pointer_in` reads that line from a file's text, for `overrides.py`'s reader of `client.yml`, which is held to it.

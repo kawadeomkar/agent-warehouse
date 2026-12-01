@@ -195,6 +195,11 @@ def _nothing_left(home: Path, tmp_path: Path) -> None:
 # ------------------------------------------------------------------------------------------------ the list ----
 
 
+def _drives(home: Path) -> str:
+    """The line a write says first, before its handler: the fleet AGENT_WAREHOUSE_HOME names, the kit's (X48's B)."""
+    return f"aw drives the fleet in {home}, which {paths.VARIABLE} names\n"
+
+
 def test_list_says_each_name_set_or_not_set_and_never_a_value(home, tmp_path) -> None:
     where, key = _fleet()
     ran = run_aw("vault", "--list", home=home)
@@ -206,6 +211,8 @@ def test_list_says_each_name_set_or_not_set_and_never_a_value(home, tmp_path) ->
     assert not [each for each in where.root.rglob("*") if each.is_file() and _public(key).encode() in each.read_bytes()]
     one = run_aw("vault", "--list", "--host", "lab2", home=home)
     assert (one.returncode, one.stdout) == (EXITS["done"], "token  set for the host lab2\n"), one.stderr
+    # A read says no fleet's line.
+    assert "aw drives the fleet in " not in ran.stderr + one.stderr
 
 
 def test_a_fleet_with_no_vault_names_aw_init_with_the_host_s_flag(home) -> None:
@@ -213,7 +220,7 @@ def test_a_fleet_with_no_vault_names_aw_init_with_the_host_s_flag(home) -> None:
     vault = sealed.path(paths.home(REPO))
     assert (ran.returncode, ran.stderr) == (EXITS["refused"], f"error: {vault} missing. Run: aw init\n")
     ran = run_aw("vault", "token", "--host", "lab2", "--remove", home=home)
-    assert ran.stderr == f"error: {vault} missing. Run: aw init --host lab2\n"
+    assert ran.stderr == _drives(home) + f"error: {vault} missing. Run: aw init --host lab2\n"
 
 
 # ------------------------------------------------------------------------------------ one put, one removal ----
@@ -262,7 +269,7 @@ def test_a_value_with_no_terminal_and_no_file_is_refused_before_the_vault_is_rea
     sealed.path(where).write_bytes(b"not a vault")
     ran = run_aw("vault", "github_token", home=home)
     assert ran.returncode == EXITS["refused"]
-    assert ran.stderr == (
+    assert ran.stderr == _drives(home) + (
         "error: aw vault github_token reads the value hidden at a terminal, and none is here: give it in a file, aw"
         " vault github_token --file <file>; nothing was written\n"
     )
@@ -277,6 +284,7 @@ def test_a_value_from_a_file_is_put_and_a_file_others_can_read_is_said(home, tmp
     ran = run_aw("vault", "github_token", "--file", str(file), home=home)
     assert ran.returncode == EXITS["done"], ran.stderr
     assert ("other accounts can read or write the file --file names (mode 0644)" in ran.stderr) is warned
+    assert ran.stderr.startswith(_drives(home)) and ran.stderr.count(_drives(home)) == 1, ran.stderr
     assert str(file) not in ran.stderr + ran.stdout and NEW_GITHUB not in ran.stderr + ran.stdout
     assert _plain(where, key)["github_token"] == NEW_GITHUB
 
@@ -340,7 +348,9 @@ def test_the_editor_refuses_with_no_terminal_before_anything_is_read(home, tmp_p
     env, own = _editor(tmp_path, home, {})
     ran = run_aw("vault", home=home, env=env)
     assert ran.returncode == EXITS["refused"]
-    assert ran.stderr == "error: aw vault opens your editor, at a terminal: none is here, so nothing was opened\n"
+    assert ran.stderr == _drives(home) + (
+        "error: aw vault opens your editor, at a terminal: none is here, so nothing was opened\n"
+    )
     assert not (own / "runs").exists()
 
 
