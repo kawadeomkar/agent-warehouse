@@ -879,9 +879,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   names.** Read [§16.1](docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines) first. Nothing of today's
   product (the `justfile`, `playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`, `inventory/`, `tools/`,
   today's modules of `lib/claude_vm/`) imports the new subpackages or runs `tools/aw`, and `ansible.cfg` never names
-  the engine's Ansible folder; `tools/docs.py`'s readers behind `--from-table` alone import them, inside themselves.
-  The new engine imports of today's `lib/claude_vm/` only the modules `REUSED` names, and what those import in turn
-  is in `REUSED` or `REACHED`, never Ansible. `tests/unit/test_aw_layout.py` holds both.
+  the engine's Ansible folder; `tools/docs.py`'s three readers behind `--from-table` alone import them, inside
+  themselves. The new engine imports of today's `lib/claude_vm/` only the modules `REUSED` names, and what those import
+  in turn is in `REUSED` or `REACHED`, never Ansible. `tests/unit/test_aw_layout.py` holds both.
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
   [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
     - Every task `playbooks/system.yml` or `generalize.yml` reaches is a converging module of `ansible.builtin` or a
