@@ -607,7 +607,6 @@ def test_the_vault_key_s_two_settings_are_read_typed_through_one_reader(name: st
 KEY_SETTINGS = ("vault_key_file", "vault_key_command")
 KEY_READERS = {
     "lib/claude_vm/fleet/overrides.py": "vault_key, the one reader",
-    "lib/claude_vm/cli/status_inputs.py": "status's own open of the vault, until card A17e reads it through vault_key",
 }
 
 

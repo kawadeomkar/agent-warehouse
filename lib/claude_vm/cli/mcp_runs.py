@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Collection
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypeGuard
 
 from claude_vm.cli import mcp_backend
 from claude_vm.mcp import cancels
@@ -22,6 +22,9 @@ from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
+
+if TYPE_CHECKING:
+    from mcp.server.mcpserver.tools.base import Tool
 
 JOBS = "jobs"
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
@@ -68,12 +71,12 @@ def jobs_dir(server: Any) -> Path:
     return Path(server.backend.registered.state) / JOBS
 
 
-def mine(record: dict, own: str) -> bool:
+def mine(record: jobs.Record, own: str) -> bool:
     """Whether a job's record says this server, by its own ID, started its run."""
     return record.get("starter") == {"kind": "mcp", "server": own}
 
 
-def awaited(record: dict) -> dict | None:
+def awaited(record: jobs.Record) -> dict[str, object] | None:
     """What the run waits for the person to do, from its record: a wait with a text and no lock's section."""
     waiting = record.get("waiting")
     if isinstance(waiting, dict) and waiting.get("text") and "section" not in waiting:
@@ -81,7 +84,7 @@ def awaited(record: dict) -> dict | None:
     return None
 
 
-def logged(record: dict, since: int, ended: bool = False) -> tuple[str, int]:
+def logged(record: jobs.Record, since: int, ended: bool = False) -> tuple[str, int]:
     """The whole lines of the record's text log from byte since, and the byte after them: none where it has no log. A
     line with no newline within MOST is cut there, and where the run has ended its last line is said without one."""
     path = record.get("log")
@@ -99,7 +102,7 @@ def logged(record: dict, since: int, ended: bool = False) -> tuple[str, int]:
     return text if text.endswith("\n") or not text else text + "\n", since + len(whole)
 
 
-def named(record: dict, key: object) -> str:
+def named(record: jobs.Record, key: object) -> str:
     """A machine of the record by the name a person chose, else its key."""
     names = {}
     for field in ("making", "names"):
@@ -138,10 +141,11 @@ def taken(names: list[str]) -> list[str]:
     from claude_vm.cli import habits
 
     out, _ = habits.names(VERBS["deploy"], {"names": names})
-    return list(dict.fromkeys(out.get("names") or []))
+    found = out.get("names")
+    return list(dict.fromkeys(found if isinstance(found, list) else []))
 
 
-def under_way(records: list[dict], host: str) -> set[str]:
+def under_way(records: list[jobs.Record], host: str) -> set[str]:
     """The names, exactly as given, that the running deploys agents started on host ("" any host) were asked for (the
     record's inputs) or are making."""
     named: set[str] = set()
@@ -337,7 +341,7 @@ def stop(server: Any, job: jobs.Job) -> None:
     threading.Thread(target=process.wait, daemon=True).start()
 
 
-def _head(server: Any, record: dict) -> str:
+def _head(server: Any, record: jobs.Record) -> str:
     return f"{server.head()} · {record.get('command') or record.get('verb') or 'a run'}"
 
 
@@ -345,7 +349,7 @@ def _next_call(job: jobs.Job, since: int) -> str:
     return f'job(id="{job.id}", since={since})'
 
 
-def waits(server: Any, job: jobs.Job, record: dict, waiting: dict, since: int) -> str:
+def waits(server: Any, job: jobs.Job, record: jobs.Record, waiting: dict[str, object], since: int) -> str:
     """A call's result at a wait for the person: what it waits for, and how to follow the run past it."""
     where = " in the browser" if waiting.get("page") else ""
     machine = named(record, waiting.get("machine"))
@@ -357,7 +361,7 @@ def waits(server: Any, job: jobs.Job, record: dict, waiting: dict, since: int) -
     return text_result(first, body)
 
 
-def ended(server: Any, job: jobs.Job, record: dict, state: str, lines: list[str], fine: tuple[str, ...]) -> str:
+def ended(server: Any, job: jobs.Job, record: jobs.Record, state: str, lines: list[str], fine: tuple[str, ...]) -> str:
     """A call's result at the run's end: what its log said in the call, each machine's outcome and NEXT STEPS; an end
     not in fine is the call's error."""
     from mcp.server.mcpserver.exceptions import ToolError
@@ -366,7 +370,7 @@ def ended(server: Any, job: jobs.Job, record: dict, state: str, lines: list[str]
 
     first = f"{_head(server, record)}: {state}"
     began, end = record.get("started"), record.get("ended")
-    if all(isinstance(each, (int, float)) and not isinstance(each, bool) for each in (began, end)):
+    if _seconds(began) and _seconds(end):
         first += f" in {duration(end - began)}"
     status = record.get("exit")
     if isinstance(status, int) and not isinstance(status, bool):
@@ -380,7 +384,7 @@ def ended(server: Any, job: jobs.Job, record: dict, state: str, lines: list[str]
         for key, each in (outcomes.items() if isinstance(outcomes, dict) else ())
         if isinstance(each, dict)
     ]
-    steps = [step["line"] for step in record.get("next") or [] if isinstance(step, dict) and step.get("line")]
+    steps = [step["line"] for step in jobs.as_list(record.get("next")) if isinstance(step, dict) and step.get("line")]
     parts = ["\n".join(lines), "\n".join(said)]
     parts.append("NEXT STEPS\n" + "\n".join(f"  {step}" for step in steps) if steps else "")
     if state == "lost":
@@ -389,6 +393,10 @@ def ended(server: Any, job: jobs.Job, record: dict, state: str, lines: list[str]
     if state in fine:
         return text_result(first, body)
     raise ToolError(error_result(first, body))
+
+
+def _seconds(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _state(job: jobs.Job) -> str | None:
@@ -411,7 +419,8 @@ async def follow(
     from mcp.server.mcpserver.exceptions import ToolError
 
     began = last = time.monotonic()
-    count, lines, at = 0, [], since
+    count, at = 0, since
+    lines: list[str] = []
     try:
         while True:
             state = _state(job)
@@ -448,7 +457,7 @@ async def follow(
         raise
 
 
-def tools(server: Any) -> list:
+def tools(server: Any) -> "list[Tool]":
     """The run tools, each with the table's schema, destroy and settings_set behind their dialog, and jobs, job and
     cancel."""
     import asyncio
@@ -486,7 +495,7 @@ def tools(server: Any) -> list:
             raise ToolError(refusal)
         return config
 
-    async def hosts_for(names: list[str], host: str = "") -> dict:
+    async def hosts_for(names: list[str], host: str = "") -> dict[str, object]:
         """aw host --json asked which host a run naming names, and host where given, reaches; the call's error where
         it cannot say."""
         named = ",".join(name.replace("_", "-") for name in names)
@@ -564,7 +573,8 @@ def tools(server: Any) -> list:
         unplaced, listed = False, None
         if names and not host and not check and only in ("", "provision"):
             listed = await hosts_for(names)
-            unplaced = today.many_hosts(listed) and bool((listed.get("where") or {}).get("unplaced"))
+            where = listed.get("where")
+            unplaced = today.many_hosts(listed) and isinstance(where, dict) and bool(where.get("unplaced"))
         refusal = deploy_refusal(names or [], only, check, host, unplaced)
         if refusal:
             raise ToolError(refusal)
@@ -641,7 +651,7 @@ def tools(server: Any) -> list:
     def destroy_code(named: list[str], where: str) -> str:
         return f"{confirm.code('destroy', *([where] if where else []), *named)} {' '.join(named)}"
 
-    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit:
+    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit[today.Typed]:
         named, where, _ = await destroyed(ctx, names, host)
         arguments = {"names": named, "only": "vms,work", "host": where or host}
         report, _ = await server.report("status", arguments, {0, 1, 2})
@@ -677,7 +687,9 @@ def tools(server: Any) -> list:
     def setting_code(name: str, value: str, reset: bool, host: str) -> str:
         return f"{confirm.code('settings_set', name, value, str(reset), *([host] if host else []))} {name}"
 
-    async def ask_setting(ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = "") -> Elicit:
+    async def ask_setting(
+        ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = ""
+    ) -> Elicit[today.Typed]:
         terminal = setting_asked(ctx, name, value, reset, host)
         report, _ = await server.report("settings", {"name": name, "host": host}, {0})
         rows = report.get("settings")

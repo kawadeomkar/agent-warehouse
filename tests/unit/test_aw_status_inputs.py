@@ -17,6 +17,7 @@ reads by (lib/claude_vm/cli/status_pool.py, tests/unit/test_aw_status_pool.py), 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shlex
@@ -430,6 +431,25 @@ def test_a_host_the_vault_holds_no_token_for_is_refused_with_how_to_put_it(made)
         status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
     assert "holds no token's secret for pve" in refused.value.sentence
     assert made.secret not in refused.value.sentence
+
+
+def test_a_key_setting_of_another_type_than_its_row_s_is_status_s_refusal_before_the_vault_is_opened(
+    made, monkeypatch
+) -> None:
+    """A17e: status reads the two settings it hands vaultkey.open through overrides.vault_key, inside the try that says
+    overrides' refusals as its own, so a mistyped one is status's Refused in the reader's sentence and no vault is
+    opened. No file or --set reaches it (resolve refuses first): resolve is made to give one."""
+    resolve = overrides.resolve
+
+    def mistyped(*args, **kwargs):
+        values = resolve(*args, **kwargs)
+        return {**values, "vault_key_file": dataclasses.replace(values["vault_key_file"], value=5)}
+
+    monkeypatch.setattr(overrides, "resolve", mistyped)
+    monkeypatch.setattr(vaultkey, "open", lambda *args, **kwargs: pytest.fail("the vault was opened"))
+    with pytest.raises(status_inputs.Refused) as refused:
+        status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)
+    assert refused.value.sentence == "vault_key_file takes a path and vault_key_command a list of words"
 
 
 def test_the_token_goes_into_the_api_s_header_alone_and_nothing_is_kept(made) -> None:
