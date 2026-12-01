@@ -386,15 +386,20 @@ or the place answered with what does not open this vault: no age key, or another
 which age does not tell apart (`WrongKey`, from `sealed.py`'s `NotOpened`). A place that exists and fails is a
 refusal, and nothing after it is tried. A key file named in the fleet's folder, the state folder or the installed
 program's config folder is refused by name (`Misplaced`), by `paths.inside`, and a value that is no path is never
-said, since a key pasted there would be on the screen. **A process that holds the key dumps no core**: before a key
-file is read (`_read`, the one reader) or a key made, `undumpable` sets the process's core limit to none, soft and
-hard (`RLIMIT_CORE`), which its children inherit, the person's editor among them, and on Linux takes away its dumpable
+said, since a key pasted there would be on the screen. **A process that holds the key dumps no core**: before the key
+is looked for (`open`'s first step, whatever the place, so a new fleet with no key file yet too) or a key made
+(`make_key`), and at the start of `init`'s handler, before it takes the token's secret, `undumpable` sets the
+process's core limit to none, soft and hard (`RLIMIT_CORE`), which its children inherit, the person's editor among them, and on Linux takes away its dumpable
 flag (`PR_SET_DUMPABLE` through `ctypes`), since a `core_pattern` piped to a program (apport, systemd-coredump) is handed
-the core whatever the limit; where either cannot be set, nothing is read or made (`Failed`). A process the flag is off
+the core whatever the limit; where either cannot be set, nothing is looked for, read or made (`Failed`), and `init`
+is refused in that sentence. A process the flag is off
 in keeps its `/proc/<pid>` entries to root: another process of the person's cannot read its `environ`, `fd`, `cwd` or
 memory, nor trace it, while its `stat`, `status` and `cmdline` stay readable, so `ps` and the run's own reading of the
 process table (`proc.end_under`, `desktop.py`'s start) are unchanged, and a child gets the flag back at its `exec`, so
-a test's reading of a run's children is too; the flag stays off for the rest of the process, a test's own included.
+a test's reading of a run's children is too; the flag stays off for the rest of the process. A test's own process
+never runs it: the kit stands in for it there and records each call (`aw_kit`'s `engine_guard`), so that the limit a
+core test's child starts with is the machine's, not one an earlier test left
+([§11.1](../testing.md#111-unit--just-test-unit)).
 Every refusal is a `sealed.Refused`, so a caller catches the
 vault's and the key's as one, and exits 1, or 3 from `status`; nothing here reads the terminal, so a run with nobody
 there opens the vault as one at a terminal does.
@@ -524,9 +529,10 @@ takes one out, and one not there is said.
 is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
 its description, as `name: value`, a secret not set as `name:`, to `vault.yml` at 0600 in a folder of its own that
 `tempfile.mkdtemp` makes in the first of `_places`: the person's runtime folder, `XDG_RUNTIME_DIR`, where it is an
-absolute path to a folder at 0700 they own (logind's memory-backed `/run/user/<uid>`, removed at their last logout),
-else `/dev/shm` where they can write there, else the per-user temporary directory (macOS's `TMPDIR`), so that on
-Linux the document is never on a disk, where its deleted blocks outlive it. It runs the editor on it (vi and vim as
+absolute path to a folder at 0700 they own (logind's memory-backed `/run/user/<uid>`, removed at their last logout; a
+link to one is followed, the folder it names being what is checked), else `/dev/shm` where they can write there, else
+the per-user temporary directory (macOS's `TMPDIR`), so that on Linux, where logind's runtime folder or `/dev/shm` is
+there, the document is in memory (a swap aside), never on a disk, where its deleted blocks outlive it. It runs the editor on it (vi and vim as
 `private` gives them, above), and deletes the folder once the editor ends, however it ends, any file the editor kept
 beside the document with it, a SIGTERM or SIGHUP held off meanwhile (`editor.held`). Before the document is written, a
 guard is started on the folder (`_guard`, through `children.start_guard`, [§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)): a small program of the interpreter's
