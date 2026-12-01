@@ -139,8 +139,8 @@ def _default_signals() -> None:
     It is a preexec_fn, so it runs in a child forked beside the run's threads, before the exec, where only the forking
     thread lives on: a lock another thread held at the fork stays held there for good. So it calls signal.signal and
     signal.pthread_sigmask alone, which take no lock, and nothing else; a handler of the run's that a signal reaches
-    there before its default is back returns at once (attached.py's _Ladder.signalled). Python makes the forking thread
-    the child's main thread. tests/unit/test_aw_children.py holds it to those two calls."""
+    there first does nothing (attached.py's _Ladder.signalled, live_region's _Hold._stopped). Python makes the forking
+    thread the child's main thread. tests/unit/test_aw_children.py holds it to those two calls."""
     for number in CATCHABLE:
         try:
             signal.signal(number, signal.SIG_DFL)

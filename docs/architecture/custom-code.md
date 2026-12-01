@@ -837,7 +837,8 @@ good, and runs at exit, Ctrl-C included.
   region erased, the settings put back as found and what was typed and not read thrown away with them (`TCSAFLUSH`),
   so that none of it reaches the shell's line or its history, then the stop; once the process goes on in the
   foreground (`fg`) its mode is made again, the region drawn below the shell's lines and a question's words written
-  again. A `Ctrl-\` at its default the same before the quit; a handler of the program's own (the new engine's ladder,
+  again; in a process forked from the hold's and not yet exec'd it does nothing, so such a child is never stopped by
+  it. A `Ctrl-\` at its default the same before the quit; a handler of the program's own (the new engine's ladder,
   which ends the run on it as on a SIGTERM) is left in place. A
   change of the terminal's settings that a signal interrupts is made again (`set_terminal`):
   `TCSADRAIN` waits for the output to drain, a signal whose handler raises nothing (a first Ctrl-C, a hold's note,
