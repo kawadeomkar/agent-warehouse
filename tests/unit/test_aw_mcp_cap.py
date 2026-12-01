@@ -21,9 +21,10 @@ import urllib.parse
 import pytest
 from aw_kit import run_aw
 from fleet_fixture import HOST, NODE, recorded, refusing_ssh, whole_fleet
-from harness import _pve, _pve_requests, _pve_vm, fake_fleet
+from harness import _pve, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_mcp_jobs import Raw, _calls, _said, _text, made_world
+from test_aw_status_pool import _agent_reads_decided
 
 from claude_vm.cli import mcp_runs
 from claude_vm.fleet import registry
@@ -137,7 +138,8 @@ def test_a_sixth_create_is_refused_before_any_job_and_neither_a_person_s_vm_nor_
 
 def test_the_cap_s_read_of_the_host_s_vms_is_one_the_table_of_privileges_covers_whole(capped_held, tmp_path) -> None:
     """The cap's read, aw status --json --only vms, with alpha and beta running and their agents answering: it reads
-    each running VM's system and file systems through its guest agent with the engine's token, and every request of
+    each running VM's system and file systems through its guest agent with the engine's token, each read decided by
+    the fake by its row on the VM, which it does under enforcement alone (review 204's fault F1), and every request of
     the token's is one a row of the table names, which the fake checks at the fleet's end (experiment X63 found the
     read's get-osinfo and get-fsinfo outside the table; card B37); the count is what it is without the check."""
     world, base = capped_held
@@ -145,8 +147,9 @@ def test_the_cap_s_read_of_the_host_s_vms_is_one_the_table_of_privileges_covers_
     (sixth,) = _calls(world, ("deploy", {"names": ["eta"]}))
     _refused(sixth, DEFAULT, DEFAULT)
     assert _status_hosts(world) == [None]
-    read = {request["path"].rsplit("/", 1)[-1] for request in _pve_requests(tmp_path / "fake")}
-    assert {"get-osinfo", "get-fsinfo"} <= read
+    assert _agent_reads_decided(tmp_path / "fake") == {
+        (vmid, read) for vmid in (9010, 9011) for read in ("get-osinfo", "get-fsinfo")
+    }
 
 
 def test_a_vm_an_agent_made_destroyed_lets_the_next_create_run(capped) -> None:
