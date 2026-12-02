@@ -44,7 +44,7 @@ def main(container: str, fingerprint: str) -> int:
     known_hosts = scenario / "known_hosts"
     made = runner.machine(identity, converge.ADDRESS, converge.ACCOUNT, scenario / "cp", known_hosts=known_hosts)
     target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
-    hostkeys.file(known_hosts, identity, converge._key())
+    hostkeys.file(known_hosts, identity, converge._key(), paths.state(home))
     real = layer1.run
 
     async def read(job, at, env, name) -> list[str]:
