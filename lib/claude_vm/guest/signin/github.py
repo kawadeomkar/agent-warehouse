@@ -1,7 +1,8 @@
 """GitHub's device flow on one machine, today's roles/github_projects/tasks/device_flow.yml (docs/architecture/
 engine.md §16.10): gh auth login --web held as an ssh child under X26's wrapper, its one-time code read from its output
-on either stream and shown on this run's terminal alone, GitHub's own page opened here under login_desktop, the wait
-for gh to end, gh's state read again, and the login recorded as this product's by its own marker."""
+on either stream and shown only at an attached run's terminal, GitHub's own page opened and the code copied here under
+login_desktop, the wait for gh to end, gh's state read again, and the login recorded as this product's by its own
+marker."""
 
 from __future__ import annotations
 
@@ -25,6 +26,8 @@ from claude_vm.ssh import runner
 if TYPE_CHECKING:
     import asyncio
 
+    from claude_vm.runs.job import Job
+
 # §16.10
 ROWS = ("github_projects_clone_protocol", "login_desktop")
 PROTOCOLS = registry.row("github_projects_clone_protocol").choices
@@ -37,18 +40,26 @@ PAGE_SECONDS = 1.0
 WAIT = 930.0
 TIMED_OUT = 124
 POLL = 0.2
-HELD = runner.Limits(seconds=WAIT, silent=None)
+NAME = "aw-signin"
 CLIPBOARDS = (("pbcopy",), ("wl-copy",), ("xclip", "-selection", "clipboard"))
 CLIPBOARD_SECONDS = 5.0
 DEVICE_MARKER = states.GITHUB_DEVICE_MARKER.removeprefix("~/")
 MARKER_MODE = "0600"
-STATES = ("signed_in", "cancelled")
+ELSEWHERE = (
+    " gh on the machine named another page, not GitHub's own, so it is neither shown nor opened here: authorise only if"
+    " this machine is one you just created or know to be yours."
+)
+WHERE = {
+    "terminal": "the code this run's terminal shows",
+    "shown": "the code this run gave",
+    "clipboard": "the code put on this computer's clipboard",
+}
 
 
 @dataclasses.dataclass(frozen=True)
 class Signin:
-    """One device flow of a machine (its identity): its state, one of STATES, GitHub's own page, the one-time code gh
-    gave (a Secret: on the run's redaction list, shown and never logged), and the account it signed in, once it has."""
+    """One device flow of a machine (its identity): its state, signed_in or cancelled, GitHub's own page, the one-time
+    code gh gave (a Secret: on the run's redaction list, never logged), and the account it signed in, once it has."""
 
     machine: str
     state: str
@@ -67,8 +78,9 @@ def _held(ctx: Context) -> tuple[str, bool]:
 
 
 def due(found: github.Found, want: github.Wanted) -> bool:
-    """Whether the device flow is what signs gh in, today's github_projects_login_due: the run manages gh, the method
-    takes the web (web, or auto with no token), gh reports its state, and holds no login but one GitHub refused."""
+    """Whether the device flow is what signs gh in: the run manages gh, the method takes the web (web, or auto with no
+    token), gh reports its state, and holds no login but one GitHub refused. Unlike today's github_projects_login_due
+    it leaves a login gh could not check with GitHub (§16.10)."""
     web = want.method == "web" or (want.method == "auto" and want.token is None)
     return want.auth and found.gh and found.status == 0 and web and (not found.held or found.refused)
 
@@ -91,20 +103,24 @@ def _stop(said: str) -> str:
 def shown(want: github.Wanted, code: str, *, opens: bool, foreign: bool) -> str:
     """The one line that shows the code and the page, today's "Say the code and the page"."""
     how = " (the page opens in your browser and the code is on your clipboard, if this machine allows it)"
-    elsewhere = (
-        " gh on the machine named another page, not GitHub's own, so it is neither shown nor opened here: authorise"
-        " only if this machine is one you just created or know to be yours."
-    )
     return (
         f"{want.name}: enter the code {code} at {PAGE} and authorise GitHub CLI there{how if opens else ''}."
-        f"{elsewhere if foreign else ''} This run waits for that: the wait ends by itself when the code expires, after"
+        f"{ELSEWHERE if foreign else ''} This run waits for that: the wait ends by itself when the code expires, after"
         " fifteen minutes, and Ctrl-C ends the whole run."
     )
 
 
-def waits(want: github.Wanted) -> str:
-    """What the run's waiting event says: the page, never the code."""
-    return f"{want.name}: GitHub's device flow waits for the code this run's terminal shows to be entered at {PAGE}."
+def waits(want: github.Wanted, where: str, *, foreign: bool = False) -> str:
+    """What the run's waiting event says: the page and where the code went (a key of WHERE, or "" for nowhere), never
+    the code; ELSEWHERE too where gh named another page and no line that shows the code said so."""
+    warned = ELSEWHERE if foreign and where not in ("terminal", "shown") else ""
+    if where in WHERE:
+        return f"{want.name}: GitHub's device flow waits for {WHERE[where]} to be entered at {PAGE}.{warned}"
+    return (
+        f"{want.name}: GitHub's device flow needs a terminal: this run shows its code only at one and copies it only"
+        f" under login_desktop, so it waits for a code no one was given, at {PAGE}.{warned} {want.login_command} at a"
+        " terminal gives a fresh code."
+    )
 
 
 def _say(ctx: Context, said: str, left: str) -> None:
@@ -112,6 +128,18 @@ def _say(ctx: Context, said: str, left: str) -> None:
     from claude_vm.engine import report
 
     report.say(ctx.job, ctx.machine, "github", said, left)
+
+
+def at_terminal(job: Job) -> bool:
+    """Whether the code may go on this run's standard error: the job attached, its standard input a terminal whose
+    foreground this process is (runs/ask.py's terminal), and its standard error a terminal."""
+    from claude_vm.runs import ask
+
+    try:
+        on_terminal = sys.stderr.isatty()
+    except (AttributeError, ValueError, OSError):
+        return False
+    return on_terminal and job.read().get("attached") is True and ask.terminal() is not None
 
 
 def _on_stderr(line: str) -> None:
@@ -126,13 +154,13 @@ async def _pump(lines: AsyncIterator[str], queue: asyncio.Queue[str | None]) -> 
         queue.put_nowait(None)
 
 
-async def _copy(ctx: Context, code: Secret) -> None:
+async def _copy(ctx: Context, code: Secret) -> bool:
     import asyncio
 
     path = ctx.env.get("PATH")
     argv = next((list(each) for each in CLIPBOARDS if shutil.which(each[0], path=path)), None)
     if argv is None:
-        return
+        return False
     argv[0] = shutil.which(argv[0], path=path) or argv[0]
     devnull, pipe = asyncio.subprocess.DEVNULL, asyncio.subprocess.PIPE
     try:
@@ -140,13 +168,15 @@ async def _copy(ctx: Context, code: Secret) -> None:
             ctx.job, argv, children.GROUP, dict(ctx.env), pipe, devnull, devnull, children.PROGRAM
         )
     except OSError:
-        return
+        return False
     try:
         await asyncio.wait_for(process.communicate(code.reveal().encode()), CLIPBOARD_SECONDS)
     except (TimeoutError, OSError):
         if process.returncode is None:
             process.kill()
             await process.wait()
+        return False
+    return process.returncode == 0
 
 
 class _Flow:
@@ -221,8 +251,8 @@ def _foreign(flow: _Flow) -> bool:
 
 
 async def _started(ctx: Context, want: github.Wanted, protocol: str) -> _Flow:
-    words = wrapped(ctx.command(command(want, protocol)))
-    held = await runner.hold(ctx.job, ctx.target, words, dict(ctx.env), deadline=WAIT, limits=HELD)
+    words = wrapped(NAME, ctx.command(command(want, protocol)))
+    held = await runner.hold(ctx.job, ctx.target, words, dict(ctx.env), deadline=WAIT)
     return _Flow(held)
 
 
@@ -237,9 +267,10 @@ def _unapproved(want: github.Wanted, flow: _Flow, result: runner.Result) -> str:
 
 
 async def attend(ctx: Context, *, show: Callable[[str], None] | None = None) -> Signin | None:
-    """One device flow on ctx's machine where due() holds, else its report alone and None: see the module's docstring.
-    show takes the one line that holds the code (standard error by default). Signin's state is signed_in, or cancelled
-    where the run stopped; Failed where the settings are not held, gh starts no flow or the code was not approved."""
+    """One device flow on ctx's machine where due() holds, else its report alone and None. show takes the one line that
+    holds the code; by default standard error where at_terminal holds, else nothing shows it. Signin's state is
+    signed_in, or cancelled where the run stopped; Failed where the settings are not held, gh starts no flow or the
+    code was not approved."""
     protocol, opens = _held(ctx)
     want = github.wanted(ctx)
     found = await github.read(ctx)
@@ -262,12 +293,16 @@ async def attend(ctx: Context, *, show: Callable[[str], None] | None = None) -> 
                 f"gh on {want.name} did not start the device flow: {_stop(why)} {want.login_command} tries again."
             )
         ctx.job.redact(code)
-        (show or _on_stderr)(shown(want, code.reveal(), opens=opens, foreign=_foreign(flow)))
-        ctx.emit("waiting", waits(want), page=PAGE)
-        waiting = True
+        where = "shown" if show is not None else "terminal" if at_terminal(ctx.job) else ""
+        foreign = _foreign(flow)
+        if where:
+            (show or _on_stderr)(shown(want, code.reveal(), opens=opens, foreign=foreign))
         if opens:
             open_page(ctx.job, PAGE, ctx.env)
-            await _copy(ctx, code)
+            if await _copy(ctx, code) and not where:
+                where = "clipboard"
+        ctx.emit("waiting", waits(want, where, foreign=foreign), page=PAGE)
+        waiting = True
         result, stopped = await flow.ended_by(ctx)
     finally:
         await flow.close()
