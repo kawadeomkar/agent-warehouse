@@ -229,6 +229,10 @@ def test_a_vm_named_after_a_host_is_left_out_of_a_fleet_wide_read_and_said(fake)
     found = _requested()
     assert sorted(_by_name(found)) == ["alpha", "beta", "gamma"]
     assert len(found.said) == 1 and found.said[0].startswith("Left out: pve, localhost, members of the pool aw-fleet")
+    assert [(target.said, line) for target, line in found.left] == [
+        ("pve (VMID 9013)", found.said[0]),
+        ("localhost (VMID 9014)", found.said[0]),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -310,6 +314,10 @@ def test_a_name_two_members_carry_is_refused_named_and_left_out_fleet_wide(fake)
         "Left out: delta, each the name of more than one VM of the pool aw-fleet, and a VM is found by its name. Rename"
         " one of each in Proxmox.",
     )
+    assert [(target.said, line) for target, line in found.left] == [
+        ("delta (VMID 9013)", found.said[0]),
+        ("delta (VMID 9014)", found.said[0]),
+    ]
 
 
 # ------------------------------------------------------------------------------------------ what is owned ----
@@ -396,6 +404,7 @@ def test_a_member_the_token_may_not_read_is_said_and_never_changed(fake) -> None
     found = _requested()
     assert sorted(_by_name(found)) == ["alpha", "gamma"]
     assert found.said[0].startswith("Left out: the token may not read the configuration of beta (VMID 9011)")
+    assert [(target.said, line) for target, line in found.left] == [("beta (VMID 9011)", found.said[0])]
     with pytest.raises(fleet.NotOwned) as refused:
         _requested("beta")
     assert "never changed or deleted" in refused.value.sentence

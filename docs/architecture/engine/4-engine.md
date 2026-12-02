@@ -543,9 +543,10 @@ members with one UUID, both; and a template.
   run then reads the pool's mark by `mark.py`'s rule before anything else. Named, each is the one member of its name: a
   name two members carry is refused, one none carries is `Missing`, or for a deploy that would create, a name to
   create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
-  after a host, one whose name another carries and, changing, one it may not change each left out and said. A deploy
-  that would create refuses a VM of a new name outside the pool wherever the token may read `/vms` (`VM.Audit`), with
-  today's sentence, a clone in flight there said as one, and says where it may not. An entry the listing gives with no
+  after a host, one whose name another carries and, changing, one it may not change each left out and said, and given
+  with the line that says it (`Requested.left`). A deploy that would create refuses a VM of a new name outside the pool
+  wherever the token may read `/vms` (`VM.Audit`), with today's sentence, a clone in flight there said as one, and says
+  where it may not. An entry the listing gives with no
   name, as it lists a guest its node has not reported yet, a clone in flight above all, is read by its own
   configuration first: one of a new name is refused as above, a clone in flight that names no VM yet is refused as one
   that may be of the name, and one that cannot be read (a node that is down) is said and passed; but a clone in flight
@@ -1279,8 +1280,10 @@ there and y elsewhere, a Ctrl-C at the question ending the run (130). With no te
 with no one who can be given the code (no terminal that shows it, no caller's `show`, `login_desktop` off) not started;
 each said with its line. Its `attend` is that module's `attend` (16.10), handed the run that asks the eleventh's
 question and the pool for GitHub's ten (`counted`: every machine of the pool by name, its runner Target asked of the
-route one machine at a time, the sentence of why a running one has none (no address yet, the route's refusal), `None`
-where it is stopped; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
+route one machine at a time, the sentence of why a running one has none (no address yet, the route's refusal), its
+`unread` sentence where its configuration or record was not read, since a member not read reads as stopped, `None` where
+it is stopped; a member the read left out by name (`Requested.left`) under its name and VMID, with the line that left it
+out where it runs; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
 `providers` makes it with none. Its `after` runs configure's `github_projects` steps, gh's step and the clones
 (`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
 arrive in the same run with the token gh stored at the login; a failure is said with the
