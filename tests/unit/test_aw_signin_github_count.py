@@ -5,7 +5,7 @@ Every machine is F30's stand-in (tests/unit/aw_machine.py) with F38's gh (tests/
 as tests/molecule/fake_gh.sh's state: a token with gho_, the prefix of a device-flow login, is of kind oauth, one with
 ghp_ a token pasted by hand. The count reads gh's kind on every running machine at once through the probe, counts only
 the oauth ones, leaves a stopped machine and the machine signing in out, and names one it could not read, a login
-GitHub could not be reached to check among them, each counted as a login (card F45); each sentence says GitHub's rule
+gh could not check with GitHub among them, each counted as a login (card F45); each sentence says GitHub's rule
 as documented and not observed. Eleven machines: the tenth sign-in started with one sentence more; the eleventh asked
 about at a pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), Enter its no, which starts nothing and
 leaves NEXT STEPS the two ways on, the token's setting the method to auto under web, and a yes starting it; with no
@@ -130,8 +130,8 @@ def test_each_sentence_says_github_s_rule_as_documented_and_what_comes_at_the_te
 
 def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_device_flow_logins(job, reach, tmp_path):
     """Only a login of kind oauth counts: never a token pasted by hand, a signed-out gh or a login GitHub refused. A
-    stopped machine is left out; one whose gh could not be read, out of reach, too old to say or holding a login GitHub
-    could not be reached to check, is named with why and counted as a login (F45, the owner's word of 2026-12-02); no
+    stopped machine is left out; one whose gh could not be read, out of reach, too old to say or holding a login gh
+    could not check with GitHub, is named with why and counted as a login (F45, the owner's word of 2026-12-02); no
     token leaves its machine."""
     machines = {
         "oauth1": target(reach("oauth1", **{"fake-token": _token("gho", 1)})),
@@ -152,7 +152,7 @@ def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_devic
     assert signin.counted(found) == (
         "This is GitHub CLI sign-in 6 of the ten GitHub keeps: this run counted 2 device-flow logins on the 5 other"
         " running machines of the fleet it could read (not gone, old, which it could not read; not unchecked, where gh"
-        " holds a login GitHub could not be reached to check; each counted as a login), every account's and every set"
+        " holds a login it could not check with GitHub; each counted as a login), every account's and every set"
         f" of scopes' alike, with the 1 stopped machine and your own computers left out. {DOCUMENTED}"
     )
     said = json.dumps([[event.text, dict(event.data)] for event in heard])
@@ -160,8 +160,26 @@ def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_devic
     assert [number for number in range(1, 8) if _token("gho", number)[4:] in said + kept] == []
 
 
+def test_what_github_may_end_is_said_only_where_the_logins_read_do_not_pass_ten(job, reach):
+    """Review 239: "will" or "would" where the logins read alone reach ten, "may" only where the unread ones are what
+    could take the count past it; where it read no login, the report names only the machines it could not read."""
+    ten = tuple(f"m{number:02}" for number in range(1, 11))
+    assert "So GitHub will end the oldest of the others" in signin.counted(signin.Count(10, 10, ("gone",)))
+    assert "So GitHub may end the oldest of the others" in signin.counted(signin.Count(0, 0, ten))
+    want = github.wanted(_ctx(job, reach()))
+    assert signin.not_started(want, signin.Count(0, 0, ten), "you answered no") == (
+        "alpha: GitHub CLI sign-in 11 was not started, since you answered no: GitHub may end a login on the 10 machines"
+        f" it could not read. {DOCUMENTED}"
+    )
+    assert signin.not_started(want, signin.Count(10, 10, ("gone",)), "you answered no") == (
+        "alpha: GitHub CLI sign-in 12 was not started, since you answered no: GitHub would end one of the 10"
+        " device-flow logins this run counted on the fleet's other machines, or a login on the 1 machine it could not"
+        f" read. {DOCUMENTED}"
+    )
+
+
 def test_the_fleet_counted_is_each_machine_s_name_and_target_or_none(job):
-    for fleet in ([("alpha", None)], {"alpha": ""}, {"alpha": 1}, {1: None}):
+    for fleet in ([("alpha", None)], {"alpha": ""}, {"alpha": "  "}, {"alpha": 1}, {1: None}):
         with pytest.raises(signin.runner.Refused, match="the fleet counted is each machine's name and its Target"):
             asyncio.run(signin.count(job, fleet, env={}))
 
@@ -183,7 +201,7 @@ GH_SAID = {
 
 def test_only_github_s_401_reads_as_no_login_and_every_other_check_that_failed_is_counted(job, reach, monkeypatch):
     """GitHub's refusal is its 401 alone (layer 2's REFUSED): a 403, which a spent rate limit may give, and gh's timeout
-    are logins GitHub could not be reached to check, named and counted. A running machine with no Target is named with
+    are logins gh could not check with GitHub, named and counted. A running machine with no Target is named with
     the reason it has none, and counted; None is a stopped one, left out (review 236, A, B and Later 1)."""
     fleet = {name: target(reach(name)) for name in GH_SAID}
 
@@ -203,7 +221,7 @@ def test_only_github_s_401_reads_as_no_login_and_every_other_check_that_failed_i
     )
     assert found.number == 5
     assert (
-        " (not rate, slow, where gh holds a login GitHub could not be reached to check; not waiting: no address yet;"
+        " (not rate, slow, where gh holds a login it could not check with GitHub; not waiting: no address yet;"
         " each counted as a login)"
     ) in signin.counted(found)
 

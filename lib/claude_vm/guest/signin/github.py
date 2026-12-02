@@ -88,8 +88,8 @@ class Signin:
 class Count:
     """The device-flow logins (gh's of kind oauth) this run read on the fleet's running machines, how many machines it
     read, the running ones it could not read, by name, each counted as a login, how many it left out as stopped, and of
-    the unread those whose gh holds a login GitHub could not be reached to check, by name, and those with no Target,
-    each by name with the reason it has none."""
+    the unread those whose gh holds a login it could not check with GitHub, by name, and those with no Target, each by
+    name with the reason it has none."""
 
     logins: int = 0
     read: int = 0
@@ -127,11 +127,12 @@ async def count(
     """The device-flow logins on fleet, but the names in own, each machine by its name with its Target where it runs,
     the reason it has none where it runs with none, and None where it is stopped: gh's kind of login as the probe reads
     it (guest/states.py), every machine at once, its token never leaving it; a running machine it could not read, or
-    whose login GitHub could not be reached to check, is named unread."""
+    whose gh holds a login it could not check with GitHub, is named unread."""
     import asyncio
 
     if not isinstance(fleet, Mapping) or not all(
-        isinstance(name, str) and (each is None or isinstance(each, runner.Target) or (isinstance(each, str) and each))
+        isinstance(name, str)
+        and (each is None or isinstance(each, runner.Target) or (isinstance(each, str) and each.strip()))
         for name, each in fleet.items()
     ):
         raise runner.Refused(
@@ -165,7 +166,7 @@ def counted(found: Count) -> str:
     plain = [name for name in found.unread if name not in found.unchecked and name not in why]
     left = [f"not {', '.join(plain)}, which it could not read"] if plain else []
     if found.unchecked:
-        left.append(f"not {', '.join(found.unchecked)}, where gh holds a login GitHub could not be reached to check")
+        left.append(f"not {', '.join(found.unchecked)}, where gh holds a login it could not check with GitHub")
     left += [f"not {name}: {text.one_line(reason, 200).rstrip('.')}" for name, reason in found.unreached]
     unread = f" ({'; '.join(left)}; each counted as a login)" if left else ""
     stopped = f"the {_many(found.stopped, 'stopped machine')}" if found.stopped else "stopped machines"
@@ -173,7 +174,7 @@ def counted(found: Count) -> str:
         f"This is GitHub CLI sign-in {found.number} of the ten GitHub keeps: this run counted {logins} {where}{unread},"
         f" every account's and every set of scopes' alike, with {stopped} and your own computers left out. {DOCUMENTED}"
     )
-    will = "may" if found.unread else "will"
+    will = "will" if certain(found) else "may"
     if found.number == TEN:
         return f"{said} The next sign-in {will} end one of these logins."
     if found.number > TEN:
@@ -182,6 +183,12 @@ def counted(found: Count) -> str:
             " reads as signed out."
         )
     return said
+
+
+def certain(found: Count) -> bool:
+    """Whether the logins read alone make a flow started now end another by GitHub's rule: nothing unread, or ten read
+    past it."""
+    return not found.unread or found.logins >= TEN
 
 
 def question(want: github.Wanted, found: Count) -> str:
@@ -202,15 +209,16 @@ def next_steps(want: github.Wanted) -> str:
 
 
 def not_started(want: github.Wanted, found: Count, why: str) -> str:
-    """The report of a sign-in past ten not started, for why: the logins the count's line says, and the machines it
-    could not read, each counted as one, which GitHub may end where they hold one."""
-    logins = _many(found.logins, "device-flow login")
-    supposed = f", or a login on the {_many(len(found.unread), 'machine')} it could not read" if found.unread else ""
-    return (
-        f"{want.name}: GitHub CLI sign-in {found.number} was not started, since {why}: GitHub"
-        f" {'may' if found.unread else 'would'} end one of the {logins} this run counted on the fleet's other"
-        f" machines{supposed}. {DOCUMENTED}"
-    )
+    """The report of a sign-in past ten not started, for why: the logins the count's line says, where it read any, and
+    the machines it could not read, each counted as one, which GitHub may end where they hold one."""
+    unread = f"a login on the {_many(len(found.unread), 'machine')} it could not read"
+    if not found.logins:
+        ended = f"may end {unread}"
+    else:
+        logins = f"one of the {_many(found.logins, 'device-flow login')} this run counted on the fleet's other machines"
+        supposed = f", or {unread}" if found.unread else ""
+        ended = f"{'would' if certain(found) else 'may'} end {logins}{supposed}"
+    return f"{want.name}: GitHub CLI sign-in {found.number} was not started, since {why}: GitHub {ended}. {DOCUMENTED}"
 
 
 async def _past_ten(ctx: Context, want: github.Wanted, found: Count, run: Run) -> bool:
