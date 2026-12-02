@@ -50,13 +50,14 @@ wait once the run is stopping; once it is taken it clears that wait alone, never
 outside any shield (attached.Context.shield): a Ctrl-C sets the run's stop inside a shield too, and ends the wait the
 shield was there to outlast. It waits by trying again every POLL seconds, since a thread blocked in flock cannot be
 cancelled: so the sections keep no queue, and a stream of clones can keep a template's build waiting, which the
-sections' shortness makes acceptable. Two tasks of one process take a section one after the other: its in-process lock
-comes first, so the file's lock only ever stands between processes.
+sections' shortness makes acceptable. Two tasks of one process take a section one after the other: its in-process
+entry comes first, so the file's lock only ever stands between processes. Both are taken whole (runs/whole.py), and let
+go with no point where an end at once can be raised before the descriptor's close.
 
 `short(state, target)` is the short lock of one read and write of a file (the settings, the hosts' files, the fleet's
 record, client.yml, the SSH config, the known-hosts file, a job's record): a lock file of its own in locks/, named from
-the target's real path, waited for, this process's other threads first. Never a file beside the target, and never a
-folder's flock, which macOS's NFS takes and keeps nothing by.
+the target's real path, waited for, this process's other threads first, all of it whole (runs/whole.py). Never a file
+beside the target, and never a folder's flock, which macOS's NFS takes and keeps nothing by.
 
 A process never opens a lock file it holds a second time (on macOS's NFS the second open is granted and its close lets
 the first go): the files it holds are kept by their identity, a probe of one answers from what it holds, a second take
@@ -84,6 +85,7 @@ from typing import TYPE_CHECKING
 from claude_vm.fleet import files, paths
 from claude_vm.runs import job as jobs
 from claude_vm.runs import lock_sets
+from claude_vm.runs.whole import HOLD
 from claude_vm.schema import patterns, printer
 from claude_vm.text import plain_text
 
@@ -124,6 +126,7 @@ _TAKEN: dict[str, list[tuple[str, int, int]]] = {}
 _IN_BLOCKS: dict[int, str] = {}
 _HOLDING: dict[tuple[int, int], tuple[int, int]] = {}  # §16.8
 _INSIDE: dict[str, threading.Lock] = {}  # §16.8
+_ENTERED: dict[str, int] = {}  # §16.8
 _SHORT_BY: dict[str, int] = {}  # §16.8
 
 
@@ -215,8 +218,10 @@ def _holding(path: Path) -> tuple[int, int] | None:
     return None
 
 
-def _hold(held: int, how: int) -> None:
-    _HOLDING[_inode(os.fstat(held))] = (held, how)
+def _hold(held: int, how: int) -> tuple[int, int]:
+    key = _inode(os.fstat(held))
+    _HOLDING[key] = (held, how)
+    return key
 
 
 def _close(held: int) -> None:
@@ -229,7 +234,7 @@ def _close(held: int) -> None:
 
 
 def _inside(path: Path) -> threading.Lock:
-    """The in-process lock of a lock file, by its real path: what this process's tasks and threads take before it."""
+    """The in-process lock of a short lock's file, by its real path: what this process's threads take before it."""
     return _INSIDE.setdefault(os.path.realpath(path), threading.Lock())
 
 
@@ -519,17 +524,22 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
         raise ValueError(f"{name!r} is no short section's name: one of {words}, a dash and a host's name")
     _key(ctx.job)
     path = _folder(_state_of(ctx.job)) / name
-    inside = _inside(path)
+    inside = os.path.realpath(path)
     how = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
-    entered, held = False, None
+    entered, held, known = False, None, None
 
     def taken() -> bool:
-        nonlocal entered, held
-        entered = entered or inside.acquire(blocking=False)
-        if entered and held is None:
-            held = _open(path)
-            _IN_BLOCKS[held] = described(name)
-        return entered and held is not None and _try(held, how)
+        nonlocal entered, held, known
+        with HOLD:
+            if not entered and inside not in _ENTERED:
+                _ENTERED[inside] = 1
+                entered = True
+            if entered and held is None:
+                held = _open(path)
+                _IN_BLOCKS[held] = described(name)
+            if held is not None and _try(held, how):
+                known = _hold(held, how)
+        return known is not None
 
     try:
         if not taken():
@@ -537,7 +547,9 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
 
             ctx.emit("waiting", machine, f"waiting for another run to leave {described(name)}", section=name)
             try:
-                while not taken():
+                while True:
+                    if taken():
+                        break
                     if ctx.cancelled.is_set():
                         raise asyncio.CancelledError(f"the run is stopping: it no longer waits for {described(name)}")
                     await asyncio.sleep(POLL)
@@ -545,15 +557,17 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
                 # Its own wait cleared however the wait ends, the run's stop among them: never left in the record
                 # through the stop's grace, on a run of several machines whose others go on.
                 ctx.emit("waiting", machine, "", section=name)
-        assert held is not None
-        _hold(held, how)
         yield
     finally:
+        # test: tests/unit/test_aw_whole.py::test_a_raise_at_any_point_of_a_section_leaves_nothing_held
+        if known in _HOLDING:
+            del _HOLDING[known]
         if held is not None:
             del _IN_BLOCKS[held]
-            _close(held)
         if entered:
-            inside.release()
+            del _ENTERED[inside]
+        if held is not None:
+            os.close(held)
 
 
 def locks_held() -> dict[int, str]:
@@ -580,7 +594,9 @@ def short(state: str | os.PathLike[str], target: str | os.PathLike[str], *, read
     key = os.path.realpath(path)
     if _SHORT_BY.get(key) == threading.get_ident():
         raise RuntimeError(f"this thread holds the short lock of {plain_text(str(target))} already")
-    with _inside(path):
+    inside = _inside(path)
+    # test: tests/unit/test_aw_whole.py::test_a_raise_at_any_point_of_a_short_lock_leaves_nothing_held
+    with HOLD, inside:
         _SHORT_BY[key] = threading.get_ident()
         try:
             try:

@@ -40,6 +40,7 @@ from pathlib import Path
 from claude_vm.fleet import files, paths
 from claude_vm.runs import job as jobs
 from claude_vm.runs import prune
+from claude_vm.runs.whole import HOLD
 from claude_vm.schema import patterns
 from claude_vm.text import one_line, plain_text
 
@@ -271,7 +272,7 @@ class TextLog:
 
     def _write(self, lines: list[str]) -> None:
         data = "".join(f"{line}\n" for line in lines).encode("utf-8", "replace")
-        with self._lock:
+        with HOLD, self._lock:  # §16.8
             if self._held is None:
                 return
             view = memoryview(data)
@@ -279,7 +280,7 @@ class TextLog:
                 view = view[os.write(self._held, view) :]
 
     def _broken(self, error: Exception) -> None:
-        with self._lock:
+        with HOLD, self._lock:  # §16.8
             if self._held is None:
                 return
             with contextlib.suppress(OSError):
@@ -290,7 +291,7 @@ class TextLog:
     def close(self, drop: bool = False) -> None:
         """The descriptor closed; anything heard after is not written. drop: the file taken out too, through its
         folder's descriptor (§16.8), which is closed with it."""
-        with self._lock:
+        with HOLD, self._lock:  # §16.8
             if self._held is not None:
                 with contextlib.suppress(OSError):
                     os.close(self._held)
