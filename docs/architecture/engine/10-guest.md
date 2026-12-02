@@ -806,7 +806,9 @@ cloned after the sign-in.
 one user, one application and one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
 an hour; every sentence below says so. Before a flow starts, once `due` holds, `attend` counts with `count(job, fleet,
 *, env, own)`: `fleet` is the fleet's machines, each by its name with its `Target` where it runs, the reason it has
-none where it runs with none (no address yet, a route that refuses it), and `None` where it is stopped, the machine
+none where it runs with none (no address yet, a route that refuses it), and `None` where it is stopped, with each
+machine of the fleet's other hosts that their listing does not call stopped and each other host that could not be
+listed, by the reason this run does not read it (16.4's `counted`), the machine
 signing in left out (`own`, its key and its name), and the probe's `github` part is read on every running one with a
 `Target` at once (`guest/states.py`'s `document`), gh's kind of login told on the machine from its token's prefix, the
 token never leaving it. Only kind `oauth`, the prefix a device flow gives, counts: never a token pasted by hand, a gh
@@ -816,7 +818,8 @@ another kind (a 403, which a spent rate limit may also give, a 429, a transport'
 gh could not check with GitHub, which `due` leaves and starts no flow over, since a new token would be one
 more of GitHub's ten while the old one may live. A running machine the count could not read is named unread: one
 with no `Target`, named with its reason; one out of reach or whose gh is too old to report; and one whose gh holds a
-login it could not check with GitHub, whose kind the probe does not tell. Every machine unread is counted as a
+login it could not check with GitHub, whose kind the probe does not tell; and one on another host of the fleet, or
+another host whose machines could not be listed, counted as one. Every machine unread is counted as a
 device-flow login (the owner's word of 2026-12-02), so a person is asked whenever an eleventh might end another
 machine's login, and the line names each with why it was not read and says it was counted. The `Count` keeps the
 logins, the machines read, those unread (and of them those unchecked and those with no `Target`, with its reason, for

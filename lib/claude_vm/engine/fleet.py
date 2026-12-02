@@ -47,7 +47,8 @@ sentence, and saying and passing a host that does not answer.
 
 **State and address.** Whether a VM runs is read from the VM's own endpoint (`current`), never a listing's status, the
 cluster's or a pool's, which lags what a run itself just changed by up to ten seconds; where that read is refused or
-fails, the VM reads as not running, with the sentence that says so (`Target.state_unread`). A VM's address is taken from
+fails, the VM reads as not running, with the sentence that says so (`Target.state_unread`), which a reader says in place
+of "stopped" (`Target.runs_unread`, with why a member's configuration was not read). A VM's address is taken from
 its guest agent alone, on its own network card (the MAC of `proxmox_nic`), through pve/agent.py's `address` (today's
 `checks.guest_ipv4`): one IPv4 address `ipaddress` parses, never 0.0.0.0, multicast or reserved. A VM whose address
 another running member the fleet owns reports too is left without one, and said: in a read, among every such member of
@@ -56,6 +57,10 @@ road for one VM a run just started, `Shared`. A token Proxmox refuses the agent'
 ends the read at once; anything else one VM's agent says leaves that VM without an address.
 
 `count_made_by_agent(host)` counts the members the fleet owns whose record says an agent's run made them (card I's cap).
+
+`elsewhere(host)` lists each other host of the fleet's pool once, with that host's own token, and gives its VMs the
+listing does not call stopped, and each host it could not read with why (GitHub's count, card G12d): a listing alone,
+judging no ownership.
 
 Every refusal is `Refused`, one sentence with no "error: " before it, which never says the token or a secret. Blocking,
 as the client is: a workflow calls these in a thread. Standard library, fleet/, pve/, schema/, vendors/transport.py,
@@ -90,6 +95,7 @@ __all__ = [
     "IDENTITY",
     "KIND",
     "LOCALHOST",
+    "Elsewhere",
     "Host",
     "Lost",
     "Missing",
@@ -105,6 +111,7 @@ __all__ = [
     "built",
     "connect",
     "count_made_by_agent",
+    "elsewhere",
     "lost_clones",
     "members",
     "open_for_run",
@@ -195,6 +202,12 @@ class Target:
     def said(self) -> str:
         """The target as a sentence names it: its name and VMID."""
         return f"{self.name} (VMID {self.vmid})" if self.name else f"the VM with no name (VMID {self.vmid})"
+
+    @property
+    def runs_unread(self) -> str:
+        """Why whether it runs is not known: its state's sentence, or why its configuration was not read (no digest);
+        "" where its read says whether it runs."""
+        return self.state_unread or ("" if self.digest else self.unread)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -812,10 +825,48 @@ def _other(host: Host, name: str) -> tuple[Proxmox, str]:
     return client_for(name, fields, anchor, values, host.tokens, host.environ), pool
 
 
+def _others(host: Host) -> list[str]:
+    return [name for name in host.layout.folders() if name != host.name and not model.name_refusal(name)]
+
+
+@dataclasses.dataclass(frozen=True)
+class Elsewhere:
+    """The fleet's VMs on its other hosts that their listing does not call stopped, each (host, its name, or for one
+    with none, the VM with no name and its id), and each other host whose listing could not be read, (host, why)."""
+
+    running: tuple[tuple[str, str], ...] = ()
+    unread: tuple[tuple[str, str], ...] = ()
+
+
+def elsewhere(host: Host) -> Elsewhere:
+    """Each other host of the fleet's pool listed once, with that host's own token: its VMs but those the listing says
+    are stopped, as it says every template (a status it lags on or leaves out counts as running), and each host that
+    cannot be opened or read, with why. It judges no ownership."""
+    running: list[tuple[str, str]] = []
+    unread: list[tuple[str, str]] = []
+    for other in _others(host):
+        try:
+            client, pool = _other(host, other)
+        except Refused as refused:
+            unread.append((other, refused.sentence))
+            continue
+        try:
+            found = client.pool(pool)
+        except (ProxmoxError, TransportError) as error:
+            unread.append((other, sentence(error)))
+            continue
+        finally:
+            client.close()
+        for entry in found.members:
+            if entry.type == QEMU and entry.status != "stopped":
+                running.append((other, entry.name or f"the VM with no name ({entry.id})"))
+    return Elsewhere(tuple(running), tuple(unread))
+
+
 def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
     """Each other host of the fleet asked whether a VM of a name no alias places on a host is a member of its pool:
     Refused for one found there, with today's sentence; each host that does not answer said and passed."""
-    others = [name for name in host.layout.folders() if name != host.name and not model.name_refusal(name)]
+    others = _others(host)
     if not others:
         return []
     placed: dict[str, str]
