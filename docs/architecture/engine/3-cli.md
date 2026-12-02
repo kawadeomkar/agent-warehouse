@@ -248,8 +248,9 @@ sentence that does not say it, since `release.json` and the run's log would keep
 no older than the clone's, it is refused, and the sentence names the installed program's launcher, `~/.local/bin/aw`,
 and `aw install --version` of it, which goes back. The sentences that say to run a first install again name `install
 --from .`. `--from` names the tree of the `aw` that runs and no other, takes no `--version` or `--lock`, and is refused
-to the installed program; `--newer` and `--rollback` are refused as not built (H15). A fleet's home inside the data
-folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install` replaces the one and a cleanup
+to the installed program, as `--lock` is, a checkout's; `--newer` and `--rollback` are refused as not built (H15). A
+fleet's home inside the data folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install`
+replaces the one and a cleanup
 removes the other. `tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare
 repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case, the
 person's git config sending hooks into the tree among them; and `tests/unit/test_aw_release_signers.py` holds the
