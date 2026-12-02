@@ -40,7 +40,8 @@ descriptor (`EVENTS_VARIABLE`), `ANSIBLE_VERBOSITY` only for a run
 given `-v`, the socket the run answers a secret on (`SECRETS_VARIABLE`) only for a run given `become`, and the job's
 marker, which children.start adds. A run given the become password (`become`, F24) names it in the inventory as the
 lookup `ASKED`, for `ansible_become_password` and `common_user_password` alike, and answers the lookup on a socket of
-its own directory while the child runs (`_serve`): the password is in no file, word or variable of the child.
+its own directory, or of a short folder of its own where that path is too long for a socket (`_short`), while the child
+runs (`_serve`): the password is in no file, word or variable of the child.
 Nothing else of the caller's reaches it: no other
 `ANSIBLE_*`, no `PYTHON*`, no stdout callback exported. Its command line is the program, `-i` and the inventory, the
 variables only as `-e @<file>` (never `key=value`, which splits on whitespace), `--tags` with the parts asked for,
@@ -78,6 +79,7 @@ import dataclasses
 import json
 import os
 import re
+import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -552,13 +554,25 @@ def _peer_user(connected: _Peer) -> int | None:
     return None
 
 
+def _short(job: Job, path: Path) -> tuple[Path, Path | None]:
+    """The socket's path: path where it fits SOCKET_MOST bytes, else its name in a folder of the run's own made at 0700
+    in rundir.FALLBACK, named for job, with that folder, which the caller removes."""
+    import tempfile
+
+    if len(os.fsencode(path)) <= SOCKET_MOST:
+        return path, None
+    folder = Path(tempfile.mkdtemp(prefix=f"{SOCKET_PREFIX}{job.id}-", dir=rundir.FALLBACK))
+    os.chmod(folder, 0o700)
+    return folder / path.name, folder
+
+
 async def _serve(path: Path, declared: Mapping[str, Secret]):
     """A server on a Unix socket at path, 0600 in the run's 0700 directory, that answers each connection of the run's
     own user with one line of JSON: the value of the secret of declared it names, or why not; any other is refused."""
     import asyncio
 
     if len(os.fsencode(path)) > SOCKET_MOST:
-        raise Refused(f"the run's directory {path.parent} is too long a path for a socket in it: set TMPDIR shorter")
+        raise Refused(f"the folder {path.parent} is too long a path for a socket in it, past {SOCKET_MOST} bytes")
 
     async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -716,7 +730,8 @@ async def _child(
     writes or that holds a name the play does not take, a part, a flag or a verbosity that is not one, and a test's
     folder of collections given without a test-only connection, and a become password that is not one. become, where
     given, joins job's redaction list, and the child's become password and common_user_password are each the lookup
-    ASKED, answered on a socket of the run's directory, while the child runs, to the run's own user alone (_serve). A
+    ASKED, answered on a socket of the run's directory (or _short's folder), while the child runs, to the run's own user
+    alone (_serve). A
     listener of job's that fails while the child runs ends the child, and its error is raised."""
     import asyncio
     import tempfile
@@ -752,11 +767,12 @@ async def _child(
 
     loop = asyncio.get_running_loop()
     reading, writing = os.pipe()
-    pipe = process = transport = server = None
+    pipe = process = transport = server = folder = None
     asking = directory / f"{SOCKET_PREFIX}{os.urandom(8).hex()}{SOCKET_SUFFIX}"
     tasks: list[asyncio.Future[events.Counts] | asyncio.Future[int]] = []
     try:
         if become is not None:
+            asking, folder = _short(job, asking)
             server = await _serve(asking, {BECOME: become})
         given = environment(env, config, writing, verbosity, None if server is None else asking)
         with tempfile.TemporaryFile() as printed:
@@ -815,6 +831,8 @@ async def _child(
             await server.wait_closed()
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(asking)
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
         for left in (reading, writing):
             if left >= 0:
                 os.close(left)
