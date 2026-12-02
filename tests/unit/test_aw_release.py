@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from aw_kit import searched_for
 from aw_machine import Machine, ssh_stand_in
+from fleet_fixture import Template
 from harness import FAKES, REPO, _executable, _pve, _start
 from pki import proxmox_pki
 from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _ok
@@ -54,9 +55,20 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def fake(home, tmp_path, pki) -> Iterator[Fake]:
-    for found, _ in _fleet(home, tmp_path, pki):
+def fake(home, tmp_path, pki, worker_fleet) -> Iterator[Fake]:
+    for found, _ in _fleet(home, tmp_path, pki, template=worker_fleet):
         yield found
 
 

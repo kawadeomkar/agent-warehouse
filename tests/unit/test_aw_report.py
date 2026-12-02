@@ -353,7 +353,8 @@ def pki(tmp_path):
 @pytest.fixture
 def made(home, tmp_path, pki) -> Iterator[Made]:
     """A whole fleet against the fake, as test_aw_create.py's."""
-    yield from _making(home, tmp_path, pki, True)
+    # aw init per test, no worker_fleet (card A49): four tests make a fleet here; a worker's template is an init too
+    yield from _making(home, tmp_path, pki, True, None)
 
 
 def _stopped(made: Made, *names: str) -> dict[str, int]:

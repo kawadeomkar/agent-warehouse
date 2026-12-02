@@ -273,7 +273,7 @@ def worker_fleet(tmp_path_factory) -> Template:
     return Template(tmp_path_factory.mktemp("worker-fleet"))
 
 
-def _fleet(home: Path, tmp_path: Path, pki: dict, directory_name: str = "fake", template: Template | None = None):
+def _fleet(home: Path, tmp_path: Path, pki: dict, directory_name: str = "fake", *, template: Template):
     directory = tmp_path / directory_name
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
