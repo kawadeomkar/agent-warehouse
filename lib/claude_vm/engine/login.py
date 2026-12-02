@@ -51,7 +51,7 @@ NO_ADDRESS = (
 )
 BROKE = "{name}: the {provider} sign-in failed: {why} {line} signs it in later."
 UNREAD = "{name}: aw could not read how it is signed in to {provider}: {why} {line} reads it again."
-AFTER_BROKE = "{name}: the work after the {provider} sign-in failed: {why}"
+AFTER_BROKE = "{name}: the work after the {provider} sign-in failed: {why} {line} does it again."
 NOT_BEGUN = "not begun: the run is stopping"
 STOPPED_AT = "stopped at its sign-in: the run is stopping"
 
@@ -200,8 +200,11 @@ class Queue:
         try:
             ended = await provider.attend(target)
         except asyncio.CancelledError:
+            if not self.run.cancelled.is_set():
+                raise
+            facts.ended[provider.name] = STOPPED
             task = asyncio.current_task()
-            if not self.run.cancelled.is_set() or (task is not None and task.cancelling()):
+            if task is not None and task.cancelling():
                 raise
             ended = Ended(STOPPED)
         except Exception as error:
@@ -239,14 +242,25 @@ class Queue:
             try:
                 failed = await provider.after(done)
             except Exception as error:
-                why = one_line(str(error), None) or type(error).__name__
+                why = full_stop(one_line(str(error), None) or type(error).__name__)
                 failed = {}
                 for each in done:
-                    failed[each.key] = AFTER_BROKE.format(name=each.name, provider=provider.name, why=why)
-                    report.say(self.run, each.key, provider.name, failed[each.key], "")
+                    line = Line("deploy", {"names": [each.name], "only": "configure"}, host_flag=each.host_flag)
+                    fields = {"name": each.name, "provider": provider.name, "why": why, "line": line}
+                    failed[each.key] = said(AFTER_BROKE, fields)
+                    report.say(self.run, each.key, provider.name, failed[each.key], _line(line))
             for key, sentence in failed.items():
                 if sentence:
                     self.late.setdefault(key, []).append(one_line(sentence, None))
+
+    async def reached(self, host: fleet.Host, found: Sequence[fleet.Target], only: str | None, attended: bool) -> None:
+        """found reached (reach), each not reached failed, then those reached signed in (sign_in): the facts and the
+        failures kept on the queue as they come, read at a stop as at the end (§16.4)."""
+        matter = self.asked[0].name if self.asked else ORDER[0]
+        reached, unreached = await reach(self.run, host, self.route, found, only, matter)
+        for key, sentence in unreached.items():
+            self.failed.setdefault(key, []).append(one_line(sentence, None))
+        await self.sign_in(targets(self.run, host, reached, attended))
 
     async def report(self, targets: Sequence[Target]) -> None:
         """How every one of targets is signed in to each provider asked, read at once: nothing asked or started."""
@@ -379,16 +393,11 @@ async def queue(
     attended: bool = False,
     in_deploy: bool = False,
 ) -> Queue:
-    """found reached, then signed in, one machine after another (Queue.sign_in), to only's provider or every one built:
+    """found reached, then signed in, one machine after another (Queue.reached), to only's provider or every one built:
     the run's queue, and deploy's (in_deploy). The Queue: its raised(), each machine's failures to raise, by key, a
     machine not reached among them, and its facts. answers: a person can answer a prompt (a terminal, or attended)."""
-    asked = providers(only, host=host, route=route)
-    signing = Queue(run, route, asked, True, answers, in_deploy)
-    matter = asked[0].name if asked else ORDER[0]
-    reached, unreached = await reach(run, host, route, found, only, matter)
-    for key, sentence in unreached.items():
-        signing.failed.setdefault(key, []).append(one_line(sentence, None))
-    await signing.sign_in(targets(run, host, reached, attended))
+    signing = Queue(run, route, providers(only, host=host, route=route), True, answers, in_deploy)
+    await signing.reached(host, found, only, attended)
     return signing
 
 
@@ -473,27 +482,33 @@ async def signed_in(run: Context, host: fleet.Host, asked: Asked) -> int:
         run.emit("stage", target.identity, STAGE, name=target.name)
     route = await routes.settle(run, host)
     failed: dict[str, list[str]] = {}
-    turned: dict[str, Facts] = {}
+    signing = Queue(run, route, providers(asked.only, host=host, route=route), True, asked.answers)
     try:
         if asked.names:
             refused = await _stood_back(run, host, asked, found)
             failed.update({key: [sentence] for key, sentence in refused.items()})
             going = [target for target in found if target.identity not in refused]
-            signing = await queue(run, host, route, going, asked.only, answers=asked.answers, attended=asked.attended)
-            raised, turned = signing.raised(), signing.facts
+            await signing.reached(host, going, asked.only, asked.attended)
+            raised = signing.raised()
         else:
             raised = await _report(run, host, route, found, asked.only)
     except asyncio.CancelledError:
         if not run.cancelled.is_set():
             raise
-        _ends(run, found, failed, True)
+        _ends(run, found, _joined(failed, signing.raised()), True, signing.facts)
         task = asyncio.current_task()
         if task is not None and task.cancelling():
             raise
         return EXITS["cancelled"]
-    for key, sentences in raised.items():
-        failed.setdefault(key, []).extend(sentences)
-    return _ends(run, found, failed, run.cancelled.is_set(), turned)
+    return _ends(run, found, _joined(failed, raised), run.cancelled.is_set(), signing.facts)
+
+
+def _joined(*failures: Mapping[str, Sequence[str]]) -> dict[str, list[str]]:
+    joined: dict[str, list[str]] = {}
+    for each in failures:
+        for key, sentences in each.items():
+            joined.setdefault(key, []).extend(sentences)
+    return joined
 
 
 async def _report(
