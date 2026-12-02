@@ -84,8 +84,8 @@ class Signin:
 @dataclasses.dataclass(frozen=True)
 class Count:
     """The device-flow logins (gh's of kind oauth) this run read on the fleet's running machines, how many machines it
-    read, the running ones it could not read, by name, how many it left out as stopped, and the unread ones whose gh
-    holds a login GitHub could not be reached to check, by name, each counted as one."""
+    read, the running ones it could not read, by name, each counted as a login, how many it left out as stopped, and of
+    the unread those whose gh holds a login GitHub could not be reached to check, by name."""
 
     logins: int = 0
     read: int = 0
@@ -96,7 +96,7 @@ class Count:
     @property
     def number(self) -> int:
         """The number a device flow started now makes of GitHub's ten."""
-        return self.logins + len(self.unchecked) + 1
+        return self.logins + len(self.unread) + 1
 
 
 async def _kind(job: Job, target: runner.Target, env: Mapping[str, str]) -> str | None:
@@ -153,11 +153,8 @@ def counted(found: Count) -> str:
     plain = [name for name in found.unread if name not in found.unchecked]
     left = [f"not {', '.join(plain)}, which it could not read"] if plain else []
     if found.unchecked:
-        left.append(
-            f"not {', '.join(found.unchecked)}, where gh holds a login GitHub could not be reached to check, each"
-            " counted as one"
-        )
-    unread = f" ({'; '.join(left)})" if left else ""
+        left.append(f"not {', '.join(found.unchecked)}, where gh holds a login GitHub could not be reached to check")
+    unread = f" ({'; '.join(left)}; each counted as a login)" if left else ""
     stopped = f"the {_many(found.stopped, 'stopped machine')}" if found.stopped else "stopped machines"
     said = (
         f"This is GitHub CLI sign-in {found.number} of the ten GitHub keeps: this run counted {logins} {where}{unread},"
