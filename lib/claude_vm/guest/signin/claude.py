@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 # §16.10
 ROWS = ("claude_code_login_args", "claude_code_login_timeout", "claude_code_login_approval_timeout")
+RUN_SET = {"vm_name": None, "host_flag": ""}
 PAGE_WRITER_PATH = "/usr/local/bin/aw-signin-page"
 PAGE_WRITER = '#!/bin/sh\nprintf \'\\n%s\\n\' "$1" > "/proc/$PPID/fd/1"\n'
 FIND = ("bash", "-lc", "command -v claude")
@@ -453,7 +454,7 @@ async def end(attempt: Attempt) -> Signin:
 
 def _named(ctx: Context) -> tuple[str, Line]:
     """The machine's name and the line that signs it in later, from the run's vm_name and host_flag."""
-    name, host = ctx.settings.get("vm_name"), ctx.settings.get("host_flag", "")
+    name, host = ctx.settings.get("vm_name"), ctx.settings.get("host_flag", RUN_SET["host_flag"])
     if not isinstance(name, str) or not name or text.plain_text(name) != name or name.splitlines() != [name]:
         raise Failed("vm_name is the machine's name, one line of plain text")
     if not isinstance(host, str):
