@@ -418,9 +418,16 @@ shield was there to outlast. The lock is let go when the
 block ends, however it ends, a block that raises among them. **The sections nest one way: `nextid` outside
 `template`** (the next free VMID taken, then the template's section shared around the clone inside it), never the
 other way round: they have no time limit, and two runs that nested them in opposite orders would each wait for the
-other until a person stopped one. **Two tasks of one run in one section go one after the other**, shared or not: a
-section takes an in-process lock for its name before its file's lock, so the file's lock only ever stands between
-processes (below); a task that enters a section it already holds waits for itself, with no limit but the run's stop. It
+other until a person stopped one. **A process enters a section by one entry of its own** before its file's lock, so
+the file's lock only ever stands between processes (below): its shared entries share one hold, the first opening the
+file and taking its lock shared, each later one counted in, by the same descriptor, and the last one out closing it;
+an exclusive entry waits for the count to reach 0, and a shared one for an exclusive entry, or for a first one still
+waiting for another run. So two tasks of one run go through a section one after the other where either is exclusive,
+and side by side where both are shared: the clones of one run from one template go side by side, and no clone waits
+for another of its run inside `nextid`, where every other run's create on the host would wait as long. A clone waits
+inside `nextid` only for a build of the template, which holds it exclusively: another run's, in the sections' order; a
+run's own template stage, `deploy`'s first link, ends before its first clone. A task that enters exclusively a section
+it already holds waits for itself, with no limit but the run's stop. It
 waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
 cancelled, so the sections keep no queue: a stream of clones can keep a template's build waiting, which the sections'
 shortness makes acceptable.
@@ -448,9 +455,10 @@ returns without an error and holds nothing. Between processes every lock held, a
 nothing differed from Linux. So three rules hold on every system, each with its test: **a process never opens a lock
 file it holds a second time** (the files it holds are kept by their identity, read by a `stat`, never an open: a probe
 of one, `changing_run_lives` and `job.py`'s `lock_held` and `state` on its own job among them, answers from what it
-holds, a second take of one is refused, and its holder's record is read through the descriptor that holds it); **one
-task of a run in a section at a time** (its in-process lock, above); and **no short write locks a folder** (`short`,
-above). On NFS a lock call can also stall for the server's grace period after its lock service restarts, `LOCK_NB`
+holds, a second take of one is refused, and its holder's record is read through the descriptor that holds it); **a
+section's entry in the process before its file's lock** (one entry, its shared tasks counted in, above); and **no
+short write locks a folder** (`short`, above).
+On NFS a lock call can also stall for the server's grace period after its lock service restarts, `LOCK_NB`
 included (X40a's c01, inferred from its timing): "nothing waits" holds once the server is in step.
 `tests/unit/test_aw_locks.py` holds it,
 each run a child process of the test: two runs on two machines go side by side, a second on one machine is refused
@@ -458,7 +466,10 @@ naming the first, a run that makes `alpha` and one that configures it take one l
 twenty runs at once on one machine let exactly one through, two runs over the same two machines given in opposite
 orders never both refuse, a holder killed with SIGKILL holds nothing, the sections wait, end their wait on a stop, clear
 only their own and are let go when their block raises, two tasks of one run go through a section one after the other
-(under a `flock` that takes a held file again, as macOS's NFS does), a lock the test's process holds is never opened
+exclusively and side by side shared, a build of the run waiting for both clones and a clone for the build, the last
+clone out letting the lock go (under a `flock` that takes a held file again, as macOS's NFS does), two clones of one
+run in create's own clone follow side by side while another run finds `nextid` free,
+a lock the test's process holds is never opened
 again by a probe, a read or a second take, each short write waits while another process holds its short lock, two
 writers under one, in two processes or two threads, keep both changes, and `take` of twenty machines beside 400 lock
 files stays under a tenth of a second; with scans that no module of the new engine calls `store.locked`, that the module
@@ -685,9 +696,10 @@ handler hands its `Abandoned` to `HOLD.end_at_once`, which raises it at once out
 the outermost hold's end, once what the hold holds is let go; a hold in another thread holds nothing, since no handler
 runs there. The text log's lock, a call's hand-over to its thread (`_Threads.submit`'s guard and count), a short lock
 (its in-process lock, its file's descriptor and `flock`, through the caller's whole `with`), and a section's entry and
-its descriptor's open and `flock` are taken so; a section gives all back with no call before the descriptor's
-`os.close`, deletions and tests alone, where Python runs no handler, its entry one of this process's in `_ENTERED` by
-its file's real path. The ladder's own hold counts itself before it blocks the signals and puts the mask back before it
+its descriptor's open and `flock` are taken so, and a shared entry's count; a section gives all back with no call
+before the descriptor's `os.close`, its count lowered, deletions and tests alone, where Python runs no handler, its
+entry one of this process's in `_ENTERED` by its file's real path.
+The ladder's own hold counts itself before it blocks the signals and puts the mask back before it
 counts itself out. The terminal's hold (`tui/live_region.py`'s `uninterrupted`) notes each handler before it swaps it,
 in a loop that ends in no `if`, and puts them back in a loop run again while one is left. A second end at once while
 the drive closes the loop is taken as the first is: the close closes a loop a raise left marked running before it

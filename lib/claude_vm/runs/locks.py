@@ -50,9 +50,10 @@ wait once the run is stopping; once it is taken it clears that wait alone, never
 outside any shield (attached.Context.shield): a Ctrl-C sets the run's stop inside a shield too, and ends the wait the
 shield was there to outlast. It waits by trying again every POLL seconds, since a thread blocked in flock cannot be
 cancelled: so the sections keep no queue, and a stream of clones can keep a template's build waiting, which the
-sections' shortness makes acceptable. Two tasks of one process take a section one after the other: its in-process
-entry comes first, so the file's lock only ever stands between processes. Both are taken whole (runs/whole.py), and let
-go with no point where an end at once can be raised before the descriptor's close.
+sections' shortness makes acceptable. A process enters a section by one entry of its own first, so the file's lock
+only ever stands between processes: its shared entries share one descriptor and one hold, counted, and an exclusive
+entry waits for the count to reach 0, as shared ones wait for it. Both are taken whole (runs/whole.py), and let go with
+no point where an end at once can be raised before the descriptor's close.
 
 `short(state, target)` is the short lock of one read and write of a file (the settings, the hosts' files, the fleet's
 record, client.yml, the SSH config, the known-hosts file, a job's record): a lock file of its own in locks/, named from
@@ -126,8 +127,22 @@ _TAKEN: dict[str, list[tuple[str, int, int]]] = {}
 _IN_BLOCKS: dict[int, str] = {}
 _HOLDING: dict[tuple[int, int], tuple[int, int]] = {}  # §16.8
 _INSIDE: dict[str, threading.Lock] = {}  # §16.8
-_ENTERED: dict[str, int] = {}  # §16.8
+_ENTERED: dict[str, _Entered] = {}  # §16.8
 _SHORT_BY: dict[str, int] = {}  # §16.8
+
+
+class _Entered:
+    """A section this process is in, by its file's real path: its entries, the descriptor they share once the first has
+    opened it, and how its lock is held and by which identity once the first has taken it."""
+
+    __slots__ = ("count", "held", "how", "known")
+    count: int
+    held: int | None
+    how: int
+    known: tuple[int, int] | None
+
+    def __init__(self) -> None:
+        self.count, self.held, self.how, self.known = 1, None, 0, None
 
 
 class Held(Exception):
@@ -526,20 +541,28 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
     path = _folder(_state_of(ctx.job)) / name
     inside = os.path.realpath(path)
     how = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
-    entered, held, known = False, None, None
+    entry: _Entered | None = None
 
     def taken() -> bool:
-        nonlocal entered, held, known
+        nonlocal entry
         with HOLD:
-            if not entered and inside not in _ENTERED:
-                _ENTERED[inside] = 1
-                entered = True
-            if entered and held is None:
-                held = _open(path)
+            if entry is None:
+                found = _ENTERED.get(inside)
+                if found is None:
+                    found = _ENTERED[inside] = _Entered()
+                elif shared and found.how == fcntl.LOCK_SH:
+                    found.count += 1
+                else:
+                    return False
+                entry = found
+            held = entry.held
+            if held is None:
+                held = entry.held = _open(path)
                 _IN_BLOCKS[held] = described(name)
-            if held is not None and _try(held, how):
-                known = _hold(held, how)
-        return known is not None
+            if not entry.how and _try(held, how):
+                entry.known = _hold(held, how)
+                entry.how = how
+            return bool(entry.how)
 
     try:
         if not taken():
@@ -560,14 +583,15 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
         yield
     finally:
         # test: tests/unit/test_aw_whole.py::test_a_raise_at_any_point_of_a_section_leaves_nothing_held
-        if known in _HOLDING:
-            del _HOLDING[known]
-        if held is not None:
-            del _IN_BLOCKS[held]
-        if entered:
-            del _ENTERED[inside]
-        if held is not None:
-            os.close(held)
+        if entry is not None:
+            entry.count -= 1
+            if not entry.count:
+                del _ENTERED[inside]
+                if entry.known in _HOLDING:
+                    del _HOLDING[entry.known]
+                if entry.held is not None:
+                    del _IN_BLOCKS[entry.held]
+                    os.close(entry.held)
 
 
 def locks_held() -> dict[int, str]:

@@ -17,10 +17,12 @@ record may hold after it. A signal between the job and the ladder's handlers end
 a refused run's drop left is said.
 
 What differs within one process, as macOS's NFS takes a flock (X40a): a lock this process holds is never opened again,
-by a probe, a read of its record or a second take, which is refused; two tasks of one run in one section go one after
-the other; and the short writes take a short lock of their own, a lock file in the locks folder named from the target's
-real path, never a folder's flock (no module of the new engine calls store.locked, by a scan), and two writers under
-one keep both changes, in two processes and in two threads.
+by a probe, a read of its record or a second take, which is refused; two tasks of one run in one section exclusively
+go one after the other, and two shared go side by side in one hold by one descriptor, a build waiting for both and a
+clone for the build, so two clones of one run in create's own clone follow side by side while another run finds nextid
+free (review 228's finding 2); and the short writes take a short lock of their own, a lock file in the locks folder
+named from the target's real path, never a folder's flock (no module of the new engine calls store.locked, by a scan),
+and two writers under one keep both changes, in two processes and in two threads.
 
 The rules with a test of their own: no child of a run holds a lock (the child of a killed run, and C2's refusal of each
 lock's descriptor); no module of runs/ keeps a pid or reads a process to decide a lock; only this module and job.py
@@ -49,7 +51,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -60,13 +62,15 @@ from harness import ENGINE_TOKEN, ENGINE_USER, REPO, repo_files
 from test_aw_hostkeys import IDENTITY, ONE
 from test_aw_job import _reads_a_process
 from test_aw_layout import NEW
+from test_aw_whole import _descriptors_of
 from test_processes import _until
 
 from claude_vm import runs
-from claude_vm.engine import aliases
+from claude_vm.engine import aliases, create
 from claude_vm.fleet import hosts as fleet_hosts
 from claude_vm.fleet import overrides, paths, record, sealed
 from claude_vm.hosts import model as hosts
+from claude_vm.pve import record as block
 from claude_vm.runs import children, computer, lock_sets, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns, printer
@@ -1972,16 +1976,15 @@ def _flock_of_the_process() -> Iterator[None]:
         fcntl.flock = flock
 
 
-@pytest.mark.parametrize("shared", [False, True], ids=["exclusive", "shared"])
-def test_two_tasks_of_one_run_in_one_section_go_one_after_the_other(own_job, shared) -> None:
+def test_two_tasks_of_one_run_in_one_section_go_one_after_the_other(own_job) -> None:
     # On macOS's NFS two tasks of one process would both take a section's flock, and the first to leave would let the
-    # other's go: a section's in-process lock comes first, so the file's lock only ever stands between processes.
+    # other's go: a section's in-process entry comes first, so the file's lock only ever stands between processes.
     ctx = SimpleNamespace(job=own_job, emit=own_job.emit, cancelled=asyncio.Event())
     seen: list[tuple[str, str]] = []
     before = dict(locks.locks_held())
 
     async def inside(task: str) -> None:
-        async with locks.section(ctx, TEMPLATE, shared=shared):  # type: ignore[arg-type]
+        async with locks.section(ctx, TEMPLATE):  # type: ignore[arg-type]
             seen.append((task, "in"))
             await asyncio.sleep(0.2)
             seen.append((task, "out"))
@@ -1994,6 +1997,136 @@ def test_two_tasks_of_one_run_in_one_section_go_one_after_the_other(own_job, sha
     assert seen in ([("a", "in"), ("a", "out"), ("b", "in"), ("b", "out")],
                     [("b", "in"), ("b", "out"), ("a", "in"), ("a", "out")]), seen  # fmt: skip
     assert locks.locks_held() == before
+
+
+def test_shared_entries_of_one_run_share_one_hold_and_an_exclusive_one_waits_for_them_and_they_for_it(own_job) -> None:
+    """Two clones of one run in the template's section side by side, by one descriptor, the last one out letting it go;
+    a build of the same run waits for both, and a clone that comes during the build waits for it (review 228's finding
+    2: before, shared entries went one after the other)."""
+    waited: list[str] = []
+
+    def emit(kind: str, machine: str | None, text: str, **_: object) -> None:
+        if kind == "waiting" and text and machine is not None:
+            waited.append(machine)
+
+    ctx = SimpleNamespace(job=own_job, emit=emit, cancelled=asyncio.Event())
+    path = locks._folder(locks._state_of(own_job)) / TEMPLATE
+    before = dict(locks.locks_held())
+    inside: dict[str, int] = {}
+    leave = {task: asyncio.Event() for task in "abcd"}
+
+    async def enter(task: str, shared: bool) -> None:
+        async with locks.section(ctx, TEMPLATE, shared=shared, machine=task):  # type: ignore[arg-type]
+            inside[task] = len(_descriptors_of(path))
+            await leave[task].wait()
+            del inside[task]
+
+    async def until(what: Callable[[], bool], said: str) -> None:
+        for _ in range(250):
+            if what():
+                return
+            await asyncio.sleep(0.02)
+        pytest.fail(said)
+
+    async def scene() -> None:
+        tasks = {task: asyncio.create_task(enter(task, True)) for task in "ab"}
+        await until(lambda: set(inside) == {"a", "b"}, "the two clones side by side")
+        assert inside == {"a": 1, "b": 1} and waited == []
+        assert not await asyncio.to_thread(_free, path)
+        tasks["c"] = asyncio.create_task(enter("c", False))
+        await until(lambda: waited == ["c"], "the build waiting for the clones")
+        leave["a"].set()
+        await tasks["a"]
+        assert not await asyncio.to_thread(_free, path), "the first clone out let the other's lock go"
+        await asyncio.sleep(0.1)
+        assert set(inside) == {"b"}
+        leave["b"].set()
+        await until(lambda: set(inside) == {"c"}, "the build once the clones are out")
+        tasks["d"] = asyncio.create_task(enter("d", True))
+        await until(lambda: waited == ["c", "d"], "a clone waiting for the build")
+        await asyncio.sleep(0.1)
+        assert set(inside) == {"c"} and inside["c"] == 1
+        leave["c"].set()
+        await until(lambda: set(inside) == {"d"}, "the clone once the build is out")
+        leave["d"].set()
+        await asyncio.gather(*tasks.values())
+
+    with _flock_of_the_process():
+        asyncio.run(scene())
+    assert locks.locks_held() == before and locks._ENTERED == {} and _descriptors_of(path) == []
+    assert _free(path)
+
+
+# How long a clone's follow waits for the other's before it is taken to follow alone.
+FREE = 5
+
+
+class _Cloning:
+    """A host's client for create's clone, a stand-in: the next free VMID, a clone sent onto it, and a follow of its
+    task that waits until the other clone of the run follows too (at most FREE seconds), then reads, from another
+    process, whether nextid is free and the template held, and the template's descriptors in this one: one read at a
+    time, since a probe holds the lock it tries for a moment."""
+
+    def __init__(self, nextid: Path, template: Path) -> None:
+        self.nextid, self.template, self.free = nextid, template, 100
+        self.together, self.read = threading.Barrier(2, timeout=FREE), threading.Barrier(2, timeout=FREE)
+        self.probing = threading.Lock()
+        self.seen: dict[int, tuple[bool, bool, int] | str] = {}
+
+    def next_id(self) -> int:
+        return self.free
+
+    def clone(self, node: str, source: int, newid: int, *_: object, **__: object) -> SimpleNamespace:
+        self.free = newid + 1
+        return SimpleNamespace(upid=f"UPID:{node}:{newid}", vmid=newid, node=node)
+
+    def follow(self, task: SimpleNamespace, *_: object) -> SimpleNamespace:
+        try:
+            self.together.wait()
+        except threading.BrokenBarrierError:
+            self.seen[task.vmid] = "followed alone"
+            return SimpleNamespace(warnings=0)
+        with self.probing:
+            self.seen[task.vmid] = (_free(self.nextid), _free(self.template), len(_descriptors_of(self.template)))
+        self.read.wait()
+        return SimpleNamespace(warnings=0)
+
+
+def test_two_clones_of_one_run_follow_side_by_side_and_another_run_finds_nextid_free_meanwhile(
+    own_job, monkeypatch
+) -> None:
+    # Review 228's finding 2, in create's own clone: the second clone waited for the template while it held nextid,
+    # so it went after the first's whole follow, and every other run's create on the host waited as long for nextid.
+    folder = locks._folder(locks._state_of(own_job))
+    client = _Cloning(folder / NEXTID, folder / TEMPLATE)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values)
+    source = SimpleNamespace(template_id=9000, node="pve")
+
+    @contextlib.asynccontextmanager
+    async def shield(*_: object) -> AsyncIterator[None]:
+        yield
+
+    async def owned(self: create.Making, task: object) -> None:
+        return None
+
+    monkeypatch.setattr(create.Making, "_own", owned)
+    ctx = SimpleNamespace(
+        job=own_job, emit=lambda *_, **__: None, cancelled=asyncio.Event(), stopping=threading.Event(), shield=shield
+    )
+    before = dict(locks.locks_held())
+    mine = block.Claim(own_job.id)
+    making = [
+        create.Making(ctx, host, None, create.Plan(), source, name, name, mine=mine)  # type: ignore[arg-type]
+        for name in ("alpha", "beta")
+    ]
+
+    async def both() -> None:
+        await asyncio.gather(*(each._clone() for each in making))
+
+    asyncio.run(both())
+    assert client.seen == {100: (True, False, 1), 101: (True, False, 1)}, client.seen
+    assert locks.locks_held() == before and locks._ENTERED == {}
 
 
 def test_a_short_lock_is_a_lock_file_of_its_own_in_the_locks_folder_named_from_the_target_s_real_path(
