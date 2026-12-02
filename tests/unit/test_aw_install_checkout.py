@@ -439,13 +439,18 @@ def _floor_of_the_project() -> tuple[int, ...]:
 MAJOR, MINOR = _floor_of_the_project()
 
 
-# Each version once by PYTHON, the floor's own minor below by python3 too: the launcher reads both the same way.
+# Each case beside the fault of the launcher's floor (aw's case of the version) it catches; the high end's is caught by
+# python3's case too, whose own is its road.
 @pytest.mark.parametrize(
     ("given", "version"),
     [
+        # The high end of the "Python 3.1"[0-2] glob, the minor just below the floor.
         ("PYTHON", f"{MAJOR}.{MINOR - 1}.7"),
+        # The same glob's low end, 3.10.
         ("PYTHON", "3.10.14"),
+        # F7: the "Python 3."[0-9] glob, a minor of one digit.
         ("PYTHON", "3.9.6"),
+        # The road of python3 on PATH, PYTHON empty: the floor asked of it, and its sentence naming python3.
         ("python3", f"{MAJOR}.{MINOR - 1}.7"),
     ],
     ids=str,

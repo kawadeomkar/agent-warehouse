@@ -616,14 +616,27 @@ def test_a_quick_command_imports_nothing_heavy(home, tmp_path, quick: Quick) -> 
     assert faults(quick, run) == []
 
 
-# Every read against the whole fleet; against its record alone, two: the kit's check of the exit is one line for all.
+# Each read that takes a road of MADE_UP's handlers no other takes, against the whole fleet: logs with no job, a job and
+# --follow; cancel with no job and a job; host with no host to make current and one; settings with --all and without;
+# status. These take a road a kept read takes, with its allowance and its exit.
+ROAD_TAKEN = {
+    ("host", "--json", "--for", "alpha"),
+    ("settings", "tailscale"),
+    ("settings", "vm_cores"),
+    ("settings", "--changed"),
+    ("status", "--only", "vms"),
+}
+
+
+# Against the fleet's record alone, two: the kit's check of the exit is one line for all.
 @pytest.mark.parametrize(
     ("quick", "whole"),
     [
         pytest.param(quick, whole, id=f"{_id(quick)}-{'the whole fleet' if whole else 'its record alone'}")
         for whole in (True, False)
         for quick in QUICK
-        if quick.words[:1] in {(read,) for read in READS} and (whole or quick.words in {("logs",), ("status",)})
+        if quick.words[:1] in {(read,) for read in READS}
+        and (quick.words not in ROAD_TAKEN if whole else quick.words in {("logs",), ("status",)})
     ],
 )
 def test_a_read_is_held_to_its_work_past_its_first_check(home, tmp_path, quick: Quick, whole: bool) -> None:

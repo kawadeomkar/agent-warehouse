@@ -1702,17 +1702,18 @@ def test_the_digest_rule_reads_a_path_as_proxmox_routes_it(path, config) -> None
     assert pve_client._config_path(f"nodes/pve/qemu/{path}") is config
 
 
-# Each path once, the four methods in turn: GET twice, '#' by POST and DELETE.
+# One case a method, which alone catches the refusal skipped for its method, and a character, which it catches with
+# the last case: every path takes the client's one check.
 @pytest.mark.parametrize(
     ("path", "held", "method"),
     [
+        # F14a, skipped for GET; '%' let through.
         ("nodes/pve/qemu/9010/config%0A", "'%'", "GET"),
+        # Skipped for PUT; '?' let through.
         ("nodes/pve/qemu/9010/config?x=1", "'?'", "PUT"),
+        # Skipped for POST; F14b, '#' let through.
         ("nodes/pve/qemu/9010/config#x", "'#'", "POST"),
-        ("nodes/pve/qemu/9010/config%2F", "'%'", "DELETE"),
-        ("nodes/pve/qemu/9010/confi%67", "'%'", "GET"),
-        ("nodes/pve/qemu/9010%2Fconfig", "'%'", "PUT"),
-        ("nodes/pve/qemu/9010/status/current?", "'?'", "POST"),
+        # Skipped for DELETE; the characters held named each, in order.
         ("nodes/pve/qemu/9010/config%3F?x#", "'%' and '?' and '#'", "DELETE"),
     ],
 )
