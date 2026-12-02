@@ -21,6 +21,7 @@ import asyncio
 import dataclasses
 import os
 import re
+import signal
 import threading
 import time
 from collections.abc import Iterator
@@ -39,9 +40,10 @@ from test_aw_mcp_tools import _refusal
 from test_aw_routes import _set
 from test_processes import _until
 
-from claude_vm.engine import configure, fleet, login, routes, signin_claude
+from claude_vm.engine import claims, configure, fleet, login, routes, signin_claude
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import claude_settings, step
+from claude_vm.runs import attached
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer, words
 from claude_vm.secret import Secret
@@ -64,16 +66,29 @@ def heard(job) -> list[jobs.Event]:
 
 
 class Stood:
-    """A provider of the test's own: its state wanted or not, its read raising for a machine of unread, each machine's
-    attend ending as ends says (signed in by default), raising for a machine of broke, its work after failing for each
-    of late (raising, for all, where late is "all"), and every call recorded in calls with when it began and ended.
-    wants, where given, is its wanted, from the machine's facts."""
+    """A provider of the test's own: its read raising for a machine of unread; each attend ending as ends says, raising
+    for a machine of broke, stopping the run at stop's (its task cancelled too where cancels); its work after failing
+    for each of late (raising for all where late is "all", a Ctrl-C where "abandon"); every call kept in calls, timed.
+    wanted, or wants from the machine's facts, is its wanted."""
 
     def __init__(
-        self, name, calls, *, wanted=True, ends=None, broke=(), late=(), wants=None, hold=0.0, stop=None, unread=()
+        self,
+        name,
+        calls,
+        *,
+        wanted=True,
+        ends=None,
+        broke=(),
+        late=(),
+        wants=None,
+        hold=0.0,
+        stop=None,
+        cancels=False,
+        unread=(),
     ):
         self.name, self.calls, self.is_wanted, self.unread = name, calls, wanted, unread
         self.ends, self.broke, self.late, self.wants, self.hold, self.stop = ends or {}, broke, late, wants, hold, stop
+        self.cancels = cancels
 
     async def state(self, target: login.Target) -> login.State:
         began = time.monotonic()
@@ -90,6 +105,10 @@ class Stood:
         began = time.monotonic()
         if target.name == self.stop:
             target.run.cancelled.set()
+            task = asyncio.current_task()
+            if self.cancels and task is not None:
+                task.cancel()
+                await asyncio.sleep(0)
             raise asyncio.CancelledError
         await asyncio.sleep(self.hold)
         self.calls.append((self.name, "attend", target.name, began, time.monotonic()))
@@ -102,6 +121,8 @@ class Stood:
         self.calls.append((self.name, "after", tuple(each.name for each in targets), 0.0, 0.0))
         if self.late == "all":
             raise RuntimeError("its work after broke")
+        if self.late == "abandon":
+            raise attached.Abandoned(signal.SIGINT)
         return {each.key: f"{each.name}: {LATE}" for each in targets if each.name in self.late}
 
 
@@ -167,7 +188,9 @@ def test_a_sign_in_that_breaks_is_said_with_the_line_that_signs_it_in_later_and_
     assert _calls(calls, "after") == [("claude", "after", ("a", "c"))]
 
 
-def test_the_work_after_a_sign_in_runs_after_the_last_prompt_and_its_failure_is_raised_inside_deploy_too(job) -> None:
+def test_the_work_after_a_sign_in_runs_after_the_last_prompt_and_its_failure_is_raised_inside_deploy_too(
+    job, heard
+) -> None:
     calls: list[tuple] = []
     ran = _queued(job, [Stood("claude", calls, late=("a",), ends={"b": login.FAILED})], in_deploy=True)
     assert [call[1] for call in calls][-1] == "after"
@@ -179,8 +202,27 @@ def test_the_work_after_a_sign_in_runs_after_the_last_prompt_and_its_failure_is_
     both = [Stood("claude", [], ends={"a": login.FAILED}), Stood("github", [], late=("a",))]
     assert _queued(job, both, names=("a",), in_deploy=True).raised() == {"id-a": [f"a: {LATE}"]}
     raising = _queued(job, [Stood("claude", [], late="all")], names=("a", "b"), in_deploy=True).raised()
-    broke = "the work after the claude sign-in failed: its work after broke"
-    assert raising == {f"id-{n}": [f"{n}: {broke}"] for n in "ab"}
+    broke = "the work after the claude sign-in failed: its work after broke."
+    assert raising == {f"id-{n}": [f"{n}: {broke} aw deploy {n} --only configure does it again."] for n in "ab"}
+    assert [event.text for event in heard if event.kind == "next" and event.machine == "id-b"][-1] == (
+        "aw deploy b --only configure"
+    )
+
+
+def test_the_work_after_s_catches_take_exception_alone_so_a_ctrl_c_raised_from_one_leaves_the_queue(
+    job, monkeypatch
+) -> None:
+    with pytest.raises(attached.Abandoned):
+        _queued(job, [Stood("claude", [], late="abandon")], names=("a",))
+
+    async def abandoned(ctx, steps):
+        raise attached.Abandoned(signal.SIGINT)
+
+    monkeypatch.setattr(step, "run_steps", abandoned)
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    a = login.Target("a", "id-a", SimpleNamespace(job=job), run, "", SimpleNamespace(name="a"))
+    with pytest.raises(attached.Abandoned):
+        asyncio.run(signin_claude.Claude(None, None).after([a]))
 
 
 def test_a_skip_is_kept_for_that_machine_alone_and_a_later_sign_in_decides_from_it(job) -> None:
@@ -264,6 +306,105 @@ def test_reach_fails_a_running_machine_with_no_address_alone_and_stops_on_a_rout
     assert [event.text for event in heard if event.kind == "next" and event.machine == "id-a"][-1] == (
         "aw login a --only claude"
     )
+    assert asyncio.run(login._report(run, host, route, [a], "claude")) == {"id-a": [said]}
+
+
+async def _ready():
+    return None
+
+
+def _reaching(monkeypatch, provider) -> None:
+    """login's queue with provider alone, every machine reached."""
+
+    async def reach(run, host, route, found, only, matter):
+        return [(each, None) for each in found], {}
+
+    monkeypatch.setattr(login, "reach", reach)
+    monkeypatch.setattr(login, "providers", lambda only, host, route: (provider,))
+    monkeypatch.setattr(
+        login,
+        "targets",
+        lambda run, host, reached, attended: [
+            login.Target(each.name, each.identity, SimpleNamespace(), run, "", each) for each, _ in reached
+        ],
+    )
+
+
+def _signing_in(monkeypatch, job, provider, names, *, refused=()):
+    """login.signed_in's run of names with provider (_reaching), each of refused stood back from: the run and the
+    coroutine; claims.this's thread kept in the run's this."""
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit, this=[])
+    found = [SimpleNamespace(name=name, identity=f"id-{name}", record=None) for name in names]
+    host = SimpleNamespace(host_flag="", values={"machine_claims": SimpleNamespace(value="refuse")})
+
+    async def settle(run, host):
+        return SimpleNamespace(ready=_ready)
+
+    def stand_back(name, now, mine, rule, take_over, line):
+        if name in refused:
+            raise claims.Claimed(SimpleNamespace(said=lambda: "another computer's run is on it"))
+        return f"{name}: another computer's run was on it"
+
+    monkeypatch.setattr(fleet, "requested", lambda host, names, change: SimpleNamespace(said=(), targets=found))
+    monkeypatch.setattr(routes, "settle", settle)
+    monkeypatch.setattr(claims, "this", lambda job: run.this.append(threading.get_ident()))
+    monkeypatch.setattr(claims, "stand_back", stand_back)
+    _reaching(monkeypatch, provider)
+    asked = login.Asked(tuple(names), None, False, (), True, False)
+    return run, login.signed_in(run, host, asked)
+
+
+def _ends_heard(heard) -> dict[str, tuple[str, str]]:
+    return {event.machine: (event.data["outcome"], event.text) for event in heard if event.kind == "end"}
+
+
+def test_a_machine_whose_turn_ended_before_a_stop_ends_as_it_did_whether_the_body_returns_or_is_cancelled(
+    job, heard, monkeypatch
+) -> None:
+    ended = {
+        "id-a": ("succeeded", ""),
+        "id-b": ("failed", "b: refused"),
+        "id-c": ("cancelled", login.STOPPED_AT),
+        "id-d": ("cancelled", login.NOT_BEGUN),
+    }
+    returns = Stood("claude", [], ends={"b": login.FAILED}, stop="c")
+    _, returning = _signing_in(monkeypatch, job, returns, "abcd")
+    assert asyncio.run(returning) == 130
+    assert _ends_heard(heard) == ended
+    heard.clear()
+    cancelled = Stood("claude", [], ends={"b": login.FAILED}, stop="c", cancels=True)
+    _, cancelling = _signing_in(monkeypatch, job, cancelled, "abcd")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(cancelling)
+    assert _ends_heard(heard) == ended
+
+
+def test_the_stand_back_is_said_on_the_loop_s_thread_and_this_computer_s_line_read_off_it(
+    job, heard, monkeypatch
+) -> None:
+    threads: list[int] = []
+    job.listen(lambda event: threads.append(threading.get_ident()))
+    run, signing = _signing_in(monkeypatch, job, Stood("claude", []), "ab", refused=("b",))
+    assert asyncio.run(signing) == 2
+    loop = threading.get_ident()
+    assert len(run.this) == 1 and run.this[0] != loop
+    vm = [event.text for event in heard if event.kind == "report" and "another computer's run" in event.text]
+    assert vm[0] == "a: another computer's run was on it" and len(vm) == 2, vm
+    assert set(threads) == {loop}
+    assert _ends_heard(heard)["id-b"][0] == "failed"
+
+
+def test_deploy_s_queue_reaches_and_signs_in_as_login_s_and_raises_no_failed_sign_in(job, monkeypatch) -> None:
+    _reaching(monkeypatch, Stood("claude", [], ends={"b": login.FAILED}))
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    route = SimpleNamespace(ready=_ready)
+    found = [SimpleNamespace(name=name, identity=f"id-{name}") for name in "ab"]
+    ran = asyncio.run(login.queue(run, SimpleNamespace(), route, found, None, answers=True, in_deploy=True))
+    assert {key: facts.ended for key, facts in ran.facts.items()} == {
+        "id-a": {"claude": login.SIGNED_IN},
+        "id-b": {"claude": login.FAILED},
+    }
+    assert ran.raised() == {} and ran.failed == {"id-b": ["b: refused"]}
 
 
 @pytest.mark.parametrize(("only", "card"), [("github", "G12a"), ("tailscale", "G12b")])
