@@ -294,7 +294,7 @@ their defaults and nothing else open, a lock's descriptor refused; in no registr
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine
-starts there, and `start` never starts), each as a child of kind `ssh`: the children of this process a question at the
+starts there with its signals at their defaults, as `start` puts them, and `start` never starts), each as a child of kind `ssh`: the children of this process a question at the
 terminal can stop. `asking(job)` gives those of them that the terminal has stopped, with the signal: SIGTTIN, for a
 child in a group of its own, or of its group (the `ssh` of a person's own `ProxyJump`, which `BatchMode` does not
 reach), that read the terminal to ask a question there, a passphrase or a second factor, or `git`'s or `sudo`'s; or
@@ -1079,7 +1079,8 @@ whose `NOFLSH` keeps it at a Ctrl-C, and the menu's words above it are written o
 is a key (`choose.asked`'s `above`); the change back is made with the run's signals held off till it is made
 (`live_region.put_back`, inside `uninterrupted`), so that a second Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z or a `Ctrl-\`
 ends or stops the run once it is made, never half way, and only while the run is the terminal's foreground, SIGTTOU held
-off, while the question's mode
+off (`live_region._unstopped`, held and put back by the C call itself, so that a handler raising anywhere in the hold
+leaves no signal blocked in the thread for the programs it starts after), while the question's mode
 is made at once, where a run in the background waits for the terminal (SIGTTOU), as a question needs it. A run the
 ladder stopped puts the settings back once more at its end, what is unread discarded. A Ctrl-Z at a question (SIGTSTP,
 at its default) is taken by the terminal's hold as the region's is: the settings put back as found and what was typed

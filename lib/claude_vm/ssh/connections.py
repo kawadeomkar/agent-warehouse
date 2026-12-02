@@ -36,8 +36,8 @@ through the hop may open it too, `ControlMaster=auto`, so neither opens one wher
 the one forward of its own through the hop to a machine that takes it, which says whether the host forwards there
 (`route.hop_forward`). Those run `route.py`'s `ssh` children in a process group of their own (`process_group=0`), so
 that a terminal's first Ctrl-C, which the run takes as "finish the step", never kills one and has its silence read as an
-answer, and off the event loop (`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on
-while one waits; `route`
+answer, with every signal at its default and none blocked, as `children.start` starts a run's child, and off the event
+loop (`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on while one waits; `route`
 settles nothing where its `ssh -G` gave no answer (ended by a signal, out of its time, or exited with an error), and
 refuses the route through the host from a home so long that the hop's socket could not be bound; and every line the
 hop's own `ssh` is run with pins `ForwardX11=no` and `PermitLocalCommand=no` first (`route.hop_settings`' `pinned`), as
@@ -106,8 +106,10 @@ LONG_HOP = (
     "VMs would be reached through {label}, on one shared connection whose socket, {socket}, would be longer than"
     " {most} bytes, the most a shared connection's socket may be"
 )
-# How route.py's children are started: in a process group of their own (Popen's process_group).
+# §16.6
 OWN_GROUP = 0
+# §16.6
+OWN_SIGNALS = children._default_signals
 
 
 def _owned(directory: Path) -> None:
@@ -306,7 +308,9 @@ class Connections:
             if setting == "auto" and route.route_rule("auto", route.addresses_of(host.address)) == "direct":
                 return none
             raise
-        settled = route.route_settle(setting, hop, process_group=OWN_GROUP, signalled_settles=False)
+        settled = route.route_settle(
+            setting, hop, process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS, signalled_settles=False
+        )
         if settled["route"] != "host":
             return {**none, "addresses": settled["addresses"]}
         if not route.socket_fits(hop["socket"]):
@@ -337,7 +341,9 @@ class Connections:
         hop = settled["hop"]
         if not isinstance(hop, Mapping) or os.path.dirname(str(hop.get("socket"))) != str(self.control_dir):
             raise runner.Refused(f"the hop's socket lives in the run's one control directory, {self.control_dir}")
-        held = await asyncio.to_thread(route.hop_held, dict(hop), str(settled["policy"]), process_group=OWN_GROUP)
+        held = await asyncio.to_thread(
+            route.hop_held, dict(hop), str(settled["policy"]), process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS
+        )
         if not held["ok"]:
             raise Unusable(_login_said(settled, held["said"]))
         return Master(ok=True, opened=bool(held["opened"]), said="")
@@ -352,7 +358,9 @@ class Connections:
         hop = settled["hop"]
         if not isinstance(hop, Mapping) or os.path.dirname(str(hop.get("socket"))) != str(self.control_dir):
             raise runner.Refused(f"the hop's socket lives in the run's one control directory, {self.control_dir}")
-        return await asyncio.to_thread(route.hop_stop, dict(hop), str(settled["policy"]), process_group=OWN_GROUP)
+        return await asyncio.to_thread(
+            route.hop_stop, dict(hop), str(settled["policy"]), process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS
+        )
 
     async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> dict[str, object]:
         """One forward of its own through the hop to target's address at its port, as route.hop_forward makes it - a
@@ -378,6 +386,7 @@ class Connections:
             str(settled["policy"]),
             port=target.port,
             process_group=OWN_GROUP,
+            preexec_fn=OWN_SIGNALS,
         )
 
     # ------------------------------------------------------------ a machine's target ----
@@ -461,7 +470,9 @@ class Connections:
             return
         takes_hop = target.hop is not None
         words = [*runner.options(target), "-l", target.account, "-p", str(target.port), "--"]
-        shown = await asyncio.to_thread(route.ssh_shown, target.ssh, words, target.address, process_group=OWN_GROUP)
+        shown = await asyncio.to_thread(
+            route.ssh_shown, target.ssh, words, target.address, process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS
+        )
         why = route.vm_route_refusal(dict(settled), target.address, takes_hop, shown)
         if why and shown["ok"] and not takes_hop and self._configured.get(self._key(target)):
             # The jump is the person's own configuration's, which the line does not name and so cannot outrank.
