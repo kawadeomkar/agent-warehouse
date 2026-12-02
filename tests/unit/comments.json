@@ -61,7 +61,7 @@
   "lib/claude_vm/guest/layer2/claude_settings.py": 11,
   "lib/claude_vm/guest/layer2/clones.py": 27,
   "lib/claude_vm/guest/layer2/github.py": 27,
-  "lib/claude_vm/guest/layer2/remote_control.py": 29,
+  "lib/claude_vm/guest/layer2/remote_control.py": 27,
   "lib/claude_vm/guest/layer2/step.py": 6,
   "lib/claude_vm/guest/npm.py": 5,
   "lib/claude_vm/guest/remote.py": 25,

@@ -18,9 +18,7 @@ from aw_kit import run_aw
 from harness import repo_files, repo_texts
 from test_claude_vm import _core_modules
 
-from claude_vm.cli.dispatch import not_built
 from claude_vm.schema.check import no_such_command
-from claude_vm.schema.words import VERBS
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "lib"
@@ -302,15 +300,14 @@ def test_aw_version_names_this_checkout(tmp_path, home) -> None:
 @pytest.mark.parametrize(
     ("words", "said"),
     [
-        (("login", "alpha"), not_built(VERBS["login"])),
         (("hunter2",), no_such_command()),
     ],
 )
 def test_aw_refuses_what_is_not_built_in_one_sentence_that_repeats_nothing(tmp_path, home, words, said) -> None:
-    # Until a card builds a verb: its parser and dispatch are tests/unit/test_aw_cli_parse.py's.
+    # Every verb is built since G12: the not-built sentence is tests/unit/test_aw_cli_parse.py's, on a stand-in row.
     result = run_aw(*words, home=home, cwd=tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (1, "", said + "\n")
-    assert "alpha" not in said and "hunter2" not in said
+    assert "hunter2" not in said
 
 
 # ---------------------------------------------------------------- the rule between the two engines ----

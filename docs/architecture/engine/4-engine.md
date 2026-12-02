@@ -1049,9 +1049,10 @@ held to, so a run begun while it saved, released or stopped the VM is met: that 
 refusal alone, whose line names that VM alone (`aw destroy <name> --confirm <name> --take-over`, `--confirm` where the
 run had it), since the others may be deleted by then; a line written
 after that read changes the digest the deletion is held to, and the deletion is refused. Each takes `--take-over`, a row
-of its own in the table, refused to an agent's tool as deploy's is. `login`, which signs a VM in, changes it too: once
-card G12 builds its handler, `stand_back` holds it, with a row of its own. `tests/unit/test_aw_claims.py` holds it with
-two state folders against one fake.
+of its own in the table, refused to an agent's tool as deploy's is. `login`, which signs a VM in, changes it too, and
+`stand_back` holds it as it holds `code`: a VM another computer's line refuses is failed, nothing sent, the others signed
+in, with `--take-over` a row of its own. `tests/unit/test_aw_claims.py` holds it with two state folders against one fake,
+and `tests/unit/test_aw_login.py` login's own.
 
 **The aliases: `aliases.py`.** `aw deploy --only ssh-config` gives each VM named, or every VM of the pool the fleet
 owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse.conf` under the run's home,
@@ -1235,6 +1236,33 @@ part arriving from the test's own Claude Code, a second run writing nothing, eac
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
+
+**The sign-in queue: `login.py`, with Claude in it: `signin_claude.py`** (card G12). `aw login <name>...` reaches
+every machine named at once (`reach`: `true` answered over its connection, the route's hop made sure of first), and a
+machine stopped or not answering is said, with the line that signs it in later, and failed at the end. Then, one machine
+after another, never two `attend` calls at once, each provider asked (`--only`'s one, else every one built, in today's
+order: Claude, GitHub, Tailscale) reads that machine's state, nothing changed, and says it with NEXT STEPS's line; where
+the provider's `wanted` says a sign-in is wanted there, from that machine's facts alone (`Facts`: each provider's state
+read and how its sign-in ended, kept per machine, never one fact for the run, so that GitHub's and Tailscale's decide
+from Claude's skip or answer on that machine), and a person can answer (a terminal, as `runs/ask.py`'s `terminal`
+decides before the run draws, or the agents' `--attended`), its `attend` signs it in, saying each end itself; with
+nobody to answer it asks nothing and starts nothing, and the state's line stays for NEXT STEPS. A failure, of a read or
+an `attend`, is caught, said with the line that retries it and kept; the run goes on to the machine's next sign-in and
+the next machine. A person's Ctrl-C at a prompt stops the run: no machine's turn begins after it and no work after the
+sign-ins runs. Once the last prompt is answered the route's hop is made sure of again, and each provider's `after` runs
+the work a sign-in leads to on every machine it signed in, at once: Claude's is Remote Control's step
+(`guest/layer2/remote_control.py`), whose failure is said with the `aw deploy <name> --tags claude_code` line that
+starts it. Each machine's end comes last: failed where anything of it failed, every failure in its why, so that `login`
+exits 2 (EXITS' failed) only once every machine had every turn. `queue(..., in_deploy=True)` is the same queue for
+`deploy` (card G10 composes it), which raises only the work after a sign-in, never a failed sign-in or a machine not
+reached. `aw login` with no name reads every machine the pool holds at once, nothing asked or started, and fails only
+a machine it could not reach; it takes no lock (16.8). A provider is `Provider`'s shape, its `name` the value of
+`--only` and its NEXT STEPS matter: `state(target)`, `wanted(target, facts)`, `attend(target)` and `after(targets)`;
+`--only github` and `--only tailscale` are refused, naming cards G12a and G12b, until those add theirs. Claude's state
+is `claude auth status` and settings.json as Remote Control's step reads them (`auth`, `in_the_way`): not installed,
+with the line that installs it; signed out, wanted unless the vault's Anthropic API key makes it needless; signed in,
+said with the account and whether Remote Control can use it. Its `attend` is `guest/signin/claude.py`'s `start` and
+`attend` (16.10). Each named VM is held by `claims.stand_back` first, as above.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of

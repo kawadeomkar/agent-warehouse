@@ -9,10 +9,10 @@ provision that starts a stopped VM writing its line and clearing it, the default
 and leaving it in place, machine_claims: refuse standing back with nothing sent, the line the refusal prints run as
 printed taking it over, each --set it leaves out named, and --take-over putting this run's line in its place and
 clearing it; a run's end leaving a line another computer took over; two computers beginning at once, under either rule;
-destroy and code standing back under refuse, with --host too, and going on past it with --take-over, and destroy meeting
-a line put while its question waited or while it stopped the VM, that VM's line naming it alone, which runs as printed
-once a sibling is deleted, and saying a line it met twice once; status saying
-another computer's run, and none of this computer's own."""
+destroy, code and login standing back under refuse, with --host too, and going on past it with --take-over, and
+destroy meeting a line put while its question waited or while it stopped the VM, that VM's line naming it alone, which
+runs as printed once a sibling is deleted, and saying a line it met twice once; status saying another computer's run,
+and none of this computer's own."""
 
 from __future__ import annotations
 
@@ -433,6 +433,27 @@ def test_code_stands_back_under_refuse_and_goes_on_past_with_take_over(made, tmp
     said = _said(_run(made, [*words, "--set", "machine_claims=refuse"]))
     assert f"{theirs.said()} is recorded on it, and --take-over goes on past it" in said
     assert "is stopped, so there is nothing to connect to" in said and made.record(FIRST).job == theirs.line()
+
+
+def test_login_stands_back_under_refuse_and_goes_on_past_with_take_over(made, tmp_path) -> None:
+    """login writes no line, but a named machine another computer's run is on stands it back under refuse, that
+    machine failed, nothing reached; its printed line, with --take-over, goes on past it (card G12)."""
+    _stopped_vm(made)
+    theirs = _theirs(made, tmp_path)
+    refuse = ["--set", "machine_claims=refuse"]
+    ran = _run(made, ["login", "delta", "--only", "claude", *refuse])
+    _ok(ran, 2)
+    said = _said(ran)
+    assert f"delta: {theirs.said()} is recorded on it, and machine_claims is refuse, so this run stands back" in said
+    assert "delta is stopped" not in said, said
+    [printed] = set(re.findall(r"left the line behind, (aw login \S.*?) takes it over", said))
+    words = shlex.split(printed)[1:]
+    assert words == ["login", "delta", "--only", "claude", "--take-over"], words
+    ran = _run(made, [*words, *refuse])
+    _ok(ran, 2)
+    said = _said(ran)
+    assert f"{theirs.said()} is recorded on it, and --take-over goes on past it" in said, said
+    assert "is stopped, so it was not signed in" in said and made.record(FIRST).job == theirs.line(), said
 
 
 def test_a_line_of_this_computer_s_own_is_replaced_and_never_stood_back_from(made, tmp_path) -> None:

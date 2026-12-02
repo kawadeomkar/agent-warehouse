@@ -1163,7 +1163,7 @@ def test_attended_before_the_verb_makes_a_run_attended_and_an_exported_one_does_
 def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
     # At a terminal nothing is asked of a run that names no stage where its names go: it reaches the dispatch, and
     # what the sign-ins do there is theirs (G12).
-    # deploy is built (card G3), and refused here for want of a fleet; login is not built yet.
+    # deploy and login are built (cards G3 and G12), and refused here for want of a fleet.
     reached = NO_FLEET if VERBS[args[0]].handler else dispatch.not_built(VERBS[args[0]])
     rc, output = aw_at_a_terminal(*args, home=home, size=WINDOW, timeout=60)
     said = output.decode(errors="replace")

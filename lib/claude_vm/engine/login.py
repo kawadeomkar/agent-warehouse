@@ -1,0 +1,534 @@
+"""`login`, the sign-in queue (card G12; docs/architecture/engine.md §16.4): each machine reached, then signed in to
+each provider asked, in today's order, one machine after another, the work after the sign-ins run for every machine
+once the last prompt is answered; with no name, how every machine is signed in, read at once. A provider is
+`Provider`'s shape; Claude's is engine/signin_claude.py. A failure is said in its turn and raised at the end, but
+inside deploy (`queue(..., in_deploy=True)`), which raises only the work after a sign-in."""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+from ..fleet import hosts, overrides, paths, sealed
+from ..guest import remote
+from ..guest.layer2 import step
+from ..hosts import model
+from ..pve.answers import ProxmoxError
+from ..runs.stages import DEPLOY, Declared, Stage
+from ..schema import printer
+from ..schema.printer import said
+from ..schema.words import EXITS, Line
+from ..ssh import runner
+from ..text import one_line
+from ..vendors.transport import TransportError
+from . import claims, fleet, report, routes
+from .configure import SUDO, settings_of
+
+if TYPE_CHECKING:
+    from ..runs.attached import Context
+
+PROGRAM_ROOT = Path(__file__).resolve().parents[3]
+ORDER = ("claude", "github", "tailscale")
+NOT_YET = {"github": "G12a", "tailscale": "G12b"}
+STAGE = "sign-in"
+FINISH = "finish"
+DECLARED = Declared(
+    "login", (next(stage for stage in DEPLOY.stages if stage.key == STAGE), Stage(FINISH, "finish", quiet=True))
+)
+QUICK = runner.Limits(seconds=30.0, silent=None)
+SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED = "signed in", "skipped", "failed", "not wanted", "stopped"
+ENDS = (SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED)
+NOT_BUILT = "error: {line} is not built yet (card {card} builds it)"
+UNREACHED = "{name} could not be reached, so it was not signed in: {why} {line} signs it in later."
+STOPPED_VM = "{name} is stopped, so it was not signed in: {line} starts it and configures it, then {login} signs it in."
+BROKE = "{name}: the {provider} sign-in failed: {why} {line} signs it in later."
+NOT_BEGUN = "not begun: the run is stopping"
+
+
+@dataclasses.dataclass(frozen=True)
+class State:
+    """What a provider read of one machine's sign-in: whether a sign-in is wanted there, the sentence that says how it
+    is signed in, and NEXT STEPS's line ("" where nothing is left)."""
+
+    wanted: bool
+    said: str
+    left: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
+class Ended:
+    """How a provider's sign-in of one machine ended: one of ENDS, and why where it failed. The provider said it."""
+
+    end: str
+    why: str = ""
+
+
+@dataclasses.dataclass
+class Facts:
+    """One machine's facts in one run, by provider's name: the state each read there, and how each sign-in ended."""
+
+    states: dict[str, State] = dataclasses.field(default_factory=dict)
+    ended: dict[str, str] = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(eq=False)
+class Target:
+    """One machine of the queue: its name, its key (identity), the step Context its providers reach it through, the
+    run (runs/attached.py's Context, which asks), the host's flag of its lines, and the agents' word that someone is at
+    the screen (attended)."""
+
+    name: str
+    key: str
+    ctx: step.Context
+    run: Context
+    host_flag: str
+    attended: bool = False
+
+
+class Provider(Protocol):
+    """A sign-in of the queue (§16.4): name, --only's value and its NEXT STEPS matter; state reads one machine, nothing
+    changed; wanted decides from that machine's facts alone; attend signs it in, saying each end itself; after runs
+    the work a sign-in leads to on every machine signed in, at once, giving each failure's sentence by key, said."""
+
+    name: str
+
+    async def state(self, target: Target) -> State: ...
+
+    def wanted(self, target: Target, facts: Facts) -> bool: ...
+
+    async def attend(self, target: Target) -> Ended: ...
+
+    async def after(self, targets: Sequence[Target]) -> dict[str, str]: ...
+
+
+def providers(only: str | None) -> tuple[Provider, ...]:
+    """The providers a run signs in to, in today's order: --only's one, or every one built."""
+    from . import signin_claude
+
+    built: dict[str, Provider] = {signin_claude.NAME: signin_claude.Claude()}
+    return tuple(built[name] for name in ORDER if name in built and only in (None, name))
+
+
+@dataclasses.dataclass(eq=False)
+class Queue:
+    """One run's queue: the run, its route, the providers asked, whether a sign-in may prompt (names given, or deploy)
+    and a person can answer one, and inside deploy; each machine's facts and its failures, by key."""
+
+    run: Context
+    route: routes.Route
+    asked: tuple[Provider, ...]
+    prompts: bool
+    answers: bool
+    in_deploy: bool = False
+    facts: dict[str, Facts] = dataclasses.field(default_factory=dict)
+    failed: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    late: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+
+    def _failed(self, target: Target, sentence: str, *, after: bool = False) -> None:
+        (self.late if after else self.failed).setdefault(target.key, []).append(one_line(sentence, None))
+
+    async def _read(self, target: Target, provider: Provider) -> State | None:
+        """provider's state of target read and said, kept in its facts; None, said and failed, where it broke."""
+        key = target.key
+        try:
+            state = await provider.state(target)
+        except Exception as error:
+            self._broke(target, provider, error)
+            return None
+        self.facts.setdefault(key, Facts()).states[provider.name] = state
+        report.say(self.run, key, provider.name, state.said, state.left)
+        return state
+
+    def _broke(self, target: Target, provider: Provider, error: Exception) -> None:
+        line = Line("login", {"names": [target.name], "only": provider.name}, host_flag=target.host_flag)
+        why = one_line(str(error), None) or type(error).__name__
+        sentence = said(BROKE, {"name": target.name, "provider": provider.name, "why": full_stop(why), "line": line})
+        report.say(self.run, target.key, provider.name, sentence, _line(line))
+        self._failed(target, sentence)
+        self.facts.setdefault(target.key, Facts()).ended[provider.name] = FAILED
+
+    def _step(self, target: Target, provider: Provider, outcome: str | None = None, why: str = "") -> None:
+        extra: dict[str, object] = {"stage": STAGE}
+        if outcome is not None:
+            extra["outcome"] = outcome
+        if why:
+            extra["why"] = why
+        self.run.emit("step", target.key, provider.name, **extra)
+
+    async def _turn(self, target: Target, provider: Provider) -> None:
+        """target's sign-in to provider: its state read and said, then, wanted and answerable, attended; a stop at its
+        prompt (a person's Ctrl-C) ends it stopped."""
+        import asyncio
+
+        self._step(target, provider)
+        state = await self._read(target, provider)
+        facts = self.facts.setdefault(target.key, Facts())
+        if state is None:
+            self._step(target, provider, "failed", "its state could not be read")
+            return
+        if not (self.prompts and provider.wanted(target, facts)):
+            facts.ended[provider.name] = NOT_WANTED
+            self._step(target, provider, "done")
+            return
+        if not self.answers:
+            facts.ended[provider.name] = SKIPPED
+            self._step(target, provider, "skipped", "nobody to ask")
+            return
+        try:
+            ended = await provider.attend(target)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if not self.run.cancelled.is_set() or (task is not None and task.cancelling()):
+                raise
+            ended = Ended(STOPPED)
+        except Exception as error:
+            self._broke(target, provider, error)
+            self._step(target, provider, "failed", "the sign-in broke")
+            return
+        facts.ended[provider.name] = ended.end
+        if ended.end == FAILED:
+            self._failed(target, ended.why)
+            self._step(target, provider, "failed", ended.why)
+        elif ended.end == SIGNED_IN:
+            self._step(target, provider, "done")
+        else:
+            self._step(target, provider, "skipped", ended.end)
+
+    async def sign_in(self, targets: Sequence[Target]) -> None:
+        """Each of targets in turn, each provider asked in its order, one attend at a time; then each provider's work
+        after its sign-ins, for every machine it signed in, at once. A run that stops ends the turns and does no work
+        after them."""
+        for target in targets:
+            if self.run.cancelled.is_set():
+                return
+            await self.route.ready()
+            for provider in self.asked:
+                if self.run.cancelled.is_set():
+                    return
+                await self._turn(target, provider)
+        if self.run.cancelled.is_set():
+            return
+        await self.route.ready()
+        for provider in self.asked:
+            done = [each for each in targets if self._ended(each, provider) == SIGNED_IN]
+            if not done:
+                continue
+            for key, sentence in (await provider.after(done)).items():
+                if sentence:
+                    self.late.setdefault(key, []).append(one_line(sentence, None))
+
+    async def report(self, targets: Sequence[Target]) -> None:
+        """How every one of targets is signed in to each provider asked, read at once: nothing asked or started."""
+        import asyncio
+
+        async def one(target: Target) -> None:
+            for provider in self.asked:
+                self._step(target, provider)
+                state = await self._read(target, provider)
+                self._step(target, provider, "done" if state is not None else "failed")
+
+        async with asyncio.TaskGroup() as group:
+            for target in targets:
+                group.create_task(one(target))
+
+    def _ended(self, target: Target, provider: Provider) -> str:
+        return self.facts.get(target.key, Facts()).ended.get(provider.name, "")
+
+    def raised(self) -> dict[str, list[str]]:
+        """Each machine's failures to raise at the end, by key: the work after a sign-in's always, the sign-ins' own
+        and a machine not reached but inside deploy."""
+        keys = dict.fromkeys([*self.failed, *self.late])
+        return {
+            key: [*([] if self.in_deploy else self.failed.get(key, [])), *self.late.get(key, [])]
+            for key in keys
+            if self.late.get(key) or not self.in_deploy
+        }
+
+
+def full_stop(text: str) -> str:
+    """text ending its sentence."""
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def _line(line: Line) -> str:
+    return printer.line(line.verb, dict(line.values), refused=False, host_flag=line.host_flag)
+
+
+def _again(name: str, only: str | None, host_flag: str) -> Line:
+    return Line("login", {"names": [name], **({"only": only} if only else {})}, host_flag=host_flag)
+
+
+async def reach(
+    run: Context, host: fleet.Host, route: routes.Route, found: Sequence[fleet.Target], only: str | None, matter: str
+) -> tuple[list[tuple[fleet.Target, runner.Target]], dict[str, str]]:
+    """Each of found reached at once, `true` answered over its connection: those reached, with their runner Target,
+    and the sentence of each that was not (stopped, or no answer), by key, said under matter with NEXT STEPS's line."""
+    import asyncio
+
+    failed: dict[str, str] = {}
+    await route.ready()
+    running = [target for target in found if target.running and target.address]
+    for target in found:
+        if target not in running:
+            values = {"names": [target.name], "only": "configure", "start": True}
+            start = Line("deploy", values, host_flag=host.host_flag)
+            login = _again(target.name, only, host.host_flag)
+            sentence = said(STOPPED_VM, {"name": target.name, "line": start, "login": login})
+            report.say(run, target.identity, matter, sentence, _line(start))
+            failed[target.identity] = sentence
+    made = await route.targets(running) if running else ()
+
+    async def one(target: fleet.Target, reached: runner.Target) -> str:
+        master = await route.ensure(reached)
+        if master is not None and not master.ok:
+            return master.said or "its connection did not open"
+        result = await runner.run(run.job, reached, ["true"], None, QUICK, dict(host.environ))
+        if isinstance(result, runner.Done) and result.status == 0:
+            return ""
+        return getattr(result, "said", "") or "it did not answer"
+
+    whys = await asyncio.gather(*(one(target, reached) for target, reached in zip(running, made, strict=True)))
+    kept: list[tuple[fleet.Target, runner.Target]] = []
+    for target, reached, why in zip(running, made, whys, strict=True):
+        if not why:
+            kept.append((target, reached))
+            continue
+        line = _again(target.name, only, host.host_flag)
+        sentence = said(UNREACHED, {"name": target.name, "why": full_stop(one_line(why, 300)), "line": line})
+        report.say(run, target.identity, matter, sentence, _line(line))
+        failed[target.identity] = sentence
+    return kept, failed
+
+
+def targets(
+    run: Context, host: fleet.Host, reached: Sequence[tuple[fleet.Target, runner.Target]], attended: bool
+) -> list[Target]:
+    """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of),
+    no sign-in following, as its account, its sudo the machine's own, asking the run's password where it must."""
+    made = []
+    for target, runner_target in reached:
+        settings = {**settings_of(host, target), "claude_code_sign_in_follows": False}
+        password = remote.Password(lambda: host.password)
+        ctx = step.Context(
+            run.job, runner_target, target.identity, settings, dict(host.environ), run.cancelled, None, SUDO, password
+        )
+        made.append(Target(target.name, target.identity, ctx, run, host.host_flag, attended))
+    return made
+
+
+async def queue(
+    run: Context,
+    host: fleet.Host,
+    route: routes.Route,
+    found: Sequence[fleet.Target],
+    only: str | None,
+    *,
+    answers: bool,
+    attended: bool = False,
+    in_deploy: bool = False,
+) -> dict[str, list[str]]:
+    """found reached, then signed in, one machine after another (Queue.sign_in), to only's provider or every one built:
+    the run's queue, and deploy's (in_deploy). Each machine's failures to raise, by key (Queue.raised); a machine not
+    reached among them. answers: a person can answer a prompt (a terminal, or attended)."""
+    asked = providers(only)
+    signing = Queue(run, route, asked, True, answers, in_deploy)
+    matter = asked[0].name if asked else ORDER[0]
+    reached, unreached = await reach(run, host, route, found, only, matter)
+    for key, sentence in unreached.items():
+        signing.failed.setdefault(key, []).append(one_line(sentence, None))
+    await signing.sign_in(targets(run, host, reached, attended))
+    return signing.raised()
+
+
+@dataclasses.dataclass(frozen=True)
+class Asked:
+    """What a login run asks: the names, the one sign-in (None: all), --take-over, the settings its --set gave by name,
+    whether a person can answer a prompt and whether the agents' server says one is at the screen."""
+
+    names: tuple[str, ...]
+    only: str | None
+    take_over: bool
+    given: tuple[str, ...]
+    answers: bool
+    attended: bool
+
+
+def _refused(sentence: str) -> int:
+    print(f"error: {one_line(sentence, None).removeprefix('error: ')}", file=sys.stderr)
+    return EXITS["refused"]
+
+
+def _stood_back(run: Context, host: fleet.Host, asked: Asked, found: Sequence[fleet.Target]) -> dict[str, str]:
+    """Another computer's line on each of found met by machine_claims' rule (claims.stand_back), as code and destroy
+    meet one: said, or the machine refused, nothing sent, with the line that takes it over; those refused, by key."""
+    mine = claims.this(run.job)
+    rule = str(host.values["machine_claims"].value)
+    refused: dict[str, str] = {}
+    for target in found:
+        values = {"only": asked.only} if asked.only else {}
+        line = claims.again("login", values, host.host_flag, names=[target.name])
+        try:
+            met = claims.stand_back(target.name, target.record, mine, rule, asked.take_over, line)
+        except claims.Claimed as claimed:
+            sentence = claims.said(target.name, claimed.met, rule, False, line, writes=False, settings=asked.given)
+            report.say(run, target.identity, "vm", sentence, "")
+            refused[target.identity] = sentence
+            continue
+        if met:
+            report.say(run, target.identity, "vm", met, "")
+    return refused
+
+
+def _ends(run: Context, found: Sequence[fleet.Target], failed: Mapping[str, Sequence[str]], stopped: bool) -> int:
+    """Each machine's end, in found's order: failed with its failures, cancelled where the run stopped, else
+    succeeded. The run's exit status."""
+    status = EXITS["done"]
+    for target in found:
+        key = target.identity
+        run.emit("stage", key, FINISH)
+        if failed.get(key):
+            run.emit("end", key, " ".join(failed[key]), outcome="failed")
+            status = EXITS["failed"] if status == EXITS["done"] else status
+        elif stopped:
+            run.emit("end", key, NOT_BEGUN, outcome="cancelled")
+        else:
+            run.emit("end", key, "", outcome="succeeded")
+    return EXITS["cancelled"] if stopped else status
+
+
+async def signed_in(run: Context, host: fleet.Host, asked: Asked) -> int:
+    """The login run on host: with names, each named stood back from or queued (queue); with none, the report of
+    every machine the fleet owns (Queue.report). The exit status."""
+    import asyncio
+
+    requested = await asyncio.to_thread(fleet.requested, host, asked.names, change=bool(asked.names))
+    for line in requested.said:
+        report.say(run, None, "fleet", line, "")
+    found = list(requested.targets)
+    for target in found:
+        run.emit("stage", target.identity, STAGE, name=target.name)
+    route = await routes.settle(run, host)
+    failed: dict[str, list[str]] = {}
+    try:
+        if asked.names:
+            refused = await asyncio.to_thread(_stood_back, run, host, asked, found)
+            failed.update({key: [sentence] for key, sentence in refused.items()})
+            going = [target for target in found if target.identity not in refused]
+            raised = await queue(run, host, route, going, asked.only, answers=asked.answers, attended=asked.attended)
+        else:
+            raised = await _report(run, host, route, found, asked.only)
+    except asyncio.CancelledError:
+        if not run.cancelled.is_set():
+            raise
+        _ends(run, found, failed, True)
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            raise
+        return EXITS["cancelled"]
+    for key, sentences in raised.items():
+        failed.setdefault(key, []).extend(sentences)
+    return _ends(run, found, failed, run.cancelled.is_set())
+
+
+async def _report(
+    run: Context, host: fleet.Host, route: routes.Route, found: Sequence[fleet.Target], only: str | None
+) -> dict[str, list[str]]:
+    """The bare login's report: every running machine reached and read at once, a stopped one said and passed."""
+    asked = providers(only)
+    signing = Queue(run, route, asked, False, False)
+    matter = asked[0].name if asked else ORDER[0]
+    running = [target for target in found if target.running and target.address]
+    for target in found:
+        if target not in running:
+            report.say(run, target.identity, matter, f"{target.name} is stopped, so its sign-ins were not read.", "")
+    reached, unreached = await reach(run, host, route, running, only, matter)
+    await signing.report(targets(run, host, reached, False))
+    return {key: [one_line(sentence, None)] for key, sentence in unreached.items()}
+
+
+def run(given: Any, **values: object) -> int:
+    """login's handler (words.py's row): --only github and tailscale refused, naming their cards, then the run, under
+    each named machine's lock, or none for the report. The exit status: 0 where every machine was signed in or read, 1
+    for a refusal before the run, 2 where one failed, 130 for a run a person cancelled."""
+    only = str(values.get("only") or "") or None
+    if only in NOT_YET:
+        return _refused(said(NOT_BUILT, {"line": Line("login", {"only": only}, host_flag=""), "card": NOT_YET[only]}))
+    environ = dict(os.environ)
+    asked_names = values.get("names") or ()
+    assert isinstance(asked_names, (list, tuple))
+    names = tuple(str(name) for name in asked_names)
+    words = tuple(str(word) for word in getattr(given, "set", ()) or ())
+    try:
+        home = paths.home(PROGRAM_ROOT, environ)
+        layout = hosts.Layout(home, environ)
+        reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
+        many = layout.many()
+        for note in reached.notes:
+            print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
+        given_values = overrides.run_values(words, secrets=(), environ=environ)
+        settings = overrides.resolve(home, reached.host.name, given_values, environ=environ)
+    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+        return _refused(str(error))
+
+    from .. import runs
+    from ..runs import ask, detached, live, locks, textlog
+
+    host_name = reached.host.name
+    away = getattr(given, "detached_run", False) is True
+    starter = detached.starter() if away else {"kind": "terminal"}
+    attended = getattr(given, "attended", False) is True
+    asked = Asked(
+        names,
+        only,
+        values.get("take_over") is True,
+        claims.given({"set": list(words)}),
+        ask.terminal() is not None or attended,
+        attended,
+    )
+    verbosity = getattr(given, "verbosity", 0)
+    flag = None if values.get("host") else host_name if many else ""
+    title = printer.line("login", values, refused=True, host_flag=flag)
+
+    async def body(ctx: Context) -> int:
+        import asyncio
+
+        live.Live(
+            ctx.job,
+            DECLARED,
+            verbosity=verbosity if isinstance(verbosity, int) else 0,
+            cancelled=ctx.cancelled,
+            title=title,
+            host=host_name,
+        )
+        try:
+            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ)
+        except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+            return _refused(fleet.sentence(error))
+        with host:
+            try:
+                return await signed_in(ctx, host, asked)
+            except (fleet.Refused, routes.Refused) as error:
+                return _refused(getattr(error, "sentence", None) or str(error))
+            except (ProxmoxError, TransportError) as error:
+                return _refused(f"{host.name} could not be read: {fleet.sentence(error)}")
+
+    draft = runs.Draft(
+        paths.jobs_dir(home),
+        "login",
+        title,
+        host_name,
+        [],
+        starter,
+        True,
+        inputs={"names": list(names)},
+        values=values,
+        lock_machines=[(host_name, name) for name in names],
+        lock_policy=locks.policy_of(str(settings["run_lock"].value)),
+        logs=textlog.logs(home, given),
+        detached_limit=detached.limit_of(settings["run_detached_limit"].value),
+    )
+    return runs.run(draft, body)

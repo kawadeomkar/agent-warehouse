@@ -176,6 +176,47 @@ def eligible(status: Mapping[str, object], blocked: list[str]) -> bool:
     )
 
 
+async def auth(ctx: Context) -> tuple[str, Mapping[str, object]]:
+    """Claude Code's binary on ctx's machine as its account ("" where there is none) and what `claude auth status` said
+    of its login ({} where it said nothing readable), nothing changed. Failed where they could not be read."""
+    method = ctx.settings.get("claude_code_install_method", OPTIONS["claude_code_install_method"])
+    found = await ctx.run(_sh(AUTH, str(method)), limits=QUICK)
+    said = list(found.lines) if isinstance(found, runner.Done) and found.status == 0 else []
+    if not said or not said[0].startswith("bin "):
+        raise Failed(f"Claude Code's login could not be read on the machine: {_failure(found)}")
+    binary = said[0].removeprefix("bin ").strip()
+    if not binary:
+        return "", {}
+    ended = said[-1] if len(said) > 1 and said[-1].startswith("status ") else "status ?"
+    answer = "\n".join(said[1:-1]).strip()
+    status: Mapping[str, object] = {}
+    if ended == "status 0" and answer.startswith("{"):
+        try:
+            parsed = json.loads(answer)
+        except ValueError:
+            parsed = None
+        status = parsed if isinstance(parsed, dict) else {}
+    return _one_line("Claude Code's binary", binary), status
+
+
+async def in_the_way(ctx: Context) -> list[str]:
+    """What in the account's ~/.claude/settings.json disables Remote Control (blockers), read on ctx's machine, nothing
+    changed. Failed where the file is no JSON object."""
+    settings = await claude_settings.read_file(ctx, claude_settings.SETTINGS, claude_settings.SETTINGS_MODE)
+    on_disk: object = {}
+    if settings.there and settings.content.strip():
+        try:
+            on_disk = json.loads(settings.content)
+        except ValueError:
+            on_disk = None
+    if not isinstance(on_disk, dict):
+        raise Failed(
+            f"~/{claude_settings.SETTINGS} on the machine is not a JSON object: fix the file or move it aside, then"
+            " re-run"
+        )
+    return blockers(on_disk)
+
+
 def render(template: str, values: Mapping[str, object]) -> str:
     """A unit's template rendered as Ansible's template module renders it: trim_blocks, the trailing newline kept,
     systemd_arg the filter the role's plugin gives (lib/claude_vm/text.py)."""
@@ -358,44 +399,13 @@ class RemoteControl:
         title = _one_line("claude_code_remote_control_name", self._setting(ctx, "claude_code_remote_control_name"))
         mode = self._setting(ctx, "claude_code_remote_control_permission_mode")
         mode = _one_line("claude_code_remote_control_permission_mode", mode)
-        method = self._setting(ctx, "claude_code_install_method")
-
-        # Claude Code's binary and its login.
-        auth = await ctx.run(_sh(AUTH, str(method)), limits=QUICK)
-        said = list(auth.lines) if isinstance(auth, runner.Done) and auth.status == 0 else []
-        if not said or not said[0].startswith("bin "):
-            raise Failed(f"Claude Code's login could not be read on the machine: {_failure(auth)}")
-        binary = said[0].removeprefix("bin ").strip()
+        binary, status = await auth(ctx)
         if not binary:
             raise Failed(
                 f"`claude` is not on {account}'s PATH, so no systemd unit can start it: Claude Code's install"
                 " (claude-install) puts it there"
             )
-        binary = _one_line("Claude Code's binary", binary)
-        ended = said[-1] if len(said) > 1 and said[-1].startswith("status ") else "status ?"
-        answer = "\n".join(said[1:-1]).strip()
-        status: Mapping[str, object] = {}
-        if ended == "status 0" and answer.startswith("{"):
-            try:
-                parsed = json.loads(answer)
-            except ValueError:
-                parsed = None
-            status = parsed if isinstance(parsed, dict) else {}
-
-        # settings.json, and what in it is in the way.
-        settings = await claude_settings.read_file(ctx, claude_settings.SETTINGS, claude_settings.SETTINGS_MODE)
-        on_disk: object = {}
-        if settings.there and settings.content.strip():
-            try:
-                on_disk = json.loads(settings.content)
-            except ValueError:
-                on_disk = None
-        if not isinstance(on_disk, dict):
-            raise Failed(
-                f"~/{claude_settings.SETTINGS} on the machine is not a JSON object: fix the file or move it aside, then"
-                " re-run"
-            )
-        blocked = blockers(on_disk)
+        blocked = await in_the_way(ctx)
         can_start = eligible(status, blocked)
         signed_in = status.get("loggedIn") is True
         bridge = not signed_in and not blocked

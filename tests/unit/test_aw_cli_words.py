@@ -98,7 +98,7 @@ LOCKS_OF = {
     "vault": "words",
     "deploy": "words",
     "code": "machines",
-    "login": "machines",
+    "login": "words",
     "status": "none",
     "settings": "none",
     "destroy": "machines",
@@ -585,7 +585,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
                 given = fate(option.agent, tool)
                 if option.long in refused:
                     why = refused[option.long]
-                    if option.long == "take-over" and name in ("destroy", "code"):
+                    if option.long == "take-over" and name in ("destroy", "code", "login"):
                         why = words.TAKE_OVER_PAST_REFUSED
                     assert given == words.refused(why), (name, option.long)
                 if option.short == "v":
