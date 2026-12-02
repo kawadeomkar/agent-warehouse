@@ -38,8 +38,8 @@ that locks.section waits for:
 A run enters `nextid` outside `template`, never inside it (SECTIONS is in that order): two runs that nested them the
 other way round would each wait for the other, and the sections have no time limit. Two tasks of one run in one section
 go one after the other where either is exclusive, and side by side where both are shared, in one hold, so a clone never
-waits inside `nextid` for another clone of its run. Nor does a task enter exclusively a section it already holds: the
-second entry waits on the first, in the same task, with no limit but the run's stop. The others are each write of the
+waits inside `nextid` for another clone of its run. A task that enters a section it already holds counts in where both
+entries are shared, and otherwise waits on itself, with no limit but the run's stop. The others are each write of the
 managed SSH config and of the known-hosts file, of the overrides and of the vault, under its short lock (locks.short),
 taken by its owner, which is why `settings` and a vault's put take no lock of a run, as today. There is no desk: two
 runs that sign in at once go side by side, since a port held by another run makes Claude's forward fall back to the
