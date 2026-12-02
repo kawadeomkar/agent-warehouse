@@ -281,7 +281,8 @@ def test_a_login_seen_is_written_to_the_record_as_configure_writes_it_and_a_writ
 @pytest.fixture
 def made(home, tmp_path) -> Iterator[Made]:
     """A whole fleet against the fake, as test_aw_configure.py's."""
-    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True)
+    # aw init per test, no worker_fleet (card A49): one test makes a fleet here; a worker's template is an init too
+    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True, None)
 
 
 def test_aw_login_only_tailscale_joins_a_stand_in_vm_by_the_fake_s_page_and_records_the_join(
