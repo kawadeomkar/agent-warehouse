@@ -27,7 +27,7 @@ UNDER = r"/[A-Za-z0-9/_:.?=&%-]+\Z"
 GUIDE = '"Keeping an agent VM off your other devices" in docs/guides/tailscale.md'
 
 
-def _held(ctx: Context) -> tuple[int, bool]:
+def held(ctx: Context) -> tuple[int, bool]:
     timeout, opens = ctx.settings.get("tailscale_login_timeout"), ctx.settings.get("login_desktop")
     if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1:
         raise Failed("tailscale_login_timeout is a whole number of seconds, 1 or more")
@@ -153,7 +153,7 @@ async def attend(ctx: Context) -> bool:
     docstring. Returns whether the machine's Tailscale has had a login or has a sign-in under way, for the record.
     Failed where the settings are not held, or tailscale starts no sign-in or gives no page."""
     want = tailscale.wanted(ctx, keyless=True)
-    timeout, opens = _held(ctx)
+    timeout, opens = held(ctx)
     found = await tailscale.read(ctx, want)
     if not want.chosen or not found.installed:
         _say(ctx, *nothing(want))

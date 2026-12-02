@@ -407,19 +407,14 @@ def test_deploy_s_queue_reaches_and_signs_in_as_login_s_and_raises_no_failed_sig
     assert ran.raised() == {} and ran.failed == {"id-b": ["b: refused"]}
 
 
-def test_only_tailscale_is_refused_naming_the_card_that_builds_it(capsys) -> None:
-    assert login.run(SimpleNamespace(set=()), only="tailscale", names=["alpha"]) == 1
-    said = capsys.readouterr()
-    assert said.err == "error: aw login --only tailscale is not built yet (card G12b builds it)\n", said
-
-
 def test_the_providers_are_today_s_order_of_those_built_or_only_s_one_given_the_run_s_host_and_route() -> None:
     host, route = SimpleNamespace(name="pve"), SimpleNamespace(name="direct")
-    claude, github = login.providers(None, host=host, route=route)
-    assert (claude.name, github.name) == ("claude", "github")
-    assert (claude.host, claude.route, github.host, github.route) == (host, route, host, route)
-    assert [each.name for each in login.providers("github", host=None, route=None)] == ["github"]
-    assert list(login.ORDER) == ["claude", "github", "tailscale"] and set(login.NOT_YET) == {"tailscale"}
+    built = login.providers(None, host=host, route=route)
+    assert [each.name for each in built] == ["claude", "github", "tailscale"]
+    assert all((each.host, each.route) == (host, route) for each in built)
+    for only in ("claude", "github", "tailscale"):
+        assert [each.name for each in login.providers(only, host=None, route=None)] == [only]
+    assert list(login.ORDER) == ["claude", "github", "tailscale"] and login.NOT_YET == {}
 
 
 def test_the_agents_tool_refuses_take_over_which_is_the_person_s_at_a_terminal() -> None:
