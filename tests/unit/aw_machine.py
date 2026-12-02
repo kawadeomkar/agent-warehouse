@@ -29,9 +29,10 @@
   SIGQUIT and SIGTERM, as ssh's client loop does; and records the session by its leader's pid in the test's stand-ins
   folder (aw_kit.SESSIONS), where `left(machine)` finds what still runs and engine_guard ends it once the test ends
   (aw_kit.end_sessions). -O check and -O stop answer as a live master would; a forward (-L) is recorded and never
-  opened. A ProxyCommand other than none, the first given, is run as ssh runs one before the key is checked, its
-  %-tokens expanded, its standard error ssh's own, and the connection goes on only where it answers as an SSH server
-  first does. ssh -G is answered by
+  opened, but one with ExitOnForwardFailure=yes whose bind address `forward_held(machine, address)` named fails at
+  once, 255, as ssh fails at a port held there. A ProxyCommand other than none, the first given, is run as ssh runs one
+  before the key is checked, its %-tokens expanded, its standard error ssh's own, and the connection goes on only where
+  it answers as an SSH server first does. ssh -G is answered by
   this computer's own ssh, by its path, given the test's own configuration (-F with HOME's .ssh/config, or /dev/null,
   where the line gives no -F), which dials nothing and reads nothing of the developer's - after the seconds a file
   slow-G beside it holds, or ended by a signal where a file killed-G is there, as a person's Match exec may make it; it
@@ -809,6 +810,19 @@ if by_path or default_path:
     log(calls, "refused: this computer's own sudo")
     said("stand-in ssh: refused: the command names a sudo by its path, or command -p, which would be this computer's"
          " own and run as root on it: a stand-in machine's sudo is the one its PATH finds", 255)
+# A port held on this computer at a forward's bind address (forward_held()): ssh, with ExitOnForwardFailure, fails as it
+# binds, at once, in its own words.
+forward_held = os.path.join(machine["directory"], "forward-held")
+if valued.get("L") and os.path.exists(forward_held) and (first(options, "exitonforwardfailure") or "").lower() == "yes":
+    with open(forward_held) as kept:
+        taken = kept.read().strip()
+    for spec in valued["L"]:
+        bind, _, rest = spec[1:].partition("]:") if spec.startswith("[") else spec.partition(":")
+        if bind == taken:
+            taken_port = rest.split(":")[0]
+            log(calls, f"refused: a forward's port is held, {spec}")
+            said(f"bind [{taken}]:{taken_port}: Address already in use\r\nchannel_setup_fwd_listener_tcpip: cannot"
+                 f" listen to port: {taken_port}\r\nCould not request local forwarding.", 255)
 log(calls, "forward, never opened" if valued.get("L") else "ran")
 env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["home"]}
 # The home's .bashrc read first, where it has one, as Debian's and Ubuntu's bash reads it for a command sshd runs: what
@@ -1168,6 +1182,14 @@ def hop(
         made = dataclasses.replace(made, address=LOOPBACK)
     hop_modes(made, login=login, forward=forward)
     return made
+
+
+def forward_held(made: Machine, address: str) -> None:
+    """A port held on this computer at address, 127.0.0.1 or ::1: a forward to made that binds it there fails as ssh
+    with ExitOnForwardFailure fails at once, 255, in ssh's words."""
+    if address not in ("127.0.0.1", "::1"):
+        pytest.fail(f"a forward binds 127.0.0.1 or ::1 here: {address!r}")
+    (made.directory / "forward-held").write_text(address)
 
 
 def hop_modes(made: Machine, *, login: str | None = None, forward: str | None = None) -> None:

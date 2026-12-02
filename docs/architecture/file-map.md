@@ -358,7 +358,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   machine's Claude Code sessions exists only there, its tar received under bounds;
                                   image.py, what a golden image carries: its build's steps, the generalise play and its
                                   key; signin/tailscale.py, Tailscale's web login, one up an attempt, its page read once;
-                                  signin/claude.py, Claude Code's, claude auth login held as the run's ssh child;
+                                  signin/claude.py, Claude Code's, claude auth login held as the run's ssh child,
+                                  and the person's part at this computer; signin/forward.py, its callback forwarded
+                                  from this computer;
                                   helper/basic.py, the helper's stand-in of Ansible's AnsibleModule, by which today's session
                                   modules run by their own main
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here
