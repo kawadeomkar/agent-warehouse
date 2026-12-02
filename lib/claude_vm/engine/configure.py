@@ -43,8 +43,8 @@ never written, until F28.
 7. The VM user's real home read from the password database through the runner (`getent passwd`), and the workspace
    made from it as every other reader makes it (sessions.projects_dir): the outcome G8's alias is written from, given
    only for a VM that succeeded.
-8. The record written where it changes (record.write, under its Owned), else nothing is sent; then the alias, where
-   claude_ssh_config is on.
+8. The record written where it changes (record_joined's record.write, under its Owned), else nothing is sent; then
+   the alias, where claude_ssh_config is on.
 
 A step that fails fails its VM alone, and the others go on; a route that cannot be used stops the run (routes.Unusable).
 Before the machines are reached side by side, the hop's shared connection is made sure of again (Route.ready). The
@@ -78,6 +78,8 @@ from . import aliases, claims, fleet, record, report, routes
 
 if TYPE_CHECKING:
     from ..guest.layer2 import step as steps
+    from ..pve.client import Proxmox
+    from ..pve.ownership import Owned
     from ..runs import job as jobs
     from ..runs.attached import Context
 
@@ -221,6 +223,28 @@ def joined(target: fleet.Target, seen: bool) -> tuple[str, ...]:
 def kept_joined(now: record.Record, vpns: Sequence[str]) -> tuple[str, ...]:
     """The VPNs now's record names with vpns, joined's, added after its own: the record's join field."""
     return tuple(dict.fromkeys((*now.joined, *vpns)))
+
+
+def record_joined(
+    client: Proxmox, owned: Owned, vpns: Sequence[str], *, stage: str | None = None, keyed: bool = False
+) -> None:
+    """owned's record with vpns, joined's, added to its join field (kept_joined), and stage and keyed where given
+    (configure's), in one record.write, nothing sent where it already says so: the one writer of the join field, which
+    configure and Tailscale's sign-in (engine/signin_tailscale.py) call. record.write's errors raised."""
+
+    def change(now: record.Record | None) -> record.Record | None:
+        if now is None:
+            return None
+        # The converged digest stays empty, and so unwritten: F28 makes one.
+        new = dataclasses.replace(
+            now,
+            joined=kept_joined(now, vpns),
+            stage=now.stage if stage is None else stage,
+            keyed=now.keyed or keyed,
+        )
+        return None if new == now else new
+
+    record.write(client, owned, change)
 
 
 def stage_after(ran: Sequence[str]) -> str | None:
@@ -728,17 +752,7 @@ class Configuring:
     async def _record(self, stage: str, vpns: tuple[str, ...]) -> None:
         owned = self.target.owned
         assert owned is not None
-
-        def change(now: record.Record | None) -> record.Record | None:
-            if now is None:
-                return None
-            # The converged digest stays empty, and so unwritten: F28 makes one.
-            kept = kept_joined(now, vpns)
-            if (now.stage, now.keyed, now.joined) == (stage, True, kept):
-                return None
-            return dataclasses.replace(now, stage=stage, keyed=True, joined=kept)
-
-        await self.call(record.write, self.host.client, owned, change)
+        await self.call(record_joined, self.host.client, owned, vpns, stage=stage, keyed=True)
         self.stage = stage
 
     async def _alias(self, reached: runner.Target) -> None:
