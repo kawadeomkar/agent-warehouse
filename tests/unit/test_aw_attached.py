@@ -1297,9 +1297,10 @@ def test_a_call_still_in_a_thread_holds_the_process_no_longer_than_the_ladder_ta
         took = time.monotonic() - last
     # The call sleeps for ten minutes: the process waits for the grace where a Ctrl-C once is all, and a step's own end.
     bound = (given.grace if given.sent == (signal.SIGINT,) else 0) + attached.SETTLE
-    assert took < bound, took
-    assert process.returncode == given.status
-    assert _ended_as(jobs_dir, said) == (given.outcome, given.exit, given.why)
+    err = (tmp_path / "err").read_text()
+    assert took < bound, (took, err)
+    assert process.returncode == given.status, err
+    assert _ended_as(jobs_dir, said) == (given.outcome, given.exit, given.why), err
     # The call ran on a daemon thread of the ladder's own, which blocks no signal: a program it started would inherit
     # the mask (review/code/C22.md 1).
     if given.body != "own-pool":
@@ -1753,9 +1754,10 @@ def test_at_a_terminal_the_echo_is_back_after_each_end(way, home, jobs_dir, tmp_
     finally:
         _end_left(tmp_path)
     watched = WATCHED.search(output)
-    assert rc == 0 and watched is not None, output.decode(errors="replace")
-    assert (watched.group(1), int(watched.group(2))) == (b"true", given.status)
-    assert state["said"] is not None and _record(jobs_dir, state["said"])["outcome"] == given.outcome
+    said = output.decode(errors="replace")
+    assert rc == 0 and watched is not None, said
+    assert (watched.group(1), int(watched.group(2))) == (b"true", given.status), said
+    assert state["said"] is not None and _record(jobs_dir, state["said"])["outcome"] == given.outcome, said
     assert left == []
 
 
