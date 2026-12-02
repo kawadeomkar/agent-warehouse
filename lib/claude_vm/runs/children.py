@@ -53,6 +53,7 @@ from claude_vm.schema import patterns
 
 if TYPE_CHECKING:
     import subprocess
+    from asyncio import AbstractEventLoop
     from asyncio.subprocess import Process
 
 # The variable that carries the job's ID into every process a run starts: today's MCP jobs' name. Whatever reads it
@@ -86,6 +87,8 @@ AT_THE_TERMINAL = (signal.SIGTTIN, signal.SIGTTOU)
 PROC_PIDTBSDINFO = 3
 # §16.8
 SSTOP = 4
+# §16.8
+HOLDS_THE_LOOP_AT_A_STOP = sys.platform == "darwin" and (3, 14, 7) <= sys.version_info[:3] <= (3, 14, 9)
 
 # Where each lock the run holds is found: a function of the module that takes it, giving the descriptor that holds
 # each lock with its name. Every module of runs/ that takes a kernel lock has its function here, which a test holds.
@@ -300,6 +303,60 @@ def _stopped_on_macos(pid: int) -> int | None:
     return info.xstatus or None
 
 
+class StopTakingWatcher:
+    """A child watcher for asyncio's loop: a thread for each child waits for its end with waitid(WEXITED | WNOWAIT),
+    takes a stop or a continue that wakes it (waitid(WSTOPPED | WCONTINUED | WNOHANG)) and waits again, then hands the
+    loop the reap of a child that has ended. Installed by `start` where asyncio's own would hold the loop at a stop
+    (§16.8)."""
+
+    def add_child_handler(self, pid: int, callback: Callable[..., object], *args: object) -> None:
+        import asyncio
+        import threading
+
+        loop = asyncio.get_running_loop()
+        thread = threading.Thread(target=self._wait, args=(loop, pid, callback, args), name=f"aw-waitid-{pid}")
+        thread.daemon = True
+        thread.start()
+
+    def _wait(
+        self, loop: AbstractEventLoop, pid: int, callback: Callable[..., object], args: tuple[object, ...]
+    ) -> None:
+        while True:
+            try:
+                seen = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+            except ChildProcessError:
+                break
+            if seen is None or seen.si_code in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
+                break
+            try:
+                os.waitid(os.P_PID, pid, os.WSTOPPED | os.WCONTINUED | os.WNOHANG)
+            except ChildProcessError:
+                break
+        try:
+            loop.call_soon_threadsafe(self._reap, pid, callback, args)
+        except RuntimeError:
+            self._reap(pid, None, args)
+
+    @staticmethod
+    def _reap(pid: int, callback: Callable[..., object] | None, args: tuple[object, ...]) -> None:
+        try:
+            _, status = os.waitpid(pid, 0)
+        except ChildProcessError:
+            returncode = 255
+        else:
+            returncode = os.waitstatus_to_exitcode(status)
+        if callback is not None:
+            callback(pid, returncode, *args)
+
+
+def watching(loop: AbstractEventLoop) -> None:
+    """loop's child watcher made a `StopTakingWatcher` where `HOLDS_THE_LOOP_AT_A_STOP`, once, and where it is asyncio's
+    threaded one; left as it is anywhere else (§16.8)."""
+    found = getattr(loop, "_watcher", None)
+    if HOLDS_THE_LOOP_AT_A_STOP and type(found).__name__ == "_ThreadedChildWatcher":
+        loop._watcher = StopTakingWatcher()  # pyrefly: ignore[missing-attribute]
+
+
 async def start(
     job: jobs.Job,
     argv: Sequence[str],
@@ -348,6 +405,7 @@ async def start(
     handed = [*pass_fds, *(found for found in map(_descriptor, (stdin, stdout, stderr)) if found is not None)]
     _refuse_locks([*handed, *_inherited(stdout, stderr)])
     environment = unmarked(env) if kind == MASTER else {**env, MARKER: job_id}
+    watching(asyncio.get_running_loop())
     process = await asyncio.create_subprocess_exec(
         *words,
         stdin=stdin,
