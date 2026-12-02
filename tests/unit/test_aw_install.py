@@ -9,9 +9,10 @@ release.json, its environment by its real path on --python 3.14, the launcher an
 program's `aw install` brings it to the newest release, or --version's, the release before kept; a tag the running
 release's signers do not allow leaves no folder and the link and the launcher as they were; a run killed between the
 clone and the rename leaves the old release running; a run that holds the fleet's lock refuses it; --from and H15's
-options are refused where they do not apply; aw help prints the table's words alike in the installed program and in
-the clone of its tag, a checkout. After every case nothing is written outside the test's homes, and the
-data folder's vault-key, beside releases/, is byte for byte what it was (review/trim-rulings.md, V2-2).
+options, and --lock in the installed program, are refused where they do not apply; aw help prints the table's words
+alike in the installed program and in the clone of its tag, a checkout. After every case nothing is written outside the
+test's homes, and the data folder's vault-key, beside releases/, is byte for byte what it was (review/trim-rulings.md,
+V2-2).
 """
 
 from __future__ import annotations
@@ -426,6 +427,24 @@ def test_install_is_refused_while_a_run_holds_the_fleet_s_lock_and_fetches_nothi
     assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 1
 
 
+def test_install_lock_in_the_installed_program_is_refused_and_fetches_nothing(world) -> None:
+    """--lock writes uv.lock after a pin is edited, a checkout's (H44): the installed program refuses it before any
+    fetch or lock, where it had fetched and installed the newest release as install alone does."""
+    _installed_first(world)
+    releases = sorted(each.name for each in (world.data / "releases").iterdir())
+    result = _installed(world, "install", "--lock")
+    assert result.returncode == EXITS["refused"], result.stderr
+    sentence = (
+        "error: --lock is a checkout's, which writes uv.lock after a pin is edited: the installed program fetches its"
+        " releases with their own lock, with aw install"
+    )
+    assert result.stderr.splitlines()[-1] == sentence, result.stderr
+    assert sorted(each.name for each in (world.data / "releases").iterdir()) == releases
+    assert not (world.data / "releases" / "v1.1.0").exists()
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 1
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
+
+
 def _in_process(monkeypatch, capsys, root: Path, *words: str) -> tuple[int, list[str]]:
     """aw install with words in this process, its program root root: the status and what it said on standard error."""
     monkeypatch.setattr(install, "PROGRAM_ROOT", root)
@@ -447,6 +466,8 @@ def test_from_and_what_h15_builds_are_refused_where_they_do_not_apply(monkeypatc
         (release, "--from", str(release)): "error: --from is a first install's, in the clone of a release's tag: the"
         " installed program fetches its releases itself, with aw install",
         (release, "--rollback"): "error: --rollback is not built yet (card H15 builds it)",
+        (release, "--lock"): "error: --lock is a checkout's, which writes uv.lock after a pin is edited: the installed"
+        " program fetches its releases with their own lock, with aw install",
         (clone, "--from", str(clone), "--newer", "--rollback"): "error: --newer, --rollback are not built yet (card H15"
         " builds them)",
         (clone, "--from", str(other)): f"error: --from names {other}, which is not the tree of the aw that runs,"

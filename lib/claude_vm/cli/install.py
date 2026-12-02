@@ -58,6 +58,10 @@ NEITHER = (
     " (release.json): {line} has nothing to install"
 )
 NOT_YET = "error: {flags} {are} not built yet (card H15 builds {them})"
+LOCK_INSTALLED = (
+    "error: --lock is a checkout's, which writes uv.lock after a pin is edited: the installed program fetches its"
+    " releases with their own lock, with {line}"
+)
 FROM_INSTALLED = (
     "error: --from is a first install's, in the clone of a release's tag: the installed program fetches its releases"
     " itself, with {line}"
@@ -173,6 +177,8 @@ def installed(run: Any, found: str, **values: object) -> int:
     again = Line("install", {"from_": "."} if first else {})
     if not first and _given(values, "from_"):
         return _refused(said(FROM_INSTALLED, {"line": again}))
+    if not first and _given(values, "lock"):
+        return _refused(said(LOCK_INSTALLED, {"line": again}))
     if first:
         flags = [typed for field, typed in NOT_WITH_FROM.items() if _given(values, field)]
         if flags:
