@@ -83,6 +83,9 @@ REVEALS: dict[str, str] = {
     " standard input and error are a terminal, written on its standard error, and in _copy alone, written to a"
     " clipboard program's standard input under login_desktop: never in an event, a file, a detached run's text log or"
     " a command's words",
+    "lib/claude_vm/guest/signin/__init__.py": "a Claude sign-in's pasted code (card F17), read in pasted alone for the"
+    " space around it, taken off, and wrapped again at once, so that a blank code is no answer: never sent on, written"
+    " or said",
     "lib/claude_vm/guest/layer2/claude_settings.py": "the vault's anthropic_api_key, read in api_key for whether one"
     " is set and in managed alone, where it goes into settings.json's env as today's settings.yml puts it, struck from"
     " every event of the run before the probe reads anything, and sent on the step's standard input alone (write_file)"

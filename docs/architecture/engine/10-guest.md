@@ -843,6 +843,37 @@ cases that are the problem's own against F38's stand-in claude, which, like 2.1.
 on stand-in machines whose `ssh` runs a command as `sshd` does (F39); the tests that need the full page, which the page
 writer gives only through Linux's `/proc`, are skipped elsewhere.
 
+**Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a
+waiting attempt, today's `browser_login.yml` from the page read to the wait, with the run's own Context (`run`) for its
+one question. It reads the run's `vm_name` and `host_flag`, for the line that signs the machine in later, and
+`login_desktop` (`lib/claude_vm/guest/signin/forward.py`'s `ROWS`), each held to its type before anything else, a bad
+value the attempt's failure. With no terminal (`runs/ask.py`'s `terminal()`) and no `--attended`, the agents' server's
+word that someone is at the screen, nothing is asked or forwarded: the attempt is ended and the machine left with its
+NEXT STEPS line. The browser comes back by itself where all of this holds: `login_desktop` on, a full page of Claude's
+whose port a forward takes (1024 to 65535), a browser here to open it (`desktop.py`'s `page_opener`, by the sign-ins'
+`opener`), and the run not itself over SSH (`SSH_CONNECTION`), where the browser would be another computer's. Then
+`forward.hold` makes B3's `forward` ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), a connection of its own
+(`ControlPath=none`) through the machine's route, one `-L` for each loopback family (`127.0.0.1:<port>:127.0.0.1:<port>`
+and `[::1]:<port>:127.0.0.1:<port>`), its far end `timeout <deadline> cat` on a pipe the run holds and never writes, so
+that it ends on both sides the moment the run ends, however it ends (experiment X26); its deadline is the approval's
+seconds and a few, since the attempt fails at those. `ssh` with `ExitOnForwardFailure` exits 255 at once where the port
+is held here on either family, so a forward still up after `SETTLE` seconds is taken as made. The full page is said
+(a `report`, NEXT STEPS's line kept while the machine is signed out), the run's record says it waits (`waiting`, with
+the page), the page is opened as a child meant to outlive the run, and `outcome` waits for claude to end by itself once
+the browser's return reaches its callback, for `claude_code_login_approval_timeout` at most, or until the forward ends;
+the forward is closed (its pipe, then its group) however the wait ends. A forward that fails, or ends while the browser
+is away, is said and falls back to the paste, as does every other case. The paste says the short page (opened here
+under `login_desktop`) and asks `Code:` hidden, through `runs/ask.py`, never `/dev/tty`: the sign-ins' `pasted` takes
+the space around the code off and makes a blank one no answer (it alone reads the code's value here), and the code is
+handed to `complete`, which writes it to claude's standard input; where claude asks for the whole code again, that is
+said and `Code:` asked once more. Enter alone, a blank code or no terminal is the skip: the attempt ended, "no code was
+entered", and the machine's `aw login <name> --only claude` line kept for NEXT STEPS. One Ctrl-C at the question ends
+the run, the attempt with it. Each end is said once: signed in, the line taken back; failed, why with the line. Two
+sign-ins of one run are one machine after another, so no lock is taken for this computer's desk; a port another run
+holds fails this forward, which falls back to the paste. `tests/unit/test_aw_signin_forward.py` holds both paths and
+the skip on stand-in machines, the paste at a pseudo-terminal of the test's own, the forward's endings at a Ctrl-C, the
+run's end and a killed run with nothing left on either side, and the openers as recorders of the test's own.
+
 **A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
 `common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
 listed form, and leave every other line, so the list only adds and a key that is on a machine and not in the list stays.
@@ -966,7 +997,8 @@ as on a VM (experiment X26), and only a wrapper that ends the command's group at
 child's result after B3's `end` is `Unreachable`, as over a VM. The stand-in records each session by its leader's pid
 in the test's stand-ins folder, `left()` names what is still running in a machine's, and the kit ends every process
 left in one once the test ends; `-O check` and `-O stop` answer as a live master would, and a forward is recorded and
-never opened. A `ProxyCommand` other than
+never opened, but one with `ExitOnForwardFailure=yes` that binds the address `forward_held()` named fails at once, 255,
+in `ssh`'s words, as at a port held on this computer. A `ProxyCommand` other than
 `none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, its standard error the
 `ssh`'s own (so what it leaves running holds that, as under OpenSSH), and the connection goes on only where it answers
 as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own

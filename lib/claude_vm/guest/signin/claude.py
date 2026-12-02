@@ -1,6 +1,7 @@
 """Claude Code's sign-in on one machine (docs/architecture/engine.md §16.10): `claude auth login` held as the run's ssh
 child, as the machine's user, inside the wrapper that ends it with its channel; its pages read from what it prints, the
-pasted code written to its standard input, its outcome its exit status and the probe's read of its login. Nothing is
+pasted code written to its standard input, its outcome its exit status and the probe's read of its login; and attend,
+the person's part at this computer: the browser back over forward.py's forward, the paste, or the skip. Nothing is
 written on the machine for a sign-in, and no pid is kept."""
 
 from __future__ import annotations
@@ -16,12 +17,16 @@ from claude_vm import text
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import remote_control
 from claude_vm.guest.layer2.step import Context, Failed
-from claude_vm.guest.signin import wrapped
+from claude_vm.guest.signin import forward, open_page, opener, pasted, wrapped
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 from claude_vm.secret import Secret, struck_all
 from claude_vm.ssh import runner
 
 if TYPE_CHECKING:
     import asyncio
+
+    from claude_vm.runs.attached import Context as Run
 
 # §16.10
 ROWS = ("claude_code_login_args", "claude_code_login_timeout", "claude_code_login_approval_timeout")
@@ -47,6 +52,29 @@ SLICE = 0.5
 GONE = "claude ended the sign-in before a code was given"
 NOT_STARTED = "claude did not start the sign-in"
 NOT_OFFERED = "a page claude printed is not Claude's sign-in page, and is not offered"
+CODE = "Code:"
+MATTER = "claude"
+OPENS = " (the page opens in your browser, if this machine allows it)"
+COMES_BACK = (
+    "{name}: sign Claude Code in at {page}{opens}. Authorise there, and this run carries on by itself once your browser"
+    " comes back, waiting up to {wait}; Ctrl-C ends the whole run."
+)
+WAITS = "Claude Code's sign-in waits for your browser to come back"
+PASTE = (
+    "{name}: sign Claude Code in at {page}{opens}. Authorise there, then paste the code the page shows at the prompt"
+    " below. Enter alone skips this machine."
+)
+FELL_BACK = "{name}: the browser cannot come back here by itself, since {why}, so the code is pasted instead."
+NOT_UP = "the forward of its port from this computer failed: {said}"
+NOT_KEPT = "the forward of its port from this computer ended: {said}"
+AGAIN = "{name}: claude asks for the whole code again: {said}"
+NO_PASTE = "claude gave no page to paste a code from"
+SKIPPED = (
+    "{name}: no code was entered (Enter, or no terminal to ask at), so Claude Code is left signed out there. {login}"
+    " signs it in later."
+)
+SIGNED = "{name}: Claude Code is signed in."
+LATER = "{said} {login} signs it in later."
 
 
 @dataclasses.dataclass(frozen=True)
@@ -393,19 +421,23 @@ async def complete(attempt: Attempt, code: Secret) -> Signin:
     return await attempt._settled()
 
 
-async def outcome(attempt: Attempt) -> Signin:
+async def outcome(attempt: Attempt, *, unless: Callable[[], object] | None = None) -> Signin:
     """The attempt once its child has ended by itself, the browser's return taken by claude's own callback, within
-    claude_code_login_approval_timeout, or the run stopping: `signed_in`, `failed` or `cancelled`; past it, `failed`."""
+    claude_code_login_approval_timeout, or the run stopping: `signed_in`, `failed` or `cancelled`; past it, `failed`.
+    Where unless holds first, the wait is given up and the attempt left `waiting`."""
     if attempt.signin.state != "waiting" or attempt.held is None or attempt.bounds is None:
         return attempt.signin
     approval = attempt.bounds.approval
-    if not await attempt._until(attempt.ended, approval):
+    given_up = unless or (lambda: False)
+    if not await attempt._until(lambda: attempt.ended() or given_up(), approval):
         if attempt.ctx.cancelled.is_set():
             return await end(attempt)
         await attempt._stop()
         machine = attempt.signin.machine
         gone = f"the browser did not come back within {approval} seconds, so Claude Code is left signed out there"
         return await attempt._settled(f"{machine}: {gone}")
+    if not attempt.ended():
+        return attempt.signin
     attempt._sent = True
     return await attempt._settled()
 
@@ -417,3 +449,147 @@ async def end(attempt: Attempt) -> Signin:
         return attempt.signin
     await attempt._stop()
     return await attempt._settled()
+
+
+def _named(ctx: Context) -> tuple[str, Line]:
+    """The machine's name and the line that signs it in later, from the run's vm_name and host_flag."""
+    name, host = ctx.settings.get("vm_name"), ctx.settings.get("host_flag", "")
+    if not isinstance(name, str) or not name or text.plain_text(name) != name or name.splitlines() != [name]:
+        raise Failed("vm_name is the machine's name, one line of plain text")
+    if not isinstance(host, str):
+        raise Failed("host_flag is the host's flag of a line, a str")
+    return name, Line("login", {"names": [name], "only": MATTER}, host_flag=host)
+
+
+def _say(ctx: Context, said: str, login: Line | None) -> None:
+    """said reported of ctx's machine, and NEXT STEPS's line for Claude: login's while it is left signed out, none once
+    login is None."""
+    # §16.10
+    from claude_vm.engine import report
+
+    left = ""
+    if login is not None:
+        left = printer.line(login.verb, dict(login.values), refused=False, host_flag=login.host_flag)
+    report.say(ctx.job, ctx.machine, MATTER, said, left)
+
+
+def _sentence(said: str) -> str:
+    return said if said.endswith((".", "!", "?")) else said + "."
+
+
+def _ended(attempt: Attempt, name: str, login: Line) -> Signin:
+    """The attempt's end said: signed in, NEXT STEPS's line taken back; failed, why and the line kept; a run that stops
+    says nothing here."""
+    found = attempt.signin
+    if found.state == "signed_in":
+        _say(attempt.ctx, SIGNED.format(name=name), None)
+    elif found.state == "failed":
+        _say(attempt.ctx, printer.said(LATER, {"said": _sentence(found.said), "login": login}), login)
+    return found
+
+
+async def _skipped(attempt: Attempt, name: str, login: Line) -> Signin:
+    found = await end(attempt)
+    _say(attempt.ctx, printer.said(SKIPPED, {"name": name, "login": login}), login)
+    return found
+
+
+def _wait_said(seconds: int) -> str:
+    return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
+
+
+def _comes_back(ctx: Context, signin: Signin) -> bool:
+    """Whether the browser may come back by itself: a full page of Claude's with a port a forward takes, a browser here
+    to open it, and the run not itself over SSH, where the browser would be another computer's."""
+    port = signin.port
+    reachable = signin.full_page and port is not None and forward.LOWEST <= port <= 65535
+    return bool(reachable and not ctx.env.get("SSH_CONNECTION") and opener(signin.full_page, ctx.env))
+
+
+async def _over_forward(attempt: Attempt, name: str, login: Line) -> str:
+    """The browser brought back over the forward, the attempt's end said; why not, where it was not and the attempt
+    still waits for a paste."""
+    ctx, signin, bound = attempt.ctx, attempt.signin, attempt.bounds
+    assert bound is not None and signin.port is not None
+    held, failed = await forward.hold(ctx, signin.port, forward.SETTLE + bound.approval + END_SECONDS)
+    if held is None:
+        if failed is None:
+            await end(attempt)
+            return ""
+        return NOT_UP.format(said=runner_why(failed))
+    try:
+        page = text.plain_text(signin.full_page)
+        _say(ctx, COMES_BACK.format(name=name, page=page, opens=OPENS, wait=_wait_said(bound.approval)), login)
+        ctx.emit("waiting", WAITS, page=page)
+        try:
+            open_page(ctx.job, signin.full_page, ctx.env)
+            await outcome(attempt, unless=lambda: forward.ended(held))
+        finally:
+            ctx.emit("waiting", "")
+    finally:
+        ended = await forward.close(held)
+    if attempt.signin.state == "waiting":
+        return NOT_KEPT.format(said=runner_why(ended))
+    _ended(attempt, name, login)
+    return ""
+
+
+async def _pasted(attempt: Attempt, run: Run, name: str, login: Line, *, opens: bool) -> Signin:
+    """The code read hidden at run's terminal and given to complete, the whole code asked once more where claude asks;
+    Enter alone, a blank code or no terminal is the skip."""
+    import asyncio
+
+    from claude_vm.runs import ask
+
+    ctx, page = attempt.ctx, attempt.signin.page
+    if not page:
+        await attempt._stop()
+        await attempt._settled(f"{ctx.machine}: {NO_PASTE}")
+        return _ended(attempt, name, login)
+    if ask.terminal() is not None:
+        _say(ctx, PASTE.format(name=name, page=text.plain_text(page), opens=OPENS if opens else ""), login)
+        if opens:
+            open_page(ctx.job, page, ctx.env)
+    while attempt.signin.state == "waiting":
+        nothing = Secret("")
+        try:
+            given = await ask.ask(run, CODE, nothing, hidden=True, machine=ctx.machine)
+        except asyncio.CancelledError:
+            await end(attempt)
+            raise
+        code = None if given is nothing or not isinstance(given, Secret) else pasted(given)
+        if code is None:
+            return await _skipped(attempt, name, login)
+        found = await complete(attempt, code)
+        if found.state == "waiting" and found.again:
+            _say(ctx, AGAIN.format(name=name, said=found.said), login)
+        elif found.state == "waiting":
+            await end(attempt)
+    return _ended(attempt, name, login)
+
+
+async def attend(attempt: Attempt, run: Run, *, attended: bool = False) -> Signin:
+    """The waiting attempt signed in at this computer (§16.10): the browser back over forward.py's forward where it can
+    come, else the code read hidden at run's terminal; Enter alone, a blank code, or no terminal and not attended (the
+    agents' server's word that someone is at the screen), the skip. Each end said, NEXT STEPS's line kept while Claude
+    is left signed out; the attempt's last Signin."""
+    from claude_vm.runs import ask
+
+    ctx = attempt.ctx
+    if attempt.signin.state != "waiting" or attempt.held is None or attempt.bounds is None:
+        return attempt.signin
+    try:
+        name, login = _named(ctx)
+        opens = forward.opens(ctx.settings)
+    except Failed as failed:
+        await attempt._stop()
+        return await attempt._settled(f"{ctx.machine}: {failed}")
+    here = ask.terminal() is not None
+    if not here and not attended:
+        return await _skipped(attempt, name, login)
+    if opens and _comes_back(ctx, attempt.signin):
+        why = await _over_forward(attempt, name, login)
+        if attempt.signin.state != "waiting":
+            return attempt.signin
+        _say(ctx, FELL_BACK.format(name=name, why=why), login)
+    return await _pasted(attempt, run, name, login, opens=opens and here)
