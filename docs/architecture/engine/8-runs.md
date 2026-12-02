@@ -299,8 +299,12 @@ terminal can stop. `asking(job)` gives those of them that the terminal has stopp
 child in a group of its own, or of its group (the `ssh` of a person's own `ProxyJump`, which `BatchMode` does not
 reach), that read the terminal to ask a question there, a passphrase or a second factor, or `git`'s or `sudo`'s; or
 SIGTTOU, for one that changed its settings or wrote to it to ask, as OpenSSH's `readpassphrase` turns the echo off
-before it reads, which stops an `ssh` in the terminal's background before any read. It reads with `waitid` and
-`WNOWAIT`, reaping nothing, and a child stopped for any other reason is not one. `route.leading` is read as one copy,
+before it reads, which stops an `ssh` in the terminal's background before any read. It reads each with
+`stopped_by(pid)`, which reaps nothing and takes no stop: on Linux `waitid` with `WNOWAIT`; on macOS the child's own
+record, `proc_pidinfo`'s `PROC_PIDTBSDINFO` (`PROC_PIDTBSDINFO`, 3: its state, stopped where it is `SSTOP`, 4, and
+the stop's signal, the kernel's `p_xstat`), kept only where the record's pid is the one asked for and its parent is
+this process, since there asyncio's watcher may take a stop from `waitid` (below, "A child the terminal stopped"). A
+child stopped for any other reason is not one. `route.leading` is read as one copy,
 taking no lock: the run's watch reads it in the run's thread every `ASKING_POLL`, and a Ctrl-Z's or a kill's handler
 runs in that thread wherever it is, inside that read too, and reads it again for the tree's end (`children.opening`);
 a lock taken there waited for the lock its own thread held, for good, its machine's lock held (C39). So nothing the
@@ -580,38 +584,35 @@ handler.
 which a run never answers and where it would wait, stopped and silent, holding its step until the run's end. A stop at
 the terminal stops the reader's whole process group, so a reader in such a child's group, as the jump's `ssh` of a
 person's `ProxyJump` is, stops the child too. What the watch sees is the run's own children and `route.py`'s `ssh`,
-read by `waitid`: a program that made a group of its own under one of them stops alone, its parent waiting on it, and
-is no child of the run's for `waitid` to read, so it is not seen. Nothing the engine starts makes such a reader, but a
-program of the person's own ssh configuration may, since the runner reads `~/.ssh/config`: a `ProxyCommand` under GNU
-`timeout` without `--foreground`, which makes a group of its own to signal its command's. Its step then waits in
-silence until its own bound ends it (the runner's 20 seconds to say anything, `route.py`'s 5 to 20) or a Ctrl-C does,
-and fails as a silence, not as a question with its remedy; once its parent is ended, the kernel ends the reader's
-orphaned group with it. The run never reads the process table to find one: the process table, the one way to see it,
+read by `children.stopped_by`: a program that made a group of its own under one of them stops alone, its parent
+waiting on it, and is no child of the run's for that read, so it is not seen. Nothing the engine starts makes such a
+reader, but a program of the person's own ssh configuration may, since the runner reads `~/.ssh/config`: a
+`ProxyCommand` under GNU `timeout` without `--foreground`, which makes a group of its own to signal its command's. Its
+step then waits in silence until its own bound ends it (the runner's 20 seconds to say anything, `route.py`'s 5 to
+20) or a Ctrl-C does, and fails as a silence, not as a question with its remedy; once its parent is ended, the kernel
+ends the reader's orphaned group with it. The run never reads the process table to find one: the process table, the one way to see it,
 says no signal, so it cannot tell a terminal's stop from a person's SIGSTOP and would end what a person paused; and it
 would read every process there is, each 0.8 seconds, through every run at a terminal with an `ssh` child. If a program
 the engine runs ever makes such a reader, the look comes back with that program as its test. Each child seen is said at
 once on standard error, in one line that names its program, the leader of the group the terminal stopped, which is
-what `waitid` sees (the runner's `ssh`, for a question the `ssh` of its jump asked inside its group), and the question
+what the read sees (the runner's `ssh`, for a question the `ssh` of its jump asked inside its group), and the question
 it may be (a passphrase, a host key to accept, a password); what to do is said only where that program is `ssh`: hold
 the key in an agent (`ssh-add`), give a `ProxyJump` of the person's own what it asks for in its own settings, or
 connect through it once by hand to accept its host key. It is ended with what is under it and its group, within a
 second; the step that waited on it sees it killed, its machine's failure. Giving such a question the terminal, so that
 it reaches the person, is the owner's to ask for.
 
-On macOS with Python 3.14.10, as C28's third CI run ran it, the watch does not see a child `start` made, which asyncio
-started (C43 fixes it). There asyncio, with no pidfd, watches each child from a thread of its own
-(`_ThreadedChildWatcher`), which waits for its end with `waitid(WEXITED | WNOWAIT)`; macOS wakes that call on a stop
-too. On 3.14.10 the thread then takes the stop with `waitid(WSTOPPED | WNOHANG)`, which has no `WNOWAIT`, and waits
-again: from then no look reads the stop, though the child stays stopped, and the loop runs on. So there a question the
-runner's `ssh` asks waits stopped and unsaid until a bound or a Ctrl-C ends it, and fails as a silence, as the reader
-in a group of its own does above. On 3.14.9, by its code (no run has shown it), the thread waits with the same `waitid`
-and then hands the loop's thread a reap, `waitpid(pid, 0)`, which holds the loop until the child ends: no bound's timer
-runs and a first Ctrl-C's stop waits on that loop, so only a second Ctrl-C, a SIGTERM or a SIGHUP, which end the tree
-from their handler, free it. 3.14.6's thread, by its code, waits with `waitpid(pid, 0)` alone, as 3.13's does, and
-takes no stop; which release between 3.14.6 and 3.14.9 brought the `waitid` is not known. `route.py`'s `ssh`, which
-`subprocess` starts, is read at every look, as is a child beside a thread in `waitid` alone or followed by `waitpid`;
-on Linux asyncio watches through a pidfd and takes nothing. The tests say it in `aw_kit.py`'s marks, held to macOS with
-3.14.10 or a later 3.14 ([§11.1](../testing.md#111-unit--just-test-unit)).
+On macOS the watch reads each child's own record, never `waitid`. There asyncio, with no pidfd, watches each child
+`start` made from a thread of its own (`_ThreadedChildWatcher`), which waits for its end with
+`waitid(WEXITED | WNOWAIT)`, and macOS wakes that call on a stop too. On 3.14.10, as C28's third CI run ran it, the
+thread then takes the stop with `waitid(WSTOPPED | WNOHANG)`, which has no `WNOWAIT`, and waits again: from then no
+`waitid` reads the stop, though the child stays stopped. The child's record still says it is stopped, and by which
+signal, until a SIGCONT, and no wait takes that. On 3.14.9, by its code, the thread instead hands the loop's thread a
+reap, `waitpid(pid, 0)`, which holds the loop until the child ends: no look, no bound's timer, and a first Ctrl-C's
+stop waits on that loop, so only a second Ctrl-C, a SIGTERM or a SIGHUP, which end the tree from their handler, free
+it. `tests/unit/test_aw_children.py`'s test of the loop at a child's stop says how long a loop was held; which
+releases hold it is C43's to find. 3.14.6's thread, by its code, waits with `waitpid(pid, 0)` alone, as 3.13's does,
+and takes no stop. On Linux asyncio watches through a pidfd and takes nothing.
 
 **Nothing holds the process once its record is written.** The engine's blocking calls (`asyncio.to_thread`, a
 `run_in_executor` of the default) run on the ladder's own executor, the loop's default: each call on a daemon thread of

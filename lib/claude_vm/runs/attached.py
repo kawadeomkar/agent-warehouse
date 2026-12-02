@@ -39,11 +39,11 @@ question of `git`'s or `sudo`'s; route.py's `ssh` too, in a group of its own) is
 its program, the leader of the group the terminal stopped, and, where that is `ssh`, what to do; and it is ended with
 what is under it: a run answers no question at the terminal, and a child stopped there would hold its step to the
 run's end. The step that waited on it sees it killed, its machine's failure. A program that made a process group of
-its own under one is not seen: it is no child of the run's for waitid to read, and the run reads no process table for
-it. Nothing the engine starts makes one, but a program of the person's own ssh configuration may (a ProxyCommand under
-GNU `timeout` without --foreground): its step then waits in silence until its own bound ends it, or a Ctrl-C does, and
-fails as a silence, not as a question. A child meant to outlive the run (children.outlive: the editor, a page's opener)
-is never ended: it is left out of every tree the ladder remembers and ends.
+its own under one is not seen: it is no child of the run's for children.stopped_by to read, and the run reads no
+process table for it. Nothing the engine starts makes one, but a program of the person's own ssh configuration may (a
+ProxyCommand under GNU `timeout` without --foreground): its step then waits in silence until its own bound ends it, or
+a Ctrl-C does, and fails as a silence, not as a question. A child meant to outlive the run (children.outlive: the
+editor, a page's opener) is never ended: it is left out of every tree the ladder remembers and ends.
 
 On every path but SIGKILL every child of the registry has ended or been ended before the loop closes, since asyncio
 kills an `ansible-playbook` it still holds when its loop closes and leaves the playbook's detached task workers running;
@@ -776,8 +776,8 @@ class _Ladder:
         """For as long as the loop runs: each child the terminal has stopped for asking a question there
         (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its tree
         and its group. A process that made a group of its own under one, which the terminal stops alone, is not looked
-        for: it is no child of this process's for waitid to read, and the watch reads no process table. Once only for
-        each; one the loop's look cannot read is said at the end, and the look ends."""
+        for: it is no child of this process's for stopped_by to read, and the watch reads no process table. Once only
+        for each; one the loop's look cannot read is said at the end, and the look ends."""
         import asyncio
 
         from claude_vm import proc
