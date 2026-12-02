@@ -86,9 +86,11 @@ from pathlib import Path
 from claude_vm import runs
 from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths
-from claude_vm.runs import children, textlog
+from claude_vm.runs import attached, children, textlog
 from claude_vm.schema import words
 
+# The run's grace, which a cancel of a body that never takes it waits out: short, as test_aw_cancel.py's GRACE (A45).
+attached.STOP_GRACE = 3
 IDENTITY = @IDENTITY@
 SERVER = @SERVER@
 CONTROL = Path(@CONTROL@)

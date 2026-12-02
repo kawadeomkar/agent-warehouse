@@ -1083,8 +1083,8 @@ def test_a_clone_in_flight_when_its_run_failed_or_was_cancelled_is_waited_for_an
 def test_a_lost_clone_s_wait_ends_at_its_deadline_and_the_run_is_refused(pooled, by) -> None:
     """The wait for a clone a run that no longer runs recorded ends at its deadline, counted from its recording: with
     no member at its VMID, read until then, or with its task, followed until then and still running, the run is
-    refused with the way out, and nothing is sent or written. Set back by hand to 15 seconds from the deadline."""
-    near = DEADLINES["clone"] - 15
+    refused with the way out, and nothing is sent or written. Set back by hand to 5 seconds from the deadline."""
+    near = DEADLINES["clone"] - 5
     if by == "its VMID":
         job_id = _lost_job(age=near, outcome="failed", delta={"vmid": FIRST})
     else:
@@ -1099,7 +1099,7 @@ def test_a_lost_clone_s_wait_ends_at_its_deadline_and_the_run_is_refused(pooled,
     began = time.monotonic()
     ran = pooled.deploy("delta")
     _ok(ran, EXITS["refused"])
-    assert 10.0 < time.monotonic() - began, ran.stderr
+    assert 3.0 < time.monotonic() - began, ran.stderr
     ended = "failed" if by == "its VMID" else "was lost"
     left = f"a run of this computer's, job {job_id}, {ended} while it cloned delta at VMID {FIRST}, and no VM joined"
     assert left in ran.stderr and "within its clone's deadline: nothing was changed" in ran.stderr, ran.stderr
