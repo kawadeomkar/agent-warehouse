@@ -1282,15 +1282,6 @@ def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
     # deploy is built (card G3), and refused here for want of a fleet; login is not built yet.
     reached = NO_FLEET if VERBS[args[0]].handler else dispatch.not_built(VERBS[args[0]])
     rc, output = aw_at_a_terminal(*args, home=home, size=WINDOW, timeout=60)
-    if sys.platform == "darwin" and rc == 1 and not output:
-        # Once in CI's two runs on the draft pull request #310 (2026-11-22), on macOS with Python 3.13, for the second
-        # case: the run ended with the status it ends with, within its bound, and its pseudo-terminal gave not one byte
-        # of what it wrote. Run once more (review/code/A34.md 1): a second run that is right is card C44's flake, and
-        # two silent ends in a row fail as a steady fault at the assertion below.
-        again, said_again = aw_at_a_terminal(*args, home=home, size=WINDOW, timeout=60)
-        if again == 1 and reached.encode() in said_again and b"Did you mean" not in said_again:
-            pytest.xfail("card C44: on macOS a run's pseudo-terminal gave none of what it wrote, and the next all")
-        rc, output = again, said_again
     said = output.decode(errors="replace")
     assert rc == 1 and reached in said and "Did you mean" not in said, said
 
@@ -1298,16 +1289,31 @@ def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
 SAYS_AND_ENDS = {
     "at once": ("import os; os.write(1, b'aw: said\\n')", 40),
     "a moment after": ("import os, time; os.write(1, b'aw: said\\n'); time.sleep(0.3)", 15),
+    "with its reader behind": (
+        "import os, time; os.write(1, b'aw: first\\n'); time.sleep(0.3); os.write(1, b'aw: said\\n')",
+        10,
+    ),
 }
-READ_ONCE_ENDED = {"as its session's leader": True, "as no session's leader": False}
+BEHIND = 1.0
+READ_ONCE_ENDED = {
+    "its session's leader, the terminal its alone": (True, False),
+    "no session's leader, the terminal its alone": (False, False),
+    "its session's leader, the terminal held by its reader": (True, True),
+    "no session's leader, the terminal held by its reader": (False, True),
+}
 READ_ONCE_ENDED_TURNS = 10
 WAITED_FOR_THE_END = 3
 
 
-def _read_once_ended(folder: Path, env: dict, leads: bool) -> dict:
+def _behind(chunk: bytes, output: bytes, _master: int, _process: subprocess.Popen) -> None:
+    if chunk and b"aw: first" in output and b"aw: said" not in output:
+        time.sleep(BEHIND)
+
+
+def _read_once_ended(folder: Path, env: dict, leads: bool, held: bool) -> dict:
     """SAYS_AND_ENDS' "at once" at a pseudo-terminal of its own, its session's leader and the terminal's controller or
-    in a session of its own the terminal does not control, read only once it has ended or WAITED_FOR_THE_END seconds
-    have passed: whether it had ended unread, each read's result, its status and whether its line came."""
+    in a session the terminal does not control, the reader's side of the terminal held open or not, read only once it
+    has ended or WAITED_FOR_THE_END seconds have passed: whether it ended unread, each read, its status, its line."""
     master, slave = pty.openpty()
     process = subprocess.Popen(
         [sys.executable, "-I", "-c", SAYS_AND_ENDS["at once"][0]],
@@ -1319,7 +1325,8 @@ def _read_once_ended(folder: Path, env: dict, leads: bool) -> dict:
         start_new_session=not leads,
         preexec_fn=harness._take_the_terminal if leads else None,
     )
-    os.close(slave)
+    if not held:
+        os.close(slave)
     looks: list[int | str] = []
     data = b""
     try:
@@ -1345,30 +1352,43 @@ def _read_once_ended(folder: Path, env: dict, leads: bool) -> dict:
     finally:
         if process.poll() is None:
             harness._end(process)
+        if held:
+            os.close(slave)
         os.close(master)
     return {"ended unread": ended, "looks": looks, "status": process.returncode, "said": b"aw: said" in data}
 
 
-def test_what_a_program_writes_at_its_terminal_as_it_ends_reaches_the_terminal_s_reader(tmp_path) -> None:
-    """Every line a program at a pseudo-terminal of its own writes as it ends reaches the reader: read as it writes by
-    the kit's reader, at once or a moment before its end, and read only once it has ended, as its session's leader and
-    as no session's (card C44's probe: on macOS a run at a pseudo-terminal that reaches the dispatch gave none of what
-    it wrote, once). What each way read once ended is said; the turns that lost the line are the failure."""
+def test_what_a_program_writes_at_its_terminal_as_it_ends_reaches_the_kit_s_reader(tmp_path) -> None:
+    """Every line a program at the kit's pseudo-terminal writes as it ends reaches the kit's reader: at once, a moment
+    before its end, and with the reader BEHIND seconds behind at its end, which the reader's hold of the terminal keeps
+    on macOS (docs/architecture/testing.md §11.1). The turns that lost the line are the failure."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
     lost: dict[str, list] = {}
     for name, (code, times) in SAYS_AND_ENDS.items():
-        lost[f"read as it writes, {name}"] = []
+        act = _behind if name == "with its reader behind" else None
+        lost[name] = []
         for turn in range(times):
-            rc, output = harness._at_a_pseudo_terminal([sys.executable, "-I", "-c", code], tmp_path, env, timeout=30)
+            rc, output = harness._at_a_pseudo_terminal(
+                [sys.executable, "-I", "-c", code], tmp_path, env, act=act, timeout=30
+            )
             if rc != 0 or b"aw: said" not in output:
-                lost[f"read as it writes, {name}"].append([turn, rc, output.decode(errors="replace")])
+                lost[name].append([turn, rc, output.decode(errors="replace")])
+    assert lost == {name: [] for name in SAYS_AND_ENDS}, f"on {sys.platform}, the runs that lost it: {lost}"
+
+
+def test_a_terminal_s_last_close_throws_away_on_macos_alone_what_its_reader_has_not_taken(tmp_path) -> None:
+    """What the kit's reader holds the terminal for: read only once the program has ended, a terminal the program
+    alone held keeps its line for the reader on Linux and throws it away on macOS, the program its session's leader
+    or not (C44's round 1 on CI's macOS: 10 of 10 each, on 3.13 and 3.14); one its reader holds keeps it on both."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
     read: dict[str, dict[str, int]] = {}
-    for name, leads in READ_ONCE_ENDED.items():
-        turns = [_read_once_ended(tmp_path, env, leads) for _ in range(READ_ONCE_ENDED_TURNS)]
+    wrong: dict[str, list] = {}
+    for name, (leads, held) in READ_ONCE_ENDED.items():
+        turns = [_read_once_ended(tmp_path, env, leads, held) for _ in range(READ_ONCE_ENDED_TURNS)]
         read[name] = dict(collections.Counter(json.dumps(turn, sort_keys=True) for turn in turns))
-        lost[f"read once ended, {name}"] = [turn for turn in turns if turn["status"] != 0 or not turn["said"]]
-    print(f"card C44, on {sys.platform}, what was read once the program ended: {json.dumps(read)}")
-    assert lost == {name: [] for name in lost}, f"card C44, on {sys.platform}, the runs that lost it: {lost}"
+        kept = held or sys.platform != "darwin"
+        wrong[name] = [turn for turn in turns if turn["status"] != 0 or turn["said"] is not kept]
+    assert wrong == {name: [] for name in READ_ONCE_ENDED}, f"on {sys.platform}, what was read once it ended: {read}"
 
 
 def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> None:
