@@ -323,6 +323,20 @@ if way == "signal-in-import":
             return spec
 
     sys.meta_path.insert(0, Signalling())
+if way.startswith("uncleaned"):
+    # asyncio's run_forever as CPython 3.14 runs it when a handler raises at its loop's back edge: its close skipped,
+    # the loop left marked running (C45).
+    from asyncio import base_events
+
+    def uncleaned(self):
+        self._run_forever_setup()
+        while True:
+            self._run_once()
+            if self._stopping:
+                break
+        self._run_forever_cleanup()
+
+    base_events.BaseEventLoop.run_forever = uncleaned
 if way == "no-loop":
 
     def failing():
@@ -809,6 +823,19 @@ WAYS = {
     "SIGTERM": Way("waits", (signal.SIGTERM,), 60, "cancelled", 143, "SIGTERM", -signal.SIGTERM, TERM),
     # A Ctrl-\ is taken as a SIGTERM is: the tree ended with SIGTERM, never SIGQUIT, whose default writes a core.
     "SIGQUIT": Way("waits", (signal.SIGQUIT,), 60, "cancelled", 131, "SIGQUIT", -signal.SIGQUIT, TERM),
+    # Each end at once that raises, out of a loop its raise left marked running, its own close skipped (C45).
+    "Ctrl-C twice, the loop left running": Way(
+        "uncleaned", (signal.SIGINT, signal.SIGINT), 60, "cancelled", 130, "Ctrl-C twice", 130, INT
+    ),
+    "SIGHUP, the loop left running": Way(
+        "uncleaned", (signal.SIGHUP,), 60, "cancelled", 129, "SIGHUP", -signal.SIGHUP, HUP
+    ),
+    "SIGTERM, the loop left running": Way(
+        "uncleaned", (signal.SIGTERM,), 60, "cancelled", 143, "SIGTERM", -signal.SIGTERM, TERM
+    ),
+    "SIGQUIT, the loop left running": Way(
+        "uncleaned", (signal.SIGQUIT,), 60, "cancelled", 131, "SIGQUIT", -signal.SIGQUIT, TERM
+    ),
     "an error": Way("error", (), 60, "failed", 1, UNHANDLED, 1),
     "returns 0": Way("0", (), 60, "succeeded", 0, "done", 0),
     "returns 3": Way("3", (), 60, "failed", 3, "exit 3", 3),
