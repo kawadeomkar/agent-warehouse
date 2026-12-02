@@ -105,7 +105,7 @@
   "lib/claude_vm/schema/words.py": 54,
   "lib/claude_vm/secret.py": 6,
   "lib/claude_vm/ssh/__init__.py": 1,
-  "lib/claude_vm/ssh/connections.py": 30,
+  "lib/claude_vm/ssh/connections.py": 29,
   "lib/claude_vm/ssh/hostkeys.py": 8,
   "lib/claude_vm/ssh/resolved.py": 1,
   "lib/claude_vm/ssh/runner.py": 63,
