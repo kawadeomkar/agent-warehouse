@@ -36,7 +36,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from harness import REPO, repo_files
+from harness import REPO, _default_signals, repo_files
 from test_aw_layout import NEW_MODULES
 from test_aw_locks import _flocks_and_lock_folders
 
@@ -1190,6 +1190,29 @@ def test_the_stop_taking_watcher_hands_the_loop_each_end_and_no_stop_holds_it(ma
 
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
+STOPS = (signal.SIGTTIN, signal.SIGTTOU)
+
+
+def _stoppable() -> None:
+    """In a child, before it starts: the interrupts at their defaults (harness._default_signals), and the two stops the
+    route test sends at theirs and unblocked, whatever its worker ignored or its thread held: a child Popen starts keeps
+    both (review/code/C48-C49.md 4). Only signal calls, safe beside xdist's thread."""
+    _default_signals()
+    for signum in STOPS:
+        signal.signal(signum, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOPS)
+
+
+def _unasked(pid: int) -> dict:
+    """Why a stop sent to pid's group may not have read as asking: pid's state as ps gives it, stopped_by's read, and
+    this worker's own dispositions of the two stops and its thread's mask, which a child it starts may keep."""
+    return {
+        "ps": _state(pid),
+        "stopped_by": children.stopped_by(pid),
+        "dispositions": {SIGNAL_NAMES[signum]: str(signal.getsignal(signum)) for signum in STOPS},
+        "mask": sorted(SIGNAL_NAMES.get(int(one), str(one)) for one in signal.pthread_sigmask(signal.SIG_BLOCK, ())),
+        **_where(),
+    }
 
 
 def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in_this_group_is_not(
@@ -1199,7 +1222,7 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
     # starts, is stopped by a question at the terminal as the registry's children are (review/code/C23.md 2); one of
     # today's callers, in this process's group, is not the run's to watch.
     monkeypatch.setattr(route, "_OVER", threading.Event())
-    leading = route._started(SLEEPS, process_group=0)
+    leading = route._started(SLEEPS, process_group=0, preexec_fn=_stoppable)  # only signal, safe beside xdist's thread
     alone = route._started(SLEEPS)
     ours = (leading, alone)
 
@@ -1218,11 +1241,14 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
             os.killpg(leading.pid, signum)
             deadline = time.monotonic() + 30
             while asking() != [(child, signum)]:
-                assert time.monotonic() < deadline, "route.py's ssh never read as asking"
+                assert time.monotonic() < deadline, (
+                    f"route.py's ssh never read as asking at {SIGNAL_NAMES[signum]}",
+                    _unasked(leading.pid),
+                )
                 time.sleep(0.02)
             os.kill(leading.pid, signal.SIGCONT)
             while asking():
-                assert time.monotonic() < deadline, "route.py's ssh never going on"
+                assert time.monotonic() < deadline, ("route.py's ssh never going on", _unasked(leading.pid))
                 time.sleep(0.02)
     finally:
         for process in ours:

@@ -544,6 +544,7 @@ stays ignored. The ladder:
 | SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131 | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
 | An error the body did not handle | the tree ended | `failed`, the error | the error raised again |
 | The body returns | what it still holds of its children ended | `succeeded` for 0, `cancelled` for 130, else `failed` with the status, or `declined` with the status and why where the body said so by `decline(why)` (destroy's no): an exit status alone never makes it | exits with the status |
+| The body's own end at the loop's close, once it has returned: a KeyboardInterrupt or SystemExit out of an asynchronous generator's `finally` or a task it left behind | the close's other step still run | the first such end read as the body's own raise of it is: `cancelled`, `Ctrl-C`, exit 130 for a KeyboardInterrupt; for a SystemExit, its code as the status the body returns | exits with the record's exit, a call's thread still running or not |
 | SIGKILL | nothing | none: the job reads `lost` once its lock is free | killed |
 | A detached run's limit (`limit`, below) | as SIGTERM: the tree ended with SIGTERM, what ignores it killed after `SETTLE`, the body cancelled; a line says the limit came. Where a stop was asked first (a Ctrl-C's, a cancel's), its grace ends there instead, and the stop stays the run's end | `failed`, `the deadline: run_detached_limit's <limit> came`, exit 2; each machine begun and not ended `failed` at its stage | exits 2, as a failed run does |
 
@@ -714,15 +715,18 @@ them back in a loop run again while one is left. A second end at once while the 
 first is: the close closes a loop a raise left marked running before it closes it, the drive cleans a stale mark inside
 the `try` that catches the raise, and an end at once out of the close's end of the watch or of the loop's close is let
 go there, so the other still runs and the run is always recorded, its exit the one its outcome gives. A body's own
-KeyboardInterrupt or SystemExit out of either (an asynchronous generator's `finally` as the loop closes) is kept, the
-first of them, the other step still run, and raised once the record is written and the handlers put back, so the process
-ends as the body asked; where a call is still in a thread, it ends at once with the record's status, as every run's end
-does there. `tests/unit/test_aw_whole.py` raises in each of these at each point where Python runs a handler, one point a
+KeyboardInterrupt or SystemExit out of either (an asynchronous generator's `finally` as the loop closes, a task it left
+behind as the watch's end runs the loop) is kept, the first of them, the other step still run, and, where the body
+returned, read as the body's own raise of it would be: the record says it, and the process ends with the record's exit,
+where a call is still in a thread too, so `aw job` and the shell read one exit. A body's raise or an end the run took
+first stays the run's end over it. A body's cancel of the close's own wait (a `finally` that cancels every task) is
+let go as an error there is: the loop is closed and the run recorded. `tests/unit/test_aw_whole.py` raises in each of these at each point where Python runs a handler, one point a
 call (`tests/unit/raises.py`), and holds that nothing is left held, the mask and the handlers put back, and the raise
 come out; `tests/unit/test_aw_attached.py` holds it at a pseudo-terminal with, for each lock, a stand-in whose
 `__enter__` takes it and then sends the second Ctrl-C, with a SIGTERM in the drive's clean of a loop left marked
 running, with an `Abandoned` out of each step of the close before the record, and with a body's own KeyboardInterrupt
-and SystemExit in an asynchronous generator's `finally` at the loop's close.
+and SystemExit in an asynchronous generator's `finally` at the loop's close, a cancel of every task there, and a
+SystemExit out of the watch's end before a KeyboardInterrupt out of the loop's close.
 
 `tests/unit/test_aw_attached.py` holds it, with runs in child processes whose bodies start four stand-in Ansible
 children (one that ends on SIGINT, one that ignores it, one with a grandchild in a session of its own, one that records

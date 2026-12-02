@@ -814,7 +814,8 @@ class _Ladder:
         if watching is None or watching.done():
             return
         watching.cancel()
-        with contextlib.suppress(Exception):
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        with contextlib.suppress(Exception, asyncio.CancelledError):
             self.loop.run_until_complete(asyncio.wait({watching}, timeout=SETTLE))
 
     # ---------------------------------------------------------------- the run ----
@@ -912,6 +913,9 @@ class _Ladder:
         task = self.task
         if task is None or not task.done() or task.cancelled():
             return "failed", 1, "the run's work ended unfinished", None
+        if raised is None and self.late_end is not None:
+            # §16.8
+            raised = self.late_end
         if isinstance(raised, KeyboardInterrupt):
             return "cancelled", cancelled, BY_CTRL_C, None
         status: object
@@ -950,14 +954,16 @@ class _Ladder:
 
         # test: tests/unit/test_aw_attached.py::test_a_loop_left_marked_running_at_the_close_is_still_closed
         self._unmark()
-        with contextlib.suppress(Exception):
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        with contextlib.suppress(Exception, asyncio.CancelledError):
             closing = self.loop.create_task(self.loop.shutdown_asyncgens())
             self.loop.run_until_complete(asyncio.wait({closing}, timeout=SETTLE))
         self.loop.close()
 
     def _closed(self, step: Callable[[], None]) -> None:
         """step, one of the close's before the record: an end at once out of it let go, its end already taken; a body's
-        own KeyboardInterrupt or SystemExit out of it kept, the first, for run to raise once the record is written."""
+        own KeyboardInterrupt or SystemExit out of it kept, the first, which _outcome reads as the body's end where the
+        body returned."""
         # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
         try:
             step()
@@ -1050,8 +1056,6 @@ class _Ladder:
         if self.threads.calling() or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.
             _end_now(status, error)
-        if self.late_end is not None:
-            raise self.late_end
         if error is not None:
             raise error
         return status

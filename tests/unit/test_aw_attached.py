@@ -633,14 +633,34 @@ async def suspended(ctx):
 
 async def raising(ctx):
     # An asynchronous generator the body leaves suspended, whose finally, at the run's close, raises the body's own
-    # KeyboardInterrupt or SystemExit, with a mark once it has begun (review/code/C46-D23.md 2).
+    # KeyboardInterrupt or SystemExit (review/code/C46-D23.md 2), or cancels every task and then awaits, the close's own
+    # wait among them (review/code/C48-C49.md 2), with a mark once it has begun.
     try:
         yield
     finally:
         mark(folder / "late", repr(time.time()))
-        if way == "late-interrupt":
+        if way == "late-cancel":
+            for task in asyncio.all_tasks():
+                task.cancel()
+            await asyncio.sleep(0)
+        elif way in ("late-interrupt", "late-both"):
             raise KeyboardInterrupt
-        raise SystemExit(3)
+        else:
+            raise SystemExit(3)
+
+
+async def leftover(ctx):
+    # A task the body leaves behind, which at the loop's first turn once the close has set stopping, as the close's end
+    # of the watch runs the loop, raises the body's own SystemExit(4), before the generator's KeyboardInterrupt at the
+    # loop's close (review/code/C48-C49.md 3), or cancels every task, that end's wait among them (its 2).
+    while not ctx.stopping.is_set():
+        await asyncio.sleep(0)
+    mark(folder / "leftover", repr(time.time()))
+    if way == "late-both":
+        raise SystemExit(4)
+    for task in asyncio.all_tasks():
+        task.cancel()
+    await asyncio.sleep(0)
 
 
 async def held_open(ctx):
@@ -671,6 +691,8 @@ async def closes(ctx, said):
     generator = raising(ctx) if way.startswith("late-") else suspended(ctx)
     await generator.__anext__()
     KEPT.append(generator)
+    if way in ("late-cancel", "late-both"):
+        KEPT.append(asyncio.ensure_future(leftover(ctx)))
     say(said)
     return 0
 
@@ -766,7 +788,7 @@ async def body(ctx):
         return await stopping(ctx, said)
     if way.startswith("thread-child"):
         return await thread_child(ctx, said)
-    if way in ("close-generator", "late-interrupt", "late-exit"):
+    if way in ("close-generator", "late-interrupt", "late-exit", "late-cancel", "late-both"):
         return await closes(ctx, said)
     if way == "close-held":
         return await swallows_and_holds(ctx, said)
@@ -2000,18 +2022,31 @@ def test_an_end_at_once_in_the_close_still_records_the_run(way, home, jobs_dir, 
     assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
 
 
-@pytest.mark.parametrize(("way", "returncode"), [("late-interrupt", -signal.SIGINT), ("late-exit", 3)])
-def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, returncode, home, jobs_dir, tmp_path) -> None:
-    # Review 232's 2: a body's own KeyboardInterrupt or SystemExit, raised in an asynchronous generator's finally as the
-    # loop closes, passed the close and skipped the record: the job read lost. Now the record is written first, with
-    # the outcome the body's return gave, and the process ends as the body asked.
+# A body's own end at the loop's close, by way: the record's outcome, exit and why, the exit the process's status too.
+LATE = [
+    ("late-interrupt", ("cancelled", 130, "Ctrl-C")),
+    ("late-exit", ("failed", 3, "exit 3")),
+    # Only this one catches either wait of the close cancelled by a body: CancelledError not suppressed, the job lost.
+    ("late-cancel", ("succeeded", 0, "done")),
+    # Only this one catches the last of two late ends kept over the first, or a late end out of the watch's end.
+    ("late-both", ("failed", 4, "exit 4")),
+]
+
+
+@pytest.mark.parametrize(("way", "ended"), LATE)
+def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, ended, home, jobs_dir, tmp_path) -> None:
+    """Reviews 232's 2 and 237's 1 to 3: a body's own KeyboardInterrupt or SystemExit, raised as the loop closes (an
+    asynchronous generator's finally, a task left behind), or its cancel of the close's own wait, skipped the record
+    and the job read lost; then the record kept the body's return while the process ended as the late end asked. The
+    record is written, the first late end read as _outcome reads the body's own raise, the other step still run, and
+    the process ends with the record's exit, as `aw job` and the shell both read it."""
     with _run(home, tmp_path, jobs_dir, way, 60) as (process, said):
         process.wait(timeout=90)
     assert (tmp_path / "late").is_file()
-    assert process.returncode == returncode, (tmp_path / "err").read_text()
+    assert (tmp_path / "leftover").is_file() == (way in ("late-cancel", "late-both"))
     job = jobs.find(jobs_dir, said["job"])
-    assert job is not None and jobs.state(job) == "succeeded"
-    assert _ended_as(jobs_dir, said)[:2] == ("succeeded", 0)
+    assert job is not None and jobs.state(job) == ended[0]
+    assert (_ended_as(jobs_dir, said), process.returncode) == (ended, ended[1]), (tmp_path / "err").read_text()
 
 
 def test_a_loop_left_marked_running_at_the_close_is_still_closed(home, jobs_dir, tmp_path) -> None:
