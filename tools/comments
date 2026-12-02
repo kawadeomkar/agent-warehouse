@@ -69,16 +69,22 @@ def is_read(path: str, text: str) -> bool:
     return python and not EXEMPT.fullmatch(path) and (is_new(path) or path.startswith(TODAY))
 
 
-def sections(root: Path) -> set[str]:
-    """Every numbered section of docs/architecture's pages, outside their code blocks."""
-    found = set()
-    for page in sorted((root / "docs" / "architecture").glob("*.md")):
+def sections(root: Path) -> dict[str, Path]:
+    """Every numbered section of docs/architecture's pages and of its folders' pages, outside their code blocks, by
+    number, to the page that holds it: the one map of a section to its page, which tests/unit/test_docs.py reads.
+    Raises ValueError for a section found twice."""
+    found = {}
+    architecture = root / "docs" / "architecture"
+    for page in sorted([*architecture.glob("*.md"), *architecture.glob("*/*.md")]):
         fenced = False
         for line in page.read_text(encoding="utf-8").splitlines():
             fenced = fenced != line.lstrip().startswith("```")
             heading = None if fenced else HEADING.match(line)
+            if heading and heading.group(1) in found:
+                where = f"{found[heading.group(1)].relative_to(root)} and {page.relative_to(root)}"
+                raise ValueError(f"§{heading.group(1)} is a heading of {where}: a section is on one page")
             if heading:
-                found.add(heading.group(1))
+                found[heading.group(1)] = page
     return found
 
 
@@ -97,7 +103,7 @@ def holds(root: Path, path: str, names: str) -> bool:
     return True
 
 
-def kind(root: Path, comment: str, line: int, known: set[str]) -> str | None:
+def kind(root: Path, comment: str, line: int, known: dict[str, Path]) -> str | None:
     """A comment's finding, or None for one of the kinds the rule allows."""
     if (line == 1 and comment.startswith("#!")) or (line <= 2 and CODING.match(comment)):
         return None
@@ -130,7 +136,7 @@ def docstrings(tree: ast.Module) -> list[tuple[int, int]]:
     return found
 
 
-def findings(root: Path, path: str, text: str, known: set[str]) -> list[tuple[int, int, str]]:
+def findings(root: Path, path: str, text: str, known: dict[str, Path]) -> list[tuple[int, int, str]]:
     """A file's findings: (line, column, kind), CMT001 alone outside the new engine."""
     new = is_new(path)
     found = []
@@ -203,7 +209,11 @@ def main(argv: list[str]) -> int:
         print(f"error: not in this checkout: {', '.join(outside)}", file=sys.stderr)
         return 2
     given = [path.relative_to(root).as_posix() for path in paths]
-    rows = check(root, given or listed(root), whole=not argv)
+    try:
+        rows = check(root, given or listed(root), whole=not argv)
+    except ValueError as refused:
+        print(f"error: {refused}", file=sys.stderr)
+        return 2
     for row in rows:
         print(row[3])
     return 1 if rows else 0

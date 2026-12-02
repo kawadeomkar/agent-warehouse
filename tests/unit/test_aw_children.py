@@ -723,6 +723,40 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
     assert watched() == [] and leading not in route.leading()
 
 
+def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_hold(made) -> None:
+    # A Ctrl-Z's handler (the terminal's hold) and a kill's (the ladder's, whose end of the tree reads route.py's ssh:
+    # children.opening, and the watch's children.watched) run in the run's thread wherever it is - inside route.py's
+    # lock too, where the watch read them under it every ASKING_POLL. One that took the lock there waited for itself
+    # for good, its machine's lock held: the shell's kill of a question stopped at a Ctrl-Z, under load (C39). Here a
+    # SIGTERM lands while this thread holds the lock, and its handler reads them. An alarm ends a wait for good, as a
+    # Python handler ends a lock's wait.
+
+    class WaitedForItself(Exception):
+        pass
+
+    def alarm(_signum: int, _frame: object) -> None:
+        raise WaitedForItself
+
+    handled: list[tuple[list[int], list[children.Child]]] = []
+
+    def killed(_signum: int, _frame: object) -> None:
+        handled.append((children.opening(), children.watched(made)))
+
+    taken = ((signal.SIGTERM, killed), (signal.SIGALRM, alarm))
+    found = {signum: signal.signal(signum, handler) for signum, handler in taken}
+    signal.setitimer(signal.ITIMER_REAL, 5)
+    try:
+        with route._LIVE_LOCK:
+            signal.raise_signal(signal.SIGTERM)
+    except WaitedForItself:
+        pytest.fail("the kill's handler waited for route.py's lock, which its own thread held, for good")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        for signum, handler in found.items():
+            signal.signal(signum, handler)
+    assert handled == [([], [])], handled
+
+
 # ---------------------------------------------------------------- the rules ----
 
 # The modules of the new engine's code that start a child process, each with why: the SSH runner starts its ssh

@@ -1,0 +1,272 @@
+# 16.6 `ssh/` — the runner over OpenSSH
+
+`lib/claude_vm/ssh/` is where the runner over OpenSSH goes. It runs `ssh` as a child under hard limits, takes a
+machine's host key at first use and files it under the machine's identity, keeps one shared control directory, and holds
+the `ssh` children a run holds. It imports `schema/`, `runs/` for the one way a child is started, `fleet/` for the modes
+of a file it makes, and `secret.py`; of today's modules what `REUSED` names (`checks`, `route`, `store` and `text`), and
+nothing of `status/`, which makes TLS contexts; nothing of `engine/`, `cli/` or `control/`, and no pydantic.
+
+**A target: `runner.py`'s `Target`.** A frozen record of everything a connection is made from, each value held before
+any child starts: the machine's identity (`checks.HOST_KEY_ALIAS_RE`, `agent-warehouse-<its SMBIOS UUID>`); the one IPv4
+address it is reached at, the one value a machine supplies, held with `ipaddress.IPv4Address` and never `0.0.0.0`,
+loopback, multicast, the reserved range or broadcast; the account and the port; the known-hosts file its key is checked
+against, the product's own `~/.ssh/agent-warehouse.known_hosts` (`KNOWN_HOSTS`), one file for every fleet beside the
+person's own, which the editor's alias names too, or a scratch file; the one shared control directory, of plain
+characters, where a machine whose socket's path would pass 86 bytes (a long home: 103, the most macOS binds a socket's
+path to, less the 17 `ssh` adds while it binds one) takes no shared connection (`shared`: each of its connections logs
+in alone, `ControlPath=none`); an identity file or
+none (this computer's `claude_ssh_identity_file`); the hop through the Proxmox host or none (`Hop`, the route settles
+it: route.py's `ProxyCommand` to the machine's own address, and its connection's name); the person's own options for the
+machine (the setting `vm_ssh_options`); whether this is a first use; the `ssh` program; and the route's mark
+(`routed_as`, one of `ROUTED_AS`: `direct`, `hop` or `own`), which `connections.target_for` alone gives and
+`dataclasses.replace` carries, with what the route decided it from (`routed_from`, made by `decided_from`: the address,
+account, port, `ssh` program, options and hop, `ROUTED_FROM`). `machine()` makes one, unmarked, and the runner makes no
+command line of a machine's `Target` unmarked (`options`, which every line goes through, layer 1's inventory among
+them), nor of one marked `hop` without a hop, refused already as it is made, so a `replace` that takes the hop off
+fails there, nor of one whose fields of `ROUTED_FROM` are no longer those it was marked with: refused as it is made
+where a `replace` changed one, and at every line where anything else did. The known-hosts file, a first use, the
+identity file and the control directory decide no road and go with the mark. The Proxmox host is
+its second form, `proxmox_host()`, for root SSH and as the hop: no identity, no mark, its account, port and address
+from the host's file, its key from this computer's, and its settings held by `route.hop_settings`, the rules the
+hop is made by, whose socket's name it shares: a connection to it rides the hop's master where one lives. From a
+home so long that the hop's socket would pass `route.SOCKET_MOST` it is still made, and each connection to it logs in
+alone (`shared` false, `ControlPath=none`), as a machine's does: the hop's master is opened only by `ensure_hop`, only
+where the settled route goes through the host, and from such a home that route is refused (`LONG_HOP`), so no master
+could have been there to ride. A `Target` with no identity that carries what only a machine's takes - a known-hosts file
+of the product's, a hop, the person's options, a first use or a route's mark - is refused as it is made and again at
+every line, so a machine's made the host's in place, its identity taken off a copy, reaches nothing. Every line of the
+runner's carries `ControlMaster=no`, the host's among them.
+
+- **A person's own options.** `vm_ssh_options` is a mapping of `ssh`'s option names to values, given as `-o Name=value`
+  after the product's options: `ssh` keeps the first value it is given, so a person's option changes whatever the
+  product leaves, a `ProxyJump` or a `ProxyCommand` among them, and never a value it pins. What the product writes
+  itself is refused by name (`REFUSED_OPTIONS`) - `HostKeyAlias`, `UserKnownHostsFile`, `CheckHostIP`, `UpdateHostKeys`,
+  `BatchMode`, `ControlPath`, `ControlMaster`, `ForwardAgent` (`claude_ssh_forward_agent`'s), `IdentityFile`
+  (`claude_ssh_identity_file`'s), and `HostName`, `User` and `Port`, where and as whom it connects - and
+  `StrictHostKeyChecking` may be given only as `yes`; with them `IdentityFile2`, `ssh`'s old name for
+  `IdentityFile`, and what would hand the strict check a key the product's file does not hold, `GlobalKnownHostsFile`
+  and `KnownHostsCommand` (a program run here for each connection, whose keys the check takes). So is what would undo
+  what every connection holds (`UNDOING_OPTIONS`): `StdinNull`, which would leave a secret never arrived while the call
+  reads `Done`; `ForkAfterAuthentication`, which takes `ssh` out of its group and the run's reach; `SessionType` and
+  `RemoteCommand`, another command or none; `ForwardX11`, `ForwardX11Trusted` and `ForwardX11Timeout`;
+  `PermitLocalCommand` and `LocalCommand`, a program run here for each connection; and `PKCS11Provider`, with
+  `SmartcardDevice`, its other name, and `SecurityKeyProvider`, a library loaded here. Each is refused by the name it
+  was given. They are the person's own setting, which a `Host *` of their own `~/.ssh/config` could still set; what is
+  refused is the setting the product reads. A machine given a jump of its own takes no hop.
+- **A first use.** A machine's first connection - one the run created, one being adopted, or the first a changing verb
+  makes from a computer that has filed no key for it - takes the key with `StrictHostKeyChecking=accept-new` into a
+  fresh scratch file of its own, under the machine's identity as `HostKeyAlias` and never by its address, and never into
+  the product's file or the person's own; the caller files the key it took, and every later connection checks the
+  product's file with `yes`. A first use is a connection of its own (`ControlPath=none`): a master of the identity and
+  the address that still lives would carry it, and `ssh` would write no key. The Proxmox host's key is taken at first
+  use into the person's own `known_hosts`, as `ansible.cfg`'s `ssh_args` take it today.
+
+**A host key: `hostkeys.py`.** A machine's key is filed under its identity in the product's own known-hosts file, and no
+function there takes an address. `parse` holds one line of a public key: its type one of `checks.KNOWN_KEY_TYPES`, its
+body the base64 (`checks.KNOWN_KEY_RE`) of a key of that very type, its comment left off; an option or a name before
+the type, a second line and a control character are refused, and nothing of the line is said back. `line` is the
+known-hosts line under the identity. `kept` reads the product's file as `ssh` reads it - a name, names and patterns
+split by commas with `*`, `?` and `!`, or a name `ssh` hashed under `HashKnownHosts` - and returns the keys filed under
+the identity, passing over a comment, a marker's line and a key of a type it does not file. `file` adds the line under
+`store.locked`, the lock on the file's folder that every writer through `store` takes, reading the file only once it
+holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
+(the three ECDSA curves count as one), and where another is, it raises `Changed`, which names both fingerprints and the
+`ssh-keygen -R` that takes the old one out, the file left byte for byte. It never replaces or removes a line, so a
+deleted machine's key stays under an identity no machine made later has. For a first use, `fresh` makes an empty
+scratch file, 0600, in the run's own directory, named for the identity, which is the file a first use's `Target`
+names; `taken` reads back the one line `ssh` wrote there - three words, under the identity by name or hashed - and
+refuses a file with no line, two, or one under another name, an address among them, with nothing filed. The caller
+shows the key where it asks a person (an adopted machine's question) and files it with `file`, by name, never by the
+hash `ssh` wrote. Neither ever reads or writes the person's own `known_hosts`.
+
+**The command line.** `argv(target, command)` is `ssh`, then the product's options, then the hop's, then the person's,
+then `-l <account> -p <port> -- <address>` and the command joined with `shlex.join`; every value is one word and none
+passes a shell. `shown_argv(target)` is the same line with `-G` and no command, which dials nothing, and `shown` runs it
+as `run` runs a command: what this computer's ssh would use for the machine, which `keys.py` reads its agent and
+identity files from ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). No `-F`: the person's own `~/.ssh/config` is read, as today, where a key, an agent or a
+jump of theirs is named. The product's options, in order: `checks.vm_ssh_args` as it stands (the known-hosts file,
+`CheckHostIP=no`, `UpdateHostKeys=no`, `HostKeyAlias` the identity, `ForwardAgent=no`; for the Proxmox host
+`UpdateHostKeys=no` and `ForwardAgent=no` alone), `ControlPath=<the shared directory>/<checks.vm_control_name>-%r-%p`
+(`none` for a first use), `ControlMaster=no`, `BatchMode=yes`, `ForwardX11=no` and `PermitLocalCommand=no` (pinned,
+where a person's `ForwardX11 yes`, or Ubuntu's own `ForwardX11Trusted yes`, would hand the machine this computer's
+display), `StrictHostKeyChecking=yes` (or `accept-new` for the two forms above), `ConnectTimeout=10`,
+`ServerAliveInterval=15`, `ServerAliveCountMax=3`, `PreferredAuthentications=publickey`, `ClearAllForwardings=yes`,
+`RequestTTY=no`, `LogLevel=ERROR`, and the identity file where there is one. `BatchMode=yes` on every `ssh` the engine
+starts means a key that wants a passphrase fails in one sentence and never waits at a terminal it cannot reach. Every
+connection authenticates by public key alone, the Proxmox host's too: today's Ansible connection also offers GSSAPI and
+host-based authentication, and those are added only if someone asks. `ControlMaster=no` means a child rides a master the
+engine opened in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a
+master itself. The hop's own `ssh` keeps `LogLevel=INFO`, which route.py pins because it reads `ssh`'s words, and the
+new engine's pins `ForwardX11=no`, `PermitLocalCommand=no` and `ClearAllForwardings=yes` first on every line it is run
+with, the `ProxyCommand` a machine is given among them (`route.hop_settings`' `pinned`, which today's callers do not
+pass): a master the hop's open makes, or a `ProxyCommand`'s `ssh` that finds none live and becomes one, would otherwise
+run a person's `LocalCommand` here, and `-W` clears forwards only where a person's configuration says nothing of it, so
+their `ClearAllForwardings no` would have the `ProxyCommand` and the forward check open each `LocalForward`,
+`RemoteForward`, `DynamicForward` and `Tunnel` they give the host. `ansible_vars(target)` gives layer 1's Ansible child
+the address, the port, the account, the program and `ansible_ssh_common_args` holding exactly the same options in the
+same order, so that its `ssh`, `sftp` and `scp` ride the same master and a jump of the person's reaches the file
+transfers too.
+
+**A bounded call.** `run(job, target, command, stdin, limits, env, started)` is a coroutine. The child is started
+through `children.start` as an `ssh` child of the job's run, in a process group of its own, with `env` and the job's
+marker, entered in the run's registry; `started` is handed asyncio's process object, never a bare pid. Its standard
+input is written, drained and closed: bytes, text, a `Secret` or a list of them, a `Secret` revealed in `_bytes` alone,
+so a password or a code is never in a word, a variable or a file. Its standard output is read a line at a time under
+`Limits`: a bound for one line, one for the whole, a deadline, and a time to say anything at all, and, where the caller
+sets one (`lines`, none by default), a bound on its lines; its standard error is kept to a fixed size, and read to its
+end so the child never blocks on it. On a breach the child's group is killed, its `ProxyCommand` with it. The result is
+`Done(status, lines, said)`, or `Cut` (a line past its bound, more than the whole, more lines than its bound, a line
+with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255), each line and `said` made
+plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, held equal by the test: a line of 16
+MiB, 45 s, 20 s to say anything, 64 KiB of standard error, and four of the longest lines in all. A call cancelled by its
+run ends its child's group too.
+
+- **255 is `ssh`'s or the command's own, and cannot tell which.** `ssh` exits 255 where it could not reach the machine
+  or lost it, and also where the command on the machine exited 255 or was ended by a signal, which `ssh` has no status
+  to pass on for. `Unreachable` keeps the lines the command printed, and no more: a command that ran and printed nothing
+  reads as a machine never reached, and one that printed may go on on the machine after a connection lost (a cut
+  network, keepalives unanswered). So `Unreachable` never says that a command did not run, and a caller whose command
+  changes something - above all one that must run once, as Tailscale's key goes once - never tries a machine again on
+  `Unreachable` alone: it reads the machine's state again first (`tailscale status --json`, for the key), and decides
+  from that. A line of the runner's own printed before every command would tell a command that started from a login
+  that failed, but not the other way: a connection lost after the line was printed and before it arrived reads as one
+  never made, so a second try would be no safer, while every command line would grow a word of the login shell's and
+  `Silent` would bound the login alone; so there is none.
+- **The local `ssh` is ended, never the command on the machine.** A breach, a cancel and a held child's `end()` end the
+  `ssh` here: with no terminal on the session, `sshd` sends the command no signal, so one that neither reads its input
+  nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, as under today's Ansible. A caller whose command
+  changes something bounds it on the machine (`timeout`) or reads its state again.
+
+**A held child.** The sign-ins hold their own `ssh` children, and so do a helper call where `sudo` is handed a
+password and a save's `tar` ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
+way and returns a `Held`: `send(line)` writes one line to the child's open standard input, a `Secret` revealed only
+there; `write(data)` writes bytes as they are, never a `Secret` or text, what follows a line once the child has
+answered it; `lines()` yields what the child prints while it runs, a line at a time
+under the same bounds; `read(size)` gives at most that many bytes of an output that is no lines, a tar stream, as
+they come, its caller's bounds holding it, and is never mixed with `lines()`; `close()` closes its standard input; `end()` ends its group, `SIGTERM` and then `SIGKILL`;
+`result()` reads what is left and says how it ended. Its deadline is the caller's; the run's end ends every held child
+through the registry of `children.py`. `forward(job, target, specs, env, started, deadline=)` is a held `ssh` with
+each `-L` the caller gives, `ExitOnForwardFailure=yes`, `ClearAllForwardings=no` and `AddressFamily=any` (each loopback
+family bound, as today's forward does whatever a person's settings say), made as a connection of its own
+(`ControlPath=none`), since a forward asked of a shared master would outlive the run on it; its standard input is
+`/dev/null`. Its deadline is required, and its far end is the command `sleep <deadline>`, rounded up, in place of `-N`:
+the local end ends it first, at its deadline, by its caller or at the run's end, and where the run was killed outright
+(SIGKILL, an OOM kill), which ends nothing it holds, the far end's `sleep` ends the forward by itself and lets this
+computer's port go, once its deadline has passed and the connections through it have closed: `ssh` ends once its command
+has and no forwarded connection is open, so a browser's kept connection to the callback holds it until it closes.
+Nothing is recorded on the machine.
+
+**The one control directory and the route: `connections.py`.** Every shared connection, a machine's master and the
+hop's, lives in one control directory that every run on the computer shares, `~/.ansible/cp`, which `fleet/paths.py`'s
+`control_dir()` names: short, as a socket's path must be, the account's alone, outside every repository, and the one
+layer 1's Ansible child and the status probe use. `Connections(control_dir, env)` is made once a run and refuses a
+target or a hop whose socket is anywhere else. It holds the directory to its owner by one `lstat`: a link, a directory
+of another account's, and one its group or others may write in are refused (`Unsafe`, with the `chmod 700` to run),
+since anyone who may write there could put a socket at a machine's path before its master and be handed what every child
+sends it, secrets included; one not made yet is made 0700 by the first master's open. A machine's socket is
+`checks.vm_control_name` of its identity, its address and its hop; where its path would pass `route.SOCKET_MOST`, the
+machine takes no shared connection, `ensure` opens nothing for it, and the run says so once (`notes`), as it does for
+the Proxmox host's own `Target` from such a home, whose connections log in alone too (`UNSHARED` names both). Three
+rules hold every master. A machine's master is opened only by `ensure`, which starts it with `children.MASTER`, the one
+kind of child that carries no job's marker and is entered in no registry, in a session of its own. The hop's master is
+`route.py`'s: `ensure_hop` opens it with the engine's own environment, and so may any connection through the hop whose
+`ProxyCommand` finds none live - a bounded child, a first use, a forward - since that `ProxyCommand` carries
+`ControlMaster=auto`, and such a master carries that child's job's marker, so nothing may tell a master from a run's
+child by the marker alone. No run ever ends a master, the hop's or a machine's: it ends by itself, `ControlPersist`
+after its last client (`60s` for a machine, today's), and two runs never ride one machine's master at once, since each
+holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
+`route.hop_stop`, for the hop. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
+group of their own (`process_group=0`, which today's callers do not pass), so that a terminal's first Ctrl-C, which the
+run takes as "finish the step", never kills one and has its silence read as an answer, and `route`, `ensure_hop` and
+`held` are coroutines that run it off the event loop, so that the run takes the Ctrl-C at once and its other tasks go on
+while one of them waits on its `ssh`. Each `ssh` route.py
+starts, the `ssh -G` of `route_settle` and `ssh_shown` too, is checked against the door, started and recorded in one
+step under the lock `route.end_all` takes, and ended by the thread that waits for it, at its limit or when its caller
+ends; a run that is stopped ends them with the rest of its tree, and `end_all`, which shuts the door under the same lock,
+ends every one still running and starts none after, so that no `ssh -G` goes on to run a person's `Match exec`, is for
+a caller about to end at once. Each of route.py's ends ends the `ssh` with its process group, which it leads, so that
+the program a person's `Match exec` started, or a `ProxyCommand`'s, ends with it: one the `Match exec` put in the
+background too, which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group
+(`route._kill` decides by `returncode`, set once it is reaped, never by `poll()`, which would reap it and leave the
+group running); today's callers' `ssh`, in their own process's group, is ended by its pid alone. An `ssh -G`'s
+standard error is read from a file, as the hop's own `ssh`'s is, so that a program its `Match exec` left holding it
+never holds the answer back to the limit; one left by an `ssh -G` that exited by itself is the person's, as their own
+`ssh` leaves it. Today's one caller of `end_all`, `status`, starts none of them on its main thread, where Python raises
+a Ctrl-C and could raise it between a start and its record, and starts and records its own probes (`status/reach.py`)
+in one step under the lock of its own `end_all`, which a run's end calls before `route.end_all` and which ends a probe by
+its pid. A run watches each of route.py's for a stop at the terminal as it watches its own children (`route.leading`,
+[§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). `route(setting, host)`
+settles it for the Proxmox host's own `Target` - its account, or `vm_ssh_jump`'s, its port, key and `ssh` - by
+`route.hop_settings` and `route.route_settle`, as `{route, setting, hop, policy, addresses}`, and raises
+`route.HopRefused` as it is, which names `vm_ssh_route: direct`; under `auto` only where the rule would go through the
+host, and where the `ssh -G` that says where `ssh` dials for the host gave no answer - ended by a signal, out of its
+time, whose kill is a signal too, not started, since the run is ending, or not run at all, the `ssh` program or the
+temporary file its errors are read from not made, said with what could not be - or exited with an error, a line of
+the person's configuration it refuses for the host alone (a `ControlPath` with a token it does not know, which the
+hop's own lines outrank with theirs), said in `ssh`'s own words, which settles nothing (`signalled_settles=False`,
+where today's callers settle from the address as written). Where the route goes through the host and the hop's socket
+would pass `route.SOCKET_MOST` (a long home), `route` refuses it in this engine's words (`LONG_HOP`), naming
+`vm_ssh_route: direct` or a shorter home: the hop is one shared connection, and none can be bound there.
+`target_for(job, machine,
+settled, given)` gives a machine's `Target` the person's own options for it and, where the route goes through the host,
+the hop's `ProxyCommand` to its own address (`route.vm_hop`, `-W <address>:%p`), unless it brings a jump of its own: a
+`ProxyJump`, a `-J` or a `ProxyCommand` other than `none` in `vm_ssh_options`, or in what `ssh -G` resolves for its
+address from the person's own `~/.ssh/config`, read once a run for each machine; it marks the `Target` with the route it
+gave (`routed_as`) and what it decided that from (`routed_from`), the one place a `Target` is marked.
+`held(target, settled)` asks the
+machine's own `ssh` which proxy its whole line takes (`route.ssh_shown`, `-G -F /dev/null`) and refuses any other
+(`route.vm_route_refusal`) before anything connects; a jump only the person's configuration gives is the one the line
+cannot outrank. `ensure_hop(settled)` is `route.hop_held`, the one place the hop's master is opened, only where the
+settled route goes through the host, and while that open runs a run remembers nothing of its tree (`children.opening`),
+as for a machine's; a hop that cannot be used raises `Unusable` with `route.login_said`'s sentence in the new engine's
+names (the key this computer's `ssh_identity_file`), so the run stops and nothing dials a machine. `ensure(job,
+target)` makes sure of a machine's master before anything rides it, and refuses the Proxmox host's own `Target`: `-O
+check`; where nothing answers, a socket file nothing listens at removed (never one whose check ran out its time), and
+the master opened once, the runner's options with `ControlMaster=yes` and `ControlPersist` in place of
+`ControlMaster=no`, and `-N`, ended where `ssh` says the socket exists already; then checked once more. Each answers a
+`Master(ok, opened, said)`, `ok` where a master answers at the socket, or `None` where no master is used, and none is
+made sure of: a machine that takes no shared connection, and the hop where the route is direct. Never for a first use:
+a master opened before the key is filed would carry later runs with no key checked. `first_use(job, target)`
+makes a machine's `Target` one where the product's file holds no key under its identity (`hostkeys.kept`), its scratch
+file fresh in the run's own directory (`rundir.made`): a changing verb's first connection to a machine calls it, files
+the key it took, and only then asks `ensure`; `status`, which takes no key, never calls it. `forward(target, settled)`
+is the one forward of its own through the hop to a machine that takes it (`route.hop_forward`: a connection of its own,
+`ControlPath=none`, at `LogLevel=VERBOSE`, under its hard limit), its `ssh` in a process group of its own and off the
+loop, and answers `route.forward_verdict`'s verdict; it refuses a machine with no hop and a route that is direct. Nothing
+in `ssh/` tries a connection again. The engine settles its route once a run, and gives every machine its `Target`,
+through `engine/routes.py` alone (16.4).
+
+`tests/unit/test_aw_ssh_runner.py` holds it against a stand-in `ssh` that records its words, its environment and its
+standard input: the options and their order, word for word, for every form; the values they hold as this machine's own
+`ssh -G` shows them, a person's options among them and a person's configuration outranked; each option refused by its
+name, ssh's other names among them, which this machine's own `ssh -G` reads as the one refused; the Proxmox host from a
+long home, its lines and its forward's carrying `ControlPath=none`, nothing refused; no secret in a word or a
+variable; each bound's result, a 255 after output with its lines and no more, and nothing left in the process table;
+a held child's lines while it runs and a line sent later; a forward's far end ending it within its deadline after its
+run was killed with SIGKILL; the route's mark, one of three, through the hop only with a hop and none on the host,
+carried by `dataclasses.replace`, and no command line made of a machine's `Target` unmarked; and four rules by scans:
+a child named `ssh` is started in the new subpackages only from `ssh/`; no option is made of a value a machine supplied
+but its address; `accept-new` is written in `ssh/` only for a first use and the Proxmox host; and the runner carries
+no `ControlMaster` but `no`. `tests/unit/test_aw_hostkeys.py` holds `hostkeys.py`, with blobs of every type it
+files and real keys of this machine's own `ssh-keygen`, whose `-l` gives each fingerprint, `-F` a name as `ssh` reads
+one and `-H` one hashed: a key filed once and found, a second of its type refused with the file unchanged byte for byte,
+two writers at once, a deleted machine's line kept through every call, a first use's scratch file taken and filed or
+refused with nothing filed, the person's own files never read or written, and, by the signatures, no function that takes
+an address. `tests/unit/test_aw_ssh_connections.py` holds `connections.py` against a stand-in `ssh` that plays OpenSSH's
+control commands and its master, as `tests/unit/test_route.py` does, every socket in a short directory of the test's
+own, and that runs this machine's own `ssh -G` given the test's own `~/.ssh/config`: each route settled, the hop's
+command word for word, a jump of a machine's own from its options and from its configuration, each marked as
+`target_for` gave its route and a marked machine refused there, the held check, a first use decided by the key filed,
+its scratch file in the run's directory and no master opened for it, a master opened once and found again, unmarked
+and in a session of its own, a dead socket file removed and a busy one kept, a hop that cannot
+be used stopping the run with nothing dialled, a control directory that is a link, another's or writable by others
+refused, a long one connecting alone, said once for the machines and the host together, a first Ctrl-C sent to the
+run's group while `ssh -G` settles the route killing no `ssh` (its stand-in waiting for a file the test writes after
+the Ctrl-C, never for a time), `route`, `ensure_hop` and `held` each waiting on an `ssh` held until a task on the same
+loop lets it go, an `ssh -G` ended by a signal or out of its time settling nothing, the hop's lines holding the three
+pins first, the route through the host refused from a long home while `direct` settles there, a master's open, a
+machine's and the hop's, left out of what a run remembers, and the forward, `route.hop_forward`'s, in a group of its
+own and only for a machine that takes the hop; and three rules by scans: no control
+command but `-O check` in the new subpackages, never `-O exit`; nothing in `ssh/` tries a connection again; and only
+`ensure` opens a master, with the kind that carries no marker, an f-string's `ControlMaster` and ssh's flags run
+together (`-NM`) read too.
