@@ -99,22 +99,27 @@ def uninterrupted():
 
     # A hold's own, which the terminal's hold (_Hold) never takes a signal from.
     note.holding = True
+    # Each one to swap is known before the first is swapped, and each swap is noted before it is made, so that a
+    # handler that raises meanwhile, at any point, leaves none swapped and unnoted: no loop here ends in an if,
+    # whose jump back CPython 3.14 leaves outside the try around it.
+    wanted = [signum for signum in HELD if signal.getsignal(signum) not in (None, signal.SIG_IGN)]
     try:
-        for signum in HELD:
-            if signal.getsignal(signum) not in (None, signal.SIG_IGN):
-                swapped[signum] = signal.signal(signum, note)
+        for signum in wanted:
+            swapped[signum] = signal.getsignal(signum)
+            signal.signal(signum, note)
         yield
     finally:
         raised = None
-        for signum, handler in swapped.items():
-            # Each handler put back whatever another one raises meanwhile (one put back before it, at a signal now);
-            # the hold of the terminal's, given back meanwhile, as the one it took (_in_place_of).
-            while True:
-                try:
-                    signal.signal(signum, _in_place_of(signum, handler))
-                    break
-                except BaseException as error:
-                    raised = raised or error
+        # Each handler put back whatever another one raises meanwhile (one put back before it, at a signal now), with
+        # no call before the first try, and each forgotten only once it is back; the hold of the terminal's, given back
+        # meanwhile, as the one it took (_in_place_of).
+        while swapped:
+            try:
+                for signum in list(swapped):
+                    signal.signal(signum, _in_place_of(signum, swapped[signum]))
+                    del swapped[signum]
+            except BaseException as error:
+                raised = raised or error
         for signum in held:
             try:
                 if signum in (signal.SIGTSTP, signal.SIGQUIT) and signal.getsignal(signum) == signal.SIG_DFL:
