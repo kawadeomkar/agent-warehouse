@@ -10,8 +10,10 @@ programs goes first only by first_on_path, held to the test's own directory, and
 one test, which runs outside the guard, is named in WIDER_THAN_A_TEST with why. No test runs tools/aw but through
 tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stand-ins first on PATH, and fail their test
 when one was reached; a test's env= never lifts one. A secret the engine holds is a `Secret`, never said, and only the
-modules REVEALS names read its value. And every pytest a test of the suite starts, the engine's or today's, has a
-temporary folder of its own (--basetemp), so that no other pytest's clean-up of the shared one changes what it says.
+modules REVEALS names read its value. No module of the engine imports a package the cutover removes, or pydantic but
+control/, and the packages a verb needs are the product's own dependencies but those two. And every pytest a test of
+the suite starts, the engine's or today's, has a temporary folder of its own (--basetemp), so that no other pytest's
+clean-up of the shared one changes what it says.
 """
 
 from __future__ import annotations
@@ -35,8 +37,11 @@ from pathlib import Path
 import aw_kit
 import harness
 import pytest
+import tomllib
 from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
 from harness import PASSED_ON, REPO, repo_files
+from test_aw_layout import NEW
+from test_aw_transport import _imports
 
 from claude_vm.fleet import paths
 from claude_vm.secret import MARK, Secret
@@ -57,7 +62,7 @@ REVEALS: dict[str, str] = {
     " its host, so that init never writes over it; and a hidden answer typed at init's question, held to its kind in"
     " _kind_of alone and wrapped again at once (card E5): never sent on, written or said",
     "lib/claude_vm/cli/status_inputs.py": "aw status's settings, handed to today's status engine as its own were: the"
-    " token's secret in the API's one header (_fleet), the VM user's or a machine's own sudo password, read when the"
+    " token's secret in the API's one header (_fleet), the VM user's sudo password, read when the"
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
@@ -77,6 +82,9 @@ REVEALS: dict[str, str] = {
     " _digest alone for the digest the marker holds, struck from every event of the run before the probe reads anything"
     " and sent on gh auth login's standard input alone, as the runner's Secret (card F12): never in a command's words,"
     " a file or said",
+    "lib/claude_vm/engine/release.py": "the store's github_token, read in github alone for its digest, compared with"
+    " the digest of the token gh holds on the machine, which the machine computes, to say whose token it signed out"
+    " with (card G14): never sent on, written or said",
     "lib/claude_vm/guest/layer2/tailscale.py": "the store's tailscale_auth_key, read in _key alone for whether one is"
     " set and whether it is an OAuth client's secret, struck from every event of the run before the probe reads"
     " anything and sent on tailscale up's standard input alone, as the runner's Secret, once (card F14): never in a"
@@ -102,6 +110,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_record.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_engine_template.py::pki": "a certificate authority made in process with cryptography, for the fake"
+    " Proxmox: it starts nothing and reaches nothing",
+    "test_aw_engine_golden.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Proxmox: it starts nothing and reaches nothing",
     "test_aw_engine_template.py::signer": "an RSA key made in process with cryptography, the image vendor's stand-in"
     " that signs the build's checksum list: it starts nothing and reaches nothing",
@@ -1259,3 +1269,68 @@ def test_only_the_modules_reveals_names_read_a_secret_s_value() -> None:
 )
 def test_the_scan_for_reveal_sees_each_way(source, reads) -> None:
     assert bool(_reveals(source)) is reads
+
+
+# What no module of the new engine imports, each with the folders that may: proxmoxer and requests leave at the cutover,
+# httpx2 comes only with the MCP SDK, and pydantic is the add-on's (docs/architecture/engine/1-the-two-engines.md).
+LEAVING = {"proxmoxer": (), "requests": (), "httpx2": (), "pydantic": ("lib/claude_vm/control/",)}
+# The two dependencies the cutover removes; the rest the engine needs, each by its top-level module.
+CUTOVER = ("proxmoxer", "requests")
+TOP_LEVEL = {"ansible-core": "ansible"}
+
+
+def _engine_python() -> list[Path]:
+    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py, tools/aw and tools/aw-mcp."""
+    kept = []
+    for listed in repo_files("lib/claude_vm", "tools/aw", "tools/aw-mcp", untracked=True):
+        parts = listed.relative_to(REPO).parts
+        if parts[0] == "tools" or parts == ("lib", "claude_vm", "secret.py"):
+            kept.append(listed)
+        elif listed.suffix == ".py" and len(parts) > 3 and parts[2] in NEW:
+            kept.append(listed)
+    return kept
+
+
+def _leaving(source: str) -> set[str]:
+    """The packages of LEAVING source imports, at the top or in a function, by import or import_module."""
+    names = _imports(ast.parse(source))
+    return {package for package in LEAVING if any(name.split(".")[0] == package for name in names)}
+
+
+def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
+    files = _engine_python()
+    assert {AW, REPO / "tools" / "aw-mcp", REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
+    found = [
+        (str(path.relative_to(REPO)), package)
+        for path in files
+        for package in sorted(_leaving(path.read_text()))
+        if not str(path.relative_to(REPO)).startswith(LEAVING[package])
+    ]
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("import requests", {"requests"}),
+        ("import requests.adapters as adapters", {"requests"}),
+        ("from proxmoxer import ProxmoxAPI", {"proxmoxer"}),
+        ("from httpx2 import Client", {"httpx2"}),
+        ("def model():\n    from pydantic import BaseModel", {"pydantic"}),
+        ("importlib.import_module('pydantic.fields')", {"pydantic"}),
+        ("import requests_toolbelt\nfrom pydantic_core import core_schema", set()),
+        ("from .requests import send", set()),
+        ("name = 'requests'", set()),
+    ],
+)
+def test_the_scan_for_a_package_that_leaves_sees_each_way(source, found) -> None:
+    assert _leaving(source) == found
+
+
+def test_the_engine_needs_each_package_the_product_depends_on_but_the_two_the_cutover_removes() -> None:
+    from claude_vm.cli import dispatch
+
+    pinned = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
+    names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0) for pin in pinned}
+    assert set(CUTOVER) <= names
+    assert {TOP_LEVEL.get(name, name) for name in names - set(CUTOVER)} == set(dispatch.NEEDS)

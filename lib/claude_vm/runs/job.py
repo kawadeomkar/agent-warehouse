@@ -32,7 +32,8 @@ moves to the identity, each in its place. From then on the stand-in names nothin
 that names it is refused, and so is a join of a stand-in joined already, of a key that is no stand-in or none this run
 is making, and to an identity the run has named before; each before anything is written or heard.
 
-Standard library only; the jobs folder is made as every folder of the fleet's is (fleet/files.py), and `store`
+Standard library only; the jobs folder is made as every folder of the fleet's is (fleet/files.py, imported by `create`
+and a change alone, so that a reader of a job, the agents' server among them, loads nothing of fleet/), and `store`
 replaces the record whole under a lock on its folder, so two writers (the run, and a `cancel` recording a stop) lose
 neither change. Only `create` writes a record from nothing, and only it writes the job's ID, its pid and its start. A
 change reads the record strictly: where it is gone (the job dropped) or is no record, the change is refused with
@@ -58,7 +59,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from claude_vm import store
-from claude_vm.fleet import files, paths
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret, struck_all
 from claude_vm.text import plain_text
@@ -248,6 +248,8 @@ class Job:
         drop's unlink, which takes the same lock, lands no `job.json` in a folder being removed; any other error of the
         read (a descriptor limit, a disk's error, NFS's ESTALE) is raised as itself, never said as a job that is
         gone."""
+        from claude_vm.fleet import paths
+
         try:
             with store.locked(self.record):
                 if first:
@@ -533,6 +535,8 @@ def create(
     name a person chose for each of machines, by its identity, which the record's `names` keeps beside the joins', so
     that `logs` and an agent say a machine by its name; a name for no machine given is refused. Every value is checked
     before anything is made."""
+    from claude_vm.fleet import files, paths
+
     if not isinstance(verb, str) or not verb:
         raise ValueError("a job names its verb")
     if not isinstance(command, str):

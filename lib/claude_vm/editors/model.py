@@ -112,8 +112,12 @@ class OpenInputs(Checked):
     login_scopes: str = ""
     remote_control_unit: str = "claude-remote-control"
     timezone: str = "UTC"
+    # The program every line names: the new engine's aw; "" for code.yml's, whose helpers then take none and say just.
+    program: str = ""
 
     def validate(self) -> None:
+        if self.program and not re.fullmatch(r"[a-z]{1,16}", self.program):
+            raise ValueError(f"not a program's name: {self.program!r}")
         if self.editor_flag and not re.fullmatch(rf" --editor {WORD.pattern}", self.editor_flag):
             raise ValueError(f"not an --editor flag: {self.editor_flag!r}")
         if self.host_flag and not re.fullmatch(r" --host [a-z0-9][a-z0-9-]{0,30}", self.host_flag):

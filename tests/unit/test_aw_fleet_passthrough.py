@@ -20,7 +20,7 @@ character but the line's end and no expression, and never typed, the refusal nam
 
 Until the cutover, today's tools/settings is run as a child, against an inventory made from the example files, with a
 home and a collections path of its own: every name it lets a person set (its change starts with its own command) is
-taken here, as a row or as an option passed through, but the nine of today's settings the table has no row for and the
+taken here, as a row or as an option passed through, but the ten of today's settings the table has no row for and the
 options left out by name, which the test names; every option it writes through another setting is refused here
 through that setting's row; and every name it refuses is no option here, refused for today's reason. After the cutover
 the same test reads the roles' specs alone.
@@ -71,12 +71,24 @@ TYPED = "swordfish-0000"
 # old form of vpn, a typed option of the tailscale role, which the run sets from vpn and which is left out by name.
 OLDER = ("vscode_claude_terminal", "vscode_workspaces_dir", "vscode_session_notes", "vscode_claude_sessions")
 OLDER_VPN = "tailscale_enabled"
-# Four of today's documented settings the table has no row for: the API's port, the token's user and its ID are fields
-# of each host's host.yml, and the API's certificate is always checked.
-LEFT = ("proxmox_api_user", "proxmox_api_token_id", "proxmox_api_port", "proxmox_validate_certs")
-# The four options those four fed today, left out by name with that reason: today's tool writes the first three as the
-# settings that feed them, and the fourth by its own name.
-LEFT_WITH_THEM = ("proxmox_vm_api_port", "proxmox_vm_api_user", "proxmox_vm_api_token_id", "proxmox_vm_validate_certs")
+# Five of today's documented settings the table has no row for: the API's port, the token's user and its ID are fields
+# of each host's host.yml, the API's certificate is always checked, and an OAuth client's ID is the sealed store's.
+LEFT = (
+    "proxmox_api_user",
+    "proxmox_api_token_id",
+    "proxmox_api_port",
+    "proxmox_validate_certs",
+    "tailscale_oauth_client_id",
+)
+# The five options those five fed today, left out by name with that reason: today's tool writes the first three as the
+# settings that feed them, and the last two by their own names.
+LEFT_WITH_THEM = (
+    "proxmox_vm_api_port",
+    "proxmox_vm_api_user",
+    "proxmox_vm_api_token_id",
+    "proxmox_vm_validate_certs",
+    "tailscale_oauth_client_id",
+)
 # The options another part of the engine holds, which today's tool writes by their own names, left out by name with why:
 # the host's address and its certificate's anchor (host.yml, and the anchor beside it), the client's bound on a call,
 # the ownership tags (the pool and the record), the one naming vpn in the VPN's messages, the template a run chooses,
@@ -100,7 +112,7 @@ HELD_ELSEWHERE = (
     "claude_code_ssh_via",
     "github_projects_ssh_via",
 )
-# Today's settable names the engine does not take: the nine with no row, the one of the four options today's tool
+# Today's settable names the engine does not take: the ten with no row, the one of the four options today's tool
 # writes by its own name, and the options another part of the engine holds.
 NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *HELD_ELSEWHERE)
 # An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4).
@@ -113,9 +125,6 @@ REFUSED_TODAY_ROWS = {
     "claude_code_remote_control_name": "a row of each machine's own",
     "tailscale_hostname": "a row of each machine's own",
 }
-# An option today's vault fed that a row of the table reaches now: whose repositories are listed, which today's vault
-# held and the table's github_username, no secret, holds (D4).
-FROM_THE_VAULT_TO_A_ROW = {"github_projects_username": "github_username"}
 # How today's tool says why, after the name.
 TODAY_PER_VM = "made from each VM's own name"
 TODAY_BY_A_RUN = "set by a run itself"
@@ -273,7 +282,7 @@ def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
         assert passthrough.refusal(name) == SECRET, name
     # The one row among them is the table's one secret, which a run is never given.
     assert {name for name in marked & rows} == {"claude_code_settings"} and registry.row("claude_code_settings").secret
-    # A name the vault holds reaches it, though its spec marks it no secret.
+    # The fleet's sealed store holds it, though its spec marks it no secret: left out by name as one.
     assert not specs["tailscale"]["tailscale_oauth_client_id"].get("no_log")
     assert passthrough.refusal("tailscale_oauth_client_id") == SECRET
     assert not [each.name for each in passthrough.options() if each.refused is None and each.no_log]
@@ -1325,8 +1334,6 @@ def test_every_name_today_s_tool_lets_a_person_set_is_taken_and_every_name_it_re
             assert ours == PER_MACHINE, name
         elif TODAY_BY_A_RUN in why:
             assert ours in (SET_BY_A_RUN, ANY_VALUE), name
-        elif change == TODAY_VAULT and name in FROM_THE_VAULT_TO_A_ROW:
-            assert ours == THROUGH.format(row=FROM_THE_VAULT_TO_A_ROW[name]), name
         elif change == TODAY_VAULT and ours is not None:
             assert ours == SECRET, name
         else:
@@ -1340,9 +1347,9 @@ def test_every_name_today_s_tool_lets_a_person_set_is_taken_and_every_name_it_re
             assert {name for name in mine if passthrough.refusal(name) == kind} == {
                 name for name, (_change, why) in refused.items() if today in why and name not in rows
             } - {name for name in mine if passthrough.refusal(name) == ANY_VALUE}, kind
-        assert {name for name in mine if passthrough.refusal(name) == SECRET} == {
+        assert {name for name in mine if passthrough.refusal(name) == SECRET} - set(LEFT) == {
             name for name, (change, _why) in refused.items() if change == TODAY_VAULT
-        } - rows - set(FROM_THE_VAULT_TO_A_ROW)
+        } - rows
 
 
 def _table_read(monkeypatch: pytest.MonkeyPatch, *, pure: bool) -> tuple[tuple, tuple, set]:

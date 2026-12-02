@@ -15,13 +15,13 @@ recipe's script.
 The values are the verb's as the check takes them: by the field the handler receives them by, only what was given, a
 value option's a string, a flag's a boolean, the words a list where the verb takes several and a string where it takes
 one, or a list where the parser was given more than one; an empty string is no value given, as today's empty
-parameter is. The rules are today's rules between options (the justfile's, said before any check or tool), and the
-three argument checks of tools/check that are more than one pattern: host --for's names, split at its
-commas; --repos' 2000 characters; and --project's . and .., which its pattern takes. tools/check's other checks hold
-one value to what its pattern already holds, behind just's pattern, for the JSON the justfile's scripts join: they
-are the pattern's alone here, and no rule repeats a value's own pattern. What is not a rule between options is a habit
-(lib/claude_vm/cli/habits.py); a check that reads the fleet's files, the environment, the file system or a terminal is
-its verb's own, made where the verb is built.
+parameter is. The rules are today's rules between options (the justfile's, said before any check or tool), deploy.13,
+the new engine's own (a dry run takes no option that writes on a machine), and the three argument checks of tools/check
+that are more than one pattern: host --for's names, split at its commas; --repos' 2000 characters; and --project's .
+and .., which its pattern takes. tools/check's other checks hold one value to what its pattern already holds, behind
+just's pattern, for the JSON the justfile's scripts join: they are the pattern's alone here, and no rule repeats a
+value's own pattern. What is not a rule between options is a habit (lib/claude_vm/cli/habits.py); a check that reads
+the fleet's files, the environment, the file system or a terminal is its verb's own, made where the verb is built.
 
 Standard library only, words.py, patterns.py's `full`, the one way to hold a value to a pattern, and the printer,
 imported as a module, since the printer holds a line to the check that runs these rules (schema/__init__.py): every
@@ -153,6 +153,14 @@ def _tags_alone(values: Values) -> Filled | None:
 def _check_stage(values: Values) -> Filled | None:
     stage = _text(values, "only")
     return {"stage": stage} if _on(values, "check") and stage else None
+
+
+_WRITES_ON_A_MACHINE = (("take_over", "--take-over"), ("remove_key", "--remove-key"))
+
+
+def _check_writes(values: Values) -> Filled | None:
+    given = [option for field, option in _WRITES_ON_A_MACHINE if _on(values, field)]
+    return {"option": given[0]} if _on(values, "check") and given else None
 
 
 def _template_names(values: Values) -> Filled | None:
@@ -318,6 +326,13 @@ _ALL: tuple[Rule, ...] = (
         ("deploy",),
         "error: --check is a dry run of configuration, which --only {stage} is not: {dry_run}",
         _check_stage,
+        {"dry_run": Line("deploy", {"check": True}, host_flag="")},
+    ),
+    Rule(
+        "deploy.13",
+        ("deploy",),
+        "error: --check is a dry run, which writes nothing, and {option} writes on a machine: {dry_run}",
+        _check_writes,
         {"dry_run": Line("deploy", {"check": True}, host_flag="")},
     ),
     Rule(

@@ -2,12 +2,12 @@
 engine.md §16.9).
 
 The file's plaintext is one JSON document, `{"format": <n>, "secrets": {"<entry>": "<value>"}}`: the vault's format,
-and each secret under its entry (fleet/secrets.py: its name, or `<name>@<host>` and `<name>@<machine>` for a host's and
-an adopted machine's own) with its value. It is encrypted whole with age, armored, to the X25519 recipient that is the
-public half of the key the caller hands in, so that no value can be read, or swapped for another, inside it without
-that key, or its public half, which nothing writes or says (below). `read` decrypts the whole file and returns the map,
-each value a `Secret`; every write encrypts the whole map again. The plaintext is never on disk: it is made and read in
-memory, and the file a write leaves, and the scratch file beside it while it writes, hold the ciphertext alone.
+and each secret under its entry (fleet/secrets.py: its name, or `<name>@<host>` for a host's own) with its value. It
+is encrypted whole with age, armored, to the X25519 recipient that is the public half of the key the caller hands in,
+so that no value can be read, or swapped for another, inside it without that key, or its public half, which nothing
+writes or says (below). `read` decrypts the whole file and returns the map, each value a `Secret`; every write
+encrypts the whole map again. The plaintext is never on disk: it is made and read in memory, and the file a write
+leaves, and the scratch file beside it while it writes, hold the ciphertext alone.
 
 **The key's public half is as good as the key for writing.** age seals to it and says nothing of who sealed, so one who
 held it and could write the fleet's folder could seal a vault of their own that opens with the key: a Tailscale auth key
@@ -303,13 +303,11 @@ def write(where: paths.Home, key: Secret, secrets_map: Mapping[str, Secret], *, 
         _seal(where, identity, checked, number)
 
 
-def put(
-    where: paths.Home, key: Secret, name: str, value: Secret, *, host: str | None = None, machine: str | None = None
-) -> None:
-    """One secret put in the vault, under its entry (secrets.entry: its name, with the host or the machine its scope
-    names), the rest kept: a read and a write under one short lock."""
+def put(where: paths.Home, key: Secret, name: str, value: Secret, *, host: str | None = None) -> None:
+    """One secret put in the vault, under its entry (secrets.entry: its name, with the host its scope names), the rest
+    kept: a read and a write under one short lock."""
     identity = _identity(key)
-    entry = secrets.entry(name, host=host, machine=machine)
+    entry = secrets.entry(name, host=host)
     _plain(entry, value)
     with _locked(where) as number:
         there = _there(where, identity, number)
@@ -317,11 +315,11 @@ def put(
         _seal(where, identity, there, number)
 
 
-def remove(where: paths.Home, key: Secret, name: str, *, host: str | None = None, machine: str | None = None) -> bool:
+def remove(where: paths.Home, key: Secret, name: str, *, host: str | None = None) -> bool:
     """One secret taken out of the vault, the rest kept: a read and a write under one short lock. Whether it was
     there; where it was not, nothing is written."""
     identity = _identity(key)
-    entry = secrets.entry(name, host=host, machine=machine)
+    entry = secrets.entry(name, host=host)
     with _locked(where) as number:
         there = _there(where, identity, number)
         if there.pop(entry, None) is None:

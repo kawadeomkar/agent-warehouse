@@ -11,7 +11,7 @@ write: what it is of (`vm`, `build`, `golden` or `template`), the SMBIOS UUID it
 for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, `keyed` once its
 SSH host key was filed (after which no run takes one at first use again), its own list of
 repositories, the size it was created with, a template's build, the digest of its image, a template's image's URL and
-the packages put into that image, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
+the packages put into that image, a golden's or a build VM's `key` and the time it was `built`, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
 whether an agent's run made it, and the run on it now (`job`). `Record` is a frozen dataclass over those fields, each
 held as it is made: the kind and the stage to the format's words, the UUID to the form Proxmox gives a VM's, the name,
 the size and the repositories to the command line's patterns (`schema/patterns.py`), the digests to SHA-256's hex, a
@@ -157,6 +157,31 @@ no write, one connection in batch mode, NEXT STEPS and the fleet's lock exclusiv
 difference said and left, root SSH never asked; a template with no drive refused; a cut build's VM handed on; another
 stage still refused; and in process, on the stand-in host, the build run where root SSH answers, and at a terminal with
 it refused, what would give one, nothing run on the host.
+
+**The golden image: `golden.py`** (card E18). Where `proxmox_template_golden` is on, a new VM is cloned from a golden
+template of its key on its node, and a whole `deploy` ends by building one (card G21 calls it; nothing else does). The
+decisions are today's functions of `lib/claude_vm/proxmox.py`, which stay where they are, given the engine's records in
+the form they read: `select(host, name, disk, base, key_digest=)` is `golden_choice` over the base template and the
+goldens of the pool on the base's node, its key `golden_key` of the build number, the base's identity and the image's
+digest (`digest`, `guest/image.py`'s key); `wanted` is `golden_targets`; `leftovers` is `build_leftovers`, and
+`collect` is `golden_collectable`, past 14 days, twice the 7 a golden is selected for. An image is this engine's by its
+record alone, a golden's or a build's naming its own UUID (16.5's `aged`): one with none, today's records among them,
+or a copy is never selected, collected or deleted, whatever its age; each deletion reads the pool again just before it, and leaves an image that
+changed or left the pool since. `build(ctx, host, route, want)` never raises but
+the run's own cancellation: it returns a `Built` whose lines say how it ended. Another run's build of the key under way
+(started within 30 minutes) leaves the VMs on the base; a node without the build VM's memory free builds none; a
+stale build VM is deleted (one stamped by a clock up to those 30 minutes ahead of the run's is fresh, today's
+function left as it is). Then the base is cloned in full into the pool, named `<label>-build-<key>`, its notes one line naming
+the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; its first write is the build's record
+(`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
+golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
+generalise play on it over the run's route, its host key taken into the run's scratch file alone; then it is shut down,
+what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
+golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
+read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
+and says so; a clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
+to fail, it says so and nothing is deleted at its VMID; never seen to end, its VMID is named for a person to look at and
+nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
 
 **What `init` makes on a host: `access.py`.** One list names every object a first `init` makes on a Proxmox host with
 its administrator's authority, and one check tells what is there of each; the script that makes them is their one
@@ -343,7 +368,7 @@ its grants where the role is, the user or token is the engine's own and the path
 person gave or `host.yml` sets, which may be an object of the person's own that a
 cleanup by `made` would then remove; the run's report names the fleet the pool's mark gives wherever the secret was
 given, though `made` may then record nothing. A run stopped after any write goes on from what it wrote, and the same
-run again writes nothing. The mode another card builds (`--machines`) is refused by name until it lands.
+run again writes nothing.
 
 **`init` at a terminal: `attended`.** With standard input a terminal whose foreground the run is, as `runs/ask.py`'s
 `terminal()` decides for each question (16.8), and no `--no-prompt`, the same steps run drawn live (`INIT`, one stage
@@ -602,7 +627,7 @@ named, the default VM where none is (`vm_default_name`), side by side, under eac
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
 it names no machine; every other stage of `deploy` but `--only configure` (`configure.py`, below) and `--only
 ssh-config` (`aliases.py`, below: under the fleet's lock where it names no VM, each VM's where it does), and
-`--check`, `--adopt` and `--take-over`, is refused naming the card that builds it; `--remove-key` is a configure's
+`--check` and `--take-over`, is refused naming the card that builds it; `--remove-key` is a configure's
 alone (below). Before anything is created, the run reads the fleet (`fleet.requested`, a changing read, so a VM it may not
 change refuses the run), settles the route (`routes.settle`, whose hop that cannot be used stops the run), refuses a VM
 with no key in `vm_ssh_public_keys` and no console password in the vault (`vm_password`), and compares the base template
@@ -679,8 +704,7 @@ stage refused by its card.
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:
 `--confirm=<names>` is held to the VMs given again in the command's own process, by `confirm.names`, the one validator
 of a confirmation by names, which takes both as sets, each name with - for _, and says which name differs (the parse's
-rule destroy.2 refused it first); the run is refused while `destroy_release` is on (it is by default), naming card G14,
-which releases a VM, and the setting, so that no run leaves a VM's logins; while `destroy_save_sessions` is on (it is
+rule destroy.2 refused it first); while `destroy_save_sessions` is on (it is
 by default) `destroy_sessions_max_size` must be a size and `destroy_sessions_dir` an absolute path or one that starts
 with `~` (the settings' `path` type expands it and refuses a relative one), else the run is refused before any VM is
 started, its empty value `.sessions/` at the top of a checkout (git-ignored) or `sessions/` under the installed
@@ -693,8 +717,8 @@ line that answers it, exit 1. In the run, the live view made first:
   carry, a name no member carries (naming the pool: a VM outside it is out of the token's reach) and a VM the fleet does
   not own are refused; `whole`, refused while any member of the pool cannot be read, since one unread may carry a
   target's UUID (a member that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion
-  that ended between the listing and its configuration's read); and `addresses` only for a save, no guest agent asked
-  otherwise.
+  that ended between the listing and its configuration's read); and `addresses` only for a save or a release, no guest
+  agent asked otherwise. The read gives the name of every member it listed (`Requested.names`), the release's others.
   `destroy_allow_unrecorded` is `unrecorded`, which lifts pve/ownership.py's one refusal of a member with no record,
   said for each such VM before the question, and no other: never a template, a VM whose record names another UUID or is
   of another kind, one with no SMBIOS UUID, which its deletion is held to, or twins. Only `engine/destroy.py` asks for
@@ -729,6 +753,28 @@ line that answers it, exit 1. In the run, the live view made first:
   run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused, for 10 s at
   most; a body the run cancels, at its grace's end or at a signal, sends that stop within the `SETTLE` seconds it is
   given. The hop's forward and its connection made again are not raced: each is held to its own limit.
+- **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
+  stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
+  have: one route, one reach and one `sudo -n` serve both). A release never stops the deletion: each step is caught
+  (`release.caught`) and said as `<part>: <what became of it>`, in one line `Released - ...` before the deletion's (or
+  `it had nothing signed in to end`); a read a step cannot make (lost, timed out, or answered with nothing it can read:
+  `claude auth status`, the token gh holds, `tailscaled`'s unit, `tailscale status --json`) is said `could not be
+  read` and left, never as nothing signed in. **Claude Code**: Remote Control's units stopped by the pause, said (its
+  session stays in the Claude app, offline); `claude auth status`, and where it is signed in `claude auth logout`, as
+  the machine's user. **GitHub**: gh signed out (`gh auth logout`) where it holds a token, and no token revoked, since
+  revoking one ends every GitHub CLI sign-in of the account; said by whose token it was, from the stored token's digest
+  alone: `github_token`'s (every VM's), the device flow's marker's (`~/.config/agent-warehouse/gh-device-login`), or one
+  this product did not make. **Tailscale**: `tailscaled` started where its unit is; `tailscale status --json` as root,
+  read again a second apart while it says `NoState`; the node logged out (a web sign-in under way, `AuthURL` and no node
+  key, ended too); then, on this computer and never through the machine, the device deleted through Tailscale's API by
+  the `Self.ID` the node reported, held to `vendors/tailscale.py`'s `NODE_ID` before anything is sent, by the
+  credential `tailscale_api_auth_method` chooses (auto: the token, else the OAuth client, exchanged for an hour's
+  token), and only where its name is the VM's machine name (`tailscale_hostname`) or Tailscale's `-<n>` of it that no
+  other VM joins as (`vpn/tailscale.py`'s `tailscale_sibling_labels` of the pool's other names and those the aliases
+  record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
+  deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM with no
+  address, unreached or whose `sudo -n` fails is saved where the save is on, then deleted unreleased, said with what
+  stays; so is one deleted with `destroy_release: false`. A Ctrl-C ends a release step as it ends the save's.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -747,11 +793,11 @@ Every VM is said in one line, which the view draws under its name: `deleted, wit
 so it is still there: run aw destroy <name> again once that is fixed.` The run exits 0 where every VM was deleted, 2
 (`EXITS`' `failed`) where one was not, the others gone on, and 130 where a person stopped it. Each report goes
 through `report.py`'s `say`, matter `destroy`: a VM a stopped run left records `aw destroy <name>`, with the host's
-flag, as its NEXT STEPS line; every other report, none. The VM's line in the
+flag, as its NEXT STEPS line; a VM deleted with something of its logins left, the release's line; every other
+report, none. The VM's line in the
 product's known-hosts file stays, the tombstone of its identity; nothing here writes a record.
 `tests/unit/test_aw_destroy.py` holds it on a whole fleet folder against the fake: a VM and its disks deleted
-after its stop, a stopped one with none; the refusal while `destroy_release` is on, and the declined deletion with no
-terminal, each before anything is sent; `--confirm` naming another VM refused, in the handler too; an unrecorded member
+after its stop, a stopped one with none; the declined deletion with no terminal, before anything is sent; `--confirm` naming another VM refused, in the handler too; an unrecorded member
 refused and deleted under the override, and a template, a VM outside the pool and another's record refused whatever is
 given; a name two VMs carry; a member the token may not read; one VM of two failing, both lines and exit 2; a stop the
 file lock refused sent once more, and one that failed otherwise never; the question at a terminal, yes and no, and the
@@ -765,6 +811,13 @@ during its start or its sshd's wait, under a shield that refuses as the run's do
 60 s would outlast the grace by, and where the run ends its body at once; a VM unreached under `direct` deleted unsaved,
 and under `host` deleted or kept by the hop's forward; the road's table, a changed host key never waited for, and
 through the hop decided by the forward, and the folder and size refused before anything is sent.
+`tests/unit/test_aw_release.py` holds the release on those stand-ins and the fake Tailscale API over TLS: a VM signed in
+to all three released and deleted, the credential never in a command line; each release failing alone, the deletion
+going on; each step's read lost, timed out or exiting 1, said could not be read and left; a device named as another
+VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one already gone said so, and one whose
+`DELETE` met a 503 or no answer read again, deleted where it is then gone; a node ID Tailscale does not give, the API
+never asked; the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased;
+`destroy_release: false` said with what stays; and the release's stage alone, with the save off.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
@@ -931,15 +984,33 @@ one there keeping its mode), the helpers it names (`playbooks/files/`, unchanged
 beside it and renamed into place where its bytes or its mode differ; every one of those paths is looked at first, and a
 link at any stops them all, as each write refuses a link at its own path. Last the registry's command, started to outlive the
 run (`runs/children.py`'s `outlive`), and the plan's report, with what the handoff copied said before its end; the handoff's writes come after `code`'s own
-directory and before the window. No trust is set and no question of VS Code's, Zed's or
+directory, and after them the session notes (card G19), where code.yml writes them (`editor_session_notes`, with the
+Claude terminal or for an editor whose window runs no task): the notes there read (a regular file alone) for their live
+section, which is carried as it is, the rest rendered from today's `playbooks/templates/vm_session.md.j2` by `jinja2`
+alone (`notes_text`, with Ansible's `bool` filter, its `vars` lookup and its undefined, which an attribute of extends),
+from the fleet's read of the VM (its VMID, node, sizes, address and identity) and the engine's own list of the writes
+on this computer (`controller_writes.py`'s rows that are built), and written as `session/<name>-session.md` (0600, its
+directory 0700 where new), the window's own task rewriting the live section later. Every command line the notes and
+the plan's files give says `aw` (`PRODUCT`, the product's name as text, as `controller_writes.py`'s list says it:
+files a person reads on the VM later, never this run's own lines, which are the printer's): the template takes it
+(`code_program`), the editors' plans take it (`OpenInputs.program`) and hand it on - to the Claude terminal's helper
+as one more argument, before `--session`, and to the shared helper, which takes no arguments
+(`test_code_session.py`), in Zed's task's environment (`AGENT_WAREHOUSE_PROGRAM`) - and `session_notes.py` reads it
+from the notes' "written by" line, these two taking `aw` or `just`, the word whole, and `just` for any other value
+(`test_aw_session_notes.py`); today's `code.yml` gives none, and each says `just` by default, so what today's product
+writes does not change by a byte; Zed's marker
+keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
 as arguments, run by one function (`Opening.on_machine`); every command here one of `HERE`'s, by `Opening.here`. The
-steps are `deploy`'s editor stage's, but the notes' (G19); inside `deploy` (`window(...,
+steps are `deploy`'s editor stage's; inside `deploy` (`window(...,
 in_deploy=True)`, which G10 composes) every failure is said under matter `editor` with the `code` line that opens it
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
-and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal.
+and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
+the notes, `test_session_notes.py`'s cases rendered by `notes_text` as Ansible renders them and, with `aw`, today's but
+for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
+its helpers saying `just` before a verb.
 
 **The session handoff: `handoff.py`.** `aw code` (card G18) carries this computer's recent Claude Code sessions to the
 VM, and `--session <id>` continues one there: today's `tasks/session_read.yml` and `session_write.yml` in plain code,
@@ -1001,3 +1072,31 @@ leaves them out, under NEXT STEPS ([§16.8](8-runs.md#168-runs--a-runs-record-an
 syntax-tree scan of `engine/` and `guest/` for a `report` or `next` event emitted any other way; a configure of two of
 the stand-in machines printing a summary line each and the NEXT STEPS block in today's order, each line ending with its
 host where the fleet has two; and the order of the engine's matters beside today's.
+
+**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) is today's `just mcp` in Python: it registers the
+agents' server over the program, `tools/aw-mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
+the installed program an entry of its own, through Claude Code's own command line, `claude mcp add
+--scope user --transport stdio agent-warehouse -- <python> -I tools/aw-mcp <arguments>` (local scope, that one
+project's, with `--project-dir`, from its repository's root), and the product writes nothing in `~/.claude.json`
+itself. Every value the server needs is an argument of the registered command, never an environment variable, which a
+project's `.claude/settings.json` could set: today's (the checkout, the interpreter `aw` runs on, `just` and `uv`, the
+shell's `PATH` and `HOME`, and where set `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, `--attended`, `--any-branch` and
+`--browser`) and the server's own (the launcher as `--program`, the fleet's folder and its state folder, and where
+given `--vault-key-file`, and the terminal's config and state folders where they are not their defaults, as
+`fleet/paths.py`'s `installed` gives them).
+`--vault-key-file <path>` names the file that holds the vault's key, `~` taken as the home, and is refused where it is
+not a file; the server gives it to each run as `AGENT_WAREHOUSE_VAULT_KEY_FILE` (16.9), and one exported in the shell
+at registration is read for nothing. Its checks are today's, in today's order and in `aw`'s words: a folder for
+`--project-dir`, `claude` on `PATH` (but for `--show`), the MCP SDK in the interpreter's environment, Claude Code
+2.1.309 or later, a checkout on `main` with no tracked change unless `--any-branch`; and
+one changed: where a run with no terminal could not open the vault (16.9's `vaultkey.open`, with `--vault-key-file` as
+its one override), it registers nothing, in one sentence that says the store's own and names `--vault-key-file`. A
+release (`release.json`, `fleet/paths.py`'s `kind`) is a clone of its tag, its HEAD detached: it registers with no
+branch check, the server's branch guard (16.3) passes it by, and `--any-branch` is refused from it, with nothing left
+for it to allow, in a sentence that names `aw mcp` without it. A registration of the name is replaced, the entry read
+back with `claude mcp get`, and Claude Code's permission rules printed with `aw`'s commands, `aw` however it was started
+(`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
+entry for Claude Desktop and registers nothing, `--remove` takes the entry out. `tests/unit/test_aw_mcp_register.py`
+carries `tests/unit/test_mcp_register.py`'s cases against a stand-in `claude`, each refusal by its sentence, starts the
+server from the recorded command, runs a changing tool's call from a registered release past the guard and refuses one
+from a checkout off `main`, and prints the rules for `aw` from `./aw`.

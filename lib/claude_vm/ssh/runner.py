@@ -24,8 +24,11 @@ sentence and never waits at a terminal it cannot reach, and `ControlMaster=no`: 
 in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a master itself.
 It authenticates by public key alone (`PreferredAuthentications=publickey`), the Proxmox host's connection too: GSSAPI
 and host-based authentication are added only if someone asks. A machine is named by its identity alone, its key checked
-strictly in the product's own file, which `ssh` can neither add to nor replace; a first use takes the key into a
-scratch file instead, under the identity and never the address, for the caller to file, on a connection of its own
+strictly in the product's own file, which `ssh` can neither add to nor replace, and in no global known-hosts file
+(`GlobalKnownHostsFile=/dev/null`, pinned on a machine's line where a `Host *` of the person's or the computer's
+configuration could name one); a `KnownHostsCommand` such a file names is the person's own, since `none` for it needs
+OpenSSH 8.5. A first use takes the key into a scratch file instead, under the identity and never the address, for the
+caller to file, on a connection of its own
 (`ControlPath=none`): a master of the identity and the address that still lives would carry it, and `ssh` would write no
 key. A machine whose socket's path in the shared directory would pass `route.SOCKET_MOST` bytes (a long home) takes no
 shared connection either (`Target.shared`): each of its connections logs in alone. A connection to the Proxmox host
@@ -112,6 +115,7 @@ START_SECONDS = 20
 # it); today's limits on a connection and on its silence; a key and nothing else; no terminal; and ssh's own words kept
 # to its errors (the hop's ssh keeps INFO, which route.py reads).
 FIRST = ("ControlMaster=no", "BatchMode=yes", "ForwardX11=no", "PermitLocalCommand=no")
+MACHINE_FIRST = ("GlobalKnownHostsFile=/dev/null",)  # §16.6
 THEN = (
     f"ConnectTimeout={CONNECT_SECONDS}",
     "ServerAliveInterval=15",
@@ -627,6 +631,7 @@ def options(target: Target, forward: bool = False) -> list[str]:
         _routed(target)
         socket = f"{target.control_dir}/{_control_name(target)}-%r-%p"
         words = shlex.split(checks.vm_ssh_args(target.identity, target.known_hosts))
+        words += [word for option in MACHINE_FIRST for word in ("-o", option)]
     alone = forward or target.first_use or not target.shared
     words += ["-o", "ControlPath=none" if alone else f"ControlPath={socket}"]
     words += _pinned(target, forward)

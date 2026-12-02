@@ -118,22 +118,22 @@ def _workspace_file(inputs: OpenInputs) -> str:
 
 def _claude_lines(inputs: OpenInputs) -> list[str]:
     """The lines the Claude terminal is handed after its helper, in the helper's order."""
-    vm, on = inputs.vm.name, inputs.host_flag
+    vm, on, program = inputs.vm.name, inputs.host_flag, common.program(inputs)
     signed_in_watched = (
         "Signed in. Remote Control starts by itself in a moment, putting this VM in the Claude apps too; to keep it on"
-        f" across reboots, run on your machine: just deploy {vm} --tags claude_code{on}"
+        f" across reboots, run on your machine: {program} deploy {vm} --tags claude_code{on}"
         if inputs.remote_control
         else ""
     )
     signed_in_unwatched = (
-        "Signed in. To reach this VM from the Claude apps too, start Remote Control from your machine: just deploy"
-        f" {vm} --tags claude_code{on}"
+        "Signed in. To reach this VM from the Claude apps too, start Remote Control from your machine:"
+        f" {program} deploy {vm} --tags claude_code{on}"
         if inputs.remote_control
         else ""
     )
     return [
-        f"Claude Code is not installed on {vm} yet. On your machine, run just deploy {vm} --only configure{on}, then"
-        ' "Tasks: Run Task", Claude here.',
+        f"Claude Code is not installed on {vm} yet. On your machine, run {program} deploy {vm} --only configure{on},"
+        ' then "Tasks: Run Task", Claude here.',
         signed_in_watched,
         signed_in_unwatched,
         f"/etc/systemd/system/{inputs.remote_control_unit}.path",
@@ -146,8 +146,8 @@ def _claude_lines(inputs: OpenInputs) -> list[str]:
 
 def _github_said(inputs: OpenInputs) -> str:
     return (
-        "Signed in to GitHub. To clone your private repositories here too, run on your machine: just deploy"
-        f" {inputs.vm.name} --tags github_projects{inputs.host_flag}"
+        "Signed in to GitHub. To clone your private repositories here too, run on your machine:"
+        f" {common.program(inputs)} deploy {inputs.vm.name} --tags github_projects{inputs.host_flag}"
         if inputs.github_signed_in
         else ""
     )
@@ -201,6 +201,7 @@ def _workspace(inputs: OpenInputs) -> dict:
             inputs.notes_file if inputs.notes else "",
             inputs.remote_control_unit,
             inputs.timezone,
+            *common.helper_program(inputs),
             inputs.session_id,
         ],
         "options": {"cwd": target},
@@ -316,7 +317,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
         notes_said,
     )
     if inputs.session_id:
-        moved = ", where just code moved it" if inputs.session_moved else ""
+        moved = f", where {common.program(inputs)} code moved it" if inputs.session_moved else ""
         session = (
             f"The Claude terminal resumes session {inputs.session_id} in {inputs.target}, on {inputs.session_branch}"
             f" at {inputs.session_commit[:12]}{moved}. If that window is open already, VS Code only brings it to the"

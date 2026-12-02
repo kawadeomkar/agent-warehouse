@@ -130,6 +130,7 @@ from claude_vm.pve import script as pve_script
 from claude_vm.pve.client import Proxmox, Token
 from claude_vm.runs import job as jobs
 from claude_vm.schema import rules
+from claude_vm.schema.check import no_option
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -818,17 +819,13 @@ def test_a_host_whose_anchor_a_hand_took_out_is_mended_by_init(fake, secret_file
 # ---------------------------------------------------------------- what init refuses before it runs ----
 
 
-@pytest.mark.parametrize(
-    ("words", "said"),
-    [
-        (("--machines",), "error: aw init --machines is not built yet (card J14 builds it)"),
-    ],
-    ids=["machines"],
-)
-def test_a_mode_another_card_builds_is_refused_by_name_and_nothing_is_made(fake, words, said) -> None:
-    ran = _init(fake, "--no-prompt", *words)
-    assert (ran.returncode, ran.stdout, ran.stderr) == (1, "", said + "\n")
+def test_a_fleet_of_machines_alone_is_no_option_of_init_and_nothing_is_made(fake) -> None:
+    """H35: a fleet with no Proxmox host is 3.1's (J14, O22), so init has no --machines: refused as any option init
+    has not got, and nothing is made."""
+    ran = _init(fake, "--no-prompt", "--machines")
+    assert (ran.returncode, ran.stdout, ran.stderr) == (1, "", no_option("init", "--machines") + "\n")
     assert _untouched()
+    assert not hasattr(engine_init, "NOT_YET") and "machines" not in engine_init.CHECK_REFUSES
 
 
 # ---------------------------------------------------------------- a further host (card E10) ----

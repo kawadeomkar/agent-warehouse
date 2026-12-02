@@ -61,9 +61,10 @@ makes a run take no lock (16.8).
 when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
 is the exit status. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
 for every verb, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
-whatever `PYTHON` names; an environment that lacks the packages the engine needs is refused, naming `aw install`, for
-every verb but `install` and `help`; a verb no card has built yet is refused naming the card that builds it and, where
-today's `justfile` has a recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
+whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage` and
+`certifi`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but `install` and
+`help`; a verb no card has built yet is refused naming the card that builds it and, where today's `justfile` has a
+recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
 is a job, but `init` and `install`, which come before any fleet, is refused where the fleet's files do not exist, naming
 `aw init`, and says on standard error which fleet it drives where `AGENT_WAREHOUSE_HOME` or a `fleet_home` line chose
 it. A refusal is one line on standard error and exit status 1.
@@ -100,7 +101,7 @@ printer's line, the program at its start), an option and the word after it where
 or a form's example (`e.g. 8`): a line is longer than the width only where one such piece stands alone on it. What a row
 says does not change, only where its lines break. The usage line is not wrapped, a form of the command whole; nor is a
 refusal, one line on standard error that a script and an agent read whole, nor the reference. A usage line shows a
-verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code` and `release`), and
+verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code`), and
 none for the words of a verb that refuses any (`Words.refused`). `reference.py`'s `commands()` writes the tables of the
 command reference from the same functions, in the form `tools/docs.py` writes them from the `justfile` today: a table
 for each group of verbs, `help` aside, with a row for each verb, each of its options and its words, and one of the
@@ -198,7 +199,7 @@ its own rule; the form of every value the table holds to a pattern, in words, fo
 and of the maps `tests/unit/test_aw_cli_words.py` writes by hand, with the example and the words they name, in help's
 row and in the refusal of a value outside it alike, `--attended` before any verb among them, and none for the words of a
 verb that refuses any, never the pattern itself, and no empty default; `--set`'s row naming its placeholder, never
-`name=value`; `release`'s rows saying one adopted machine; an option of a later card's left out; `[options]` in the
+`name=value`; an option of a later card's left out; `[options]` in the
 listing; help as wide as its terminal, `COLUMNS` first, between 72 and `WIDTH`, and `WIDTH` with none; with no terminal
 and at 80 columns, every row of the listing and of every verb joined again equal to the row unwrapped, its lines after
 the first at its text's column, and at every width from 72 to `WIDTH` no line broken inside a piece and none longer
@@ -274,14 +275,14 @@ its own API, token and settings; `tests/unit/test_aw_status_live.py` runs `aw st
 
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
 `lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
-cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the sixteen
+cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the fifteen
 tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
 runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
 tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
 for each option and the verb's words whose fate for that tool is `property`, with exact JSON types (a string, a
 boolean, a list of strings for several words), the table's pattern as `^(?:<text>)$`, since a JSON Schema pattern is not
-anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s,
-`release`'s) or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
+anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s)
+or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
 given, so that no default is implied through an agent, and a tool whose verb's run is a job has the server's own `wait_seconds` beside them. The
 module holds no fate, reason or tool's name of its own: a fate the table does not write for a tool raises `Unfated`,
 naming the verb, the word and the tool. `command(tool, arguments, given)` is the command line a call runs, the
@@ -291,7 +292,7 @@ is a job), and in `given` those the server works out for each call (`--confirm`'
 (an empty one is the server's fault, `TypeError`, since `--confirm=` with no names would reach the default VM), the only
 words before the verb, since `aw` reads its settings from the fleet's files. A call is refused with `Refused`, before any
 child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set`,
-`-v`, `--adopt`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
+`-v`, `--take-over`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
 `-`, which `aw` would read as an option, while an option's value that does is written `--long=value`, one word; then
 what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings
 tools give, so neither opens an editor on the person's screen), so that the printer's words that the program is at fault are never
@@ -327,7 +328,7 @@ Python's, `just`'s or Claude Code's, no `LOG_DIR`, and no proxy (`HTTPS_PROXY`, 
 case), since any project's settings set the session's environment and a proxy named there would carry the run's every
 request, the token's among them: a run of the server's reaches the network as `network_proxy` says, and a proxy that
 needs a user and password is a terminal's alone. Its standard input is `/dev/null`, its session its own, its signals at
-their defaults. It lists the reads alone: `status`, `settings` and `hosts`, today's tools with their bodies unchanged
+their defaults. It lists the reads, and the run tools below: `status`, `settings` and `hosts`, today's tools with their bodies unchanged
 and the table's schemas; `logs`, which takes the table's job; and `log`, which reads one job's text log through `aw
 logs <job>`, by the job's ID or by its log's name, whose job the list `aw logs` prints names (`job_of_log`), a part at
 a time as today's `log` does. Every result is today's `results.py`'s, under 40 000 characters with the note that text
@@ -339,3 +340,28 @@ could set, `ANSIBLE_ARGS` and the proxies among them, its standard input, sessio
 job and by a name, a part at a time, and the names refused; a warning on standard error; a change to what the server
 runs; the refusals of a command line; the variables equal to the engine's own; and, in a process of its own, that
 building the server and answering each read loads none of the engine's modules.
+
+**The run tools: `cli/mcp_runs.py`.** `deploy`, `login`, `code`, `install` and `init`, each with the table's schema,
+start `aw <verb> --detach` with the call's words as a child of the server's (standard input `/dev/null`, a session of
+its own, the signals at their defaults, today's allow list), `--attended` as today's server works it out, and one
+variable more, `AGENT_WAREHOUSE_MCP_SERVER`: the server's own ID, sixteen hex digits `Program` makes at the server's
+start, which the run takes out of its environment and writes as its job's starter, `{"kind": "mcp", "server": <id>}`
+(16.8's detached run). No person's command line gives it: `--detach` at a terminal writes `detach`. The starter says the
+job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s `jobs/`: each
+line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait for the person
+that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or `wait_seconds`.
+A wait returns the job's ID and the offset to go on from, `job(id, since)`; the end returns what the log said in the
+call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the call's error. A
+person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a run this server started by `aw cancel
+<job>` run as a child and left to end it, and a stop before the job is said is the starter's Ctrl-C; any other end of
+the call leaves the run, which outlives the call and the server. `jobs` is `aw logs`'s list, and `job` follows any job
+of the state folder, once `aw logs` has read the store, which it refuses where it is newer than the program reads
+(`record.refuse_newer`), as `cancel` does; `cancel` stops only a job whose starter is this server by its ID, a
+terminal's or another server's refused by name with the line that stops it at a terminal, and follows it from the log's
+end for 45 s (`CANCEL_FOLLOWED`): to the run's end, or else the answer that it is still running, with the `job` call
+that follows it on. Before any child starts, the refusals of today's server hold, said with `aw`'s lines: the branch
+guard (`main` with no tracked change, unless `aw mcp --any-branch`; none for a release, a clone of its tag, told by
+its `release.json` as `fleet/paths.py`'s `kind` tells it, 16.4), a change to what the server runs, `deploy`'s names
+and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
+`init`'s human gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
+with each changing verb's handler a scripted run through `runs.run`.

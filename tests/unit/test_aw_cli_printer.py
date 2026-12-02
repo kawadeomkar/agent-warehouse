@@ -237,7 +237,6 @@ EXAMPLES = (
     "destroy alpha",
     "destroy alpha,beta",
     "destroy --confirm=alpha alpha",
-    "release alpha",
     "host",
     "host --json",
     "host lab2",
@@ -375,7 +374,6 @@ def test_the_line_ends_with_the_host_s_flag_which_every_caller_of_a_verb_with_th
     # has; today's spelling of the flag as one string; and init's --host, a host's name alone (a value that starts
     # with -, which once printed a line the parser refused).
     for verb, values, given in [
-        ("release", {"name": "alpha"}, "lab2"),
         ("logs", {}, "lab2"),
         ("host", {"json": True}, "lab2"),
         ("code", {"name": "alpha", "host": "lab2"}, "lab2"),
@@ -628,6 +626,16 @@ def test_a_value_the_one_check_refuses_is_never_printed() -> None:
             assert TYPED not in str(refused.value) and str(refused.value).startswith("error: aw"), refused.value
     with pytest.raises(printer.Unwritten):
         _argv("deploy", {}, before={"attended": "2"})
+
+
+def test_the_printer_refuses_any_word_of_a_verb_that_refuses_every_one_as_its_placeholder_too() -> None:
+    # init's and mcp's words alike, a placeholder among them, by the check's one mark for them (review/code/H24.md 1).
+    for verb in ("init", "mcp"):
+        for word in ("x", "<extra>", "a\x01b"):
+            for printing in (_line, _argv):
+                with pytest.raises(printer.Unwritten) as refused:
+                    printing(verb, {"extra": word})
+                assert str(refused.value) == checks.only_options(verb), (verb, word)
 
 
 def test_a_rule_between_options_is_the_run_s_to_say() -> None:

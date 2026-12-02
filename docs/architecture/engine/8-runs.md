@@ -190,8 +190,9 @@ free for the ladder's grace and its settle, 35 seconds (`GRACE` and `SETTLE`, he
 comes first, and says the job's state and exit. Where the run still lives it says so and sends it a second SIGINT, by
 the same rule, which the ladder takes as a second Ctrl-C and ends at once from the signal's handler: the tree under it
 ended but what it meant to outlive it (`children.outlive`'s `outliving`, `aw code`'s editor), its end written,
-`cancelled`, `Ctrl-C twice`, its terminal put back, even where its loop is blocked, since the first Ctrl-C is the loop's
-to take. Where the run has written its end and is closing still, its state its outcome, it is sent nothing more and has
+`cancelled`, `Ctrl-C twice` (`Ctrl-C` where the body had ended first, as the ladder's row says), its terminal put
+back, even where its loop is blocked, since the first Ctrl-C is the loop's to take. Where the run has written its end
+and is closing still, its state its outcome, it is sent nothing more and has
 `SETTLE` more to close, as the ladder's own end of its grace and the cancel's wait end together. Only where the lock is
 still held `SETTLE` after that does it say so, with what it was sent (`KILLED` after a second Ctrl-C, `CLOSING` after an
 end written), and end the run with everything under it by SIGKILL: the run is stopped first (SIGSTOP), so that it starts
@@ -266,7 +267,10 @@ before it reads, which stops an `ssh` in the terminal's background before any re
 `WNOWAIT`, reaping nothing, and a child stopped for any other reason is not one. `route.leading` is read as one copy,
 taking no lock: the run's watch reads it in the run's thread every `ASKING_POLL`, and a Ctrl-Z's or a kill's handler
 runs in that thread wherever it is, inside that read too, and reads it again for the tree's end (`children.opening`);
-a lock taken there waited for the lock its own thread held, for good, its machine's lock held (C39).
+a lock taken there waited for the lock its own thread held, for good, its machine's lock held (C39). So nothing the
+ladder's handler reaches at a second Ctrl-C, a SIGHUP or a SIGTERM to remember the tree - its own hold of the
+interrupts (`_held`), `children.opening`, `children.outliving`, the process table's read - takes a lock its own thread
+may hold, which `tests/unit/test_aw_children.py` holds with the signal raised inside route.py's lock.
 
 Nothing is written to a file, and nothing reads the process table. `tests/unit/test_aw_children.py` holds it, with real
 children that report what they were given (on Linux, a program that is not Python shows the kernel's own masks of the
@@ -364,7 +368,9 @@ shield was there to outlast. The lock is let go when the
 block ends, however it ends, a block that raises among them. **The sections nest one way: `nextid` outside
 `template`** (the next free VMID taken, then the template's section shared around the clone inside it), never the
 other way round: they have no time limit, and two runs that nested them in opposite orders would each wait for the
-other until a person stopped one. It waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
+other until a person stopped one. Nor does a task enter a section it already holds: a `flock` is held per open file,
+and each entry opens the file anew, so, but where both entries are shared, the second waits on the first in the same
+task, with no limit but the run's stop. It waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
 cancelled, so the sections keep no queue: a stream of clones can keep a template's build waiting, which the sections'
 shortness makes acceptable. The writes of the managed SSH config and the known-hosts file, of the overrides and of the
 vault are short sections too, under `store.locked`, which their owners take. `tests/unit/test_aw_locks.py` holds it,
@@ -373,11 +379,13 @@ naming the first, a run that makes `alpha` and one that configures it take one l
 twenty runs at once on one machine let exactly one through, two runs over the same two machines given in opposite
 orders never both refuse, a holder killed with SIGKILL holds nothing, the sections wait, end their wait on a stop, clear
 only their own and are let go when their block raises, and `take` of twenty machines beside 400 lock files stays under a
-tenth of a second; with scans that the module keeps no pid, removes no file, never truncates a record in any spelling
-and names a machine's lock from its host and name alone, that only it and `job.py` take a `flock` (by any import of it)
-or a POSIX lock, and only it names the locks' folder (by `paths`' names or the literal `locks`), that nothing of the
-new engine asks `F_GETLK`, which does not see a `flock` on Linux, and that no module of the new engine but
-`cli/before.py` and `schema/words.py` names `RUN_LOCK` or `ATTENDED` in code.
+tenth of a second; with scans that the module keeps no pid, removes, moves or copies over no file, never truncates a
+record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
+`flock` (by any import of it) or a POSIX lock, and only it names the locks' folder (by `paths`' names, the literal
+`locks` or a constant of a module's own that holds it), that no module of the new engine removes the state folder or
+the locks' folder, which hold every lock file (a `Home`'s `state` among them, and a remover by any name the module
+has for it), that nothing of the new engine asks `F_GETLK`, which does not see a `flock` on Linux, and that no module
+of the new engine but `cli/before.py` and `schema/words.py` names `RUN_LOCK` or `ATTENDED` in code.
 
 **Each verb's locks: `lock_sets.py`.** Which locks a run of a verb takes is a column of the table of verbs (16.2,
 `locks`), one of four words: three are the kinds `take` acts on (`KINDS`), and `words` says the kind is worked out from
@@ -387,12 +395,17 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 
 | Verb | Kind |
 |---|---|
-| `login`, `code`, `destroy`, `release` | `machines` |
+| `login`, `code`, `destroy` | `machines` |
 | `init` (every mode), `install` | `fleet` |
 | `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as today's one lock refuses it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
 | `vault` | `words`: `--rotate`, `fleet`, so that no run writes the vault under the key it read before a rotation; the list, a put, a removal and the editor, `none` |
 | `status`, `logs`, `settings` (a read or a write), `help`, `cancel`, `mcp` | `none` |
+
+The one job of kind `none`, `deploy --check`, writes nothing on a machine or in the fleet's files (the other verbs of
+that kind are no jobs, and a `settings` write is a short section under `store.locked`): it holds neither a machine's
+lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes neither
+`--take-over` nor `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.
 
 `host` and `vault` are no runs (the table's `changes`): where their kind is `fleet`, their own handler holds the fleet's
 lock for its one write through `exclusive`, and makes no job; `runs.run` refuses a verb whose run is no job before
@@ -430,7 +443,7 @@ stays ignored. The ladder:
 | The end | What happens | The record | The process |
 |---|---|---|---|
 | Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished; a question up ended there. Once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, today's MCP jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C` | exits 130 |
-| Ctrl-C, twice | the tree ended at once from the signal's handler itself, then `Abandoned`, a `KeyboardInterrupt`, raised there while the loop runs, so that a step stuck in it cannot hold the end | `cancelled`, `Ctrl-C twice` | exits 130 |
+| Ctrl-C, twice | the tree ended at once from the signal's handler itself, then `Abandoned`, a `KeyboardInterrupt`, raised there while the loop runs, so that a step stuck in it cannot hold the end. One that comes once the body has ended, as a person's second soon after the first finds it at a wait the stop ends at once and sends nothing for (the guest agent's, `tests/unit/test_aw_create.py`), ends what is left of the tree and nothing more: the run's end is the first Ctrl-C's, each machine's its own | `cancelled`, `Ctrl-C twice`; `Ctrl-C` where the body had ended first | exits 130 |
 | SIGHUP or SIGTERM | the tree ended with that signal from the handler, as above; what ignores it is killed after five seconds (`SETTLE`), after a Ctrl-C too, never at the Ctrl-C's grace | `cancelled`, the signal's name, exit 128 and its number, over a Ctrl-C that came first | its handler put back to the default, and dies of it |
 | SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131 | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
 | An error the body did not handle | the tree ended | `failed`, the error | the error raised again |
@@ -564,7 +577,7 @@ controlling one, whose child of kind `ssh`, in a group of its own in the run's s
 starts no `ps`, counted by a stand-in first on its `PATH`.
 
 **A detached run: `detached.py`.** `--detach` is the parser's for every verb whose row says `changes` (16.3), `deploy`,
-`login`, `code`, `destroy`, `release`, `init` and `install`, and this module serves them all alike, with nothing of one
+`login`, `code`, `destroy`, `init` and `install`, and this module serves them all alike, with nothing of one
 verb's: a verb the table marks changing is detachable with no change here. There is no supervisor (T5): the run is the
 same program in a session of its own, which makes its own job, takes its own locks, writes its own record and keeps its
 own limit.
@@ -588,8 +601,10 @@ own limit.
   time, or at a Ctrl-C of the starter's, the run is ended with everything under it (`proc.end`, never its group
   alone), and the starter says so and exits 1, or 130.
 - **The run.** `--detached-run` has the dispatch call `begin()` before the handler, and the handler's run goes through
-  `runs.run` as any run does, which reads `running()`: the job is made with the starter `detach` (an MCP server's own
-  where the server named itself) and `attached` false, whatever the verb gave; its locks are taken by the run itself
+  `runs.run` as any run does, which reads `running()`: the job is made with the starter `starter()` gives and
+  `attached` false, whatever the verb gave: `detach`, or `{"kind": "mcp", "server": <id>}` where the agents' server
+  named itself in `AGENT_WAREHOUSE_MCP_SERVER`, a job's ID's sixteen hex digits, which `begin()` takes out of the
+  environment, so that no child of the run carries it and a value of another form is no server's; its locks are taken by the run itself
   (C6), so a second run on its machine is refused while it lives and proceeds once it has ended; its text log is opened
   (16.8's text log: `LOG_DIR`'s, or the job's own folder where `LOG_DIR` is empty or the verb gave none), the prune's
   lines said before it, on the pipe; and then `under_way(job)` writes `started <id>` on a line of its own (a newline
@@ -793,8 +808,9 @@ draws, standard error said above the region too, a whole line at a time, so that
 Ctrl-C, or a warning, never lands inside the region. Where the stream is no terminal, what is said above and a line as
 each step and stage ends (`View.ended_lines`). With any `-v` (`RunWords.verbosity`), each event as one line, its kind,
 machine, text and data (`streamed`), and nothing drawn, as today any `-v` gives the stream. At the run's own end (the
-`end` event with no machine, which `attached.py` emits last, after the terminal is put back) the region goes and the
-echo comes back, standard error is the run's own again, and the summary is printed with NEXT STEPS after it, whole, in
+`end` event with no machine, which `attached.py` emits last, before it puts the terminal back as the run found it, so
+that a question that ended with the settings changed leaves them so only until then) the region goes and the echo
+comes back, standard error is the run's own again, and the summary is printed with NEXT STEPS after it, whole, in
 the `#` block every run ends with (`text.banner`, in the palette's yellow); with `-v`, NEXT STEPS alone. A wait for you
 that begins rings the bell, and so does the end. A person's stop (the run's `Context.cancelled`, which the first Ctrl-C
 sets and no event carries) reaches the model at the next event or frame (`Run.cancel`), so the footer says the run is
@@ -829,7 +845,8 @@ had before the run, a report and a failure said above and left there, the stoppi
 saying so, the summary and then NEXT STEPS once; 300 reports said above with nobody reading and a Ctrl-C typed before
 the terminal has read any, each still on the screen; a SIGTERM or a SIGHUP at a random moment while events flow, no
 frame's remains left and no line said above lost; a
-question asked aside; piped, a line as each step ends, and into a reader that leaves after the first line, the run's
+question asked aside, and one that ends with the echo and the line mode off, the terminal as found after the run but
+`PENDIN`, which macOS's kernel sets as the line mode comes back on and only a read clears; piped, a line as each step ends, and into a reader that leaves after the first line, the run's
 own status; with `-v`, each event a line; in its own process, with a clock of its own, that what a run says off a
 terminal is exactly what the view gives after each event, a refused event said once with the run going on, a person's
 stop reaching the model, what an event says and standard error's lines said whole with a signal meanwhile delivered

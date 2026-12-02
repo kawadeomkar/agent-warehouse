@@ -72,8 +72,8 @@ CONNECTION = "ansible_"
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 # The names no play's variable takes, but those that begin CONNECTION, which are refused for that: the name the
 # inventory gives the machine a person chose (layer1.py's NAME_VARIABLE, which this module cannot import, since layer1
-# imports it); every magic variable ansible-core 2.21.6 gives a host, a play and a role's task (Host.get_magic_vars and
-# VariableManager.get_vars), hostvars among them, which it gives every play; and every name its get_reserved_names()
+# imports it); every magic variable the locked ansible-core gives a host, a play and a role's task (Host.get_magic_vars
+# and VariableManager.get_vars), hostvars among them, which it gives every play; and every name its get_reserved_names()
 # returns, the keywords of a play, a role, a block and a task, and the globals of its templates. Held equal to the
 # locked ansible-core's by tests/unit/test_aw_variables.py, so that a release that adds one fails there.
 FIXED = frozenset(

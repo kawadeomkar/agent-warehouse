@@ -16,6 +16,7 @@ made-up layouts in tmp_path, with fake secrets only:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,8 @@ from harness import ANSIBLE_PLAYBOOK, REPO, _env
 HOST_TOOL = REPO / "tools" / "host"
 FIRST_SECRET = "first-host-fake-secret"
 NUC_SECRET = "nuc-fake-secret"
+# What _secrets prints in place of a secret: its digest, which no failure quotes and 2.22 leaves unmasked.
+WHICH = "proxmox_api_token_secret | hash('sha256')"
 PASSWORD = "fake-vault-password"
 # Every setting a Proxmox host writes for itself (lib/claude_vm/hosts/kinds.py), as just init --host writes them.
 ALWAYS = {
@@ -550,9 +553,15 @@ def test_removing_a_host_never_removes_the_current_or_the_first(tmp_path: Path) 
 # ---------------------------------------------------------------------------------------- the token rule ----
 
 
+def _digest(secret: str) -> str:
+    """A secret as _secrets prints it."""
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
 def _secrets(root: Path, sources: str | None, *args: str) -> subprocess.CompletedProcess[str]:
-    """The secret a play at localhost and one at the run's Proxmox host would send, through ansible-playbook with the
-    project's defaults.yml, the sources as given (None: ansible.cfg's inventory, the first host's)."""
+    """Which secret a play at localhost and one at the run's Proxmox host would send, through ansible-playbook with the
+    project's defaults.yml, the sources as given (None: ansible.cfg's inventory, the first host's): its digest, never
+    the secret, which ansible-core 2.22 prints as $REDACTED$ wherever the vault holds it (card A15, review 124)."""
     play = root / "secrets.yml"
     play.write_text(
         yaml.safe_dump(
@@ -560,14 +569,12 @@ def _secrets(root: Path, sources: str | None, *args: str) -> subprocess.Complete
                 {
                     "hosts": "localhost",
                     "gather_facts": False,
-                    "tasks": [{"ansible.builtin.debug": {"msg": "localhost={{ proxmox_api_token_secret }}"}}],
+                    "tasks": [{"ansible.builtin.debug": {"msg": "localhost={{ " + WHICH + " }}"}}],
                 },
                 {
                     "hosts": "proxmox",
                     "gather_facts": False,
-                    "tasks": [
-                        {"ansible.builtin.debug": {"msg": "{{ inventory_hostname }}={{ proxmox_api_token_secret }}"}}
-                    ],
+                    "tasks": [{"ansible.builtin.debug": {"msg": "{{ inventory_hostname }}={{ " + WHICH + " }}"}}],
                 },
             ]
         )
@@ -601,18 +608,22 @@ def test_each_host_is_sent_its_own_secret_however_its_sources_are_spelt(tmp_path
     _host(root, "nuc")
     first = _secrets(root, None)
     assert first.returncode == 0, first.stdout + first.stderr
-    assert f"localhost={FIRST_SECRET}" in first.stdout and f"pve={FIRST_SECRET}" in first.stdout
+    assert f"localhost={_digest(FIRST_SECRET)}" in first.stdout and f"pve={_digest(FIRST_SECRET)}" in first.stdout
     overlay = _secrets(root, sources.format(root=root))
     assert overlay.returncode == 0, overlay.stdout + overlay.stderr
-    assert f"localhost={NUC_SECRET}" in overlay.stdout and f"nuc={NUC_SECRET}" in overlay.stdout
-    assert FIRST_SECRET not in overlay.stdout
+    assert f"localhost={_digest(NUC_SECRET)}" in overlay.stdout and f"nuc={_digest(NUC_SECRET)}" in overlay.stdout
+    assert _digest(FIRST_SECRET) not in overlay.stdout and FIRST_SECRET not in overlay.stdout
 
 
 def test_a_host_given_by_i_is_sent_its_own_secret(tmp_path: Path) -> None:
     root = _checkout(tmp_path)
     _host(root, "nuc")
     said = _secrets(root, None, "-i", "inventory/controller.yml", "-i", "hosts/nuc")
-    assert said.returncode == 0 and f"nuc={NUC_SECRET}" in said.stdout and FIRST_SECRET not in said.stdout
+    assert (
+        said.returncode == 0
+        and f"nuc={_digest(NUC_SECRET)}" in said.stdout
+        and _digest(FIRST_SECRET) not in said.stdout
+    )
 
 
 def test_a_host_whose_vault_has_no_secret_fails_undefined_and_is_never_sent_the_first_hosts(tmp_path: Path) -> None:
@@ -621,7 +632,7 @@ def test_a_host_whose_vault_has_no_secret_fails_undefined_and_is_never_sent_the_
     said = _secrets(root, "inventory/controller.yml,hosts/bare")
     assert said.returncode != 0
     assert "vault_host_proxmox_api_token_secret" in said.stdout + said.stderr
-    assert FIRST_SECRET not in said.stdout + said.stderr
+    assert FIRST_SECRET not in said.stdout + said.stderr and _digest(FIRST_SECRET) not in said.stdout + said.stderr
 
 
 def test_a_setting_in_a_git_ignored_file_cannot_switch_the_rule_off(tmp_path: Path) -> None:
@@ -635,6 +646,7 @@ def test_a_setting_in_a_git_ignored_file_cannot_switch_the_rule_off(tmp_path: Pa
     )
     said = _secrets(root, "inventory/controller.yml,hosts/bare")
     assert said.returncode != 0 and FIRST_SECRET not in said.stdout + said.stderr
+    assert _digest(FIRST_SECRET) not in said.stdout + said.stderr
 
 
 def test_the_rule_is_one_expression_with_no_variable_of_its_own() -> None:

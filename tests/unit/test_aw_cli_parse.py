@@ -208,12 +208,18 @@ def test_a_word_outside_its_pattern_is_refused_unsaid(verb: Verb) -> None:
         sentence = _refused([verb.name, word])
         _said_nothing_typed(sentence)
         assert said(verb.words.help) in sentence, sentence
-        if verb.words.refused:
-            # mcp refuses any word: its refusal tells no form a word could take (review/code/H29.md 3).
-            assert sentence.endswith(f": {said(verb.words.help)}") and "[" not in sentence, sentence
-        else:
-            assert sentence.endswith(f" {checks.form_of(verb.words)}"), sentence
+        assert sentence.endswith(f" {checks.form_of(verb.words)}"), sentence
         assert PATTERNS[verb.words.pattern].text not in sentence and "[pattern: " not in sentence, sentence
+
+
+@pytest.mark.parametrize("verb", [verb for verb in VERBS.values() if verb.words and verb.words.refused])
+def test_any_word_of_a_verb_that_refuses_every_one_is_refused_by_its_own_rule_in_one_sentence(verb: Verb) -> None:
+    # init's and mcp's words have no pattern, so a control character is refused as any word is, by the verb's own rule,
+    # never in the check's sentence of a word outside its pattern (review/code/H24.md 1, H30.md 3).
+    assert verb.words is not None and verb.words.pattern is None
+    sentences = {_refused([verb.name, word]) for word in (TYPED, BAD, "a\x01b", f"<{verb.words.name}>")}
+    assert sentences == {checks.check(verb.name, {verb.words.field: TYPED})}, sentences
+    _said_nothing_typed(sentences.pop())
 
 
 @pytest.mark.parametrize(
@@ -228,8 +234,6 @@ def test_a_word_outside_its_pattern_is_refused_unsaid(verb: Verb) -> None:
         ["deploy", "--cores", "8", f"--cores={TYPED}"],
         ["deploy", "--check", "--check"],
         # A second name where one is taken, which no rule of today's says back (code's and help's do: H5's rules).
-        ["release", "alpha", "beta"],
-        ["release", "alpha,beta"],
         ["logs", "0123456789abcdef", "fedcba9876543210"],
         ["init", TYPED],
         ["install", TYPED],
@@ -479,7 +483,7 @@ def test_a_verb_no_card_has_built_names_its_card_and_just_only_where_today_has_i
 
 def test_the_recipes_named_are_today_s() -> None:
     assert dispatch.JUST_RECIPES == TODAYS
-    assert {"cancel", "release"} <= set(VERBS) - TODAYS
+    assert {"cancel"} <= set(VERBS) - TODAYS
 
 
 def test_a_changing_verb_with_no_fleet_names_aw_init_and_says_which_fleet_it_drives(monkeypatch, home, capsys) -> None:
@@ -559,12 +563,12 @@ def test_a_python_that_is_no_virtualenv_s_is_refused_for_every_verb_before_anyth
 
 def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
-    assert main([str(REPO / "tools" / "aw"), "release", "my_vm"]) == EXITS["refused"] == 1
+    assert main([str(REPO / "tools" / "aw"), "login", "my_vm"]) == EXITS["refused"] == 1
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err.splitlines() == [
         habits.HYPHENATED.format(name="my_vm", changed="my-vm"),
-        dispatch.not_built(VERBS["release"]),
+        dispatch.not_built(VERBS["login"]),
     ]
 
 
@@ -576,11 +580,11 @@ REFUSED = [
     ("deploy", BAD),
     ("deploy", f"--bogus={TYPED}"),
     ("deploy", f"--check={TYPED}"),
-    ("release", "alpha", TYPED),
+    ("logs", "0123456789abcdef", TYPED),
     ("init", TYPED),
     (TYPED,),
     (f"--attended={TYPED}", "status"),
-    ("release", "alpha"),
+    ("login", "alpha"),
     ("cancel", BAD),
 ]
 
@@ -597,14 +601,14 @@ def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(ho
 def test_the_done_lines_are_said_as_the_card_says(home) -> None:
     # aw on PATH is the launcher, so its sentences name aw, as in this process.
     path = (on_path(home),)
-    built = run_launcher("release", "alpha", home=home, cwd=REPO, first_on_path=path)
-    card = VERBS["release"].card
-    assert built.stderr == dispatch.not_built(VERBS["release"]) + "\n" and f"(card {card} builds it)" in built.stderr
+    built = run_launcher("login", "alpha", home=home, cwd=REPO, first_on_path=path)
+    card = VERBS["login"].card
+    assert built.stderr == dispatch.not_built(VERBS["login"]) + "\n" and f"(card {card} builds it)" in built.stderr
     core = run_launcher("deploy", "--core", "8", home=home, cwd=REPO, first_on_path=path)
     assert (core.returncode, core.stderr) == (1, checks.no_option("deploy", "--core") + "\n")
 
 
-@pytest.mark.parametrize("words", [("deploy", "--core", "8"), ("release", "alpha"), (TYPED,), ("deploy", BAD)])
+@pytest.mark.parametrize("words", [("deploy", "--core", "8"), ("login", "alpha"), (TYPED,), ("deploy", BAD)])
 def test_a_refusal_imports_no_ansible_and_no_module_of_the_engine(home, words) -> None:
     loaded = imports_of(*words, home=home)
     assert "claude_vm.cli.parse" in loaded

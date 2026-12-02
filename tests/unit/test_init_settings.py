@@ -60,7 +60,11 @@ EXAMPLES = {
 FILE_VARS = {*EXAMPLES, "init_vault_pass_file"}
 SECRET = "11111111-2222-3333-4444-555555555555"
 SECRET_LINE = f'vault_proxmox_api_token_secret: "{SECRET}"'
-GITHUB_LINE = 'vault_github_username: "octocat"'
+GITHUB_EXAMPLE = "# github_username: your-github-username\n"
+GITHUB_LINE = 'github_username: "octocat"\n'
+GITHUB_LEFT = (
+    "  the GitHub username: just init asks again, or set github_username in inventory/group_vars/all/local.yml"
+)
 HOST_PROMPT = b"Proxmox host address:"
 TOKEN_PROMPT = b"API token ID:"
 SECRET_PROMPT = b"API token secret"
@@ -263,13 +267,11 @@ def test_every_answer_typed_writes_the_three_files_and_the_same_again_changes_no
     # The default token ID writes nothing; n to Tailscale writes vpn: none.
     assert Path(files["init_local_file"]).read_text() == _example("init_local_file").replace(
         "# vpn: none\n", 'vpn: "none"\n'
-    )
+    ).replace(GITHUB_EXAMPLE, GITHUB_LINE)
     vault = Path(files["init_vault_file"]).read_text()
     assert vault.startswith("$ANSIBLE_VAULT;1.1;AES256")
-    expected = (
-        _example("init_vault_file")
-        .replace('vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE)
-        .replace('vault_github_username: "your-github-username"', GITHUB_LINE)
+    expected = _example("init_vault_file").replace(
+        'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE
     )
     assert _decrypt(files) == expected
     assert _mode(files["init_vault_file"]) == 0o600
@@ -382,11 +384,13 @@ def test_set_values_are_never_asked(tmp_path: Path) -> None:
     hosts = Path(files["init_hosts_file"])
     hosts.write_text(hosts.read_text().replace("192.0.2.10", "10.0.0.5"))
     local = Path(files["init_local_file"])
-    local.write_text(local.read_text() + "proxmox_api_token_id: claude\ntailscale_enabled: false\n")
-    text = _example("init_vault_file").replace(
-        'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE
+    local.write_text(local.read_text() + "proxmox_api_token_id: claude\ntailscale_enabled: false\n" + GITHUB_LINE)
+    _encrypt(
+        files,
+        _example("init_vault_file").replace(
+            'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE
+        ),
     )
-    _encrypt(files, text.replace('vault_github_username: "your-github-username"', GITHUB_LINE))
     before = _snapshot(files)
     rc, output, _ = _init_at_a_terminal(tmp_path, files, [])
     assert rc == 0, output
@@ -421,7 +425,8 @@ def test_a_verbose_and_debugging_environment_reads_and_writes_the_vault_as_it_is
     assert rc == 0, output[-3000:]
     assert _decrypt(files) == _example("init_vault_file").replace(
         'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE
-    ).replace('vault_github_username: "your-github-username"', GITHUB_LINE)
+    )
+    assert GITHUB_LINE in Path(files["init_local_file"]).read_text()
 
 
 def test_every_ansible_vault_runs_quiet():
@@ -446,10 +451,11 @@ def test_an_encrypted_vault_with_no_password_is_left_alone(tmp_path: Path) -> No
     _encrypt(files, _example("init_vault_file"))
     Path(files["init_vault_pass_file"]).unlink()
     before = _snapshot(files)
-    rc, output, _ = _init_at_a_terminal(tmp_path, files, [(TAILSCALE_PROMPT, b"\n"), (HOST_PROMPT, b"\n")])
+    steps = [(GITHUB_PROMPT, b"\n"), (TAILSCALE_PROMPT, b"\n"), (HOST_PROMPT, b"\n")]
+    rc, output, _ = _init_at_a_terminal(tmp_path, files, steps)
     assert rc == 0, output
-    # The host's and Tailscale's, local.yml's; the vault's wait for its password.
-    assert output.count("USER INPUT REQUIRED") == 2
+    # The username's, Tailscale's and the host's, of local.yml and hosts.yml; the vault's wait for its password.
+    assert output.count("USER INPUT REQUIRED") == 3
     assert "just vault opens it" in output
     assert _snapshot(files) == before
 
@@ -479,19 +485,18 @@ def test_every_value_given_with_no_terminal_writes_them_and_encrypts_once(tmp_pa
     report = _init(tmp_path, files, {"init_given": given}, "-e", '{"ansible_inject_invocation": true}', env=env)
     assert report["rc"] == 0, _failures(report)
     assert '"pve.lan"' in Path(files["init_hosts_file"]).read_text()
-    vault = _decrypt(files)
-    assert SECRET_LINE in vault and GITHUB_LINE in vault
+    assert SECRET_LINE in _decrypt(files)
     assert _mode(files["init_vault_pass_file"]) == 0o600
     # The secret is in neither the report on stdout nor the log.
     seen = json.dumps(report) + log.read_text()
     assert SECRET not in seen and SECRET.upper() not in seen
     assert "can be read by others" in _said(report, "Say that others can read the secret's file")
-    # --tailscale writes vpn.
+    # --tailscale writes vpn, and the username goes beside it, out of the vault.
     assert Path(files["init_local_file"]).read_text() == _example("init_local_file").replace(
         "# vpn: none\n", 'vpn: "none"\n'
-    )
+    ).replace(GITHUB_EXAMPLE, GITHUB_LINE)
     summary = _said(report, "Say what was written, and what is left")
-    assert 'vpn: "none"' in summary
+    assert 'vpn: "none"' in summary and 'github_username: "octocat"' in summary
     # Every value set: NEXT STEPS leaves nothing - what comes next is the checks' to say, and just deploy no longer
     # said here - and the summary ends with the vault's line and the optional values'.
     assert _init_next(report) == {"init_settings": ""}
@@ -520,6 +525,43 @@ def test_given_values_that_differ_from_set_ones_fail_and_write_nothing(tmp_path:
     assert _snapshot(files) == before
 
 
+@pytest.mark.parametrize(
+    "line",
+    ["github_username: your-github-username\n", 'github_username: ""\n', "github_username:\n"],
+    ids=["the-example", "empty", "nothing"],
+)
+def test_a_username_still_the_examples_is_asked_and_written_over_on_its_line(tmp_path: Path, line: str) -> None:
+    """local.yml's github_username line, uncommented but still unset, is replaced: never a second line."""
+    files = _files(tmp_path)
+    local = Path(files["init_local_file"])
+    local.write_text(local.read_text().replace(GITHUB_EXAMPLE, line))
+    before = local.read_text()
+    report = _init(tmp_path, files, {"init_given": _every_value_given(tmp_path)})
+    assert report["rc"] == 0, _failures(report)
+    assert local.read_text() == before.replace(line, GITHUB_LINE)
+    (tmp_path / "asked").mkdir()
+    asked = _files(tmp_path / "asked")
+    Path(asked["init_local_file"]).write_text(before)
+    given = {"host": "pve.lan", "token_secret_file": str(_secret_file(tmp_path))}
+    steps = [(GITHUB_PROMPT, b"octocat\n"), (TAILSCALE_PROMPT, b"\n")]
+    rc, output, _ = _init_at_a_terminal(tmp_path, asked, steps, {"init_given": given})
+    assert rc == 0, output
+    assert "USER INPUT REQUIRED" in output
+    assert Path(asked["init_local_file"]).read_text() == before.replace(line, GITHUB_LINE)
+
+
+def test_a_username_truly_set_is_never_written_over(tmp_path: Path) -> None:
+    files = _files(tmp_path)
+    local = Path(files["init_local_file"])
+    local.write_text(local.read_text().replace(GITHUB_EXAMPLE, 'github_username: "monalisa"\n'))
+    before = _snapshot(files)
+    report = _init(tmp_path, files, {"init_given": _every_value_given(tmp_path)})
+    assert report["rc"] != 0
+    failure = "\n".join(_failures(report).values())
+    assert "--github-user octocat, but inventory/group_vars/all/local.yml already sets monalisa." in failure
+    assert _snapshot(files) == before
+
+
 def test_a_scripted_run_given_some_values_writes_them_and_fails_naming_the_rest(tmp_path: Path) -> None:
     files = _files(tmp_path)
     given = {"token_user": "ansible@pve", "token_name": "claude", "token_secret_file": str(_secret_file(tmp_path))}
@@ -538,7 +580,7 @@ def test_a_scripted_run_given_some_values_writes_them_and_fails_naming_the_rest(
     line = _init_next(report)["init_settings"]
     assert "the API token secret" not in line
     assert "  the Proxmox host address: just init asks again, or edit inventory/hosts.yml\n" in line
-    assert "  the GitHub username: just init asks again, or just vault\n" in line
+    assert GITHUB_LEFT + "\n" in line
 
 
 def test_some_values_given_at_a_terminal_ask_only_for_the_rest(tmp_path: Path) -> None:
@@ -549,8 +591,7 @@ def test_some_values_given_at_a_terminal_ask_only_for_the_rest(tmp_path: Path) -
     assert rc == 0, output
     # Two questions, the username's and Tailscale's: the task names hold the others' labels too.
     assert output.count("USER INPUT REQUIRED") == 2
-    vault = _decrypt(files)
-    assert SECRET_LINE in vault and GITHUB_LINE in vault
+    assert SECRET_LINE in _decrypt(files) and GITHUB_LINE in Path(files["init_local_file"]).read_text()
 
 
 def test_given_values_that_break_their_rules_fail_without_a_prompt(tmp_path: Path) -> None:
@@ -633,7 +674,7 @@ def test_a_vault_value_given_for_a_vault_that_cannot_be_opened_fails(tmp_path: P
     files = _files(tmp_path)
     _encrypt(files, _example("init_vault_file"))
     Path(files["init_vault_pass_file"]).unlink()
-    report = _init(tmp_path, files, {"init_given": {"github_user": "octocat"}})
+    report = _init(tmp_path, files, {"init_given": {"token_secret_file": str(_secret_file(tmp_path))}})
     assert report["rc"] != 0
     assert "Put its password in .vault_pass" in "\n".join(_failures(report).values())
 
@@ -643,9 +684,10 @@ def _plaintext_vault(files: dict, secret: bool = True, github: bool = True) -> N
     text = _example("init_vault_file")
     if secret:
         text = text.replace('vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE)
-    if github:
-        text = text.replace('vault_github_username: "your-github-username"', GITHUB_LINE)
     Path(files["init_vault_file"]).write_text(text)
+    if github:
+        local = Path(files["init_local_file"])
+        local.write_text(local.read_text().replace(GITHUB_EXAMPLE, GITHUB_LINE))
 
 
 def _password_file(root: Path, name: str = "vault-password") -> Path:
@@ -682,6 +724,8 @@ def test_an_encryption_that_fails_says_why(tmp_path: Path) -> None:
     files = _files(tmp_path)
     (tmp_path / "password").mkdir()
     files["init_vault_pass_file"] = str(_password_file(tmp_path / "password", ".vault_pass"))
+    local = Path(files["init_local_file"])
+    local.write_text(local.read_text().replace(GITHUB_EXAMPLE, GITHUB_LINE))
     checkout = Path(files["init_vault_file"]).parent
     checkout.chmod(0o555)
     try:
@@ -694,6 +738,7 @@ def test_an_encryption_that_fails_says_why(tmp_path: Path) -> None:
     assert "ansible-vault could not encrypt" in failure and "not writable" in failure, failure
     assert SECRET not in json.dumps(report)
     assert Path(files["init_vault_file"]).read_text() == _example("init_vault_file")
+    assert local.read_text() == _example("init_local_file").replace(GITHUB_EXAMPLE, GITHUB_LINE)
 
 
 def test_a_host_named_without_an_ansible_host_is_set(tmp_path: Path) -> None:
@@ -741,11 +786,12 @@ def test_a_vault_line_the_answer_cannot_replace_is_said_and_left(tmp_path: Path)
     vault = Path(files["init_vault_file"])
     vault.write_text(
         vault.read_text().replace(
-            'vault_github_username: "your-github-username"', "vault_github_username: |-\n  your-github-username"
+            'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"',
+            "vault_proxmox_api_token_secret: |-\n  xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
         )
     )
     before = _snapshot(files)
-    report = _init(tmp_path, files, {"init_given": {"github_user": "octocat"}})
+    report = _init(tmp_path, files, {"init_given": {"token_secret_file": str(_secret_file(tmp_path))}})
     assert report["rc"] != 0
     assert "cannot take the answer in place" in "\n".join(_failures(report).values())
     assert _snapshot(files) == before
@@ -813,9 +859,11 @@ def test_y_sets_up_the_access_and_the_vault_takes_the_tokens_secret(tmp_path: Pa
     assert SECRET_PROMPT.decode() not in output
     assert _decrypt(files) == _example("init_vault_file").replace(
         'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE
-    ).replace('vault_github_username: "your-github-username"', GITHUB_LINE)
+    )
     assert SECRET not in output and SECRET not in log
-    assert Path(files["init_local_file"]).read_text() == _example("init_local_file")
+    assert Path(files["init_local_file"]).read_text() == _example("init_local_file").replace(
+        GITHUB_EXAMPLE, GITHUB_LINE
+    )
     assert "the token ansible@pve!ansible, with what it needs" in output
     assert _ssh_calls(tmp_path) == ""
 
@@ -943,11 +991,13 @@ def _set_up_but_the_secret(tmp_path: Path) -> dict:
     hosts = Path(files["init_hosts_file"])
     hosts.write_text(hosts.read_text().replace("192.0.2.10", "pve.lan"))
     local = Path(files["init_local_file"])
-    local.write_text(local.read_text() + "tailscale_enabled: false\n")
-    text = _example("init_vault_file").replace(
-        'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE
+    local.write_text(local.read_text() + "tailscale_enabled: false\n" + GITHUB_LINE)
+    _encrypt(
+        files,
+        _example("init_vault_file").replace(
+            'vault_proxmox_api_token_secret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"', SECRET_LINE
+        ),
     )
-    _encrypt(files, text.replace('vault_github_username: "your-github-username"', GITHUB_LINE))
     return files
 
 
@@ -1041,7 +1091,7 @@ def test_a_vault_that_cannot_be_written_deletes_the_token_just_made(tmp_path: Pa
     checkout.chmod(0o555)
     try:
         steps = [
-            (GITHUB_PROMPT, b"octocat\n"),
+            (GITHUB_PROMPT, b"\n"),
             (TAILSCALE_PROMPT, b"\n"),
             (TOKEN_PROMPT, b"\n"),
             (ACCESS_PROMPT, b"y\n"),
@@ -1232,7 +1282,7 @@ def test_tailscale_on_given_writes_vpn_tailscale(tmp_path: Path) -> None:
     assert report["rc"] == 0, _failures(report)
     assert Path(files["init_local_file"]).read_text() == _example("init_local_file").replace(
         "# vpn: none\n", 'vpn: "tailscale"\n'
-    )
+    ).replace(GITHUB_EXAMPLE, GITHUB_LINE)
     assert 'vpn: "tailscale"' in _said(report, "Say what was written, and what is left")
 
 
@@ -1300,8 +1350,7 @@ def test_next_steps_keep_each_value_still_to_set(tmp_path: Path, asking: bool) -
     line = left["init_settings"]
     assert line.startswith(
         "Still to set:\n  the Proxmox host address: just init asks again, or edit inventory/hosts.yml\n"
-        "  the API token secret: just init asks again, or just vault\n"
-        "  the GitHub username: just init asks again, or just vault"
+        "  the API token secret: just init asks again, or just vault\n" + GITHUB_LEFT
     ), line
     # Each paragraph one line, as NEXT STEPS prints it.
     no_prompt = (
@@ -1328,6 +1377,8 @@ def test_next_steps_say_a_vault_that_cannot_be_opened(tmp_path: Path) -> None:
     files = _files(tmp_path)
     _encrypt(files, _example("init_vault_file"))
     Path(files["init_vault_pass_file"]).unlink()
+    local = Path(files["init_local_file"])
+    local.write_text(local.read_text().replace(GITHUB_EXAMPLE, GITHUB_LINE))
     report = _init(tmp_path, files, {"init_given": {"host": "pve.lan"}})
     assert report["rc"] == 0, _failures(report)
     assert _init_next(report) == {
@@ -1364,7 +1415,7 @@ def test_every_write_is_at_a_terminal_or_of_a_given_value():
             when = guards[guard.group(1)].removeprefix("{{").strip()
         # Its first condition: a terminal, or (the rest of it) a value given; or a terminal alone.
         assert re.match(r"\(?init_ask \| bool (or|and) ", when), task["name"]
-    assert len(writers) == 5, writers
+    assert len(writers) == 6, writers
     # The address, and the vault's password and text, each through its guard.
     assert sorted(named) == ["init_host_writing", "init_vault_writing", "init_vault_writing"], named
 
@@ -1434,7 +1485,6 @@ SECRET_NAMES = (
     "init_vault_text",
     "init_vault_new_text",
     "init_vault_with_secret",
-    "init_vault_with_github",
     "init_secret_given_value",
     "init_secret_env",
     "init_secret_env_new",
@@ -1589,9 +1639,9 @@ def test_another_host_is_given_its_address_and_its_own_token_and_nothing_of_ever
     vault = _decrypt(files)
     # Under the host's own name, never the first host's, and nothing else of the shared vault's.
     assert HOST_SECRET_LINE in vault and "\nvault_proxmox_api_token_secret:" not in vault
-    assert "vault_github_username" not in vault
-    # No VPN written for it: the VPN is every host's, in the shared local.yml.
-    assert "vpn:" not in Path(files["init_local_file"]).read_text()
+    # No username or VPN written for it: both are every host's, in the shared local.yml.
+    local = Path(files["init_local_file"]).read_text()
+    assert "github_username:" not in local and "vpn:" not in local
     said = _said(report, "Say what was written, and what is left")
     assert "hosts/nuc/hosts.yml" in said and "hosts/nuc/group_vars/all/vault.yml" in said
     assert "Optional, with just vault" not in said

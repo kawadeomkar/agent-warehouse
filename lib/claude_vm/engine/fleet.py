@@ -21,7 +21,9 @@ a VM that is no template; a record still in its first form, which names no UUID 
 its own job, which the record names, and its own clone's task (`job`, `clone`: never read from the record judged),
 which writes the rest; a member whose configuration or record the token may not read, or that cannot be read; two
 members with one UUID, both (a restore without `unique` keeps its source's); and a template, which is never a target. A
-changing read gives each target it returns its Owned (`Target.owned`); a read that changes nothing gives none.
+changing read gives each target it returns its Owned (`Target.owned`); a read that changes nothing gives none. A
+golden image's build (card E18) judges a target by pve/ownership.py's other roads, through `built`, `building` and
+`aged` here, each of what its read read, as `owned` judges.
 
 **Names.** `requested(host, names, create=..., change=...)` holds each name before Proxmox is asked anything: today's
 pattern of a VM's name, and for a deploy that would create, the name Proxmox takes for a VM (pve/client.py's VM_NAME);
@@ -94,6 +96,9 @@ __all__ = [
     "Shared",
     "Target",
     "address",
+    "aged",
+    "building",
+    "built",
     "connect",
     "count_made_by_agent",
     "members",
@@ -151,9 +156,10 @@ class Target:
     address ("" for none: stopped, not answering, or one another member reports too), its record (None for none), and
     whether it runs, from its own endpoint. Beside them, what refusal() reads: whether it is a template; why its
     configuration or record could not be read ("" where they were); the VMIDs of the other members that carry its UUID;
-    the MAC of its own network card, which its address is read on; the address another member reported too; and the
-    digest of the configuration it was read from. It is for reading: a change is made on its Owned, which a changing
-    read gives it (owned, None in any other read) and owned() alone makes, from the Member its read made (member, which
+    the MAC of its own network card, which its address is read on; the address another member reported too; the digest
+    of the configuration it was read from; and its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None
+    where it gives none). It is for reading: a change is made on its Owned, which a changing read gives it (owned, None
+    in any other read) and owned() makes (built() and aged() an image's), from the Member its read made (member, which
     no constructor takes and dataclasses.replace leaves None: see the module's docstring)."""
 
     kind: str
@@ -172,6 +178,9 @@ class Target:
     mac: str = ""
     shared: str = ""
     digest: str = ""
+    maxcpu: int | None = None
+    maxmem: int | None = None
+    maxdisk: int | None = None
     owned: Owned | None = None
     member: ownership.Member | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
 
@@ -186,12 +195,13 @@ class Requested:
     """What requested found: the targets, in the pool's order, each with its Owned where the read was a changing one;
     the names a deploy would create, which no member carries; every line said and passed (a member left out and why, an
     address two report, a host that did not answer, the outside not looked at), in order; and whether a VM of each name
-    to create was looked for outside the pool."""
+    to create was looked for outside the pool; and the name of every member of the pool the read listed (names)."""
 
     targets: tuple[Target, ...]
     new: tuple[str, ...] = ()
     said: tuple[str, ...] = ()
     outside: bool = True
+    names: tuple[str, ...] = ()
 
 
 # ------------------------------------------------------------------------------------------ the one check ----
@@ -234,6 +244,33 @@ def owned(target: Target, *, job: str = "", clone: Task | None = None, unrecorde
     member = _read(target)
     try:
         return ownership.owned(member, job=job, clone=clone, unrecorded=unrecorded)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def built(target: Target, *, job: str, clone: Task) -> Owned:
+    """The Owned the run's own build VM is written, stopped or deleted through: pve/ownership.py's built, of what
+    target's read read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.built(_read(target), job=job, clone=clone)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def building(target: Target, *, job: str, clone: Task) -> ownership.Building:
+    """The Building the run's own build VM is made a template on: pve/ownership.py's building, of what target's read
+    read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.building(_read(target), job=job, clone=clone)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def aged(target: Target) -> Owned:
+    """The Owned an image of this engine's is deleted through by its age: pve/ownership.py's aged, of what target's
+    read read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.aged(_read(target))
     except ownership.NotOwned as refused:
         raise NotOwned(refused.sentence) from None
 
@@ -298,6 +335,9 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
             template=entry.template,
             unread=unread,
             twins=twins,
+            maxcpu=entry.maxcpu,
+            maxmem=entry.maxmem,
+            maxdisk=entry.maxdisk,
         )
         unknown = ownership.Member(entry.name, entry.node, entry.vmid, template=entry.template, unread=unread)
         object.__setattr__(target, "member", unknown)
@@ -325,6 +365,9 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
         twins=twins,
         mac=config.mac,
         digest=config.digest,
+        maxcpu=entry.maxcpu,
+        maxmem=entry.maxmem,
+        maxdisk=entry.maxdisk,
     )
     object.__setattr__(target, "member", ownership.Member.read(config, unread=unread, twins=twins))
     return target
@@ -782,4 +825,5 @@ def requested(
         lines += more
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
-    return Requested(addressed, tuple(new), tuple(lines), outside)
+    listed = tuple(each.name for each in everyone if each.name)
+    return Requested(addressed, tuple(new), tuple(lines), outside, listed)

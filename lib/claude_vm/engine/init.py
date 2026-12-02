@@ -37,8 +37,7 @@ the folder itself is put in its place. Under the fleet's lock (the verb's row: `
    person gave or set in host.yml, which may name an object of theirs that a cleanup by `made` would then remove.
 
 The names written where none is given are the engine's own, engine/access.py's (card E1; ruling B1, rule 1): the user
-`agent-warehouse@pve`, the token `aw` and the pool `aw-fleet`; and the first host is `pve`, as today's. The modes built
-by other cards are refused by name until they land: `--machines` (J14).
+`agent-warehouse@pve`, the token `aw` and the pool `aw-fleet`; and the first host is `pve`, as today's.
 
 **A further host** (card E10): `aw init --host <name> --address ...`, where the fleet holds another host's folder
 (`_further`), sets up that host's folder by the same road, at a terminal or with nobody there, its pool marked with the
@@ -177,12 +176,10 @@ SECRET_MOST = 4096
 BY_HAND = "administrator"
 BY_ENGINE = "engine"
 OWN_NAMES = {"pool": access.POOL, "user": access.USER, "token": f"{access.USER}!{access.TOKEN}"}
-# The modes of init built by other cards, refused by name: each card that builds one takes it out.
-NOT_YET = {"machines": "J14"}
 # What init --check refuses beside it: every value init writes, and the other modes.
 CHECK_REFUSES = (
     "address", "token_user", "token_id", "token_secret_file", "github_user", "storage", "bridge", "tailscale",
-    "certificate", "pool", "print_commands", "machines",
+    "certificate", "pool", "print_commands",
 )  # fmt: skip
 # The settings each host sets for itself that init writes where given or answered, in the order a sentence names them.
 HOST_OWN = ("proxmox_storage", "proxmox_bridge", "proxmox_pool", "proxmox_node")
@@ -2595,16 +2592,12 @@ async def _asked(
 
 
 def init(run: Any, **values: object) -> int:
-    """init's handler (words.py's row): the token's secret taken out of the environment first, the modes not built yet
-    refused by name, the values held to their kinds, a home that is a link refused, and the fleet's folder written, as
+    """init's handler (words.py's row): the token's secret taken out of the environment first, the values held to their
+    kinds, a home that is a link refused, and the fleet's folder written, as
     its run, under the fleet's lock: at a terminal with no --no-prompt asking what is unset (attended), drawn live,
     else with nobody there. The exit status."""
     # First of all: nothing started from here on holds the token's secret in its environment.
     variable = taken()
-    for field, card in NOT_YET.items():
-        if values.get(field) is True:
-            mode = {"line": _init(**{field: True}), "card": card}
-            return _refused(said("error: {line} is not built yet (card {card} builds it)", mode))
     if values.get("print_commands") is True and values.get("check") is not True:
         return print_commands(run, values)
     checking = values.get("check") is True

@@ -21,8 +21,9 @@ starter's, the run is ended with everything under it (claude_vm.proc, never a si
 starter says so and exits 1, or 130 for the Ctrl-C.
 
 The run. cli/dispatch.py calls `begin` where `--detached-run` was given, before the verb's handler; the handler's run
-goes through runs.run as any run does, which asks `running`: the job is made with the starter `detach` (an MCP server's
-own, where the server named itself, I3) and not attached, its locks taken by the run itself, its text log opened (the
+goes through runs.run as any run does, which asks `running`: the job is made with the starter `starter` gives, `detach`
+or the agents' server's own where the server named itself in SERVER, which `begin` takes out of the environment so that
+no child of the run carries it, and not attached, its locks taken by the run itself, its text log opened (the
 job's own folder where LOG_DIR is empty, which nobody could follow otherwise), and then `under_way` writes `started
 <id>` on its standard output and points its standard output and error at that log, or /dev/null where there is none.
 From there it runs with no terminal: it asks nothing (runs/ask.py), and signs in and opens pages only where
@@ -84,17 +85,28 @@ class _Started(Protocol):
 
 # Whether this process is a detached run, which cli/dispatch.py's begin says once `--detached-run` was given.
 _RUNNING = False
+SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
+_SERVER: str | None = None
 
 
 def begin() -> None:
-    """This process is a detached run: runs.run makes its job detached and says when it is under way."""
-    global _RUNNING
+    """This process is a detached run: runs.run makes its job detached and says when it is under way. The agents'
+    server's ID, where SERVER gives one, is taken out of the environment and kept for `starter`."""
+    global _RUNNING, _SERVER
     _RUNNING = True
+    given = os.environ.pop(SERVER, None)
+    _SERVER = given if given is not None and patterns.full("job_id", given) else None
 
 
 def running() -> bool:
     """Whether this process is a detached run (begin)."""
     return _RUNNING
+
+
+def starter() -> dict[str, str]:
+    """A detached run's starter, as runs/job.py's record keeps it: the agents' server that named itself, else
+    detach."""
+    return {"kind": "detach"} if _SERVER is None else {"kind": "mcp", "server": _SERVER}
 
 
 def limit_of(minutes: object) -> float:

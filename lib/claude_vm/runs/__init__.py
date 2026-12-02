@@ -55,8 +55,8 @@ class Draft:
     run that writes none and prunes nothing (a detached one writes its log in its job's folder all the same);
     detached_limit how long the run may last where it is detached, in seconds, the setting run_detached_limit's
     minutes (detached.limit_of), 0 for no limit, and the setting's default where a verb gives none. starter and
-    attached are a run's at a terminal: a detached run's job is made with the starter `detach` and not attached,
-    whatever a verb gives, but an MCP server's starter, which names the server."""
+    attached are a run's at a terminal: a detached run's job is made with detached.starter's, `detach` or the
+    agents' server's that started it, and not attached, whatever a verb gives."""
 
     jobs_dir: Path
     verb: str
@@ -99,8 +99,8 @@ def run(draft: Draft, body: Body) -> int:
         raise ValueError("a detached run's limit is a number of seconds, 0 for none")
     away = detached.running()
     starter = draft.starter
-    if away and starter.get("kind") != "mcp":
-        starter = {"kind": "detach"}
+    if away:
+        starter = detached.starter()
     at_a_terminal = draft.attached and not away
     # Held off while the ladder's handlers are not yet set: in between, a signal would leave the job made, never ended.
     found = signal.pthread_sigmask(signal.SIG_BLOCK, attached.TAKEN)

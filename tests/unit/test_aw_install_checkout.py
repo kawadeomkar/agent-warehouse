@@ -58,9 +58,9 @@ JOB = "0123456789abcdef"
 MANAGED = re.search(r"^managed_python=(\S+)$", LAUNCHER.read_text(), re.MULTILINE)[1]
 # The floor's sentence, just install's (tests/unit/test_justfile.py's BELOW_THE_FLOOR), with aw install's program.
 BELOW_THE_FLOOR = (
-    "error: [{named}] is Python {version}, and this project needs Python 3.13 or later, as its program aw does: make a"
-    " virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and"
-    " python3 no virtualenv's - and {program} install makes this checkout's own with uv."
+    "error: [{named}] is Python {version}, and this project needs Python 3.13 or later, as its program aw and"
+    " ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring"
+    " none - PYTHON unset and python3 no virtualenv's - and {program} install makes this checkout's own with uv."
 )
 # install's refusals, as a person reads them.
 IN_A_CHECKOUT = (

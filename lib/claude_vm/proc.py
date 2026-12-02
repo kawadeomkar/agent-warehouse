@@ -1,6 +1,6 @@
 """The processes under one, and their end: what a kill must reach beyond the process group it was sent to.
 
-A playbook's task runs in a worker ansible-core forks and detaches - `WorkerProcess._detach` (2.21): `setsid`, its
+A playbook's task runs in a worker ansible-core forks and detaches - `WorkerProcess._detach` (2.22): `setsid`, its
 stdio on `/dev/null` - a session and process group of its own. ansible-core sends that worker a SIGINT or SIGTERM
 of its own on (`TaskQueueManager._signal_handler`), but a SIGKILL, or a SIGHUP, which it does not handle, ends the
 playbook and leaves the task in flight behind, reparented and idle for good; a part's child (`tools/live`) runs in

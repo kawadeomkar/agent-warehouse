@@ -8,7 +8,7 @@ matches `pyproject.toml`: into one of yours `--inexact`, with Python downloads o
 pins go in and nothing else of the environment is removed; into the checkout's own, which the first run
 makes, `--managed-python --python 3.14` (`managed_python`, which the launcher `aw` and CI's setup action name too,
 held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly the lock's. The floor is
-`pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` needs: `just install`
+`pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` and ansible-core 2.22 need: `just install`
 refuses a virtualenv of yours below it before uv starts, in one sentence that names the floor and the two ways out -
 a virtualenv of 3.13 or later, or none, so that the checkout's own is made - and ruff checks `lib/` against it
 (`py313`). CI runs every job on 3.14 and one shard of the unit suite on 3.13 too ([§12](ci.md)).
@@ -23,7 +23,7 @@ making an environment in it again, since uv wrote the folder's old path into eac
 env` deletes one left behind too. `just install` runs `ansible-galaxy` with `--no-cache`: its response
 cache writes an empty entry before each request to Galaxy, and the retry after one that failed (a 502, a
 timeout) reads that entry and stops with `Missing expected 'results' in ansible-galaxy cache` (ansible-core
-2.21), so one bad answer from Galaxy failed the install. It installs only when `tools/check collections` finds a
+2.22), so one bad answer from Galaxy failed the install. It installs only when `tools/check collections` finds a
 collection not at its pin: for collections that all are, ansible-galaxy says `Nothing to do` and advises a
 `--force` of its own, which `just install` does not take, so the recipe says they are current instead. Dependabot's uv
 ecosystem moves the pins and the lock. uv writes the path the environment was
@@ -44,12 +44,13 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 |---|---|
 | ansible-core | the playbooks and roles |
 | ansible-lint, yamllint | `just lint`, with ruff |
-| ruff | Python lint and format |
+| ruff | Python lint and format; no name but `_` is one kept unused on purpose (`dummy-variable-rgx`), so F811 says a helper defined twice in a module |
 | molecule, with molecule-plugins' Docker driver and the `docker` package | the role and playbook scenarios |
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
 | proxmoxer, requests | the `community.proxmox` collection, on the controller |
 | pyrage | the new engine's vault, one age file of named secrets encrypted whole ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency, which nothing of today's product imports |
+| certifi | the new engine's certificates for the vendors, certifi's list named by its path ([§16.7](engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)); a `[project]` dependency pinned at the version `requests` already brought, so that it stays when `requests` leaves at the cutover |
 | docsible | `just docs`: each role's reference page - its variables, internal values, tasks and a flowchart of each task file |
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |

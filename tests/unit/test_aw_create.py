@@ -37,6 +37,7 @@ import ast
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import signal
@@ -53,7 +54,7 @@ import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, interfaces, machine, ssh_stand_in
 from fleet_fixture import STORAGE, pinned, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, REPO, _pve, _pve_requests, engine_grant, fake_fleet
+from harness import ENGINE_POOL, ENGINE_TOKEN, REPO, _pve, engine_grant, fake_fleet
 from pki import proxmox_pki
 
 from claude_vm import proxmox
@@ -66,8 +67,8 @@ from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
 from claude_vm.pve.client import Denied, Proxmox
+from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
-from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.secret import Secret
 from claude_vm.vendors.transport import Unknown
@@ -141,8 +142,9 @@ def test_need_configuration_reads_no_ownership() -> None:
 
 def test_no_runner_call_of_the_engine_but_step_8_s_takes_the_first_use_mode() -> None:
     """The first-use mode (a Target taken through first_use, or one whose first_use is read) is named in engine/ only
-    by create.py's step 8 and the Route's method that hands it out."""
-    allowed = {("create.py", "_key"), ("routes.py", "first_use")}
+    by create.py's step 8, the Route's method that hands it out, and golden.py's bake, whose build VM's key is taken
+    into the run's scratch file and never filed (card E18)."""
+    allowed = {("create.py", "_key"), ("routes.py", "first_use"), ("golden.py", "bake")}
     found = set()
     for path in sorted((REPO / "lib" / "claude_vm" / "engine").glob("*.py")):
         tree = ast.parse(path.read_text())
@@ -333,7 +335,6 @@ def test_a_size_is_read_by_one_reader_into_its_capital_form(home) -> None:
     [
         ({"names": ["delta"]}, "G10", "aw deploy --only provision"),
         ({"check": True}, "G20", "aw deploy --check"),
-        ({"only": "provision", "adopt": True}, "J7", "deploy's --adopt"),
         ({"only": "provision", "take_over": True}, "L25", "deploy's --take-over"),
     ],
 )
@@ -447,8 +448,12 @@ class Made:
         return _pve(self.base, "GET", f"nodes/pve/qemu/{vmid}/status/current")["data"]["status"]
 
     def sent(self) -> list[dict]:
-        """Every request the engine's client sent the fake, in order."""
-        return [entry for entry in _pve_requests(self.directory) if entry["agent"] == pin.USER_AGENT]
+        """Every request the engine's client sent the fake, in order: a line the fake is still writing, read torn while
+        a run goes on (card G39), is not one yet."""
+        log = self.directory / "pve" / "calls.log"
+        written = log.read_text().split("\n")[:-1] if log.exists() else []
+        entries = [json.loads(line) for line in written]
+        return [entry for entry in entries if entry["agent"] == pin.USER_AGENT]
 
     def writes(self, since: int = 0) -> list[dict]:
         return [entry for entry in self.sent()[since:] if entry["method"] != "GET"]
@@ -519,6 +524,26 @@ def pooled(home, tmp_path, pki):
 
 def _ok(ran: subprocess.CompletedProcess[str], status: int = 0) -> None:
     assert ran.returncode == status, f"exit {ran.returncode}\n--- stdout\n{ran.stdout}\n--- stderr\n{ran.stderr}"
+
+
+def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(made) -> None:
+    # Card I3: the mark is the job's starter's, mcp only where the agents' server named itself to the detached run.
+    made.stand_in("one", FIRST)
+    folder = made.root / SSH_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    server = "0123456789abcdef"
+    words = ("deploy", "delta", "--only", "provision", "--detach")
+    ran = run_aw(*words, home=made.home, env={detached.SERVER: server}, first_on_path=(folder,), timeout=180)
+    _ok(ran)
+    job = jobs.find(paths.jobs_dir(paths.home(REPO)), ran.stdout.splitlines()[0])
+    assert job is not None, ran.stdout
+    end = time.monotonic() + 180
+    while jobs.lock_held(job) and time.monotonic() < end:
+        time.sleep(0.2)
+    record = job.read()
+    assert record["starter"] == {"kind": "mcp", "server": server}, record
+    assert record.get("outcome") == "succeeded", (record, Path(record["log"]).read_text()[-3000:])
+    assert made.record(FIRST).made_by_agent is True
 
 
 def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(made) -> None:
@@ -854,13 +879,17 @@ def test_a_stop_while_the_settings_call_s_answer_is_outstanding_sends_nothing_af
 
 def _holding(state: Path, let_through: str, hold: str):
     """reached for _stopped_at: the request held first, of method let_through, answered at once; true once the one held
-    after it, of method hold, is held."""
+    after it, of method hold, is held. The fake removes held as it lets an answer through, so it is read once, a file
+    gone read as nothing held: a look for it first can find it there and the read after it find it gone (card G38, CI's
+    macOS engine job)."""
 
     let: list[str] = []
 
     def reached() -> bool:
-        held = state / "held"
-        now = held.read_text() if held.is_file() else ""
+        try:
+            now = (state / "held").read_text()
+        except FileNotFoundError:
+            now = ""
         if now.startswith(f"{let_through} ") and not let:
             # Once: a release made again after the fake took the first would answer the next hold at once.
             let.append(now)
@@ -915,14 +944,20 @@ def test_a_stop_during_a_write_s_own_read_sends_nothing_after_it(made, before, s
 
 @pytest.mark.parametrize("end", ["a second Ctrl-C", "a SIGTERM"])
 def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end) -> None:
-    # Review 83's finding 2: a second Ctrl-C right after the run says it stops, or a SIGTERM, raises the ladder's
-    # Abandoned wherever the loop's thread is, so the VM's own handler may never run: the ladder's end ends it.
+    """Review 83's finding 2: a second Ctrl-C right after the run says it stops, or a SIGTERM, raises the ladder's
+    Abandoned wherever the loop's thread is, so the VM's own handler may never run: the ladder's end ends it. The stop
+    ends the agent's wait at once, so a second Ctrl-C sent on `aw: stopping` may come once the body has ended, and the
+    record keeps `Ctrl-C` and the VM's own end (§16.8): a lost race, run again on the same VM (which runs, so the
+    fleet's read asks its agent once before the wait does), five tries at most, one of which must end `Ctrl-C twice`,
+    so that a second Ctrl-C that ends nothing fails it (card G39, reviews 123 and 123b). One that ends the tree only
+    some of the time can pass here; test_aw_attached.py's
+    test_ctrl_c_twice_ends_the_tree_from_the_handler_itself_while_the_loop_is_held holds it every time."""
     made.stand_in("one", FIRST)
     _pve(made.base, "PUT", "fake/agent-ready-after", polls=10**6)
     seconds: list[int] = []
 
-    def polled() -> bool:
-        return any(entry["path"].endswith("/agent/network-get-interfaces") for entry in made.sent())
+    def polled(since: int, many: int = 1) -> bool:
+        return sum(entry["path"].endswith("/agent/network-get-interfaces") for entry in made.sent()[since:]) >= many
 
     def again(output: bytes, process: subprocess.Popen) -> None:
         if b"aw: stopping" in output and not seconds:
@@ -930,13 +965,22 @@ def test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped(made, end)
             os.kill(process.pid, signal.SIGINT)
 
     if end == "a SIGTERM":
-        rc, said, _ = _stopped_at(made, polled, signum=signal.SIGTERM)
+        rc, said, _ = _stopped_at(made, functools.partial(polled, 0), signum=signal.SIGTERM)
         assert rc == -signal.SIGTERM, said
         assert (_last_job()["outcome"], _last_job()["why"]) == ("cancelled", "SIGTERM"), said
     else:
-        rc, said, _ = _stopped_at(made, polled, again)
-        assert seconds and rc == EXITS["cancelled"], said
-        assert (_last_job()["outcome"], _last_job()["why"]) == ("cancelled", "Ctrl-C twice"), said
+        whys: list[str] = []
+        for _ in range(5):
+            seconds.clear()
+            _pve(made.base, "PUT", "fake/agent-ready-after", polls=10**6)
+            rc, said, _ = _stopped_at(made, functools.partial(polled, len(made.sent()), 2 if whys else 1), again)
+            assert seconds and rc == EXITS["cancelled"] and _last_job()["outcome"] == "cancelled", said
+            assert _ends() == [("cancelled", "provision")], _last_job()
+            whys.append(_last_job()["why"])
+            if whys[-1] != "Ctrl-C":
+                break
+            assert [each["why"] for each in _last_job()["machine_outcomes"].values()] == ["stopped"], _last_job()
+        assert whys[-1] == "Ctrl-C twice", whys
     assert _ends() == [("cancelled", "provision")], _last_job()
     assert not made.record(FIRST).provisioned
 

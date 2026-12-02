@@ -229,8 +229,8 @@ pytest over `tests/unit/`, file by file:
   settings; each run with a `HOME` of its own and the collections' path pinned beside it. Every role's rows
   are its `argument_specs`; every line within 100 columns. The attacks: a `pipe` lookup behind a group
   variable in `hosts.yml` (refused, never run), an executable in `inventory/` (never run), a secret vaulted
-  inline in `local.yml` and a setting reading `vault_vm_password` (masked), a GitHub username of `local` (no report
-  refused), a secret copied in under a computed name (nothing printed, exit 1), a control sequence in a
+  inline in `local.yml` and a setting reading `vault_vm_password` (masked), a GitHub username of `local` kept in the vault (no
+  report refused), a secret copied in under a computed name (nothing printed, exit 1), a control sequence in a
   value; a write started while another holds `local.yml`'s lock waits for it, then writes. Where values come
   from: `proxmox_vm` evaluated on `claude_vm_pending`, `proxmox_template` on the
   Proxmox host with its host variable, a short setting followed to the role variable it feeds, what `just
@@ -408,7 +408,10 @@ pytest over `tests/unit/`, file by file:
   step per VM - starting by itself, and asking first with `github_login_auto_start: false`: Enter and `n`
   at a pseudo-terminal, and with no terminal (`claude_vm_login_terminal: false`) no question and no flow,
   each VM told why - every task that renders a token held to `no_log`, and the whole output, module arguments
-  injected (`ansible_inject_invocation`), searched for every canned token; and two device flows with the desktop steps on, against recorders of the test's own
+  injected (`ansible_inject_invocation`), searched for every canned token and for the `$REDACTED$` ansible-core
+  prints in place of a value it registered, which a run with no `no_log` taken off holds none of (a copy of the
+  role with one taken off is caught by it); the role run beside the product's own inventory files and a vault
+  encrypted whole, naming the GitHub account; and two device flows with the desktop steps on, against recorders of the test's own
   first on PATH, opening GitHub's own page whether gh named it or another, which is said and never shown,
   nor quoted where a failure quotes gh's own lines - gh's status page among them.
 - **The sign-in playbooks** (`test_sign_in_plays.py`): `claude_login.yml`, `github_login.yml` and
@@ -709,7 +712,8 @@ pytest over `tests/unit/`, file by file:
   help and a literal pattern, the VM recipes share one name pattern, no parameter is named like an
   assignment, `self` passes on every setting, and its
   `minimum-version`, `just_pin` and CI's `JUST_VERSION` are one version, every SHA256 of the setup action beside
-  it; the action's step run for each runner's system against a stand-in `curl` and `tar` - each system's archive
+  it; each refusal of a Python below the floor names the ansible-core minor `pyproject.toml` pins as its reason, and
+  ruff, as `pyproject.toml` sets it, says a helper defined twice in a module (F811); the action's step run for each runner's system against a stand-in `curl` and `tar` - each system's archive
   held to its own SHA256 by the step's own comparison with `shasum -a 256`'s digest, beside a `sha256sum` that only
   records its words, since the step asks none and any call of it shows in the calls each run is held to, never
   unpacked when it is not that one or when its pin is empty or a digit short, and a runner with no
@@ -1002,7 +1006,7 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
 | `fake_virt_customize.sh` | `virt-customize` | so `proxmox_template` runs in a container; its log at `FAKE_VIRT_CUSTOMIZE_LOG` where a test names one |
 | `fake_virt_cat.sh` | `virt-cat` | the image's `os-release`, Ubuntu's unless a test says otherwise, from `FAKE_VIRT_CAT_OS_RELEASE` where a test names the file |
 | `fake_github_api.py` | the GitHub REST API | serves local bare repositories, in paginated responses; `/user` and `/user/repos` answer a token, private repositories included; each repository's branches, none for a never-pushed one or a fresh one - listed as GitHub lists a repository created with no commit, with a push time and a size of 0, and served as a bare repository with no commit; `POST /credentials/revoke` takes credentials unauthenticated and refuses an authenticated call, as GitHub does, and `/fake/revoked` lists what it took, so a test can hold that nothing reaches it |
-| `fake_tailscale_api.py` | Tailscale's API | the OAuth client exchange, and a device looked up and deleted by node ID, each device with the name it was started with; 403 and 404 on cue, and `/fake/deleted` lists what went, `/fake/asked` every request made of the API; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the new engine's client, whose transport takes an `https://` address only |
+| `fake_tailscale_api.py` | Tailscale's API | the OAuth client exchange, and a device looked up and deleted by node ID, each device with the name it was started with; 403 and 404 on cue, and with `--delete` a `DELETE` answered 503 or with no answer, the device deleted or kept; `/fake/deleted` lists what went, `/fake/asked` every request made of the API; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the new engine's client, whose transport takes an `https://` address only |
 | `fake_gh.sh` | `gh` | the auth commands only, installed ahead of the real one on PATH; one login per user, in a file under HOME, with every call logged; a login whose check never reached GitHub, and one GitHub refused, as gh 2.103.0 reports them; `fake-page` in its state directory makes the device flow name a page that is not GitHub's, and `fake-quit` end unapproved right after naming it |
 | `fake_tailscale.sh` | `tailscale` | output that is Tailscale's own, as the research and a Headscale run recorded it, for the commands the role runs, against a node whose state is files under HOME: `status --json` and `debug prefs` shaped as a Running and a signed-out node really print, a join with a canned key on stdin, a refused or slow key, the web login's page and an approval that lands after `up` has exited (by the clock, `approve-after`, or at the Nth status read after the page, `approve-at-read`, which no loaded machine can outrun; `up-waits` shortens `up`'s own wait), `NeedsMachineAuth`, a taken name, `NoState` reads after a start, logout resetting the prefs, a node ID (`node-id`), and with `real-daemon` an answer only while the real daemon's socket exists; a key is never written, and `calls.log` shows `KEY` in its place |
 | `fake_downloads.py` | Claude Code's and Ubuntu's download servers | static files under a directory, every request logged: a release laid out as Anthropic lays one out (the channels, a manifest and its detached signature, the binaries) and an image beside its checksum list and Ubuntu's signature of it, each signed by a key `tests/unit/signing.py` made, never a vendor's; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the new engine's verified downloads, whose transport takes an `https://` address only |

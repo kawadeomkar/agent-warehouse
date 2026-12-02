@@ -263,13 +263,15 @@ lib/claude_vm/cli/                aw, the program: the command line read against
                                   in a checkout, the launcher's install_env as a run; help.py, aw help's two
                                   levels from the table; reference.py, the command reference's tables from it;
                                   mcp_backend.py, the agents' tools' schemas and command lines, from the table;
-                                  mcp_serve.py, the agents' server over the program, which tools/aw-mcp starts
+                                  mcp_serve.py, the agents' server over the program, which tools/aw-mcp starts;
+                                  mcp_runs.py, its tools that change something, each aw <verb> --detach followed
 lib/claude_vm/engine/             the workflows, one module a verb, in place of the playbooks; record.py, a VM's record,
                                   typed, read from its notes and written there under Proxmox's digest; certificate.py,
                                   the API's certificate worked out with no credential: an anchor where the computer's
                                   certificates do not verify the host, read over root SSH or vouched for by a person;
                                   template.py, the base template compared with what its settings would build, by GETs
-                                  alone; init.py, init with nobody there: a whole fleet folder written, the vault sealed;
+                                  alone; golden.py, the golden image: selected by its key, built in a build VM, and
+                                  collected by its age; init.py, init with nobody there: a whole fleet folder written, the vault sealed;
                                   fleet.py, the fleet as the engine reads it: a host's pool members as targets, what is
                                   refused, and the Owned of each a changing read may change; access.py, the one list of
                                   what init makes on a host, the check of each against what is there, and the script
@@ -278,6 +280,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   system layer run by layer 1, its home read, its stage written; deploy.py, deploy's
                                   handler, each stage refused but those built; destroy.py, destroy's handler: the names
                                   confirmed, each VM read again and deleted with its disks, its alias removed;
+                                  release.py, a VM released from Claude Code, gh and Tailscale before its deletion,
+                                  each step caught and said;
                                   confirm.py, the one validator of the names that confirm a deletion; report.py, what a
                                   run says of a machine and, straight after, its NEXT STEPS record; aliases.py, the
                                   managed SSH config: each VM's alias written, validated and swapped, the Include added
@@ -286,7 +290,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   handoff.py, code's session handoff: this computer's recent Claude Code sessions
                                   copied to the VM, and --session's checkout fast-forwarded there;
                                   controller_writes.py, the one list of what the engine writes on this computer outside
-                                  the checkout
+                                  the checkout; mcp.py, aw mcp's handler: the agents' server registered with
+                                  Claude Code, every value an argument
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
                                   Proxmox, the one class that sends the token, and its reads and writes; answers.py,
                                   each answer's frozen record and its parsing function; pin.py, the connection the token

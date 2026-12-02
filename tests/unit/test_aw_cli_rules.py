@@ -44,6 +44,8 @@ DEPLOY = VERBS["deploy"]
 NO_FLEET = " missing. Run: aw init"
 # A value a person may have typed where it does not belong: no sentence that need not say a value may say it.
 TYPED = "swordfish"
+# A key's fingerprint as ssh-keygen -l prints it, which deploy --remove-key takes.
+FINGERPRINT = "SHA256:" + "Ab0+" * 10 + "xyz"
 # A --repos value of 21 names, 2079 characters: each name its pattern takes, the whole past check.repos.2's 2000.
 LONG_REPOS = ",".join(["r" * 99] * 21)
 
@@ -98,6 +100,16 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         ["deploy", "--check", "--only=configure"],
         1,
         "error: --check is a dry run of configuration, which --only configure is not: aw deploy --check",
+    ),
+    "deploy.13-1": (
+        ["deploy", "--check", "--take-over", "alpha"],
+        1,
+        "error: --check is a dry run, which writes nothing, and --take-over writes on a machine: aw deploy --check",
+    ),
+    "deploy.13-2": (
+        ["deploy", "--check", f"--remove-key={FINGERPRINT}", "alpha"],
+        1,
+        "error: --check is a dry run, which writes nothing, and --remove-key writes on a machine: aw deploy --check",
     ),
     "deploy.9-1": (
         ["deploy", "--only=template", "alpha"],
@@ -459,12 +471,31 @@ def test_the_rules_run_in_the_order_the_row_names_them_and_stop_at_the_first() -
     assert rules.run((), values) is None
 
 
+def test_a_dry_run_takes_no_option_that_writes_on_a_machine_and_each_is_taken_without_it(monkeypatch) -> None:
+    # deploy --check takes no lock (runs/lock_sets.py), so nothing beside it may write on a machine: --take-over clears
+    # another computer's job line and --remove-key takes a key off an account (review/code/C7.md 1). Each is an option
+    # of deploy's by the field the rule reads it by.
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    rule = rules.RULES["deploy.13"]
+    options = {option.field: f"--{option.long}" for option in DEPLOY.options}
+    for field, option in rules._WRITES_ON_A_MACHINE:
+        assert options[field] == option
+        value = FINGERPRINT if field == "remove_key" else True
+        assert rule.check({field: value, "names": ["alpha"]}) is None
+        assert rule.check({"check": True, field: value, "names": ["alpha"]}) == (
+            f"error: --check is a dry run, which writes nothing, and {option} writes on a machine: aw deploy --check"
+        )
+    assert rule.check({"check": True, "names": ["alpha"]}) is None
+    assert rule.check({"check": True, "remove_key": "", "take_over": False}) is None
+
+
 def test_a_word_beyond_what_a_verb_takes_is_refused_once_its_rules_had_their_say() -> None:
-    # No rule of today's is a second word's for release: the check's own sentence, after the rules.
-    assert checks.check("release", {"name": ["alpha", "beta"]}) == checks.one_word("release", VERBS["release"].words)
+    # No rule of today's is a second word's for logs: the check's own sentence, after the rules.
+    jobs = ["0123456789abcdef", "fedcba9876543210"]
+    assert checks.check("logs", {"job": jobs}) == checks.one_word("logs", VERBS["logs"].words)
     with pytest.raises(parse.Refused) as refused:
-        parse.read(["release", "alpha", "beta"])
-    assert refused.value.sentence == checks.one_word("release", VERBS["release"].words)
+        parse.read(["logs", *jobs])
+    assert refused.value.sentence == checks.one_word("logs", VERBS["logs"].words)
 
 
 # ---------------------------------------------------------------- deploy's question, in process ----
@@ -803,7 +834,7 @@ SPLIT = [
 
 
 def test_the_verbs_whose_names_the_habit_splits_are_those_named() -> None:
-    assert SPLIT == ["deploy", "login", "status", "destroy", "release"]
+    assert SPLIT == ["deploy", "login", "status", "destroy"]
     assert checks.check("code", {"name": "alpha,-b"}) == rules.RULES["code.2"].check({"name": "alpha,-b"})
 
 

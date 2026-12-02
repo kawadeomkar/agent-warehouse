@@ -51,6 +51,7 @@ SECTIONS = {"system": "system", "work": "work", "claude": "sign-ins", "github": 
 # The marker the github_projects role writes on a machine where gh's login is its own, holding the token's digest: the
 # probe's github part reads it (status's ask, github's marker) to tell that login from one made by hand.
 GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"
+GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"
 
 
 def _parts(parts: Iterable[str]) -> frozenset[str]:

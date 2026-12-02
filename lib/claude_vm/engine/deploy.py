@@ -47,7 +47,7 @@ PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # Each stage not built yet, by --only's value, and the card that builds it; a bare deploy's (None) is the whole chain.
 NOT_YET = {None: "G10"}
 # Each option of deploy's not built yet, by its field, the option as typed, and the card that builds it.
-OPTIONS_NOT_YET = {"adopt": ("adopt", "J7"), "take_over": ("take-over", "L25")}
+OPTIONS_NOT_YET = {"take_over": ("take-over", "L25")}
 # The card that builds deploy's dry run, --check.
 CHECK_CARD = "G20"
 STAGE = "provision"
@@ -181,7 +181,7 @@ def deploy(run: Any, **values: object) -> int:
         chosen = names or (str(settings["vm_default_name"].value),)
     terminal = templating and ask.terminal() is not None
     away = getattr(run, "detached_run", False) is True
-    starter = {"kind": "detach" if away else "terminal"}
+    starter = detached.starter() if away else {"kind": "terminal"}
     # The agent's mark is the job's starter's (runs/job.py's STARTERS): mcp, which only card I's server starts.
     plan = create.Plan(
         size=size, repos=repos, start=values.get("start") is True, made_by_agent=starter["kind"] == "mcp"

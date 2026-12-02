@@ -7,7 +7,10 @@ the kind of lock a run of it takes, one of KINDS, which runs.run hands locks.tak
 - `machines`: with names, the fleet's lock shared and each machine's lock exclusively; with none, the fleet's lock
   exclusively. login, code, destroy and release.
 - `fleet`: the fleet's lock exclusively, whatever is named. init, in every mode, and install.
-- `none`: no lock of a run. status, logs, settings (a read or a write), help, cancel and mcp.
+- `none`: no lock of a run. status, logs, settings (a read or a write), help, cancel and mcp, none of which is a job
+  (a settings write is a short section under store.locked, below). The one job of this kind, `deploy --check`, writes
+  nothing on a machine or in the fleet's files, since it holds no machine's lock nor the fleet's: so `--check` takes
+  no option that writes on a machine (schema/rules.py's deploy.13).
 
 Where the column says `words`, the kind is worked out from the words given, by the function of this module that has the
 verb's name, from the verb's values as the dispatch hands them (only what was given):
@@ -33,7 +36,9 @@ that locks.section waits for:
 - `template`: the host's template, exclusively around a build, a rebuild or a collection, and shared around a clone.
 
 A run enters `nextid` outside `template`, never inside it (SECTIONS is in that order): two runs that nested them the
-other way round would each wait for the other, and the sections have no time limit. The others are each write of the
+other way round would each wait for the other, and the sections have no time limit. Nor does a task enter a section it
+already holds: a flock is held per open file and each entry opens the file anew, so, but where both are shared, the
+second entry waits on the first, in the same task, with no limit but the run's stop. The others are each write of the
 managed SSH config and of the known-hosts file, of the overrides and of the vault, under store.locked by their owners,
 which is why `settings` and a vault's put take no lock of a run, as today. There is no desk: two runs that sign in at
 once go side by side, since a port held by another run makes Claude's forward fall back to the paste, as today, two
@@ -74,7 +79,8 @@ def section_name(word: str, host: str) -> str:
 
 
 def deploy(values: Mapping[str, object]) -> str:
-    """deploy's kind: none for --check, a dry run of configuration; machines for any other run."""
+    """deploy's kind: none for --check, a dry run of configuration, which writes nothing on a machine (deploy.13
+    refuses an option beside it that would); machines for any other run."""
     return NONE if values.get("check") is True else MACHINES
 
 

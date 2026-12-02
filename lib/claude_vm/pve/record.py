@@ -35,11 +35,13 @@ that is no name, a kind or a stage that is no word of the format's, a flag that 
 Every field's value is held to its form here, by both: the UUID to the form Proxmox gives a VM's (lower case,
 8-4-4-4-12), the name, the size and the job to the command line's patterns (schema/patterns.py), a template's build to a
 whole number from 1, the digests to SHA-256's hex, its image's URL to an http or https URL, its packages to Debian's
-names and the VPNs to today's mark of one (vpn/model.py's, which a test holds VPN equal to), each list naming each of
-its items once. So `parse` refuses, Unreadable, every value engine/record.py's typed Record refuses, and status, which
-reads a record by `parse` alone, judges what the engine judges (card G28). The rules across fields - a VM's record names
-its stage, and every record but a VM's first form names its UUID (`first_form`, `NO_UUID`) - are each reader's judge's:
-pve/ownership.py's one check and pve/template.py's judge hold them, and the typed Record holds them for the engine.
+names, a golden's or a build's key to SHA-256's hex and when it was built (a build VM's when its build began, a golden's
+when it was made) to a time in UTC (`STAMP`, today's records' form), and the VPNs to today's mark of one
+(vpn/model.py's, which a test holds VPN equal to), each list naming each of its items once. So `parse` refuses,
+Unreadable, every value engine/record.py's typed Record refuses, and status, which reads a record by `parse` alone,
+judges what the engine judges (card G28). The rules across fields - a VM's record names its stage, and every record but
+a VM's first form names its UUID (`first_form`, `NO_UUID`) - are each reader's judge's: pve/ownership.py's one check and
+pve/template.py's judge hold them, and the typed Record holds them for the engine.
 
 A VM's notes hold at most MOST characters, Proxmox's bound on a configuration's description, counted in characters and
 not bytes, shared with whatever a person typed there (experiment 6, on Proxmox VE 9.2.21): `render` refuses notes past
@@ -92,6 +94,8 @@ FIELDS = (
     "image",
     "image_url",
     "packages",
+    "key",
+    "built",
     "joined",
     "converged",
     "made_by_agent",
@@ -122,6 +126,7 @@ BUILD_FORM = re.compile(r"[1-9][0-9]{0,8}")
 URL = re.compile(r"https?://\S{1,2040}")
 # A package put into a template's image: a Debian package's name (Debian Policy, 5.6.1), lower case.
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,99}")
+STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 # A VPN a login of which was seen on a VM: today's mark of one, vpn/model.py's MARK, which a test holds this equal to
 # (that module is not this one's to import: status reads a record with the standard library alone).
 VPN = re.compile(r"tailscale")
@@ -244,8 +249,10 @@ def _form(field: str, text: str) -> str:
         return "the record's disk is a whole number with G or T after it"
     if field == "build" and not BUILD_FORM.fullmatch(text):
         return "the record's build is a whole number from 1"
-    if field in ("image", "converged") and text and not DIGEST.fullmatch(text):
+    if field in ("image", "converged", "key") and text and not DIGEST.fullmatch(text):
         return f"the record's {field} is a SHA-256 digest in lower-case hex"
+    if field == "built" and text and not STAMP.fullmatch(text):
+        return "the record's built is a time in UTC, as 2026-11-09T12:00:00Z"
     if field == "image_url" and text and not URL.fullmatch(text):
         return "the record's image_url is an http or https URL"
     if field == "job" and text and not full("text", text):

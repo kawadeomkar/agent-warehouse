@@ -40,7 +40,7 @@ from test_aw_locks import _flocks_and_lock_folders
 from claude_vm import proc, route
 from claude_vm.cli import main
 from claude_vm.fleet import paths
-from claude_vm.runs import children
+from claude_vm.runs import attached, children
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns
 
@@ -722,12 +722,12 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
 
 
 def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_hold(made) -> None:
-    # A Ctrl-Z's handler (the terminal's hold) and a kill's (the ladder's, whose end of the tree reads route.py's ssh:
-    # children.opening, and the watch's children.watched) run in the run's thread wherever it is - inside route.py's
-    # lock too, where the watch read them under it every ASKING_POLL. One that took the lock there waited for itself
-    # for good, its machine's lock held: the shell's kill of a question stopped at a Ctrl-Z, under load (C39). Here a
-    # SIGTERM lands while this thread holds the lock, and its handler reads them. An alarm ends a wait for good, as a
-    # Python handler ends a lock's wait.
+    """A Ctrl-Z's handler (the terminal's hold) and a kill's or a second Ctrl-C's (the ladder's, whose end of the tree
+    remembers it first inside its own hold of the interrupts: _held, children.opening, children.outliving and the
+    process table, as the ladder's remember does on one made without its loop, and the watch's children.watched) run in
+    the run's thread wherever it is, inside route.py's lock too, which the watch once took every ASKING_POLL. One that
+    took the lock there waited for itself for good, its machine's lock held (C39, B33, review 120). Here a SIGTERM
+    lands while this thread holds the lock; an alarm ends a wait for good."""
 
     class WaitedForItself(Exception):
         pass
@@ -735,9 +735,12 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
     def alarm(_signum: int, _frame: object) -> None:
         raise WaitedForItself
 
+    ladder = object.__new__(attached._Ladder)
+    ladder.remembered, ladder.blind, ladder.holding, ladder.noted = {}, [], 0, []
     handled: list[tuple[list[int], list[children.Child]]] = []
 
     def killed(_signum: int, _frame: object) -> None:
+        ladder.remember()
         handled.append((children.opening(), children.watched(made)))
 
     taken = ((signal.SIGTERM, killed), (signal.SIGALRM, alarm))
@@ -752,7 +755,7 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
         signal.setitimer(signal.ITIMER_REAL, 0)
         for signum, handler in found.items():
             signal.signal(signum, handler)
-    assert handled == [([], [])], handled
+    assert handled == [([], [])] and ladder.blind == [], (handled, ladder.blind)
 
 
 # ---------------------------------------------------------------- the rules ----
@@ -771,6 +774,12 @@ STARTERS = {
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
     " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/engine/mcp.py": "aw mcp's children, which no run starts: claude mcp, git and the interpreter's"
+    " check of the MCP SDK, each on /dev/null and waited for, with no job or lock held"
+    " (tests/unit/test_aw_mcp_register.py)",
+    "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
+    " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
+    " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, the standard

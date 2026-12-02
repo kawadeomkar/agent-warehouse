@@ -40,8 +40,8 @@ REUSED = {
     "store": "a file replaced whole under a lock on its folder: the fleet's files, the settings, a job's record",
     "text": "what a machine printed made plain before a message quotes it, or a run's event or record keeps it",
     "trust": "which certificate makes the Proxmox API verify, for init's anchor and the client's pin",
-    "proxmox": "a guest agent's output, a VM's tags, a refused token, a settings drift, and the alias blocks of the"
-    " managed SSH config and their prune, read as today",
+    "proxmox": "a guest agent's output, a VM's tags, a refused token, a settings drift, the alias blocks of the"
+    " managed SSH config and their prune, and a golden's choice, its leftovers and its collection, read as today",
     "route": "how this machine reaches a host's VMs, and the hop's ssh under hard limits, for the SSH runner and"
     " a run's watch of what stops at the terminal; whether ssh offers the hop its key, for the aliases",
     "checks": "a guest agent's address, a name ssh would take for another host, a name Proxmox gives, and an"
@@ -276,8 +276,7 @@ def test_aw_version_names_this_checkout(tmp_path, home) -> None:
 @pytest.mark.parametrize(
     ("words", "said"),
     [
-        (("mcp",), not_built(VERBS["mcp"])),
-        (("release", "alpha"), not_built(VERBS["release"])),
+        (("login", "alpha"), not_built(VERBS["login"])),
         (("hunter2",), no_such_command()),
     ],
 )

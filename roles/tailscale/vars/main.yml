@@ -238,7 +238,7 @@ tailscale_web_page_trusted: >-
 # endpoint with the credential (api_delete.yml).
 tailscale_node_id_pattern: '^[A-Za-z0-9]+\Z'
 # The credential a device is deleted with: tailscale_api_auth_method, or under
-# auto whatever the vault holds - the API access token first, since it can
+# auto whatever is set - the API access token first, since it can
 # delete every device this project makes, where an OAuth client reaches only
 # those with its tags; else the OAuth client, even half of one, so that a
 # missing half is said rather than ignored; else none.

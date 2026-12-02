@@ -43,7 +43,7 @@ def specs(read: dict[str, dict[str, dict]] | None = None) -> dict[str, dict[str,
     out: dict[str, dict[str, dict]] = {}
     for role, entry_points in (argument_specs() if read is None else read).items():
         merged: dict[str, dict] = {}
-        for _name, spec in sorted(entry_points.items(), key=lambda kv: kv[0] != "main"):
+        for _, spec in sorted(entry_points.items(), key=lambda kv: kv[0] != "main"):
             for var, details in (spec.get("options") or {}).items():
                 merged.setdefault(var, details or {})
         out[role] = merged
@@ -131,7 +131,7 @@ def set_by(name: str, feeds: dict[str, list[str]], role_specs: dict) -> list[str
 
 def identifier(vault_name: str, feeds: dict[str, list[str]], role_specs: dict) -> bool:
     """Whether what the vault holds under this name identifies rather than protects: it reaches role variables, none of
-    them no_log - the GitHub username, an OAuth client's ID. just settings masks one in its own row and never looks for
+    them no_log - a GitHub username kept there, say. just settings masks one in its own row and never looks for
     it elsewhere, and just status does not refuse to keep settings that hold one."""
     fed = set_by(vault_name, feeds, role_specs)
     return bool(fed) and not any(options.get(var, {}).get("no_log") for var in fed for options in role_specs.values())

@@ -28,8 +28,8 @@ if sys.version_info < FLOOR:
     program = shlex.quote(started) if not started.startswith("=") else "'" + started.replace("'", "'\"'\"'") + "'"
     sys.exit(
         "error: [" + sys.executable + "] is Python " + ".".join(str(part) for part in sys.version_info[:3]) + ", and"
-        " this project needs Python 3.13 or later, as its program aw does: make a virtualenv of Python 3.13 or"
-        " later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no"
+        " this project needs Python 3.13 or later, as its program aw and ansible-core 2.22 do: make a virtualenv of"
+        " Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no"
         " virtualenv's - and " + program + " install makes this checkout's own with uv."
     )
 

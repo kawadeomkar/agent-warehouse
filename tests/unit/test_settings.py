@@ -36,8 +36,8 @@ FAKE = {
     "vault_vm_password": "fake-vm-password-0000",
     # A setting someone keeps in the vault, which has no vault_ prefix: masked all the same.
     "git_user_email": "fake-git-email-0000",
-    # A username that is a common word, which a check of whole lines would find in every source column.
-    "vault_github_username": "local",
+    # A username kept in the vault, and a common word, which a check of whole lines would find in every source column.
+    "github_username": "local",
 }
 INLINE = "INLINE-SECRET-0000-0000"
 SECRETS = (
@@ -648,7 +648,6 @@ def test_a_value_its_type_does_not_take_is_refused_and_nothing_written(scenarios
         "github_projects_token",
         "proxmox_vm_password",
         "vault_vm_password",
-        "github_projects_username",
         "claude_code_anthropic_api_key",
     ],
 )
