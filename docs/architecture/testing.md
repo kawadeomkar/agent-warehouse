@@ -132,7 +132,16 @@ again at its teardown, a `PATH` that finds this machine's own programs ahead of 
 test's own programs, a stand-in `ssh` say, goes first in its own process by `engine_guard.first_on_path(dir)`, held to
 the test's own directory as a run's `first_on_path=` is. pytest makes a fixture wider than one test before the guard
 holds and ends it after the guard lets go, so every such fixture of an engine file is named, with why, in
-`test_aw_guards.py`'s `WIDER_THAN_A_TEST`. Another autouse fixture of `conftest.py`'s, `drainwatch`, fails any test,
+`test_aw_guards.py`'s `WIDER_THAN_A_TEST`. One such is `worker_fleet`, in each module that makes a fleet with
+`tests/unit/fleet_fixture.py`'s `whole_fleet`: a folder of the worker's, empty, where the first test that asks has the
+fleet made by `aw init --no-prompt` against a fake of its own, under that test's guard, the fake ended there. Every
+later first fleet of that module on that worker is that fleet copied into the test's own home, new files and never a
+link, with the test's values written in through each store's one writer (the fake's port and the node's certificate,
+a new fleet ID marked on the test's own fake's pool, the fake's token sealed in the vault) and in init's job record
+and log by their text; init writes nothing to the host, so the test's fake, its certificates and its request log stay
+its own. It is made once a module a worker, not once a worker: a session-scoped fixture would join each module's tests
+into one xdist group, and `EACH_WORKER` takes only a module-scoped fixture of the module's own. A second host's call
+runs `aw init` as before. Another autouse fixture of `conftest.py`'s, `drainwatch`, fails any test,
 of either suite, that makes a draining change of a pseudo-terminal's settings (`TCSADRAIN`, `TCSAFLUSH`) in its own
 process while the master it opened holds output nothing reads: macOS waits there until the master has read it all,
 where Linux returns at once, so such a test would hang on macOS alone. It looks on Linux only: on macOS `FIONREAD` on

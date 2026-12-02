@@ -36,7 +36,7 @@ from types import SimpleNamespace
 import pytest
 from aw_kit import run_aw
 from aw_machine import ssh_stand_in
-from fleet_fixture import whole_fleet
+from fleet_fixture import Template, whole_fleet
 from harness import ENGINE_POOL, REPO, _pve, _pve_vm, engine_grant, fake_fleet
 from pki import proxmox_pki
 from test_vm_names import FROM_THE_HOST, PLAYBOOKS, _playbook
@@ -673,15 +673,26 @@ def _record(base: str, vmid: int, name: str) -> None:
     _pve(base, "PUT", f"nodes/pve/qemu/{vmid}/config", description=notes)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def fake(home, tmp_path, pki):
+def fake(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake: alpha and beta running and gamma stopped, each a member of the pool with a record
     of its own; and the stand-in ssh's folder, for each run's PATH."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
-        whole_fleet(home, base, directory, pki)
+        whole_fleet(home, base, directory, pki, template=worker_fleet)
         for name, vmid in VMIDS.items():
             _pve(base, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
             _record(base, vmid, name)

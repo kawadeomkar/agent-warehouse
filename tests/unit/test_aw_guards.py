@@ -148,6 +148,21 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_tailscale_api.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Tailscale's TLS: it starts nothing and reaches nothing",
     "test_aw_tailscale_api.py::other_pki": "another such authority, of another subject, made the same way",
+    "test_aw_aliases.py::worker_fleet": "a folder of pytest's own for the worker, and nothing in it: the fleet"
+    " fleet_fixture.whole_fleet copies into each test's home is made there by the first test that asks, under that"
+    " test's guard, its fake ended there (card A47): it starts nothing and reaches nothing",
+    "test_aw_create.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_destroy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_init.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_init_checks.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_template.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_fleet.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_mcp_cap.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_routes.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_hosts.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_inputs.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_live.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_pool.py::worker_fleet": "the same folder, for this module's tests, made the same way",
 }
 
 
