@@ -799,21 +799,26 @@ cloned after the sign-in.
 **GitHub's ten.** GitHub documents, and no run here has observed (X15a was put off, O12a), that it keeps ten tokens for
 one user, one application and one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
 an hour; every sentence below says so. Before a flow starts, once `due` holds, `attend` counts with `count(job, fleet,
-*, env)`: `fleet` is the fleet's other machines, each by its name with its `Target` where it runs and `None` where it
-is stopped, and the probe's `github` part is read on every running one at once (`guest/states.py`'s `document`), gh's
-kind of login told on the machine from its token's prefix, the token never leaving it. Only kind `oauth`, the prefix a
-device flow gives, counts: never a token pasted by hand, a gh signed out or a login GitHub refused. A machine whose gh
-could not be read, out of reach or too old to report, is named, and the `Count` keeps the logins, the machines read,
-those unread and those stopped. The probe reads no login's account or scopes, so the count takes every account's and
+*, env, own)`: `fleet` is the fleet's machines, each by its name with its `Target` where it runs and `None` where it
+is stopped, the machine signing in left out (`own`, its key and its name), and the probe's `github` part is read on
+every running one at once (`guest/states.py`'s `document`), gh's kind of login told on the machine from its token's
+prefix, the token never leaving it. Only kind `oauth`, the prefix a device flow gives, counts: never a token pasted by
+hand, a gh signed out or a login GitHub refused. A machine whose gh could not be read, out of reach or too old to
+report, is named unread; so is one whose gh holds a login GitHub could not be reached to check (gh's state `error`
+that is not GitHub's 401 or 403, `REFUSED`), whose kind the probe does not tell, and that one is counted as a
+device-flow login, as `due` takes it for a login, so a fleet at ten never starts an eleventh unasked. The `Count`
+keeps the logins, the machines read, those unread, those stopped and those unchecked. The count reads gh's kind
+alone, since which account the person will approve is not known before the flow, so it takes every account's and
 every set of scopes' alike, and says so, with stopped machines and the person's own computers left out. `counted`
 makes the sentence, which the line that shows the code and the `waiting` event both end with: sign-in N of the ten;
 at the tenth, that the next one will end one of these logins; past it, that GitHub will end the oldest of the others
 with nothing said on its machine. Past ten the flow starts only on a yes to `runs/ask.py`'s question, asked through
-`run`, the run's Context, with no as its default and Enter's answer; with no terminal, or no `run`, the default is the
-answer, as anywhere else in `aw`, so an agent's job, a script or a detached run never starts it.
-`github_login_auto_start`, the caller's, never skips this question. A sign-in not started gets a report and NEXT STEPS
-naming the two ways on: `aw login <vm> --only github` at a terminal, which asks, or one token for every machine, `aw
-vault github_token` and then `aw deploy <vm> --tags github_projects`; `attend` returns `None`.
+`run`, the run's Context, which `attend` requires as it requires `fleet`, with no as its default and Enter's answer;
+with no terminal the default is the answer, as anywhere else in `aw`, so an agent's job, a script or a detached run
+never starts it. `github_login_auto_start`, the caller's, never skips this question. A sign-in not started gets a
+report and NEXT STEPS naming the two ways on: `Wanted`'s `login_command` at a terminal, which asks, or one token for
+every machine, `aw vault github_token`, with `github_auth_method` set to `auto` where it is `web` (which never uses a
+stored token), and then `Wanted`'s `configure_command`; `attend` returns `None`.
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
 the test's own.
 
