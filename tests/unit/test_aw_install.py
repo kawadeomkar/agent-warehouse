@@ -744,11 +744,16 @@ def test_a_running_prerelease_is_brought_to_its_final_release(world) -> None:
 
 
 def test_a_sentence_that_cannot_be_printed_after_the_switch_fails_nothing(world) -> None:
-    """Back to a kept release, its standard output a full disk: the sentences after the switch are lost, no more."""
+    """Back to a kept release, its standard output a pipe whose reader is gone, whose every write fails on Linux and
+    macOS alike (macOS has no /dev/full): the sentences after the switch are lost, no more."""
     _installed_first(world)
     assert _installed(world, "install").returncode == EXITS["done"]
-    with open("/dev/full", "w") as full:
-        result = _installed(world, "install", "--version", "1.0.0", out=full)
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        result = _installed(world, "install", "--version", "1.0.0", out=writer)
+    finally:
+        os.close(writer)
     assert "nothing switched" not in result.stderr, result.stderr
     assert result.returncode != EXITS["failed"], result.stderr
     assert _current(world) == "releases/v1.0.0"
