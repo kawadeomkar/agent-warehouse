@@ -47,7 +47,7 @@ from typing import NamedTuple
 
 import harness
 import pytest
-from aw_kit import STOP_UNSEEN, StopUnseen, environment
+from aw_kit import environment
 from harness import REPO
 from test_processes import HOLDS, _by_argv, _until
 
@@ -1811,14 +1811,9 @@ ASKING = {
     ),
     "route.py's ssh, in a process group of its own": ("asks-route", PYTHON, str(-signal.SIGKILL)),
 }
-# The ways whose asker is a child the run started itself (children.start), which asyncio watches: on macOS with Python
-# 3.14.10 on the watch says neither stopped, where it says route.py's ssh (aw_kit.STOP_UNSEEN, strict).
-STARTED_BY_THE_RUN = ("asks", "asks-quietly")
 
 
-@pytest.mark.parametrize(
-    "way", [pytest.param(way, marks=STOP_UNSEEN) if ASKING[way][0] in STARTED_BY_THE_RUN else way for way in ASKING]
-)
+@pytest.mark.parametrize("way", ASKING)
 def test_a_child_stopped_asking_at_the_terminal_is_said_within_a_second_and_ended_and_its_run_ends(
     way, home, jobs_dir, tmp_path
 ) -> None:
@@ -1843,8 +1838,7 @@ def test_a_child_stopped_asking_at_the_terminal_is_said_within_a_second_and_ende
     watched = WATCHED.search(output)
     assert rc == 0 and watched is not None, output.decode(errors="replace")
     asked = ASKED_LINE.search(output)
-    if asked is None:
-        raise StopUnseen(output.decode(errors="replace"))
+    assert asked is not None, output.decode(errors="replace")
     assert asked.group(1) == program.encode(), output.decode(errors="replace")
     # The question said generically, and what to do only for ssh, whose questions are a person's keys and jumps.
     assert (attached.ASKED_BY_SSH.encode() in output) is (program == "ssh"), output.decode(errors="replace")
@@ -1867,11 +1861,11 @@ TABLE_LOOKED = 0.8
 def test_a_run_at_a_terminal_whose_child_in_a_group_of_its_own_asks_nothing_starts_no_ps(
     home, jobs_dir, tmp_path
 ) -> None:
-    # The watch reads the run's own children and route.py's ssh by waitid alone, never the process table (the owner's
-    # word of 2026-11-22, C27): the look it once took there, every TABLE_LOOKED seconds while a child of the run's lived
-    # in its session and the run had a terminal, read every process there was, and took a person's SIGSTOP for a
-    # terminal's stop. At a pseudo-terminal, with a child of kind ssh in a process group, not a session, of its own that
-    # nothing stops, for three such periods, and no Ctrl-C, nothing of the run runs ps.
+    # The watch reads the run's own children and route.py's ssh by children.stopped_by alone, never the process table
+    # (the owner's word of 2026-11-22, C27): the look it once took there, every TABLE_LOOKED seconds while a child of
+    # the run's lived in its session and the run had a terminal, read every process there was, and took a person's
+    # SIGSTOP for a terminal's stop. At a pseudo-terminal, with a child of kind ssh in a process group, not a session,
+    # of its own that nothing stops, for three such periods, and no Ctrl-C, nothing of the run runs ps.
     real = shutil.which("ps")
     assert real is not None
     folder, record = tmp_path / "bin", tmp_path / "ps-runs"

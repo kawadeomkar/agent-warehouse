@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import errno
+import itertools
 import json
 import os
 import shutil
@@ -31,10 +33,8 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NoReturn
 
 import pytest
-from aw_kit import STOP_GONE, STOP_TAKEN, StopGone
 from harness import REPO, repo_files
 from test_aw_layout import NEW_MODULES
 from test_aw_locks import _flocks_and_lock_folders
@@ -703,27 +703,19 @@ def test_a_run_started_with_another_job_s_marker_carries_none_and_nor_do_childre
 # ---------------------------------------------------------------- a child the terminal stopped ----
 
 
-@STOP_GONE
 def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not(made) -> None:
-    def stopped_by(pid: int) -> int | None:
-        seen = os.waitid(os.P_PID, pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
-        return None if seen is None else seen.si_status
+    """A person's SIGSTOP is read by stopped_by and is no question; SIGTTIN and SIGTTOU sent to the child's group are
+    asking's, read again at the next look, the child left stopped and never reaped. A failure says what stopped_by,
+    waitid and ps read: on macOS asyncio's watcher may take a stop from waitid, never from stopped_by (card C43)."""
 
-    def unread(pid: int, what: str) -> NoReturn:
-        """StopGone where the test's own waitid reads no stop while ps says the child is stopped (aw_kit.STOP_GONE),
-        else a plain failure: asking missing a stop waitid still reads is never the watcher's."""
-        seen, state = stopped_by(pid), _state(pid)
-        if seen is None and state.startswith("T"):
-            raise StopGone(f"{what}: waitid reads no stop, ps says {state}")
-        pytest.fail(f"{what}: waitid reads {seen}, ps says {state!r}")
+    def said(pid: int, what: str) -> str:
+        return f"{what}: stopped_by reads {children.stopped_by(pid)}, waitid {_look(pid)}, ps says {_state(pid)!r}"
 
-    async def until(check, what: str, pid: int | None = None) -> None:
+    async def until(check, what: str, pid: int) -> None:
         deadline = time.monotonic() + 30
         while not check():
             if time.monotonic() > deadline:
-                if pid is not None:
-                    unread(pid, f"{what} within 30 s")
-                pytest.fail(f"{what} within 30 s")
+                pytest.fail(said(pid, f"{what} within 30 s"))
             await asyncio.sleep(0.02)
 
     async def run() -> None:
@@ -741,11 +733,13 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
             [child] = children.live(made)
             assert child.program == os.path.basename(sys.executable)
             assert children.asking(made) == []
+            assert children.stopped_by(process.pid) is None
             # Stopped by a person's SIGSTOP, as a debugger stops one: no question, and not the run's to end.
             os.kill(process.pid, signal.SIGSTOP)
-            await until(lambda: stopped_by(process.pid) == signal.SIGSTOP, "the child stopped", process.pid)
+            await until(lambda: children.stopped_by(process.pid) == signal.SIGSTOP, "the child stopped", process.pid)
             assert children.asking(made) == []
             os.kill(process.pid, signal.SIGCONT)
+            await until(lambda: children.stopped_by(process.pid) is None, "the child going on", process.pid)
             # Named here, never read off the module's own tuple, which a test reading it would shrink with: SIGTTOU is
             # the stop OpenSSH's readpassphrase makes, turning the echo off before it reads (review/code/C23.md 1).
             assert children.AT_THE_TERMINAL == (signal.SIGTTIN, signal.SIGTTOU)
@@ -754,19 +748,69 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
                 os.killpg(process.pid, signum)
                 asking = [(child, signum)]
                 await until(lambda asking=asking: children.asking(made) == asking, "the child asking", process.pid)
-                # Read and left as it was: still stopped, still the run's, never reaped.
-                if stopped_by(process.pid) != signum:
-                    unread(process.pid, f"{signum.name}: read by asking, not by waitid at the next look")
+                # Read and left as it was: still stopped, still the run's, never reaped, and read so at the next look.
+                await asyncio.sleep(0.1)
+                if children.stopped_by(process.pid) != signum or children.asking(made) != asking:
+                    pytest.fail(said(process.pid, f"{signum.name}: read by asking, and not at its next look"))
                 assert process.returncode is None
-                if children.asking(made) != [(child, signum)]:
-                    unread(process.pid, f"{signum.name}: read by asking, and not at its next look")
                 assert children.live(made) == [child]
                 os.kill(process.pid, signal.SIGCONT)
-                await until(lambda: children.asking(made) == [], "the child going on")
+                await until(lambda: children.asking(made) == [], "the child going on", process.pid)
         finally:
             process.kill()
             await process.wait()
         assert children.asking(made) == []
+
+    asyncio.run(run())
+
+
+# A child that starts one of its own, which stops itself with SIGSTOP, says its pid and waits on its standard input.
+PARENT_OF_A_STOPPED = (
+    "import os, subprocess, sys\n"
+    "stops = 'import os, signal; os.kill(os.getpid(), signal.SIGSTOP)'\n"
+    "stopped = subprocess.Popen([sys.executable, '-I', '-c', stops])\n"
+    "print(stopped.pid, flush=True)\n"
+    "sys.stdin.read()\n"
+)
+
+
+def test_stopped_by_reads_a_child_of_this_process_alone(made) -> None:
+    """A stopped process that is no child of this one, a child's own child stopped by SIGSTOP as ps shows, is read as
+    None by stopped_by, where its parent, stopped too, is read: on macOS the read takes the child's record from the
+    kernel by its pid and keeps it only where its parent is this process (card C43)."""
+    stopped: list[int] = []
+
+    async def run() -> None:
+        process = await children.start(
+            made,
+            [sys.executable, "-I", "-c", PARENT_OF_A_STOPPED],
+            children.GROUP,
+            dict(os.environ),
+            PIPE,
+            PIPE,
+            DEVNULL,
+            children.SSH,
+        )
+        try:
+            assert process.stdout is not None
+            stopped.append(int(await asyncio.wait_for(process.stdout.readline(), 30)))
+            deadline = time.monotonic() + 30
+            while not _state(stopped[0]).startswith("T"):
+                assert time.monotonic() < deadline, f"its child never stopped: ps says {_state(stopped[0])!r}"
+                await asyncio.sleep(0.05)
+            assert children.stopped_by(stopped[0]) is None, _where()
+            # The control: the same read of this process's own child, stopped the same way.
+            os.kill(process.pid, signal.SIGSTOP)
+            deadline = time.monotonic() + 30
+            while children.stopped_by(process.pid) != signal.SIGSTOP:
+                assert time.monotonic() < deadline, f"stopped_by reads {children.stopped_by(process.pid)}"
+                await asyncio.sleep(0.05)
+        finally:
+            for pid in stopped:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            process.kill()
+            await process.wait()
 
     asyncio.run(run())
 
@@ -818,8 +862,8 @@ def _state(pid: int) -> str:
 
 
 def _first_stop_kept(looks: list[str], name: str) -> bool:
-    """Whether asking's look said the stop by name, and from its first such look on said it at every look."""
-    stopped = [look.split("/")[0] == f"stopped {name}" for look in looks]
+    """Whether stopped_by's word of a look named the stop, and from the first look that named it on, every look."""
+    stopped = [look.split("/")[0] == name for look in looks]
     return True in stopped and all(stopped[stopped.index(True) :])
 
 
@@ -833,20 +877,22 @@ def _where() -> dict:
     }
 
 
-@STOP_TAKEN
 def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(made) -> None:
     """Three turns of SIGTTIN then SIGTTOU, each sent to the group of a child children.start made, which asyncio
-    watches, and taken off by SIGCONT: waitid reads the stop at every look from the first that reads it till the
-    SIGCONT, and the child goes on. What waitid gave at each look, and the process table's state, said whole in the
-    failure. The limit's strict holder on macOS with 3.14.10 on (aw_kit.STOP_TAKEN) until card C43 fixes it: StopGone
-    only where a look lost the stop while ps says the child is stopped, any other failure plain."""
+    watches, and taken off by SIGCONT: stopped_by reads the stop at every look from the first that reads it till the
+    SIGCONT, and none after it. Each look is stopped_by's word then waitid's two (_look), said whole in the failure
+    with the process table's state: on macOS asyncio's watcher may take a stop from waitid (card C43)."""
     argv = [sys.executable, "-I", "-c", WAITS]
-    report: dict = {"turns": [], "gone": [], "problems": []}
+    report: dict = {"problems": []}
+
+    def look(pid: int) -> str:
+        signum = children.stopped_by(pid)
+        return f"{'none' if signum is None else SIGNAL_NAMES.get(signum, str(signum))}/{_look(pid)}"
 
     async def looks(pid: int, count: int) -> list[str]:
         seen = []
         for _ in range(count):
-            seen.append(_look(pid))
+            seen.append(look(pid))
             await asyncio.sleep(0.01)
         return seen
 
@@ -855,6 +901,7 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
             made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
         )
         report.update(_where())
+        report["turns"] = []
         try:
             for turn in range(3):
                 for signum in (signal.SIGTTIN, signal.SIGTTOU):
@@ -864,7 +911,7 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
                     os.kill(process.pid, signal.SIGCONT)
                     going_on = []
                     for _ in range(200):
-                        going_on.append(_look(process.pid))
+                        going_on.append(look(process.pid))
                         if going_on[-1].startswith("none/"):
                             break
                         await asyncio.sleep(0.01)
@@ -877,8 +924,7 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
                         }
                     )
                     if not _first_stop_kept(stopped, signum.name):
-                        lost = "gone" if state.startswith("T") else "problems"
-                        report[lost].append(f"turn {turn}, {signum.name}: not read at every look, ps {state!r}")
+                        report["problems"].append(f"turn {turn}, {signum.name}: not read at every look, ps {state!r}")
                     if not going_on[-1].startswith("none/"):
                         report["problems"].append(f"turn {turn}, {signum.name}: still stopped 2 s after SIGCONT")
         finally:
@@ -887,11 +933,62 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
 
     asyncio.run(run())
     turns = report.pop("turns")
-    said = "\n".join(["card C43, what waitid gave:", json.dumps(report), *map(json.dumps, turns)])
-    if report["problems"]:
-        pytest.fail(said)
-    if report["gone"]:
-        raise StopGone(said)
+    said = "\n".join(["card C43, what stopped_by/waitid gave:", json.dumps(report), *map(json.dumps, turns)])
+    assert not report["problems"], said
+
+
+# How long the loop may go without a beat while a child is stopped, and when the watchdog ends the child, which frees
+# a loop held till the child's end.
+BEAT_GAP = 1.0
+FREED_AFTER = 5.0
+
+
+def test_the_loop_runs_on_while_a_child_start_made_is_stopped(made) -> None:
+    """A child children.start made, its group sent SIGTTOU: the loop beats on, every 0.05 s for 2 s, while the child
+    stays stopped. Where asyncio's watcher hands the loop a reap at a stop (3.14.9's on macOS, by its code) the loop is
+    held till the child ends: a watchdog thread kills it after FREED_AFTER, and the failure says how long the loop went
+    without a beat and what the watchdog read of the stop (card C43)."""
+    seen: dict = {}
+
+    async def run() -> None:
+        argv = [sys.executable, "-I", "-c", WAITS]
+        process = await children.start(
+            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        done = threading.Event()
+
+        def watchdog() -> None:
+            if done.wait(0.5):
+                return
+            seen["read at 0.5 s"] = children.stopped_by(process.pid)
+            seen["ps at 0.5 s"] = _state(process.pid)
+            if not done.wait(FREED_AFTER):
+                seen["killed by the watchdog"] = True
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(process.pid, signal.SIGKILL)
+
+        thread = threading.Thread(target=watchdog, name="c43-watchdog", daemon=True)
+        try:
+            os.killpg(process.pid, signal.SIGTTOU)
+            thread.start()
+            beats = [time.monotonic()]
+            while beats[-1] - beats[0] < 2:
+                await asyncio.sleep(0.05)
+                beats.append(time.monotonic())
+            longest = max(later - earlier for earlier, later in itertools.pairwise(beats))
+            seen["longest without a beat"] = round(longest, 3)
+            seen["read at the end"] = children.stopped_by(process.pid)
+        finally:
+            done.set()
+            thread.join()
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            seen["status"] = await process.wait()
+
+    asyncio.run(run())
+    said = f"card C43, the loop at a child's stop: {json.dumps({**seen, **_where()})}"
+    assert seen["longest without a beat"] < BEAT_GAP and "killed by the watchdog" not in seen, said
+    assert seen["read at 0.5 s"] == seen["read at the end"] == signal.SIGTTOU, said
 
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]

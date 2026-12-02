@@ -83,7 +83,7 @@
   "lib/claude_vm/runs/__init__.py": 10,
   "lib/claude_vm/runs/ask.py": 28,
   "lib/claude_vm/runs/attached.py": 80,
-  "lib/claude_vm/runs/children.py": 27,
+  "lib/claude_vm/runs/children.py": 26,
   "lib/claude_vm/runs/detached.py": 13,
   "lib/claude_vm/runs/fleet_run.py": 14,
   "lib/claude_vm/runs/job.py": 59,

@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import os
 import signal
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING
@@ -81,6 +82,10 @@ CATCHABLE = tuple(sorted(set(signal.valid_signals()) - {signal.SIGKILL, signal.S
 # What the terminal stops a process with that reads it (SIGTTIN) or changes or writes to it (SIGTTOU) from a process
 # group that is not the terminal's own: a child in a group of its own that asks a question there.
 AT_THE_TERMINAL = (signal.SIGTTIN, signal.SIGTTOU)
+# §16.8
+PROC_PIDTBSDINFO = 3
+# §16.8
+SSTOP = 4
 
 # Where each lock the run holds is found: a function of the module that takes it, giving the descriptor that holds
 # each lock with its name. Every module of runs/ that takes a kernel lock has its function here, which a test holds.
@@ -246,21 +251,53 @@ def watched(job: jobs.Job) -> list[Child]:
 
 def asking(job: jobs.Job) -> list[tuple[Child, int]]:
     """The children `watched` gives that the terminal has stopped, each with the signal that stopped it (one of
-    AT_THE_TERMINAL): a child in a group of its own, or its group's, that asked a question at the terminal - a
-    passphrase asked by the `ssh` of a person's own ProxyJump, which BatchMode does not reach, a question of `git`'s or
-    `sudo`'s - and waits, stopped, for an answer no run gives: SIGTTIN where it read the terminal, SIGTTOU where it
-    changed it first, as OpenSSH's readpassphrase turns the echo off before it reads. Read without reaping it or
-    changing anything (waitid with WNOWAIT): asyncio or route.py still reaps it, and a child stopped for any other
-    reason is not one."""
+    AT_THE_TERMINAL, read by `stopped_by`): a child in a group of its own, or its group's, that asked a question at the
+    terminal and waits, stopped, for an answer no run gives. A child stopped for any other reason is not one."""
     found: list[tuple[Child, int]] = []
     for child in watched(job):
-        try:
-            seen = os.waitid(os.P_PID, child.pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
-        except OSError:
-            continue
-        if seen is not None and seen.si_code == os.CLD_STOPPED and seen.si_status in AT_THE_TERMINAL:
-            found.append((child, seen.si_status))
+        signum = stopped_by(child.pid)
+        if signum in AT_THE_TERMINAL:
+            found.append((child, signum))
     return found
+
+
+def stopped_by(pid: int) -> int | None:
+    """The signal that stopped pid, a child of this process, or None where it is not stopped or no child of this
+    process: on Linux by waitid with WNOWAIT, on macOS by the child's own record (proc_pidinfo's PROC_PIDTBSDINFO, its
+    state and its stop's signal). Reaps nothing and takes no stop (§16.8)."""
+    if sys.platform == "darwin":
+        return _stopped_on_macos(pid)
+    try:
+        seen = os.waitid(os.P_PID, pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
+    except OSError:
+        return None
+    return seen.si_status if seen is not None and seen.si_code == os.CLD_STOPPED else None
+
+
+def _stopped_on_macos(pid: int) -> int | None:
+    """The signal that stopped pid as macOS records it for a child of this process, or None (§16.8)."""
+    import ctypes
+
+    class BsdInfo(ctypes.Structure):
+        _fields_ = (
+            ("flags", ctypes.c_uint32),
+            ("status", ctypes.c_uint32),
+            ("xstatus", ctypes.c_uint32),
+            ("pid", ctypes.c_uint32),
+            ("ppid", ctypes.c_uint32),
+            ("rest", ctypes.c_char * 116),
+        )
+
+    proc_pidinfo = ctypes.CDLL(None).proc_pidinfo
+    proc_pidinfo.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
+    proc_pidinfo.restype = ctypes.c_int
+    info = BsdInfo()
+    size = ctypes.sizeof(info)
+    if proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, ctypes.byref(info), size) != size:
+        return None
+    if info.pid != pid or info.ppid != os.getpid() or info.status != SSTOP:
+        return None
+    return info.xstatus or None
 
 
 async def start(
