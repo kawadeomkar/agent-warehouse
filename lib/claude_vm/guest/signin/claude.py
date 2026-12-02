@@ -499,12 +499,18 @@ def _wait_said(seconds: int) -> str:
     return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
 
 
+def _at_the_desk(ctx: Context, opens: bool) -> bool:
+    """Whether a page may open on this computer: login_desktop on (opens), and the run not itself over SSH, where the
+    browser would be another computer's."""
+    return opens and not ctx.env.get("SSH_CONNECTION")
+
+
 def _comes_back(ctx: Context, signin: Signin) -> bool:
-    """Whether the browser may come back by itself: a full page of Claude's with a port a forward takes, a browser here
-    to open it, and the run not itself over SSH, where the browser would be another computer's."""
+    """Whether the browser, with a page allowed to open here, may come back by itself: a full page of Claude's with a
+    port a forward takes, and a browser here to open it."""
     port = signin.port
     reachable = signin.full_page and port is not None and forward.LOWEST <= port <= 65535
-    return bool(reachable and not ctx.env.get("SSH_CONNECTION") and opener(signin.full_page, ctx.env))
+    return bool(reachable and opener(signin.full_page, ctx.env))
 
 
 async def _over_forward(attempt: Attempt, name: str, login: Line) -> str:
@@ -588,9 +594,10 @@ async def attend(attempt: Attempt, run: Run, *, attended: bool = False) -> Signi
     here = ask.terminal() is not None
     if not here and not attended:
         return await _skipped(attempt, name, login)
-    if opens and _comes_back(ctx, attempt.signin):
+    desk = _at_the_desk(ctx, opens)
+    if desk and _comes_back(ctx, attempt.signin):
         why = await _over_forward(attempt, name, login)
         if attempt.signin.state != "waiting":
             return attempt.signin
         _say(ctx, FELL_BACK.format(name=name, why=why), login)
-    return await _pasted(attempt, run, name, login, opens=opens and here)
+    return await _pasted(attempt, run, name, login, opens=desk and here)

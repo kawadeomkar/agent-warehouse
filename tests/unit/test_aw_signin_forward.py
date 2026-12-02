@@ -413,14 +413,18 @@ def test_the_forward_ends_with_the_run_leaving_nothing_on_either_side(job, alpha
 # ------------------------------------------------------------------ the paste ----
 
 
-def _at_a_terminal(home: Path, made: Machine, tmp_path: Path, plan: list[tuple[bytes, bytes]]):
-    """The run at a pseudo-terminal of the test's own, login_desktop off, each answer typed once its prompt is shown:
-    its status, what it wrote and its events' file. A run that reached this computer's desktop fails the test."""
+def _at_a_terminal(
+    home: Path, made: Machine, tmp_path: Path, plan: list[tuple[bytes, bytes]], *, desk=None, given=None
+):
+    """The run at a pseudo-terminal of the test's own, each answer typed once its prompt is shown, login_desktop off,
+    or on with desk, a folder of openers first on PATH, and given in its environment: its status, what it wrote and
+    its events' file. A run that reached this computer's desktop fails the test."""
     events = tmp_path / "events" / "events.jsonl"
     events.parent.mkdir()
-    argv = _argv(made, events, _settings(login_desktop=False), "0", "attend")
+    argv = _argv(made, events, _settings(login_desktop=desk is not None), "0", "attend")
     ssh = ssh_stand_in(tmp_path / "machines", [made])
-    env = environment(home, {"PYTHONUTF8": "1", "TERM": "xterm-256color"}, first_on_path=(ssh,))
+    first = (ssh,) if desk is None else (ssh, desk)
+    env = environment(home, {"PYTHONUTF8": "1", "TERM": "xterm-256color", **(given or {})}, first_on_path=first)
     left_to_type, state = list(plan), {"at": 0}
 
     def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
@@ -474,6 +478,34 @@ def test_the_code_is_pasted_hidden_at_the_terminal(home, alpha, tmp_path, typed,
     jobs_dir = paths.jobs_dir(paths.home(REPO))
     assert searched_for([CANARY], screen, jobs_dir, events) == []
     assert _processes_saying(CANARY) == []
+    _gone(alpha)
+
+
+@pytest.mark.parametrize("over_ssh", [False, True], ids=["here", "the run over ssh"])
+def test_the_paste_s_page_opens_here_only_where_the_run_is_not_over_ssh(home, alpha, tmp_path, over_ssh) -> None:
+    """At a terminal, login_desktop on and no full page of Claude's, so no forward: the paste's short page opens once
+    on this computer, by an opener of the test's own first on PATH, and the paste says so; with SSH_CONNECTION set, the
+    browser another computer's, it is never opened nor said to open. Enter skips."""
+    fake = alpha.home / ".claude" / "fake"
+    fake.mkdir(parents=True, exist_ok=True)
+    (fake / "fake-foreign-page").write_text("")
+    desk = tmp_path / "desktop"
+    desk.mkdir()
+    harness._executable(desk / "open", RECORDER)
+    given = {"SSH_CONNECTION": "192.0.2.1 50000 192.0.2.2 22"} if over_ssh else {}
+    rc, raw, events = _at_a_terminal(home, alpha, tmp_path, [(PROMPT, b"\n")], desk=desk, given=given)
+    assert rc == 0 and "state: cancelled" in raw.decode(errors="replace"), raw.decode(errors="replace")
+    said = next(line for line in _events(events, "report") if line.startswith("alpha: sign Claude Code in at "))
+    page = said.removeprefix("alpha: sign Claude Code in at ").removesuffix(claude.PASTE.split("{opens}")[1])
+    log = desk / "desktop.log"
+    if over_ssh:
+        assert not page.endswith(claude.OPENS) and not log.exists(), said
+    else:
+        page = page.removesuffix(claude.OPENS)
+        _until(log.exists, "the paste's page opened here", LEFT)
+        assert log.read_text().splitlines() == [f"open {page}"]
+    assert page.startswith("https://") and _forwards(alpha) == []
+    assert _events(events, "report")[-1] == SKIPPED
     _gone(alpha)
 
 
