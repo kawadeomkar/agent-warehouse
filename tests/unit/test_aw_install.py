@@ -9,7 +9,8 @@ release.json, its environment by its real path on --python 3.14, the launcher an
 program's `aw install` brings it to the newest release, or --version's, the release before kept; a tag the running
 release's signers do not allow leaves no folder and the link and the launcher as they were; a run killed between the
 clone and the rename leaves the old release running; a run that holds the fleet's lock refuses it; --from and H15's
-options are refused where they do not apply. After every case nothing is written outside the test's homes, and the
+options are refused where they do not apply; aw help prints the table's words alike in the installed program and in
+the clone of its tag, a checkout. After every case nothing is written outside the test's homes, and the
 data folder's vault-key, beside releases/, is byte for byte what it was (review/trim-rulings.md, V2-2).
 """
 
@@ -32,9 +33,11 @@ from typing import TextIO
 
 import harness
 import pytest
-from aw_kit import LAUNCHER, environment, run_launcher
+from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
+from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
 
+from claude_vm.cli import help as helps
 from claude_vm.cli import install, main
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs
@@ -289,6 +292,26 @@ def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment
     # The person's clone is left a checkout, with no release.json: the release is a fresh clone under releases/.
     assert not (world.top / "clone" / "release.json").exists()
     assert paths.kind(world.top / "clone") == "checkout"
+
+
+@pytest.mark.parametrize("words", [(), ("init",), ("install",), ("settings",), ("logs",), ("mcp",)])
+def test_aw_help_says_the_same_words_in_the_installed_program_and_in_a_checkout_of_its_tag(world, words) -> None:
+    """X20a read the installed program's aw help in the checkout's words (H41): the installed release and the person's
+    clone of its tag, a checkout, each print the one table's help as this process does, and read back, it names no
+    file of today's checkout and takes neither program for a checkout (test_aw_cli_help.py's unsaid)."""
+    _installed_first(world)
+    clone = world.top / "clone"
+    assert paths.kind(clone) == "checkout" and paths.kind(world.data / "current") == "installed"
+    expected = helps.of(*words) if words else helps.listing()
+    installed = _installed(world, "help", *words)
+    on = (on_path(world.home, clone / "aw"),)
+    checkout = run_launcher("help", *words, home=world.home, launcher=clone / "aw", cwd=clone, first_on_path=on)
+    for result in (installed, checkout):
+        assert (result.returncode, result.stdout, result.stderr) == (EXITS["done"], expected, ""), result.stderr
+        read = " ".join(result.stdout.split())
+        assert TODAYS_FILES.findall(read) + THIS_CHECKOUT.findall(read) == [], read
+    if not words:
+        assert "Set up the fleet, then ask for what a first deploy needs" in " ".join(installed.stdout.split())
 
 
 def test_the_installed_program_goes_to_the_newest_release_or_another_and_keeps_the_one_before(world) -> None:
