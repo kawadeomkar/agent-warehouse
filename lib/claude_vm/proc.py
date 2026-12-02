@@ -27,7 +27,7 @@ import contextlib
 import os
 import signal
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 # Held off while a tree is read and signalled: one of them arriving then would abandon the end half way.
 HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -104,13 +104,20 @@ def _signal(pids: list[int], groups: set[int], signum: int, spared: frozenset[in
             os.kill(each, signum)
 
 
-def end(pid: int, *, remembered: dict[int, str] | None = None, signum: int = signal.SIGKILL, blind=None) -> list[int]:
+def end(
+    pid: int,
+    *,
+    remembered: dict[int, str] | None = None,
+    signum: int = signal.SIGKILL,
+    blind: Callable[[str], None] | None = None,
+) -> list[int]:
     """Signal a process, every process under it and their groups other than this one's; the pids signalled.
 
     remembered, a snapshot from before part of the tree ended: each pid in it is signalled, with what is under it,
     only while a process of that start is still at it. blind, called with the message, is how a table that cannot be
     read is said: the process and its group are then ended as before, and what left the group is not.
     """
+    table: dict[int, tuple[int, str]]
     held = signal.pthread_sigmask(signal.SIG_BLOCK, HELD)
     try:
         try:
@@ -134,7 +141,7 @@ def end_under(
     remembered: dict[int, str] | None = None,
     signum: int = signal.SIGKILL,
     *,
-    blind=None,
+    blind: Callable[[str], None] | None = None,
     leaving: Iterable[int] = (),
 ) -> list[int]:
     """Signal every process under pid and their groups, and never pid itself, its group or this process's: the new

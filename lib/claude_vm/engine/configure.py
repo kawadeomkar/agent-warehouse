@@ -189,7 +189,7 @@ class Plan:
         return tuple(part for part in SYSTEM_PARTS if part in self.parts)
 
 
-def layer_2(part: str) -> tuple[steps.Step, ...]:
+def layer_2(part: str) -> tuple[steps.AnyStep, ...]:
     """The steps of a part of layer 2, in the order they run: Claude Code's install, its settings and Remote Control;
     gh's sign-in and the clones; Tailscale's join."""
     from ..guest.layer2 import claude_install, claude_settings, clones, github, remote_control, tailscale
@@ -666,7 +666,7 @@ class Configuring:
         password = self.sudo_password
         return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
 
-    async def _steps(self, reached: runner.Target, ran: Sequence[steps.Step]) -> None:
+    async def _steps(self, reached: runner.Target, ran: Sequence[steps.AnyStep]) -> None:
         """ran run on the VM in their order: Failed, the VM's own, where one failed."""
         from ..guest.layer2 import step as layer
 

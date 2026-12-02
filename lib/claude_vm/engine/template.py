@@ -461,7 +461,7 @@ class _Made:
     def add(self, what: str, made_id: str) -> None:
         entry = {"what": what, "id": made_id, "by": hosts.MADE_BY[0]}
 
-        def change(raw: dict[str, object]) -> None:
+        def change(raw: dict[object, object]) -> None:
             made = raw.get("made") or ()
             assert isinstance(made, (list, tuple))
             recorded = list(made)

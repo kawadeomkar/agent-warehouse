@@ -24,6 +24,7 @@ import json as json_text
 import os
 import shutil
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,7 @@ def _names(given: object) -> tuple[str, ...]:
     """The VMs --for names: a comma-separated value, or the names the parser gave."""
     if isinstance(given, str):
         return tuple(name for name in given.split(",") if name)
+    assert given is None or isinstance(given, Iterable), given
     return tuple(str(name) for name in given or ())
 
 

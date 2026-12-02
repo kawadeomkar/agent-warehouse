@@ -96,7 +96,8 @@ def dearmor(text: str | bytes, kind: str) -> bytes:
 def packets(data: bytes) -> list[tuple[int, bytes]]:
     """Each packet of ``data``: (tag, body). Old and new headers; never a partial or indeterminate length, which
     neither a key nor a signature has."""
-    found, at = [], 0
+    found: list[tuple[int, bytes]] = []
+    at = 0
     while at < len(data):
         head = data[at]
         if not head & 0x80:
@@ -211,7 +212,8 @@ def rsa_key(keys: str | bytes, fpr: str, now: float | None = None) -> tuple[int,
 
 def _subpackets(data: bytes) -> list[tuple[int, bool, bytes]]:
     """(type, critical, body) of each signature subpacket."""
-    found, at = [], 0
+    found: list[tuple[int, bool, bytes]] = []
+    at = 0
     while at < len(data):
         first = _byte(data, at)
         if first < 192:

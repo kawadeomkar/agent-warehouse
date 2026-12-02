@@ -55,7 +55,7 @@ def _frozen(value: Any, depth: int = 0) -> Any:
         raise Malformed(f"Proxmox answered with values nested more than {MOST_DEPTH} deep")
     if isinstance(value, Mapping):
         return types.MappingProxyType({str(key): _frozen(one, depth + 1) for key, one in value.items()})
-    if isinstance(value, list | tuple):
+    if isinstance(value, (list, tuple)):
         return tuple([_frozen(one, depth + 1) for one in value])
     return value
 
@@ -279,6 +279,8 @@ def config(value: Any, node: str, vmid: int, nic: str) -> VmConfig:
     if not DIGEST.fullmatch(digest):
         raise Malformed(f"Proxmox answered the configuration of VM {vmid} with no digest")
     values = {key: one for key, one in entry.items() if key != "digest"}
+    mac = proxmox.net_mac(_text(values.get(nic)), "")
+    assert isinstance(mac, str)
     return VmConfig(
         node=node,
         vmid=vmid,
@@ -289,7 +291,7 @@ def config(value: Any, node: str, vmid: int, nic: str) -> VmConfig:
         template=_flag(values.get("template")),
         lock=_text(values.get("lock")),
         identity=proxmox.smbios_uuid(values),
-        mac=proxmox.net_mac(_text(values.get(nic)), ""),
+        mac=mac,
         values=_frozen(values),
         agent=_agent(values.get("agent")),
     )
@@ -362,8 +364,9 @@ class NodeStatus:
 
 def node_status(value: Any, node: str) -> NodeStatus:
     entry = _mapping(value, "a node's status")
-    cpuinfo = entry.get("cpuinfo") if isinstance(entry.get("cpuinfo"), Mapping) else {}
-    memory = entry.get("memory") if isinstance(entry.get("memory"), Mapping) else {}
+    found, used = entry.get("cpuinfo"), entry.get("memory")
+    cpuinfo: Mapping[str, Any] = found if isinstance(found, Mapping) else {}
+    memory: Mapping[str, Any] = used if isinstance(used, Mapping) else {}
     return NodeStatus(
         node=node,
         cpus=_int(cpuinfo.get("cpus")),

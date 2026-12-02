@@ -101,7 +101,8 @@ def _id(guest: object) -> str:
 def _path(path: object, what: str) -> str:
     """An absolute path of plain parts, with no . or .. part and no empty one."""
     parts = path.split("/") if isinstance(path, str) else []
-    if len(parts) < 2 or parts[0] != "" or not all(PART.fullmatch(part) for part in parts[1:]):
+    plain = len(parts) >= 2 and parts[0] == "" and all(PART.fullmatch(part) for part in parts[1:])
+    if not isinstance(path, str) or not plain:
         raise ValueError(f"{what} is an absolute path of plain characters, with no . or .. part")
     return path
 
@@ -112,7 +113,7 @@ def _named(value: object, kind: str) -> str:
     return value
 
 
-def _held(value: object, pattern: re.Pattern, what: str) -> str:
+def _held(value: object, pattern: re.Pattern[str], what: str) -> str:
     if not isinstance(value, str) or not pattern.fullmatch(value):
         raise ValueError(f"{what} is not of its form")
     return value
