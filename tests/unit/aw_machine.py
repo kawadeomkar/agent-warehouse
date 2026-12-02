@@ -354,7 +354,8 @@ os.execvpe(args[0], args, env)
 # machine's calls.log - its words, the names of its environment's variables and what it did - and a call to an address
 # no machine has, or one that asks ssh -G, a line of unrouted.log beside it.
 SSH = r'''
-import base64, binascii, hashlib, hmac, json, os, pwd, re, selectors, shlex, signal, subprocess, sys, threading, time
+import base64, binascii, hashlib, hmac, json, os, pwd, re, select, selectors, shlex, signal, subprocess, sys
+import threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "machines.json")) as table:
@@ -556,9 +557,23 @@ def killed(signum, frame=None):
     os._exit(255)
 
 
+def read(fd):
+    """What fd has, waited for where the caller made it nonblocking: ssh polls the ends it is handed, so neither their
+    flags nor one socket handed as both input and output end what it relays."""
+    while True:
+        try:
+            return os.read(fd, 65536)
+        except BlockingIOError:
+            select.select([fd], [], [])
+
+
 def written(fd, data):
+    """data written to fd whole, waited for where fd is nonblocking and full, as read() waits."""
     while data:
-        data = data[os.write(fd, data):]
+        try:
+            data = data[os.write(fd, data):]
+        except BlockingIOError:
+            select.select([], [fd], [])
 
 
 def relayed(fd):
@@ -566,7 +581,7 @@ def relayed(fd):
     it over the channel and sshd writes it. What the command no longer reads is read and dropped, as sshd drops it."""
     try:
         while True:
-            data = os.read(0, 65536)
+            data = read(0)
             if not data:
                 break
             if fd is not None:
