@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 ORDER = ("claude", "github", "tailscale")
-NOT_YET: dict[str, str] = {}
 STAGE = "sign-in"
 FINISH = "finish"
 DECLARED = Declared(
@@ -42,7 +41,6 @@ DECLARED = Declared(
 QUICK = runner.Limits(seconds=30.0, silent=None)
 SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED = "signed in", "skipped", "failed", "not wanted", "stopped"
 ENDS = (SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED)
-NOT_BUILT = "error: {line} is not built yet (card {card} builds it)"
 UNREACHED = "{name} could not be reached, so it was not signed in: {why} {line} signs it in later."
 STOPPED_VM = "{name} is stopped, so it was not signed in: {line} starts it and configures it, then {login} signs it in."
 NO_ADDRESS = (
@@ -540,8 +538,6 @@ def run(given: Any, **values: object) -> int:
     status: 0 where every machine was signed in or read, 1 for a refusal before the run, 2 where one failed, 130 for a
     run a person cancelled."""
     only = str(values.get("only") or "") or None
-    if only in NOT_YET:
-        return _refused(said(NOT_BUILT, {"line": Line("login", {"only": only}, host_flag=""), "card": NOT_YET[only]}))
     environ = dict(os.environ)
     asked_names = values.get("names") or ()
     assert isinstance(asked_names, (list, tuple))
