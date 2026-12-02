@@ -526,11 +526,16 @@ splits them, else `vi`; `edited(path, words)` runs it on one file in the foregro
 the file back once it ends with exit 0, as UTF-8 text. It is the one child a verb that is no run starts (`settings edit`
 and `vault`), started while no lock is held, every descriptor but its standard streams closed (`STARTERS` in
 `tests/unit/test_aw_children.py`). While it runs, a Ctrl-C and a Ctrl-\ are the editor's alone (`vi` takes Ctrl-C as a
-key), so the program ignores them, and a SIGTERM or a SIGHUP is passed on to the editor and raised as `Stopped` once it
-has ended, so that its caller deletes what it wrote for it before it ends. `held()` notes them for a caller's longer
-block, from before it writes the file to after it deletes it, so that no stop ends the program between; it does not
-block them, since a child inherits a blocked signal and the editor would never see one. An editor that cannot be run,
-ends with another status or by a signal, or leaves no UTF-8 text is a `Refused`, one sentence, with nothing written.
+key), so the program ignores them from before it starts the editor until the editor has ended: ignored only once the
+start had returned, a Ctrl-C in the editor's first instant would be the program's own. Since an ignored signal stays
+ignored across an exec, the editor is started by `os.posix_spawnp` with both at their defaults (`setsigdef`, with
+SIGPIPE and SIGXFSZ, which Python ignores and `subprocess` puts back), never with a `preexec_fn`, which is unsafe beside
+threads, and every descriptor it would inherit but its standard streams closed (`_inherited`). A SIGTERM or a SIGHUP is
+passed on to the editor and raised as `Stopped` once it has ended, so that its caller deletes what it wrote for it
+before it ends. `held()` notes them for a caller's longer block, from before it writes the file to after it deletes it,
+so that no stop ends the program between; it does not block them, since a child inherits a blocked signal and the
+editor would never see one. An editor that cannot be run, ends with another status or by a signal, or leaves no UTF-8
+text is a `Refused`, one sentence, with nothing written.
 `private(words)` is the words for a document of secrets: where the program is vim or neovim, by the name given or by
 the file it resolves to (`shutil.which`, then `os.path.realpath`: a `vi` or Debian's `editor` linked to a vim), each
 name held by one pattern (`VIMS`: `vim`, `gvim`, `mvim`, `rvim`, `vimx`, `view`, `vim.<build>`, `nvim`, `nvim-qt` and

@@ -19,8 +19,8 @@ statement and a comment too, as tests/unit/test_init_local_setting.py holds for 
 are refused; what is not one setting for every machine is refused with today's sentence; a value set and then reset
 leaves the file as it was; --reset of a secret or of the host's address is refused; --host's file is the one changed.
 edit, with a stand-in editor that rewrites its file: no change writes nothing, one changed line is one write, a line
-taken out is a reset, and an expression or a secret in the document is refused by its line and the document offered
-again. No refusal says the value given back.
+taken out is a reset, an expression or a secret in the document is refused by its line and the document offered
+again, and a Ctrl-C in the editor's first instant is the editor's. No refusal says the value given back.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from aw_kit import run_aw
 from fleet_fixture import pinned
 from harness import REPO
 from test_aw_fleet_registry_today import EXAMPLE, NO_ROW, REPO_SYNC
+from test_aw_vault_verb import _ctrl_c_first
 from test_settings import (
     PROMISED_KEYS,
     PROMISED_RESET_KEYS,
@@ -843,6 +844,21 @@ def test_the_command_ended_while_the_editor_is_open_ends_the_editor_and_writes_n
     assert (status, made, _files(where)) == (EXITS["cancelled"], [], before), err
     assert editor.STOPPED in err and signal.getsignal(signal.SIGTERM) is handler
     assert not (tmp_path / "outlived").exists()
+
+
+def test_a_ctrl_c_in_the_editor_s_first_instant_is_the_editor_s_and_writes_nothing(
+    capsys, monkeypatch, tmp_path
+) -> None:
+    """As aw vault's (test_aw_vault_verb.py): a Ctrl-C before the editor's start has returned is the editor's."""
+    where = _fleet()
+    monkeypatch.setenv("VISUAL", shlex.join(_ctrl_c_first(tmp_path, monkeypatch)))
+    monkeypatch.setattr("sys.stdin", _Terminal(""))
+    made = _written(monkeypatch)
+    try:
+        _refused(capsys, where, "the editor was ended by signal 2: nothing was written", name="edit")
+    except KeyboardInterrupt:
+        pytest.fail("the Ctrl-C was aw's, before the editor's start had returned")
+    assert made == []
 
 
 @pytest.mark.parametrize(
