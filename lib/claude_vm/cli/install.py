@@ -536,8 +536,8 @@ def upgrade_said(status: int | None, heard: str) -> tuple[bool, str]:
     whether it is said as a fault: a patch installed, the newest already there, or Python 3.14 as it was."""
     shown = text.one_line(heard.strip(), 600)
     if status == 0:
-        for line in heard.splitlines():
-            words = line.split()
+        for uttered in heard.splitlines():
+            words = uttered.split()
             if words[:2] == ["Installed", "Python"] and len(words) > 2:
                 return False, said(UPGRADED, {"python": MANAGED_PYTHON, "version": text.one_line(words[2], 40)})
         if "already on the latest supported patch release" in heard:
@@ -817,8 +817,8 @@ class _Steps:
         tags = await self.tags(source)
         if tags is not None:
             self.say(release_line(tags, running, source))
-        read, line = await interpreter(self.ctx.job, self.environ, cwd)
-        self.say(line, err=not read)
+        read, sentence = await interpreter(self.ctx.job, self.environ, cwd)
+        self.say(sentence, err=not read)
         return EXITS["done"] if tags is not None and read else EXITS["refused"]
 
     async def formats(self, folder: Path, tag: str, named: str, home: paths.Home) -> int | None:
@@ -955,9 +955,9 @@ async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None, heard
 
 
 def _said(ctx: Context, raw: bytes, shown: TextIO | None, heard: list[str] | None = None) -> None:
-    line = raw.decode("utf-8", "replace").rstrip("\r")
-    ctx.emit("report", None, line)
+    decoded = raw.decode("utf-8", "replace").rstrip("\r")
+    ctx.emit("report", None, decoded)
     if shown is not None:
-        print(line, file=shown, flush=True)
+        print(decoded, file=shown, flush=True)
     if heard is not None:
-        heard.append(line)
+        heard.append(decoded)
