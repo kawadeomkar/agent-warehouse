@@ -490,14 +490,15 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 
 | Verb | Kind |
 |---|---|
-| `login`, `code`, `destroy` | `machines` |
+| `code`, `destroy` | `machines` |
 | `init` (every mode), `install` | `fleet` |
 | `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as today's one lock refuses it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
 | `vault` | `words`: `--rotate`, `fleet`, so that no run writes the vault under the key it read before a rotation; the list, a put, a removal and the editor, `none` |
+| `login` | `words`: names, `machines`; none, the report, which reads every machine and writes on none, `none` |
 | `status`, `logs`, `settings` (a read or a write), `help`, `cancel`, `mcp` | `none` |
 
-The one job of kind `none`, `deploy --check`, writes nothing on a machine or in the fleet's files (the other verbs of
+The jobs of kind `none`, `deploy --check` and a bare `login`, write nothing on a machine or in the fleet's files (the other verbs of
 that kind are no jobs, and a `settings` write is a short write under its short lock): it holds neither a machine's
 lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes neither
 `--take-over` nor `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.

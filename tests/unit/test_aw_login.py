@@ -1,0 +1,392 @@
+"""The sign-in queue, lib/claude_vm/engine/login.py, with Claude in it, lib/claude_vm/engine/signin_claude.py (card G12;
+docs/architecture/engine.md §16.4).
+
+It carries test_sign_in_plays.py's cases about the queue and Claude, which stays as it is: one machine after another,
+each sign-in in today's order; a failed sign-in in the middle said in its turn, the machines after it still signed in,
+and raised once every machine had its own, never inside deploy; the work after a sign-in run once the last prompt is
+answered, for every machine signed in, its failure raised inside deploy too; a skip kept for that machine alone, a later
+sign-in deciding from it; nobody to answer, nothing attended; a report with no names reading every machine at once and
+starting nothing; and, against the fake and F30's stand-in machines, a machine whose ssh exits 255 among them said and
+failed at the end. And test_login_live.py's: each failure under the sign-in it happened in (its step), the machines'
+outcomes at the end. The queue's own rules are held with providers of the test's own; Claude's state, its sign-in and
+the work after it on stand-in machines, whose claude is F38's (tests/unit/aw_signins.py); `aw login alpha beta --only
+claude` at a terminal walks two stand-in VMs through the stand-in Claude sign-in each. Invariant with a test of its
+own: no two attend calls of one run overlap in time.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import os
+import re
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aw_kit import aw_at_a_terminal, run_aw
+from aw_machine import SSH_FOLDER, Machine, filed, machine, ssh_stand_in, target
+from harness import REPO
+from pki import proxmox_pki
+from test_aw_configure import _provisioned
+from test_aw_create import Made, _making, _ok
+from test_aw_destroy import CSI, WINDOW
+from test_aw_mcp_tools import _refusal
+
+from claude_vm.engine import configure, login, signin_claude
+from claude_vm.fleet import paths
+from claude_vm.guest.layer2 import claude_settings, step
+from claude_vm.runs import job as jobs
+from claude_vm.schema import printer, words
+from claude_vm.secret import Secret
+
+LATE = "the work after it failed"
+
+
+@pytest.fixture
+def job(home: Path):
+    made = jobs.create(paths.jobs_dir(paths.home(REPO)), "login", "login a b c", None, [], {"kind": "terminal"}, True)
+    yield made
+    jobs.drop(made)
+
+
+@pytest.fixture
+def heard(job) -> list[jobs.Event]:
+    found: list[jobs.Event] = []
+    job.listen(found.append)
+    return found
+
+
+class Stood:
+    """A provider of the test's own: its state wanted or not, each machine's attend ending as ends says (signed in by
+    default), raising for a machine of broke, its work after failing for each of late, and every call recorded in calls
+    with when it began and ended. wants, where given, is its wanted, from the machine's facts."""
+
+    def __init__(self, name, calls, *, wanted=True, ends=None, broke=(), late=(), wants=None, hold=0.0, stop=None):
+        self.name, self.calls, self.is_wanted = name, calls, wanted
+        self.ends, self.broke, self.late, self.wants, self.hold, self.stop = ends or {}, broke, late, wants, hold, stop
+
+    async def state(self, target: login.Target) -> login.State:
+        began = time.monotonic()
+        await asyncio.sleep(self.hold)
+        self.calls.append((self.name, "state", target.name, began, time.monotonic()))
+        return login.State(self.is_wanted, f"{target.name}: {self.name} read", f"aw login {target.name} --only claude")
+
+    def wanted(self, target: login.Target, facts: login.Facts) -> bool:
+        return self.wants(facts) if self.wants else facts.states[self.name].wanted
+
+    async def attend(self, target: login.Target) -> login.Ended:
+        began = time.monotonic()
+        if target.name == self.stop:
+            target.run.cancelled.set()
+            raise asyncio.CancelledError
+        await asyncio.sleep(self.hold)
+        self.calls.append((self.name, "attend", target.name, began, time.monotonic()))
+        if target.name in self.broke:
+            raise RuntimeError("it broke")
+        end = self.ends.get(target.name, login.SIGNED_IN)
+        return login.Ended(end, f"{target.name}: refused" if end == login.FAILED else "")
+
+    async def after(self, targets) -> dict[str, str]:
+        self.calls.append((self.name, "after", tuple(each.name for each in targets), 0.0, 0.0))
+        return {each.key: f"{each.name}: {LATE}" for each in targets if each.name in self.late}
+
+
+def _queued(job, providers, names=("a", "b", "c"), *, answers=True, in_deploy=False, report=False) -> login.Queue:
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+
+    async def ready():
+        return None
+
+    queue = login.Queue(run, SimpleNamespace(ready=ready), tuple(providers), not report, answers, in_deploy)
+    made = [login.Target(name, f"id-{name}", SimpleNamespace(), run, "") for name in names]
+    asyncio.run(queue.report(made) if report else queue.sign_in(made))
+    return queue
+
+
+def _calls(calls, what=None) -> list[tuple]:
+    return [call[:3] for call in calls if what is None or call[1] == what]
+
+
+def _steps(heard, machine) -> list[tuple[str, str]]:
+    return [
+        (event.text, str(event.data["outcome"]))
+        for event in heard
+        if event.kind == "step" and event.machine == machine and "outcome" in event.data
+    ]
+
+
+def test_each_machine_in_turn_each_sign_in_in_order_then_the_work_after_once_the_last_prompt_is_answered(job) -> None:
+    calls: list[tuple] = []
+    _queued(job, [Stood("claude", calls), Stood("github", calls)])
+    turns = [(name, what, vm) for vm in "abc" for name in ("claude", "github") for what in ("state", "attend")]
+    assert _calls(calls) == [*turns, ("claude", "after", ("a", "b", "c")), ("github", "after", ("a", "b", "c"))]
+
+
+def test_no_two_attend_calls_of_one_run_overlap_in_time(job) -> None:
+    calls: list[tuple] = []
+    _queued(job, [Stood("claude", calls, hold=0.05), Stood("github", calls, hold=0.05)], names=("a", "b", "c", "d"))
+    attends = sorted(call[3:] for call in calls if call[1] == "attend")
+    assert len(attends) == 8
+    assert all(ended <= began for (_, ended), (began, _) in zip(attends, attends[1:], strict=False)), attends
+
+
+def test_a_failed_sign_in_in_the_middle_is_raised_once_every_machine_had_its_own_and_never_inside_deploy(
+    job, heard
+) -> None:
+    calls: list[tuple] = []
+    ran = _queued(job, [Stood("claude", calls, ends={"b": login.FAILED})])
+    assert _calls(calls, "attend") == [("claude", "attend", vm) for vm in "abc"]
+    assert _calls(calls, "after") == [("claude", "after", ("a", "c"))]
+    assert ran.raised() == {"id-b": ["b: refused"]}
+    assert _steps(heard, "id-b") == [("claude", "failed")] and _steps(heard, "id-c") == [("claude", "done")]
+    assert _queued(job, [Stood("claude", [], ends={"b": login.FAILED})], in_deploy=True).raised() == {}
+
+
+def test_a_sign_in_that_breaks_is_said_with_the_line_that_signs_it_in_later_and_the_queue_goes_on(job, heard) -> None:
+    calls: list[tuple] = []
+    ran = _queued(job, [Stood("claude", calls, broke=("b",))])
+    said = "b: the claude sign-in failed: it broke. aw login b --only claude signs it in later."
+    assert ran.raised() == {"id-b": [said]}
+    assert [event.text for event in heard if event.kind == "report" and event.machine == "id-b"][-1] == said
+    nexts = [event.text for event in heard if event.kind == "next" and event.machine == "id-b"]
+    assert nexts[-1] == "aw login b --only claude"
+    assert _calls(calls, "after") == [("claude", "after", ("a", "c"))]
+
+
+def test_the_work_after_a_sign_in_runs_after_the_last_prompt_and_its_failure_is_raised_inside_deploy_too(job) -> None:
+    calls: list[tuple] = []
+    ran = _queued(job, [Stood("claude", calls, late=("a",), ends={"b": login.FAILED})], in_deploy=True)
+    assert [call[1] for call in calls][-1] == "after"
+    assert ran.raised() == {"id-a": [f"a: {LATE}"]}
+    assert _queued(job, [Stood("claude", [], late=("a",), ends={"b": login.FAILED})]).raised() == {
+        "id-a": [f"a: {LATE}"],
+        "id-b": ["b: refused"],
+    }
+    both = [Stood("claude", [], ends={"a": login.FAILED}), Stood("github", [], late=("a",))]
+    assert _queued(job, both, names=("a",), in_deploy=True).raised() == {"id-a": [f"a: {LATE}"]}
+
+
+def test_a_skip_is_kept_for_that_machine_alone_and_a_later_sign_in_decides_from_it(job) -> None:
+    calls: list[tuple] = []
+    after_claude = Stood("github", calls, wants=lambda facts: facts.ended.get("claude") == login.SIGNED_IN)
+    ran = _queued(job, [Stood("claude", calls, ends={"a": login.SKIPPED}), after_claude], names=("a", "b"))
+    assert _calls(calls, "attend") == [("claude", "attend", "a"), ("claude", "attend", "b"), ("github", "attend", "b")]
+    assert ran.facts["id-a"].ended == {"claude": login.SKIPPED, "github": login.NOT_WANTED}
+    assert ran.facts["id-b"].ended == {"claude": login.SIGNED_IN, "github": login.SIGNED_IN}
+    assert ran.raised() == {}
+
+
+def test_with_nobody_to_answer_nothing_is_attended_and_each_state_s_line_is_kept(job, heard) -> None:
+    calls: list[tuple] = []
+    ran = _queued(job, [Stood("claude", calls)], answers=False)
+    assert _calls(calls, "attend") == [] and _calls(calls, "after") == [] and ran.raised() == {}
+    assert _steps(heard, "id-a") == [("claude", "skipped")]
+    assert [event.text for event in heard if event.kind == "next" and event.machine == "id-a"] == [
+        "aw login a --only claude"
+    ]
+
+
+def test_a_stop_at_a_prompt_ends_the_queue_and_runs_no_work_after_it(job) -> None:
+    calls: list[tuple] = []
+    ran = _queued(job, [Stood("claude", calls, stop="b"), Stood("github", calls)])
+    assert _calls(calls) == [
+        ("claude", "state", "a"),
+        ("claude", "attend", "a"),
+        ("github", "state", "a"),
+        ("github", "attend", "a"),
+        ("claude", "state", "b"),
+    ]
+    assert ran.facts["id-b"].ended == {"claude": login.STOPPED} and "id-c" not in ran.facts
+
+
+def test_a_report_reads_every_machine_at_once_and_attends_none(job) -> None:
+    calls: list[tuple] = []
+    ran = _queued(job, [Stood("claude", calls, hold=0.2)], names=("a", "b", "c", "d"), report=True)
+    reads = [call[3:] for call in calls if call[1] == "state"]
+    assert len(reads) == 4 and max(began for began, _ in reads) < min(ended for _, ended in reads)
+    assert _calls(calls, "attend") == [] and _calls(calls, "after") == [] and ran.raised() == {}
+
+
+@pytest.mark.parametrize(("only", "card"), [("github", "G12a"), ("tailscale", "G12b")])
+def test_only_github_and_tailscale_are_refused_naming_the_card_that_builds_each(capsys, only, card) -> None:
+    assert login.run(SimpleNamespace(set=()), only=only, names=["alpha"]) == 1
+    said = capsys.readouterr()
+    assert said.err == f"error: aw login --only {only} is not built yet (card {card} builds it)\n", said
+
+
+def test_the_providers_are_today_s_order_of_those_built_or_only_s_one() -> None:
+    assert [each.name for each in login.providers(None)] == ["claude"] == [e.name for e in login.providers("claude")]
+    assert list(login.ORDER) == ["claude", "github", "tailscale"] and set(login.NOT_YET) == {"github", "tailscale"}
+
+
+def test_the_agents_tool_refuses_take_over_which_is_the_person_s_at_a_terminal() -> None:
+    assert _refusal("login", {"take_over": True}).endswith(printer.said(words.TAKE_OVER_PAST_REFUSED))
+
+
+def test_deploy_s_configure_never_prompts_since_it_reaches_no_sign_in() -> None:
+    tree = ast.parse(Path(configure.__file__).read_text())
+    imported = {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    named = {alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names}
+    assert not {"login", "signin_claude", "signin"} & named and not any("signin" in each for each in imported)
+
+
+def _native(made: Machine) -> None:
+    """made's Claude Code where the native install puts it, its own claude."""
+    folder = made.home / ".local" / "bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "claude").symlink_to(made.bin / "claude")
+
+
+def _signed_in(made: Machine) -> None:
+    (made.home / ".claude" / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "never-read"}}')
+
+
+@pytest.fixture
+def stood(tmp_path: Path, engine_guard) -> dict[str, Machine]:
+    """Four stand-in machines, keys filed, reached through the stand-in ssh first on the test's PATH: one without
+    Claude Code, one signed out, one signed in, and one signed out whose settings give an API key."""
+    root = tmp_path / "machines"
+    made = {name: machine(root, name) for name in ("bare", "out", "in", "keyed")}
+    for name, each in made.items():
+        filed(each)
+        if name != "bare":
+            _native(each)
+    _signed_in(made["in"])
+    engine_guard.first_on_path(ssh_stand_in(root, made.values()))
+    return made
+
+
+def _target(job, made: Machine, **settings: object) -> login.Target:
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    given = {"claude_code_remote_control": True, "vm_name": made.name, "host_flag": "", **settings}
+    ctx = step.Context(job, target(made), made.identity, given, dict(os.environ), run.cancelled)
+    return login.Target(made.name, made.identity, ctx, run, "")
+
+
+def test_claude_s_state_is_read_on_the_machine_and_a_sign_in_wanted_only_where_it_is_signed_out(job, stood) -> None:
+    claude = signin_claude.Claude()
+
+    def read(name: str, **settings: object) -> login.State:
+        return asyncio.run(claude.state(_target(job, stood[name], **settings)))
+
+    bare, out, signed = read("bare"), read("out"), read("in")
+    keyed = read("keyed", **{claude_settings.SECRET: Secret("sk-ant-never-sent")})
+    assert bare == login.State(
+        False,
+        "bare: Claude Code is not installed: aw deploy bare --tags claude_code installs it, and aw login bare --only"
+        " claude then signs it in.",
+        "aw deploy bare --tags claude_code",
+    )
+    assert out == login.State(True, "out: Claude Code is not signed in.", "aw login out --only claude")
+    assert signed == login.State(False, "in: Claude Code is signed in as dev@example.com (claude.ai, max plan).")
+    assert keyed == login.State(False, signin_claude.BY_KEY.format(name="keyed"))
+    off = read("in", claude_code_remote_control=False)
+    assert off.said.endswith("Remote Control is off there on purpose.") and not off.wanted
+    assert _logins(stood["out"]) == []
+
+
+def test_claude_s_work_after_is_remote_control_s_step_on_each_machine_signed_in_and_a_failure_said(
+    job, heard, stood, monkeypatch
+) -> None:
+    ran: list[str] = []
+
+    class Step:
+        name, part = "remote-control", "claude_code"
+
+        async def probe(self, ctx: step.Context) -> object:
+            ran.append(ctx.machine)
+            if ctx.target.identity == stood["in"].identity:
+                raise step.Failed("its unit did not start")
+            return None
+
+        async def apply(self, ctx: step.Context, state: object) -> bool:
+            return False
+
+        def difference(self, state: object) -> None:
+            return None
+
+    monkeypatch.setattr(signin_claude, "steps", lambda: (Step(),))
+    targets = [_target(job, stood[name]) for name in ("out", "in")]
+    failed = asyncio.run(signin_claude.Claude().after(targets))
+    sentence = (
+        "in is signed in to Claude, but starting Remote Control failed: its unit did not start. aw deploy in --tags"
+        " claude_code starts it."
+    )
+    assert sorted(ran) == sorted(each.key for each in targets) and failed == {stood["in"].identity: sentence}
+    assert [(e.text, e.data) for e in heard if e.kind == "next" and e.machine == stood["in"].identity] == [
+        ("aw deploy in --tags claude_code", {"matter": "remote_control"})
+    ]
+
+
+@pytest.fixture
+def made(home, tmp_path) -> Iterator[Made]:
+    """A whole fleet against the fake, as test_aw_configure.py's."""
+    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True)
+
+
+OFF = ("--set", "login_desktop=false", "--set", "claude_code_remote_control=false")
+
+
+def _typing(codes: int):
+    """An act that types a code at each of the first codes prompts the run shows."""
+    typed = {"count": 0, "at": 0}
+
+    def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        if typed["count"] < codes and b"Code:" in output[typed["at"] :]:
+            typed["count"], typed["at"] = typed["count"] + 1, len(output)
+            os.write(master, b"g12-code#state\n")
+
+    return act, typed
+
+
+def _said(output: bytes) -> str:
+    return " ".join(CSI.sub("", output.decode(errors="replace")).split())
+
+
+def _logins(made: Machine) -> list[str]:
+    """The stand-in claude's calls on made that began a sign-in."""
+    log = made.home / ".claude" / "fake" / "calls.log"
+    return [line for line in (log.read_text().splitlines() if log.exists() else []) if line.startswith("auth login")]
+
+
+def test_aw_login_two_names_only_claude_walks_two_stand_in_machines_through_the_sign_in_each(made) -> None:
+    """The card's done line, `aw login alpha beta --only claude`, under the names the fake leaves free: its alpha is a
+    VM outside the pool."""
+    vms = _provisioned(made, "delta", "echo")
+    for _, each in vms.values():
+        _native(each)
+    folder = made.root / SSH_FOLDER
+    reported = run_aw("login", *OFF, home=made.home, first_on_path=(folder,), timeout=180)
+    _ok(reported)
+    said = " ".join((reported.stdout + reported.stderr).split())
+    assert "DELTA Claude Code is not signed in." in said and "ECHO Claude Code is not signed in." in said, said
+    assert all(_logins(each) == [] for _, each in vms.values())
+    act, typed = _typing(2)
+    asked = ("login", "delta", "echo", "--only", "claude", *OFF)
+    rc, output = aw_at_a_terminal(*asked, home=made.home, first_on_path=(folder,), act=act, size=WINDOW, timeout=240)
+    shown = _said(output)
+    assert rc == 0 and typed["count"] == 2, shown
+    assert shown.index("delta Claude Code is signed in.") < shown.index("echo Claude Code is signed in."), shown
+    assert "g12-code" not in shown
+    stored = [each.home / ".claude" / ".credentials.json" for _, each in (vms["delta"], vms["echo"])]
+    assert stored[0].stat().st_mtime_ns <= stored[1].stat().st_mtime_ns
+    assert all(len(_logins(each)) == 1 for _, each in vms.values())
+
+
+def test_a_machine_whose_ssh_exits_255_among_them_is_said_and_failed_at_the_end_the_other_signed_in(made) -> None:
+    vms = _provisioned(made, "delta", "echo")
+    (_, near), (_, far) = vms["delta"], vms["echo"]
+    _native(near)
+    ssh_stand_in(made.root, [near])
+    act, typed = _typing(1)
+    asked, folder = ("login", "echo", "delta", "--only", "claude", *OFF), made.root / SSH_FOLDER
+    rc, output = aw_at_a_terminal(*asked, home=made.home, first_on_path=(folder,), act=act, size=WINDOW, timeout=240)
+    shown = _said(output)
+    assert rc == 2 and typed["count"] == 1, shown
+    unreached = r"echo could not be reached, so it was not signed in: .* aw login echo --only claude"
+    assert re.search(unreached, shown), shown
+    assert "delta Claude Code is signed in." in shown and _logins(far) == [], shown
