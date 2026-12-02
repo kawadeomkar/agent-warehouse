@@ -856,9 +856,9 @@ def _kill(process: Process, signum: int = signal.SIGKILL) -> None:
 
 def _caught(process: Process) -> bool:
     """Whether process exits within UNREAPED_GRACE and is found not yet reaped, its pid and so its group's id no new
-    process's: its group then sent SIGKILL once more where a signal ended it. Never on macOS under Python 3.13, whose
-    child watcher reaps on a thread of its own (§16.6)."""
-    if sys.platform == "darwin" and sys.version_info < (3, 14):
+    process's: its group then sent SIGKILL once more where a signal ended it. Never where asyncio's child watcher
+    reaps on a thread of its own (children.reaps_in_a_thread, §16.6)."""
+    if children.reaps_in_a_thread(sys.platform, sys.version_info[:3]):
         return False
     try:
         waitid = os.waitid

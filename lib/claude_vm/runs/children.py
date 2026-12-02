@@ -88,7 +88,25 @@ PROC_PIDTBSDINFO = 3
 # §16.8
 SSTOP = 4
 # §16.8
-HOLDS_THE_LOOP_AT_A_STOP = sys.platform == "darwin" and (3, 14, 7) <= sys.version_info[:3] <= (3, 14, 9)
+WAITS_WITHOUT_REAPING_FROM = (3, 14, 7)
+# §16.8
+TAKES_A_STOP_FROM = (3, 14, 10)
+
+
+def reaps_in_a_thread(platform: str, release: tuple[int, ...]) -> bool:
+    """Whether asyncio's child watcher reaps on a thread of its own, between any two steps of the loop: macOS's
+    threaded one before WAITS_WITHOUT_REAPING_FROM (§16.6)."""
+    return platform == "darwin" and release < WAITS_WITHOUT_REAPING_FROM
+
+
+def holds_the_loop_at_a_stop(platform: str, release: tuple[int, ...]) -> bool:
+    """Whether asyncio's child watcher hands the loop a reap at a child's stop, which holds the loop till the child
+    ends: macOS's threaded one from WAITS_WITHOUT_REAPING_FROM until TAKES_A_STOP_FROM (§16.8)."""
+    return platform == "darwin" and WAITS_WITHOUT_REAPING_FROM <= release < TAKES_A_STOP_FROM
+
+
+# §16.8
+HOLDS_THE_LOOP_AT_A_STOP = holds_the_loop_at_a_stop(sys.platform, sys.version_info[:3])
 
 # Where each lock the run holds is found: a function of the module that takes it, giving the descriptor that holds
 # each lock with its name. Every module of runs/ that takes a kernel lock has its function here, which a test holds.

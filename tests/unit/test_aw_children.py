@@ -1002,6 +1002,31 @@ class _PidfdChildWatcher:
 
 
 @pytest.mark.parametrize(
+    ("platform", "release", "in_a_thread", "holds"),
+    [
+        ("darwin", (3, 13, 17), True, False),
+        ("darwin", (3, 14, 6), True, False),
+        ("darwin", (3, 14, 7), False, True),
+        ("darwin", (3, 14, 9), False, True),
+        ("darwin", (3, 14, 10), False, False),
+        ("linux", (3, 13, 17), False, False),
+        ("linux", (3, 14, 6), False, False),
+        ("linux", (3, 14, 7), False, False),
+        ("linux", (3, 14, 9), False, False),
+        ("linux", (3, 14, 10), False, False),
+    ],
+)
+def test_asyncio_s_watcher_reaps_on_a_thread_of_its_own_or_holds_the_loop_at_a_stop_only_on_macos(
+    platform, release, in_a_thread, holds
+) -> None:
+    """macOS's threaded watcher reaps on its thread before 3.14.7 (ssh/'s _caught then never looks) and hands the
+    loop a reap at a stop from 3.14.7 until 3.14.10 (start then installs StopTakingWatcher); Linux's pidfd watcher
+    reaps on the loop and takes no stop, on every release (card C43)."""
+    assert children.reaps_in_a_thread(platform, release) is in_a_thread
+    assert children.holds_the_loop_at_a_stop(platform, release) is holds
+
+
+@pytest.mark.parametrize(
     ("holds", "found", "replaced"),
     [
         (True, _ThreadedChildWatcher, True),
@@ -1016,9 +1041,7 @@ def test_start_makes_the_loop_s_watcher_its_own_only_where_asyncio_s_holds_the_l
     """watching makes a loop's watcher a StopTakingWatcher where HOLDS_THE_LOOP_AT_A_STOP (macOS with 3.14.7 to 3.14.9)
     and the loop's is asyncio's threaded one; leaves any other, and a loop with none (3.13's, whose watcher is the
     policy's), as it is (card C43)."""
-    assert children.HOLDS_THE_LOOP_AT_A_STOP is (
-        sys.platform == "darwin" and (3, 14, 7) <= sys.version_info[:3] <= (3, 14, 9)
-    )
+    assert children.HOLDS_THE_LOOP_AT_A_STOP is children.holds_the_loop_at_a_stop(sys.platform, sys.version_info[:3])
     monkeypatch.setattr(children, "HOLDS_THE_LOOP_AT_A_STOP", holds)
     loop = types.SimpleNamespace() if found is None else types.SimpleNamespace(_watcher=found())
     before = getattr(loop, "_watcher", None)
