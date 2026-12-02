@@ -412,6 +412,30 @@ def test_the_region_turns_the_echo_off_while_it_draws_and_on_for_a_prompt_and_at
         os.close(master)
 
 
+def test_a_raise_out_of_the_hold_of_sigttou_itself_leaves_the_thread_s_mask_as_found(monkeypatch):
+    """A handler a pending signal runs as the call that blocks SIGTTOU returns (pthread_sigmask checks for signals once
+    the mask is changed, and Python runs a handler after a call) raises there: the hold's finally still puts the mask
+    back, never leaving SIGTTOU blocked in the thread, where every program it then starts would keep it held
+    (review/code/C48-C49.md, question 2)."""
+    real = signal.pthread_sigmask
+    found = real(signal.SIG_BLOCK, ())
+
+    def raising(how, mask):
+        previous = real(how, mask)
+        if how == signal.SIG_BLOCK and set(mask) == {signal.SIGTTOU}:
+            raise KeyboardInterrupt
+        return previous
+
+    monkeypatch.setattr(live.signal, "pthread_sigmask", raising)
+    try:
+        with pytest.raises(KeyboardInterrupt), live._unstopped():
+            pass
+        left = real(signal.SIG_BLOCK, ())
+    finally:
+        real(signal.SIG_SETMASK, found)
+    assert left == found
+
+
 def test_a_change_of_the_echo_a_signal_interrupts_is_made_again_never_taken_for_no_terminal(monkeypatch):
     # TCSADRAIN waits for the output to drain, and a signal whose handler raises nothing - a first Ctrl-C, a hold's
     # note, a resize - ends the wait with EINTR, as termios.error gives it: the terminal is still there, and the echo
