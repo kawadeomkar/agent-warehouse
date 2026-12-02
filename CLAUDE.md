@@ -654,8 +654,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   (`_destroy_tail` in `tests/unit/test_release.py` pins `destroy_sessions_dir`), the VM's `claude` is a stand-in
   beside the latter - looked for only at the installers' paths, never on `PATH` - and git runs there with
   `GIT_CONFIG_GLOBAL=/dev/null`, since the developer's config (a `status.showUntrackedFiles`, an `insteadOf`, a
-  hook) changes what git says and does. The guards in `test_code_session.py`, and for destroy's pin
-  `test_release.py`, fail if one stops.
+  hook) changes what git says and does. `aw code`'s handoff runs with `CLAUDE_CONFIG_DIR` and the stand-in
+  machine's home in the test's own directory (`world` in `tests/unit/test_aw_handoff.py`). The guards in
+  `test_code_session.py` and `test_aw_handoff.py`, and for destroy's pin `test_release.py`, fail if one stops.
 - **Tests never write into the developer's `~/.ssh`.** The `configure` scenario runs the real
   playbook and its `localhost` is the developer's machine, so every playbook scenario points
   `claude_ssh_config_file` and `claude_ssh_user_config` into `MOLECULE_EPHEMERAL_DIRECTORY` with
@@ -986,9 +987,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   no child is handed a lock.** Read
   [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
     - A child is started by `lib/claude_vm/runs/children.py`'s `start` alone, never `Popen`, `create_subprocess_exec`
-      or another of Python's ways, but `settings edit`'s editor (`STARTERS`), in the foreground, holding no lock:
-      marked with `AGENT_WAREHOUSE_JOB`, in a group or session of its own, every signal at its default, its standard
-      input named; one meant to outlive its run is `outlive`'s, and a detached run `start_detached`'s, unmarked.
+      or another of Python's ways, but the person's editor for `settings edit` and `vault` (`fleet/editor.py`,
+      `STARTERS`), in the foreground, holding no lock: marked with `AGENT_WAREHOUSE_JOB`, in a group or session of its
+      own, every signal at its default, its standard input named; one meant to outlive its run is `outlive`'s, and a
+      detached run `start_detached`'s, unmarked.
       `close_fds` is always `True`, a lock's descriptor is refused before a child starts, and nothing forks without an
       exec. `tests/unit/test_aw_children.py` holds it, with scans of the new engine's code.
 - **Every `ssh` the new engine starts carries `BatchMode=yes` and names the machine by its identity.** Read
@@ -1131,12 +1133,12 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   a `$` last in a closing group included; CONTRIBUTING.md has the rule.
 - **A conditional decodes a string literal's escapes; `{{ }}` does not.** Ansible evaluates `when`, `changed_when`,
   `failed_when`, `until` and `assert`'s `that` as Jinja does, which decodes a literal as Python's `unicode-escape`:
-  `'^[a-z]+\Z'` keeps its `\Z` only with a warning that such sequences will not work in the future, and `'\1'` is
-  U+0001. So there, in a `{% %}` block and in a template file, a backslash that starts no escape is written twice
-  (`'^[a-z]+\\Z'`; four times in a double-quoted YAML scalar). Inside `{{ }}` of a value Ansible's own lexer escapes the
-  backslashes first, and a literal reads as written - doubled there, it is two backslashes. `tests/unit/test_anchors.py`
-  reads every literal of the files Ansible reads as Ansible decodes it, held to Ansible's own templar, and fails on one
-  that warns; CONTRIBUTING.md has the rule.
+  there, in a `{% %}` block and in a template file, a backslash written once is Python's escape, and a known one becomes
+  another character with no warning (`'\1'` is U+0001, `'\b'` a backspace), so a backslash meant as one is written
+  twice (`'^[a-z]+\\Z'`; four times in a double-quoted YAML scalar). Inside `{{ }}` of a value Ansible's own lexer
+  escapes the backslashes first, and a literal reads as written - doubled there, it is two backslashes.
+  `tests/unit/test_anchors.py` reads every literal of the files Ansible reads as Ansible decodes it, held to Ansible's
+  own templar, and fails a single backslash there that is not `\n`, `\t` or a quote's; CONTRIBUTING.md has the rule.
 - **An Ansible tool's stdout is more than its output once verbosity or debugging is on.** With
   `ANSIBLE_VERBOSITY` or `ANSIBLE_DEBUG` exported (or set in `ansible.cfg`), `ansible-vault decrypt --output -`
   prints `Using ... as config file` and more after the vault's text, which `just init` read as the vault's:

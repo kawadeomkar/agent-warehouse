@@ -91,7 +91,7 @@ def _said(said: str) -> str:
     return text.one_line(said or "", 300)
 
 
-def _failure(result: runner.Result) -> str:
+def failure(result: runner.Result) -> str:
     if isinstance(result, runner.Done):
         said = _said(result.said)
         return f"exit {result.status}" + (f": {said}" if said else "")
@@ -196,13 +196,14 @@ def _words(ctx: Context, name: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def wanted(ctx: Context) -> Wanted:
+def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
     """The settings, held: a method of none of METHODS, a machine name that is no DNS label and the method key with no
-    key refused by name, where Tailscale is chosen, before anything is read."""
+    key refused by name, where Tailscale is chosen, before anything is read. keyless: the store's key never read, nor
+    the method key refused for want of one, for a sign-in, which sends no key."""
     name = _setting(ctx, "vm_name")
     if not isinstance(name, str) or not name or name.splitlines() != [name]:
         raise Failed("vm_name is the machine's name, one line")
-    held, client = _key(ctx.settings)
+    held, client = (None, False) if keyless else _key(ctx.settings)
     if held is not None:
         # §16.10
         ctx.job.redact(held)
@@ -218,7 +219,7 @@ def wanted(ctx: Context) -> Wanted:
                 " machine name: it must be one DNS label - letters, digits and hyphens, at most 63, not starting or"
                 " ending with a hyphen."
             )
-        if method == "key" and held is None:
+        if method == "key" and held is None and not keyless:
             raise Failed(
                 f"tailscale_auth_method is key, but tailscale_auth_key is empty, so {name} has nothing to join with."
                 " Put a key in the store, or set tailscale_auth_method to auto or web for the web login."
@@ -325,6 +326,11 @@ class Found:
         return self.marker and (self.joined or self.pending or bool(self.auth_url))
 
     @property
+    def expired_elsewhere(self) -> bool:
+        """Whether the node holds a login the role did not make and no sign-in of the role's is pending."""
+        return self.joined and not self.login_ours and not self.pending
+
+    @property
     def no_login(self) -> bool:
         return self.backend == "NeedsLogin" and not self.joined
 
@@ -344,15 +350,22 @@ def _ownership(lines: Sequence[str]) -> Found:
     )
 
 
-async def _run(ctx: Context, words: Sequence[str], limits: runner.Limits = QUICK, stdin: runner.Input = b""):
+async def run(ctx: Context, words: Sequence[str], limits: runner.Limits = QUICK, stdin: runner.Input = b""):
     return await ctx.run(list(words), as_root=True, limits=limits, stdin=stdin)
+
+
+async def mark(ctx: Context, want: Wanted, content: str) -> None:
+    """The role's joined marker made to say content: the node key of a login, or pending for a sign-in under way."""
+    result = await run(ctx, _sh(MARK, want.marker_dir, JOINED), stdin=f"{content}\n".encode())
+    if not (isinstance(result, runner.Done) and result.status == 0):
+        raise Failed(f"the marker {JOINED} could not be written on {want.name}: {failure(result)}")
 
 
 async def ownership(ctx: Context, want: Wanted) -> Found:
     """What dpkg says, the role's markers and a Tailscale outside dpkg, as root: nothing changed."""
-    result = await _run(ctx, _sh(OWNERSHIP, want.marker_dir, *FOREIGN))
+    result = await run(ctx, _sh(OWNERSHIP, want.marker_dir, *FOREIGN))
     if not (isinstance(result, runner.Done) and result.status == 0):
-        raise Failed(f"Tailscale's state could not be read on {want.name}: {_failure(result)}")
+        raise Failed(f"Tailscale's state could not be read on {want.name}: {failure(result)}")
     return _ownership(result.lines)
 
 
@@ -365,14 +378,14 @@ async def settle(ctx: Context, want: Wanted, found: Found) -> Found:
     state: Mapping = {}
     up, said = False, ""
     for attempt in range(SETTLE_SECONDS + 1):
-        result = await _run(ctx, STATUS)
+        result = await run(ctx, STATUS)
         if isinstance(result, runner.Unreachable):
-            raise Failed(f"{want.name} was not reached while Tailscale's state was read: {_failure(result)}")
+            raise Failed(f"{want.name} was not reached while Tailscale's state was read: {failure(result)}")
         up, state = False, {}
         if isinstance(result, runner.Done):
             said = _said(result.said) or f"it exited {result.status}"
         else:
-            said = _failure(result)
+            said = failure(result)
         if isinstance(result, runner.Done) and result.status == 0:
             try:
                 state = _map(json.loads("\n".join(result.lines)))
@@ -386,7 +399,7 @@ async def settle(ctx: Context, want: Wanted, found: Found) -> Found:
             await asyncio.sleep(PAUSE)
     prefs: Mapping = {}
     if up and state.get("BackendState") == "Running":
-        result = await _run(ctx, PREFS)
+        result = await run(ctx, PREFS)
         if isinstance(result, runner.Done) and result.status == 0:
             try:
                 prefs = _map(json.loads("\n".join(result.lines)))
@@ -523,7 +536,7 @@ def facts(found: Found, want: Wanted, joined: Joined, *, set_cmd: Sequence[str] 
         "set_flags": set_flags(found, want) if found.backend == "Running" and found.login_ours else [],
         "tags_missing": [tag for tag in dict.fromkeys(want.tags) if tag not in mine] if want.tags else [],
         "settle_seconds": SETTLE_SECONDS,
-        "expired_elsewhere": found.joined and not found.login_ours and not found.pending,
+        "expired_elsewhere": found.expired_elsewhere,
         "joined_tag": want.joined_tag,
         "joined_before": want.joined_before,
         "sign_in_follows": want.follows,
@@ -596,7 +609,7 @@ class VpnJoin:
             raise Failed(f"tailscaled is not running on {want.name} ({said}); journalctl -u tailscaled on it says why.")
         changed = False
         if acts.adopt:
-            await self._mark(ctx, want, found.node_key)
+            await mark(ctx, want, found.node_key)
             found = dataclasses.replace(found, joined_text=found.node_key)
             changed = True
         self.seen[ctx.machine] = found.login_seen
@@ -613,9 +626,9 @@ class VpnJoin:
         set_cmd: list[str] = []
         flags = set_flags(found, want) if found.backend == "Running" and found.login_ours else []
         if flags:
-            result = await _run(ctx, [*SET, *flags])
+            result = await run(ctx, [*SET, *flags])
             if not (isinstance(result, runner.Done) and result.status == 0):
-                raise Failed(f"tailscale set on {want.name} failed: {_failure(result)}")
+                raise Failed(f"tailscale set on {want.name} failed: {failure(result)}")
             set_cmd, changed = ["set", *flags], True
             found = await settle(ctx, want, found)
         self.seen[ctx.machine] = found.login_seen
@@ -628,7 +641,7 @@ class VpnJoin:
         before = tuple(found.health)
         words = [*UP, f"--timeout={JOIN_SECONDS}s", *want.up_flags]
         assert want.key is not None
-        result = await _run(ctx, words, runner.Limits(seconds=JOIN_SECONDS + 60.0, silent=None), [want.key, "\n"])
+        result = await run(ctx, words, runner.Limits(seconds=JOIN_SECONDS + 60.0, silent=None), [want.key, "\n"])
         said = getattr(result, "said", "") or ""
         joined = Joined(
             ran=True,
@@ -639,7 +652,7 @@ class VpnJoin:
         # §16.10
         found = await settle(ctx, want, found)
         if found.signed_in:
-            await self._mark(ctx, want, found.node_key)
+            await mark(ctx, want, found.node_key)
             found = dataclasses.replace(found, joined_text=found.node_key)
         elif isinstance(result, runner.Unreachable):
             self.seen[ctx.machine] = found.login_seen
@@ -649,20 +662,14 @@ class VpnJoin:
                 f" {want.configure_command} reads it again."
             )
         elif TIMED_OUT in text.plain_text(joined.said) and not refused_why(found, want, joined):
-            await self._mark(ctx, want, PENDING)
+            await mark(ctx, want, PENDING)
             found = dataclasses.replace(found, joined_text=PENDING)
         elif found.joined_text:
-            result = await _run(ctx, _sh(FORGET, want.marker_dir, JOINED))
+            result = await run(ctx, _sh(FORGET, want.marker_dir, JOINED))
             if not (isinstance(result, runner.Done) and result.status == 0):
-                raise Failed(f"the marker {JOINED} could not be removed on {want.name}: {_failure(result)}")
+                raise Failed(f"the marker {JOINED} could not be removed on {want.name}: {failure(result)}")
             found = dataclasses.replace(found, joined_text="")
         return joined, found
-
-    @staticmethod
-    async def _mark(ctx: Context, want: Wanted, content: str) -> None:
-        result = await _run(ctx, _sh(MARK, want.marker_dir, JOINED), stdin=f"{content}\n".encode())
-        if not (isinstance(result, runner.Done) and result.status == 0):
-            raise Failed(f"the marker {JOINED} could not be written on {want.name}: {_failure(result)}")
 
     @staticmethod
     def _say(ctx: Context, said: str, left: str) -> None:

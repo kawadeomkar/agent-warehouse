@@ -679,9 +679,12 @@ stage refused by its card.
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:
 `--confirm=<names>` is held to the VMs given again in the command's own process, by `confirm.names`, the one validator
 of a confirmation by names, which takes both as sets, each name with - for _, and says which name differs (the parse's
-rule destroy.2 refused it first); the run is refused while `destroy_save_sessions` or `destroy_release` is on (both are
-by default), naming cards G13 and G14, which save a VM's sessions and release it, and the two settings, so that no run
-loses what only a VM holds; and with no terminal to ask at (`runs/ask.py`'s `terminal()`) and no `--confirm`, the answer
+rule destroy.2 refused it first); the run is refused while `destroy_release` is on (it is by default), naming card G14,
+which releases a VM, and the setting, so that no run leaves a VM's logins; while `destroy_save_sessions` is on (it is
+by default) `destroy_sessions_max_size` must be a size and `destroy_sessions_dir` an absolute path or one that starts
+with `~` (the settings' `path` type expands it and refuses a relative one), else the run is refused before any VM is
+started, its empty value `.sessions/` at the top of a checkout (git-ignored) or `sessions/` under the installed
+program's data folder (`fleet/paths.py`'s `installed`); and with no terminal to ask at (`runs/ask.py`'s `terminal()`) and no `--confirm`, the answer
 is no, said as the person's: the question not asked, then `Nothing was deleted: the deletion was not confirmed.` and the
 line that answers it, exit 1. In the run, the live view made first:
 
@@ -690,7 +693,8 @@ line that answers it, exit 1. In the run, the live view made first:
   carry, a name no member carries (naming the pool: a VM outside it is out of the token's reach) and a VM the fleet does
   not own are refused; `whole`, refused while any member of the pool cannot be read, since one unread may carry a
   target's UUID (a member that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion
-  that ended between the listing and its configuration's read); and `addresses=False`, no guest agent asked.
+  that ended between the listing and its configuration's read); and `addresses` only for a save, no guest agent asked
+  otherwise.
   `destroy_allow_unrecorded` is `unrecorded`, which lifts pve/ownership.py's one refusal of a member with no record,
   said for each such VM before the question, and no other: never a template, a VM whose record names another UUID or is
   of another kind, one with no SMBIOS UUID, which its deletion is held to, or twins. Only `engine/destroy.py` asks for
@@ -701,6 +705,30 @@ line that answers it, exit 1. In the run, the live view made first:
   typed in its place, held by `confirm.names`. Anything else is the person's answer, said in today's words (a report
   of the run), its check stage done and nothing deleted, and the run ends declined (`Context.decline`), exit 1: its
   record reads `declined`, and the view's head says `declined`, with no ✗ and no failed count (section 16.8).
+- **Its save**, with `destroy_save_sessions` on, a stage `save` of its own before the deletion's, the route settled once
+  after the question (`routes.settle`; one that cannot be used keeps every VM, said, and starts none). A stopped VM is
+  started for it (`start`, followed, its address waited for) and owned again through `_again`, as after a stop; whether
+  it runs is read from its own endpoint, never the listing, which lags. Reached: `true` over the route, a VM this run
+  started waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in
+  this engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
+  forward's verdict decides, as below. `sudo -n` is asked in a step of its own; where it works Remote Control's path
+  unit, then its service, are stopped where active (`systemctl` as root), and started again in reverse on a VM kept; a
+  sudo or a pause that fails fails nothing. Then `guest/export.py`'s `save`, as the machine's user, into
+  `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
+  changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
+  memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted, with
+  `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer cannot
+  make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control directory, an ssh
+  that would not go through the hop), said with that refusal. A VM that does not answer is deleted, said unsaved, with
+  what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is what fails (`route.py`'s
+  `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`) `prohibited`,
+  `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once a run
+  (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and that is
+  not deleted is stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the shield
+  refuses. A Ctrl-C ends at once the save's tries of `true`, its sudo, its pause and its export, each raced against the
+  run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused, for 10 s at
+  most; a body the run cancels, at its grace's end or at a signal, sends that stop within the `SETTLE` seconds it is
+  given. The hop's forward and its connection made again are not raced: each is held to its own limit.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -720,15 +748,23 @@ so it is still there: run aw destroy <name> again once that is fixed.` The run e
 (`EXITS`' `failed`) where one was not, the others gone on, and 130 where a person stopped it. Each report goes
 through `report.py`'s `say`, matter `destroy`: a VM a stopped run left records `aw destroy <name>`, with the host's
 flag, as its NEXT STEPS line; every other report, none. The VM's line in the
-product's known-hosts file stays, the tombstone of its identity; nothing here writes a record or a session.
+product's known-hosts file stays, the tombstone of its identity; nothing here writes a record.
 `tests/unit/test_aw_destroy.py` holds it on a whole fleet folder against the fake: a VM and its disks deleted
-after its stop, a stopped one with none; the refusal while either setting is on, and the declined deletion with no
+after its stop, a stopped one with none; the refusal while `destroy_release` is on, and the declined deletion with no
 terminal, each before anything is sent; `--confirm` naming another VM refused, in the handler too; an unrecorded member
 refused and deleted under the override, and a template, a VM outside the pool and another's record refused whatever is
 given; a name two VMs carry; a member the token may not read; one VM of two failing, both lines and exit 2; a stop the
 file lock refused sent once more, and one that failed otherwise never; the question at a terminal, yes and no, and the
 names typed; a Ctrl-C during the deletion; a VM owned again after a stop that changed it, held to the VM confirmed; and,
 without the fake, the names' validator, the question's words and what takes it, and the override's rule.
+`tests/unit/test_aw_destroy_save.py` holds the save on F30's stand-in machines planted on the fake's VMs: two sessions
+saved as they were and the VM deleted, Remote Control paused as root; a save that fails, and a VM that stops answering
+part way, kept with Remote Control resumed; one whose connection the route refuses, kept; a route that cannot be used,
+every VM kept and none started; a stopped VM started for it and stopped again, the listing's lag on, and at a Ctrl-C
+during its start or its sshd's wait, under a shield that refuses as the run's does, at a Ctrl-C a reach or an export of
+60 s would outlast the grace by, and where the run ends its body at once; a VM unreached under `direct` deleted unsaved,
+and under `host` deleted or kept by the hop's forward; the road's table, a changed host key never waited for, and
+through the hop decided by the forward, and the folder and size refused before anything is sent.
 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
@@ -873,7 +909,7 @@ of today's `playbooks/code.yml` in plain code, over today's pure decisions uncha
 (`editors/registry.py`'s `editor_open_plan`), the projects directory and `code`'s own directory (`sessions.py`), and the
 editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). Refused before anything is written, each in one
 sentence, exit 1: an editor `code` cannot open; the managed SSH file off (`claude_ssh_config`); more than one name and
-a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`); `--session`, naming card G18;
+a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`);
 then, from a live read that changes nothing (`fleet.requested`, `change=False`, and `fleet.refusal`): a VM not there or
 not the fleet's, a stopped one with the line that starts it, one with no address, one with no key filed; a home (the
 password database's, read as the VM's account) or `vm_projects_dir` that is not one plain absolute path; `code`'s own
@@ -881,7 +917,8 @@ directory (`editor_files_dir`, else `<projects>/.agent-warehouse`) that is not o
 the folder opened with the Claude terminal; a folder that is not there, said with what the projects directory holds;
 and `code`'s directory that is a link, or has one on the way below the projects directory, that resolves outside it
 (read as it resolves on the VM), or that is inside a checkout (a `.git` in a folder from the first below the projects
-directory down to it), wherever anything goes into it. Then, in this order - every read and refusal before the alias, so that a plan's
+directory down to it), wherever anything goes into it, the session copies among it. Before the folder is settled, the
+handoff's reads (`handoff.py`, below), refused where it refuses, and with `--session` the folder its checkout. Then, in this order - every read and refusal before the alias, so that a plan's
 refusal that says the alias is in place holds - the alias (`aliases.one`, written as `refresh` writes, refused where it
 is not), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
 line where `--list-extensions` lacks it, and its settings read, never written, for what `task.allowAutomaticTasks`
@@ -893,15 +930,49 @@ else's, left and said), the plan, refused where it refuses, and its writes on th
 one there keeping its mode), the helpers it names (`playbooks/files/`, unchanged, 0644) and its files, each into a file
 beside it and renamed into place where its bytes or its mode differ; every one of those paths is looked at first, and a
 link at any stops them all, as each write refuses a link at its own path. Last the registry's command, started to outlive the
-run (`runs/children.py`'s `outlive`), and the plan's report. No trust is set and no question of VS Code's, Zed's or
+run (`runs/children.py`'s `outlive`), and the plan's report, with what the handoff copied said before its end; the handoff's writes come after `code`'s own
+directory and before the window. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
 as arguments, run by one function (`Opening.on_machine`); every command here one of `HERE`'s, by `Opening.here`. The
-steps are `deploy`'s editor stage's, but the sessions' (G18) and the notes' (G19); inside `deploy` (`window(...,
+steps are `deploy`'s editor stage's, but the notes' (G19); inside `deploy` (`window(...,
 in_deploy=True)`, which G10 composes) every failure is said under matter `editor` with the `code` line that opens it
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
 and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal.
+
+**The session handoff: `handoff.py`.** `aw code` (card G18) carries this computer's recent Claude Code sessions to the
+VM, and `--session <id>` continues one there: today's `tasks/session_read.yml` and `session_write.yml` in plain code,
+over today's decisions unchanged - the plan (`sessions.claude_sessions_plan`, which sessions go to which checkout, by
+origin), the bound (`claude_sessions_cap`) and the words of what was left (`claude_sessions_listed`) - and today's
+modules, `claude_sessions_info`, `git_checkouts_info` and `claude_sessions_copy`, run unchanged as the helper's verbs
+([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): on the VM through `remote.helper` as
+its account, and on this computer the same script run by the run's own Python as a child of the run (`helper_here`),
+never imported. This computer's Claude Code is `CLAUDE_CONFIG_DIR`'s, else `$HOME/.claude`; the VM's is its home's
+`.claude`, its `claude` looked for only at the installers' paths (`candidates`), never on `PATH`. With
+`claude_sessions_sync` (on by default) or `--session` it reads, after the VM is reached and before the folder: the
+sessions here of the last 30 days (`--session`'s alone where sync is off), the checkouts they ran in, the VM's
+checkouts under the projects directory, and what the VM's Claude Code holds (its version, the sessions a `claude` there
+has open, the mirror's digests); `--session` without the window's Claude terminal and a bound that is no size are
+refused before any of it. Then, after `code`'s own directory, its writes: `claude-sessions` in that directory (0700),
+looked at first and never written through a link, nor a mirror that is one; the files the plan names, sent by `rsync`
+over the run's own `ssh` command line (`runner.options`) into its `mirror/`, said first with their size; and
+`claude_sessions_copy`, which gives each copy its four edits and writes it only while it matches the manifest's digest,
+so that a session continued on the VM is never written over. With `--session`, its checkout here is refused where it
+has changes not committed, is on no branch, or is not where its upstream on `origin` is; the VM's where it has changes
+of its own, a detached HEAD no ref holds, a `claude` running in it, or the session open there; then, after the copy,
+the VM's checkout fetches the branch from `origin` and is brought to the session's commit by fast-forward alone
+(`switch` and `merge --ff-only`, or the branch made there and set to track `origin`'s), refused where that would
+overwrite a file git does not track there or drop the VM's own commits, and the plan's Claude terminal resumes it. Every
+command on the VM is the helper, `rsync`'s server, or one of `COMMANDS`, a fixed command given its values as arguments,
+run by one function (`Handoff.on_machine`). A module that fails after the handoff wrote is a failure (exit 2) that
+says what was written, never a refusal; a helper verb that fails says so and its exit status alone, or the type of the exception
+the module raised, never what it printed, which may hold a transcript's text. `tests/unit/test_aw_handoff.py` holds it through `code.window` on F30's
+stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the VM's in the test's own directory, a
+stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
+run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
+`--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_session_handoff.py` stays: it holds the very modules the helper
+packs.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of

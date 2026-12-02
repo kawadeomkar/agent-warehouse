@@ -1,0 +1,86 @@
+"""What a module of playbooks/library asks of Ansible's AnsibleModule, for the helper's verbs that run one by its own
+main (§16.10): params, from what the verb was asked; run_command; warn; and exit_json and fail_json, each one JSON
+document on standard output, then the verb's end, exit 0 or 1. Python 3.10 and the standard library alone.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+ASKED = {}
+
+
+def _expanded(value):
+    return os.path.expanduser(os.path.expandvars(value)) if isinstance(value, str) else value
+
+
+class AnsibleModule:
+    """params from ASKED, each at its argument_spec's default where not asked, a path expanded as Ansible's type path
+    is; fail_json where ASKED holds a name the spec lacks, lacks a required one, or holds two exclusive ones."""
+
+    def __init__(self, argument_spec, supports_check_mode=False, mutually_exclusive=()):
+        self.check_mode = False
+        self.warnings = []
+        unknown = sorted(set(ASKED) - set(argument_spec))
+        if unknown:
+            self.fail_json(msg=f"Unsupported parameters: {', '.join(unknown)}")
+        self.params = {}
+        for name, spec in argument_spec.items():
+            if spec.get("required") and name not in ASKED:
+                self.fail_json(msg=f"missing required arguments: {name}")
+            value = ASKED.get(name, spec.get("default"))
+            if spec.get("type") == "path":
+                value = _expanded(value)
+            elif spec.get("elements") == "path" and isinstance(value, list):
+                value = [_expanded(each) for each in value]
+            self.params[name] = value
+        for group in mutually_exclusive:
+            if len([name for name in group if name in ASKED]) > 1:
+                self.fail_json(msg=f"parameters are mutually exclusive: {'|'.join(group)}")
+
+    def run_command(self, args, environ_update=None, expand_user_and_vars=False):
+        """args run, no shell and no standard input: (status, its output, what it said)."""
+        import subprocess
+
+        try:
+            done = subprocess.run(
+                list(args),
+                capture_output=True,
+                text=True,
+                errors="replace",
+                env={**os.environ, **(environ_update or {})},
+                stdin=subprocess.DEVNULL,
+                check=False,
+            )
+        except OSError as error:
+            self.fail_json(msg=str(error), rc=error.errno)
+        return done.returncode, done.stdout, done.stderr
+
+    def warn(self, text):
+        self.warnings.append(str(text))
+
+    def _end(self, document, status):
+        sys.stdout.write(json.dumps({**document, "warnings": self.warnings}) + "\n")
+        sys.stdout.flush()
+        raise SystemExit(status)
+
+    def exit_json(self, **result):
+        self._end(result, 0)
+
+    def fail_json(self, msg="", **result):
+        self._end({**result, "failed": True, "msg": str(msg)}, 1)
+
+
+def run(main, asked):
+    """main, a module's own, run with asked as its parameters; an exception it raises one document that names the
+    exception's type alone, never its text, then exit 1."""
+    ASKED.clear()
+    ASKED.update(asked)
+    try:
+        main()
+    except Exception as error:
+        sys.stdout.write(json.dumps({"failed": True, "error": type(error).__name__, "warnings": []}) + "\n")
+        sys.stdout.flush()
+        raise SystemExit(1) from None

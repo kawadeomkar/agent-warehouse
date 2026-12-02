@@ -10,10 +10,11 @@ import json
 import re
 import shutil
 import subprocess
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 
 import jinja2
+import jinja2.lexer
 import jinja2.meta
 import jinja2.nodes
 import pytest
@@ -21,6 +22,9 @@ import yaml
 from harness import REPO
 
 from claude_vm import golden
+
+# Each literal is read as Ansible reads it, so none warns of an escape Python does not know.
+pytestmark = pytest.mark.filterwarnings("error:.*invalid escape sequence:DeprecationWarning")
 
 # What an expression may name besides the entry point's options and what it makes itself: Ansible's own, Jinja's.
 MAGIC = {"omit", "ansible_check_mode", "ansible_facts", "ansible_managed", "item", "lookup", "query", "q"}
@@ -41,7 +45,32 @@ FACTS = {
 FORBIDDEN = {"inventory_hostname", "inventory_hostname_short", "hostvars", "groups", "group_names", "vars"}
 FORBIDDEN |= {"play_hosts"}
 TESTED = ("when", "until", "failed_when", "changed_when")
+# Jinja as Ansible evaluates a conditional and renders a template file: every string literal decoded.
 ENV = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
+
+
+class _Escaping(jinja2.lexer.Lexer):
+    """Ansible's lexer for a value it templates: a string literal inside {{ }} has its backslashes escaped first, so it
+    reads as written (tests/unit/test_anchors.py's _decoded)."""
+
+    def wrap(self, stream, name=None, filename=None):
+        def escaped():
+            inside = False
+            for lineno, token, value in stream:
+                inside = token == "variable_begin" or (inside and token != "variable_end")
+                yield lineno, token, value.replace("\\", "\\\\") if inside and token == "string" else value
+
+        return super().wrap(escaped(), name, filename)
+
+
+class _Templated(jinja2.Environment):
+    @cached_property
+    def lexer(self) -> jinja2.lexer.Lexer:
+        return _Escaping(self)
+
+
+# Jinja as Ansible templates a value of a task or vars file.
+TEMPLATED = _Templated(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
 
 
 class _Any(dict):
@@ -57,8 +86,9 @@ class _Any(dict):
         return self[key]
 
 
-ENV.filters = _Any(ENV.filters)
-ENV.tests = _Any(ENV.tests)
+for _env in (ENV, TEMPLATED):
+    _env.filters = _Any(_env.filters)
+    _env.tests = _Any(_env.tests)
 
 
 def _specs(role: str) -> dict:
@@ -69,9 +99,10 @@ def _yaml(path: Path) -> object:
     return (yaml.safe_load(path.read_text()) or {}) if path.is_file() else {}
 
 
-def _expressions(node: object, key: str = "") -> list[str]:
-    """Every Jinja expression in a task file's data: templated strings, and the bare ones of when and its like."""
-    out: list[str] = []
+def _expressions(node: object, key: str = "") -> list[tuple[str, jinja2.Environment]]:
+    """Every Jinja expression in a task file's data, with the environment that reads it as Ansible does: templated
+    strings, and the bare ones of when and its like."""
+    out: list[tuple[str, jinja2.Environment]] = []
     if isinstance(node, dict):
         for k, v in node.items():
             out += _expressions(v, str(k))
@@ -80,9 +111,9 @@ def _expressions(node: object, key: str = "") -> list[str]:
             out += _expressions(v, key)
     elif isinstance(node, str):
         if key in TESTED and "{{" not in node:
-            out.append("{{ " + node + " }}")
+            out.append(("{{ " + node + " }}", ENV))
         elif "{{" in node or "{%" in node:
-            out.append(node)
+            out.append((node, TEMPLATED))
     return out
 
 
@@ -117,9 +148,9 @@ def _fact_keys(tree: jinja2.nodes.Node) -> set[str]:
     return keys
 
 
-def _problems(text: str, allowed: set[str], files: Path, where: str) -> list[str]:
+def _problems(text: str, allowed: set[str], files: Path, where: str, env: jinja2.Environment = TEMPLATED) -> list[str]:
     """What an expression reads that the entry point may not."""
-    tree = ENV.parse(text)
+    tree = env.parse(text)
     problems = []
     for name in sorted(jinja2.meta.find_undeclared_variables(tree)):
         if name in FORBIDDEN or name.startswith("vault_"):
@@ -163,8 +194,8 @@ def _guard(role: str) -> list[str]:
         value = internals.get(name, defaults.get(name))
         if name in seen or (name not in internals and name not in defaults):
             return False
-        for text in _expressions(value):
-            tree = ENV.parse(text)
+        for text, env in _expressions(value):
+            tree = env.parse(text)
             for each in jinja2.meta.find_undeclared_variables(tree):
                 if each in options or each in MAGIC or each in made:
                     continue
@@ -177,13 +208,13 @@ def _guard(role: str) -> list[str]:
     allowed = options | made | {name for name in {*internals, *defaults} if allowed_internal(name)}
     for path in paths:
         if path.suffix == ".j2":
-            texts = [path.read_text()]
+            texts = [(path.read_text(), ENV)]
         elif path.parent.name == "tasks":
             texts = _expressions(_yaml(path))
         else:
             continue
-        for text in texts:
-            problems += _problems(text, allowed, root / "files", str(path.relative_to(REPO)))
+        for text, env in texts:
+            problems += _problems(text, allowed, root / "files", str(path.relative_to(REPO)), env)
     return problems
 
 

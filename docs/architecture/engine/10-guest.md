@@ -24,8 +24,16 @@ its end. What comes after the script is the verb's own standard input, which it 
 stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error and exit
 status 2, nothing executed. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
-(`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below; each script packs
-its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files), so that the probe's,
+(`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below; and
+`claude_sessions_info`, `claude_sessions_copy` and `git_checkouts_info`, today's modules of `playbooks/library/` by
+those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
+Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
+spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
+`exit_json` or `fail_json`, one JSON document, exit 0 or 1; an exception `main` raises is one document naming its
+type alone, never its text, exit 1), for `aw code`'s handoff
+([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); each script packs
+its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files, `MODULES` one of today's
+modules with the module_utils it imports), so that the probe's,
 which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
 refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
 exit status 2, nothing run. The sources are read by `sources()` alone, the one function of `lib/claude_vm/` outside `status/` that
@@ -113,7 +121,7 @@ layer-2 step that asks whether Claude is signed in, in a Python of its own, with
 
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
 saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
-`just destroy`; when and around what it runs is the destroy's (card G13). It is run as the machine's account, never
+`just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
 through `sudo`, so a machine whose sudo asks a password is still saved. First the helper's verb `export`, asked
 `manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
 `~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
@@ -626,6 +634,33 @@ report is `lib/claude_vm/status/lines.py`'s `tailscale_report` line, what `aw st
 where the engine is not. `tests/unit/test_aw_tailscale.py` carries
 `test_tailscale.py`'s cases against `tests/molecule/fake_tailscale.sh` on stand-in machines and greps every event,
 file and call for every canned key.
+
+**Tailscale's web login.** `lib/claude_vm/guest/signin/tailscale.py`'s `attend(ctx)` is one attempt at today's
+`web_login.yml` on one machine, for a run that signs machines in one after another to call. It reads the settings by
+the join's `wanted` with `keyless`, so the store's key is never read on this path and the method `key`
+is refused nothing for want of one, and the machine as the join's step does (`layer2/tailscale.py`'s `read`), and starts a sign-in only where `possible(found, wanted)` holds,
+today's `tailscale_login_possible`: Tailscale chosen, the package and the role's marker there, a settled `NeedsLogin`,
+a method that is not `key`, and no expired login made by hand (`Found.expired_elsewhere`: a node key that is not the
+marker's, with no sign-in of the role's pending), over which `up --reset` would put the role's settings and take the
+login for its own. A machine it does not sign in gets one line, the join's report or why there is nothing to sign in,
+and no `up`. Otherwise it runs one keyless `tailscale up --timeout=5s` with the join's flags, since each keyless `up`
+mints a new page and the one on screen would stop working, and fails in tailscale's words where `up` ends neither
+well nor at its own timeout. The page is read once, from `tailscale status --json` a second apart for 30 seconds at
+most, until it holds an `AuthURL` or the node is `Running` or `NeedsMachineAuth`; the marker `tailscale-joined` says
+`pending` before the page is said, so a page approved after the run is the role's login, which the next configure
+records. The page is said as what the run waits for (a `waiting` event that carries it), and opened here only with
+`login_desktop` and where it is Tailscale's own sign-in page (`https://login.tailscale.com/a/<hex>`) or a path under
+`tailscale_login_server`, by `lib/claude_vm/desktop.py`'s `page_opener` and a child meant to outlive the run
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a page the machine chose
+elsewhere is said with a warning and never opened. Then only the state is read, every 5 seconds for
+`tailscale_login_timeout`, to `Running` or `NeedsMachineAuth`, and a stop of the run ends the wait at its next read; a stop
+before the `up` starts none, and one during it or the page's read says no page and opens nothing, the page still
+marked `pending`.
+A login is recorded, the node key in the marker, only once the settled state is `Running` or `NeedsMachineAuth`,
+never from `HaveNodeKey` alone, which an expired node keeps while its page waits; a wait that runs out is the join's
+report, the page still pending. `attend` returns whether the machine's Tailscale has had a login or has a sign-in
+under way, the join's `seen`, for the record. `tests/unit/test_aw_signin_tailscale.py` carries `test_tailscale.py`'s
+web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines, and opens no page of the person's.
 
 **A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
 `common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the

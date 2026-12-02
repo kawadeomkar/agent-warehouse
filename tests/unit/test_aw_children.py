@@ -625,7 +625,6 @@ def test_a_run_started_with_another_job_s_marker_carries_none_and_nor_do_childre
 # ---------------------------------------------------------------- a child the terminal stopped ----
 
 
-@pytest.mark.skipif(not hasattr(os, "waitid"), reason="Python before 3.13 on macOS has no waitid")
 @STOP_GONE
 def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not(made) -> None:
     def stopped_by(pid: int) -> int | None:
@@ -682,7 +681,6 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
 
 
-@pytest.mark.skipif(not hasattr(os, "waitid"), reason="Python before 3.13 on macOS has no waitid")
 def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in_this_group_is_not(
     made, monkeypatch
 ) -> None:
@@ -764,12 +762,15 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
 # outside it.
 STARTERS = {
     "lib/claude_vm/runs/children.py": "the one way a run starts a child",
-    "lib/claude_vm/fleet/settings_verb.py": "settings edit's editor, the person's own (VISUAL, EDITOR or vi), in the"
-    " foreground at their terminal, in _edited alone: no run's child, so no job's marker, and started while no lock is"
-    " held, every descriptor but its standard streams closed, and waited for before anything is written",
+    "lib/claude_vm/fleet/editor.py": "the person's own editor (VISUAL, EDITOR or vi) for settings edit and vault, in"
+    " the foreground at their terminal, in edited alone: no run's child, so no job's marker, and started while no lock"
+    " is held, every descriptor but its standard streams closed, and waited for before anything is written",
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",
+    "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
+    " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
+    " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, the standard

@@ -283,6 +283,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   managed SSH config: each VM's alias written, validated and swapped, the Include added
                                   once, the prune by origin; code.py, code's handler: one VM's window, its alias
                                   refreshed and the editor's plan applied in code's own directory on the VM;
+                                  handoff.py, code's session handoff: this computer's recent Claude Code sessions
+                                  copied to the VM, and --session's checkout fast-forwarded there;
                                   controller_writes.py, the one list of what the engine writes on this computer outside
                                   the checkout
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
@@ -339,7 +341,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
                                   machine's Claude Code sessions exists only there, its tar received under bounds;
                                   image.py, what a golden image carries: its build's steps, the generalise play and its
-                                  key
+                                  key; signin/tailscale.py, Tailscale's web login, one up an attempt, its page read once;
+                                  helper/basic.py, the helper's stand-in of Ansible's AnsibleModule, by which today's session
+                                  modules run by their own main
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)

@@ -58,9 +58,9 @@ JOB = "0123456789abcdef"
 MANAGED = re.search(r"^managed_python=(\S+)$", LAUNCHER.read_text(), re.MULTILINE)[1]
 # The floor's sentence, just install's (tests/unit/test_justfile.py's BELOW_THE_FLOOR), with aw install's program.
 BELOW_THE_FLOOR = (
-    "error: [{named}] is Python {version}, and this project needs Python 3.13 or later, as its program aw and"
-    " ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring"
-    " none - PYTHON unset and python3 no virtualenv's - and {program} install makes this checkout's own with uv."
+    "error: [{named}] is Python {version}, and this project needs Python 3.13 or later, as its program aw does: make a"
+    " virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and"
+    " python3 no virtualenv's - and {program} install makes this checkout's own with uv."
 )
 # install's refusals, as a person reads them.
 IN_A_CHECKOUT = (
@@ -422,7 +422,17 @@ def test_an_installed_program_is_refused_as_not_built_yet(monkeypatch, capsys, h
 # ---------------------------------------------------------------- the floor ----
 
 
-@pytest.mark.parametrize("version", ["3.12.7", "3.10.14", "3.9.6"])
+def _floor_of_the_project() -> tuple[int, ...]:
+    found = re.search(r'^requires-python = ">=(\d+)\.(\d+)"$', (REPO / "pyproject.toml").read_text(), re.MULTILINE)
+    assert found, "pyproject.toml's requires-python is >=<major>.<minor>"
+    return tuple(int(part) for part in found.groups())
+
+
+# The versions the launcher's case is asked of, read from requires-python, so the case is held to the floor.
+MAJOR, MINOR = _floor_of_the_project()
+
+
+@pytest.mark.parametrize("version", [f"{MAJOR}.{MINOR - 1}.7", "3.10.14", "3.9.6"])
 @pytest.mark.parametrize("given", ["PYTHON", "python3"])
 def test_install_env_refuses_a_python_below_the_floor_before_uv_starts(home, tmp_path, version, given) -> None:
     checkout = _checkout(tmp_path, "floor", program="stand-in")
@@ -439,7 +449,7 @@ def test_install_env_refuses_a_python_below_the_floor_before_uv_starts(home, tmp
     assert _uv_runs(tmp_path) == [] and not (checkout / ".git" / "hooks" / "pre-commit").exists()
 
 
-@pytest.mark.parametrize("version", ["3.13.0", "3.14.2"])
+@pytest.mark.parametrize("version", [f"{MAJOR}.{MINOR}.0", f"{MAJOR}.{MINOR + 1}.2"])
 def test_install_env_takes_a_python_at_or_above_the_floor(home, tmp_path, version) -> None:
     checkout = _checkout(tmp_path, "floor", program="stand-in")
     python = _python_reporting(tmp_path, version)
@@ -462,12 +472,6 @@ def test_aw_install_s_run_fails_with_the_floor_s_sentence_and_no_uv(home, tmp_pa
     assert _said(result.stderr) == [said]
     [made] = _jobs(home)
     assert made.read()["outcome"] == "failed" and _uv_runs(tmp_path) == []
-
-
-def _floor_of_the_project() -> tuple[int, ...]:
-    found = re.search(r'^requires-python = ">=(\d+)\.(\d+)"$', (REPO / "pyproject.toml").read_text(), re.MULTILINE)
-    assert found, "pyproject.toml's requires-python is >=<major>.<minor>"
-    return tuple(int(part) for part in found.groups())
 
 
 def test_tools_aw_refuses_below_the_floor_before_it_imports_anything_of_the_checkout_s() -> None:

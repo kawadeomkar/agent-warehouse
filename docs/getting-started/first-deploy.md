@@ -16,7 +16,7 @@ environment with uv: a Python uv downloads (3.14), and the versions `uv.lock` pi
 checkout's own outside it - `~/.local/share/agent-warehouse/checkouts/<folder>-<number>/`, which
 `tools/env-run --data` names - with the Galaxy collections beside it, so no other checkout's tools or
 collections can change this one's. Every recipe runs its tools from there. To use a virtualenv of your own
-instead, of Python 3.13 or later and made with any tool (`python3 -m venv ~/.virtualenvs/agent-warehouse`),
+instead, of Python 3.13 or later and made with any tool (`uv venv --python 3.13 ~/.virtualenvs/agent-warehouse`),
 activate it, or export its Python as `PYTHON=~/.virtualenvs/agent-warehouse/bin/python`: `just install`
 then installs into it, and removes nothing else there; a Python that is not a virtualenv, or one older than
 3.13, is refused, saying what to do instead. Run `just install` again after a pull; `just clean env` deletes the

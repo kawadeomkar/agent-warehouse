@@ -91,6 +91,7 @@ STARTERS = (
 # network. On a lane: docker pull python:3.10-slim.
 FLOOR = (3, 10)
 IMAGE = "python:3.10-slim"
+VERBS_SAID = "the verbs are claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, probe"
 # ruff's rules that would write the helper's folder past FLOOR, which lib/**'s py313 would otherwise apply there.
 PAST_THE_FLOOR = {"UP017", "B905"}
 
@@ -355,6 +356,17 @@ def test_every_source_of_the_helper_is_python_3_10_and_imports_the_standard_libr
             if level or (module not in own and module.split(".")[0] not in sys.stdlib_module_names)
         ]
         assert outside == [], (name, outside)
+    for verb in bundle.MODULES:
+        packed = bundle.sources(verb)
+        own = {*bundle.PACKAGES, *packed}
+        for name, source in packed.items():
+            ast.parse(source, feature_version=FLOOR)
+            outside = [
+                (level, module)
+                for level, module in _imports(source)
+                if level or (module not in own and module.split(".")[0] not in sys.stdlib_module_names)
+            ]
+            assert outside == [], (verb, name, outside)
     # The helper's own files on disk, the package's __init__ too: none imports claude_vm, which is not on a machine.
     for path in sorted((LIB / "guest" / "helper").glob("*.py")):
         ast.parse(path.read_text(), feature_version=FLOOR)
@@ -513,7 +525,7 @@ def test_a_line_after_the_script_that_is_no_python_is_never_compiled_or_said() -
     trailing = b"\nnever said carried file line = (\n"
     ran = _ran(bundle.command(sys.executable), bundle.script(["nosuch"], {}).encode() + trailing)
     assert (ran.returncode, ran.stdout) == (2, STARTED), ran
-    assert ran.stderr.decode() == 'helper: no verb "nosuch": the verbs are clones, export, probe\n'
+    assert ran.stderr.decode() == f'helper: no verb "nosuch": {VERBS_SAID}\n'
 
 
 @pytest.mark.parametrize(
@@ -536,8 +548,8 @@ def test_no_whole_script_is_one_line_and_exit_2_with_nothing_executed(given: byt
 @pytest.mark.parametrize(
     ("entry", "asked", "said"),
     [
-        (["nosuch"], {}, 'helper: no verb "nosuch": the verbs are clones, export, probe'),
-        (["bad\nverb"], {}, 'helper: no verb "bad\\nverb": the verbs are clones, export, probe'),
+        (["nosuch"], {}, f'helper: no verb "nosuch": {VERBS_SAID}'),
+        (["bad\nverb"], {}, f'helper: no verb "bad\\nverb": {VERBS_SAID}'),
         (["probe", "more"], {}, "helper: probe takes no words"),
         (["probe"], ["user", "dev"], "helper: probe is asked for a JSON object"),
         (["probe"], None, "helper: probe is asked for a JSON object"),
@@ -632,10 +644,21 @@ print(json.dumps({"version": list(sys.version_info[:2]), "outside": found}))
 def test_the_helper_runs_on_python_3_10(tmp_path) -> None:
     floor, env = _floor_python(tmp_path / "empty")
     # Every carried file parses and compiles on the floor, and imports its standard library alone.
-    checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(bundle.sources()), env)
-    assert (checked.returncode, checked.stderr) == (0, b""), checked.stderr.decode()[-3000:]
-    assert json.loads(checked.stdout) == {"version": list(FLOOR), "outside": []}
+    for verb in ("probe", *bundle.MODULES):
+        checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(bundle.sources(verb)), env)
+        assert (checked.returncode, checked.stderr) == (0, b""), (verb, checked.stderr.decode()[-3000:])
+        assert json.loads(checked.stdout) == {"version": list(FLOOR), "outside": []}, verb
     on_floor = [*floor, *bundle.command("python3")[1:]]
+    # Today's modules, run by their own main against basic.py's AnsibleModule: one whole document each.
+    for verb, asked, key in (
+        ("git_checkouts_info", {"paths": []}, "checkouts"),
+        ("claude_sessions_info", {"path": "/nonexistent/.claude"}, "sessions"),
+    ):
+        ran = _ran(on_floor, bundle.script([verb], asked), env)
+        assert (ran.returncode, ran.stderr) == (0, b""), (verb, ran.stderr.decode()[-3000:])
+        lines = [json.loads(line) for line in ran.stdout.decode().splitlines()]
+        assert lines[0] == {"helper": "started"} and len(lines) == 2, (verb, lines)
+        assert lines[1][key] == [] and lines[1]["warnings"] == [] and "failed" not in lines[1], (verb, lines)
     # The probe, as root on a machine with nothing of the product's, its reads of what is there: one whole document.
     asked = {**_asked(Path("/nonexistent"), Path("/")), "user": "root"}
     probed = _ran(on_floor, bundle.script(["probe"], asked), env)
@@ -648,7 +671,7 @@ def test_the_helper_runs_on_python_3_10(tmp_path) -> None:
     assert (echoed.returncode, echoed.stdout, echoed.stderr) == (0, STARTED + AFTER, b"")
     refused = _ran(on_floor, bundle.script(["nosuch"], {}).encode() + b"\nnever said = (\n", env)
     assert (refused.returncode, refused.stdout) == (2, STARTED)
-    assert refused.stderr.decode() == 'helper: no verb "nosuch": the verbs are clones, export, probe\n'
+    assert refused.stderr.decode() == f'helper: no verb "nosuch": {VERBS_SAID}\n'
 
 
 def test_ruff_keeps_the_rules_that_write_past_the_floor_off_the_helper_s_folder() -> None:

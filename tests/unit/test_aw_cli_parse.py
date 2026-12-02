@@ -581,7 +581,7 @@ REFUSED = [
     (TYPED,),
     (f"--attended={TYPED}", "status"),
     ("release", "alpha"),
-    ("cancel", "0123456789abcdef"),
+    ("cancel", BAD),
 ]
 
 

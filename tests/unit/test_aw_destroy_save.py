@@ -1,0 +1,593 @@
+"""Card G13: a destroy saves what of a VM's Claude Code sessions exists only there before it deletes it
+(docs/architecture/engine.md §16.4), on F30's stand-in machines planted on the fake's VMs."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aw_machine import LOOPBACK, Machine, filed, hop, hop_modes, interfaces, machine, planted, ssh_stand_in
+from fleet_fixture import ROUTE
+from harness import REPO, _executable, _pve
+from pki import proxmox_pki
+from test_aw_claude_settings import SYSTEMCTL
+from test_aw_destroy import ALPHA, GAMMA, Fake, _flat, _fleet, _ok, _record
+from test_aw_export import CONTINUED, GNU, SAVED, STARTED, VM_FOLDER, _archive, _member, _sessions, _tree
+from test_aw_routes import _set
+
+from claude_vm import proxmox
+from claude_vm.engine import destroy, fleet, routes
+from claude_vm.fleet import hosts, paths
+from claude_vm.guest import export
+from claude_vm.hosts.model import Request
+from claude_vm.pve import agent
+from claude_vm.runs import children, model, rundir
+from claude_vm.runs import job as jobs
+from claude_vm.schema.words import EXITS
+
+SERVICE = "claude-remote-control"
+UNITS = (f"{SERVICE}.path", f"{SERVICE}.service")
+MOST = 4 * 1024**3
+NOWHERE = "198.51.100.77"
+KEPT = "kept, neither released nor deleted"
+ON = ("--set", "destroy_release=false")
+VERBS = ("start", "stop")
+
+
+@pytest.fixture
+def pki(tmp_path):
+    return proxmox_pki(tmp_path / "pki", key_usage=True)
+
+
+@pytest.fixture
+def fake(home, tmp_path, pki) -> Iterator[Fake]:
+    for found, _ in _fleet(home, tmp_path, pki):
+        yield found
+
+
+@pytest.fixture
+def job(fake) -> Iterator[jobs.Job]:
+    made = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "destroy", "destroy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
+    )
+    rundir.make(made)
+    yield made
+    rundir.remove(made)
+    jobs.drop(made)
+
+
+@pytest.fixture
+def heard(job) -> list[jobs.Event]:
+    found: list[jobs.Event] = []
+    job.listen(found.append)
+    return found
+
+
+@dataclasses.dataclass
+class Stand:
+    """The stand-in machines under root, each made the fake's VM it is planted on, the stand-in ssh first on PATH."""
+
+    fake: Fake
+    root: Path
+    monkeypatch: pytest.MonkeyPatch
+    machines: list[Machine] = dataclasses.field(default_factory=list)
+
+    def on(self, vmid: int, name: str, **given: object) -> Machine:
+        """A stand-in named name made VM vmid, its key filed in the product's known-hosts file, Remote Control running
+        under this file's systemctl, and its record written again for its new SMBIOS UUID."""
+        made = machine(self.root, name, **given)
+        planted(self.fake.base, vmid, made)
+        _record(self.fake, vmid, name=name)
+        filed(made, Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
+        self.monkeypatch.setattr(destroy, "UNITS", str(_remote_control(made)))
+        self.machines.append(made)
+        ssh_stand_in(self.root, self.machines)
+        return made
+
+    def hop(self) -> Machine:
+        made = hop(self.root, address=LOOPBACK)
+        self.machines.append(made)
+        ssh_stand_in(self.root, self.machines)
+        return made
+
+
+@pytest.fixture
+def stand(fake, tmp_path, monkeypatch, engine_guard) -> Stand:
+    root = tmp_path / "machines"
+    engine_guard.first_on_path(ssh_stand_in(root, []))
+    monkeypatch.setattr(destroy, "SUDO", "sudo")
+    monkeypatch.setattr(destroy, "PYTHON", "python3")
+    monkeypatch.setattr(destroy, "SSHD", 5.0)
+    monkeypatch.setattr(destroy, "PAUSE", 0.2)
+    return Stand(fake, root, monkeypatch)
+
+
+@pytest.fixture
+def short() -> Iterator[Path]:
+    directory = tempfile.mkdtemp(prefix="aw-", dir="/tmp")
+    yield Path(directory)
+    shutil.rmtree(directory, ignore_errors=True)
+
+
+def _remote_control(made: Machine) -> Path:
+    """made's Remote Control, its path unit and its service, running under the stand-in systemctl: the units' folder."""
+    (made.bin / "systemctl").unlink()
+    _executable(made.bin / "systemctl", SYSTEMCTL)
+    units = made.system / "etc" / "systemd" / "system"
+    units.mkdir(parents=True, exist_ok=True)
+    (units / UNITS[0]).write_text(f"[Path]\nPathExists={made.home}/.claude\n")
+    (units / UNITS[1]).write_text("[Service]\nExecStart=/bin/true\n")
+    for words in (["daemon-reload"], ["start", UNITS[0]], ["start", UNITS[1]]):
+        env = {**os.environ, "STAND_IN": str(made.home)}
+        subprocess.run([str(made.bin / "systemctl"), *words], env=env, check=True)
+    (made.home / "systemctl.log").unlink()
+    return units
+
+
+def _systemctl(made: Machine) -> list[tuple[str, str, bool]]:
+    log = made.home / "systemctl.log"
+    entries = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return [(each["args"][0], each["args"][-1], each["root"]) for each in entries if each["args"][0] in VERBS]
+
+
+def _sends(made: Machine, data: bytes) -> None:
+    sent = made.directory / "sent.tar"
+    sent.write_bytes(data)
+    _executable(made.bin / "tar", f'#!/bin/sh\ncat >/dev/null\ncat "{sent}"\n')
+
+
+class Ctx(SimpleNamespace):
+    """A run's context in this process, its shield refusing once the run is stopping, as runs/attached.py's does."""
+
+    @contextlib.asynccontextmanager
+    async def shield(self, reason: str) -> AsyncIterator[None]:
+        if self.cancelled.is_set():
+            raise asyncio.CancelledError(f"the run is stopping: {reason} is not begun")
+        yield
+
+
+def _destroyed(
+    names: tuple[str, ...], job: jobs.Job, short: Path | None = None, kept: list | None = None, **how: object
+) -> int | str:
+    """destroy.delete run in this process against the fleet's host, confirmed, the save on into how's folder, as a
+    task of its own: its context and the task put in kept, where given; "cancelled at once" where it was cancelled."""
+    where = paths.home(REPO)
+
+    async def body() -> int:
+        ctx = Ctx(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            environ = opened.environ if short is None else {**opened.environ, "HOME": str(short)}
+            host = dataclasses.replace(opened, environ=environ)
+            given = {"confirmed": ",".join(names), "save": True, "most": MOST, **how}
+            run = asyncio.ensure_future(destroy.delete(ctx, host, names, destroy.How(**given)))
+            if kept is not None:
+                kept.extend([ctx, run])
+            await asyncio.wait({run})
+            return "cancelled at once" if run.cancelled() else run.result()
+
+    return asyncio.run(body())
+
+
+def _reports(heard: list[jobs.Event]) -> str:
+    return _flat(" ".join(event.text for event in heard if event.kind == "report"))
+
+
+def _ends(heard: list[jobs.Event]) -> list[tuple[str | None, str, object]]:
+    return [(event.machine, _flat(event.text), event.data.get("outcome")) for event in heard if event.kind == "end"]
+
+
+def _status(fake: Fake, vmid: int) -> str:
+    return _pve(fake.base, "GET", f"nodes/pve/qemu/{vmid}/status/current")["data"]["status"]
+
+
+def _fed(heard: list[jobs.Event]) -> model.Run:
+    run = model.Run(destroy.DECLARED_SAVING, 0.0)
+    for event in heard:
+        run.feed(event, 1.0)
+    return run
+
+
+def _nowhere(fake: Fake, vmid: int) -> None:
+    mac = proxmox.net_mac(str(fake.config(vmid).get("net0", "")))
+    _pve(fake.base, "PUT", "fake/agent-answer", vmid=vmid, result=json.dumps(interfaces(mac, NOWHERE)))
+
+
+@GNU
+def test_a_destroy_saves_a_stand_in_s_two_sessions_as_they_were_then_deletes_it(fake, stand, job, heard, tmp_path):
+    """test_release.py's save: begun there and continued there, with the auto memory, saved at 0700 and 0600 with
+    sessions.json beside them, nothing of the VM's changed; Remote Control paused as root first, and the VM deleted."""
+    alpha = stand.on(ALPHA, "alpha")
+    _sessions(alpha.home)
+    before = _tree(alpha.home / ".claude")
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved") == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    [folder] = (tmp_path / "saved").iterdir()
+    assert folder.name.startswith("alpha-"), folder
+    here = sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
+    assert here == [*SAVED, "sessions.json"]
+    for name in SAVED:
+        assert (folder / name).read_bytes() == (alpha.home / ".claude" / name).read_bytes(), name
+    for path in [folder.parent, folder, *folder.rglob("*")]:
+        assert not path.is_symlink() and stat.S_IMODE(path.stat().st_mode) == (0o700 if path.is_dir() else 0o600)
+    assert _tree(alpha.home / ".claude") == before
+    listed = json.loads((folder / "sessions.json").read_text())
+    assert ([item["id"] for item in listed["sessions"]], listed["vm"], listed["host"]) == (
+        [CONTINUED, STARTED],
+        "alpha",
+        "pve",
+    )
+    said = _reports(heard)
+    assert (
+        f"Claude Code sessions: 2 saved (1 started there, 1 continued there), with the auto memory of 1 project(s), in"
+        f" {folder} - its sessions.json has the `claude --resume <path>`"
+    ) in said, said
+    assert "deleted, with its disks." in said
+    assert _systemctl(alpha) == [("stop", UNITS[0], True), ("stop", UNITS[1], True)]
+    assert (folder / "projects" / VM_FOLDER / "memory" / "MEMORY.md").is_file()
+    _fed(heard)
+
+
+@pytest.mark.parametrize("sent", ["not an archive", "part way"])
+def test_a_save_that_fails_keeps_the_vm_and_resumes_remote_control(fake, stand, job, heard, tmp_path, sent):
+    """A stream that is no archive, or one that stops part way: the save fails, so the VM is neither released nor
+    deleted, never stopped, Remote Control started again in reverse, and no sessions.json says it was saved."""
+    alpha = stand.on(ALPHA, "alpha")
+    _sessions(alpha.home)
+    whole = _archive(_member(f"{VM_FOLDER}/{STARTED}.jsonl", data=b"x" * 8192))
+    _sends(alpha, b"no archive at all\n" if sent == "not an archive" else whole[:2048])
+    written = len(fake.writes())
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved") == EXITS["failed"]
+    assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running" and fake.writes(written) == []
+    [(_, text, outcome)] = _ends(heard)
+    assert outcome == "failed" and text.startswith(f"{KEPT} - its Claude Code sessions could not be saved ("), text
+    assert "Run aw destroy alpha again once that is fixed, or set destroy_save_sessions: false" in text, text
+    assert _systemctl(alpha) == [
+        ("stop", UNITS[0], True),
+        ("stop", UNITS[1], True),
+        ("start", UNITS[1], True),
+        ("start", UNITS[0], True),
+    ]
+    assert not list((tmp_path / "saved").rglob("sessions.json"))
+    _fed(heard)
+
+
+def test_a_stopped_vm_started_for_its_save_is_stopped_again_when_kept_the_listing_lagging(
+    fake, stand, job, heard, tmp_path
+):
+    """Its state read from its own endpoint, never the listing, which still says what it was; started, owned again,
+    and once its save fails stopped again, as this run found it, and said."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    _sends(gamma, b"no archive at all\n")
+    _pve(fake.base, "PUT", "fake/listing-lag", listings=5)
+    written = len(fake.writes())
+    assert _destroyed(("gamma",), job, sessions=tmp_path / "saved") == EXITS["failed"]
+    assert _status(fake, GAMMA) == "stopped" and GAMMA in fake.listed()
+    sent = [(entry["method"], entry["path"].rpartition("/")[2]) for entry in fake.writes(written)]
+    assert sent == [("POST", "start"), ("POST", "stop")], sent
+    assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
+    [(_, text, _)] = _ends(heard)
+    assert text.startswith(KEPT), text
+
+
+@pytest.mark.parametrize("during", ["start", "sshd"])
+def test_a_ctrl_c_during_the_save_stops_again_the_vm_this_run_started(
+    fake, stand, job, heard, tmp_path, monkeypatch, during
+):
+    """Once the run is stopping its shield refuses, so the stop again is sent without it, within the grace; and the
+    wait for its sshd ends at the Ctrl-C, never at SSHD's end."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    if during == "start":
+
+        async def stopped(client, node, vmid, mac, deadline, cancelled):
+            cancelled.set()
+            raise asyncio.CancelledError(f"the run is stopping: VM {vmid}'s address is no longer waited for")
+
+        monkeypatch.setattr(agent, "wait_for_address", stopped)
+    else:
+        monkeypatch.setattr(destroy, "SSHD", 600.0)
+
+        async def answer(ctx, host, reach, reached):
+            ctx.cancelled.set()
+            return "Connection timed out during banner exchange"
+
+        monkeypatch.setattr(destroy, "_answer", answer)
+    written = len(fake.writes())
+    assert _destroyed(("gamma",), job, sessions=tmp_path / "saved") == EXITS["cancelled"], _ends(heard)
+    assert _status(fake, GAMMA) == "stopped" and GAMMA in fake.listed()
+    sent = [(entry["method"], entry["path"].rpartition("/")[2]) for entry in fake.writes(written)]
+    assert sent == [("POST", "start"), ("POST", "stop")], sent
+    assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
+    [(_, _, outcome)] = _ends(heard)
+    assert outcome == "cancelled"
+
+
+@pytest.mark.parametrize("during", ["reach", "export"])
+def test_a_ctrl_c_the_save_would_outlast_ends_it_at_once_and_stops_the_vm_again(
+    fake, stand, job, heard, tmp_path, monkeypatch, during
+):
+    """Review 109b's q1 and q2: a reach of 60 s, or an export of 60 s, outlasts the run's 30 s grace; each is raced
+    against the Ctrl-C, its ssh ended, Remote Control started again where it was paused, and the VM stopped again."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    if during == "reach":
+
+        async def answer(ctx, host, reach, reached):
+            asyncio.get_running_loop().call_later(0.5, ctx.cancelled.set)
+            await asyncio.sleep(60)
+            return ""
+
+        monkeypatch.setattr(destroy, "_answer", answer)
+    else:
+        _executable(gamma.bin / "tar", "#!/bin/sh\ncat >/dev/null\nsleep 60\n")
+        real = export.save
+
+        async def save(*args, **kwargs):
+            asyncio.get_running_loop().call_later(2.0, kept[0].cancelled.set)
+            return await real(*args, **kwargs)
+
+        monkeypatch.setattr(export, "save", save)
+    began = time.monotonic()
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == EXITS["cancelled"], _ends(heard)
+    assert time.monotonic() - began < 25
+    assert _status(fake, GAMMA) == "stopped" and GAMMA in fake.listed() and children.live(job) == []
+    assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
+    if during == "export":
+        assert _systemctl(gamma)[-2:] == [("start", UNITS[1], True), ("start", UNITS[0], True)]
+
+
+def test_a_body_the_run_ends_at_once_still_stops_again_the_vm_it_started(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """At the grace's end, or at a signal, the run cancels its body and waits SETTLE seconds for it: the VM this run
+    started is stopped again within them, and the cancellation goes on."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+
+    async def answer(ctx, host, reach, reached):
+        asyncio.get_running_loop().call_later(0.5, kept[1].cancel)
+        await asyncio.sleep(60)
+        return ""
+
+    monkeypatch.setattr(destroy, "_answer", answer)
+    began = time.monotonic()
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == "cancelled at once"
+    assert time.monotonic() - began < 25
+    sent = [entry["path"].rpartition("/")[2] for entry in fake.writes() if entry["method"] == "POST"]
+    assert sent == ["start", "stop"], sent
+
+
+def test_a_vm_whose_connection_this_computer_cannot_make_is_kept_never_deleted_unsaved(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """Route.targets' refusal is this computer's, nothing dialled: the VM is kept, the refusal said, never stopped."""
+    stand.on(ALPHA, "alpha")
+    refusal = "alpha (VMID 9010)'s vm_ssh_options cannot be read: client.yml unreadable"
+
+    async def targets(self, machines):
+        raise routes.Refused(refusal)
+
+    monkeypatch.setattr(routes.Route, "targets", targets)
+    written = len(fake.writes())
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved") == EXITS["failed"]
+    assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running" and fake.writes(written) == []
+    [(_, text, outcome)] = _ends(heard)
+    assert outcome == "failed" and text.startswith(f"{KEPT} - its Claude Code sessions could not be saved"), text
+    assert f"({refusal}, so nothing was dialled)" in text and "destroy_save_sessions: false" in text, text
+
+
+def test_a_route_that_cannot_be_used_keeps_every_vm_and_starts_none(fake, job, heard, tmp_path, monkeypatch):
+    """The builder's point 6 (review 109's Later 1): nothing is deleted unsaved for a road fault, and a stopped VM is
+    not started only to be stopped again."""
+    refusal = "the Proxmox host pve cannot be used as the hop to its VMs: set vm_ssh_route: direct"
+
+    async def settle(run, host):
+        raise routes.Unusable(refusal)
+
+    monkeypatch.setattr(routes, "settle", settle)
+    assert _destroyed(("alpha", "gamma"), job, sessions=tmp_path / "saved") == EXITS["failed"]
+    assert {ALPHA, GAMMA} <= fake.listed() and fake.writes() == []
+    assert (_status(fake, ALPHA), _status(fake, GAMMA)) == ("running", "stopped")
+    ends = _ends(heard)
+    assert len(ends) == 2, ends
+    for _, text, outcome in ends:
+        assert outcome == "failed" and text.startswith(f"{KEPT} - {refusal}"), text
+
+
+def test_a_vm_unreached_under_direct_is_deleted_said_unsaved(fake, stand, job, heard, tmp_path):
+    stand.on(ALPHA, "alpha")
+    _nowhere(fake, ALPHA)
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved") == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed() and not (tmp_path / "saved").exists()
+    said = _reports(heard)
+    unsaved = "Claude Code sessions: not saved, nor its auto memory, if it had any"
+    assert f"{unsaved}: alpha at {NOWHERE} did not answer" in said, said
+    assert "vm_ssh_route: host carries every connection through the host" in said, said
+    _fed(heard)
+
+
+@pytest.mark.parametrize("forward", ["answer", "prohibited"])
+def test_through_the_host_a_vm_is_deleted_unsaved_where_it_is_at_fault_and_kept_where_the_road_is(
+    fake, stand, job, heard, tmp_path, short, forward
+):
+    """The hop's own forward says which: one the host refused to make keeps the VM, in this engine's words; one whose
+    connection to the VM was refused is the VM's own fault, and it goes."""
+    pve = stand.hop()
+    stand.on(ALPHA, "alpha")
+    _nowhere(fake, ALPHA)
+    _set(ROUTE, "host")
+    hop_modes(pve, forward=forward)
+    ended = _destroyed(("alpha",), job, short, sessions=tmp_path / "saved")
+    said, ends = _reports(heard), _ends(heard)
+    if forward == "answer":
+        assert ended == EXITS["done"] and ALPHA not in fake.listed(), ends
+        assert "the host's connection to it was refused (No route to host)" in said, said
+        assert "deleted, with its disks." in said
+    else:
+        assert ended == EXITS["failed"] and ALPHA in fake.listed(), ends
+        [(_, text, _)] = ends
+        assert text.startswith(f"{KEPT} - ") and "refused to forward to alpha at" in text, text
+        assert "(jump, in the host's" in text and "vm_ssh_jump" not in text, text
+        assert "aw status alpha says what the host reports for it" in text, text
+
+
+class Road:
+    """A route through the host whose answers the test gives: the reach's, each "" where it answered, the forward's
+    verdict and the hop's connection made again."""
+
+    kept = routes.Route.kept
+    gone = routes.Route.gone
+    _prohibited = routes.Route._prohibited
+
+    def __init__(self, answers: list[str], verdict: dict | None = None, held: dict | None = None) -> None:
+        self.answers, self.given, self.held = answers, verdict, held
+        hop = {"label": "pve (root@pve)", "user": "root", "host": "pve", "port": 0, "key": ""}
+        self.settled = {"route": "host", "setting": "host", "hop": hop}
+        self.label, self.asked = "pve (root@pve)", 0
+
+    async def targets(self, machines):
+        return [SimpleNamespace(hop=object())]
+
+    async def verdict(self, target):
+        return self.given
+
+    async def made_again(self):
+        return self.held
+
+
+VM = SimpleNamespace(name="alpha", address="192.0.2.5", identity="agent-warehouse-0a1b")
+
+
+def _ctx() -> SimpleNamespace:
+    return SimpleNamespace(cancelled=asyncio.Event())
+
+
+TIMED_OUT = "kex_exchange_identification: Connection closed by remote host"
+
+
+@pytest.mark.parametrize(
+    ("answers", "verdict", "held", "kept", "words"),
+    [
+        ([TIMED_OUT], {"why": "prohibited", "said": "administratively prohibited"}, None, True, "jump, in the host's"),
+        ([TIMED_OUT], {"why": "failed", "said": "Session open refused"}, None, True, "ssh could not use pve"),
+        ([TIMED_OUT], {"why": "stalled", "said": ""}, None, True, "for a forward of its own to alpha at"),
+        ([TIMED_OUT], {"why": "answered"}, {"ok": False, "said": "it is down"}, True, "could not be made again"),
+        ([TIMED_OUT, TIMED_OUT], {"why": "answered"}, {"ok": True}, True, "but not this run's connection, made again"),
+        ([TIMED_OUT, ""], {"why": "answered"}, {"ok": True}, None, ""),
+        ([TIMED_OUT, "Permission denied (publickey)."], {"why": "answered"}, {"ok": True}, False, "the VM's own"),
+        ([TIMED_OUT], {"why": "refused", "said": "connect failed: No route"}, None, False, "it was refused"),
+        ([TIMED_OUT], {"why": "silent", "said": ""}, None, False, "it said nothing to the host"),
+    ],
+    ids=["prohibited", "failed", "stalled", "unmade", "unanswered", "answered", "own", "refused", "silent"],
+)
+def test_through_the_host_the_road_keeps_a_vm_only_while_it_is_what_fails(
+    monkeypatch, answers, verdict, held, kept, words
+):
+    """route.py's vm_kept_said and vm_gone_said read from a forward of its own: kept while the road fails, the
+    VM's own fault said and let go, reached where the connection made again answers."""
+    road = Road(list(answers), verdict, held)
+
+    async def answer(ctx, host, reach, reached):
+        reach.asked += 1
+        return reach.answers.pop(0)
+
+    monkeypatch.setattr(destroy, "_answer", answer)
+    if kept:
+        with pytest.raises(destroy.Kept) as found:
+            asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
+        assert found.value.road and words in found.value.sentence, found.value.sentence
+        assert "vm_ssh_jump" not in found.value.sentence
+    else:
+        got = asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
+        if kept is None:
+            assert not isinstance(got, str), got
+        else:
+            assert isinstance(got, str) and got.startswith("alpha at 192.0.2.5 did not answer") and words in got, got
+    assert road.answers == []
+
+
+CHANGED = "@@@\nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."
+
+
+@pytest.mark.parametrize(
+    ("route", "verdict", "answers", "kept"),
+    [
+        ("direct", None, [CHANGED, "never"], False),
+        ("host", {"why": "failed", "said": "Host key verification failed."}, [CHANGED, "never"], True),
+        ("host", {"why": "answered"}, [CHANGED, CHANGED, "never"], False),
+    ],
+    ids=["direct", "the-hop-s-key", "the-vm-s-key"],
+)
+def test_a_changed_host_key_is_never_waited_for_and_is_said_in_this_engine_s_words(
+    monkeypatch, route, verdict, answers, kept
+):
+    """Finding 7 of G4's review: ssh's banner is no sentence, and a key that changed does not change in 180 s. Through
+    the hop the same words may be the hop's own key (review 109): its forward's verdict decides, never the first
+    reach's words."""
+    road = Road(list(answers), verdict, {"ok": True})
+    if route == "direct":
+        road.settled = {"route": "direct", "setting": "direct"}
+
+    async def answer(ctx, host, reach, reached):
+        return reach.answers.pop(0)
+
+    async def targets(machines):
+        return [SimpleNamespace(hop=None if route == "direct" else object())]
+
+    road.targets = targets
+    monkeypatch.setattr(destroy, "_answer", answer)
+    monkeypatch.setattr(destroy, "SSHD", 600.0)
+    if kept:
+        with pytest.raises(destroy.Kept) as found:
+            asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
+        assert found.value.road and "ssh could not use pve" in found.value.sentence, found.value.sentence
+    else:
+        got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
+        assert got.startswith("its SSH host key is not the one filed under agent-warehouse-0a1b"), got
+        assert "WARNING" not in got
+    assert road.answers == ["never"]
+
+
+def test_the_folder_and_the_size_are_held_before_anything_is_sent(fake) -> None:
+    for setting, words in (
+        ("destroy_sessions_dir=saved/here", "a relative path is not taken"),
+        ("destroy_sessions_max_size=lots", "destroy_sessions_max_size is the most one VM's saved sessions may hold"),
+    ):
+        sent = len(fake.calls())
+        ran = fake.destroy("gamma", "--confirm=gamma", settings=(*ON, "--set", setting))
+        _ok(ran, EXITS["refused"])
+        assert words in _flat(ran.stderr), ran.stderr
+        assert len(fake.calls()) == sent and _status(fake, GAMMA) == "stopped"
+
+
+def test_the_default_folder_is_a_checkout_s_own_or_the_installed_program_s_data_folder(tmp_path) -> None:
+    unset = {
+        "destroy_sessions_dir": SimpleNamespace(value=""),
+        "destroy_sessions_max_size": SimpleNamespace(value="4G"),
+    }
+    environ = {"HOME": str(tmp_path / "person")}
+    assert destroy._saving(unset, environ) == (REPO / ".sessions", 4 * 1024**3)
+    release = tmp_path / "release"
+    release.mkdir()
+    (release / "release.json").write_text("{}")
+    assert paths.kind(release) == "installed"
+    data = tmp_path / "person" / ".local" / "share" / "agent-warehouse"
+    assert destroy.sessions_root(release, environ) == data / "sessions"
+    given = {**unset, "destroy_sessions_dir": SimpleNamespace(value="/srv/saved")}
+    assert destroy._saving(given, environ)[0] == Path("/srv/saved")
