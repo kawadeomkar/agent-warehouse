@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import run_aw
-from fleet_fixture import Fleet, mark_pool, refusing_ssh, whole_fleet, with_port
+from fleet_fixture import Fleet, Template, mark_pool, refusing_ssh, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
     ENGINE_TOKEN,
@@ -116,12 +116,23 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def lab(home, tmp_path, pki):
+def lab(home, tmp_path, pki, worker_fleet):
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
-        made = whole_fleet(home, base, directory, pki)
+        made = whole_fleet(home, base, directory, pki, template=worker_fleet)
         yield Lab(made, directory, pki, refusing_ssh(home))
 
 
