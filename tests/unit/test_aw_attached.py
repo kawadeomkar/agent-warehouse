@@ -59,19 +59,20 @@ from claude_vm.runs import job as jobs
 LIB = REPO / "lib"
 
 # A run, in a child process, as a verb makes one: argv is the lib folder, the jobs folder, the body's way, the grace in
-# seconds, the test's folder, whether the body turns the terminal's echo off, and the stand-in of HOLDS's shape. Its
-# body starts the four stand-ins, says what it started as one line of JSON, and then ends its way: waits (and is ended
-# from outside), stops at the Ctrl-C, raises, returns a status, holds a shield across the Ctrl-C, waits on a call in a
-# thread, holds the loop, or asks a question.
+# seconds, the test's folder, whether the body turns the terminal's echo off, the stand-in of HOLDS's shape, and the
+# ladder's settle in seconds (SETTLE). Its body starts the four stand-ins, says what it started as one line of JSON, and
+# then ends its way: waits (and is ended from outside), stops at the Ctrl-C, raises, returns a status, holds a shield
+# across the Ctrl-C, waits on a call in a thread, holds the loop, or asks a question.
 RUN = r"""
 import asyncio, concurrent.futures, json, os, shutil, signal, subprocess, sys, termios, threading, time
-lib, jobs_dir, way, grace, folder, quiet, holds = sys.argv[1:8]
+lib, jobs_dir, way, grace, folder, quiet, holds, settle = sys.argv[1:9]
 sys.path.insert(0, lib)
 from pathlib import Path
 from claude_vm import proc, route, runs
 from claude_vm.runs import attached, children
 
 attached.STOP_GRACE = float(grace)
+attached.SETTLE = int(settle)
 folder = Path(folder)
 ENDS = "import time\nprint('ready', flush=True)\ntime.sleep(120)\n"
 IGNORES = (
@@ -929,6 +930,9 @@ LEFT_HELD = re.compile(rb'\{"held": \[[^\]]*\]\}')
 STOPPING = b"aw: stopping"
 # How long what a run started may take to be gone once the run has ended: a kill's own end, and its reaping.
 GONE = 3
+# The ladder's settle in every run of RUN, which the tests' bounds read: short, as the grace is given (A45); the
+# product's own is attached.SETTLE.
+SETTLE = 2
 # How far apart a closed window's two hangups come, the kernel's and the shell's (X37, section 5 item 3).
 HANGUPS_APART = 0.008
 
@@ -1028,7 +1032,8 @@ def _returned(out: Path) -> dict | None:
 
 
 def _argv(folder: Path, jobs_dir: Path, way: str, grace: float, quiet: bool = False) -> list[str]:
-    return [sys.executable, "-I", "-c", RUN, str(LIB), str(jobs_dir), way, str(grace), str(folder), "1" * quiet, HOLDS]
+    given = [str(LIB), str(jobs_dir), way, str(grace), str(folder), "1" * quiet, HOLDS, str(SETTLE)]
+    return [sys.executable, "-I", "-c", RUN, *given]
 
 
 def _env(home: Path, folder: Path, first_on_path: tuple[Path, ...] = ()) -> dict[str, str]:
@@ -1348,7 +1353,7 @@ def test_a_sigterm_after_a_ctrl_c_whose_body_has_returned_ends_the_run_as_that_s
         process.wait(timeout=60)
         took = time.monotonic() - sent
     # The recorder, which ends on neither, was killed SETTLE seconds after the SIGTERM, not at the Ctrl-C's grace.
-    assert took < attached.SETTLE + 2 < grace, took
+    assert took < SETTLE + 2 < grace, took
     assert process.returncode == -signal.SIGTERM
     assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
     assert {name for name, _ in _signals(tmp_path)} == {"SIGINT", "SIGTERM"}
@@ -1434,7 +1439,7 @@ def test_a_call_still_in_a_thread_holds_the_process_no_longer_than_the_ladder_ta
         process.wait(timeout=90)
         took = time.monotonic() - last
     # The call sleeps for ten minutes: the process waits for the grace where a Ctrl-C once is all, and a step's own end.
-    bound = (given.grace if given.sent == (signal.SIGINT,) else 0) + attached.SETTLE
+    bound = (given.grace if given.sent == (signal.SIGINT,) else 0) + SETTLE
     err = (tmp_path / "err").read_text()
     assert took < bound, (took, err)
     assert process.returncode == given.status, err
@@ -1475,8 +1480,10 @@ def test_a_sigterm_inside_an_import_of_what_the_handler_runs_ends_the_run(home, 
             preexec_fn=harness._default_signals,  # only signal, safe beside xdist's thread
         )
     try:
-        process.wait(timeout=2 * attached.SETTLE)
-    except subprocess.TimeoutExpired:
+        # The settle counted from the SIGTERM, not from the run's start, which a loaded worker may take seconds over.
+        _until(lambda: (tmp_path / "importing").is_file() or process.poll() is not None, "the run's own SIGTERM", 60)
+        process.wait(timeout=2 * SETTLE)
+    except (subprocess.TimeoutExpired, pytest.fail.Exception):
         harness._end(process)
         pytest.fail(f"the run never ended:\n{(tmp_path / 'err').read_text()}")
     finally:
@@ -1494,7 +1501,7 @@ def test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run(home, jobs
     with _run(home, tmp_path, jobs_dir, "unendable", 60) as (process, said):
         _until(lambda: (tmp_path / "calling").is_file(), "the body's call in a thread")
         os.kill(process.pid, signal.SIGTERM)
-        process.wait(timeout=2 * attached.SETTLE)
+        process.wait(timeout=2 * SETTLE)
     assert process.returncode == -signal.SIGTERM
     assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
     assert "aw: the run's tree could not be ended: RuntimeError: no tree" in (tmp_path / "err").read_text()
@@ -1611,7 +1618,7 @@ def test_the_close_runs_the_body_s_generators_unheld_and_for_settle_seconds_at_m
         process.wait(timeout=60)
         took = time.time() - began
     assert json.loads((tmp_path / "closed-mask").read_text()) == []
-    assert took < attached.SETTLE + 2, took
+    assert took < SETTLE + 2, took
     assert process.returncode == 0
     assert _ended_as(jobs_dir, said) == ("succeeded", 0, "done")
     err = (tmp_path / "err").read_text()
@@ -1845,7 +1852,7 @@ def test_work_that_will_not_take_its_cancel_gets_one_line_of_aw_s_own_and_no_rep
     assert process.returncode == 130
     assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
     err = (tmp_path / "err").read_text()
-    assert attached.LEFT.format(settle=attached.SETTLE) in err, err
+    assert attached.LEFT.format(settle=SETTLE) in err, err
     assert "Task was destroyed" not in err, err
 
 
