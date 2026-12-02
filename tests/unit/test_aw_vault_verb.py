@@ -622,11 +622,15 @@ def test_an_aw_killed_while_its_editor_is_open_leaves_no_plaintext_within_a_seco
             os.kill(int((own / "pid-0").read_text()), signal.SIGKILL)
 
 
-def test_a_folder_an_aw_killed_with_its_guard_left_is_deleted_by_the_next_vault(home, tmp_path) -> None:
-    """The fallback, for a guard killed too: each folder of an aw that is gone, the person's own at 0700, in the runtime
+def test_a_folder_an_aw_killed_with_its_guard_left_is_deleted_by_the_next_vault(
+    home, tmp_path, monkeypatch, capsys
+) -> None:
+    """The fallback, for a guard killed too: each folder of an aw that is gone, the person's own, in the runtime
     folder, in the memory-backed folder (SHM) and in the temporary folder alike, is deleted by the next aw vault and
-    said; one of a live process, or open to others, is kept. Every place is the test's own (the kit's runtime and shm),
-    and only the lines that name them are read: no test's sweep deletes or says anything of this machine's own."""
+    said, whatever its mode: one an orphaned editor made again on save at the person's umask (X46's 0775) holds every
+    secret as one aw left does, and its name and dead pid are what make it aw's. One of a live process, a link of that
+    name, and one of another account's are kept. Every place is the test's own (the kit's runtime and shm), and only
+    the lines that name them are read: no test's sweep deletes or says anything of this machine's own."""
     _fleet()
     dead = 999_999_999
     with pytest.raises(ProcessLookupError):
@@ -639,21 +643,36 @@ def test_a_folder_an_aw_killed_with_its_guard_left_is_deleted_by_the_next_vault(
         folder.chmod(0o700)
         (folder / "vault.yml").write_text(f"github_token: {GITHUB}\n")
         left.append(folder)
+    remade = _tmp(tmp_path) / f"aw-vault-{dead}-remade"
+    remade.mkdir()
+    remade.chmod(0o775)
+    (remade / "vault.yml").write_text(f"github_token: {GITHUB}\n")
+    left.append(remade)
     alive = runtime(home) / f"aw-vault-{os.getpid()}-alive"
-    alive.mkdir(mode=0o700)
-    alive.chmod(0o700)
-    open_to_others = _tmp(tmp_path) / f"aw-vault-{dead}-shared"
-    open_to_others.mkdir()
-    open_to_others.chmod(0o755)
+    alive.mkdir()
+    alive.chmod(0o755)
+    target = tmp_path / "linked"
+    target.mkdir()
+    target.chmod(0o755)
+    (target / "kept").write_text("kept\n")
+    link = runtime(home) / f"aw-vault-{dead}-link"
+    link.symlink_to(target, target_is_directory=True)
+    uid = os.getuid()
+    with monkeypatch.context() as other:
+        other.setattr(vault_verb, "_places", lambda: list(roots))
+        other.setattr(os, "getuid", lambda: uid + 1)
+        vault_verb.swept()
+    assert all(each.is_dir() for each in left) and capsys.readouterr() == ("", "")
     ran = run_aw("vault", "--list", home=home, env={"TMPDIR": str(_tmp(tmp_path))})
     assert ran.returncode == EXITS["done"], ran.stderr
     own = [line for line in ran.stderr.splitlines(keepends=True) if any(str(root) in line for root in roots)]
     assert own == [vault_verb.SWEPT.format(folder=each) + "\n" for each in left], ran.stderr
-    assert [each.name for each in runtime(home).iterdir()] == [alive.name]
+    assert sorted(each.name for each in runtime(home).iterdir()) == sorted([alive.name, link.name])
     assert [each.name for each in shm(home).iterdir()] == []
-    assert [each.name for each in _tmp(tmp_path).iterdir()] == [open_to_others.name]
+    assert [each.name for each in _tmp(tmp_path).iterdir()] == []
+    assert (target / "kept").read_text() == "kept\n"
     alive.rmdir()
-    open_to_others.rmdir()
+    link.unlink()
     _nothing_left(home, tmp_path)
 
 
