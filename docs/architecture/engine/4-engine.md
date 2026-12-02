@@ -556,7 +556,8 @@ members with one UUID, both; and a template.
   sentence, which names the line that deploys it on that host, and saying and passing a host that does not answer, or
   whose files say no client that can be made.
 - Whether a VM runs is read from its own endpoint, never a listing's status, the cluster's or a pool's, which lags a
-  run's own change. Its address is its guest agent's alone, on its own network card, through `pve/agent.py`'s
+  run's own change; where that read is refused or fails, it reads as not running, said (`Target.state_unread`). Its
+  address is its guest agent's alone, on its own network card, through `pve/agent.py`'s
   `address`, and held against every other running member the fleet owns, whether the read asked for it or not: one that
   reports the same is left without one, both said, so that a VM asked alone is never given its sibling's address; a
   token refused the agent's call ends the read at once.
@@ -1279,10 +1280,11 @@ there and y elsewhere, a Ctrl-C at the question ending the run (130). With no te
 with no one who can be given the code (no terminal that shows it, no caller's `show`, `login_desktop` off) not started;
 each said with its line. Its `attend` is that module's `attend` (16.10), handed the run that asks the eleventh's
 question and the pool for GitHub's ten (`counted`: every machine of the pool by name, its runner Target asked of the
-route one machine at a time, the sentence of why a running one has none (no address yet, the route's refusal), its
-`unread` sentence where its configuration or record was not read, since a member not read reads as stopped, `None` where
-it is stopped; a member the read left out by name (`Requested.left`) under its name and VMID, with the line that left it
-out where it runs; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
+route one machine at a time, the sentence of why a running one has none (no address yet, the route's refusal, no
+name), the sentence of why its configuration, record or state was not read (`unread`, `state_unread`), since a member
+not read reads as stopped, `None` where it is stopped; a member with no name, and one the read left out by name
+(`Requested.left`), under its name and VMID (`target.said`), each counted once, the line that left it out where it
+runs; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
 `providers` makes it with none. Its `after` runs configure's `github_projects` steps, gh's step and the clones
 (`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
 arrive in the same run with the token gh stored at the login; a failure is said with the
