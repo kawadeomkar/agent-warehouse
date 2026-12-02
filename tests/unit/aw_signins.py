@@ -6,12 +6,12 @@ fake_claude.sh and fake_gh.sh, sourced as they are, with their state files, whic
 - claude never ends at its input's end, only at SIGTERM (143), by its own outcome, or, so that a test that failed leaves
   none on a lane, 900 seconds (LONGEST) after its input's end (the seconds of a file fake-deadline, where there is one),
   logged "deadline", exit 1; prints the short page, then its prompt with no newline; with BROWSER set, listens on
-  127.0.0.1 for its callback and runs BROWSER with the full page, its input and output on /dev/null, so a page writer
-  reaches the channel only through its parent's own output (/proc/$PPID/fd/1); answers a code with no "#" on standard
-  error and waits again; refuses with "Couldn't log in: ..." and exit 1; and ends the attempt from its own callback,
-  never through its standard input, refusing one of another attempt's state or with no code as it refuses a code (the
-  strict side: X26 sent none). `--version` is 2.1.333's, or 2.1.296's under fake-2.1.296; fake-absent is the fake's, a
-  machine without Claude Code.
+  127.0.0.1 for its callback, with no lookup of the address's name, as Claude Code's own listener, and runs BROWSER with
+  the full page, its input and output on /dev/null, so a page writer reaches the channel only through its parent's own
+  output (/proc/$PPID/fd/1); answers a code with no "#" on standard error and waits again; refuses with "Couldn't log
+  in: ..." and exit 1; and ends the attempt from its own callback, never through its standard input, refusing one of
+  another attempt's state or with no code as it refuses a code (the strict side: X26 sent none). `--version` is
+  2.1.333's, or 2.1.296's under fake-2.1.296; fake-absent is the fake's, a machine without Claude Code.
 - gh prints every line of its device flow on standard error, an empty line first, and never reads its input; `auth
   logout` of a stored token with the `gho_` prefix, which the device flow gives, prints gh's revoke line and records it
   in calls.log, and with no login stored, or a --user that is not the stored login, it refuses in gh's words, exit 1.
@@ -26,6 +26,7 @@ import base64
 import http.server
 import os
 import signal
+import socketserver
 import subprocess
 import sys
 import threading
@@ -203,6 +204,13 @@ class _Listener(http.server.HTTPServer):
         super().__init__(("127.0.0.1", 0), _Callback)
         self.state, self.log, self.attempt = state, log, attempt
         self.outcome: str | None = None
+
+    def server_bind(self) -> None:
+        """Bound as Claude Code binds its callback's port, with no lookup of the address's name: http.server's own asks
+        socket.getfqdn, which on macOS's runner waits seconds on a reverse lookup of 127.0.0.1 before the listener
+        exists, and BROWSER runs after it (card F42; harness.FAKE_START keeps the fakes from it likewise)."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = str(self.server_address[0]), int(self.server_address[1])
 
 
 def _serve(listener: _Listener, home: Path, release: str) -> None:

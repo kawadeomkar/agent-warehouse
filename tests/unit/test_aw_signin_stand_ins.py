@@ -19,6 +19,7 @@ import http.client
 import os
 import re
 import signal
+import socket
 import sys
 import time
 import urllib.parse
@@ -337,6 +338,24 @@ def test_x26_s_wrapper_ends_the_stand_in_by_sigterm_which_it_logs(job, alpha, co
 
     asyncio.run(go())
     assert _log(folder(alpha))[-1] == "TERM"
+
+
+def test_claude_s_listener_binds_its_port_with_no_lookup_of_the_address_s_name(tmp_path, monkeypatch):
+    """http.server's bind asks socket.getfqdn for its address, which on macOS's runner waits seconds on a reverse lookup
+    of 127.0.0.1, and claude ran BROWSER after it, past WAIT, in every test of it there (card F42): the listener asks
+    none, as Claude Code's own does not."""
+
+    def asked(name: str = "") -> str:
+        raise AssertionError(f"the listener looked up {name!r}")
+
+    monkeypatch.setattr(socket, "getfqdn", asked)
+    listener = aw_signins._Listener(tmp_path, tmp_path / "calls.log", "attempt")
+    try:
+        host, port = listener.server_address[:2]
+        assert host == "127.0.0.1" and port > 0
+        assert (listener.server_name, listener.server_port) == (host, port)
+    finally:
+        listener.server_close()
 
 
 def test_claude_runs_browser_with_the_full_page_and_its_output_discarded(job, alpha, tmp_path):
