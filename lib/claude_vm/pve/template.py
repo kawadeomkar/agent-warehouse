@@ -347,10 +347,21 @@ class Base:
             line=Line("deploy", {"only": "template"}, host_flag=host_flag),
         )
 
-    def compared(self, outcome: str, **more: object) -> Compared:
-        """What the judgement found of this template: outcome, with more of Compared's fields."""
+    def compared(
+        self, outcome: str, *, differences: tuple[str, ...] = (), why: tuple[str, ...] = (), identity: str = ""
+    ) -> Compared:
+        """What the judgement found of this template: outcome, with the differences, why, and the identity judged."""
         return Compared(
-            outcome, self.name, self.template_id, self.node, self.pool, rebuild=self.rebuild, line=self.line, **more
+            outcome,
+            self.name,
+            self.template_id,
+            self.node,
+            self.pool,
+            differences=differences,
+            why=why,
+            rebuild=self.rebuild,
+            line=self.line,
+            identity=identity,
         )
 
     def refused(self, why: str, identity: str = "") -> Compared:

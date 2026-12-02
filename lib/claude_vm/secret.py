@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
+from typing import NoReturn, SupportsIndex
 
 # What a secret is shown as, wherever it is shown.
 MARK = "********"
@@ -89,10 +90,10 @@ class Secret:
         # Whatever the format asked for: an f-string's width or conversion never reaches the value.
         return MARK
 
-    def __reduce_ex__(self, protocol):
+    def __reduce_ex__(self, protocol: SupportsIndex) -> NoReturn:
         raise TypeError("a Secret is never pickled")
 
-    def __getstate__(self):
+    def __getstate__(self) -> NoReturn:
         raise TypeError("a Secret is never pickled")
 
     # One value that never changes: a copy is the same Secret, never one made through pickle's protocol, and a record
@@ -100,7 +101,7 @@ class Secret:
     def __copy__(self) -> Secret:
         return self
 
-    def __deepcopy__(self, memo) -> Secret:
+    def __deepcopy__(self, memo: dict[int, object]) -> Secret:
         return self
 
 

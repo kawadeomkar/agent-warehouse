@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from claude_vm.fleet.overrides import Value
     from claude_vm.guest.layer1 import Ended
-    from claude_vm.guest.layer2.step import Step
+    from claude_vm.guest.layer2.step import AnyStep
     from claude_vm.runs.job import Event, Job
     from claude_vm.ssh import runner
 
@@ -59,7 +59,7 @@ class Steps:
     play: Path
     tags: tuple[str, ...]
     parts: tuple[str, ...]
-    layer2: tuple[Step, ...]
+    layer2: tuple[AnyStep, ...]
 
 
 def build_steps() -> Steps:

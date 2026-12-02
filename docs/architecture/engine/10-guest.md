@@ -546,7 +546,10 @@ stage's step is keyed), a `part` (one of a configure's six), `probe(ctx)`, which
 `apply(ctx, state)`, which brings it from that state to its settings and says whether it changed anything (nothing
 where the state is what the settings name, so a second run applies nothing), and `difference(state)`, what `apply`
 would change, what it is about, as it is and as it would be, or none: what F21's `--check --diff` says, with no
-`apply`. A step that cannot go on raises `Failed` with its sentence. The `Context` is one machine's in one run: the job,
+`apply`. A step that cannot go on raises `Failed` with its sentence. A step is a `Step[S]`, `S` the state its probe
+returns and only its own `apply` and `difference` take; a list of steps of different states is one of `AnyStep`,
+`Step[Any]`, since Python has no type for a step of some state, and `run_steps` hands each state only from a step's
+probe to that step. The `Context` is one machine's in one run: the job,
 the route's `Target`, the key its events name it by, the settings by name, the environment of its children and the
 cancel flag, and the run's `Password` (`remote.Password`) where it holds one; `run` is the SSH runner's one bounded call
 on the machine, as its account or as root through its sudo by its path, as `remote.run_as_root` runs it, and `emit` one

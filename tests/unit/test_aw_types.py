@@ -20,7 +20,14 @@ from harness import repo_texts
 REPO = Path(__file__).resolve().parents[2]
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 PROGRAMS = ("tools/aw", "tools/aw-mcp", "tools/comments")
-REUSED = ("lib/claude_vm/store.py",)
+REUSED = (
+    "lib/claude_vm/store.py",
+    "lib/claude_vm/plugin.py",
+    "lib/claude_vm/catalogue.py",
+    "lib/claude_vm/wire.py",
+    "lib/claude_vm/openpgp.py",
+    "lib/claude_vm/proc.py",
+)
 HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
 KEYS = {
     "preset",
@@ -33,23 +40,7 @@ KEYS = {
 }
 EXEMPT = frozenset(
     {
-        "lib/claude_vm/engine/configure.py",
-        "lib/claude_vm/fleet/host_verb.py",
-        "lib/claude_vm/fleet/hosts.py",
         "lib/claude_vm/guest/helper/export.py",
-        "lib/claude_vm/pve/answers.py",
-        "lib/claude_vm/pve/client.py",
-        "lib/claude_vm/pve/commands.py",
-        "lib/claude_vm/pve/pin.py",
-        "lib/claude_vm/pve/record.py",
-        "lib/claude_vm/pve/template.py",
-        "lib/claude_vm/schema/check.py",
-        "lib/claude_vm/schema/printer.py",
-        "lib/claude_vm/secret.py",
-        "lib/claude_vm/ssh/connections.py",
-        "lib/claude_vm/ssh/runner.py",
-        "lib/claude_vm/vendors/proxy.py",
-        "lib/claude_vm/vendors/transport.py",
     }
 )
 
@@ -126,7 +117,14 @@ def test_the_reused_modules_that_pass_stay_held():
     held = _config()["project-includes"]
     assert set(REUSED) <= set(held), set(REUSED) - set(held)
     assert not set(REUSED) & set(_config()["project-excludes"])
-    assert {"lib/claude_vm/store.py"} <= set(REUSED)
+    assert {
+        "lib/claude_vm/store.py",
+        "lib/claude_vm/plugin.py",
+        "lib/claude_vm/catalogue.py",
+        "lib/claude_vm/wire.py",
+        "lib/claude_vm/openpgp.py",
+        "lib/claude_vm/proc.py",
+    } <= set(REUSED)
 
 
 def test_every_file_the_comment_rule_calls_new_is_one_pyrefly_reads():

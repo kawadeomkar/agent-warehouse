@@ -714,16 +714,15 @@ class Proxmox:
                 "a write of a VM's configuration sends the digest of the read it was made from, and this one had none:"
                 " nothing was sent"
             )
-        failure: ProxmoxError | None = None
         try:
             answer = self._deliver(method, path, query, form, deadline, agent)
         except Untrusted as error:
             failure = Unverified(error.reason, error.code, self._anchored, self._address)
         except PeerRefused:
             failure = Unverified("its SHA-256 fingerprint is not the one recorded for the host")
-        if failure is not None:
-            raise failure
-        return answer
+        else:
+            return answer
+        raise failure
 
     def _deliver(
         self,
@@ -933,21 +932,20 @@ class Proxmox:
         node, vmid = _node(node), _vmid(vmid)
         if deadline is not None:
             deadline = _seconds(deadline)
-        failure: ProxmoxError | None = None
         try:
             found = self._get(f"nodes/{node}/qemu/{vmid}/agent/network-get-interfaces", deadline=deadline, agent=True)
         except Refused as refused:
             if refused.status != REFUSED_STATUS:
                 raise
             if NO_AGENT.fullmatch(refused.reason.strip()):
-                failure = NoAgent(vmid)
+                failure: ProxmoxError = NoAgent(vmid)
             elif _stopped(refused.reason, vmid):
                 failure = NotRunning(vmid)
             else:
                 raise
-        if failure is not None:
-            raise failure
-        return answers.interfaces(found, node, vmid)
+        else:
+            return answers.interfaces(found, node, vmid)
+        raise failure
 
     # ------------------------------------------------------------------------------------------------ writes ----
 
@@ -1174,7 +1172,6 @@ class Proxmox:
             left = end - time.monotonic()
             if left <= 0:
                 raise TaskTimedOut(task, seconds)
-            late: TimedOut | None = None
             try:
                 status = answers.task_status(
                     self._get(f"nodes/{task.node}/tasks/{task.upid}/status", deadline=left), task.node, task.upid
@@ -1189,17 +1186,18 @@ class Proxmox:
                 if not isinstance(error, TimedOut):
                     raise
                 late = error
-            if late is not None:
-                if end - time.monotonic() > 0:
-                    raise late
-                raise TaskTimedOut(task, seconds)
-            if not status.running:
-                break
-            pause = max(0.0, min(next(pauses, POLLS[-1]), end - time.monotonic()))
-            if stop is None:
-                time.sleep(pause)
-            elif stop.wait(pause):
-                raise Stopped(task)
+            else:
+                if not status.running:
+                    break
+                pause = max(0.0, min(next(pauses, POLLS[-1]), end - time.monotonic()))
+                if stop is None:
+                    time.sleep(pause)
+                elif stop.wait(pause):
+                    raise Stopped(task)
+                continue
+            if end - time.monotonic() > 0:
+                raise late
+            raise TaskTimedOut(task, seconds)
         if status.ok:
             if not status.warnings:
                 return status

@@ -6,7 +6,6 @@ Control started after the last prompt, at once, on each machine signed in."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import cast
 
 from ..guest.layer2 import claude_settings, remote_control, step
 from ..guest.signin import claude
@@ -34,9 +33,9 @@ LATE = "{name} is signed in to Claude, but starting Remote Control failed: {why}
 ENDS = {"signed_in": login.SIGNED_IN, "failed": login.FAILED}
 
 
-def steps() -> tuple[step.Step, ...]:
+def steps() -> tuple[step.AnyStep, ...]:
     """The work a Claude sign-in leads to on its machine: Remote Control's step."""
-    return (cast("step.Step", remote_control.RemoteControl()),)
+    return (remote_control.RemoteControl(),)
 
 
 def _plain(value: object) -> str:

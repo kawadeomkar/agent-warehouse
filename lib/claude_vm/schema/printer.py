@@ -351,7 +351,7 @@ def _joined(words: list[tuple[str, bool]]) -> str:
     return " ".join(out)
 
 
-class _Fields(dict):
+class _Fields(dict[str, object]):
     """A sentence's fields, each filled when the sentence names it: a Line with the line printed for it, refused, since
     a sentence's lines are made from the values of a refused run or from none; the program with the program, quoted
     as a line's first word is; anything else as given."""

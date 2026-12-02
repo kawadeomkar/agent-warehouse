@@ -1452,12 +1452,13 @@ host's `group_vars/all/` come second, so they outrank the shared ones. Every pla
 host. `hosts/current` names the current host; `hosts/` is git-ignored and refused by `tests/check_no_local_files.sh`.
 
 - **One core, one adapter.** The rules are a core in `lib/claude_vm/hosts/` that reads and decides and never
-  writes: `layout.py` reads the files into `Host` records; `choose.py` answers which host a run is against, reading
-  no vault, no environment and no password script, and lists the hosts as `just host` shows them; `resolve.py` runs
-  every check a run's host must pass, in their order, the vault check among them (`vault_check`, a decision and the
-  key a check that passed is kept under), and `every`, each host as `just status` reads it; `setup.py` plans
-  `just init --host`, the switch and the removal; `model.py` holds the records, frozen and checked (§7.10). `tools/host`
-  is its one adapter: it reads the arguments into a `Request`, prints what the core decided - shell for a recipe to
+  writes: `layout.py` reads the files into `Host` records; `choose.py` answers which host a run is against, over any
+  layout that has what its `Layout` protocol names, reading no vault, no environment and no password script, and lists
+  the hosts as `just host` shows them; `resolve.py` runs every check a run's host must pass, in their order, the vault
+  check among them (`vault_check`, a decision and the key a check that passed is kept under), and `every`, each
+  host as `just status` reads it; `setup.py` plans `just init --host`, the switch and the removal; `model.py` holds the
+  records, frozen and checked (§7.10). `tools/host` is its one adapter: it reads the arguments into a `Request`,
+  prints what the core decided - shell for a recipe to
   `eval`, JSON, a table - and performs every write, `hosts/current` and `hosts/.checked.json` through `store.py` and
   a host's files `O_EXCL`. It says each note on standard error at one of three moments: a `--host` beside another
   host's VM as soon as the host is chosen, a vault nothing here opens when the check runs, the routing note last, once

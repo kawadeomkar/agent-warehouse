@@ -111,27 +111,16 @@ project-includes = [
     "tools/comments",
     # The modules the new engine reuses in place that pass the preset: a list that only grows.
     "lib/claude_vm/store.py",
+    "lib/claude_vm/plugin.py",
+    "lib/claude_vm/catalogue.py",
+    "lib/claude_vm/wire.py",
+    "lib/claude_vm/openpgp.py",
+    "lib/claude_vm/proc.py",
 ]
 # The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
 # that makes it pass. tests/unit/test_aw_types.py holds it.
 project-excludes = [
-    "lib/claude_vm/engine/configure.py",
-    "lib/claude_vm/fleet/host_verb.py",
-    "lib/claude_vm/fleet/hosts.py",
     "lib/claude_vm/guest/helper/export.py",
-    "lib/claude_vm/pve/answers.py",
-    "lib/claude_vm/pve/client.py",
-    "lib/claude_vm/pve/commands.py",
-    "lib/claude_vm/pve/pin.py",
-    "lib/claude_vm/pve/record.py",
-    "lib/claude_vm/pve/template.py",
-    "lib/claude_vm/schema/check.py",
-    "lib/claude_vm/schema/printer.py",
-    "lib/claude_vm/secret.py",
-    "lib/claude_vm/ssh/connections.py",
-    "lib/claude_vm/ssh/runner.py",
-    "lib/claude_vm/vendors/proxy.py",
-    "lib/claude_vm/vendors/transport.py",
 ]
 
 [tool.ruff]

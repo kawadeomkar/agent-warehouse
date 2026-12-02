@@ -271,7 +271,8 @@ it; and `made`, what this fleet made on the host, each by what it is, its ID and
 `administrator`), which a cleanup removes and nothing else. No field is one computer's: a key's path is the row
 `ssh_identity_file` in `client.yml`'s map `hosts`, and a setting given in `host.yml` is refused, saying where it is
 kept. `Layout(home)` is a second layout beside today's `hosts/layout.py`, with every method and attribute today's core
-uses of one, so `hosts/choose.py` and `hosts/model.py` read it as they stand: `hosts_rel` is `fleet/hosts`; a `Host`'s
+uses of one (`hosts/choose.py`'s `Layout` protocol names them), so `hosts/choose.py` and `hosts/model.py` read it as
+they stand: `hosts_rel` is `fleet/hosts`; a `Host`'s
 `local` is its resolved settings of scope `host`, from its own `settings.yml` and `client.yml`'s map for it over the
 table's defaults, which `defaults()` gives; its `first` marks the fleet's one host. The current host is `client.yml`'s
 `current_host`, this computer's own; with one host and none current a run reaches it, and with several and none current

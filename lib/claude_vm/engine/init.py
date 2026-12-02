@@ -1051,7 +1051,7 @@ def _yes_no() -> tuple[Choice, ...]:
 def _change(address: str, token_user: str, token_id: str, made: Sequence[hosts.Made]):
     """host.yml's change: the address and the token's user and ID, and what was made, by ID, beside what is recorded."""
 
-    def change(raw: dict[str, object]) -> None:
+    def change(raw: dict[object, object]) -> None:
         raw["address"] = address
         raw["token_user"] = token_user
         raw["token_id"] = token_id

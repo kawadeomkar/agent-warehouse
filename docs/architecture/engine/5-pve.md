@@ -43,7 +43,8 @@ it, or one that is not one as `openssl` prints it.
   vendors' `context` is - so that neither opens the file `SSLKEYLOGFILE` names, as the standard library's ready-made
   context does as it is made, with OpenSSL's header, unless Python ignores the environment: a path that cannot be
   opened would refuse the client, and a FIFO nobody reads would hold it. `context` sets `keylog_filename` to none on
-  both kinds too, so no key of the one connection that carries the token is ever written, however Python was started.
+  both kinds too, so no key of the one connection that carries the token is ever written, however Python was started
+  (typeshed declares it a `str`, which `ssl` takes `None` beside, so that line silences Pyrefly's `bad-assignment`).
   `transport(url, pin, proxy)` makes the one connection a token goes
 on, so `pin.py` alone hands the transport a check of the peer (`PEER_CHECKS`), and it touches neither `http.client` nor
 a socket. It reads no setting and no variable: the anchor's text, the fingerprint, `tls_ca_file` and the proxy, which

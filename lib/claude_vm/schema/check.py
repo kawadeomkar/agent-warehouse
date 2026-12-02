@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from typing import TypeGuard
 
 from claude_vm.schema import printer, rules
 from claude_vm.schema.patterns import form, full
@@ -182,8 +183,12 @@ def _words_type(verb: str, words: Words) -> str:
     return f"error: {command(verb)} takes its {words.name} as {what}"
 
 
-def _string(value: object) -> bool:
+def _string(value: object) -> TypeGuard[str]:
     return type(value) is str
+
+
+def _strings(value: object) -> TypeGuard[list[str]]:
+    return type(value) is list and all(_string(item) for item in value)
 
 
 def _option(verb: str, option: Option, value: object) -> str | None:
@@ -196,7 +201,7 @@ def _option(verb: str, option: Option, value: object) -> str | None:
             return _wrong_type(verb, option)
         return _too_many(verb, option) if value > VERBOSITY_MOST else None
     if kind == "repeatable":
-        if type(value) is not list or not all(_string(item) for item in value):
+        if not _strings(value):
             return _wrong_type(verb, option)
         items = value
     else:
@@ -216,10 +221,10 @@ def _words(verb: str, words: Words, value: object) -> str | None:
     """The sentence that refuses a verb's words by their type or their pattern, or None where they hold. Their number is
     held after the rules (_number), which say today's sentence for more than one where today's has one."""
     if words.plural:
-        if type(value) is not list or not all(_string(item) for item in value):
+        if not _strings(value):
             return _words_type(verb, words)
         items = value
-    elif type(value) is list and len(value) > 1 and all(_string(item) for item in value):
+    elif _strings(value) and len(value) > 1:
         # More than one where one is taken: the parser hands them on as a list, as JSON would give them.
         items = value
     elif _string(value):
