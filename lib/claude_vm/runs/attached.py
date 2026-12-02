@@ -98,6 +98,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
+from claude_vm.runs.whole import HOLD
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 from claude_vm.text import plain_text
@@ -196,19 +197,23 @@ class _Threads(ThreadPoolExecutor):
     @override
     def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
         future: Future[T] = Future()
-        with self._guard:
-            if self._shut:
-                raise RuntimeError("cannot schedule new futures after shutdown")
-            thread = threading.Thread(
-                target=self._call, args=(future, fn, args, kwargs), name=f"{THREADS}-{next(self._numbers)}", daemon=True
-            )
-            self._calling.add(thread)
-        try:
-            thread.start()
-        except BaseException:
+        with HOLD:  # §16.8
             with self._guard:
-                self._calling.discard(thread)
-            raise
+                if self._shut:
+                    raise RuntimeError("cannot schedule new futures after shutdown")
+                thread = threading.Thread(
+                    target=self._call,
+                    args=(future, fn, args, kwargs),
+                    name=f"{THREADS}-{next(self._numbers)}",
+                    daemon=True,
+                )
+                self._calling.add(thread)
+            try:
+                thread.start()
+            except BaseException:
+                with self._guard:
+                    self._calling.discard(thread)
+                raise
         return future
 
     def _call[T](
@@ -590,7 +595,7 @@ class _Ladder:
             return
         # Only out of the loop: anywhere else the run's own code is about to take note of the end.
         if self.loop.is_running():
-            raise Abandoned(signum)
+            HOLD.end_at_once(Abandoned(signum))
 
     # The hold of the terminal (tui/live_region.py) leaves this handler in place: it throws the keys typed away itself.
     setattr(signalled, live_region.DISCARDS, True)
@@ -615,14 +620,16 @@ class _Ladder:
         handed another thread still runs here, only taking note meanwhile, so that no end begins inside another half
         way. Once the outermost hold ends, each signal noted is handled as it came. Never around the loop: a body's code
         run inside a hold, and what it started, would take the interrupts blocked."""
-        held = signal.pthread_sigmask(signal.SIG_BLOCK, TAKEN)
         self.holding += 1
+        held = None
         try:
+            held = signal.pthread_sigmask(signal.SIG_BLOCK, TAKEN)
             yield
         finally:
             try:
-                # One blocked meanwhile reaches the handler here, which still only takes note.
-                signal.pthread_sigmask(signal.SIG_SETMASK, held)
+                if held is not None:
+                    # One blocked meanwhile reaches the handler here, which still only takes note.
+                    signal.pthread_sigmask(signal.SIG_SETMASK, held)
             finally:
                 self.holding -= 1
             self._take_noted()
@@ -862,11 +869,16 @@ class _Ladder:
                 self.loop.run_until_complete(task)
                 return
             except (KeyboardInterrupt, SystemExit):
-                if self.loop.is_running():
-                    # §16.8
-                    self.loop._run_forever_cleanup()  # pyrefly: ignore[missing-attribute]
+                self._unmark()
                 if task.done():
                     task = self.loop.create_task(make())
+
+    def _unmark(self) -> None:
+        """A loop a raise left marked running closed as its own run_forever closes it, its stale mark alone: no frame of
+        the loop is live where this is called."""
+        if self.loop.is_running():
+            # §16.8
+            self.loop._run_forever_cleanup()  # pyrefly: ignore[missing-attribute]
 
     def _left(self) -> None:
         """The body's work still pending once settled - one that would not take its cancel - said in a line of aw's
@@ -932,6 +944,8 @@ class _Ladder:
         and asyncio's report of it goes to the loop's handler (_unsaid)."""
         import asyncio
 
+        # test: tests/unit/test_aw_attached.py::test_a_second_end_at_once_in_the_drive_still_ends_the_run
+        self._unmark()
         with contextlib.suppress(Exception):
             closing = self.loop.create_task(self.loop.shutdown_asyncgens())
             self.loop.run_until_complete(asyncio.wait({closing}, timeout=SETTLE))
@@ -975,46 +989,50 @@ class _Ladder:
         unraisable = sys.unraisablehook
         sys.unraisablehook = _dropping(unraisable)
         try:
-            for signum in TAKEN:
-                # One ignored on the way in - nohup's SIGHUP, or SIGINT for a job a shell started with & - stays so.
-                if signal.getsignal(signum) != signal.SIG_IGN:
-                    previous[signum] = signal.signal(signum, self.signalled)
-            if mask is not None:
-                # runs.run held the signals off from before the job was made: one that came meanwhile is the
-                # handler's now, and from here every one is.
-                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-            if limit:
-                # Counted on the loop's clock, the monotonic one, from here.
-                self.limit = limit
-                self.loop.call_later(limit, self._own, self.at_the_limit, "stop at the limit")
-            self._drive(self.until_done)
-            self._drive(self.settle)
-            self._left()
-        finally:
-            self.closing = True
             try:
-                # A call in a thread still waiting stops at its next look.
-                self.ctx.stopping.set()
-                # The loop's last runs, unheld: what of the body's runs there (a task left pending, a generator's
-                # close) runs with no signal blocked, as everything it starts does, and a signal meanwhile is the
-                # handler's at once, which from here only ends the tree and takes note of what to die of (closing).
-                self._unwatch()
-                self._close_loop()
-                # The record held as a read of the table is: a signal meanwhile, in whichever thread, is noted, then
-                # handled once the record is written, which takes note of what to die of.
-                with self._held():
-                    outcome, status, why, error = self.outcome()
-                    try:
-                        self._end(outcome, status, why)
-                    finally:
-                        # After the run's last words, which its end said (the summary, NEXT STEPS).
-                        _put_back(found, outcome == "cancelled" or self.interrupts > 0)
+                for signum in TAKEN:
+                    # One ignored on the way in - nohup's SIGHUP, or SIGINT for a job a shell started with & - stays so.
+                    if signal.getsignal(signum) != signal.SIG_IGN:
+                        previous[signum] = signal.signal(signum, self.signalled)
+                if mask is not None:
+                    # runs.run held the signals off from before the job was made: one that came meanwhile is the
+                    # handler's now, and from here every one is.
+                    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+                if limit:
+                    # Counted on the loop's clock, the monotonic one, from here.
+                    self.limit = limit
+                    self.loop.call_later(limit, self._own, self.at_the_limit, "stop at the limit")
+                self._drive(self.until_done)
+                self._drive(self.settle)
+                self._left()
             finally:
-                # Then the handlers the run found are put back.
-                for signum, handler in previous.items():
-                    # None: a handler no Python installed, which leaves its default to put back.
-                    signal.signal(signum, signal.SIG_DFL if handler is None else handler)
-                sys.unraisablehook = unraisable
+                self.closing = True
+                try:
+                    # A call in a thread still waiting stops at its next look.
+                    self.ctx.stopping.set()
+                    # The loop's last runs, unheld: what of the body's runs there (a task left pending, a generator's
+                    # close) runs with no signal blocked, as everything it starts does, and a signal meanwhile is the
+                    # handler's at once, which from here only ends the tree and takes note of what to die of (closing).
+                    self._unwatch()
+                    self._close_loop()
+                    # The record held as a read of the table is: a signal meanwhile, in whichever thread, is noted, then
+                    # handled once the record is written, which takes note of what to die of.
+                    with self._held():
+                        outcome, status, why, error = self.outcome()
+                        try:
+                            self._end(outcome, status, why)
+                        finally:
+                            # After the run's last words, which its end said (the summary, NEXT STEPS).
+                            _put_back(found, outcome == "cancelled" or self.interrupts > 0)
+                finally:
+                    # Then the handlers the run found are put back.
+                    for signum, handler in previous.items():
+                        # None: a handler no Python installed, which leaves its default to put back.
+                        signal.signal(signum, signal.SIG_DFL if handler is None else handler)
+                    sys.unraisablehook = unraisable
+        except Abandoned:
+            # test: tests/unit/test_aw_attached.py::test_a_second_end_at_once_in_the_drive_still_ends_the_run
+            pass
         if self.dies_of is not None:
             _die_of(self.dies_of)
             return 128 + self.dies_of

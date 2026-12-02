@@ -667,13 +667,35 @@ left - a task destroyed pending, a callback a cut left half done, a body's own c
 run's text log takes them once there is one). An error of the ladder's own callbacks, a Ctrl-C's stop, the grace's end
 or the wake, is never handed it: each says its own at once, in one line of `aw`'s own. Work that will not take its
 cancel, still pending once the run has settled, gets one line of `aw`'s own. CPython skips the `finally` around a
-`while` loop when a signal's handler raises at the loop's backward jump (on 3.14 for a loop that ends `if ...: break`,
-asyncio's `run_forever` among them; on 3.13 for `while <condition>:`), so an `Abandoned` raised there left the loop
+loop when a signal's handler raises at the loop's backward jump (on 3.14 for a loop, a `for` as a `while`, whose body
+ends in an `if`, the jump from its false branch, asyncio's `run_forever` among them; on 3.13 for `while <condition>:`
+too), so an `Abandoned` raised there left the loop
 marked running, its close skipped: the drive's next `run_until_complete` was refused ("This event loop is already
 running"), then the loop's close, and the run exited 1 with no summary and no end in its record, a Ctrl-Z there
 followed by `kill %1` or a `Ctrl-\` there among the ways in (C45). So the drive (`_drive`) closes a loop a raise left
 marked running as `run_forever` would have (`_run_forever_cleanup`) before it runs it again;
 `tests/unit/test_aw_attached.py`'s ways out of a run hold it with a `run_forever` whose close a raise skips.
+
+**An end at once in the run's thread.** The ladder raises its `Abandoned` wherever the run's thread is when its handler
+runs, and on 3.14 a `with` calls its `__enter__` at a point where Python runs one, before the `with`'s exit is armed
+(3.13's `BEFORE_WITH` has no such point): a lock taken there was never given back, its next take waited for good, and a
+second Ctrl-C there left the run hung, its terminal raw and no end in its record (`TextLog._write`, a record write's
+short lock, a section). So the run's thread takes every lock of its own inside the hold (`runs/whole.py`): the ladder's
+handler hands its `Abandoned` to `HOLD.end_at_once`, which raises it at once outside a hold and inside one keeps it for
+the outermost hold's end, once what the hold holds is let go; a hold in another thread holds nothing, since no handler
+runs there. The text log's lock, a call's hand-over to its thread (`_Threads.submit`'s guard and count), a short lock
+(its in-process lock, its file's descriptor and `flock`, through the caller's whole `with`), and a section's entry and
+its descriptor's open and `flock` are taken so; a section gives all back with no call before the descriptor's
+`os.close`, deletions and tests alone, where Python runs no handler, its entry one of this process's in `_ENTERED` by
+its file's real path. The ladder's own hold counts itself before it blocks the signals and puts the mask back before it
+counts itself out. The terminal's hold (`tui/live_region.py`'s `uninterrupted`) notes each handler before it swaps it,
+in a loop that ends in no `if`, and puts them back in a loop run again while one is left. A second end at once while
+the drive closes the loop is taken as the first is: the close closes a loop a raise left marked running before it
+closes it, and the run is recorded and said whatever ends its drive. `tests/unit/test_aw_whole.py` raises in each of
+these at each point where Python runs a handler, one point a call (`tests/unit/raises.py`), and holds that nothing is
+left held, the mask and the handlers put back, and the raise come out; `tests/unit/test_aw_attached.py` holds it at a
+pseudo-terminal with, for each lock, a stand-in whose `__enter__` takes it and then sends the second Ctrl-C, and with a
+SIGTERM in the drive's close of a loop left marked running.
 
 `tests/unit/test_aw_attached.py` holds it, with runs in child processes whose bodies start four stand-in Ansible
 children (one that ends on SIGINT, one that ignores it, one with a grandchild in a session of its own, one that records
