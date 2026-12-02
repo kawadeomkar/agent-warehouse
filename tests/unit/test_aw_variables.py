@@ -209,7 +209,9 @@ def test_write_refuses_a_name_that_is_no_role_variable_s(made, name) -> None:
     assert _written(_vars(made).parent) == []
 
 
-@pytest.mark.parametrize("name", sorted(variables.FIXED))
+# Two names, one of each kind; FIXED's names themselves are held, in this file, by
+# test_the_fixed_names_are_the_locked_ansible_core_s_magic_variables_and_reserved_names
+@pytest.mark.parametrize("name", ["aw_name", "hostvars"])
 def test_write_and_held_refuse_each_name_ansible_gives_the_play_or_the_inventory_the_machine(
     made, tmp_path, name
 ) -> None:

@@ -757,7 +757,9 @@ def test_ctrl_c_stops_the_follow_with_130_and_the_job_runs_on(home, jobs_dir, ru
     assert process.wait(timeout=60) == 0
 
 
-@pytest.mark.parametrize("word", ["3f9a0c1e", "3F9A0C1E7B2D4A58", "3f9a0c1e7b2d4a581", "3f9a0c1e7b2d4a5g", "../x"])
+# One case through tools/aw; the job ID pattern's own values are held in-process by
+# test: tests/unit/test_aw_schema.py::test_a_pattern_refuses_a_value_today_s_refuses
+@pytest.mark.parametrize("word", ["../x"])
 def test_logs_refuses_an_id_that_is_not_sixteen_hex_digits(home, word) -> None:
     for words in (("logs", word), ("logs", word, "--follow")):
         ran = run_aw(*words, home=home)
