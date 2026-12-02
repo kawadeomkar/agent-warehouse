@@ -1035,7 +1035,7 @@ def test_asyncio_s_watcher_reaps_on_a_thread_of_its_own_or_holds_the_loop_at_a_s
         (False, _ThreadedChildWatcher, False),
     ],
 )
-def test_start_makes_the_loop_s_watcher_its_own_only_where_asyncio_s_holds_the_loop_at_a_stop(
+def test_watching_makes_the_loop_s_watcher_its_own_only_where_asyncio_s_holds_the_loop_at_a_stop(
     holds, found, replaced, monkeypatch
 ) -> None:
     """watching makes a loop's watcher a StopTakingWatcher where HOLDS_THE_LOOP_AT_A_STOP (macOS with 3.14.7 to 3.14.9)
@@ -1051,6 +1051,85 @@ def test_start_makes_the_loop_s_watcher_its_own_only_where_asyncio_s_holds_the_l
     assert replaced or after is before
     children.watching(loop)  # type: ignore[arg-type]
     assert getattr(loop, "_watcher", None) is after
+
+
+def test_start_makes_asyncio_s_threaded_watcher_a_stop_taking_one_where_it_would_hold_the_loop(
+    made, monkeypatch
+) -> None:
+    """children.start, where HOLDS_THE_LOOP_AT_A_STOP and the running loop's watcher is asyncio's own
+    _ThreadedChildWatcher, as on macOS with 3.14.7 to 3.14.9: the loop's watcher is then a StopTakingWatcher, and the
+    child is waited on by its thread, aw-waitid-<pid>; on every system whose loop keeps a watcher of its own, 3.14 on
+    (card C48)."""
+    monkeypatch.setattr(children, "HOLDS_THE_LOOP_AT_A_STOP", True)
+    seen: dict = {}
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        if not hasattr(loop, "_watcher"):
+            seen["no watcher of the loop's own"] = True
+            return
+        from asyncio import unix_events
+
+        loop._watcher = unix_events._ThreadedChildWatcher()  # type: ignore[attr-defined]
+        argv = [sys.executable, "-I", "-c", WAITS]
+        process = await children.start(
+            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        try:
+            seen["watcher"] = type(loop._watcher).__name__  # type: ignore[attr-defined]
+            names = [one.name for one in threading.enumerate()]
+            seen["waited by"] = [name for name in names if name == f"aw-waitid-{process.pid}"]
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            seen["killed"] = await asyncio.wait_for(process.wait(), 30)
+        seen["pid"] = process.pid
+
+    asyncio.run(run())
+    if seen.get("no watcher of the loop's own"):
+        pytest.skip("the loop keeps no watcher of its own: 3.13's is the policy's")
+    pid = seen.pop("pid")
+    assert seen == {
+        "watcher": "StopTakingWatcher",
+        "waited by": [f"aw-waitid-{pid}"],
+        "killed": -signal.SIGKILL,
+    }, {**seen, **_where()}
+
+
+def test_the_stop_taking_watcher_takes_a_stop_that_wakes_it_once_and_hands_the_loop_one_reap(monkeypatch) -> None:
+    """StopTakingWatcher._wait, os.waitid faked as macOS gives it: the wait for the end (WEXITED | WNOWAIT) is woken by
+    a stop until the stop is taken (WSTOPPED | WCONTINUED | WNOHANG), then by the exit. The stop is taken once, between
+    the two waits, and the loop is handed the reap once; a watcher that never takes the stop would spin, its thread
+    woken by the same stop again and again (card C48)."""
+    pid = 4_194_304
+    real = os.waitid
+    asked: list[int] = []
+    stopped = [True]
+    end = os.WEXITED | os.WNOWAIT
+    take = os.WSTOPPED | os.WCONTINUED | os.WNOHANG
+
+    def waitid(idtype: int, ident: int, options: int) -> object:
+        if ident != pid:
+            return real(idtype, ident, options)
+        asked.append(options)
+        if len(asked) > 8:
+            raise ChildProcessError(errno.ECHILD, "the fake's bound: the watcher went on waiting")
+        if options == end:
+            return types.SimpleNamespace(si_pid=pid, si_code=os.CLD_STOPPED if stopped[0] else os.CLD_EXITED)
+        assert options == take, f"waitid asked with {options:#x}"
+        was, stopped[0] = stopped[0], False
+        return types.SimpleNamespace(si_pid=pid, si_code=os.CLD_STOPPED) if was else None
+
+    monkeypatch.setattr(os, "waitid", waitid)
+    handed: list[tuple[object, ...]] = []
+    loop = types.SimpleNamespace(call_soon_threadsafe=lambda *each: handed.append(each))
+
+    def callback(*_: object) -> None:
+        pass
+
+    children.StopTakingWatcher()._wait(loop, pid, callback, ("transport",))  # type: ignore[arg-type]
+    assert asked == [end, take, end]
+    assert handed == [(children.StopTakingWatcher._reap, pid, callback, ("transport",))]
 
 
 def test_the_stop_taking_watcher_hands_the_loop_each_end_and_no_stop_holds_it(made) -> None:
