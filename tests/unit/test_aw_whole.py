@@ -5,8 +5,9 @@ runs/textlog.py, runs/locks.py, runs/attached.py and tui/live_region.py's uninte
 Each op here is called once for each point where Python takes a signal, with an end at once raised at that point
 (tests/unit/raises.py) as the ladder's handler raises one: through the hold, which keeps it for the hold's end. After
 each, nothing is left held: the text log's lock, a short lock's in-process lock and its file's descriptor, a section's
-entry and descriptor, the executor's guard and its calls, the ladder's mask and depth, and the handlers the terminal's
-hold swapped; and an end at once raised at a point is raised by the op, never swallowed. On CPython 3.14 a `with` calls
+entry and descriptor, a shared entry counted into another task's hold (which it leaves as it was), the executor's guard
+and its calls, the ladder's mask and depth, and the handlers the terminal's hold swapped; and an end at once raised at a
+point is raised by the op, never swallowed. On CPython 3.14 a `with` calls
 `__enter__` at a point before its exit is armed (review 224's offset 114 of TextLog._write): each test of a lock fails
 there with its hold taken out, and the terminal's hold's at its swap's jump back, where 3.14 leaves the try.
 """
@@ -33,6 +34,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.tui import live_region
 
 NEXTID = lock_sets.section_name(lock_sets.NEXTID, "pve")
+TEMPLATE = lock_sets.section_name(lock_sets.TEMPLATE, "pve")
 # How long a lock let go is waited for by a second taker before the test fails: far past any take.
 FREE = 5
 
@@ -177,6 +179,45 @@ def test_a_raise_at_any_point_of_a_section_leaves_nothing_held(made) -> None:
         raised += call.where is not None
     assert raised > 1
     assert _goes_through(op)
+
+
+# A raise between contextlib's `anext(gen)` and its await leaves that step unawaited, the section not yet begun.
+@pytest.mark.filterwarnings("ignore:coroutine method 'asend' of 'section' was never awaited:RuntimeWarning")
+def test_a_raise_at_any_point_of_a_shared_entry_counted_in_leaves_the_first_s_hold_as_it_was(made) -> None:
+    ctx = SimpleNamespace(job=made, emit=made.emit, cancelled=asyncio.Event())
+    path = locks._folder(locks._state_of(made)) / TEMPLATE
+    key = os.path.realpath(path)
+    before = dict(locks.locks_held())
+    entered, leave = threading.Event(), threading.Event()
+
+    async def first() -> None:
+        async with locks.section(ctx, TEMPLATE, shared=True):  # type: ignore[arg-type]
+            entered.set()
+            await asyncio.to_thread(leave.wait)
+
+    async def entering() -> None:
+        async with locks.section(ctx, TEMPLATE, shared=True):  # type: ignore[arg-type]
+            pass
+
+    def op() -> None:
+        asyncio.run(entering())
+
+    holder = threading.Thread(target=asyncio.run, args=(first(),), daemon=True)
+    holder.start()
+    try:
+        assert entered.wait(FREE)
+        held, entry = dict(locks.locks_held()), locks._ENTERED[key]
+        raised = 0
+        for call in _calls(op, locks, contextlib, entering):
+            assert locks.locks_held() == held and locks._ENTERED == {key: entry} and entry.count == 1, call
+            assert len(_descriptors_of(path)) == 1, call
+            raised += call.where is not None
+        assert raised > 1
+        assert _goes_through(op)
+    finally:
+        leave.set()
+        holder.join(FREE)
+    assert locks.locks_held() == before and locks._ENTERED == {} and _descriptors_of(path) == []
 
 
 def test_a_raise_at_any_point_of_a_call_s_hand_over_to_its_thread_leaves_nothing_held() -> None:
