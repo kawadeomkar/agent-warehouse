@@ -426,12 +426,12 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
     linux, macos = matrix["os"]
     assert linux == JOBS["unit"]["runs-on"], matrix["os"]
     assert MACOS_BY_VERSION.fullmatch(macos), macos
-    # Its limit by the row's system: 45 minutes on macOS, whose runner's 3 CPUs took 38 over the suite in X57's run,
-    # and 30 on Ubuntu, where it takes about 22; never one number for both.
+    # Its limit by the row's system: 60 minutes on macOS, where the job took 35 to 37 at 33c37b2d, and 40 on Ubuntu,
+    # where it took about 22; never one number for both.
     limit = LIMIT_BY_SYSTEM.fullmatch(str(engine["timeout-minutes"]))
     assert limit, engine["timeout-minutes"]
     minutes = {system: int(limit[1] if system.startswith("macos-") else limit[2]) for system in matrix["os"]}
-    assert minutes == {linux: 30, macos: 45}, minutes
+    assert minutes == {linux: 40, macos: 60}, minutes
     # Each step as the unit job's: its checkout, the setup action given the matrix's Python, then the suite; before
     # it, on Linux, the image of the guest helper's floor pulled, so that its test runs there and is not skipped (the
     # test never pulls; macOS's runner has no docker).
