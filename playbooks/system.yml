@@ -5,8 +5,8 @@
 # opening tasks of the guest play today's product runs: the wait, the base's check by raw, the facts, cloud-init's
 # wait and root's temporary directory, copied here as they stand (tests/unit/test_aw_layer1_play.py holds the two
 # equal). Then Tailscale's package, where it is the VPN, by the role's entry system under the tag tailscale, and never
-# in an image. Nothing here prompts, reports or calls a vendor: the sign-ins, layer 2 and the VPN's join are the
-# engine's own.
+# in an image. Under the tag image alone, an image's part instead: the image entries of common and dev_tools. Nothing
+# here prompts, reports or calls a vendor: the sign-ins, layer 2 and the VPN's join are the engine's own.
 #
 # Every task this play reaches calls a state module of ansible.builtin, or is a command, shell or raw with its reason
 # listed (tests/unit/test_aw_layer1_ratchet.py), so that the product needs no Galaxy collection.
@@ -267,3 +267,18 @@
         name: tailscale
         tasks_from: system
       tags: [tailscale]
+
+    # An image's part of the system layer (engine.md §16.10, "An image"), run under the tag image alone and never in a
+    # converge (never): the image entries of common and dev_tools as they stand, each imported so that the tag reaches
+    # every task it includes. Claude Code's install is layer 2's; the VPN and the editors' needs are in no image.
+    - name: Put common's part of an image on the machine
+      ansible.builtin.import_role:
+        name: common
+        tasks_from: image
+      tags: [image, never]
+
+    - name: Put dev_tools' part of an image on the machine
+      ansible.builtin.import_role:
+        name: dev_tools
+        tasks_from: image
+      tags: [image, never]

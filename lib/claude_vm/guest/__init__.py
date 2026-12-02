@@ -12,11 +12,14 @@ is given, every string marked unsafe, and events.py hands what its callback writ
 the one play the child runs, playbooks/system.yml, and its parts, and writes its variables, refusing what the engine
 cannot serve yet; wiring.py makes those variables for one machine from the settings alone, by a table of each role
 variable's source. keys.py takes one of a person's keys off a machine's account by its fingerprint, through a one-task
-play of its own, plays/remove_key.yml, which layer 1's child runs; adding keys is the system play's alone. bundle.py
+play of its own, plays/remove_key.yml, which layer 1's child runs; adding keys is the system play's alone. image.py
+declares what a golden image carries: the steps of its build (the system play under the tag image, then Claude Code's
+install), the generalise play, playbooks/generalize.yml, and the key it is selected by. bundle.py
 makes the helper's one script, of helper/'s files and the probe's, which a machine's python3 runs from its standard
 input; remote.py sends it and reads a verb's answer back, bounded and typed, the one way a program reaches a machine;
 and states.py makes the probe's answer the states layer 2 and status decide from, today's found.py's, with npm.py's read
 of npm's list where Claude Code's method is npm. layer2/ is layer 2: one shape for a step, the runner of a machine's
-steps, and its first step, Claude Code installed (layer2/claude_install.py). Imported by engine/; nothing of today's
-product imports it.
+steps, and its first step, Claude Code installed (layer2/claude_install.py). export.py saves what of a machine's Claude
+Code sessions exists only there: the helper's list, the machine's tar, a bounded receiver here. Imported by engine/;
+nothing of today's product imports it.
 """

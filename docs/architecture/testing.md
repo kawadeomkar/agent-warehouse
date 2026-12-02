@@ -891,7 +891,12 @@ not name put on the account, one commented out too and two lines of the second w
 listed key, are kept by a third converge that changes nothing; then `molecule/system/remove_key.py` takes the first off
 through `guest/keys.py`'s `remove` whole, its two roads to the machine that need an SSH server swapped for the
 container's (the keys file read by `docker exec` as the account, and layer 1's child given its test-only connection as
-the account), and every other line, the file's mode and the listed key stay.
+the account), and every other line, the file's mode and the listed key stay. Last, `verify.yml` builds an image's system
+layer on the container ([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An image"): a
+login of each kind the scrub deletes (a gh login it refuses, as `molecule/image/` holds) and a host key put there,
+`molecule/system/image_build.py` runs the system play under the tag `image` and then `image.generalize` whole, told the
+machine is a container and its run given the test-only docker connection as `remove_key.py` gives `keys.remove`'s, and
+no host key, no login and no identity is left.
 
 The `provision` scenario's checks are four files `verify.yml` imports in turn: `seeds.yml`, the fixtures
 below; `fleet.yml`, discovery, `just status`, the playbooks where they must refuse or report, `destroy.yml` and

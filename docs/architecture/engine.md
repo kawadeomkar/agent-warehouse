@@ -700,7 +700,8 @@ and only when it dispatches a verb that changes something. No client imports it.
 
 **A VM's record: `record.py`.** What the engine keeps of a VM is one record in its notes in Proxmox, where the VM cannot
 write: what it is of (`vm`, `build`, `golden` or `template`), the SMBIOS UUID it was written for, the name the run asked
-for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, its own list of
+for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, `keyed` once its
+SSH host key was filed (after which no run takes one at first use again), its own list of
 repositories, the size it was created with, a template's build, the digest of its image, a template's image's URL and
 the packages put into that image, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
 whether an agent's run made it, and the run on it now (`job`). `Record` is a frozen dataclass over those fields, each
@@ -1336,7 +1337,10 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   first configure, with no key filed under its identity, `Route.first_use` gives the connection of its own that takes
   the key into a fresh scratch file in the run's directory, tried again with the same `Target` while its `sshd` comes
   up; the key is read back (`hostkeys.taken`) and filed under the identity (`hostkeys.file`, which refuses a second
-  one), and only then is the machine's master made sure of (`Route.ensure`).
+  one), the record then made `keyed`, and only then is the machine's master made sure of (`Route.ensure`). A `keyed`
+  VM with no key filed is never taken at first use again: whatever answers at its address would be trusted, so the step
+  fails with `layer1.REKEY`, which says how to file its key knowingly from the VM's own console (and so does a
+  configure's `key_filed`); it never says a key was taken where it took none.
 
 A step that fails fails its VM alone, said; the run then exits 2 (`EXITS`' `failed`). A step a stop ended ends its VM
 stopped (`cancelled` in the job's record, the stage it reached kept), never failed, and so does a wait of the run's own
@@ -1421,15 +1425,24 @@ without the fake, the names' validator, the question's words and what takes it, 
 **A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
 the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
 `--only`, is the same run. A configure asks for parts, today's six (`rules.CONFIGURE_ROLES`), every one where `--tags`
-names none. The system play runs the three of layer 1 (`system.PARTS`); `claude_code`, `github_projects` and
-`tailscale` are layer 2's (card G9): until then a `--tags` that names one is refused before anything is read, naming
-G9, and a configure with no `--tags` runs the three and says by name that the other three were not run. The record's
-stage becomes `finished` only where one configure ran all six (`stage_after`), so a VM stays `unfinished` until G9; the
+names none, in today's order. The system play runs the three of layer 1 (`SYSTEM_PARTS`); then layer 2's steps
+(`configure.layer_2`, §16.10) of `claude_code` (Claude Code's install, its settings, Remote Control) and of
+`github_projects` (gh's sign-in, the clones), a failed step the VM's own failure; then `tailscale`, last: the system
+play's part `tailscale` where `vpn` is `tailscale`, which installs the package, and the step `vpn-join`. Tailscale's
+failure, its package's or its join's, is never the VM's undoing: the home, the record and the alias go on, and it is said
+(matter `tailscale`, its line `aw deploy <name> --tags tailscale`) once the alias is written, or once the home, the
+record or the alias failed after it, the VM's outcome carrying it either way (`Configured.late`) so that the run exits
+2. With `vpn` not `tailscale`, the package is not run and the step only
+says the Tailscale this project installed is left as it is, where its marker is found. The record's stage becomes
+`finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`: Tailscale's
+plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
+login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. The
 converged digest stays empty, and so unwritten, until F28. Before anything reaches a VM the run reads the fleet by a
 changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out and said
 where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, under a
 task group. Then for each VM, each step an event of the run, declared as configure's (`DECLARED`: start, reach, key
-taken off, system layer, home), and layer 1's own events lines of that machine's work:
+taken off, system layer, layer 2's steps, Tailscale's package and its join, home, alias), and layer 1's own events lines
+of that machine's work:
 
 - **Provisioned and running.** A VM whose record is not provisioned fails, naming the provision line. A stopped one is
   said and left, never waited on, unless the plan starts it (`start`, which only the whole chain, G10, gives: `deploy`
@@ -1443,8 +1456,10 @@ taken off, system layer, home), and layer 1's own events lines of that machine's
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
   each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
 - **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
-  child's `--tags`) and written in the run's directory through `system.variables`, held to every secret the run holds
-  (each host's token, the console password), which layer 1 also strikes from what it says. A failed task fails the VM
+  child's `--tags`) and written in the run's directory through `system.variables`, held to every secret of the vault's
+  the run opened (`Configuring.secrets`: each host's token, the console password and each secret the vault holds for
+  the whole fleet, `Host.secrets`). Each of them joins the run's redaction list as the VM's configure begins,
+  whatever parts it runs, so that layer 1 and every step are struck of them. A failed task fails the VM
   with the task named, the machine's name in place of its identity; cloud-init's own failure (`CLOUD_INIT_TASK`) is
   said in this engine's lines, `aw destroy` and the provision and configure lines with
   `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`; a VM layer 1 could not reach,
@@ -1460,15 +1475,21 @@ taken off, system layer, home), and layer 1's own events lines of that machine's
 - **The home.** The VM user's real home is read from the password database through the runner (`getent passwd`) and
   the workspace made from it as every reader makes it (`sessions.projects_dir`): each VM's outcome (`Configured`)
   carries both only where it succeeded, for G8's alias.
-- **The record**, written through its Owned only where the stage changed; otherwise nothing is sent.
+- **Layer 2.** Each part's steps run by `step.run_steps` on a `Context` of the VM's own: the run's values, a default
+  made from the machine's name worked out for it, the vault's secrets for the fleet, and what the run sets (the VM's
+  name, the host's flag, `tailscale_joined_before` from the record's `joined`, `vm_repos` from its repositories); `sudo`
+  by its path (`SUDO`).
+- **The record**, written through its Owned only where the stage, `keyed` or `joined` changed; otherwise nothing is
+  sent. **The alias** then, where `claude_ssh_config` is on (`aliases.one`, under `Rules.of` for the names given): a VM
+  it was not written for fails, naming why.
 
 A step that fails fails its VM alone, and the run exits 2; a route that cannot be used stops it. The interpreter and
 `sudo` are named by their paths in what layer 1 generates, and nothing here passes an option that could change them,
 nor a test's connection. `tests/unit/test_aw_configure.py` holds it against the fake and the stand-in machines, each VM
 made first by `--only provision`: a stopped VM left and never reached, a VM with no key filed refused before any
-connection, a part of layer 2 refused naming G9, a VM the fleet may not change refused or left out; then in the test's
+connection, a VM the fleet may not change refused or left out; then in the test's
 process, the system play swapped for a play of one task a part over F3's test-only local connection, which the test
-alone hands layer 1: the three parts run and the VM left `unfinished` with layer 2's named and nothing written, every
+alone hands layer 1, and layer 2's steps none: the three parts run and the VM made `finished` in one write, every
 connection by its identity, strict, with the person's `vm_ssh_options`; `--tags common` alone, and `--tags` with no
 names reaching every VM; a failed task, cloud-init's, a planted callback, the run's secrets struck; a stopped VM
 started where the plan says, a stop during its agent's wait ending it `cancelled` at `configure`, and a task that
@@ -1476,7 +1497,12 @@ failed as the stop came drawn and ended `failed`, its step with it; through the 
 at a terminal with the play swapped the same way (`aw_kit.Layer1`), a Ctrl-C in the middle of a task of the child
 ending the run 130 with the system layer drawn stopped and nothing drawn failed; and, over the stand-in's real
 connection, a configure through the stand-in hop, and a hop
-refused that stops before the VM.
+refused that stops before the VM. `tests/unit/test_aw_configure_parts.py` holds layer 2's parts the same way, the
+steps of `claude_code` and `github_projects` stand-ins of the test's own and Tailscale's join the real step on the
+stand-in's `tailscale`: every part in today's order, `finished`, `keyed` and `joined` in the fake's notes and the alias
+written; a second configure changing nothing and writing nothing; Tailscale's failure, its package's or its join's, said
+with its line and the VM still `finished` and aliased; `vpn` none running neither; `--tags` naming layer 2's parts
+alone; a failed step of Claude Code's failing the VM before the rest.
 
 **The aliases: `aliases.py`.** `aw deploy --only ssh-config` gives each VM named, or every VM of the pool the fleet
 owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse.conf` under the run's home,
@@ -2224,12 +2250,13 @@ run ends its child's group too.
   nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, as under today's Ansible. A caller whose command
   changes something bounds it on the machine (`timeout`) or reads its state again.
 
-**A held child.** The sign-ins hold their own `ssh` children, and so does a helper call where `sudo` is handed a
-password (§16.10). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
+**A held child.** The sign-ins hold their own `ssh` children, and so do a helper call where `sudo` is handed a
+password and a save's `tar` (§16.10). `hold(job, target, command, env, started, deadline, limits)` starts the same command line the same
 way and returns a `Held`: `send(line)` writes one line to the child's open standard input, a `Secret` revealed only
 there; `write(data)` writes bytes as they are, never a `Secret` or text, what follows a line once the child has
 answered it; `lines()` yields what the child prints while it runs, a line at a time
-under the same bounds; `close()` closes its standard input; `end()` ends its group, `SIGTERM` and then `SIGKILL`;
+under the same bounds; `read(size)` gives at most that many bytes of an output that is no lines, a tar stream, as
+they come, its caller's bounds holding it, and is never mixed with `lines()`; `close()` closes its standard input; `end()` ends its group, `SIGTERM` and then `SIGKILL`;
 `result()` reads what is left and says how it ended. Its deadline is the caller's; the run's end ends every held child
 through the registry of `children.py`. `forward(job, target, specs, env, started, deadline=)` is a held `ssh` with
 each `-L` the caller gives, `ExitOnForwardFailure=yes`, `ClearAllForwardings=no` and `AddressFamily=any` (each loopback
@@ -4086,7 +4113,8 @@ dropped, never executed or said back: the mark's line is the whole of a line, an
 its end. What comes after the script is the verb's own standard input, which it reads on from where the bootstrap
 stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error and exit
 status 2, nothing executed. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
-`clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, below; each script packs
+`clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
+(`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below; each script packs
 its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files), so that the probe's,
 which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
 refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
@@ -4173,6 +4201,49 @@ end among them, and cut by the bound five bytes in, in no field of an outcome, o
 folder, a `.bashrc` that prints, the states equal to `found.py`'s records of today's probe on the same machine, and a
 layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
 
+**A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
+saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
+`just destroy`; when and around what it runs is the destroy's (card G13). It is run as the machine's account, never
+through `sudo`, so a machine whose sudo asks a password is still saved. First the helper's verb `export`, asked
+`manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
+`~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
+Claude Code, its branch, whether it holds a message, whether the manifest records it and it is still as written) and
+each auto memory folder: today's `playbooks/library/claude_sessions_info.py`'s read, in one process (that module reads
+a large set in forked parts, the same values), its utilities copied from `playbooks/module_utils/agent_warehouse.py`
+and held equal to it, so the export's script carries nothing that starts a program. `sessions.claude_sessions_saved`,
+today's, chooses from it; nothing chosen, nothing is made. Then the machine's own `tar` sends exactly those names
+(`TAR`: `tar -cf - -C .claude/projects --null -T -`, in the account's home, where `sshd` starts a command, the names
+on its standard input, each `./` first and ended by a NUL), a held `ssh` child (§16.6) whose output is read as bytes,
+and `receive` unpacks it into `<folder>/projects/`, 0700, beside which `sessions.json` is written, 0600, as today's:
+the machine, its host, the note, the newest version, each session with the `claude --resume` that continues it here,
+and the memory folders. The machines are the Debian family, whose GNU tar is what today's save meets; whatever sends,
+the receiver's bounds are what keep the computer safe. `unpack` is `playbooks/library/claude_sessions_fetch.py`'s,
+copied out of its module shell, its bounds and words unchanged: plain files and folders alone, at the names asked for
+or inside a folder among them, never through a link (`O_NOFOLLOW`, a folder that is there must be one), never outside
+the folder; no part of a name that starts with a dot (a `.git` planted in a memory folder would be read by a git run
+inside it), holds a control character, passes 255 bytes or is `HEAD` in any case (a bare repository to git, whose
+config a git run there reads), and no path deeper than 16; `destroy_sessions_max_size` of files, twice that and 64
+MiB of stream, 200000 entries, kept by no list (`tarfile` keeps every entry it reads, and `members` is cleared), a
+header that is no entry's own (a pax header, a GNU long name) of 1 MiB at most, refused in `tarfile`'s own
+`_proc_member` before it is read whole into memory, and no such header after another but GNU tar's one long name and
+one long link (`tarfile` reads a chain of them by recursion, each level holding its header: 300 pax headers of 1 MiB
+held about 1 GiB before their `RecursionError`), no global header (its records go on every entry after it, a copy each)
+and no sparse file (its map is as long as the sender makes it). A name past what this computer's file
+system takes is left out, not the save failed; at most 50 entries left out are named, each by its first 200
+characters, plain. What follows the archive's end is read to the stream's end, 1 MiB at most, so that `ssh` never
+writes to a pipe already closed, and a stream that stops part way through a block is no whole archive. The stream is
+read by a thread (`asyncio.to_thread`), since `tarfile` reads as a file is read, each read the loop's own (`_Pulled`),
+within 300 seconds of silence and 3600 in all, so a machine that sends a block and stops ends the save and never holds
+the run. Past any bound the save fails whole, what arrived before kept and said; so do an entry asked for that did not
+arrive (GNU tar exits 2 for a name it cannot find and sends the rest), an exit of tar's but 0 and 1 (1, a file that
+changed as it was read, still sent), and ssh's own 255 ("its ssh exited 255"). `save` answers `Saved` (what was
+saved, the files and the entries left out, the list's own refused among them) or `NotSaved` (why, and whether the
+machine was reached for its list), and the receiver's own error is `Failed`, never one of `tarfile`'s, some of which
+its reader takes for the archive's end, nor any other error of reading the stream: a pax header's sparse number that
+is no number is `tarfile`'s `ValueError`, said as "what came back is not a whole archive (unread: ValueError)", the
+error's own words, which hold the machine's text, left out. `tests/unit/test_aw_export.py` holds it on F30's stand-in homes, with the machine's own `tar` and with
+a stand-in `tar` that sends what a machine could make up, and gives today's module and the copy the same streams.
+
 **Layer 1's child.** `lib/claude_vm/guest/layer1.py`'s `run` converges one machine with one `ansible-playbook`, started
 through `children.start` as an `ansible` child of the run, in a session of its own and in the run's directory (`start`'s
 `cwd`), never the caller's working folder, where Ansible looks for a task file too: it has no terminal, a terminal's
@@ -4232,7 +4303,7 @@ Ansible's own ssh connection gave the stand-in `ssh` held by this computer's `ss
 them, a key alone among them, and scans that the argument list never holds `key=value` after `-e` and that no product
 code passes the test-only connection or its folder of collections.
 
-**The system play.** `playbooks/system.yml` is layer 1's one play: one play over the one host of the inventory the
+**The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
 today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
 arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
@@ -4619,13 +4690,13 @@ is the role's entry `system` (`roles/tailscale/tasks/system.yml`, imported by `p
 `tailscale`, never in an image): `ownership.yml`, then `install.yml` where `tailscale_wanted` and the Tailscale is the
 role's (none there, or the one its marker marks), the log switch's drop-in before the package; nothing else of the
 role, no 1.x move. Its variables are the four of that entry alone (`wiring.ENTRY`), `tailscale_wanted` a `chosen`
-source, whether `vpn` is `tailscale`, as today's wiring makes it. A configure leaves the part to G9, which runs it with
-the join (`configure.SYSTEM_PARTS`). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
+source, whether `vpn` is `tailscale`, as today's wiring makes it. A configure runs the part last, apart from
+`configure.SYSTEM_PARTS`, just before the join (§16.4). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
 `connect.yml`, `settings.yml` and `report.yml` in plain code. Its probe reads as root what dpkg says, the role's
 markers `tailscale-installed` and `tailscale-joined` (the node key of the login it made) and a Tailscale outside dpkg,
 then `tailscale status --json` a second apart until it is neither `NoState` nor `Starting`, for 30 seconds at most, and
 `tailscale debug prefs` where it runs. `decide(found, wanted)` holds the rules: the key is sent only from a settled
-`NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (G1's `joined`, which G9 hands the
+`NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (G1's `joined`, which configure hands the
 step as `tailscale_joined_before`, a setting it requires: a run that hands none fails by name before the machine is
 read), under a method that takes it and never an OAuth client's secret with no tags; under
 the method key, a VM that had a login and has none fails, naming why; a Tailscale or a login the role did not make is
@@ -4637,7 +4708,7 @@ its standard input alone, sent once; the state is read again, settled, and the m
 (the node key, `pending` for a join whose `--timeout` ran out, which `tailscaled` goes on with, none after a refusal,
 which is a report), each marker written from its command's standard input into a file beside it and then renamed.
 After an `up` that ends `Unreachable` the key is never sent again in the run: a login read again is recorded, none fails the step, and the next run decides from a settled state. The step's `seen` says, by the
-machine, whether its Tailscale has had a login, which G9 writes into the VM's record. Off, `vpn` not `tailscale`, is
+machine, whether its Tailscale has had a login, which configure writes into the VM's record (§16.4). Off, `vpn` not `tailscale`, is
 left as it is: the markers alone are read, nothing is logged out and no package removed. The key joins the run's
 redaction list before anything is read, since a machine's words may echo it, and is read in `_key` alone. The step's
 report is `lib/claude_vm/status/lines.py`'s `tailscale_report` line, what `aw status` says of the VPN too; it imports
@@ -4678,6 +4749,40 @@ half cannot be read, one named with a token `keys.py` does not expand, or a `pkc
 cannot list, refuses the key too. `deploy` refuses a listed key, and one the run's own environment offers, before the
 run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
 another computer.
+
+**An image.** What a golden image carries is declared once, in `lib/claude_vm/guest/image.py`. `build_steps()` names
+what runs against a build machine, in its order: the system play under the tag `image` (`image.TAG`), which imports the
+`image` entries of `common` and `dev_tools` as they stand (`roles/common/tasks/image.yml`,
+`roles/dev_tools/tasks/image.yml`), each tagged `[image, never]` so that no converge runs either and the tag reaches
+every task they include, after the play's opening tasks, which run under any tag; then layer 2's `claude-install`, the
+one way Claude Code is installed. Nothing else is in an image: not the VPN (Tailscale's part is its own tag), not the
+editors' needs (`vscode_server`'s role runs under its own), not a login, a `ciuser` or anything read from one machine.
+Its play variables are written by `image.variables(path, settings, secrets=...)`: `wiring.role_variables` of the two
+roles, made with a fixed name in place of a machine's and every variable made from that name left out, so the variables
+file holds no machine's name, through `system.variables`, whose refusals hold. `generalize(job, target, ...)` makes the
+machine one of no one by today's scrub, `playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
+temporary directory by a play of its own, `playbooks/generalize.yml`, run through `layer1.run` once the steps have run,
+so that the image play's handlers have run before the host keys go: its variables are the account whose home it scrubs
+(`vm_user`, the route's account) and, where the caller says the machine is a container (`container=True`, the system
+scenario's), the scrub's switch for one; its commands are on the ratchet's list with their reasons, as the system play's
+are, and it fails (`image.Failed`) unless it ran whole, said by the last failing task's own words as the job heard them
+(its message, else what it printed), since the child's own output is its events and may be empty. The key an image is
+selected by, `key(settings, secrets=...)`, hashes what the steps run (`image.files()`): every file the parts' image
+entries reach, by `golden.reached`, and the scrub, `golden.py`'s own walk with `lib/claude_vm/golden.py` unchanged; the
+generalise play and each tasks file it or the image mode imports; the system play's image mode as parsed
+(`image_mode()`: its variables, its opening tasks and the tasks tagged `image`, so that a change to the converge alone
+leaves the key); and the source of every layer-2 step `build_steps` names. No file of today's `claude_code` role is read
+but its argument specs' `image_options` names, since no step of an image runs one: `golden.toolchain_digest`, which
+walks it, is today's alone. The options are each baked role's `image_options` names, as the steps are given them
+(`common` and `dev_tools` from the image's variables, an option set nowhere given its role's default, so an option set
+to its default gives the image left alone and its key; `claude_code`'s from the settings, else the install step's
+defaults, its user `vm_user`), so two builds of the same settings give one key and a changed option, role file, scrub or
+install step another. A secret the run opened, held in an option, refuses the key by the option's name
+(`image.Refused`), struck and never revealed: an image is every clone's. Card E18's build runs the steps on a build VM
+and makes the golden's key with `golden.golden_key` from this digest, its build and its base; a clone of a golden is
+configured in full, and nothing skips on an image's say-so. `tests/unit/test_aw_image.py` holds it, and the system
+scenario builds an image's layer 1 and generalises a container last
+([§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
 
 **How the engine's tests reach a machine.** A test of the new engine reaches no real machine: it reaches a stand-in,
 a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner (§16.6) as it reaches a
