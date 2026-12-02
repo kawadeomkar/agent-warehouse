@@ -73,6 +73,8 @@ THREADED_PATCH = {
     "version": "3.14.10",
     "variant": "freethreaded",
 }
+# A patch installed elsewhere, which uv python find does not name.
+OTHER_PATCH = {**INSTALLED_PATCH, "key": "cpython-3.14.6-linux-x86_64-gnu", "version": "3.14.6", "path": "/elsewhere"}
 PATCH_KNOWN = "Python 3.14.7, built 2026-09-29; this uv knows 3.14.9, built 2026-10-21: aw install upgrades it."
 PATCH_NEWEST = "Python 3.14.7, built 2026-09-29: the newest this uv knows; a newer uv may know a newer patch."
 
@@ -1151,7 +1153,7 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
     folder = _uv(tmp_path)
     found = folder / "uv-python" / "cpython-3.14-linux-x86_64-gnu" / "bin" / "python3.14"
     (folder / "newest.json").write_text(
-        json.dumps([THREADED_PATCH, {**INSTALLED_PATCH, "path": str(found.relative_to(folder))}])
+        json.dumps([THREADED_PATCH, OTHER_PATCH, {**INSTALLED_PATCH, "path": str(found.relative_to(folder))}])
     )
     empty = tmp_path / "no-uv"
     empty.mkdir()
