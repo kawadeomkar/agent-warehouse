@@ -59,10 +59,11 @@ CANARY = "unit-test-aw-ssh-runner-secret"
 BYTES = runner.Limits(line=64, most=256, seconds=30, silent=30, said=64)
 SILENCE = runner.Limits(seconds=30, silent=1)
 DEADLINE = runner.Limits(seconds=3, silent=None)
-# The leader's state as the second signal goes (_state): exited and not yet reaped, but on macOS under Python 3.13,
-# where _caught does not look (its child watcher reaps on a thread of its own) and the signal always goes after the
-# reap under the fallback's checks (§16.6). One state per system, never either: a look that found nothing would pass.
-SECOND = "reaped" if sys.platform == "darwin" and sys.version_info < (3, 14) else "exited"
+# The leader's state as the second signal goes (_state): exited and not yet reaped, but where asyncio's child watcher
+# reaps on a thread of its own (children.reaps_in_a_thread), where _caught does not look and the signal always goes
+# after the reap under the fallback's checks (§16.6). One state per system, never either: a look that found nothing
+# would pass.
+SECOND = "reaped" if children.reaps_in_a_thread(sys.platform, sys.version_info[:3]) else "exited"
 # A forward's deadline on a stand-in machine, and the time within which nothing of it is left: well within the deadline,
 # so that a far end that waits for its deadline is told from one that ends with its run.
 FAR = 60
@@ -1287,8 +1288,9 @@ def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is
     tmp_path, stand_in, made, monkeypatch
 ) -> None:
     """The first signal to the group reaches its leader alone, as macOS's killpg can miss a child forked while it goes
-    out: the group is signalled again at its leader's exit, before its reap (on macOS under Python 3.13, where _caught
-    does not look, always after it under the fallback's checks: SECOND), and the child left in it ends."""
+    out: the group is signalled again at its leader's exit, before its reap (where asyncio's watcher reaps on a thread
+    of its own and _caught does not look, always after it under the fallback's checks: SECOND), and the child left in
+    it ends."""
     marker, leaders = _marker(), []
     missed, sent = _missing_the_first(monkeypatch, leaders)
 
@@ -1454,14 +1456,26 @@ def test_a_group_is_signalled_again_before_its_ssh_s_reap_or_after_it_only_where
 
 @pytest.mark.parametrize(
     ("platform", "version", "looks"),
-    [("darwin", (3, 13, 9), False), ("darwin", (3, 14, 0), True), ("linux", (3, 13, 9), True)],
+    [
+        ("darwin", (3, 13, 17), False),
+        ("darwin", (3, 14, 6), False),
+        ("darwin", (3, 14, 7), True),
+        ("darwin", (3, 14, 9), True),
+        ("darwin", (3, 14, 10), True),
+        ("linux", (3, 13, 17), True),
+        ("linux", (3, 14, 6), True),
+        ("linux", (3, 14, 7), True),
+        ("linux", (3, 14, 9), True),
+        ("linux", (3, 14, 10), True),
+    ],
 )
-def test_the_look_before_the_reap_is_never_taken_on_macos_under_python_3_13(
+def test_the_look_before_the_reap_is_never_taken_where_asyncio_s_watcher_reaps_on_a_thread_of_its_own(
     monkeypatch, platform, version, looks
 ) -> None:
-    """Python 3.13's watcher on macOS reaps on a thread of its own, so a look there finds the ssh exited or reaped by
-    the scheduler's timing and could be reaped between the look and the signal: _caught takes none, and the second
-    signal goes after the reap alone; where the loop reaps, it looks."""
+    """macOS's threaded watcher before 3.14.7 reaps on a thread of its own, so a look there finds the ssh exited or
+    reaped by the scheduler's timing and could be reaped between the look and the signal: _caught takes none, and the
+    second signal goes after the reap alone; where the loop reaps (Linux's pidfd watcher, macOS's from 3.14.7), it
+    looks."""
     looked, sent = [], []
 
     def waitid(idtype: int, pid: int, options: int):
