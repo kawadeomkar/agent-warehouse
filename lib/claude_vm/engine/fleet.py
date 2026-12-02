@@ -199,7 +199,8 @@ class Requested:
     """What requested found: the targets, in the pool's order, each with its Owned where the read was a changing one;
     the names a deploy would create, which no member carries; every line said and passed (a member left out and why, an
     address two report, a host that did not answer, the outside not looked at), in order; and whether a VM of each name
-    to create was looked for outside the pool; and the name of every member of the pool the read listed (names)."""
+    to create was looked for outside the pool; the name of every member of the pool the read listed (names); and each
+    member a read with no names left out, with the line that says why (left)."""
 
     targets: tuple[Target, ...]
     new: tuple[str, ...] = ()
@@ -207,6 +208,7 @@ class Requested:
     outside: bool = True
     names: tuple[str, ...] = ()
     lost: tuple[Lost, ...] = ()
+    left: tuple[tuple[Target, str], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -645,23 +647,28 @@ def _named_after_a_host(host: Host, targets: Sequence[Target]) -> tuple[list[Tar
 
 def _every(
     host: Host, everyone: Sequence[Target], change: bool, unrecorded: bool = False
-) -> tuple[list[Target], list[str]]:
+) -> tuple[list[Target], list[str], list[tuple[Target, str]]]:
     """Every VM of the pool but the templates, with no names given: one named after a host, one whose name another
-    member carries, and, for a changing run, one the run may not change, each left out and said."""
-    candidates, lines = _named_after_a_host(host, [target for target in everyone if not target.template])
+    member carries, and, for a changing run, one the run may not change, each left out and said, and given with the
+    line that says it."""
+    machines = [target for target in everyone if not target.template]
+    candidates, lines = _named_after_a_host(host, machines)
+    left = [(target, lines[0]) for target in machines if target not in candidates]
     counts = Counter(target.name for target in candidates if target.name)
     twice = sorted({target.name for target in candidates if counts[target.name] > 1}, key=str.lower)
     if twice:
-        candidates = [target for target in candidates if target.name not in twice]
         lines.append(
             f"Left out: {', '.join(twice)}, each the name of more than one VM of the pool {host.pool}, and a VM is"
             " found by its name. Rename one of each in Proxmox."
         )
+        left += [(target, lines[-1]) for target in candidates if target.name in twice]
+        candidates = [target for target in candidates if target.name not in twice]
     if change:
         for target in [target for target in candidates if refusal(target, unrecorded=unrecorded)]:
             candidates.remove(target)
             lines.append(f"Left out: {refusal(target, unrecorded=unrecorded)}.")
-    return candidates, lines
+            left.append((target, lines[-1]))
+    return candidates, lines, left
 
 
 def _by_name(
@@ -887,10 +894,11 @@ def requested(
                 raise Refused(sentence(rule))
         everyone = _members(host, pool)
         new: list[str] = []
+        left: list[tuple[Target, str]] = []
         if chosen:
             targets, new = _by_name(host, everyone, chosen, create)
         else:
-            targets, lines = _every(host, everyone, change, unrecorded)
+            targets, lines, left = _every(host, everyone, change, unrecorded)
         if change:
             targets = [
                 _kept(
@@ -928,4 +936,4 @@ def requested(
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
     listed = tuple(each.name for each in everyone if each.name)
-    return Requested(addressed, tuple(new), tuple(lines), outside, listed, waiting)
+    return Requested(addressed, tuple(new), tuple(lines), outside, listed, waiting, tuple(left))

@@ -144,8 +144,9 @@ class GitHub:
 
     async def counted(self) -> Mapping[str, runner.Target | str | None]:
         """Every machine of the pool by name, as GitHub's count takes it: its runner Target asked of the route one
-        machine at a time, the sentence of why a running one has none (no address yet, the route's refusal), None
-        where it is stopped; read once a run, {} with no host."""
+        machine at a time, the sentence of why a running one has none (no address yet, the route's refusal), its
+        unread sentence where it was not read, None where it is stopped; a member the read left out under its
+        target.said, its line where it runs; read once a run, {} with no host."""
         import asyncio
 
         if self.pool is not None:
@@ -156,7 +157,9 @@ class GitHub:
         requested = await asyncio.to_thread(fleet.requested, host, (), change=False)
         pool: dict[str, runner.Target | str | None] = {}
         for each in requested.targets:
-            if not each.running:
+            if each.unread:
+                pool[each.name] = each.unread
+            elif not each.running:
                 pool[each.name] = None
             elif not each.address:
                 values = {
@@ -172,6 +175,8 @@ class GitHub:
                     raise
                 except routes.Refused as refused:
                     pool[each.name] = refused.sentence
+        for each, why in requested.left:
+            pool[each.said] = each.unread or (why if each.running else None)
         self.pool = pool
         return pool
 
