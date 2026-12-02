@@ -584,7 +584,9 @@ makes a missing folder on save (vim's `:w ++p`, Emacs's offer to create the dire
 secret, back into a folder of that name at the person's umask (0775 in experiment 46), and the next `aw vault` deletes
 that one too, and says so. The
 document as left is held in memory meanwhile, where a Ctrl-\ at the verb's own questions (`[Y/n]` and the hidden read)
-is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. Each
+is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. The
+answer's read waits on the terminal and on the signals' wakeup (`_line`), so a Ctrl-C or a Ctrl-\ that comes as the
+read begins, whose handler Python would otherwise run only once the read returned, ends it at once. Each
 line is a name, a colon and its value, the text after the colon without the spaces around it, as `settings edit` reads
 its lines; an empty value or a line taken out takes that secret out. A line that is no `name: value`, a name the
 document does not hold (said by its line alone, since the text before a colon may be part of a password pasted there), a
