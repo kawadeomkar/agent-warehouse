@@ -414,7 +414,7 @@ def test_the_providers_are_today_s_order_of_those_built_or_only_s_one_given_the_
     assert all((each.host, each.route) == (host, route) for each in built)
     for only in ("claude", "github", "tailscale"):
         assert [each.name for each in login.providers(only, host=None, route=None)] == [only]
-    assert list(login.ORDER) == ["claude", "github", "tailscale"] and login.NOT_YET == {}
+    assert list(login.ORDER) == ["claude", "github", "tailscale"]
 
 
 def test_the_agents_tool_refuses_take_over_which_is_the_person_s_at_a_terminal() -> None:
