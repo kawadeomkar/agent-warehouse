@@ -1,0 +1,407 @@
+"""GitHub in the sign-in queue, lib/claude_vm/engine/signin_github.py (card G12a; docs/architecture/engine.md §16.4).
+
+It carries test_sign_in_plays.py's GitHub cases, which stays as it is: the device flow decided machine by machine from
+that machine's own Claude sign-in (skipped: held back, said with the line that starts it; answered or not asked:
+started, or asked first with github_login_auto_start off), a run with no terminal asking nothing and starting nothing,
+its line kept, and the work after the sign-in, gh's step and the clones, run after the last prompt for every machine
+signed in, its failure raised inside deploy too. The decisions are held in process (decided, attend's ways with F18's
+attend stood in, the pool counted for GitHub's ten); the queue with two device flows on F30's stand-in machines, F38's
+gh and the fake GitHub API; and `aw login delta echo --only github` at a terminal walks two stand-in VMs through the
+fake's device flow, each cloning its private repository after.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import shutil
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import test_aw_clones
+import test_aw_login
+from aw_kit import aw_at_a_terminal
+from aw_machine import SSH_FOLDER, Machine, filed, machine, ssh_stand_in, target
+from aw_signins import DEVICE_CODE
+from harness import REPO
+from test_aw_clones import _settings as clone_settings
+from test_aw_clones import _there
+from test_aw_configure import _provisioned
+from test_aw_destroy import CSI, WINDOW
+
+from claude_vm.engine import configure, login, routes, signin_github
+from claude_vm.fleet import paths
+from claude_vm.guest.layer2 import step
+from claude_vm.guest.layer2.clones import Clones
+from claude_vm.guest.layer2.github import GitHubAuth
+from claude_vm.guest.signin import github as device
+from claude_vm.runs import ask
+from claude_vm.runs import job as jobs
+
+api = test_aw_clones.api
+made = test_aw_login.made
+QUICK = {"fake-approve-after": "0.1"}
+
+
+@pytest.fixture
+def job(home: Path):
+    made = jobs.create(paths.jobs_dir(paths.home(REPO)), "login", "login a b c", None, [], {"kind": "terminal"}, True)
+    yield made
+    jobs.drop(made)
+
+
+@pytest.fixture
+def heard(job) -> list[jobs.Event]:
+    found: list[jobs.Event] = []
+    job.listen(found.append)
+    return found
+
+
+def _run(job) -> SimpleNamespace:
+    return SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+
+
+def _said(heard: list[jobs.Event], machine: str) -> list[tuple[str, str]]:
+    """Each report of machine under github, with the NEXT STEPS line recorded straight after it."""
+    found, text = [], None
+    for event in heard:
+        if event.machine != machine:
+            continue
+        if event.kind == "report":
+            text = event.text
+        elif event.kind == "next" and text is not None:
+            if event.data["matter"] == "github":
+                found.append((text, event.text))
+            text = None
+    return found
+
+
+# ------------------------------------------------------------------ in process ----
+
+
+def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
+    """Today's playbooks/vars/sign_in.yml: started where Claude was not asked, or auto_start is on and Claude's sign-in
+    was not skipped; held back where it was skipped; with auto_start off, Enter starts it where Claude signed in, y
+    elsewhere. The work after is configure's github_projects steps."""
+    rows = [
+        (None, True, signin_github.GO),
+        (None, False, signin_github.GO),
+        (login.SKIPPED, True, signin_github.HELD),
+        (login.SKIPPED, False, signin_github.HELD),
+        (login.SIGNED_IN, True, signin_github.GO),
+        (login.NOT_WANTED, True, signin_github.GO),
+        (login.FAILED, True, signin_github.GO),
+        (login.SIGNED_IN, False, signin_github.ENTER),
+        (login.NOT_WANTED, False, signin_github.ASK),
+        (login.FAILED, False, signin_github.ASK),
+    ]
+    found = []
+    for claude, auto, _ in rows:
+        facts = login.Facts(ended={} if claude is None else {"claude": claude})
+        found.append((claude, auto, signin_github.decided(facts, auto)))
+    assert found == rows
+    provider = signin_github.GitHub()
+    settings = {"github_login_auto_start": False}
+    one = login.Target("a", "id-a", SimpleNamespace(settings=settings), None, "", SimpleNamespace(name="a"))
+    due = login.State(True, "a: not signed in")
+    assert not provider.wanted(one, login.Facts(states={"github": login.State(False, "a: signed in")}))
+    assert provider.wanted(one, login.Facts(states={"github": due}, ended={"claude": login.SIGNED_IN}))
+    assert provider.how == {"id-a": signin_github.ENTER}
+    configured = [type(each) for each in configure.layer_2("github_projects")]
+    assert [type(each) for each in signin_github.steps()] == configured
+
+
+class _Attended:
+    """F18's attend stood in: each call's ctx, fleet, run and show kept, ending as given: a Signin, None, raising, or
+    stopping the run."""
+
+    def __init__(self, ends=None) -> None:
+        self.calls: list[dict] = []
+        self.ends = ends
+
+    async def __call__(self, ctx, *, fleet, run, show):
+        self.calls.append({"ctx": ctx, "fleet": fleet, "run": run, "show": show})
+        if isinstance(self.ends, BaseException):
+            raise self.ends
+        if self.ends == "stop":
+            run.cancelled.set()
+            return device.Signin(ctx.machine, "cancelled")
+        return device.Signin(ctx.machine, "signed_in") if self.ends is None else self.ends
+
+
+def _attend(job, monkeypatch, how, *, here=True, shows=True, desktop=False, answer=None, show=None, ends=None):
+    """GitHub's attend on machine a, as decided how; here, a terminal to ask at; shows, one that shows the code; answer,
+    what the person types at its question (None: never asked). What it ended, F18's attend's calls and the questions."""
+    attended, asked = _Attended(ends), []
+
+    async def answered(run, question, default, choices, *, machine):
+        asked.append((question, default, machine))
+        return default if answer == "" else answer
+
+    monkeypatch.setattr(device, "attend", attended)
+    monkeypatch.setattr(device, "at_terminal", lambda job: shows)
+    monkeypatch.setattr(ask, "terminal", lambda: 0 if here else None)
+    monkeypatch.setattr(ask, "ask", answered)
+    run = _run(job)
+    ctx = SimpleNamespace(job=job, machine="id-a", settings={"login_desktop": desktop}, cancelled=run.cancelled)
+    provider = signin_github.GitHub(show=show)
+    one = login.Target("a", "id-a", ctx, run, "nuc", SimpleNamespace(name="a"))
+    provider.how["id-a"] = how
+    ended = asyncio.run(provider.attend(one))
+    return ended, attended.calls, asked, run
+
+
+LINE = "aw login a --only github --host nuc"
+HERE = "aw login a --only github"
+
+
+def test_attend_starts_the_flow_only_where_someone_can_answer_and_be_given_its_code(job, heard, monkeypatch) -> None:
+    """Started: at a terminal that shows the code, with a caller's show, or with no terminal under login_desktop, which
+    copies it; asked first where decided so, Enter or y as the decision says; never with no terminal to ask at or no one
+    to give the code to, nor held back: each said with the line that starts it. F18's attend is handed the pool counted
+    and the run that asks."""
+    shown: list[str] = []
+    rows = [
+        (signin_github.GO, {}, login.SIGNED_IN, None, ""),
+        (signin_github.GO, {"here": False, "shows": False, "show": shown.append}, login.SIGNED_IN, None, ""),
+        (signin_github.GO, {"here": False, "shows": False, "desktop": True}, login.SIGNED_IN, None, ""),
+        (signin_github.GO, {"here": False, "shows": False}, login.SKIPPED, None, signin_github.NO_ONE),
+        (signin_github.HELD, {}, login.SKIPPED, None, signin_github.HELD_BACK),
+        (signin_github.ENTER, {"answer": ""}, login.SIGNED_IN, signin_github.YES, ""),
+        (signin_github.ASK, {"answer": ""}, login.SKIPPED, signin_github.NO, signin_github.ANSWERED_NO),
+        (signin_github.ASK, {"answer": "y"}, login.SIGNED_IN, signin_github.NO, ""),
+        (signin_github.ENTER, {"here": False, "answer": "y"}, login.SKIPPED, None, signin_github.UNASKED),
+        (signin_github.GO, {"ends": device.Signin("id-a", "cancelled")}, login.SKIPPED, None, ""),
+        (signin_github.GO, {"ends": "stop"}, login.STOPPED, None, ""),
+    ]
+    for how, given, end, default, sentence in rows:
+        before = len(heard)
+        ended, calls, asked, run = _attend(job, monkeypatch, how, **given)
+        assert ended.end == end, (how, given, ended)
+        assert [each[1] for each in asked] == ([] if default is None else [default]), (how, given)
+        assert all(question.startswith("a: gh is not signed in to GitHub.") for question, *_ in asked)
+        started = end in (login.SIGNED_IN, login.STOPPED) or "ends" in given
+        assert len(calls) == int(started), (how, given)
+        for call in calls:
+            assert (call["fleet"], call["run"], call["show"]) == ({}, run, given.get("show")), call
+        said = _said(heard[before:], "id-a")
+        expected = [] if not sentence else [(sentence.format(name="a", login=LINE), LINE)]
+        assert said == expected, (how, given, said)
+
+
+def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_leaves_attend(
+    job, heard, monkeypatch
+) -> None:
+    """F18's failure kept in its own words where it names the machine, else said with the line that signs it in later;
+    a Ctrl-C at the question (the run's stop, a cancel) is not caught here, so the queue ends the run (130)."""
+    expired = "a: the GitHub sign-in did not complete. The code expired after fifteen minutes. aw login a gives one."
+    ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=step.Failed(expired))
+    assert ended == login.Ended(login.FAILED, expired)
+    ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=step.Failed("login_desktop is true or false"))
+    broke = f"a: GitHub's sign-in failed: login_desktop is true or false. {LINE} signs it in later."
+    assert ended == login.Ended(login.FAILED, broke)
+    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE)]
+
+    async def stopped(run, question, default, choices, *, machine):
+        run.cancelled.set()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(ask, "ask", stopped)
+    monkeypatch.setattr(ask, "terminal", lambda: 0)
+    run = _run(job)
+    ctx = SimpleNamespace(job=job, machine="id-a", settings={}, cancelled=run.cancelled)
+    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a"))
+    provider = signin_github.GitHub()
+    provider.how["id-a"] = signin_github.ASK
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(provider.attend(one))
+
+
+def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to_the_flow(job, monkeypatch) -> None:
+    """F27's fleet, as F45 takes it: a machine reached by its runner Target, asked of the route one machine at a time;
+    a running one with no address by NO_ADDRESS's sentence, one the route refuses by its refusal; a stopped one None.
+    The route's Unusable stops the read."""
+    vms = [
+        SimpleNamespace(name="on", running=True, address="192.0.2.1"),
+        SimpleNamespace(name="off", running=False, address=""),
+        SimpleNamespace(name="new", running=True, address=""),
+        SimpleNamespace(name="odd", running=True, address="192.0.2.2"),
+    ]
+    reads, asked, reached = [], [], SimpleNamespace(identity="on")
+
+    def requested(host, names, *, change):
+        reads.append((names, change))
+        return SimpleNamespace(targets=tuple(vms))
+
+    async def targets(machines):
+        asked.append([each.name for each in machines])
+        if machines[0].name == "odd":
+            raise routes.Refused("odd's vm_ssh_options name UserKnownHostsFile, which only the product sets.")
+        return (reached,)
+
+    monkeypatch.setattr(signin_github.fleet, "requested", requested)
+    provider = signin_github.GitHub(SimpleNamespace(host_flag="nuc"), SimpleNamespace(targets=targets))
+    pool = asyncio.run(provider.counted())
+    no_address = (
+        "new is running and reported no address, so there is nothing to connect to: aw status --host nuc shows the"
+        " fleet; wait for its guest agent, then aw login new --only github --host nuc signs it in."
+    )
+    assert pool == {
+        "on": reached,
+        "off": None,
+        "new": no_address,
+        "odd": "odd's vm_ssh_options name UserKnownHostsFile, which only the product sets.",
+    }
+    assert asyncio.run(provider.counted()) is pool and reads == [((), False)] and asked == [["on"], ["odd"]]
+    attended = _Attended()
+    monkeypatch.setattr(device, "attend", attended)
+    monkeypatch.setattr(device, "at_terminal", lambda job: True)
+    run = _run(job)
+    ctx = SimpleNamespace(job=job, machine="id-a", settings={})
+    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a"))
+    assert asyncio.run(provider.attend(one)) == login.Ended(login.SIGNED_IN)
+    assert attended.calls[0]["fleet"] is pool and attended.calls[0]["run"] is run
+
+    async def unusable(machines):
+        raise routes.Unusable("the host will not forward to its VMs: set vm_route to direct.")
+
+    stopped = signin_github.GitHub(SimpleNamespace(host_flag=""), SimpleNamespace(targets=unusable))
+    with pytest.raises(routes.Unusable):
+        asyncio.run(stopped.counted())
+
+
+# ------------------------------------------------------------------ on stand-in machines ----
+
+
+@pytest.fixture
+def stood(tmp_path: Path, engine_guard):
+    """A maker of stand-in machines, gh's device flow approving at once, reached through the stand-in ssh first on the
+    test's PATH."""
+    root = tmp_path / "machines"
+    made: list[Machine] = []
+    engine_guard.first_on_path(ssh_stand_in(root, made))
+
+    def make(name: str, **gh: str) -> Machine:
+        one = machine(root, name, gh={**QUICK, **gh})
+        filed(one)
+        made.append(one)
+        ssh_stand_in(root, made)
+        return one
+
+    return make
+
+
+class _Claude:
+    """Claude's sign-in stood in: each machine's ending as ends gives it, wanted where that is no NOT_WANTED."""
+
+    name = "claude"
+
+    def __init__(self, ends: dict[str, str]) -> None:
+        self.ends = ends
+
+    async def state(self, target: login.Target) -> login.State:
+        return login.State(self.ends[target.name] != login.NOT_WANTED, f"{target.name}: claude read")
+
+    def wanted(self, target: login.Target, facts: login.Facts) -> bool:
+        return facts.states["claude"].wanted
+
+    async def attend(self, target: login.Target) -> login.Ended:
+        return login.Ended(self.ends[target.name])
+
+    async def after(self, targets) -> dict[str, str]:
+        return {}
+
+
+def _flows(made: Machine) -> list[str]:
+    log = made.home / ".config" / "gh" / "calls.log"
+    return [line for line in (log.read_text().splitlines() if log.exists() else []) if line.startswith("auth login ")]
+
+
+def test_github_held_where_claude_was_skipped_clones_after_the_last_flow_a_failure_raised_in_deploy(
+    job, heard, stood, api, tmp_path, monkeypatch
+) -> None:
+    """Three machines in deploy's queue: a's Claude sign-in skipped, so no flow there, said with its line; b signed in
+    to Claude and c showing no Claude prompt each sign gh in by the device flow; once c's flow, the last, has ended,
+    gh's step and the clones run on b and c, each private repository cloned with gh's stored token; c's repository
+    that cannot be cloned is raised at the end, inside deploy too, with the line that does it again."""
+    good, bad = api("pub-one", "secret:private"), api("secret:private", "pub-two")
+    shutil.rmtree(tmp_path / "git-1" / "pub-two.git")
+    machines = {"a": stood("a"), "b": stood("b"), "c": stood("c")}
+    monkeypatch.setattr(signin_github, "steps", lambda: (GitHubAuth(), Clones(python="python3")))
+    run, shown = _run(job), []
+    targets = []
+    for name, each in machines.items():
+        settings = clone_settings(bad if name == "c" else good, vm_name=name, login_desktop=False)
+        ctx = step.Context(job, target(each), each.identity, settings, dict(os.environ), run.cancelled)
+        targets.append(login.Target(name, each.identity, ctx, run, "", SimpleNamespace(name=name)))
+
+    async def ready():
+        return None
+
+    claude = _Claude({"a": login.SKIPPED, "b": login.SIGNED_IN, "c": login.NOT_WANTED})
+    asked = (claude, signin_github.GitHub(show=shown.append))
+    queue = login.Queue(run, SimpleNamespace(ready=ready), asked, True, True, in_deploy=True)
+    asyncio.run(queue.sign_in(targets))
+    a, b, c = machines.values()
+    assert [len(_flows(each)) for each in (a, b, c)] == [0, 1, 1]
+    assert len(shown) == 2 and all(DEVICE_CODE in line for line in shown)
+    held = f"a: GitHub's sign-in was not started, since its Claude sign-in was skipped: {HERE} starts it."
+    assert _said(heard, a.identity)[-1] == (held, HERE)
+    assert [queue.facts[each.identity].ended["github"] for each in (a, b, c)] == [login.SKIPPED, *[login.SIGNED_IN] * 2]
+    assert _there(b) == ["pub-one", "secret"] and _there(c) == ["secret"]
+    last_flow = (c.home / ".config" / "gh" / "fake-token").stat().st_mtime_ns
+    assert last_flow <= (b.home / "projects" / "secret").stat().st_mtime_ns
+    [late] = queue.raised()[c.identity]
+    assert late.startswith("c is signed in to GitHub, but configuring its repositories failed: 1 of 2 repositories")
+    assert "molecule/pub-two (" in late and late.endswith("aw deploy c --tags github_projects does it again.")
+    assert set(queue.raised()) == {c.identity}
+    assert DEVICE_CODE not in " ".join(event.text for event in heard)
+
+
+def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the_one_that_starts_it(job, stood) -> None:
+    out, signed = stood("out"), stood("in", **{"fake-token": "gho_signedin0000000000\n"})
+    provider = signin_github.GitHub()
+
+    def read(made: Machine) -> login.State:
+        settings = clone_settings("http://127.0.0.1:9", vm_name=made.name, host_flag="nuc", login_desktop=False)
+        ctx = step.Context(job, target(made), made.identity, settings, dict(os.environ), threading.Event())
+        one = login.Target(made.name, made.identity, ctx, _run(job), "nuc", SimpleNamespace(name=made.name))
+        return asyncio.run(provider.state(one))
+
+    wanted, held = read(out), read(signed)
+    assert wanted.wanted and wanted.left == "aw login out --only github --host nuc", wanted
+    assert wanted.said.startswith("out: not signed in to GitHub"), wanted
+    assert not held.wanted and held.left == "" and held.said.startswith("in: already signed in to GitHub as molecule")
+    assert _flows(out) == [] and _flows(signed) == []
+
+
+# ------------------------------------------------------------------ aw login, against the fake ----
+
+
+def test_aw_login_two_names_only_github_walks_two_stand_in_machines_through_the_device_flow_each_cloning_after(
+    made, api
+) -> None:
+    """The card's done line, `aw login alpha beta --only github`, under the names the fake leaves free: each machine
+    signs gh in by the fake's device flow, its code shown at the terminal with the count, echo's second of the ten once
+    delta signed in, then each clones its private repository, after the last flow."""
+    vms = _provisioned(made, "delta", "echo")
+    for _, each in vms.values():
+        for name, value in QUICK.items():
+            (each.home / ".config" / "gh" / name).write_text(value)
+    url = api("pub-one", "secret:private")
+    sets = ("login_desktop=false", "github_username=molecule", f"github_projects_api_url={url}")
+    asked = ("login", "delta", "echo", "--only", "github", *(word for each in sets for word in ("--set", each)))
+    folder = made.root / SSH_FOLDER
+    rc, output = aw_at_a_terminal(*asked, home=made.home, first_on_path=(folder,), size=WINDOW, timeout=240)
+    shown = " ".join(CSI.sub("", output.decode(errors="replace")).split())
+    assert rc == 0, shown
+    codes = [match.start() for match in re.finditer(f"enter the code {DEVICE_CODE}", shown)]
+    assert len(codes) == 2 and shown.index("delta: enter the code") < shown.index("echo: enter the code"), shown
+    assert "This is GitHub CLI sign-in 2 of the ten" in shown[codes[1] :], shown
+    (_, delta), (_, echo) = vms["delta"], vms["echo"]
+    assert _there(delta) == ["pub-one", "secret"] and _there(echo) == ["pub-one", "secret"], shown
+    last_flow = (echo.home / ".config" / "gh" / "fake-token").stat().st_mtime_ns
+    assert last_flow <= (delta.home / "projects" / "secret").stat().st_mtime_ns
