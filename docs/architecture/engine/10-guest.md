@@ -734,7 +734,8 @@ file and call for every canned key.
 **Tailscale's web login.** `lib/claude_vm/guest/signin/tailscale.py`'s `attend(ctx)` is one attempt at today's
 `web_login.yml` on one machine, for a run that signs machines in one after another to call. It reads the settings by
 the join's `wanted` with `keyless`, so the store's key is never read on this path and the method `key`
-is refused nothing for want of one, and the machine as the join's step does (`layer2/tailscale.py`'s `read`), and starts a sign-in only where `possible(found, wanted)` holds,
+is refused nothing for want of one (whether a key is filed is the run-set flag `tailscale_key_filed`, which the queue's
+provider sets, so that a line says the key is held back from a VM that joined before), and the machine as the join's step does (`layer2/tailscale.py`'s `read`), and starts a sign-in only where `possible(found, wanted)` holds,
 today's `tailscale_login_possible`: Tailscale chosen, the package and the role's marker there, a settled `NeedsLogin`,
 a method that is not `key`, and no expired login made by hand (`Found.expired_elsewhere`: a node key that is not the
 marker's, with no sign-in of the role's pending), over which `up --reset` would put the role's settings and take the

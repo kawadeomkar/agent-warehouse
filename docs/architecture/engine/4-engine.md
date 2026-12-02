@@ -948,7 +948,8 @@ failure, its package's or its join's, is never the VM's undoing: the home, the r
 record or the alias failed after it, the VM's outcome carrying it either way (`Configured.late`) so that the run exits
 2. With `vpn` not `tailscale`, the package is not run and the step only
 says the Tailscale this project installed is left as it is, where its marker is found. The record's stage becomes
-`finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`: Tailscale's
+`finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`
+(`record_joined`, the join field's one writer, which Tailscale's sign-in calls too): Tailscale's
 plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
 login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. The
 converged digest stays empty, and so unwritten, until F28. Before anything reaches a VM the run reads the fleet by a
@@ -1246,12 +1247,13 @@ machine's SSH target asked of the route alone, as configure asks), and a machine
 refused by the route (`routes.Refused`, its `vm_ssh_options` say) or not answering is said, with the line that signs it
 in later, and failed at the end; `routes.Unusable` alone stops the run. Then, one machine
 after another, never two `attend` calls at once, each provider asked (`--only`'s one, else every one built, in today's
-order: Claude, GitHub, Tailscale) reads that machine's state, nothing changed, and says it with NEXT STEPS's line; where
+order: Claude, GitHub, Tailscale) reads that machine's state, nothing changed on it, and says it with NEXT STEPS's line; where
 the provider's `wanted` says a sign-in is wanted there, from that machine's facts alone (`Facts`: each provider's state
 read and how its sign-in ended, kept per machine, never one fact for the run, so that GitHub's and Tailscale's decide
 from Claude's skip or answer on that machine), and a person can answer (a terminal, as `runs/ask.py`'s `terminal`
 decides before the run draws, or the agents' `--attended`), its `attend` signs it in, saying each end itself; with
-nobody to answer it asks nothing and starts nothing, and the state's line stays for NEXT STEPS. A failure, of a read or
+nobody to answer it asks nothing and starts nothing, its step skipped with "nobody to ask: run it at a terminal" (`NOBODY`),
+and the state's line stays for NEXT STEPS. A failure, of a read or
 an `attend`, is caught, said with the line that retries it and kept; the run goes on to the machine's next sign-in and
 the next machine. A person's Ctrl-C at a prompt stops the run (130): no machine's turn begins after it and no work
 after the sign-ins runs; a machine that had its turn ends with what it did, the one stopped at its prompt and those
@@ -1273,10 +1275,12 @@ in, said with the account and whether Remote Control can use it. Its `attend` is
 `attend` (16.10). GitHub's (`signin_github.py`, card G12a): its state is gh's as layer 2 reads and reports it
 (`guest/layer2/github.py`), a sign-in wanted where `guest/signin/github.py`'s `due` holds, its line then
 `aw login <name> --only github`. How the device flow goes on a machine is `decided` from that machine's facts alone, as
-today's `playbooks/vars/sign_in.yml` decides: started where Claude was not asked in the run (`--only github`), or where
-`github_login_auto_start` is on and Claude's sign-in there was not skipped; held back, said with the line that starts
-it, where it was skipped; with the setting off, asked first at the terminal, Enter starting it where Claude signed in
-there and y elsewhere, a Ctrl-C at the question ending the run (130). With no terminal to ask at it is not asked, and
+today's `playbooks/vars/sign_in.yml` decides but in one case: started where Claude was not asked in the run (`--only
+github`), or where `github_login_auto_start` is on and Claude's sign-in there was not skipped; held back, said with the
+line that starts it, where it was skipped; with the setting off, asked first at the terminal, Enter starting it where
+Claude signed in there and y elsewhere, a Ctrl-C at the question ending the run (130). The one case: a Claude sign-in
+that failed after a code was entered asks with y, where today's Enter starts it, since a machine's facts keep how its
+Claude sign-in ended and not whether a code was entered; y is the safer default. Tailscale's question does the same. With no terminal to ask at it is not asked, and
 with no one who can be given the code (no terminal that shows it, no caller's `show`, `login_desktop` off) not started;
 each said with its line. Its `attend` is that module's `attend` (16.10), handed the run that asks the eleventh's
 question and the pool for GitHub's ten (`counted`: every machine of the pool by name, its runner Target asked of the
@@ -1290,18 +1294,23 @@ runs; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes th
 arrive in the same run with the token gh stored at the login; a failure is said with the
 `aw deploy <name> --tags github_projects` line that does it again, and raised inside `deploy` too. A machine signed in
 before the run is not cloned by `login`: configure clones it.
-Tailscale's provider, `signin_tailscale.py` (card G12b), reads each machine on a step Context of
-its own without the store's `tailscale_auth_key`, which a sign-in never sends: its state is the join's report
+Tailscale's provider, `signin_tailscale.py` (cards G12b, G12c), reads each machine on a step Context of
+its own without the store's `tailscale_auth_key`, which a sign-in never sends, told only whether one is filed (the
+run-set flag `tailscale_key_filed`, the key's value never read), so that its line says the key is held back from a VM
+that joined before as configure's does: its state is the join's report
 (`guest/layer2/tailscale.py`'s `read` and `reported`), wanted where the web login would sign the machine in
-(`guest/signin/tailscale.py`'s `possible`). Its `wanted` decides from that machine's facts: with `--only tailscale`
+(`guest/signin/tailscale.py`'s `possible`). A login the state finds (signed in, a login expired by hand, a sign-in under
+way) is written to the VM's record where the run's read gave an Owned (a named run; a bare `aw login` writes nothing),
+as today's role recorded every login it found, and a write that fails fails the machine with the `aw login <name>
+--only tailscale` line that records it. Its `wanted` decides from that machine's facts: with `--only tailscale`
 the web login starts; after Claude's sign-in, never where that was skipped (said, with the `aw login <name> --only
 tailscale` line, NEXT STEPS's in place of the report's where the machine is merely signed out), by itself where
 `tailscale_login_auto_start` is on, and where it is off asked first, Enter going where Claude's signed the machine
 in and `y` alone elsewhere, nothing started where there is no terminal to ask at. Its `attend` is
 `guest/signin/tailscale.py`'s (16.10); a login seen there, or a sign-in under way, is written to the VM's record as
-configure writes it (`configure.joined` and `kept_joined`, by `record.write` under its Owned), never read back from
-the machine, and a write that fails fails the machine with the `aw deploy <name> --tags tailscale` line that records
-it. No work follows it. Each named VM is held by `claims.stand_back` first, as above.
+configure writes it (`configure.joined`, by `configure.record_joined` under its Owned, which only adds to the join
+field), never read back from the machine, and a write that fails fails the machine with the `aw deploy <name> --tags
+tailscale` line that records it. No work follows it. Each named VM is held by `claims.stand_back` first, as above.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
