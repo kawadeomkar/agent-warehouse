@@ -1238,8 +1238,10 @@ VM keeping its new prompts here, a writer's answer it cannot read said, and a mi
 carrying and removing nothing.
 
 **The sign-in queue: `login.py`, with Claude in it: `signin_claude.py`** (card G12). `aw login <name>...` reaches
-every machine named at once (`reach`: `true` answered over its connection, the route's hop made sure of first), and a
-machine stopped or not answering is said, with the line that signs it in later, and failed at the end. Then, one machine
+every machine named at once (`reach`: `true` answered over its connection, the route's hop made sure of first, each
+machine's SSH target asked of the route alone, as configure asks), and a machine stopped, running with no address,
+refused by the route (`routes.Refused`, its `vm_ssh_options` say) or not answering is said, with the line that signs it
+in later, and failed at the end; `routes.Unusable` alone stops the run. Then, one machine
 after another, never two `attend` calls at once, each provider asked (`--only`'s one, else every one built, in today's
 order: Claude, GitHub, Tailscale) reads that machine's state, nothing changed, and says it with NEXT STEPS's line; where
 the provider's `wanted` says a sign-in is wanted there, from that machine's facts alone (`Facts`: each provider's state
@@ -1248,16 +1250,19 @@ from Claude's skip or answer on that machine), and a person can answer (a termin
 decides before the run draws, or the agents' `--attended`), its `attend` signs it in, saying each end itself; with
 nobody to answer it asks nothing and starts nothing, and the state's line stays for NEXT STEPS. A failure, of a read or
 an `attend`, is caught, said with the line that retries it and kept; the run goes on to the machine's next sign-in and
-the next machine. A person's Ctrl-C at a prompt stops the run: no machine's turn begins after it and no work after the
-sign-ins runs. Once the last prompt is answered the route's hop is made sure of again, and each provider's `after` runs
+the next machine. A person's Ctrl-C at a prompt stops the run (130): no machine's turn begins after it and no work
+after the sign-ins runs; a machine that had its turn ends with what it did, the one stopped at its prompt and those
+after it cancelled. Once the last prompt is answered the route's hop is made sure of again, and each provider's `after` runs
 the work a sign-in leads to on every machine it signed in, at once: Claude's is Remote Control's step
 (`guest/layer2/remote_control.py`), whose failure is said with the `aw deploy <name> --tags claude_code` line that
-starts it. Each machine's end comes last: failed where anything of it failed, every failure in its why, so that `login`
+starts it; an `after` that raises fails its machines, never the run. Each machine's end comes last: failed where anything of it failed, every failure in its why, so that `login`
 exits 2 (EXITS' failed) only once every machine had every turn. `queue(..., in_deploy=True)` is the same queue for
-`deploy` (card G10 composes it), which raises only the work after a sign-in, never a failed sign-in or a machine not
-reached. `aw login` with no name reads every machine the pool holds at once, nothing asked or started, and fails only
-a machine it could not reach; it takes no lock (16.8). A provider is `Provider`'s shape, its `name` the value of
-`--only` and its NEXT STEPS matter: `state(target)`, `wanted(target, facts)`, `attend(target)` and `after(targets)`;
+`deploy` (card G10 composes it), whose `raised()` gives only the work after a sign-in, never a failed sign-in or a
+machine not reached. `aw login` with no name reads every machine the pool holds at once, nothing asked or started, and
+fails a machine it could not reach or whose read broke ("could not read how it is signed in"); it takes no lock (16.8).
+A provider is `Provider`'s shape, made by `providers(only, host=..., route=...)` with the run's host and route, its
+`name` the value of `--only` and its NEXT STEPS matter: `state(target)`, `wanted(target, facts)`, `attend(target)` and
+`after(targets)`, where a `Target` carries the machine's step Context and its `fleet.Target` (`vm`: record and VMID);
 `--only github` and `--only tailscale` are refused, naming cards G12a and G12b, until those add theirs. Claude's state
 is `claude auth status` and settings.json as Remote Control's step reads them (`auth`, `in_the_way`): not installed,
 with the line that installs it; signed out, wanted unless the vault's Anthropic API key makes it needless; signed in,

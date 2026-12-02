@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import os
 import re
 import threading
@@ -28,15 +29,17 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, Machine, filed, machine, ssh_stand_in, target
+from aw_machine import SSH_FOLDER, Machine, filed, left, machine, ssh_stand_in, target
 from harness import REPO
 from pki import proxmox_pki
 from test_aw_configure import _provisioned
 from test_aw_create import Made, _making, _ok
 from test_aw_destroy import CSI, WINDOW
 from test_aw_mcp_tools import _refusal
+from test_aw_routes import _set
+from test_processes import _until
 
-from claude_vm.engine import configure, login, signin_claude
+from claude_vm.engine import configure, fleet, login, routes, signin_claude
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import claude_settings, step
 from claude_vm.runs import job as jobs
@@ -61,17 +64,22 @@ def heard(job) -> list[jobs.Event]:
 
 
 class Stood:
-    """A provider of the test's own: its state wanted or not, each machine's attend ending as ends says (signed in by
-    default), raising for a machine of broke, its work after failing for each of late, and every call recorded in calls
-    with when it began and ended. wants, where given, is its wanted, from the machine's facts."""
+    """A provider of the test's own: its state wanted or not, its read raising for a machine of unread, each machine's
+    attend ending as ends says (signed in by default), raising for a machine of broke, its work after failing for each
+    of late (raising, for all, where late is "all"), and every call recorded in calls with when it began and ended.
+    wants, where given, is its wanted, from the machine's facts."""
 
-    def __init__(self, name, calls, *, wanted=True, ends=None, broke=(), late=(), wants=None, hold=0.0, stop=None):
-        self.name, self.calls, self.is_wanted = name, calls, wanted
+    def __init__(
+        self, name, calls, *, wanted=True, ends=None, broke=(), late=(), wants=None, hold=0.0, stop=None, unread=()
+    ):
+        self.name, self.calls, self.is_wanted, self.unread = name, calls, wanted, unread
         self.ends, self.broke, self.late, self.wants, self.hold, self.stop = ends or {}, broke, late, wants, hold, stop
 
     async def state(self, target: login.Target) -> login.State:
         began = time.monotonic()
         await asyncio.sleep(self.hold)
+        if target.name in self.unread:
+            raise OSError("its read broke")
         self.calls.append((self.name, "state", target.name, began, time.monotonic()))
         return login.State(self.is_wanted, f"{target.name}: {self.name} read", f"aw login {target.name} --only claude")
 
@@ -92,6 +100,8 @@ class Stood:
 
     async def after(self, targets) -> dict[str, str]:
         self.calls.append((self.name, "after", tuple(each.name for each in targets), 0.0, 0.0))
+        if self.late == "all":
+            raise RuntimeError("its work after broke")
         return {each.key: f"{each.name}: {LATE}" for each in targets if each.name in self.late}
 
 
@@ -102,7 +112,7 @@ def _queued(job, providers, names=("a", "b", "c"), *, answers=True, in_deploy=Fa
         return None
 
     queue = login.Queue(run, SimpleNamespace(ready=ready), tuple(providers), not report, answers, in_deploy)
-    made = [login.Target(name, f"id-{name}", SimpleNamespace(), run, "") for name in names]
+    made = [login.Target(name, f"id-{name}", SimpleNamespace(), run, "", SimpleNamespace(name=name)) for name in names]
     asyncio.run(queue.report(made) if report else queue.sign_in(made))
     return queue
 
@@ -168,6 +178,9 @@ def test_the_work_after_a_sign_in_runs_after_the_last_prompt_and_its_failure_is_
     }
     both = [Stood("claude", [], ends={"a": login.FAILED}), Stood("github", [], late=("a",))]
     assert _queued(job, both, names=("a",), in_deploy=True).raised() == {"id-a": [f"a: {LATE}"]}
+    raising = _queued(job, [Stood("claude", [], late="all")], names=("a", "b"), in_deploy=True).raised()
+    broke = "the work after the claude sign-in failed: its work after broke"
+    assert raising == {f"id-{n}": [f"{n}: {broke}"] for n in "ab"}
 
 
 def test_a_skip_is_kept_for_that_machine_alone_and_a_later_sign_in_decides_from_it(job) -> None:
@@ -190,7 +203,7 @@ def test_with_nobody_to_answer_nothing_is_attended_and_each_state_s_line_is_kept
     ]
 
 
-def test_a_stop_at_a_prompt_ends_the_queue_and_runs_no_work_after_it(job) -> None:
+def test_a_stop_at_a_prompt_ends_the_queue_and_runs_no_work_after_it(job, heard) -> None:
     calls: list[tuple] = []
     ran = _queued(job, [Stood("claude", calls, stop="b"), Stood("github", calls)])
     assert _calls(calls) == [
@@ -201,6 +214,14 @@ def test_a_stop_at_a_prompt_ends_the_queue_and_runs_no_work_after_it(job) -> Non
         ("claude", "state", "b"),
     ]
     assert ran.facts["id-b"].ended == {"claude": login.STOPPED} and "id-c" not in ran.facts
+    found = [SimpleNamespace(identity=f"id-{name}") for name in "abc"]
+    assert login._ends(ran.run, found, ran.raised(), True, ran.facts) == 130
+    ends = {event.machine: (event.data["outcome"], event.text) for event in heard if event.kind == "end"}
+    assert ends == {
+        "id-a": ("succeeded", ""),
+        "id-b": ("cancelled", login.STOPPED_AT),
+        "id-c": ("cancelled", login.NOT_BEGUN),
+    }
 
 
 def test_a_report_reads_every_machine_at_once_and_attends_none(job) -> None:
@@ -209,6 +230,40 @@ def test_a_report_reads_every_machine_at_once_and_attends_none(job) -> None:
     reads = [call[3:] for call in calls if call[1] == "state"]
     assert len(reads) == 4 and max(began for began, _ in reads) < min(ended for _, ended in reads)
     assert _calls(calls, "attend") == [] and _calls(calls, "after") == [] and ran.raised() == {}
+    unread = _queued(job, [Stood("claude", [], unread=("b",))], names=("a", "b"), report=True).raised()
+    said = "b: aw could not read how it is signed in to claude: its read broke. aw login --only claude reads it again."
+    assert unread == {"id-b": [said]}
+
+
+def test_reach_fails_a_running_machine_with_no_address_alone_and_stops_on_a_route_that_cannot_be_used(
+    job, heard
+) -> None:
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    host = SimpleNamespace(host_flag="", environ={})
+    asked: list[list[str]] = []
+
+    async def ready():
+        return None
+
+    async def unusable(found):
+        asked.append([each.name for each in found])
+        raise routes.Unusable("the route cannot be used")
+
+    route = SimpleNamespace(ready=ready, targets=unusable)
+    a = fleet.Target("vm", "a", "id-a", "pve", "pve", 9001, "dev", "", None, True)
+    b = dataclasses.replace(a, name="b", identity="id-b", vmid=9002, address="203.0.113.20")
+    with pytest.raises(routes.Unusable):
+        asyncio.run(login.reach(run, host, route, [a, b], "claude", "claude"))
+    assert asked == [["b"]]
+    reached, failed = asyncio.run(login.reach(run, host, route, [a], "claude", "claude"))
+    said = (
+        "a is running and reported no address, so there is nothing to connect to: aw status shows the fleet; wait for"
+        " its guest agent, then aw login a --only claude signs it in."
+    )
+    assert (reached, failed) == ([], {"id-a": said})
+    assert [event.text for event in heard if event.kind == "next" and event.machine == "id-a"][-1] == (
+        "aw login a --only claude"
+    )
 
 
 @pytest.mark.parametrize(("only", "card"), [("github", "G12a"), ("tailscale", "G12b")])
@@ -218,8 +273,11 @@ def test_only_github_and_tailscale_are_refused_naming_the_card_that_builds_each(
     assert said.err == f"error: aw login --only {only} is not built yet (card {card} builds it)\n", said
 
 
-def test_the_providers_are_today_s_order_of_those_built_or_only_s_one() -> None:
-    assert [each.name for each in login.providers(None)] == ["claude"] == [e.name for e in login.providers("claude")]
+def test_the_providers_are_today_s_order_of_those_built_or_only_s_one_given_the_run_s_host_and_route() -> None:
+    host, route = SimpleNamespace(name="pve"), SimpleNamespace(name="direct")
+    [claude] = login.providers(None, host=host, route=route)
+    assert claude.name == "claude" and (claude.host, claude.route) == (host, route)
+    assert [each.name for each in login.providers("claude", host=None, route=None)] == ["claude"]
     assert list(login.ORDER) == ["claude", "github", "tailscale"] and set(login.NOT_YET) == {"github", "tailscale"}
 
 
@@ -264,7 +322,7 @@ def _target(job, made: Machine, **settings: object) -> login.Target:
     run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
     given = {"claude_code_remote_control": True, "vm_name": made.name, "host_flag": "", **settings}
     ctx = step.Context(job, target(made), made.identity, given, dict(os.environ), run.cancelled)
-    return login.Target(made.name, made.identity, ctx, run, "")
+    return login.Target(made.name, made.identity, ctx, run, "", SimpleNamespace(name=made.name))
 
 
 def test_claude_s_state_is_read_on_the_machine_and_a_sign_in_wanted_only_where_it_is_signed_out(job, stood) -> None:
@@ -298,9 +356,12 @@ def test_claude_s_work_after_is_remote_control_s_step_on_each_machine_signed_in_
         name, part = "remote-control", "claude_code"
 
         async def probe(self, ctx: step.Context) -> object:
-            ran.append(ctx.machine)
             if ctx.target.identity == stood["in"].identity:
                 raise step.Failed("its unit did not start")
+            if ctx.target.identity == stood["keyed"].identity:
+                raise RuntimeError("its step broke")
+            await asyncio.sleep(0.2)
+            ran.append(ctx.machine)
             return None
 
         async def apply(self, ctx: step.Context, state: object) -> bool:
@@ -310,13 +371,18 @@ def test_claude_s_work_after_is_remote_control_s_step_on_each_machine_signed_in_
             return None
 
     monkeypatch.setattr(signin_claude, "steps", lambda: (Step(),))
-    targets = [_target(job, stood[name]) for name in ("out", "in")]
+    targets = [_target(job, stood[name]) for name in ("out", "in", "keyed")]
     failed = asyncio.run(signin_claude.Claude().after(targets))
     sentence = (
         "in is signed in to Claude, but starting Remote Control failed: its unit did not start. aw deploy in --tags"
         " claude_code starts it."
     )
-    assert sorted(ran) == sorted(each.key for each in targets) and failed == {stood["in"].identity: sentence}
+    broke = (
+        "keyed is signed in to Claude, but starting Remote Control failed: its step broke. aw deploy keyed --tags"
+        " claude_code starts it."
+    )
+    assert ran == [stood["out"].identity]
+    assert failed == {stood["in"].identity: sentence, stood["keyed"].identity: broke}
     assert [(e.text, e.data) for e in heard if e.kind == "next" and e.machine == stood["in"].identity] == [
         ("aw deploy in --tags claude_code", {"matter": "remote_control"})
     ]
@@ -390,3 +456,43 @@ def test_a_machine_whose_ssh_exits_255_among_them_is_said_and_failed_at_the_end_
     unreached = r"echo could not be reached, so it was not signed in: .* aw login echo --only claude"
     assert re.search(unreached, shown), shown
     assert "delta Claude Code is signed in." in shown and _logins(far) == [], shown
+
+
+def test_a_machine_the_route_refuses_is_failed_alone_and_the_other_read_and_signed_in(made) -> None:
+    """Review 234, finding 1: echo's own vm_ssh_options name an option only the product sets, so the route refuses
+    echo alone; the report reads delta and the queue signs it in, each run failing echo (exit 2)."""
+    vms = _provisioned(made, "delta", "echo")
+    _native(vms["delta"][1])
+    _set("vm_ssh_options", {"UserKnownHostsFile": "/dev/null"}, machine_name="echo")
+    folder = made.root / SSH_FOLDER
+    reported = run_aw("login", *OFF, home=made.home, first_on_path=(folder,), timeout=180)
+    said = " ".join((reported.stdout + reported.stderr).split())
+    assert reported.returncode == 2 and "DELTA Claude Code is not signed in." in said, said
+    assert "echo could not be reached" in said and "UserKnownHostsFile" in said, said
+    act, typed = _typing(1)
+    asked = ("login", "delta", "echo", "--only", "claude", *OFF)
+    rc, output = aw_at_a_terminal(*asked, home=made.home, first_on_path=(folder,), act=act, size=WINDOW, timeout=240)
+    shown = _said(output)
+    assert rc == 2 and typed["count"] == 1 and "delta Claude Code is signed in." in shown, shown
+    assert "echo could not be reached, so it was not signed in" in shown and _logins(vms["echo"][1]) == [], shown
+
+
+def test_a_ctrl_c_at_the_first_machine_s_prompt_ends_the_run_130_and_the_next_sign_in_never_starts(made) -> None:
+    """Review 234, finding 2: one Ctrl-C at delta's Code: prompt ends the run (130), echo's sign-in never started and
+    delta's claude ended."""
+    vms = _provisioned(made, "delta", "echo")
+    for _, each in vms.values():
+        _native(each)
+    typed = {"count": 0}
+
+    def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        if not typed["count"] and b"Code:" in output:
+            typed["count"] = 1
+            os.write(master, b"\x03")
+
+    asked, folder = ("login", "delta", "echo", "--only", "claude", *OFF), made.root / SSH_FOLDER
+    rc, output = aw_at_a_terminal(*asked, home=made.home, first_on_path=(folder,), act=act, size=WINDOW, timeout=240)
+    shown = _said(output)
+    assert rc == 130 and typed["count"] == 1, shown
+    assert len(_logins(vms["delta"][1])) == 1 and _logins(vms["echo"][1]) == [], shown
+    _until(lambda: left(vms["delta"][1]) == [], "delta's claude ended", timeout=20)
