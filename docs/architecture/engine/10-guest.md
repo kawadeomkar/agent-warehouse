@@ -799,28 +799,34 @@ cloned after the sign-in.
 **GitHub's ten.** GitHub documents, and no run here has observed (X15a was put off, O12a), that it keeps ten tokens for
 one user, one application and one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
 an hour; every sentence below says so. Before a flow starts, once `due` holds, `attend` counts with `count(job, fleet,
-*, env, own)`: `fleet` is the fleet's machines, each by its name with its `Target` where it runs and `None` where it
-is stopped, the machine signing in left out (`own`, its key and its name), and the probe's `github` part is read on
-every running one at once (`guest/states.py`'s `document`), gh's kind of login told on the machine from its token's
-prefix, the token never leaving it. Only kind `oauth`, the prefix a device flow gives, counts: never a token pasted by
-hand, a gh signed out or a login GitHub refused. A machine whose gh could not be read, out of reach or too old to
-report, is named unread, and so is one whose gh holds a login GitHub could not be reached to check (gh's state
-`error` that is not GitHub's 401 or 403, `REFUSED`), whose kind the probe does not tell, as `due` takes it for a login.
-Every machine unread is counted as a device-flow login (the owner's word of 2026-12-02), so a person is asked whenever
-an eleventh might end another machine's login, and the line names each with why it was not read and says it was
-counted. The `Count` keeps the logins, the machines read, those unread (and of them those unchecked, for the line's
-why) and those stopped. The count reads gh's kind
-alone, since which account the person will approve is not known before the flow, so it takes every account's and
-every set of scopes' alike, and says so, with stopped machines and the person's own computers left out. `counted`
-makes the sentence, which the line that shows the code and the `waiting` event both end with: sign-in N of the ten;
-at the tenth, that the next one will end one of these logins; past it, that GitHub will end the oldest of the others
-with nothing said on its machine. Past ten the flow starts only on a yes to `runs/ask.py`'s question, asked through
+*, env, own)`: `fleet` is the fleet's machines, each by its name with its `Target` where it runs, the reason it has
+none where it runs with none (no address yet, a route that refuses it), and `None` where it is stopped, the machine
+signing in left out (`own`, its key and its name), and the probe's `github` part is read on every running one with a
+`Target` at once (`guest/states.py`'s `document`), gh's kind of login told on the machine from its token's prefix, the
+token never leaving it. Only kind `oauth`, the prefix a device flow gives, counts: never a token pasted by hand, a gh
+signed out or a login GitHub refused. GitHub's refusal is its `HTTP 401` alone, layer 2's `REFUSED`, the one rule
+`Found.refused` and so `due` follow: every other state of a login gh holds that is not `success`, an `error` of
+another kind (a 403, which a spent rate limit may also give, a 429, a transport's error) or `timeout`, is a login
+GitHub could not be reached to check, which `due` leaves and starts no flow over, since a new token would be one
+more of GitHub's ten while the old one may live. A running machine the count could not read is named unread: one
+with no `Target`, named with its reason; one out of reach or whose gh is too old to report; and one whose gh holds a
+login GitHub could not be reached to check, whose kind the probe does not tell. Every machine unread is counted as a
+device-flow login (the owner's word of 2026-12-02), so a person is asked whenever an eleventh might end another
+machine's login, and the line names each with why it was not read and says it was counted. The `Count` keeps the
+logins, the machines read, those unread (and of them those unchecked and those with no `Target`, with its reason, for
+the line's why) and those stopped. The count reads gh's kind alone, since which account the person will approve is
+not known before the flow, so it takes every account's and every set of scopes' alike, and says so, with stopped
+machines and the person's own computers left out. `counted` makes the sentence, which the line that shows the code
+and the `waiting` event both end with: sign-in N of the ten; at the tenth, that the next one will end one of these
+logins; past it, that GitHub will end the oldest of the others with nothing said on its machine, each "may" where
+part of the count is only supposed. Past ten the flow starts only on a yes to `runs/ask.py`'s question, asked through
 `run`, the run's Context, which `attend` requires as it requires `fleet`, with no as its default and Enter's answer;
 with no terminal the default is the answer, as anywhere else in `aw`, so an agent's job, a script or a detached run
 never starts it. `github_login_auto_start`, the caller's, never skips this question. A sign-in not started gets a
-report and NEXT STEPS naming the two ways on: `Wanted`'s `login_command` at a terminal, which asks, or one token for
-every machine, `aw vault github_token`, with `github_auth_method` set to `auto` where it is `web` (which never uses a
-stored token), and then `Wanted`'s `configure_command`; `attend` returns `None`.
+report (`not_started`), the same logins as the line and the machines unread, and NEXT STEPS naming the two ways on:
+`Wanted`'s `login_command` at a terminal, which asks, or one token for every machine, `aw vault github_token`, with
+`aw settings github_auth_method --value auto` where the method is `web` (which never uses a stored token), and then
+`Wanted`'s `configure_command`; `attend` returns `None`.
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
 the test's own.
 
