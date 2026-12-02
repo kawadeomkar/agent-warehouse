@@ -1,0 +1,318 @@
+"""Tailscale in the sign-in queue, lib/claude_vm/engine/signin_tailscale.py (card G12b; docs/architecture/engine.md
+§16.4).
+
+It carries test_sign_in_plays.py's and test_tailscale.py's cases of Tailscale's turn in the queue, which stay as they
+are: decided machine by machine from that machine's facts, the web login started by itself where Claude's sign-in was
+answered or not wanted, and never where it was skipped, which is said with the line that starts it; asked first where
+tailscale_login_auto_start is off, Enter going only where Claude's was signed in, and nothing started with no terminal
+to ask at; with nobody to answer, nothing started and the state's line left. Against F30's stand-ins, whose tailscale
+is tests/molecule/fake_tailscale.sh, and the fake's notes: `aw login delta --only tailscale` in this process (the
+markers' folder is no setting a process takes) joins a stand-in VM by the fake's page and records the join, the store's
+key never on the provider's Context. The decisions and the record's writes are held with the web login swapped.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import os
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
+
+import pytest
+from aw_machine import SSH_FOLDER, Machine, filed, machine, ssh_stand_in, target
+from harness import REPO
+from pki import proxmox_pki
+from test_aw_configure import _provisioned
+from test_aw_create import Made, _making, _open
+from test_aw_signin_tailscale import LATE, _calls, _joined, _settings, _ups
+
+from claude_vm.engine import fleet, login, record, signin_tailscale
+from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.guest.layer2 import step, tailscale
+from claude_vm.guest.signin import tailscale as web
+from claude_vm.hosts.model import Request
+from claude_vm.runs import ask
+from claude_vm.runs import job as jobs
+from claude_vm.secret import Secret
+
+CANARY = "tskey-auth-g12b-canary"
+HELD = "{0}: Tailscale's sign-in was not started, since {1}: aw login {0} --only tailscale starts it."
+
+
+@pytest.fixture
+def job(home: Path) -> Iterator[jobs.Job]:
+    made = jobs.create(paths.jobs_dir(paths.home(REPO)), "login", "login", None, [], {"kind": "terminal"}, True)
+    yield made
+    jobs.drop(made)
+
+
+@pytest.fixture
+def heard(job) -> list[jobs.Event]:
+    found: list[jobs.Event] = []
+    job.listen(found.append)
+    return found
+
+
+@pytest.fixture
+def quick(monkeypatch, tmp_path) -> None:
+    """The approval read a fifth of a second apart, the state settled with no pause, and no Tailscale outside dpkg."""
+    monkeypatch.setattr(web, "POLL", 0.2)
+    monkeypatch.setattr(tailscale, "PAUSE", 0.0)
+    monkeypatch.setattr(tailscale, "FOREIGN", (str(tmp_path / "foreign" / "tailscaled"),))
+
+
+@pytest.fixture
+def stood(tmp_path, engine_guard, quick):
+    """A maker of stand-in machines by name, each signed out of the role's Tailscale, approved at its second read."""
+    root = tmp_path / "machines"
+    made: list[Machine] = []
+    engine_guard.first_on_path(ssh_stand_in(root, made))
+
+    def make(*names: str) -> dict[str, Machine]:
+        for name in names:
+            one = machine(root, name, ts=LATE)
+            filed(one)
+            (one.root_home / ".tailscale-fake").symlink_to(one.home / ".tailscale-fake")
+            made.append(one)
+        ssh_stand_in(root, made)
+        return {each.name: each for each in made}
+
+    return make
+
+
+class Claude:
+    """Claude's sign-in as the queue sees it, of the test's own: each machine's end by name, not wanted where none."""
+
+    name = "claude"
+
+    def __init__(self, ends: dict[str, str]) -> None:
+        self.ends = ends
+
+    async def state(self, target: login.Target) -> login.State:
+        return login.State(target.name in self.ends, f"{target.name}: claude read")
+
+    def wanted(self, target: login.Target, facts: login.Facts) -> bool:
+        return facts.states["claude"].wanted
+
+    async def attend(self, target: login.Target) -> login.Ended:
+        return login.Ended(self.ends[target.name])
+
+    async def after(self, targets) -> dict[str, str]:
+        return {}
+
+
+def _run(job) -> SimpleNamespace:
+    return SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+
+
+def _target(job, run, made: Machine, vm=None, **over: object) -> login.Target:
+    settings = {**_settings(made), "host_flag": "", tailscale.SECRET: Secret(CANARY), **over}
+    ctx = step.Context(job, target(made), made.identity, settings, dict(os.environ), run.cancelled, become_exe="sudo")
+    held = vm or SimpleNamespace(name=made.name, vmid=9001, record=None, owned=None)
+    return login.Target(made.name, made.identity, ctx, run, "", held)
+
+
+async def _ready() -> None:
+    return None
+
+
+def _queue(run, providers, targets, *, answers=True) -> login.Queue:
+    queue = login.Queue(run, SimpleNamespace(ready=_ready), tuple(providers), True, answers)
+    asyncio.run(queue.sign_in(targets))
+    return queue
+
+
+def _next(heard, machine: str) -> str | None:
+    """The last NEXT STEPS line of Tailscale's that machine's reports left, None for none."""
+    told = [e.text for e in heard if e.kind == "next" and e.machine == machine and e.data.get("matter") == "tailscale"]
+    return told[-1] if told else None
+
+
+def _reports(heard, machine: str) -> list[str]:
+    return [each.text for each in heard if each.kind == "report" and each.machine == machine]
+
+
+def test_the_web_login_starts_by_itself_where_claude_s_was_answered_or_not_wanted_never_where_it_was_skipped(
+    job, heard, stood
+) -> None:
+    made = stood("typed", "quiet", "skipped")
+    run = _run(job)
+    provider = signin_tailscale.Tailscale()
+    targets = [_target(job, run, made[name]) for name in made]
+    queue = _queue(run, [Claude({"typed": login.SIGNED_IN, "skipped": login.SKIPPED}), provider], targets)
+    assert {name: len(_ups(each)) for name, each in made.items()} == {"typed": 1, "quiet": 1, "skipped": 0}
+    assert all(_joined(made[name]) not in (None, "pending\n") for name in ("typed", "quiet"))
+    ended = {each.name: queue.facts[each.key].ended["tailscale"] for each in targets}
+    assert ended == {"typed": login.SIGNED_IN, "quiet": login.SIGNED_IN, "skipped": login.NOT_WANTED}
+    skipped = made["skipped"].identity
+    held = HELD.format("skipped", signin_tailscale.CLAUDE_SKIPPED)
+    assert _reports(heard, skipped)[-1] == held and _next(heard, skipped) == held
+    assert _next(heard, made["typed"].identity) == "" and queue.raised() == {}
+    assert not any("auth-key" in call for each in made.values() for call in _calls(each))
+    assert all(tailscale.SECRET not in provider.context(each).settings for each in targets)
+
+
+def test_with_nobody_to_answer_no_web_login_starts_and_the_state_s_line_is_left(job, heard, stood) -> None:
+    made = stood("alpha")["alpha"]
+    run = _run(job)
+    queue = _queue(run, [signin_tailscale.Tailscale()], [_target(job, run, made)], answers=False)
+    assert _ups(made) == [] and queue.facts[made.identity].ended["tailscale"] == login.SKIPPED
+    left = _next(heard, made.identity)
+    assert left is not None and "aw login alpha --only tailscale" in left, left
+    assert _reports(heard, made.identity) == [left]
+
+
+def test_each_machine_is_decided_by_its_own_facts_and_asked_first_where_auto_start_is_off(
+    job, heard, tmp_path, monkeypatch
+) -> None:
+    """Rows: name, Claude's end (None: not asked this run), whether the state wants a sign-in, auto start, a terminal,
+    the answer typed, and what follows: the web login run, the end, the question asked (here: Enter goes)."""
+    rows = [
+        ("typed", login.SIGNED_IN, True, False, True, "", True, login.SIGNED_IN, "here"),
+        ("refused", login.SIGNED_IN, True, False, True, "n", False, login.SKIPPED, "here"),
+        ("quiet", login.NOT_WANTED, True, False, True, "", False, login.SKIPPED, "y"),
+        ("quiety", login.NOT_WANTED, True, False, True, " Y ", True, login.SIGNED_IN, "y"),
+        ("failed", login.FAILED, True, False, True, "", False, login.SKIPPED, "y"),
+        ("auto", login.NOT_WANTED, True, True, True, "", True, login.SIGNED_IN, None),
+        ("alone", None, True, False, True, "", True, login.SIGNED_IN, None),
+        ("unasked", login.SIGNED_IN, True, False, False, "", False, login.SKIPPED, None),
+        ("skipped", login.SKIPPED, True, True, True, "", None, None, None),
+        ("signedin", login.SIGNED_IN, False, True, True, "", None, None, None),
+    ]
+    run = _run(job)
+    provider = signin_tailscale.Tailscale()
+    attended: list[str] = []
+    asked: list[tuple[str, str]] = []
+    terminal = {"at": 0}
+    answers = {row[0]: row[5] for row in rows}
+
+    async def attend(ctx: step.Context) -> bool:
+        assert tailscale.SECRET not in ctx.settings
+        attended.append(ctx.settings["vm_name"])
+        return True
+
+    async def asking(context, question, default, choices=(), hidden=False, *, machine=None):
+        assert (context, default, machine) == (run, "", f"id-{question.split(':')[0]}")
+        asked.append((question.split(":")[0], question))
+        return answers[question.split(":")[0]]
+
+    monkeypatch.setattr(web, "attend", attend)
+    monkeypatch.setattr(ask, "ask", asking)
+    monkeypatch.setattr(ask, "terminal", lambda: terminal["at"])
+    for name, claude, wants, auto, here, _, starts, end, question in rows:
+        made = machine(tmp_path / "machines", name)
+        each = _target(job, run, made, tailscale_login_auto_start=auto)
+        each = dataclasses.replace(each, key=f"id-{name}")
+        provider.read[each.key] = signin_tailscale.Read(True, f"aw login {name} --only tailscale")
+        facts = login.Facts({"tailscale": login.State(wants, "")}, {} if claude is None else {"claude": claude})
+        terminal["at"] = 0 if here else None
+        if starts is None:
+            assert provider.wanted(each, facts) is False, name
+            continue
+        assert provider.wanted(each, facts) is True, name
+        ended = asyncio.run(provider.attend(each))
+        assert (name in attended, ended.end) == (starts, end), name
+        said = [text for who, text in asked if who == name]
+        assert len(said) == (question is not None), (name, said)
+        if question is not None:
+            wanted = "Enter signs it in now" if question == "here" else "Type y and Enter to sign it in now"
+            assert wanted in said[0] and "waits up to 30 seconds for the approval" in said[0], said
+    assert _reports(heard, "id-skipped") == [HELD.format("skipped", signin_tailscale.CLAUDE_SKIPPED)]
+    assert _reports(heard, "id-unasked") == [HELD.format("unasked", signin_tailscale.NO_TERMINAL)]
+    assert _next(heard, "id-unasked") == HELD.format("unasked", signin_tailscale.NO_TERMINAL)
+    assert _reports(heard, "id-signedin") == []
+    pending = dataclasses.replace(_target(job, run, machine(tmp_path / "machines", "waiting")), key="id-waiting")
+    provider.read[pending.key] = signin_tailscale.Read(False, "waiting: not signed in to Tailscale yet")
+    facts = login.Facts({"tailscale": login.State(True, "")}, {"claude": login.SKIPPED})
+    assert provider.wanted(pending, facts) is False
+    assert _next(heard, "id-waiting") == "waiting: not signed in to Tailscale yet"
+
+
+def test_a_login_seen_is_written_to_the_record_as_configure_writes_it_and_a_write_that_fails_fails_the_machine(
+    job, heard, tmp_path, monkeypatch
+) -> None:
+    run = _run(job)
+    seen = {"now": True}
+    writes: list[record.Record | None] = []
+    held = record.Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="finished", name="delta")
+
+    async def attend(ctx: step.Context) -> bool:
+        return seen["now"]
+
+    def write(client, owned, change):
+        if client == "refusing":
+            raise OSError("the notes would pass 8192 characters")
+        writes.append(change(held))
+        assert change(dataclasses.replace(held, joined=("tailscale",))) is None
+        return writes[-1]
+
+    monkeypatch.setattr(web, "attend", attend)
+    monkeypatch.setattr(record, "write", write)
+    made = machine(tmp_path / "machines", "delta")
+
+    def ended(client: str, owned: object, joined: tuple[str, ...], *, stop: bool = False) -> login.Ended:
+        vm = SimpleNamespace(name="delta", vmid=9001, record=dataclasses.replace(held, joined=joined), owned=owned)
+        each = _target(job, run, made, vm)
+        if stop:
+            run.cancelled.set()
+        return asyncio.run(signin_tailscale.Tailscale(SimpleNamespace(client=client)).attend(each))
+
+    assert ended("client", "owned", ()) == login.Ended(login.SIGNED_IN)
+    assert [each.joined for each in writes if each is not None] == [("tailscale",)]
+    assert ended("client", "owned", ("tailscale",)) == login.Ended(login.SIGNED_IN) and len(writes) == 1
+    assert ended("client", None, ()) == login.Ended(login.SIGNED_IN) and len(writes) == 1
+    refused = ended("refusing", "owned", ())
+    said = (
+        "delta has had a Tailscale login, but its record could not say so: the notes would pass 8192 characters."
+        " aw deploy delta --tags tailscale records it."
+    )
+    assert refused == login.Ended(login.FAILED, said)
+    assert _reports(heard, made.identity) == [said]
+    assert _next(heard, made.identity) == "aw deploy delta --tags tailscale"
+    assert ended("client", "owned", (), stop=True) == login.Ended(login.STOPPED) and len(writes) == 2
+    run.cancelled.clear()
+    seen["now"] = False
+    assert ended("client", "owned", ()) == login.Ended(login.NOT_WANTED) and len(writes) == 2
+
+
+@pytest.fixture
+def made(home, tmp_path) -> Iterator[Made]:
+    """A whole fleet against the fake, as test_aw_configure.py's."""
+    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True)
+
+
+def test_aw_login_only_tailscale_joins_a_stand_in_vm_by_the_fake_s_page_and_records_the_join(
+    made, job, engine_guard, quick, monkeypatch
+) -> None:
+    """The card's done line, under the name the fake leaves free (its alpha is a VM outside the pool)."""
+    [(vmid, each)] = _provisioned(made, "delta").values()
+    for name, content in LATE.items():
+        (each.home / ".tailscale-fake" / name).write_text(content)
+    (each.root_home / ".tailscale-fake").symlink_to(each.home / ".tailscale-fake")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    monkeypatch.setattr(login, "SUDO", "sudo")
+    where = paths.home(REPO)
+    given = {
+        "vpn": "tailscale",
+        "tailscale_marker_dir": str(each.home / "markers"),
+        "tailscale_login_timeout": 30,
+        "login_desktop": False,
+    }
+
+    async def body() -> int:
+        run = SimpleNamespace(job=job, cancelled=threading.Event(), stopping=threading.Event(), emit=job.emit)
+        run.shield = _open
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            values = {name: overrides.Value(name, value, overrides.RUN) for name, value in given.items()}
+            secrets = MappingProxyType({**opened.secrets, tailscale.SECRET: Secret(CANARY)})
+            host = dataclasses.replace(opened, values={**opened.values, **values}, secrets=secrets)
+            asked = login.Asked(("delta",), "tailscale", False, (), True, False)
+            return await login.signed_in(run, host, asked)
+
+    assert asyncio.run(body()) == 0
+    assert len(_ups(each)) == 1 and _joined(each) not in (None, "pending\n")
+    assert made.record(vmid).joined == ("tailscale",)
+    assert not any("auth-key" in call for call in _calls(each))

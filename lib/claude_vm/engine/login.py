@@ -1,7 +1,7 @@
 """`login`, the sign-in queue (card G12; docs/architecture/engine.md §16.4): each machine reached, then signed in to
 each provider asked, in today's order, one machine after another, the work after the sign-ins run for every machine
 once the last prompt is answered; with no name, how every machine is signed in, read at once. A provider is
-`Provider`'s shape: Claude's engine/signin_claude.py, GitHub's signin_github.py. A failure is said in its turn and
+`Provider`'s shape (engine/signin_claude.py, signin_github.py, signin_tailscale.py). A failure is said in its turn and
 raised at the end, but inside deploy (`queue(..., in_deploy=True)`), which raises only the work after a sign-in."""
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 ORDER = ("claude", "github", "tailscale")
-NOT_YET = {"tailscale": "G12b"}
+NOT_YET: dict[str, str] = {}
 STAGE = "sign-in"
 FINISH = "finish"
 DECLARED = Declared(
@@ -116,11 +116,12 @@ class Provider(Protocol):
 def providers(only: str | None, *, host: fleet.Host | None, route: routes.Route | None) -> tuple[Provider, ...]:
     """The providers a run signs in to, in today's order: --only's one, or every one built, each given the run's host
     and route (None in a test that reaches no fleet)."""
-    from . import signin_claude, signin_github
+    from . import signin_claude, signin_github, signin_tailscale
 
     built: dict[str, Provider] = {
         signin_claude.NAME: signin_claude.Claude(host, route),
         signin_github.NAME: signin_github.GitHub(host, route),
+        signin_tailscale.NAME: signin_tailscale.Tailscale(host, route),
     }
     return tuple(built[name] for name in ORDER if name in built and only in (None, name))
 
@@ -535,9 +536,9 @@ async def _report(
 
 
 def run(given: Any, **values: object) -> int:
-    """login's handler (words.py's row): --only tailscale refused, naming its card, then the run, under each named
-    machine's lock, or none for the report. The exit status: 0 where every machine was signed in or read, 1 for a
-    refusal before the run, 2 where one failed, 130 for a run a person cancelled."""
+    """login's handler (words.py's row): the run, under each named machine's lock, or none for the report. The exit
+    status: 0 where every machine was signed in or read, 1 for a refusal before the run, 2 where one failed, 130 for a
+    run a person cancelled."""
     only = str(values.get("only") or "") or None
     if only in NOT_YET:
         return _refused(said(NOT_BUILT, {"line": Line("login", {"only": only}, host_flag=""), "card": NOT_YET[only]}))
