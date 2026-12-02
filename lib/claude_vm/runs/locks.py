@@ -568,7 +568,8 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
         if not taken():
             import asyncio
 
-            ctx.emit("waiting", machine, f"waiting for another run to leave {described(name)}", section=name)
+            who = "another run" if entry is not None else "this run"
+            ctx.emit("waiting", machine, f"waiting for {who} to leave {described(name)}", section=name)
             try:
                 while True:
                     if taken():

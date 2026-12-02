@@ -426,8 +426,10 @@ waiting for another run. So two tasks of one run go through a section one after 
 and side by side where both are shared: the clones of one run from one template go side by side, and no clone waits
 for another of its run inside `nextid`, where every other run's create on the host would wait as long. A clone waits
 inside `nextid` only for a build of the template, which holds it exclusively: another run's, in the sections' order; a
-run's own template stage, `deploy`'s first link, ends before its first clone. A task that enters exclusively a section
-it already holds waits for itself, with no limit but the run's stop. It
+run's own template stage, `deploy`'s first link, ends before its first clone. A task that enters a section it already
+holds counts in where both entries are shared, and otherwise waits for itself, with no limit but the run's stop. A wait
+behind another run's lock says "waiting for another run to leave" the section, and one behind an entry of its own
+process, another task's or its own, "waiting for this run to leave" it. It
 waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
 cancelled, so the sections keep no queue: a stream of clones can keep a template's build waiting, which the sections'
 shortness makes acceptable.
@@ -864,7 +866,7 @@ own in a stage or a step reads every machine's part where that began before the 
 events came in, so a machine that has ended takes no part in a stage begun after it; its own begin while that part runs
 takes the part's start, so its time in the stage goes on. A stage that ended reads failed for a machine where a step of
 it failed for that machine, and for the run where one did for any: the failure wins, as today's. A wait for the person
-is one with no section (a short section's wait, `locks.section`'s, is for another run); a wait also ends when its
+is one with no section (a short section's wait, `locks.section`'s, is never for the person); a wait also ends when its
 machine ends, at the cancel (`cancel(now)`, when a person stops the run: nobody is asked any more) and at the run's end.
 So a clear of one machine's wait, or of a wait with no section, never ends another machine's or a section's, where the
 job's record keeps one wait for the whole run. No count of tasks is guessed: a stage or a step is done when its event

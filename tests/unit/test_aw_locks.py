@@ -17,12 +17,13 @@ record may hold after it. A signal between the job and the ladder's handlers end
 a refused run's drop left is said.
 
 What differs within one process, as macOS's NFS takes a flock (X40a): a lock this process holds is never opened again,
-by a probe, a read of its record or a second take, which is refused; two tasks of one run in one section exclusively
-go one after the other, and two shared go side by side in one hold by one descriptor, a build waiting for both and a
-clone for the build, so two clones of one run in create's own clone follow side by side while another run finds nextid
-free (review 228's finding 2); and the short writes take a short lock of their own, a lock file in the locks folder
-named from the target's real path, never a folder's flock (no module of the new engine calls store.locked, by a scan),
-and two writers under one keep both changes, in two processes and in two threads.
+by a probe, a read of its record or a second take, which is refused; two tasks of one run in one section exclusively go
+one after the other, and two shared go side by side in one hold by one descriptor, a build waiting for both and a clone
+for the build, even while the build still waits for another run, so two clones of one run in create's own clone follow
+side by side while another run finds nextid free (review 228's finding 2); and the short writes take a short lock of
+their own, a lock file in the locks folder named from the target's real path, never a folder's flock (no module of the
+new engine calls store.locked, by a scan), and two writers under one keep both changes, in two processes and in two
+threads.
 
 The rules with a test of their own: no child of a run holds a lock (the child of a killed run, and C2's refusal of each
 lock's descriptor); no module of runs/ keeps a pid or reads a process to decide a lock; only this module and job.py
@@ -2059,6 +2060,76 @@ def test_shared_entries_of_one_run_share_one_hold_and_an_exclusive_one_waits_for
 
 # How long a clone's follow waits for the other's before it is taken to follow alone.
 FREE = 5
+
+
+def test_a_shared_entry_waits_for_an_exclusive_one_of_its_run_still_waiting_for_another_run(own_job) -> None:
+    """Another process holds the template; a build of this run waits for it, then a clone of this run comes: the clone
+    never counts in beside the build still waiting, and goes in once the build is out (review 231's finding 1). And a
+    task that holds a section exclusively and enters it shared waits for itself till the run's stop: each wait says
+    whose entry it waits behind, another run's or this run's own."""
+    said: list[tuple[str, str]] = []
+
+    def emit(kind: str, machine: str | None, text: str, **_: object) -> None:
+        if kind == "waiting" and text and machine is not None:
+            said.append((machine, text))
+
+    ctx = SimpleNamespace(job=own_job, emit=emit, cancelled=asyncio.Event())
+    path = locks._folder(locks._state_of(own_job)) / TEMPLATE
+    before = dict(locks.locks_held())
+    seen: list[tuple[str, str]] = []
+
+    async def enter(task: str, shared: bool) -> None:
+        async with locks.section(ctx, TEMPLATE, shared=shared, machine=task):  # type: ignore[arg-type]
+            seen.append((task, "in"))
+            await asyncio.sleep(0.2)
+            seen.append((task, "out"))
+
+    async def until(count: int, what: str) -> None:
+        for _ in range(250):
+            if len(said) >= count:
+                return
+            await asyncio.sleep(0.02)
+        pytest.fail(what)
+
+    holder = subprocess.Popen(
+        [sys.executable, "-I", "-c", HOLD, str(path), ""], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+    assert holder.stdin is not None and holder.stdout is not None
+
+    async def scene() -> None:
+        build = asyncio.create_task(enter("build", False))
+        await until(1, "the build waiting for the other process")
+        clone = asyncio.create_task(enter("clone", True))
+        await until(2, "the clone waiting for the build")
+        await asyncio.sleep(0.1)
+        assert seen == []
+        holder.stdin.close()
+        await asyncio.gather(build, clone)
+
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        asyncio.run(scene())
+    finally:
+        if not holder.stdin.closed:
+            holder.stdin.close()
+        holder.wait(30)
+    assert seen == [("build", "in"), ("build", "out"), ("clone", "in"), ("clone", "out")], seen
+
+    async def again() -> None:
+        async with locks.section(ctx, TEMPLATE, machine="held"):  # type: ignore[arg-type]
+            asyncio.get_running_loop().call_later(0.3, ctx.cancelled.set)
+            with pytest.raises(asyncio.CancelledError):
+                async with locks.section(ctx, TEMPLATE, shared=True, machine="again"):  # type: ignore[arg-type]
+                    pytest.fail("a task counted a shared entry in beside its own exclusive one")
+
+    ctx.cancelled = asyncio.Event()
+    asyncio.run(again())
+    assert said == [
+        ("build", "waiting for another run to leave the section template-pve"),
+        ("clone", "waiting for this run to leave the section template-pve"),
+        ("again", "waiting for this run to leave the section template-pve"),
+    ]
+    assert locks.locks_held() == before and locks._ENTERED == {} and _descriptors_of(path) == []
 
 
 class _Cloning:
