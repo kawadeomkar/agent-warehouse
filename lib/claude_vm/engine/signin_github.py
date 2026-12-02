@@ -7,7 +7,6 @@ every machine it signed in, with the token gh stored at the login."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import cast
 
 from ..guest.layer2 import step
 from ..guest.signin import github as device
@@ -37,11 +36,11 @@ BROKE = "{name}: GitHub's sign-in failed: {why} {login} signs it in later."
 LATE = "{name} is signed in to GitHub, but configuring its repositories failed: {why} {deploy} does it again."
 
 
-def steps() -> tuple[step.Step, ...]:
+def steps() -> tuple[step.AnyStep, ...]:
     """The work a GitHub sign-in leads to on its machine: gh's step and the clones (configure's github_projects)."""
     from ..guest.layer2 import clones, github
 
-    return (cast("step.Step", github.GitHubAuth()), cast("step.Step", clones.Clones()))
+    return (github.GitHubAuth(), clones.Clones())
 
 
 def decided(facts: login.Facts, auto_start: object) -> str:
