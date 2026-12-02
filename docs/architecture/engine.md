@@ -12,7 +12,9 @@ This page describes the new engine's code as it is in the repository, and grows 
 below, which says what goes there until the change that builds a part writes how it works under that heading. The
 package's own rules, from [§7.10](custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package), hold here as
 everywhere in `lib/claude_vm/`: importing a module loads none of `ansible`, `yaml`, `asyncio` or `subprocess`, and a
-package's `__init__.py` imports nothing.
+package's `__init__.py` imports nothing. Its code is held to [the comment rule](../development/comments.md): a
+comment is a pointer to a section, a test or an upstream issue, or a tool's directive, and a docstring the contract;
+what prose it still holds is counted in `tests/unit/comments.json`, and the count only goes down.
 
 ## 16.1 The rule between the two engines
 
@@ -20,7 +22,8 @@ The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
 
 - **Nothing of today's product reaches the new engine.** No file of the `justfile`, `deploy.yml`, `ansible.cfg`, the
   `Vagrantfile`, `playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`, `inventory/` or `tools/` (but
-  `tools/aw` itself), and no module of `lib/claude_vm/` outside the new subpackages, names `tools/aw` or imports a
+  `tools/aw` itself, and `tools/comments`, which names the new engine's files to hold them to the comment rule),
+  and no module of `lib/claude_vm/` outside the new subpackages, names `tools/aw` or imports a
   module of the new engine. A Python file is read as a syntax tree: its imports, the relative ones resolved, the
   strings it holds, and the module it hands to `plugin.filters`. Any other file is read as text, so `ansible.cfg`,
   which every run of today's reads, never names the new engine's Ansible folder: only the configuration the engine
@@ -468,30 +471,53 @@ as every other caller of `tools/env-run` does: nothing of the folder it is run f
 choice of `python3` there nor a module there that the question's Python would import. A Python of the person's own is
 asked in the checkout's folder which interpreter it is, so that the one run is the one found there, a bare name, a
 relative `PYTHON` (the checkout's, as for `just`) or a version manager's shim alike, and `tools/aw` runs with it by its
-absolute path under `-I`. A Python that cannot be run is the launcher's own sentence, never the shell's words for a
-failed `exec`. `install`'s one home is its function `install_env`: what `just install` does to the environment, a sync
-of a virtualenv of the person's own with `--inexact` and no download after `tools/stale_scripts.py`'s reinstall, or of
-the checkout's own exactly the lock's on the Python version `managed_python` names, which the `justfile`'s holds equal;
-then git's pre-commit hook, as `just init` puts it, but nowhere where `core.hooksPath` is set. It installs no Galaxy
-collection and moves nothing of 1.x. It runs in three cases and no other: by itself, once, where the checkout's own
-environment does not exist yet, saying so on standard error before it runs the program; for `aw install --lock`, which
-writes `uv.lock` and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run
-passes it as a child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`,
-without it. It never installs into a virtualenv of the person's own unasked: the program names `aw install` where one
-lacks the packages. It tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where
-`command -v aw` is this launcher by its physical path, else what was typed to start it; and its own sentences that say
-what to run (`--install-env`'s refusal, the environment it makes first, a uv that made none) say the program the same
-way, each word as the printer's `quoted` writes it (`word`: bare where every POSIX shell and zsh read it back as it is,
-else quoted as `shlex.quote` quotes it, and a word that starts with `=`). It does not hold the word to the printer's
-categories of characters, which POSIX `sh` cannot read. It says every line through `printf '%s\n'`, never `echo`,
-whose backslashes `dash` and macOS's `sh` read as escapes: a checkout in a folder whose name holds `\n`, `\t` or `\c`
-is said as it is, never as another path or cut short. It hands the program no job's
-marker it inherited: past `--install-env`, which reads it, `AGENT_WAREHOUSE_JOB` is unset, so the program's own
-environment, as the system shows it, carries none; and `main.py` takes one out of its environment at its start too,
-for `tools/aw` run directly, so that a child a run starts outside `children.start` (16.8) carries no other job's ID.
-`install_env` ends, where `aw` on `PATH` is not this launcher, with one sentence of how to put it there, that folder
-being one `PATH` must name (`mkdir -p ~/.local/bin && ln -s <checkout>/aw ~/.local/bin/aw`, the checkout's path quoted
-as a shell reads it back), and writes nothing outside the checkout for it.
+absolute path under `-I`. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
+checkout's too, never the working folder's. A Python that cannot be run is the launcher's own sentence, never the
+shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which finds none of its tools:
+link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
+environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
+`tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
+names, which the `justfile`'s holds equal; then git's pre-commit hook, as `just init` puts it, but nowhere where
+`core.hooksPath` is set. It installs no Galaxy collection and moves nothing of 1.x. A virtualenv of the person's own
+below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
+`just install`'s sentence, and `tools/aw` refuses an interpreter below it before it imports anything of the checkout's,
+in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
+not exist yet, saying so on standard error before it runs the program; for `aw install --lock`, which writes `uv.lock`
+and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
+installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
+tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where `command -v aw` is this
+launcher by its physical path, else what was typed to start it; and its own sentences that say what to run
+(`--install-env`'s refusal, the environment it makes first, a uv that made none) say the program the same way, each word
+as the printer's `quoted` writes it (`word`: bare where every POSIX shell and zsh read it back as it is, else quoted as
+`shlex.quote` quotes it, and a word that starts with `=`). It does not hold the word to the printer's categories of
+characters, which POSIX `sh` cannot read. It says every line through `printf '%s\n'`, never `echo`, whose backslashes
+`dash` and macOS's `sh` read as escapes: a checkout in a folder whose name holds `\n`, `\t` or `\c` is said as it is,
+never as another path or cut short. It hands the program no job's marker it inherited: past `--install-env`, which reads
+it, `AGENT_WAREHOUSE_JOB` is unset, so the program's own environment, as the system shows it, carries none; and
+`main.py` takes one out of its environment at its start too, for `tools/aw` run directly, so that a child a run starts
+outside `children.start` (16.8) carries no other job's ID. `install_env` ends, where `aw` on `PATH` is not this
+launcher, with one sentence of how to put it there, that folder being one `PATH` must name
+(`mkdir -p ~/.local/bin && ln -s <checkout>/aw ~/.local/bin/aw`, the checkout's path quoted as a shell reads it back),
+and writes nothing outside the checkout for it.
+
+**`install` in a checkout: `install.py`.** `aw install`'s handler runs the launcher's `install_env` as a run like any
+other: in a checkout (`fleet/paths.py`'s `kind`: a `justfile` and a `.git` at the program's root) it goes through
+`runs.run` under the fleet's lock, exclusively, so it is refused, naming the run that holds it, while any run that
+changes something lives, and its job has a record and a text log (16.8). The run's one step is a child of
+`runs/children.py`, which marks it with the job's ID: the launcher by its path, under `/bin/sh`, with `--install-env`,
+and `--lock` where it was given; each line the child says is an event of the run and is said on the stream the child
+said it on (but in a detached run, whose output is its log), and the run ends as the child does, `succeeded` or `failed`
+with exit status 2. The child's process group is its own, which neither a terminal's Ctrl-C nor the ladder's first
+SIGINT (Ansible's children alone, 16.8) reaches, so the body waits on the run's `cancelled` beside it and sends its group
+SIGINT, which `uv` takes as a clean stop, then awaits its end within the grace: the run is `cancelled`, exit 130, never
+a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--newer`, `--rollback` and `--without` are refused in one sentence:
+they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
+`aw install`; an installed program is refused as not built yet (H14). It installs no Galaxy collection, writes
+nothing but what the child writes (the environment and the checkout's hook) and the run's job, and imports `runs/` and
+`asyncio` inside the handler alone.
+`tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
+makes with a stand-in `uv`.
 
 `tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that
 none says a value or has a usage block, a negative number by 3.13's rule and `argparse`'s two exceptions each held to
@@ -4587,6 +4613,38 @@ token joins the run's redaction list before anything is read (`github.wanted`). 
 carries the cases of `test_github_repos.py`, `test_git_clone_many.py` and `test_vm_repos.py` against
 `tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
 today's module chooses, and that a redirect is never followed with the token.
+
+**Tailscale's install and join.** Layer 1 installs the package, layer 2 joins it. The system play's part `tailscale`
+is the role's entry `system` (`roles/tailscale/tasks/system.yml`, imported by `playbooks/system.yml` under the tag
+`tailscale`, never in an image): `ownership.yml`, then `install.yml` where `tailscale_wanted` and the Tailscale is the
+role's (none there, or the one its marker marks), the log switch's drop-in before the package; nothing else of the
+role, no 1.x move. Its variables are the four of that entry alone (`wiring.ENTRY`), `tailscale_wanted` a `chosen`
+source, whether `vpn` is `tailscale`, as today's wiring makes it. A configure leaves the part to G9, which runs it with
+the join (`configure.SYSTEM_PARTS`). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
+`connect.yml`, `settings.yml` and `report.yml` in plain code. Its probe reads as root what dpkg says, the role's
+markers `tailscale-installed` and `tailscale-joined` (the node key of the login it made) and a Tailscale outside dpkg,
+then `tailscale status --json` a second apart until it is neither `NoState` nor `Starting`, for 30 seconds at most, and
+`tailscale debug prefs` where it runs. `decide(found, wanted)` holds the rules: the key is sent only from a settled
+`NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (G1's `joined`, which G9 hands the
+step as `tailscale_joined_before`, a setting it requires: a run that hands none fails by name before the machine is
+read), under a method that takes it and never an OAuth client's secret with no tags; under
+the method key, a VM that had a login and has none fails, naming why; a Tailscale or a login the role did not make is
+reported and left; a node that has a login is never handed the key, since one Tailscale no longer accepts logs it out
+(tailscale#19501); a sign-in of the role's that ended after its run (the marker `pending`, a login now) is recorded as
+the role's; only the role's own running login is held to the rows, by one `tailscale set` naming only the settings
+that differ, its tags compared and never set. The join is `tailscale up --auth-key=file:/dev/stdin` with the key on
+its standard input alone, sent once; the state is read again, settled, and the marker made to say what the join left
+(the node key, `pending` for a join whose `--timeout` ran out, which `tailscaled` goes on with, none after a refusal,
+which is a report), each marker written from its command's standard input into a file beside it and then renamed.
+After an `up` that ends `Unreachable` the key is never sent again in the run: a login read again is recorded, none fails the step, and the next run decides from a settled state. The step's `seen` says, by the
+machine, whether its Tailscale has had a login, which G9 writes into the VM's record. Off, `vpn` not `tailscale`, is
+left as it is: the markers alone are read, nothing is logged out and no package removed. The key joins the run's
+redaction list before anything is read, since a machine's words may echo it, and is read in `_key` alone. The step's
+report is `lib/claude_vm/status/lines.py`'s `tailscale_report` line, what `aw status` says of the VPN too; it imports
+`lib/claude_vm/engine/report.py` inside `_say` alone, as the other steps of layer 2 do, since `guest/` is imported
+where the engine is not. `tests/unit/test_aw_tailscale.py` carries
+`test_tailscale.py`'s cases against `tests/molecule/fake_tailscale.sh` on stand-in machines and greps every event,
+file and call for every canned key.
 
 **A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
 `common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
