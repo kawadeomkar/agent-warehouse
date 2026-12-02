@@ -49,7 +49,7 @@ from types import SimpleNamespace
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
 from aw_machine import LOOPBACK, SSH_FOLDER, Machine, hop, hop_modes, layer1_host
-from fleet_fixture import ROUTE
+from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
 from live_kit import ESCAPES
 from pki import proxmox_pki
@@ -159,11 +159,22 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made(home, tmp_path, pki) -> Iterator[Made]:
+def made(home, tmp_path, pki, worker_fleet) -> Iterator[Made]:
     """A whole fleet against the fake, as test_aw_create.py's: the template in the pool, this computer's key in its
     home, the guests' agents answering at once."""
-    yield from _making(home, tmp_path, pki, True)
+    yield from _making(home, tmp_path, pki, True, worker_fleet)
 
 
 def _provisioned(made: Made, *names: str) -> dict[str, tuple[int, Machine]]:

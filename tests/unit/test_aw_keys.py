@@ -1063,7 +1063,8 @@ def made_fleet(home, tmp_path):
     from pki import proxmox_pki
     from test_aw_create import _making
 
-    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True)
+    # aw init per test, no worker_fleet (card A49): one test makes a fleet here; a worker's template is an init too
+    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True, None)
 
 
 @pytest.fixture
