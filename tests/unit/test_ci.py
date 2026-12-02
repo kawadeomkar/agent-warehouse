@@ -396,6 +396,8 @@ def test_one_unit_shard_runs_on_the_oldest_python_the_project_takes_and_every_ot
 
 # A hosted macOS runner named by its version alone: macos-26, never macos-latest or a larger runner's name.
 MACOS_BY_VERSION = re.compile(r"macos-[0-9]+\Z")
+# The engine job's limit by its row's system, as GitHub reads it: the first number on a macos- row, the other elsewhere.
+LIMIT_BY_SYSTEM = re.compile(r"\$\{\{ startsWith\(matrix\.os, 'macos-'\) && ([0-9]+) \|\| ([0-9]+) \}\}\Z")
 
 
 def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_oldest_python_and_the_actions():
@@ -414,7 +416,6 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
     # without its limit a job hung on a macOS runner would hold it for GitHub's 360 minutes.
     assert set(engine) == {"name", "if", "runs-on", "timeout-minutes", "strategy", "steps"}, sorted(engine)
     assert engine["if"] == STACK_GATE
-    assert engine["timeout-minutes"] == 30
     assert set(engine["strategy"]) == {"fail-fast", "matrix"}, engine["strategy"]
     assert engine["name"] == "Engine tests (${{ matrix.os }}, Python ${{ matrix.python }})"
     assert engine["runs-on"] == "${{ matrix.os }}"
@@ -425,6 +426,12 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
     linux, macos = matrix["os"]
     assert linux == JOBS["unit"]["runs-on"], matrix["os"]
     assert MACOS_BY_VERSION.fullmatch(macos), macos
+    # Its limit by the row's system: 45 minutes on macOS, whose runner's 3 CPUs took 38 over the suite in X57's run,
+    # and 30 on Ubuntu, where it takes about 22; never one number for both.
+    limit = LIMIT_BY_SYSTEM.fullmatch(str(engine["timeout-minutes"]))
+    assert limit, engine["timeout-minutes"]
+    minutes = {system: int(limit[1] if system.startswith("macos-") else limit[2]) for system in matrix["os"]}
+    assert minutes == {linux: 30, macos: 45}, minutes
     # Each step as the unit job's: its checkout, the setup action given the matrix's Python, then the suite; before
     # it, on Linux, the image of the guest helper's floor pulled, so that its test runs there and is not skipped (the
     # test never pulls; macOS's runner has no docker).
