@@ -32,7 +32,7 @@ from test_aw_clones import _there
 from test_aw_configure import _provisioned
 from test_aw_destroy import CSI, WINDOW
 
-from claude_vm.engine import configure, login, routes, signin_github
+from claude_vm.engine import configure, fleet, login, routes, signin_github
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.layer2.clones import Clones
@@ -228,36 +228,49 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
         asyncio.run(provider.attend(one))
 
 
+def _member(name: str, running: bool, *, address: str = "", unread: str = "", runs_unread: str = "", said: str = ""):
+    return SimpleNamespace(
+        name=name,
+        said=said or f"{name} (VMID 9000)",
+        running=running,
+        address=address,
+        unread=unread,
+        runs_unread=runs_unread,
+    )
+
+
 def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to_the_flow(job, monkeypatch) -> None:
     """F27's fleet, as F45 takes it: a machine reached by its runner Target, asked of the route one machine at a time;
     a running one with no address by NO_ADDRESS's sentence, one the route refuses by its refusal; one whose
-    configuration or state was not read by that sentence, though it reads as stopped (review 242, 1); a stopped one
-    None; one with no name by its target.said, each counted once, UNNAMED where it runs. A member the read left out by
-    name is keyed by its name and VMID: its line where it runs, None where it is stopped, its sentence where it or its
-    state was not read. The route's Unusable stops the read."""
+    configuration or state was not read by that sentence (review 242, 1); one whose record alone was not read by it
+    where it runs, None where Proxmox says it is stopped (review 244, 4); a stopped one None; one with no name by its
+    target.said, UNNAMED where it runs; a member the read left out by its said; the other hosts' (review 244, 1)."""
     hidden = "the token may not read the configuration of hidden (VMID 9015), a member of the pool: it is never changed"
     twice = "Left out: twin, each the name of more than one VM of the pool aw-fleet, and a VM is found by its name."
     dark = "whether dark runs could not be read (Proxmox answered 500: refused)"
+    scrawl = "the record of VM 9020 cannot be read: it is never changed or deleted"
     vms = [
-        SimpleNamespace(name="on", running=True, address="192.0.2.1", unread="", state_unread=""),
-        SimpleNamespace(name="off", running=False, address="", unread="", state_unread=""),
-        SimpleNamespace(name="new", running=True, address="", unread="", state_unread=""),
-        SimpleNamespace(name="odd", running=True, address="192.0.2.2", unread="", state_unread=""),
-        SimpleNamespace(name="hidden", running=False, address="", unread=hidden, state_unread=""),
-        SimpleNamespace(name="dark", running=False, address="", unread="", state_unread=dark),
-        SimpleNamespace(
-            name="", said="the VM with no name (VMID 9017)", running=False, address="", unread="", state_unread=""
-        ),
-        SimpleNamespace(
-            name="", said="the VM with no name (VMID 9018)", running=True, address="", unread="", state_unread=""
-        ),
+        _member("on", True, address="192.0.2.1"),
+        _member("off", False),
+        _member("new", True),
+        _member("odd", True, address="192.0.2.2"),
+        _member("hidden", False, unread=hidden, runs_unread=hidden),
+        _member("dark", False, runs_unread=dark),
+        _member("scrawled", False, unread=scrawl),
+        _member("scrawling", True, address="192.0.2.3", unread=scrawl),
+        _member("", False, said="the VM with no name (VMID 9017)"),
+        _member("", True, said="the VM with no name (VMID 9018)"),
     ]
     left = (
-        (SimpleNamespace(said="twin (VMID 9013)", running=True, unread="", state_unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9014)", running=False, unread="", state_unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9016)", running=False, unread=hidden, state_unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9019)", running=False, unread="", state_unread=dark), twice),
+        (_member("twin", True, said="twin (VMID 9013)"), twice),
+        (_member("twin", False, said="twin (VMID 9014)"), twice),
+        (_member("twin", False, said="twin (VMID 9016)", unread=hidden, runs_unread=hidden), twice),
+        (_member("twin", False, said="twin (VMID 9019)", runs_unread=dark), twice),
+        (_member("twin", False, said="twin (VMID 9021)", unread=scrawl), twice),
     )
+    unlisted = "mini did not answer: the connection timed out"
+    elsewhere = fleet.Elsewhere((("nuc", "delta"), ("nuc", "the VM with no name (qemu/9030)")), (("mini", unlisted),))
+    monkeypatch.setattr(signin_github.fleet, "elsewhere", lambda host: elsewhere)
     reads, asked, reached = [], [], SimpleNamespace(identity="on")
 
     def requested(host, names, *, change):
@@ -284,14 +297,24 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
         "odd": "odd's vm_ssh_options name UserKnownHostsFile, which only the product sets.",
         "hidden": hidden,
         "dark": dark,
+        "scrawled": None,
+        "scrawling": scrawl,
         "the VM with no name (VMID 9017)": None,
         "the VM with no name (VMID 9018)": signin_github.UNNAMED,
         "twin (VMID 9013)": twice,
         "twin (VMID 9014)": None,
         "twin (VMID 9016)": hidden,
         "twin (VMID 9019)": dark,
+        "twin (VMID 9021)": None,
+        "delta on nuc": signin_github.ELSEWHERE.format(host="nuc"),
+        "the VM with no name (qemu/9030) on nuc": signin_github.ELSEWHERE.format(host="nuc"),
+        "mini's machines": signin_github.UNLISTED.format(host="mini", why=unlisted),
     }
-    assert asyncio.run(provider.counted()) is pool and reads == [((), False)] and asked == [["on"], ["odd"]]
+    line = device.counted(asyncio.run(device.count(job, {key: pool[key] for key in pool if key != "on"}, env={})))
+    assert "not mini's machines: mini could not be read, so which of its machines run is not known: mini did" in line
+    assert "not delta on nuc: a VM of nuc, another host of the fleet, whose gh this run does not read;" in line
+    assert asyncio.run(provider.counted()) is pool and reads == [((), False)]
+    assert asked == [["on"], ["odd"]]
     attended = _Attended()
     monkeypatch.setattr(device, "attend", attended)
     monkeypatch.setattr(device, "at_terminal", lambda job: True)

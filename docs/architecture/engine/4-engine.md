@@ -556,7 +556,9 @@ members with one UUID, both; and a template.
   sentence, which names the line that deploys it on that host, and saying and passing a host that does not answer, or
   whose files say no client that can be made.
 - Whether a VM runs is read from its own endpoint, never a listing's status, the cluster's or a pool's, which lags a
-  run's own change; where that read is refused or fails, it reads as not running, said (`Target.state_unread`). Its
+  run's own change; where that read is refused or fails, it reads as not running, said (`Target.state_unread`, which
+  `login`, `code` and configure say in place of "stopped", failing that VM, and `Target.runs_unread` gives with why a
+  member's configuration was not read). Its
   address is its guest agent's alone, on its own network card, through `pve/agent.py`'s
   `address`, and held against every other running member the fleet owns, whether the read asked for it or not: one that
   reports the same is left without one, both said, so that a VM asked alone is never given its sibling's address; a
@@ -1240,12 +1242,14 @@ of its part, a file changed on the VM left, a link where the carry goes or where
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
 
-**The sign-in queue: `login.py`, with Claude and GitHub in it: `signin_claude.py`, `signin_github.py`** (cards G12,
-G12a). `aw login <name>...` reaches
+**The sign-in queue: `login.py`, with Claude, GitHub and Tailscale in it: `signin_claude.py`, `signin_github.py`,
+`signin_tailscale.py`** (cards G12, G12a, G12b). `aw login <name>...` reaches
 every machine named at once (`reach`: `true` answered over its connection, the route's hop made sure of first, each
-machine's SSH target asked of the route alone, as configure asks), and a machine stopped, running with no address,
-refused by the route (`routes.Refused`, its `vm_ssh_options` say) or not answering is said, with the line that signs it
-in later, and failed at the end; `routes.Unusable` alone stops the run. Then, one machine
+machine's SSH target asked of the route alone, as configure asks), and a machine stopped (`aw deploy <name> --start`
+starting and configuring it), whose state was not read
+(`Target.runs_unread`'s sentence, never "stopped"), running with no address, refused by the route (`routes.Refused`,
+its `vm_ssh_options` say) or not answering is said, with the line that signs it in later, and failed at the end; one
+with no name, which no line can name, is said by its name and VMID (`target.said`) and passed; `routes.Unusable` alone stops the run. Then, one machine
 after another, never two `attend` calls at once, each provider asked (`--only`'s one, else every one built, in today's
 order: Claude, GitHub, Tailscale) reads that machine's state, nothing changed on it, and says it with NEXT STEPS's line; where
 the provider's `wanted` says a sign-in is wanted there, from that machine's facts alone (`Facts`: each provider's state
@@ -1265,7 +1269,8 @@ configure` line that does the work again. Each machine's end comes last: failed 
 exits 2 (EXITS' failed) only once every machine had every turn. `queue(..., in_deploy=True)` is the same queue for
 `deploy` (card G10 composes it), whose `raised()` gives only the work after a sign-in, never a failed sign-in or a
 machine not reached. `aw login` with no name reads every machine the pool holds at once, nothing asked or started, and
-fails a machine it could not reach or whose read broke ("could not read how it is signed in"); it takes no lock (16.8).
+fails a machine it could not reach or whose read broke ("could not read how it is signed in"), a stopped one, one whose
+state was not read and one with no name each said and passed; it takes no lock (16.8).
 A provider is `Provider`'s shape, made by `providers(only, host=..., route=...)` with the run's host and route, its
 `name` the value of `--only` and its NEXT STEPS matter: `state(target)`, `wanted(target, facts)`, `attend(target)` and
 `after(targets)`, where a `Target` carries the machine's step Context and its `fleet.Target` (`vm`: record and VMID).
@@ -1285,10 +1290,14 @@ with no one who can be given the code (no terminal that shows it, no caller's `s
 each said with its line. Its `attend` is that module's `attend` (16.10), handed the run that asks the eleventh's
 question and the pool for GitHub's ten (`counted`: every machine of the pool by name, its runner Target asked of the
 route one machine at a time, the sentence of why a running one has none (no address yet, the route's refusal, no
-name), the sentence of why its configuration, record or state was not read (`unread`, `state_unread`), since a member
-not read reads as stopped, `None` where it is stopped; a member with no name, and one the read left out by name
-(`Requested.left`), under its name and VMID (`target.said`), each counted once, the line that left it out where it
-runs; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
+name), the sentence of why its configuration or state was not read (`runs_unread`), since a member not read reads as
+stopped, `None` where it is stopped, a running one whose record alone was not read by that sentence (`unread`), Proxmox
+having said whether it runs; a member with no name, and one the read left out by name (`Requested.left`), under its
+name and VMID (`target.said`), each counted once, the line that left it out where it runs; and the fleet's machines on
+its other hosts, the owner's answer of 2026-12-02 (card G12d): `fleet.elsewhere` lists each other host's pool once with
+that host's own token, judging no ownership, and each VM its listing does not call stopped is counted as unread, keyed
+`<name> on <host>` (`ELSEWHERE`), and a host that cannot be opened or listed as one, keyed `<host>'s machines`, its why
+in the line (`UNLISTED`), so that the question past ten comes earlier, never later; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
 `providers` makes it with none. Its `after` runs configure's `github_projects` steps, gh's step and the clones
 (`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
 arrive in the same run with the token gh stored at the login; a failure is said with the
