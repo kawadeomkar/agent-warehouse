@@ -53,9 +53,10 @@ PAGE = "https://github.com/login/device"
 DEVICE_FLOW = ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key"]
 # X26's wrapper as its result gives it, word for word (section 1).
 X26 = 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)'
+FIRST = signin.counted(signin.Count())
 WAITS = (
     " This run waits for that: the wait ends by itself when the code expires, after fifteen minutes, and Ctrl-C ends"
-    " the whole run."
+    f" the whole run. {FIRST}"
 )
 SHOWN = f"alpha: enter the code {DEVICE_CODE} at {PAGE} and authorise GitHub CLI there.{WAITS}"
 OPENS = " (the page opens in your browser and the code is on your clipboard, if this machine allows it)"
@@ -67,15 +68,17 @@ FRESH = "aw login alpha --only github gives a fresh code."
 AGAIN = "aw login alpha --only github tries again."
 SIGNED_IN = "alpha: signed in to GitHub as molecule through a device-flow login."
 OPEN_PAGE_SAID = f"Open this URL to continue in your web browser: {PAGE}."
-AT_TERMINAL = f"alpha: GitHub's device flow waits for the code this run's terminal shows to be entered at {PAGE}."
-GAVE = f"alpha: GitHub's device flow waits for the code this run gave to be entered at {PAGE}."
+AT_TERMINAL = (
+    f"alpha: GitHub's device flow waits for the code this run's terminal shows to be entered at {PAGE}. {FIRST}"
+)
+GAVE = f"alpha: GitHub's device flow waits for the code this run gave to be entered at {PAGE}. {FIRST}"
 ON_CLIPBOARD = (
     f"alpha: GitHub's device flow waits for the code put on this computer's clipboard to be entered at {PAGE}."
 )
 NEEDS = (
     "alpha: GitHub's device flow needs a terminal: this run shows its code only at one and copies it only under"
     f" login_desktop, so it waits for a code no one was given, at {PAGE}. aw login alpha --only github at a terminal"
-    " gives a fresh code."
+    f" gives a fresh code. {FIRST}"
 )
 LEFT = 15
 api = test_aw_clones.api
@@ -151,7 +154,7 @@ def _ctx(job, made, settings=None, cancelled=None, env=None) -> step.Context:
 
 def _attend(job, made, shown: list[str] | None = None, **over) -> signin.Signin | None:
     said = [] if shown is None else shown
-    return asyncio.run(signin.attend(_ctx(job, made, _settings(**over)), show=said.append))
+    return asyncio.run(signin.attend(_ctx(job, made, _settings(**over)), fleet={}, show=said.append))
 
 
 def _failed(job, made, shown: list[str] | None = None, **over) -> str:
@@ -319,7 +322,7 @@ def test_the_default_shows_the_code_only_on_an_attached_run_s_terminal(
     heard = _heard(run)
     monkeypatch.setattr(ask, "terminal", lambda: terminal)
     monkeypatch.setattr(sys, "stderr", err)
-    found = asyncio.run(signin.attend(_ctx(run, made)))
+    found = asyncio.run(signin.attend(_ctx(run, made), fleet={}))
     assert found is not None and found.state == "signed_in"
     assert (SHOWN in err.getvalue().splitlines()) is shows
     assert (DEVICE_CODE in err.getvalue()) is shows
@@ -343,7 +346,7 @@ job = jobs.create(Path(jobs_dir), "login", "login alpha", None, ["alpha"], {"kin
 textlog.start(job, textlog.Logs(None), "login", False)
 detached.under_way(job)
 ctx = step.Context(job, made_target, identity, settings, dict(os.environ), threading.Event(), become_exe="sudo")
-print("ended", asyncio.run(github.attend(ctx)).state, flush=True)
+print("ended", asyncio.run(github.attend(ctx, fleet={})).state, flush=True)
 """
 
 
@@ -380,8 +383,8 @@ def test_with_no_terminal_the_code_goes_to_the_clipboard_alone_under_login_deskt
     made, heard = reach(**({} if page is None else {"fake-page": page})), _heard(detached_job)
     env = {name: value for name, value in os.environ.items() if name != "BROWSER"}
     ctx = _ctx(detached_job, made, _settings(login_desktop=True), env=env)
-    assert asyncio.run(signin.attend(ctx)).state == "signed_in"
-    assert _waits(heard) == [(ON_CLIPBOARD + (ELSEWHERE if page else ""), PAGE), ("", None)]
+    assert asyncio.run(signin.attend(ctx, fleet={})).state == "signed_in"
+    assert _waits(heard) == [(ON_CLIPBOARD + (ELSEWHERE if page else "") + f" {FIRST}", PAGE), ("", None)]
     for _ in range(LEFT * 10):
         if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
             break
@@ -557,7 +560,7 @@ def test_the_settings_are_held_before_the_machine_is_read(job, reach, over, said
 def test_the_page_opened_here_is_github_s_own_and_the_code_goes_to_the_clipboard(job, reach, desktop, page):
     made, shown = reach(**({} if page is None else {"fake-page": page})), []
     env = {name: value for name, value in os.environ.items() if name != "BROWSER"}
-    asyncio.run(signin.attend(_ctx(job, made, _settings(login_desktop=True), env=env), show=shown.append))
+    asyncio.run(signin.attend(_ctx(job, made, _settings(login_desktop=True), env=env), fleet={}, show=shown.append))
     assert shown[0].startswith(f"alpha: enter the code {DEVICE_CODE} at {PAGE} and authorise GitHub CLI there{OPENS}.")
     assert (ELSEWHERE in shown[0]) is (page is not None)
     for _ in range(LEFT * 10):
@@ -581,7 +584,7 @@ def test_the_settings_read_are_its_rows():
 def test_with_login_desktop_off_nothing_is_opened_or_copied(job, reach, desktop):
     made, shown = reach(), []
     env = {name: value for name, value in os.environ.items() if name != "BROWSER"}
-    asyncio.run(signin.attend(_ctx(job, made, env=env), show=shown.append))
+    asyncio.run(signin.attend(_ctx(job, made, env=env), fleet={}, show=shown.append))
     assert shown == [SHOWN] and not desktop.exists()
 
 
@@ -595,7 +598,7 @@ def test_the_flow_ended_by_the_run_leaves_nothing_of_it_on_the_machine(job, reac
     cancelled = threading.Event()
 
     async def scenario():
-        task = asyncio.ensure_future(signin.attend(_ctx(job, made, cancelled=cancelled), show=shown.append))
+        task = asyncio.ensure_future(signin.attend(_ctx(job, made, cancelled=cancelled), fleet={}, show=shown.append))
         for _ in range(LEFT * 10):
             if shown:
                 break
@@ -638,7 +641,7 @@ from claude_vm.runs import job as jobs
 made_target, identity, settings = pickle.loads(Path(given).read_bytes())
 job = jobs.create(Path(jobs_dir), "login", "login alpha", None, ["alpha"], {"kind": "terminal"}, True)
 ctx = step.Context(job, made_target, identity, settings, dict(os.environ), threading.Event(), become_exe="sudo")
-asyncio.run(github.attend(ctx, show=lambda line: print("shown", flush=True)))
+asyncio.run(github.attend(ctx, fleet={}, show=lambda line: print("shown", flush=True)))
 """
 
 
@@ -684,7 +687,7 @@ def test_signing_gh_out_of_the_device_flow_s_login_revokes_its_token_and_records
 def test_a_private_repository_is_cloned_after_the_device_flow(job, reach, api):
     made, heard = reach(), _heard(job)
     settings = clone_settings(api("pub-one", "secret:private"), login_desktop=False)
-    found = asyncio.run(signin.attend(_ctx(job, made, settings), show=lambda line: None))
+    found = asyncio.run(signin.attend(_ctx(job, made, settings), fleet={}, show=lambda line: None))
     assert found is not None and found.state == "signed_in"
     ran = asyncio.run(step.run_steps(_ctx(job, made, settings), [GitHubAuth(), Clones(python="python3")]))
     assert ran.outcome == "succeeded", ran
