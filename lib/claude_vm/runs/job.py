@@ -34,17 +34,18 @@ is making, and to an identity the run has named before; each before anything is 
 
 Standard library only; the jobs folder is made as every folder of the fleet's is (fleet/files.py, imported by `create`
 and a change alone, so that a reader of a job, the agents' server among them, loads nothing of fleet/), and `store`
-replaces the record whole under a lock on its folder, so two writers (the run, and a `cancel` recording a stop) lose
-neither change. Only `create` writes a record from nothing, and only it writes the job's ID, its pid and its start. A
-change reads the record strictly: where it is gone (the job dropped) or is no record, the change is refused with
-`Gone`, and any other error of the read is raised as itself, never said as a job that is gone. `drop` unlinks the
-record under the same lock, so a writer either lands its change before the drop or is refused after it, and says what
-it could not remove. A reader is never refused: from the record's unlink on, `state` says there is no such job (None),
-as `find` and `listed` pass over it.
+replaces the record whole under its short lock (runs/locks.py's `short`, imported by a change alone), so two writers
+(the run, and a `cancel` recording a stop) lose neither change. Only `create` writes a record from nothing, and only it
+writes the job's ID, its pid and its start. A change reads the record strictly: where it is gone (the job dropped) or is
+no record, the change is refused with `Gone`, and any other error of the read is raised as itself, never said as a job
+that is gone. `drop` unlinks the record under the same lock, so a writer either lands its change before the drop or is
+refused after it, and says what it could not remove. A reader is never refused: from the record's unlink on, `state`
+says there is no such job (None), as `find` and `listed` pass over it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import json
@@ -115,12 +116,7 @@ FIELDS = (
 CREATED = ("id", "pid", "started")
 OWN_WRITER = ("cloning",)  # §16.8
 
-# The jobs this process made, by their folder's real path, each with the descriptor that holds its lock: only the
-# process that made a job emits its events or drops it, and `state` reads its own job from what it holds, a shortcut
-# that saves a probe. A probe would read the same: closing a second descriptor of a lock file does not let the first's
-# lock go, since a flock belongs to its open file description, as experiment 40 measured on Linux, on NFSv3 and
-# NFSv4.2 as on a local disk (macOS's half is not measured yet).
-_HELD: dict[str, int] = {}
+_HELD: dict[str, int] = {}  # §16.8
 
 
 class Gone(LookupError):
@@ -260,8 +256,14 @@ class Job:
         except (OSError, ValueError):
             return {}
 
+    def _short(self) -> contextlib.AbstractContextManager[None]:
+        """The record's short lock, in the locks/ beside the jobs folder."""
+        from claude_vm.runs import locks
+
+        return locks.short(self.folder.parent.parent, self.record)
+
     def _change(self, change: Callable[[Record], Record], *, first: bool = False) -> Record:
-        """The record read, changed and replaced whole, under the lock on its folder: of two writers, neither loses
+        """The record read, changed and replaced whole, under its short lock: of two writers, neither loses
         the other's change. Only `create` writes a record from nothing (`first`). Any other change reads it strictly:
         where it is gone, or is no record, `Gone` is raised and nothing is written, so a writer that comes after a
         drop's unlink, which takes the same lock, lands no `job.json` in a folder being removed; any other error of the
@@ -270,7 +272,7 @@ class Job:
         from claude_vm.fleet import paths
 
         try:
-            with store.locked(self.record):
+            with self._short():
                 if first:
                     record: Record = {}
                 else:
@@ -714,12 +716,12 @@ def locks_held() -> dict[int, str]:
 
 
 def lock_held(job: Job) -> bool:
-    """Whether the job's lock is held, which is whether its run's process lives: by this process where it made the job
-    (a shortcut: a probe would find the same), else as a shared lock tried without waiting finds it, let go at once
-    where it was taken. A lock file that is gone (FileNotFoundError, NotADirectoryError: the job dropped) is free; any
-    other error opening or trying it is raised as itself, never read as a free lock: a descriptor limit, a folder's
-    mode or a disk's error says nothing of the run. What a stop waits on: `state` reads a written outcome whatever the
-    lock, so it cannot tell a run that has written its end from one that has ended."""
+    """Whether the job's lock is held, which is whether its run's process lives: by this process where it made the job,
+    from what it holds and never by a probe of its own lock, else as a shared lock tried without waiting finds it, let
+    go at once where it was taken. A lock file that is gone (FileNotFoundError, NotADirectoryError: the job dropped) is
+    free; any other error opening or trying it is raised as itself, never read as a free lock: a descriptor limit, a
+    folder's mode or a disk's error says nothing of the run. What a stop waits on: `state` reads a written outcome
+    whatever the lock, so it cannot tell a run that has written its end from one that has ended."""
     if job._held_here() is not None:
         return True
     try:
@@ -823,7 +825,7 @@ def drop(job: Job) -> str | None:
         )
     kept: OSError | None = None
     try:
-        with store.locked(job.record):
+        with job._short():
             job.record.unlink()
     except FileNotFoundError:
         pass

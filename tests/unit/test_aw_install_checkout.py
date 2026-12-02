@@ -241,8 +241,7 @@ def _a_run(home: Path) -> Iterator[jobs.Job]:
         locks.take(made, "fleet", [], "machine")
         yield made
     finally:
-        for _, held, _ in locks._TAKEN.pop(jobs._key(made.folder), []):
-            os.close(held)
+        locks._let_go(jobs._key(made.folder))
         if made._held_here() is not None:
             jobs.drop(made)
 

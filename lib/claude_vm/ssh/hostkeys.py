@@ -7,7 +7,7 @@ one line of a public key, `<type> <base64> [comment]`, to a type OpenSSH files (
 that is base64 (`checks.KNOWN_KEY_RE`) of a key of that very type; `line` is the known-hosts line under an identity.
 `kept` reads the product's file (`runner.KNOWN_HOSTS`) as `ssh` reads it - a plain name, a list of patterns, or a name
 `ssh` hashed (`HashKnownHosts`), as a person's own `ssh` writes there for the editor's alias - and returns the keys
-filed under the identity. `file` adds the line under the folder's lock (`store.locked`), only where no key of that
+filed under the identity. `file` adds the line under the file's short lock (runs/locks.py's), only where no key of that
 type is filed for the identity, and raises `Changed` where another is: a changed key is a person's decision, and nothing
 here ever replaces or removes a line, so a deleted machine's key stays under an identity no machine made later has.
 
@@ -33,7 +33,7 @@ import shlex
 import struct
 from pathlib import Path
 
-from claude_vm import checks, store
+from claude_vm import checks
 from claude_vm.fleet import paths
 from claude_vm.ssh import runner
 
@@ -231,15 +231,17 @@ def kept(path: Path | str, identity: str) -> tuple[Key, ...]:
     return _keys_in(_read(_product(path)), identity)
 
 
-def file(path: Path | str, identity: str, key: Key) -> bool:
-    """File key under identity in the product's known-hosts file at path, under the lock on its folder that every
-    writer through store takes: True where its line was added, False where that key was filed already. Where another
+def file(path: Path | str, identity: str, key: Key, state: Path | str) -> bool:
+    """File key under identity in the product's known-hosts file at path, under its short lock in the state folder
+    state's locks/: True where its line was added, False where that key was filed already. Where another
     key of its type is filed for the identity, `Changed` is raised and the file is left as it was, byte for byte.
     Nothing is ever replaced or removed: the line is added at the file's end, which is made 0600 where it is not
     there, its folder 0700 where that is not there either."""
+    from claude_vm.runs import locks
+
     identity, key, where = _identity(identity), _key(key), _product(path)
     where.parent.mkdir(mode=paths.DIR_MODE, exist_ok=True)
-    with store.locked(where):
+    with locks.short(state, where):
         text = _read(where)
         filed = _keys_in(text, identity)
         if key in filed:

@@ -205,9 +205,11 @@ ROWS: tuple[Row, ...] = (
     Row(
         id="locks",
         path="the state folder's lock files (fleet/paths.py's `locks_dir`)",
-        what="one empty file a lock - the fleet's, each machine's, the short sections' - held by the kernel",
-        writer="every run that takes a lock (runs/locks.py)",
-        when="every run but the ones that take none",
+        what="one empty file a lock - the fleet's, each machine's, the short sections', each short write's - held by"
+        " the kernel",
+        writer="every run that takes a lock, and every short write of a file of the fleet's, a job's record, the SSH"
+        " config or the known-hosts file (runs/locks.py)",
+        when="every run but the ones that take none, and every short write",
         removed_by="nothing: empty, and released when the run ends",
         sources=(f"{RUNS}locks.py",),
         where=paths.locks_dir,

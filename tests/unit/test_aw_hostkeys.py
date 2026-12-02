@@ -27,8 +27,11 @@ import time
 from pathlib import Path
 
 import pytest
+from harness import REPO
 
-from claude_vm import checks, store
+from claude_vm import checks
+from claude_vm.fleet import paths
+from claude_vm.runs import locks
 from claude_vm.ssh import hostkeys, runner
 
 IDENTITY = "agent-warehouse-0f0e0d0c-0b0a-4908-8706-050403020100"
@@ -77,6 +80,11 @@ def _hashed(name: str, salt: bytes = b"\x07" * 20) -> str:
 
 def _product(tmp_path: Path) -> Path:
     return tmp_path / "ssh" / "agent-warehouse.known_hosts"
+
+
+def _state() -> Path:
+    """The state folder of the test's own fleet home, whose locks/ holds the file's short lock."""
+    return paths.state(paths.home(REPO))
 
 
 # ---------------------------------------------------------------- a key line ----
@@ -151,21 +159,21 @@ def test_a_key_is_refused_unless_it_is_text() -> None:
 def test_a_key_is_filed_once_under_the_identity_and_found(tmp_path) -> None:
     product = _product(tmp_path)
     assert hostkeys.kept(product, IDENTITY) == ()
-    assert hostkeys.file(product, IDENTITY, ONE) is True
+    assert hostkeys.file(product, IDENTITY, ONE, _state()) is True
     assert product.read_text() == f"{IDENTITY} {ONE.text}\n"
     assert stat.S_IMODE(product.stat().st_mode) == 0o600 and stat.S_IMODE(product.parent.stat().st_mode) == 0o700
     assert hostkeys.kept(product, IDENTITY) == (ONE,)
     assert hostkeys.kept(product, OTHER) == ()
     # Filed again, the same key changes nothing.
     before = product.read_bytes()
-    assert hostkeys.file(product, IDENTITY, ONE) is False
+    assert hostkeys.file(product, IDENTITY, ONE, _state()) is False
     assert product.read_bytes() == before
 
 
 def test_a_key_of_another_type_is_filed_beside_the_first(tmp_path) -> None:
     product = _product(tmp_path)
     for key in (ONE, RSA, P256):
-        assert hostkeys.file(product, IDENTITY, key) is True
+        assert hostkeys.file(product, IDENTITY, key, _state()) is True
     assert hostkeys.kept(product, IDENTITY) == (ONE, RSA, P256)
     assert product.read_text().splitlines() == [hostkeys.line(IDENTITY, key) for key in (ONE, RSA, P256)]
 
@@ -173,11 +181,11 @@ def test_a_key_of_another_type_is_filed_beside_the_first(tmp_path) -> None:
 @pytest.mark.parametrize(("first", "second"), [(ONE, TWO), (P256, P384)], ids=["ed25519", "ecdsa-another-curve"])
 def test_a_second_key_of_a_type_raises_and_the_file_is_unchanged_byte_for_byte(tmp_path, first, second) -> None:
     product = _product(tmp_path)
-    hostkeys.file(product, IDENTITY, first)
-    hostkeys.file(product, OTHER, second)
+    hostkeys.file(product, IDENTITY, first, _state())
+    hostkeys.file(product, OTHER, second, _state())
     before, written = product.read_bytes(), product.stat().st_mtime_ns
     with pytest.raises(hostkeys.Changed) as changed:
-        hostkeys.file(product, IDENTITY, second)
+        hostkeys.file(product, IDENTITY, second, _state())
     assert product.read_bytes() == before and product.stat().st_mtime_ns == written
     assert (changed.value.identity, changed.value.filed, changed.value.offered) == (IDENTITY, (first,), second)
     said = str(changed.value)
@@ -188,20 +196,20 @@ def test_a_second_key_of_a_type_raises_and_the_file_is_unchanged_byte_for_byte(t
 
 
 def test_the_way_out_of_a_changed_key_names_the_product_s_file_as_a_person_types_it(tmp_path, home) -> None:
-    hostkeys.file(runner.KNOWN_HOSTS, IDENTITY, ONE)
+    hostkeys.file(runner.KNOWN_HOSTS, IDENTITY, ONE, _state())
     with pytest.raises(hostkeys.Changed, match=re.escape(f"ssh-keygen -R {IDENTITY} -f ~/.ssh/agent-warehouse")):
-        hostkeys.file(runner.KNOWN_HOSTS, IDENTITY, TWO)
+        hostkeys.file(runner.KNOWN_HOSTS, IDENTITY, TWO, _state())
     spaced = tmp_path / "a folder" / "known hosts"
-    hostkeys.file(spaced, IDENTITY, ONE)
+    hostkeys.file(spaced, IDENTITY, ONE, _state())
     with pytest.raises(hostkeys.Changed, match=re.escape(f"-f '{spaced}'")):
-        hostkeys.file(spaced, IDENTITY, TWO)
+        hostkeys.file(spaced, IDENTITY, TWO, _state())
 
 
 def test_a_line_is_added_after_a_last_line_with_no_end(tmp_path) -> None:
     product = _product(tmp_path)
     product.parent.mkdir()
     product.write_text(f"{OTHER} {RSA.text}")
-    hostkeys.file(product, IDENTITY, ONE)
+    hostkeys.file(product, IDENTITY, ONE, _state())
     assert product.read_text() == f"{OTHER} {RSA.text}\n{IDENTITY} {ONE.text}\n"
 
 
@@ -219,9 +227,9 @@ def test_a_key_ssh_filed_under_a_hashed_name_is_found_and_never_filed_twice(tmp_
     assert IDENTITY not in product.read_text() and product.read_text().startswith("|1|")
     assert hostkeys.kept(product, IDENTITY) == (ONE,) and hostkeys.kept(product, OTHER) == (RSA,)
     before = product.read_bytes()
-    assert hostkeys.file(product, IDENTITY, ONE) is False
+    assert hostkeys.file(product, IDENTITY, ONE, _state()) is False
     with pytest.raises(hostkeys.Changed):
-        hostkeys.file(product, IDENTITY, TWO)
+        hostkeys.file(product, IDENTITY, TWO, _state())
     assert product.read_bytes() == before
 
 
@@ -276,24 +284,24 @@ def test_comments_marks_markers_and_lines_of_no_key_are_passed_over(tmp_path) ->
     )
     assert hostkeys.kept(product, IDENTITY) == (P256, RSA)
     # A key of a type passed over is not filed, so one of that type is filed beside it.
-    assert hostkeys.file(product, IDENTITY, ONE) is True
+    assert hostkeys.file(product, IDENTITY, ONE, _state()) is True
 
 
 # ---------------------------------------------------------------- two writers ----
 
 
-def test_a_writer_reads_the_file_only_once_it_holds_the_lock_on_its_folder(tmp_path) -> None:
+def test_a_writer_reads_the_file_only_once_it_holds_its_short_lock(tmp_path) -> None:
     product = _product(tmp_path)
     product.parent.mkdir()
     outcome: list[object] = []
 
     def writer() -> None:
         try:
-            outcome.append(hostkeys.file(product, IDENTITY, ONE))
+            outcome.append(hostkeys.file(product, IDENTITY, ONE, _state()))
         except hostkeys.Changed as changed:
             outcome.append(changed)
 
-    with store.locked(product):
+    with locks.short(_state(), product):
         thread = threading.Thread(target=writer)
         thread.start()
         time.sleep(0.5)
@@ -331,7 +339,9 @@ def test_two_writers_at_once_lose_neither_line(tmp_path) -> None:
     for attempt in range(5):
         product = tmp_path / str(attempt) / "agent-warehouse.known_hosts"
         product.parent.mkdir()
-        calls = [lambda p=product, i=i, k=k: hostkeys.file(p, i, k) for i, k in zip(identities, keys, strict=True)]
+        calls = [
+            lambda p=product, i=i, k=k: hostkeys.file(p, i, k, _state()) for i, k in zip(identities, keys, strict=True)
+        ]
         assert _at_once(*calls) == [True] * 16
         assert sorted(product.read_text().splitlines()) == sorted(
             hostkeys.line(i, k) for i, k in zip(identities, keys, strict=True)
@@ -342,7 +352,7 @@ def test_two_writers_of_one_identity_at_once_file_one_key_and_the_other_is_told(
     for attempt in range(10):
         product = tmp_path / str(attempt) / "agent-warehouse.known_hosts"
         product.parent.mkdir()
-        results = _at_once(*(lambda p=product, k=key: hostkeys.file(p, IDENTITY, k) for key in (ONE, TWO)))
+        results = _at_once(*(lambda p=product, k=key: hostkeys.file(p, IDENTITY, k, _state()) for key in (ONE, TWO)))
         assert sorted(type(result).__name__ for result in results) == ["Changed", "bool"]
         [filed] = [key for key, result in zip((ONE, TWO), results, strict=True) if result is True]
         assert product.read_text() == hostkeys.line(IDENTITY, filed) + "\n"
@@ -365,17 +375,17 @@ def test_a_deleted_machine_s_line_is_still_there_after_every_call(tmp_path) -> N
         assert hostkeys.kept(product, DELETED) == (ONE, RSA)
 
     still_there()
-    assert hostkeys.file(product, DELETED, ONE) is False
+    assert hostkeys.file(product, DELETED, ONE, _state()) is False
     still_there()
     with pytest.raises(hostkeys.Changed):
-        hostkeys.file(product, DELETED, TWO)
+        hostkeys.file(product, DELETED, TWO, _state())
     still_there()
     with pytest.raises(hostkeys.Changed):
-        hostkeys.file(product, OTHER, P384)
+        hostkeys.file(product, OTHER, P384, _state())
     still_there()
     scratch = hostkeys.fresh(tmp_path, IDENTITY)
     scratch.write_text(f"{IDENTITY} {TWO.text}\n")
-    assert hostkeys.file(product, IDENTITY, hostkeys.taken(scratch, IDENTITY)) is True
+    assert hostkeys.file(product, IDENTITY, hostkeys.taken(scratch, IDENTITY), _state()) is True
     still_there()
     assert product.read_text() == f"{kept}\n{IDENTITY} {TWO.text}\n"
 
@@ -408,7 +418,7 @@ def test_a_first_use_takes_the_one_line_ssh_wrote_and_it_is_filed_by_name(tmp_pa
     key = hostkeys.taken(scratch, IDENTITY)
     assert key == ONE
     product = _product(tmp_path)
-    assert hostkeys.file(product, IDENTITY, key) is True
+    assert hostkeys.file(product, IDENTITY, key, _state()) is True
     # Filed under the identity by name, never the hash ssh wrote and never an address.
     assert product.read_text() == f"{IDENTITY} {ONE.text}\n"
 
@@ -500,12 +510,12 @@ def test_the_person_s_own_known_hosts_files_are_never_read_or_written(tmp_path, 
             with pytest.raises(hostkeys.Refused, match="your own known-hosts file"):
                 hostkeys.kept(path, IDENTITY)
             with pytest.raises(hostkeys.Refused, match="your own known-hosts file"):
-                hostkeys.file(path, OTHER, RSA)
+                hostkeys.file(path, OTHER, RSA, _state())
         assert own.read_bytes() == before
     # Nor through a link to one.
     (tmp_path / "linked").symlink_to(ssh / "known_hosts")
     with pytest.raises(hostkeys.Refused, match="your own known-hosts file"):
-        hostkeys.file(tmp_path / "linked", OTHER, RSA)
+        hostkeys.file(tmp_path / "linked", OTHER, RSA, _state())
     assert (ssh / "known_hosts").read_text() == f"{IDENTITY} {ONE.text}\n"
 
 
@@ -525,7 +535,7 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
     signatures["Changed"] = inspect.signature(hostkeys.Changed)
     for name, signature in signatures.items():
         for parameter in signature.parameters.values():
-            assert parameter.name in PARAMETERS | {"type", "body", "filed", "offered"}, (name, parameter.name)
+            assert parameter.name in PARAMETERS | {"type", "body", "filed", "offered", "state"}, (name, parameter.name)
             assert not re.search(r"(?i)address|ipv4|host", str(parameter.annotation)), (name, parameter)
     # And an address where an identity goes is refused by each that takes one, before anything is read or written.
     where = tmp_path / "keys"
@@ -534,7 +544,7 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
     for call in (
         lambda: hostkeys.line(ADDRESS, ONE),
         lambda: hostkeys.kept(product, ADDRESS),
-        lambda: hostkeys.file(product, ADDRESS, ONE),
+        lambda: hostkeys.file(product, ADDRESS, ONE, _state()),
         lambda: hostkeys.fresh(where, ADDRESS),
         lambda: hostkeys.taken(where / "scratch", ADDRESS),
     ):

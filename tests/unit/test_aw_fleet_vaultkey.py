@@ -635,7 +635,7 @@ def test_a_key_file_named_where_the_key_is_never_kept_is_refused_by_name(
 ) -> None:
     fleet_dir, state = paths.fleet_dir(fleet), paths.state(fleet)
     fleet_dir.joinpath("hosts").mkdir(parents=True)
-    state.mkdir()
+    state.mkdir(exist_ok=True)
     (tmp_path / "linked-fleet").symlink_to(fleet_dir)
     misplaced = {
         fleet_dir / "vault-key": (fleet_dir, "the fleet's folder, which is copied to another computer"),

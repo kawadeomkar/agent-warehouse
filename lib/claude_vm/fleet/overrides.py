@@ -32,7 +32,7 @@ user and a password; a file's value is held the same way. `run_values(texts, sec
 a secret looked for by `holds_a_secret` in the text and in every string `strings` finds in its value, as the settings
 verb's writes look for one;
 `set` and `unset` write one value, `set_many` several kept in one file in one write (`placed` says which file), and
-`set_current` client.yml's current host, under `store.locked`, compare-and-swap
+`set_current` client.yml's current host, under the file's short lock, compare-and-swap
 on the digest of the file as the caller read it: the whole file laid out anew, in UTF-8, so a write keeps no comment a
 person wrote in it, and a scratch file a killed write left beside it is taken out first. A file's integers are YAML
 1.2's, in decimal, as typed text's are. `literals(path)` is the one reader of a file of literals the fleet
@@ -1053,11 +1053,13 @@ def _write(
     environ: Mapping[str, str],
     own: Mapping[str, object] = MappingProxyType({}),
 ) -> str:
-    """The one writer of a file of overrides: under store.locked, only while the file is still as the caller read it
+    """The one writer of a file of overrides: under its short lock, only while the file is still as the caller read it
     (its digest is expect), changed by change, written whole, read back the same - client.yml's keys that are no
     setting read back as they were but for what own says they become, fleet_home read the same by fleet/paths.py too -
     and replaced atomically. Returns the digest of what the file holds after. A change that writes nothing into a file
     whose folder is not there makes no folder."""
+    from claude_vm.runs import locks
+
     if not place.path.parent.is_dir():
         nothing: dict[object, object] = {}
         change(nothing)
@@ -1066,7 +1068,7 @@ def _write(
                 raise Refused(f"{place.path} changed since it was read: nothing was written, so read it again")
             return MISSING
     _folders(home, place)
-    with store.locked(place.path):
+    with locks.short(paths.state(home), place.path):
         # A scratch file a write killed part way left beside the file, which no later write would take: gone first.
         fleet_files.sweep(place.path)
         data = _bytes(place.path)
