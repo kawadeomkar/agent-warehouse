@@ -1,7 +1,7 @@
 """The person's editor on one file, in the foreground at their terminal: VISUAL's command, else EDITOR's, else vi,
 waited for, and the file read back once it ends (docs/architecture/engine/9-fleet.md §16.9). While it runs a Ctrl-C or
 a Ctrl-\\ is the editor's alone, and a SIGTERM or a SIGHUP is passed on to it and raised as Stopped once it has ended.
-Every refusal is a Refused, one sentence, with nothing written. Standard library only: subprocess when it runs."""
+Every refusal is a Refused, one sentence, with nothing written. Standard library only."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ NOT_A_COMMAND = "error: {variable} cannot be read as a command ({why}): nothing 
 STOPPED = "The command was stopped while the editor was open: nothing was written."
 LEFT_TO_IT = (signal.SIGINT, signal.SIGQUIT)
 PASSED_ON = (signal.SIGTERM, signal.SIGHUP)
+AT_DEFAULT = (*LEFT_TO_IT, signal.SIGPIPE, signal.SIGXFSZ)
 VIMS = re.compile(r"(?:[gmr]?vim(?:x|diff)?|[gmr]?view|vim\.[A-Za-z0-9_]+|nvim(?:-qt)?)\Z")
 FOREGROUND = re.compile(r"[gm](?:vim|view)\Z")
 KEEPS_NOTHING = ("-i", "NONE", "-n", "-c", "setlocal noundofile nobackup")
@@ -82,13 +83,13 @@ class Held:
 
     def __init__(self) -> None:
         self.stops: list[int] = []
-        self.child: Any = None
+        self.child: int | None = None
 
     def note(self, number: int, _frame: object) -> None:
         self.stops.append(number)
         if self.child is not None:
             with contextlib.suppress(ProcessLookupError):
-                self.child.send_signal(number)
+                os.kill(self.child, number)
 
 
 @contextlib.contextmanager
@@ -139,24 +140,36 @@ def edited(path: Path, words: Sequence[str], hold: Held | None = None) -> str:
     return text
 
 
-def _edited(path: Path, words: Sequence[str], hold: Held) -> str:
-    import subprocess
+def _inherited() -> list[tuple[int, int]]:
+    """A close for each descriptor but the standard streams that a child would inherit."""
+    closes = []
+    for name in os.listdir("/dev/fd"):
+        with contextlib.suppress(OSError):
+            if int(name) > 2 and os.get_inheritable(int(name)):
+                closes.append((os.POSIX_SPAWN_CLOSE, int(name)))
+    return closes
 
-    try:
-        child = subprocess.Popen([*words, str(path)])
-    except OSError as error:
-        raise Refused(NO_EDITOR.format(why=error.strerror or error)) from None
-    hold.child = child
-    try:
-        if hold.stops:
-            child.send_signal(hold.stops[0])
-        with _left_to_it():
-            ended = child.wait()
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait()
-        hold.child = None
+
+def _edited(path: Path, words: Sequence[str], hold: Held) -> str:
+    reaped = False
+    with _left_to_it():
+        try:
+            child = os.posix_spawnp(
+                words[0], [*words, str(path)], os.environ, file_actions=_inherited(), setsigdef=AT_DEFAULT
+            )
+        except OSError as error:
+            raise Refused(NO_EDITOR.format(why=error.strerror or error)) from None
+        hold.child = child
+        try:
+            if hold.stops:
+                os.kill(child, hold.stops[0])
+            ended = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+            reaped = True
+        finally:
+            hold.child = None
+            if not reaped:
+                os.kill(child, signal.SIGKILL)
+                os.waitpid(child, 0)
     if hold.stops:
         raise Stopped(hold.stops[0])
     if ended < 0:
