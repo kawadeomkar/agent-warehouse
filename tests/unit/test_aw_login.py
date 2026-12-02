@@ -532,7 +532,8 @@ def test_claude_s_work_after_is_remote_control_s_step_on_each_machine_signed_in_
 @pytest.fixture
 def made(home, tmp_path) -> Iterator[Made]:
     """A whole fleet against the fake, as test_aw_configure.py's."""
-    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True)
+    # aw init per test, no worker_fleet (card A49): four tests make a fleet here; a worker's template is an init too
+    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True, None)
 
 
 OFF = ("--set", "login_desktop=false", "--set", "claude_code_remote_control=false")
