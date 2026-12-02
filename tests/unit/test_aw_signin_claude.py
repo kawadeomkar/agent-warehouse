@@ -16,14 +16,20 @@ port from the full page alone and the paste alone with no full page; the whole c
 words; the run's child ended at a Ctrl-C, at the run's end and with the run killed, nothing of the sign-in left on the
 machine (the wrapper's doing, since the stand-in claude does not end by itself); the browser's return through claude's
 own callback; nothing written on the machine for a sign-in; the wrapper word for word in the command; the page writer's
-text, layer 1's and no sign-in's.
+text, layer 1's and no sign-in's. And review 219's: the browser's wait bounded by claude_code_login_approval_timeout and
+the answer's by claude_code_login_timeout, the child by its deadline at both ends, claude_code_login_args put after
+`auth login`, every row held to its type before anything runs, and the code on the run's redaction list and struck from
+all a claude that quotes it says. The full page reaches claude's output only through Linux's /proc, so the tests that
+need it are skipped elsewhere.
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import http.client
 import json
+import math
 import os
 import re
 import shlex
@@ -41,7 +47,8 @@ from aw_machine import CONTROL, Machine, filed, known_hosts, left, machine, ssh_
 from harness import REPO
 from test_processes import _until
 
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, registry
+from claude_vm.guest import signin as signins
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.signin import claude
 from claude_vm.runs import job as jobs
@@ -63,6 +70,9 @@ CANARY = "f16-canary-code"
 ESCAPES = "\x1b]52;c;b3duZWQ=\x07\x1b]0;retitled\x07\x1b[31m"
 ON_HOLD = "Your account has been placed on hold. Contact support."
 LEFT = 20
+LINUX = pytest.mark.skipif(
+    sys.platform != "linux", reason="the page writer reaches its parent's output through Linux's /proc"
+)
 
 
 @pytest.fixture
@@ -95,9 +105,15 @@ def _writer(made: Machine) -> Path:
     return writer
 
 
-def _ctx(job, made: Machine, cancelled=None) -> step.Context:
+def _settings(**given: object) -> dict[str, object]:
+    """The sign-in's rows at their defaults, but those given."""
+    return {**{name: registry.row(name).default for name in claude.ROWS}, **given}
+
+
+def _ctx(job, made: Machine, cancelled=None, settings=None) -> step.Context:
     flag = cancelled if cancelled is not None else threading.Event()
-    return step.Context(job, target(made), made.identity, {}, dict(os.environ), flag)
+    given = _settings() if settings is None else settings
+    return step.Context(job, target(made), made.identity, given, dict(os.environ), flag)
 
 
 def _state(made: Machine) -> Path:
@@ -123,11 +139,11 @@ def _gone(made: Machine) -> None:
     _until(lambda: left(made) == [], "nothing of the sign-in left on the machine", timeout=LEFT)
 
 
-def _sign_in(job, made: Machine, *codes: str, cancelled=None) -> claude.Attempt:
+def _sign_in(job, made: Machine, *codes: str, cancelled=None, settings=None) -> claude.Attempt:
     """One attempt on made: started, each code given in turn while it waits, then ended where it still waits."""
 
     async def go() -> claude.Attempt:
-        attempt = await claude.start(_ctx(job, made, cancelled))
+        attempt = await claude.start(_ctx(job, made, cancelled, settings))
         try:
             for code in codes:
                 await claude.complete(attempt, Secret(code))
@@ -141,6 +157,7 @@ def _sign_in(job, made: Machine, *codes: str, cancelled=None) -> claude.Attempt:
 # ------------------------------------------------------------------ the pages ----
 
 
+@LINUX
 def test_the_short_page_and_the_full_page_are_read_the_port_from_the_full_one(job, alpha) -> None:
     attempt = _sign_in(job, alpha)
     waiting = attempt.seen[1]
@@ -192,6 +209,7 @@ def test_a_page_that_is_not_claude_s_is_never_offered(page) -> None:
     assert claude.pages([page]).page == ""
 
 
+@LINUX
 def test_a_full_page_that_is_not_claude_s_leaves_the_paste_alone(job, alpha) -> None:
     (_state(alpha) / "fake-foreign-page").write_text("")
     attempt = _sign_in(job, alpha)
@@ -336,6 +354,7 @@ def test_a_sign_in_claude_called_good_with_no_login_stored_fails(job, alpha, mon
     assert attempt.signin.said == f"{alpha.identity}: claude said it signed in, but no login is stored there"
 
 
+@LINUX
 def test_the_browser_s_return_signs_the_machine_in_with_nothing_pasted(job, alpha) -> None:
     async def go() -> claude.Attempt:
         attempt = await claude.start(_ctx(job, alpha))
@@ -428,10 +447,10 @@ def test_a_skip_ends_the_attempt_writes_nothing_and_leaves_nothing(job, alpha) -
     before = _snapshot(alpha)
     attempt = _sign_in(job, alpha)
     assert _states(attempt) == ["starting", "waiting", "cancelled"], attempt.seen
-    # Ended by the wrapper, at its input's end: claude's SIGTERM, which the stand-in logs. sshd runs the command with
-    # the account's shell, bash, which execs it, so the status is claude's 143; the stand-in ssh runs it with /bin/sh,
-    # dash on a lane, which waits on it and is in its group, so the wrapper's signal ends dash too and ssh exits 255.
-    assert attempt.result == runner.Unreachable("", ()), attempt.result
+    # Ended by the wrapper, at its input's end: claude's SIGTERM, which the stand-in logs. The far end's `timeout` leads
+    # the group the wrapper's signal reaches and passes claude's 143 on; a shell that waited on a command inside that
+    # group (dash, which does not exec a lone command) would be ended with it, and ssh exit 255.
+    assert attempt.result in (runner.Done(claude.ENDED, (), ""), runner.Unreachable("", ())), attempt.result
     assert "TERM" in _calls(alpha) and "eof" not in _calls(alpha), _calls(alpha)
     _gone(alpha)
     assert _snapshot(alpha) == before
@@ -471,6 +490,7 @@ from pathlib import Path
 
 lib, jobs_dir, identity, address, account, control, known, writer, ending = sys.argv[1:]
 sys.path.insert(0, lib)
+from claude_vm.fleet import registry
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.signin import claude
 from claude_vm.runs import attached
@@ -486,7 +506,8 @@ target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decide
 
 
 async def body(ctx):
-    attempt = await claude.start(step.Context(ctx.job, target, identity, {}, dict(os.environ), ctx.cancelled))
+    settings = {name: registry.row(name).default for name in claude.ROWS}
+    attempt = await claude.start(step.Context(ctx.job, target, identity, settings, dict(os.environ), ctx.cancelled))
     print(attempt.signin.state, flush=True)
     if ending != "end":
         await asyncio.sleep(600)
@@ -544,22 +565,28 @@ def test_the_run_s_child_ends_with_the_run_leaving_nothing_on_the_machine(job, a
 
 
 def test_the_wrapper_is_in_the_command_word_for_word(job, alpha) -> None:
-    assert claude.WRAPPER == 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)'
-    assert claude.command("/home/dev/.local/bin/claude") == [
+    assert signins.WRAPPER == ("bash", "-c", 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)')
+    assert claude.command("/home/dev/.local/bin/claude", ["--sso"]) == [
         "env",
         f"BROWSER={claude.PAGE_WRITER_PATH}",
         "bash",
         "-c",
         'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)',
-        claude.NAME,
+        "aw-claude-signin",
         "/home/dev/.local/bin/claude",
         "auth",
         "login",
+        "--sso",
     ]
-    # As the stand-in ssh took it, held with no bound of its own, at the path the machine's shell found.
+    wrapped = signins.wrapped("aw-claude-signin", ["/c", "auth", "login"])
+    assert claude.command("/c") == ["env", f"BROWSER={claude.PAGE_WRITER_PATH}", *wrapped]
+    assert not {"WRAPPER", "NAME"} & set(vars(claude)), "the sign-ins' one wrapper is signin/__init__.py's"
+    # As the stand-in ssh took it, under its deadline, `timeout` first, at the path the machine's shell found.
     _sign_in(job, alpha)
     held = [shlex.split(call["argv"][-1]) for call in alpha.calls()][1]
-    assert held == claude.command(str(alpha.bin / "claude")), held
+    deadline = claude.bounds(_settings()).deadline
+    assert deadline == claude.PAGE_SECONDS + claude.FULL_SECONDS + claude.ATTEMPT_SECONDS + 2 * 120
+    assert held == ["timeout", str(math.ceil(deadline)), *claude.command(str(alpha.bin / "claude"))], held
     for given in ("~/.local/bin/claude", "claude", "", "/bin/claude\nx"):
         with pytest.raises(runner.Refused):
             claude.command(given)
@@ -594,3 +621,155 @@ def test_the_code_is_sent_by_the_runner_alone_and_never_revealed_here() -> None:
     source = SOURCE.read_text()
     assert ".reveal(" not in source
     assert source.count(".send(code)") == 1
+
+
+# ------------------------------------------------------------------ review 219 ----
+
+
+def test_the_browser_s_wait_ends_at_the_approval_timeout_and_fails_in_today_s_words(job, alpha) -> None:
+    """The stand-in claude, as 2.1.333, never ends by itself: past claude_code_login_approval_timeout the attempt is
+    ended, nothing left on the machine, and failed as today's role says it."""
+    settings = _settings(claude_code_login_approval_timeout=2)
+
+    async def go() -> claude.Attempt:
+        attempt = await claude.start(_ctx(job, alpha, settings=settings))
+        try:
+            await asyncio.wait_for(claude.outcome(attempt), 30)
+        finally:
+            await claude.end(attempt)
+        return attempt
+
+    attempt = asyncio.run(go())
+    assert _states(attempt) == ["starting", "waiting", "failed"], attempt.seen
+    gone = "the browser did not come back within 2 seconds, so Claude Code is left signed out there"
+    assert attempt.signin.said == f"{alpha.identity}: {gone}"
+    assert "TERM" in _calls(alpha) and not _credentials(alpha).exists(), _calls(alpha)
+    _gone(alpha)
+
+
+def test_the_held_child_ends_at_its_deadline_at_both_ends(job, alpha, monkeypatch) -> None:
+    """hold's deadline is the page's wait, the person's, and two answers: at it the local ssh is ended, the far end's
+    `timeout` with it, the attempt failed, saying so, and nothing of the sign-in left on the machine."""
+    monkeypatch.setattr(claude, "PAGE_SECONDS", 3.5)
+    monkeypatch.setattr(claude, "ATTEMPT_SECONDS", 1.0)
+    settings = _settings(claude_code_login_timeout=1, claude_code_login_approval_timeout=1)
+    assert claude.bounds(settings).deadline == 7.5
+
+    async def go() -> claude.Attempt:
+        attempt = await claude.start(_ctx(job, alpha, settings=settings))
+        try:
+            assert attempt.signin.state == "waiting", attempt.seen
+            await asyncio.to_thread(_until, attempt.ended, "the held child ended at its deadline", timeout=30)
+            await claude.complete(attempt, Secret("late#code"))
+        finally:
+            await claude.end(attempt)
+        return attempt
+
+    attempt = asyncio.run(go())
+    assert _states(attempt) == ["starting", "waiting", "failed"], attempt.seen
+    assert attempt.signin.said == f"{alpha.identity}: the Claude sign-in ended at its longest, 7.5 seconds"
+    assert isinstance(attempt.result, runner.TimedOut), attempt.result
+    assert shlex.split(alpha.calls()[1]["argv"][-1])[:2] == ["timeout", "8"]
+    _gone(alpha)
+
+
+def test_claude_s_answer_is_bounded_by_the_login_timeout(job, alpha) -> None:
+    _claude(alpha, PAGED + "read -r line\nexec sleep 600\n")
+    attempt = _sign_in(job, alpha, "never#answered", settings=_settings(claude_code_login_timeout=1))
+    assert _states(attempt) == ["starting", "waiting", "failed"], attempt.seen
+    assert attempt.signin.said == f"{alpha.identity}: claude did not answer the code within 1 seconds"
+    _gone(alpha)
+
+
+def test_the_login_args_follow_auth_login(job, alpha) -> None:
+    _sign_in(job, alpha, settings=_settings(claude_code_login_args=["--sso", "--email=dev@example.com"]))
+    assert "auth login --sso --email=dev@example.com" in _calls(alpha), _calls(alpha)
+    held = shlex.split(unbounded(alpha.calls()[1]["argv"][-1]))
+    assert held[-4:] == ["auth", "login", "--sso", "--email=dev@example.com"], held
+    _gone(alpha)
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"claude_code_login_args": "--sso"}, "claude_code_login_args is a list of words"),
+        ({"claude_code_login_args": ["--sso", "two words"]}, "claude_code_login_args is a list of words"),
+        ({"claude_code_login_args": ["--sso\n"]}, "claude_code_login_args is a list of words"),
+        ({"claude_code_login_args": [""]}, "claude_code_login_args is a list of words"),
+        ({"claude_code_login_args": [1]}, "claude_code_login_args is a list of words"),
+        ({"claude_code_login_timeout": 0}, "claude_code_login_timeout is a whole number of seconds, 1 or more"),
+        ({"claude_code_login_timeout": True}, "claude_code_login_timeout is a whole number of seconds, 1 or more"),
+        ({"claude_code_login_timeout": "120"}, "claude_code_login_timeout is a whole number of seconds, 1 or more"),
+        ({"claude_code_login_approval_timeout": None}, "claude_code_login_approval_timeout is a whole number"),
+        ({"claude_code_login_approval_timeout": 1.5}, "claude_code_login_approval_timeout is a whole number"),
+    ],
+)
+def test_rows_not_of_their_type_fail_the_attempt_before_anything_runs(job, alpha, given, said) -> None:
+    attempt = _sign_in(job, alpha, "never#sent", settings=_settings(**given))
+    assert _states(attempt) == ["starting", "failed"], attempt.seen
+    assert attempt.signin.said.startswith(f"{alpha.identity}: {said}"), attempt.signin.said
+    assert attempt.held is None and alpha.calls() == []
+
+
+def test_the_settings_read_are_its_rows() -> None:
+    every = {row.name for row in registry.rows()}
+    assert all(registry.row(name).name == name for name in claude.ROWS)
+    assert [registry.row(name).default for name in claude.ROWS] == [(), 120, 300]
+    named = {
+        node.value
+        for node in ast.walk(ast.parse(SOURCE.read_text()))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in every
+    }
+    assert named == set(claude.ROWS)
+
+
+PAGED = (
+    "printf '%s\\n%s\\n%s' \"If the browser didn't open, visit:\" 'https://claude.ai/oauth/authorize?z-abc'"
+    " 'Paste code here if prompted > '\n"
+)
+ECHOES = (
+    PAGED + "read -r line\n"
+    'echo "That doesn\'t look like the full code: $line" >&2\n'
+    "read -r line\n"
+    'echo "Couldn\'t log in: the code $line was not accepted" >&2\n'
+    "printf 'the code %s\\n' \"$line\"\n"
+    "exit 1\n"
+)
+
+
+def _claude(made: Machine, body: str) -> None:
+    (made.bin / "claude").unlink()
+    harness._executable(made.bin / "claude", "#!/bin/sh\n" + body)
+
+
+def test_a_code_claude_quotes_is_redacted_and_struck_from_all_it_says(job, home, alpha) -> None:
+    """A claude, or a reply it relays, that quotes the pasted line: the code is on the run's redaction list before it
+    is sent, and struck from every line, the result and every Signin's said."""
+    _claude(alpha, ECHOES)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    first, whole = Secret(CANARY), Secret(f"{CANARY}#whole")
+
+    async def go() -> claude.Attempt:
+        attempt = await claude.start(_ctx(job, alpha))
+        try:
+            await claude.complete(attempt, first)
+            assert attempt.signin.again and any(secret is first for secret in job.redacted), attempt.seen
+            await claude.complete(attempt, whole)
+        finally:
+            await claude.end(attempt)
+        return attempt
+
+    attempt = asyncio.run(go())
+    assert _states(attempt) == ["starting", "waiting", "waiting", "failed"], attempt.seen
+    assert [secret for secret in job.redacted if secret is first or secret is whole] == [first, whole]
+    assert attempt.seen[2].said == f"That doesn't look like the full code: {_mark()}", attempt.seen[2]
+    assert attempt.signin.said.endswith(f"Couldn't log in: the code {_mark()} was not accepted"), attempt.signin.said
+    told = [*attempt.said, *attempt.lines(), repr(attempt.result), json.dumps([vars(s) for s in attempt.seen])]
+    assert not [line for line in told if CANARY in line], told
+    assert not [event for event in heard if CANARY in json.dumps([event.text, event.data], default=str)]
+    assert [path for folder in (alpha.directory, home) for path in _files_saying(folder, CANARY)] == []
+
+
+def _mark() -> str:
+    return Secret("x").struck("x")
