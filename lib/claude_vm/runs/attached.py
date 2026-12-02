@@ -854,13 +854,17 @@ class _Ladder:
     def _drive(self, make: Callable[[], Coroutine[Any, Any, None]]) -> None:
         """make()'s coroutine run on the loop to its end. An Abandoned from a handler, or the body's own
         KeyboardInterrupt or SystemExit, leaves the loop wherever it was raised: the loop goes on, the coroutine made
-        again where it was the one that raised."""
+        again where it was the one that raised. A loop the raise left marked running is first closed as its own
+        run_forever closes it."""
         task = self.loop.create_task(make())
         while True:
             try:
                 self.loop.run_until_complete(task)
                 return
             except (KeyboardInterrupt, SystemExit):
+                if self.loop.is_running():
+                    # §16.8
+                    self.loop._run_forever_cleanup()  # pyrefly: ignore[missing-attribute]
                 if task.done():
                     task = self.loop.create_task(make())
 
