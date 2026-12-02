@@ -408,8 +408,8 @@ pytest over `tests/unit/`, file by file:
   `engine` job runs `just test engine` on the other jobs' Ubuntu and on a macOS runner named by its version,
   never `macos-latest`, each on `requires-python`'s floor and the setup action's default Python, held whole: no
   key but its name, the gate, runner, limit, matrix and four steps (the third pulls the guest helper's floor
-  on Linux), so no other `if:` skips it and no `env:` narrows it; its limit is its row's system's, 45 minutes on
-  macOS, whose runner's three CPUs took 38 over the suite in experiment 57, and 30 on Ubuntu, where it takes about
+  on Linux), so no other `if:` skips it and no `env:` narrows it; its limit is its row's system's, 60 minutes on
+  macOS, where the job took 35 to 37 minutes in CI at commit 33c37b2d, and 40 on Ubuntu, where it took about
   22, never one number for both; and above the jobs, the workflow's own `env:`
   holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every pull request.
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - two, three and six
