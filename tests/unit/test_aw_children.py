@@ -31,6 +31,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -945,9 +946,9 @@ FREED_AFTER = 5.0
 
 def test_the_loop_runs_on_while_a_child_start_made_is_stopped(made) -> None:
     """A child children.start made, its group sent SIGTTOU: the loop beats on, every 0.05 s for 2 s, while the child
-    stays stopped. Where asyncio's watcher hands the loop a reap at a stop (3.14.9's on macOS, by its code) the loop is
-    held till the child ends: a watchdog thread kills it after FREED_AFTER, and the failure says how long the loop went
-    without a beat and what the watchdog read of the stop (card C43)."""
+    stays stopped. asyncio's own watcher on macOS with 3.14.7 to 3.14.9 hands the loop a reap at a stop and holds it
+    till the child ends, so start makes its watcher children.StopTakingWatcher there: a watchdog thread kills a child a
+    held loop waits on after FREED_AFTER, and the failure says how long the loop went without a beat (card C43)."""
     seen: dict = {}
 
     async def run() -> None:
@@ -989,6 +990,101 @@ def test_the_loop_runs_on_while_a_child_start_made_is_stopped(made) -> None:
     said = f"card C43, the loop at a child's stop: {json.dumps({**seen, **_where()})}"
     assert seen["longest without a beat"] < BEAT_GAP and "killed by the watchdog" not in seen, said
     assert seen["read at 0.5 s"] == seen["read at the end"] == signal.SIGTTOU, said
+
+
+# The loop's own watcher, as asyncio's loop of 3.14 keeps it: what children.watching replaces, by its class's name.
+class _ThreadedChildWatcher:
+    pass
+
+
+class _PidfdChildWatcher:
+    pass
+
+
+@pytest.mark.parametrize(
+    ("holds", "found", "replaced"),
+    [
+        (True, _ThreadedChildWatcher, True),
+        (True, _PidfdChildWatcher, False),
+        (True, None, False),
+        (False, _ThreadedChildWatcher, False),
+    ],
+)
+def test_start_makes_the_loop_s_watcher_its_own_only_where_asyncio_s_holds_the_loop_at_a_stop(
+    holds, found, replaced, monkeypatch
+) -> None:
+    """watching makes a loop's watcher a StopTakingWatcher where HOLDS_THE_LOOP_AT_A_STOP (macOS with 3.14.7 to 3.14.9)
+    and the loop's is asyncio's threaded one; leaves any other, and a loop with none (3.13's, whose watcher is the
+    policy's), as it is (card C43)."""
+    assert children.HOLDS_THE_LOOP_AT_A_STOP is (
+        sys.platform == "darwin" and (3, 14, 7) <= sys.version_info[:3] <= (3, 14, 9)
+    )
+    monkeypatch.setattr(children, "HOLDS_THE_LOOP_AT_A_STOP", holds)
+    loop = types.SimpleNamespace() if found is None else types.SimpleNamespace(_watcher=found())
+    before = getattr(loop, "_watcher", None)
+    children.watching(loop)  # type: ignore[arg-type]
+    after = getattr(loop, "_watcher", None)
+    assert isinstance(after, children.StopTakingWatcher) is replaced
+    assert replaced or after is before
+    children.watching(loop)  # type: ignore[arg-type]
+    assert getattr(loop, "_watcher", None) is after
+
+
+def test_the_stop_taking_watcher_hands_the_loop_each_end_and_no_stop_holds_it(made) -> None:
+    """children.StopTakingWatcher made the loop's watcher, as start makes it on macOS with 3.14.7 to 3.14.9: a child
+    stopped by SIGTTOU, read so by stopped_by while the loop beats on, continued, then killed, ends with -9, and one
+    that exits 3 with 3, each waited for in a thread of the watcher's own; on any system whose loop keeps a watcher of
+    its own, 3.14 on (card C43)."""
+    seen: dict = {}
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        if not hasattr(loop, "_watcher"):
+            seen["no watcher of the loop's own"] = True
+            return
+        loop._watcher = children.StopTakingWatcher()  # type: ignore[attr-defined]
+        argv = [sys.executable, "-I", "-c", WAITS]
+        process = await children.start(
+            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        try:
+            seen["threads"] = sorted(one.name for one in threading.enumerate() if one.name.startswith("aw-waitid-"))
+            os.killpg(process.pid, signal.SIGTTOU)
+            beats = [time.monotonic()]
+            while beats[-1] - beats[0] < 1:
+                await asyncio.sleep(0.05)
+                beats.append(time.monotonic())
+            seen["held"] = max(later - earlier for earlier, later in itertools.pairwise(beats)) >= BEAT_GAP
+            seen["read"] = children.stopped_by(process.pid)
+            os.kill(process.pid, signal.SIGCONT)
+            deadline = time.monotonic() + 30
+            while children.stopped_by(process.pid) is not None and time.monotonic() < deadline:
+                await asyncio.sleep(0.02)
+            process.kill()
+            seen["killed"] = await asyncio.wait_for(process.wait(), 30)
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), 5)
+        exits = [sys.executable, "-I", "-c", "raise SystemExit(3)"]
+        exiting = await children.start(
+            made, exits, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        seen["exited"] = await asyncio.wait_for(exiting.wait(), 30)
+        seen["pid"] = process.pid
+
+    asyncio.run(run())
+    if seen.get("no watcher of the loop's own"):
+        pytest.skip("the loop keeps no watcher of its own: 3.13's is the policy's")
+    pid = seen.pop("pid")
+    assert seen == {
+        "threads": [f"aw-waitid-{pid}"],
+        "held": False,
+        "read": signal.SIGTTOU,
+        "killed": -signal.SIGKILL,
+        "exited": 3,
+    }, {**seen, **_where()}
 
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
