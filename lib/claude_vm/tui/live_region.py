@@ -47,6 +47,7 @@ function it draws nothing and only routes, for a run whose output is not a termi
 
 from __future__ import annotations
 
+import _signal
 import atexit
 import contextlib
 import errno
@@ -158,27 +159,32 @@ def foreground(fd) -> bool:
         return True
 
 
-@contextmanager
-def _unstopped():
-    """SIGTTOU held off in this thread: a change of the terminal's settings, or a flush of its input, made while this
-    process is no longer its foreground goes through, rather than stopping the process."""
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+def _unstopped(call):
+    """call() with SIGTTOU held off in this thread, and what it returns: a change of the terminal's settings, or a flush
+    of its input, made while this process is no longer its foreground goes through, rather than stopping the process.
+    Held and put back by the C function itself (_signal's), which changes the mask before it runs a handler due, with
+    no Python frame between the hold and the try or the put-back: a handler that raises anywhere in it leaves the
+    thread's mask as found, never SIGTTOU blocked for every program the thread then starts."""
+    held = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
-        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
-        yield
+        _signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+        return call()
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+        _signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
 
 def _made(fd, when, settings) -> bool:
     """settings made (set_terminal), only while this process is the terminal's foreground and with SIGTTOU held off;
     whether they were. A process the shell put in the background (Ctrl-Z, then bg) leaves the shell's settings, and
     is not stopped by a change of its own."""
-    with _unstopped():
+
+    def made():
         if not foreground(fd):
             return False
         set_terminal(fd, when, settings)
         return True
+
+    return _unstopped(made)
 
 
 class _Hold:
@@ -304,6 +310,15 @@ class _Hold:
         own Ctrl-Z stops a question again in the background (_stopped)."""
         self._again(stop=False)
 
+    def _made_again(self, when, settings) -> bool:
+        """The mode made last made again where the terminal is not in it, only while this process is the terminal's
+        foreground (whether it is), under _unstopped."""
+        if not foreground(self.fd):
+            return False
+        if termios.tcgetattr(self.fd) != list(settings):
+            set_terminal(self.fd, when, settings)
+        return True
+
     def _again(self, *, stop):
         """The mode made last made again where the terminal is no longer in it - the shell put its own settings back at
         the stop - only while this process is the terminal's foreground, but with stop for a question (waits), which in
@@ -316,12 +331,8 @@ class _Hold:
                 # A question in the background stops till it is the foreground (_once_foreground).
                 if not _once_foreground(self.fd, when, settings, self._waiting, changed=True):
                     return
-            else:
-                with _unstopped():
-                    if not foreground(self.fd):
-                        return
-                    if termios.tcgetattr(self.fd) != list(settings):
-                        set_terminal(self.fd, when, settings)
+            elif not _unstopped(lambda: self._made_again(when, settings)):
+                return
         except (OSError, termios.error):
             return
         if self.owed and self.ours():
@@ -409,12 +420,17 @@ def _once_foreground(fd, when, settings, waiting, *, changed=False) -> bool:
         # Ignored, the change goes through; off the main thread, which sets no handler, the terminal stops it there.
         set_terminal(fd, when, settings)
         return True
+
+    def made():
+        if not foreground(fd):
+            return False
+        if not changed or termios.tcgetattr(fd) != list(settings):
+            set_terminal(fd, when, settings)
+        return True
+
     while True:
-        with _unstopped():
-            if foreground(fd):
-                if not changed or termios.tcgetattr(fd) != list(settings):
-                    set_terminal(fd, when, settings)
-                return True
+        if _unstopped(made):
+            return True
         time.sleep(ENDING_GRACE)
         if not waiting():
             return False
@@ -473,11 +489,14 @@ def discard_typed(fd=None) -> bool:
         fd = sys.stdin.fileno() if fd is None else fd
         if not os.isatty(fd):
             return False
-        with _unstopped():
+
+        def flushed():
             if not foreground(fd):
                 return False
             termios.tcflush(fd, termios.TCIFLUSH)
             return True
+
+        return _unstopped(flushed)
     except (OSError, ValueError, AttributeError, termios.error):
         return False
 

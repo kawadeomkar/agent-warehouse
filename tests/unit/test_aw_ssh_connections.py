@@ -11,8 +11,9 @@ password database, never in HOME. A file hold-<kind> beside it holds the next ca
 a file go appears there, which the test writes: no clock decides what the test sees. No stand-in dials anything. The
 rules with a test of their own: no -O but check in the new subpackages, never -O exit; nothing in ssh/ retries a
 connection; only ensure (and route.py, for the hop) opens a master, and only with the kind that carries no job's marker;
-route.py's ssh runs in a process group of its own, so a terminal's Ctrl-C settles nothing, and off the event loop, so
-another task goes on while it waits; the control directory is its owner's alone; and a run remembers nothing of a
+route.py's ssh runs in a process group of its own, so a terminal's Ctrl-C settles nothing, with every signal at its
+default, so a signal to its group ends it whatever the run ignored, and off the event loop, so another task goes on
+while it waits; the control directory is its owner's alone; and a run remembers nothing of a
 master's open, a machine's or the hop's.
 """
 
@@ -61,12 +62,18 @@ LAN = "198.51.100.4"
 CONNECTIONS = REPO / "lib" / "claude_vm" / "ssh" / "connections.py"
 
 STAND_IN = r"""
-import json, os, subprocess, sys, time
+import json, os, signal, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
 with open(os.path.join(here, "calls.jsonl"), "a") as out:
     called = {"argv": argv, "env": dict(os.environ), "pid": os.getpid(), "session": os.getsid(0), "group": os.getpgrp()}
+    # What it was started with: the interrupts it ignores, and the signals its thread holds.
+    called["ignored"] = [
+        name for name in ("SIGHUP", "SIGINT", "SIGQUIT") if signal.getsignal(getattr(signal, name)) == signal.SIG_IGN
+    ]
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+    called["blocked"] = sorted(getattr(number, "name", str(number)) for number in mask)
     out.write(json.dumps(called) + "\n")
 
 
@@ -1037,6 +1044,63 @@ def test_a_forward_is_route_py_s_of_its_own_in_a_group_of_its_own_and_only_for_a
     [*_, call] = _calls(stand_in)
     assert call["argv"][-3:] == ["-W", f"{ADDRESS}:2222", f"root@{HOST}"] and "ControlPath=none" in call["argv"]
     assert "LogLevel=VERBOSE" in call["argv"] and call["group"] == call["pid"]
+
+
+def test_route_py_s_ssh_starts_with_every_signal_at_its_default_whatever_the_run_ignored_or_held(
+    home, tmp_path, short_dir, stand_in, made, addresses
+) -> None:
+    """Each of route.py's ssh the engine starts - route's and held's ssh -G, the forward, the hop's check, open and
+    stop - with every signal at its default and none blocked, as children.start starts a run's child: a run under nohup
+    or a shell's & ignores SIGHUP or SIGINT, and a hop that kept them ignored would outlive the ladder's signals to its
+    group until the SIGKILL after SETTLE. Here the run ignores both and its thread holds SIGQUIT; a SIGINT to the held
+    check's group ends it within 2 s, where its own limit, 5 s, would end it otherwise (card C51)."""
+    _config(home, f"Host {HOST}\n  HostName {TAILNET}\n")
+    conns = connections.Connections(short_dir, dict(os.environ))
+    host = _host(short_dir)
+
+    async def every_start() -> float | None:
+        settled = await conns.route("auto", host)
+        target = await conns.target_for(made, _machine(tmp_path, short_dir, port=2222), settled)
+        await conns.held(target, settled)
+        await conns.forward(target, settled)
+        (stand_in / "hold-check").write_text("")
+        before = len(_calls(stand_in))
+        opening = asyncio.ensure_future(conns.ensure_hop(settled))
+        for _ in range(500):
+            if len(_calls(stand_in)) > before or opening.done():
+                break
+            await asyncio.sleep(0.01)
+        check = _calls(stand_in)[before]
+        assert "check" in check["argv"] and check["group"] == check["pid"], check["argv"]
+        os.killpg(check["pid"], signal.SIGINT)
+        sent = time.monotonic()
+        ended = None
+        while ended is None and time.monotonic() < sent + 2:
+            try:
+                os.kill(check["pid"], 0)
+                await asyncio.sleep(0.01)
+            except ProcessLookupError:
+                ended = time.monotonic() - sent
+        (stand_in / "go").write_text("")
+        assert await opening == connections.Master(ok=True, opened=True, said="")
+        await conns.stop_hop(settled)
+        return ended
+
+    found = {number: signal.getsignal(number) for number in (signal.SIGHUP, signal.SIGINT)}
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGQUIT})
+    try:
+        for number in found:
+            signal.signal(number, signal.SIG_IGN)
+        ended = asyncio.run(every_start())
+    finally:
+        for number, handler in found.items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+    kinds = _kinds(stand_in)
+    assert kinds == ["-G", "-G", "-G", f"{ADDRESS}:2222 root@{HOST}", "-O check", "open", "-O check", "-O stop"]
+    kept = [(kind, call["ignored"], call["blocked"]) for kind, call in zip(kinds, _calls(stand_in), strict=True)]
+    assert [each for each in kept if each[1] or each[2]] == [], kept
+    assert ended is not None, "the hop's check outlived a SIGINT to its group"
 
 
 # ---------------------------------------------------------------- the rules ----

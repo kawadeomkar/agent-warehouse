@@ -831,7 +831,9 @@ good, and runs at exit, Ctrl-C included.
   engine's ladder). For a prompt and at the end the settings are put back exactly as found - at the new engine's
   run's end with `NOFLSH` kept on until its summary and NEXT STEPS are said (`finish(kept=True)`, then
   `release()`). Each change is made only while the process is the terminal's foreground, SIGTTOU held off, so
-  that a run a shell put in the background leaves the shell's settings and is not stopped again by one; and each
+  that a run a shell put in the background leaves the shell's settings and is not stopped again by one (`_unstopped`
+  holds it and puts it back by `_signal`'s own call, with no Python frame between where a handler could raise, so no
+  raise leaves SIGTTOU blocked in the thread); and each
   change back (`put_back`) with a Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z and a `Ctrl-\` held off till it is made
   (`uninterrupted`). A Ctrl-Z while the region or a question holds the terminal, at its default, is the hold's too: the
   region erased, the settings put back as found and what was typed and not read thrown away with them (`TCSAFLUSH`),
@@ -1694,7 +1696,7 @@ that takes, and runs nothing of Ansible's.
   `Match exec`: each is checked against the door, started and recorded in one step under the lock `end_all` takes, which
   shuts the door under it. Each of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone,
   since it shares their own process group, and one the new engine starts in a process group of its own
-  (`process_group=0`) with that group, the program a `Match exec` started with it - one it put in the background too,
+  (`process_group=0`, and `preexec_fn` to put its signals at their defaults) with that group, the program a `Match exec` started with it - one it put in the background too,
   which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group (`_kill`
   decides by `returncode`, never by `poll()`, which would reap it) (`leading` lists those, which the new engine's run
   watches for a stop at the terminal, [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
