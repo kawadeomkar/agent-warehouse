@@ -162,8 +162,9 @@ def foreground(fd) -> bool:
 def _unstopped():
     """SIGTTOU held off in this thread: a change of the terminal's settings, or a flush of its input, made while this
     process is no longer its foreground goes through, rather than stopping the process."""
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
         yield
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, held)
