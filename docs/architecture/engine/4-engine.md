@@ -1237,7 +1237,8 @@ of its part, a file changed on the VM left, a link where the carry goes or where
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
 
-**The sign-in queue: `login.py`, with Claude in it: `signin_claude.py`** (card G12). `aw login <name>...` reaches
+**The sign-in queue: `login.py`, with Claude and GitHub in it: `signin_claude.py`, `signin_github.py`** (cards G12,
+G12a). `aw login <name>...` reaches
 every machine named at once (`reach`: `true` answered over its connection, the route's hop made sure of first, each
 machine's SSH target asked of the route alone, as configure asks), and a machine stopped, running with no address,
 refused by the route (`routes.Refused`, its `vm_ssh_options` say) or not answering is said, with the line that signs it
@@ -1264,11 +1265,28 @@ fails a machine it could not reach or whose read broke ("could not read how it i
 A provider is `Provider`'s shape, made by `providers(only, host=..., route=...)` with the run's host and route, its
 `name` the value of `--only` and its NEXT STEPS matter: `state(target)`, `wanted(target, facts)`, `attend(target)` and
 `after(targets)`, where a `Target` carries the machine's step Context and its `fleet.Target` (`vm`: record and VMID);
-`--only github` and `--only tailscale` are refused, naming cards G12a and G12b, until those add theirs. Claude's state
+`--only tailscale` is refused, naming card G12b, until it adds its own. Claude's state
 is `claude auth status` and settings.json as Remote Control's step reads them (`auth`, `in_the_way`): not installed,
 with the line that installs it; signed out, wanted unless the vault's Anthropic API key makes it needless; signed in,
 said with the account and whether Remote Control can use it. Its `attend` is `guest/signin/claude.py`'s `start` and
-`attend` (16.10). Each named VM is held by `claims.stand_back` first, as above.
+`attend` (16.10). GitHub's (`signin_github.py`, card G12a): its state is gh's as layer 2 reads and reports it
+(`guest/layer2/github.py`), a sign-in wanted where `guest/signin/github.py`'s `due` holds, its line then
+`aw login <name> --only github`. How the device flow goes on a machine is `decided` from that machine's facts alone, as
+today's `playbooks/vars/sign_in.yml` decides: started where Claude was not asked in the run (`--only github`), or where
+`github_login_auto_start` is on and Claude's sign-in there was not skipped; held back, said with the line that starts
+it, where it was skipped; with the setting off, asked first at the terminal, Enter starting it where Claude signed in
+there and y elsewhere, a Ctrl-C at the question ending the run (130). With no terminal to ask at it is not asked, and
+with no one who can be given the code (no terminal that shows it, no caller's `show`, `login_desktop` off) not started;
+each said with its line. Its `attend` is that module's `attend` (16.10), handed the run that asks the eleventh's
+question and the pool for GitHub's ten (`counted`: every machine of the pool by name, its runner Target asked of the
+route one machine at a time, the sentence of why a running one has none (no address yet, the route's refusal), `None`
+where it is stopped; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
+`providers` makes it with none. Its `after` runs configure's `github_projects` steps, gh's step and the clones
+(`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
+arrive in the same run with the token gh stored at the login; a failure is said with the
+`aw deploy <name> --tags github_projects` line that does it again, and raised inside `deploy` too. A machine signed in
+before the run is not cloned by `login`: configure clones it. Each named VM is held by `claims.stand_back` first, as
+above.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
