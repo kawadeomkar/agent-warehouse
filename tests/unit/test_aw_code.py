@@ -47,6 +47,7 @@ from test_aw_create import FIRST, Made, _making, _ok
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
 from claude_vm.engine import aliases, carry, code, fleet
+from claude_vm.fleet import paths
 from claude_vm.ssh import runner
 
 CODE_PY = REPO / "lib" / "claude_vm" / "engine" / "code.py"
@@ -498,7 +499,7 @@ def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
 
 
 def _config(made: Made) -> str:
-    managed = aliases.Files.of({"HOME": str(made.home)}).config
+    managed = aliases.Files.of({"HOME": str(made.home)}, paths.state(paths.home(REPO))).config
     return managed.read_text() if managed.exists() else ""
 
 

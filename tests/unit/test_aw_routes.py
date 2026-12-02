@@ -667,7 +667,8 @@ def test_a_configure_through_a_stand_in_hop_passes_and_with_the_hop_refused_stop
         pytest.skip(f"this machine has no {layer1.PYTHON}, the machine's interpreter the inventory names")
     _set(ROUTE, "host")
     alpha = stand_ins.alpha
-    hostkeys.file(Path(runner.KNOWN_HOSTS).expanduser(), alpha.identity, hostkeys.parse(alpha.key))
+    key = hostkeys.parse(alpha.key)
+    hostkeys.file(Path(runner.KNOWN_HOSTS).expanduser(), alpha.identity, key, paths.state(paths.home(REPO)))
     play = tmp_path / "play.yml"
     play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": [PING]}]))
 

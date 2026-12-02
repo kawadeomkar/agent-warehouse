@@ -539,7 +539,7 @@ def sshd(tmp_path: Path) -> Iterator[Sshd]:
     (folder / "authorized_keys").write_text(_keypair(folder, "user") + "\n")
     identity = f"agent-warehouse-{uuid.uuid4()}"
     known = folder / "known_hosts"
-    hostkeys.file(known, identity, hostkeys.parse(host))
+    hostkeys.file(known, identity, hostkeys.parse(host), paths.state(paths.home(REPO)))
     account = pwd.getpwuid(os.getuid()).pw_name
     said = ""
     for _ in range(3):
@@ -705,7 +705,7 @@ def _children(folder: Path, sshd: Sshd | None, tasks: list[tuple[str, float]], k
         identity, known = f"agent-warehouse-{uuid.uuid4()}", folder / "known_hosts"
         keys = folder / "keys"
         keys.mkdir()
-        hostkeys.file(known, identity, hostkeys.parse(_keypair(keys, "machine")))
+        hostkeys.file(known, identity, hostkeys.parse(_keypair(keys, "machine")), paths.state(paths.home(REPO)))
     given = {
         "names": ["alpha"],
         "kinds": list(kinds),

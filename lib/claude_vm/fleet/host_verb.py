@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from claude_vm import store, wire
+from claude_vm import wire
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.hosts import choose, model
 from claude_vm.hosts.kinds import FLEET_KINDS
@@ -177,7 +177,7 @@ def removal(layout: hosts.Layout, name: str) -> int:
         return _refused(refusal)
     # Under the lock host.yml's one writer takes, so that no write of the host's is under way as its folder goes.
     try:
-        with store.locked(folder / hosts.HOST_FILE):
+        with locks.short(paths.state(layout.home), folder / hosts.HOST_FILE):
             shutil.rmtree(folder)
     except OSError as error:
         return _refused(said(UNREMOVED, {"folder": shown, "why": error.strerror or type(error).__name__}))

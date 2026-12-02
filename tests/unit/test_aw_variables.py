@@ -705,7 +705,7 @@ def _key(fill: bytes = b"\x01" * 32) -> hostkeys.Key:
 def _alpha(tmp_path: Path) -> Machine:
     """A stand-in machine with its key filed under its identity, as G3 files a VM's before its first configure."""
     alpha = machine(tmp_path / "machines", "alpha")
-    hostkeys.file(target(alpha).known_hosts, alpha.identity, _key())
+    hostkeys.file(target(alpha).known_hosts, alpha.identity, _key(), paths.state(paths.home(REPO)))
     return alpha
 
 

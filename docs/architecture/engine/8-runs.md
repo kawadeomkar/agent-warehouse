@@ -36,8 +36,8 @@ fleet's folders (`fleet/files.py`).
 | `machine_outcomes` | Each machine's outcome, the stage it reached, and why |
 | `outcome`, `exit`, `ended`, `why` | At the end: `succeeded`, `failed`, `cancelled` or `declined` (the person's answer ended it, never a failure), the exit status, when, and why |
 
-`update(**fields)` reads the record, merges the fields and replaces it whole with `store.replace` under
-`store.locked`, so the run and another process recording a stop lose neither change; `cloning(name, vmid=, node=,
+`update(**fields)` reads the record, merges the fields and replaces it whole with `store.replace` under the record's
+short lock (`locks.short`, below), so the run and another process recording a stop lose neither change; `cloning(name, vmid=, node=,
 source=, upid=)` writes one clone's entry the same way, by the run that made the job alone, keeping the time of its first write
 for the same VMID, and refusing a value of no clone's form; `uncloned(name, vmid)` takes it out where it names that
 VMID. A name `FIELDS` lacks is refused, and so is `cloning` (`OWN_WRITER`), which only those two write,
@@ -63,11 +63,11 @@ whatever the lock, so a job read through a handle taken before its drop is, from
 `running` with an empty record nor `lost`, which a test holds with the drop made by another process. A record that is
 there and cannot be read is read as `{}`. It asks the lock before it reads the record: a run writes its outcome before
 it ends, so a lock found free means any outcome is already there, and a run that ends just after its record is read
-reads `running`, never `lost`, which a test holds. A job the reading process made itself is read from what it holds, a
-shortcut that saves a probe and no rule: a probe reads the same, since a `flock` belongs to its open file description
-and closing a second descriptor of a lock file does not let the first's lock go, as experiment 40 measured on Linux, on
-NFSv3 and NFSv4.2, where Linux emulates `flock` with POSIX locks, as on a local disk (macOS's half is not measured yet);
-a test probes the run's own lock from its own process. No module of `runs/` keeps a pid to decide a state, reads a
+reads `running`, never `lost`, which a test holds. A job the reading process made itself is read from what it holds,
+never by a probe of its own lock: on Linux a probe would read the same, since a `flock` belongs to its open file
+description there (experiment 40, NFSv3 and NFSv4.2 among its filesystems), but on macOS's NFS a second descriptor of a
+lock file the process holds is granted the lock, and its close lets the run's go (experiment 40's macOS half, X40a); a
+test counts the opens of the lock file while every question of the run's own job is asked, through any handle. No module of `runs/` keeps a pid to decide a state, reads a
 process's start or reads the process table for one, which a scan in the test holds.
 
 **Events.** `emit(kind, machine, text, **data)` hands one event, with its time, to each listener the run registered
@@ -114,7 +114,7 @@ not there (no such file, a folder that is no directory, a loop of links) or is n
 a folder whose mode forbids it among them, is raised as itself, where 3.14's `Path.is_file()` takes every error for no
 file and a refusal at the locks would say the holder was starting or ending; `listed` never refuses. A run refused at
 its locks leaves no job, and its drop never fails the refusal it
-comes before: `drop(job)` removes `job.json` first, under `store.locked` as every change is, so a writer that holds the
+comes before: `drop(job)` removes `job.json` first, under the record's short lock as every change is, so a writer that holds the
 record (a `cancel` recording a stop) lands its change before it and one that comes after is refused, and readers pass
 over the folder from then on; then it closes the lock; then it removes the folder, leaving what it cannot remove, since
 a folder with no record is no job. Removed while the lock file is still open, the file would be renamed `.nfsXXXX` on
@@ -123,7 +123,7 @@ says where the record is left and why, for the refusal to say: a record left who
 a run that never ran. Only a record already gone is no error of the unlink's, and whether one is left is read after the
 folder's removal. `tests/unit/test_aw_job.py` holds it all, each state made by a run in a child process: a SIGKILL
 reads `lost` with nothing written after it, a child that outlives its killed run holds no lock, and the record is
-unlinked while the drop holds the folder's lock.
+unlinked while the drop holds the record's short lock.
 
 **The text log: `textlog.py`.** Each run writes one plain-text log, a listener of its job's events registered before the
 live view: `<LOG_DIR>/<stamp>-<verb>[-<part>].log`, the stamp the run's start (`YYYYMMDD-HHMMSS`, as `tools/run-logged`
@@ -323,7 +323,7 @@ else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`
 forked child runs before its exec to `signal`'s two calls.
 
 **This computer's own ID: `computer.py`.** `own(state)` gives the ID the state folder keeps in `computer`, sixteen hex
-digits, made and written there (`fleet/files.py`) under its folder's lock where it keeps none, so that two runs that
+digits, made and written there (`fleet/files.py`) under its short lock where it keeps none, so that two runs that
 begin at once keep one; `read(state)` gives it, "" where none is kept, and writes nothing, which is how `status` reads
 it. A file of that name that holds no ID is refused, for a person to remove. It names this computer on each line a run
 leaves on a machine (16.4's `claims.py`); a cleanup that removes the state folder makes the next run's ID another.
@@ -414,19 +414,51 @@ shield was there to outlast. The lock is let go when the
 block ends, however it ends, a block that raises among them. **The sections nest one way: `nextid` outside
 `template`** (the next free VMID taken, then the template's section shared around the clone inside it), never the
 other way round: they have no time limit, and two runs that nested them in opposite orders would each wait for the
-other until a person stopped one. Nor does a task enter a section it already holds: a `flock` is held per open file,
-and each entry opens the file anew, so, but where both entries are shared, the second waits on the first in the same
-task, with no limit but the run's stop. It waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
+other until a person stopped one. **Two tasks of one run in one section go one after the other**, shared or not: a
+section takes an in-process lock for its name before its file's lock, so the file's lock only ever stands between
+processes (below); a task that enters a section it already holds waits for itself, with no limit but the run's stop. It
+waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
 cancelled, so the sections keep no queue: a stream of clones can keep a template's build waiting, which the sections'
-shortness makes acceptable. The writes of the managed SSH config and the known-hosts file, of the overrides and of the
-vault are short sections too, under `store.locked`, which their owners take. `tests/unit/test_aw_locks.py` holds it,
+shortness makes acceptable.
+
+**A short write's lock: `short`.** `short(state, target)` is the lock of one read and write of a file: the settings and
+`client.yml` (`fleet/overrides.py`), a host's `host.yml` and its anchor (`fleet/hosts.py`, and `host --remove`'s
+removal of its folder), `fleet.json` and the vault beside it (`fleet/record.py`, `fleet/sealed.py`, which take the one
+lock of `fleet.json`), the managed SSH config and the person's own (`engine/aliases.py`), the known-hosts file
+(`ssh/hostkeys.py`), this computer's ID (`computer.py`) and a job's record (`job.py`). It is a regular lock file of its
+own in `locks/`, `short-<digest>`, the digest of the target's real path, opened as every lock file is (0600, never
+through a link), taken exclusively and waited for, with an in-process lock for it first, so that two threads of one
+process go one after the other; never a file beside its target, so nothing new is made in `~/.ssh` or a person's
+folders, and `locks/` is made where a first `init` has none yet. A thread that holds one and asks it again is refused.
+The lock is the fleet's: two fleets on one computer that write one file under `~/.ssh` do not share it. A reader,
+`hosts.py`'s `Layout.state`, asks it with `reading=True`, which makes nothing: where no write has made its lock file
+yet it reads without it, as it would read after a write that was stopped part way, and init's refusal of a home that
+is a link still comes with nothing written.
+`store.locked`, today's lock of a file's folder, stays for today's product, which the cutover removes; no module of the
+new engine calls it, which a scan holds (`tests/unit/test_aw_layout.py`'s `REUSED` keeps `store` for `store.replace`).
+
+**What differs within one process.** On macOS's NFS (NFSv3 over loopback, experiment 40's macOS half, X40a) a `flock`
+is a lock of the whole process, not of its open file description: a second open of a lock file the process holds is
+granted it again, the close of any descriptor of that file lets the process's lock go, and a `flock` on a folder
+returns without an error and holds nothing. Between processes every lock held, and on APFS, home and case-sensitive,
+nothing differed from Linux. So three rules hold on every system, each with its test: **a process never opens a lock
+file it holds a second time** (the files it holds are kept by their identity, read by a `stat`, never an open: a probe
+of one, `changing_run_lives` and `job.py`'s `lock_held` and `state` on its own job among them, answers from what it
+holds, a second take of one is refused, and its holder's record is read through the descriptor that holds it); **one
+task of a run in a section at a time** (its in-process lock, above); and **no short write locks a folder** (`short`,
+above). On NFS a lock call can also stall for the server's grace period after its lock service restarts, `LOCK_NB`
+included (X40a's c01, inferred from its timing): "nothing waits" holds once the server is in step.
+`tests/unit/test_aw_locks.py` holds it,
 each run a child process of the test: two runs on two machines go side by side, a second on one machine is refused
 naming the first, a run that makes `alpha` and one that configures it take one lock, and so do `Alpha` and `alpha`;
 twenty runs at once on one machine let exactly one through, two runs over the same two machines given in opposite
 orders never both refuse, a holder killed with SIGKILL holds nothing, the sections wait, end their wait on a stop, clear
-only their own and are let go when their block raises, and `take` of twenty machines beside 400 lock files stays under a
-tenth of a second; with scans that the module keeps no pid, removes, moves or copies over no file, never truncates a
-record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
+only their own and are let go when their block raises, two tasks of one run go through a section one after the other
+(under a `flock` that takes a held file again, as macOS's NFS does), a lock the test's process holds is never opened
+again by a probe, a read or a second take, each short write waits while another process holds its short lock, two
+writers under one, in two processes or two threads, keep both changes, and `take` of twenty machines beside 400 lock
+files stays under a tenth of a second; with scans that no module of the new engine calls `store.locked`, that the module
+keeps no pid, removes, moves or copies over no file, never truncates a record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
 `flock` (by any import of it) or a POSIX lock, and only it names the locks' folder (by `paths`' names, the literal
 `locks` or a constant of a module's own that holds it), that no module of the new engine removes the state folder or
 the locks' folder, which hold every lock file (a `Home`'s `state` among them, and a remover by any name the module
@@ -449,7 +481,7 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 | `status`, `logs`, `settings` (a read or a write), `help`, `cancel`, `mcp` | `none` |
 
 The one job of kind `none`, `deploy --check`, writes nothing on a machine or in the fleet's files (the other verbs of
-that kind are no jobs, and a `settings` write is a short section under `store.locked`): it holds neither a machine's
+that kind are no jobs, and a `settings` write is a short write under its short lock): it holds neither a machine's
 lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes neither
 `--take-over` nor `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.
 
@@ -458,14 +490,14 @@ lock for its one write through `exclusive`, and makes no job; `runs.run` refuses
 anything is made. `control` is the add-on's, and adds its row with the fleet's lock when it is built. The two sections
 are named here once, `nextid` and `template` (`SECTIONS`, in the order they nest), and `section_name(word, host)` gives
 the file a run passes to `locks.section`; `section` takes no other word. The other short sections, each write of the
-managed SSH config, of the known-hosts file, of the overrides and of the vault under `store.locked` by their owners, are
+managed SSH config, of the known-hosts file, of the overrides and of the vault under their short lock (`short`), are
 why `settings` and a vault's put take no lock of a run, as today. No word of the command line makes a run take no lock.
 There is no desk: two runs that sign in at once go side by side, since a port another run holds makes Claude's forward
 fall back to the paste, as today, two pages open in two tabs, and a device code copied over another is also printed at
 the terminal. `tests/unit/test_aw_lock_sets.py` holds the table of every verb and its kind, a function for every `words`
 row and a row for every function, `locks_for` over each verb's words, `vault --rotate` and `host <name>` refused through
 `exclusive` while a run holds the fleet's lock, `deploy --only template` refused while a run lives and `deploy --check`
-going on beside one, the writes under `store.locked` going on beside a run and waiting for each other, and that the
+going on beside one, the writes under a short lock going on beside a run and waiting for each other, and that the
 table holds no `control` and no word for a run that takes no lock.
 
 **A run, and its end: `run` and `attached.py`.** `runs.run(draft, body)` is the one entry a verb whose run is a job

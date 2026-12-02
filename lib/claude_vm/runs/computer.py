@@ -25,14 +25,14 @@ def read(state: str | os.PathLike[str]) -> str:
 
 
 def own(state: str | os.PathLike[str]) -> str:
-    """The ID state keeps, made and written there under its folder's lock where it keeps none. OSError where the
+    """The ID state keeps, made and written there under its short lock where it keeps none. OSError where the
     folder cannot take it; ValueError where it holds a file of that name that is no ID, which a person removes."""
-    from claude_vm import store
     from claude_vm.fleet import files
+    from claude_vm.runs import locks
 
     where = Path(state) / paths.COMPUTER
     files.folder(state)
-    with store.locked(where):
+    with locks.short(state, where):
         found = read(state)
         if found:
             return found

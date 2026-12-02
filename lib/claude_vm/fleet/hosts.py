@@ -18,7 +18,7 @@ It holds:
   not there, the anchor `write` staged beside it (`STAGED`), which a write stopped before its last step left.
 
 `write(layout, name, expect, change=..., anchor=...)` is host.yml's one writer, and its anchor's: compare-and-swap on
-the digest of what the caller read (`Layout.state`), under `store.locked` on the host's folder, held to what the reader
+the digest of what the caller read (`Layout.state`), under host.yml's short lock, held to what the reader
 takes before anything is written and read back through `fields` and `anchor` after. Its anchor and the anchor's kind
 and fingerprint are written by it alone, in an order a run stopped at any point leaves readable: a new anchor is
 staged first and host.yml written before it is put in place, so that host.yml never names a kind with no anchor to
@@ -470,7 +470,9 @@ class Layout:
         folder = self.hosts_dir / name
         if not folder.is_dir():
             return State(None, None, MISSING)
-        with store.locked(folder / HOST_FILE):
+        from claude_vm.runs import locks
+
+        with locks.short(paths.state(self.home), folder / HOST_FILE, reading=True):
             return self._state(name)
 
     def _state(self, name: str) -> State:
@@ -722,8 +724,8 @@ def _synced(folder: Path) -> None:
 
 def _commit(folder: Path, kind_now: bool, text: str | None, pem: str | None | _Unchanged, fingerprinted: bool) -> None:
     """Every write of a file hosts.py makes, in the one order a run stopped after any step leaves readable, its caller
-    holding the folder's lock: host.yml's new text (None: as it is), and the anchor (UNCHANGED, None for none, or its
-    new text). kind_now is whether host.yml gives a trust_kind now; fingerprinted whether the new one records a
+    holding host.yml's short lock: host.yml's new text (None: as it is), and the anchor (UNCHANGED, None for none, or
+    its new text). kind_now is whether host.yml gives a trust_kind now; fingerprinted whether the new one records a
     fingerprint. Each step is on disk, its folder synced, before the next.
 
     First a write a stopped run left is put right, as the reader already reads it: a staged anchor beside a kind and no
@@ -810,11 +812,13 @@ def write(
     in place (any field but trust_kind and fingerprint, which are the anchor's); anchor is the Anchor to keep, None to
     keep none, or UNCHANGED. Compare-and-swap on expect, the digest of the host's files as the caller read them
     (Layout.state's, MISSING for a host not set up yet, whose folders it makes through fleet/files.py's folder, which
-    refuses a link where one goes, as it does for a host that is there); under store.locked on the host's folder;
+    refuses a link where one goes, as it does for a host that is there); under host.yml's short lock;
     host.yml written whole, with every field held to what the reader takes before anything is written, and the anchor
     with its kind and fingerprint in an order no stop after any step leaves the one without the other (_commit); then
     read back through fields and anchor. Never through a link. Refused, with nothing written, where the files changed
     since they were read or what would be written is not what the reader takes. Returns the digest after it."""
+    from claude_vm.runs import locks
+
     refusal = model.name_refusal(name)
     if refusal:
         raise Refused(f"that is no host's folder: {refusal}: nothing was written")
@@ -829,7 +833,7 @@ def write(
         _target({}, change, held, None, path, name)
     _folders(layout, folder)
     _unlinked(folder)
-    with store.locked(path):
+    with locks.short(paths.state(layout.home), path):
         before = layout._state(name)
         if before.digest != expect:
             raise Refused(changed)

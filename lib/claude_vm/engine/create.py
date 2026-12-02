@@ -66,7 +66,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .. import proxmox
-from ..fleet import overrides
+from ..fleet import overrides, paths
 from ..guest import system
 from ..pve import agent
 from ..pve import record as block
@@ -810,7 +810,7 @@ class Making:
                 assert first.known_hosts is not None and base.known_hosts is not None
                 try:
                     key = hostkeys.taken(first.known_hosts, target.identity)
-                    hostkeys.file(base.known_hosts, target.identity, key)
+                    hostkeys.file(base.known_hosts, target.identity, key, paths.state(self.host.home))
                 except (hostkeys.Refused, hostkeys.Changed) as refused:
                     raise Failed(f"{self.name}'s SSH host key was not filed: {one_line(str(refused), None)}") from None
             await self._keyed()
