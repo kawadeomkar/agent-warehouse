@@ -14,7 +14,7 @@ from ..schema import printer
 from ..schema.printer import said
 from ..schema.words import Line
 from ..text import one_line, plain_text
-from . import login, report
+from . import fleet, login, report, routes
 
 NAME = "claude"
 TAGS = "claude_code"
@@ -48,9 +48,12 @@ def _line(line: Line) -> str:
 
 
 class Claude:
-    """Claude's provider (login.Provider)."""
+    """Claude's provider (login.Provider), made with the run's host and route, which it does not need."""
 
     name = NAME
+
+    def __init__(self, host: fleet.Host | None = None, route: routes.Route | None = None) -> None:
+        self.host, self.route = host, route
 
     async def state(self, target: login.Target) -> login.State:
         """How Claude Code is signed in on target, nothing changed: wanted where it is there, signed out and given no
@@ -113,7 +116,10 @@ class Claude:
         failed: dict[str, str] = {}
 
         async def one(target: login.Target) -> None:
-            ran = await step.run_steps(target.ctx, steps())
+            try:
+                ran = await step.run_steps(target.ctx, steps())
+            except Exception as error:
+                ran = step.Ran("failed", (), one_line(str(error), None) or type(error).__name__)
             if ran.outcome != "failed":
                 return
             deploy = Line("deploy", {"names": [target.name], "tags": TAGS}, host_flag=target.host_flag)
