@@ -753,7 +753,7 @@ report, the page still pending. `attend` returns whether the machine's Tailscale
 under way, the join's `seen`, for the record. `tests/unit/test_aw_signin_tailscale.py` carries `test_tailscale.py`'s
 web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines, and opens no page of the person's.
 
-**GitHub's device flow.** `lib/claude_vm/guest/signin/github.py`'s `attend(ctx, *, show=None)` is one attempt at today's
+**GitHub's device flow.** `lib/claude_vm/guest/signin/github.py`'s `attend(ctx, *, fleet, run=None, show=None)` is one attempt at today's
 `device_flow.yml` on one machine. It reads the settings as gh's step does (`layer2/github.py`'s `wanted`), with
 `github_projects_clone_protocol` and `login_desktop`, and gh's state by that step's `read`, and starts a flow only where
 `due` holds: the run manages gh, the method takes the web (web, or auto with no token), gh reports its state, and it
@@ -795,6 +795,27 @@ sign-out, which in gh 2.106.0 revokes that login's own token. `tests/unit/test_a
 with nothing of the flow left on the machine, the code in no event, record or text log, the default `show` in a
 detached run whose text log holds no code, `due`'s gates and the login it leaves unchecked, and a private repository
 cloned after the sign-in.
+
+**GitHub's ten.** GitHub documents, and no run here has observed (X15a was put off, O12a), that it keeps ten tokens for
+one user, one application and one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
+an hour; every sentence below says so. Before a flow starts, once `due` holds, `attend` counts with `count(job, fleet,
+*, env)`: `fleet` is the fleet's other machines, each by its name with its `Target` where it runs and `None` where it
+is stopped, and the probe's `github` part is read on every running one at once (`guest/states.py`'s `document`), gh's
+kind of login told on the machine from its token's prefix, the token never leaving it. Only kind `oauth`, the prefix a
+device flow gives, counts: never a token pasted by hand, a gh signed out or a login GitHub refused. A machine whose gh
+could not be read, out of reach or too old to report, is named, and the `Count` keeps the logins, the machines read,
+those unread and those stopped. The probe reads no login's account or scopes, so the count takes every account's and
+every set of scopes' alike, and says so, with stopped machines and the person's own computers left out. `counted`
+makes the sentence, which the line that shows the code and the `waiting` event both end with: sign-in N of the ten;
+at the tenth, that the next one will end one of these logins; past it, that GitHub will end the oldest of the others
+with nothing said on its machine. Past ten the flow starts only on a yes to `runs/ask.py`'s question, asked through
+`run`, the run's Context, with no as its default and Enter's answer; with no terminal, or no `run`, the default is the
+answer, as anywhere else in `aw`, so an agent's job, a script or a detached run never starts it.
+`github_login_auto_start`, the caller's, never skips this question. A sign-in not started gets a report and NEXT STEPS
+naming the two ways on: `aw login <vm> --only github` at a terminal, which asks, or one token for every machine, `aw
+vault github_token` and then `aw deploy <vm> --tags github_projects`; `attend` returns `None`.
+`tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
+the test's own.
 
 **Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
 as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is

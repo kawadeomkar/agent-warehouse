@@ -1,0 +1,307 @@
+"""GitHub's ten: lib/claude_vm/guest/signin/github.py's count of the fleet's device-flow logins, the count each
+device-flow block says, and the question asked before an eleventh (card F27; docs/architecture/engine.md §16.10).
+
+Every machine is F30's stand-in (tests/unit/aw_machine.py) with F38's gh (tests/unit/aw_signins.py), its login seeded
+as tests/molecule/fake_gh.sh's state: a token with gho_, the prefix of a device-flow login, is of kind oauth, one with
+ghp_ a token pasted by hand. The count reads gh's kind on every running machine at once through the probe, counts only
+the oauth ones, leaves a stopped machine out and names one it could not read; each sentence says GitHub's rule as
+documented and not observed. Eleven machines: the tenth sign-in started with one sentence more; the eleventh asked about
+at a pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), Enter its no, which starts nothing and leaves
+NEXT STEPS the two ways on, and a yes starting it; with no terminal, never started, github_login_auto_start or not.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import pickle
+import sys
+import threading
+from pathlib import Path
+
+import harness
+import pytest
+import test_aw_signin_github
+from aw_machine import target
+from harness import REPO
+from test_aw_signin_github import SIGNED_IN, _ctx, _heard, _logins, _reports, _settings, _waits
+
+from claude_vm.fleet import paths
+from claude_vm.guest.signin import github as signin
+from claude_vm.runs import ask
+from claude_vm.runs import job as jobs
+from claude_vm.tui import choose
+
+job = test_aw_signin_github.job
+reach = test_aw_signin_github.reach
+
+PAGE = "https://github.com/login/device"
+DOCUMENTED = (
+    "GitHub documents, and no run here has observed, that it keeps ten such tokens for one user, one application and"
+    " one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in an hour."
+)
+FIRST = (
+    "This is GitHub CLI sign-in 1 of the ten GitHub keeps: this run counted no device-flow login with no other running"
+    " machine of the fleet read, every account's and every set of scopes' alike, with stopped machines and your own"
+    f" computers left out. {DOCUMENTED}"
+)
+FOURTH = (
+    "This is GitHub CLI sign-in 4 of the ten GitHub keeps: this run counted 3 device-flow logins on the 3 other running"
+    " machines of the fleet it could read, every account's and every set of scopes' alike, with the 1 stopped machine"
+    f" and your own computers left out. {DOCUMENTED}"
+)
+TENTH = (
+    "This is GitHub CLI sign-in 10 of the ten GitHub keeps: this run counted 9 device-flow logins on the 9 other"
+    " running machines of the fleet it could read, every account's and every set of scopes' alike, with stopped"
+    f" machines and your own computers left out. {DOCUMENTED} The next sign-in will end one of these logins."
+)
+ELEVENTH = (
+    "This is GitHub CLI sign-in 11 of the ten GitHub keeps: this run counted 10 device-flow logins on the 10 other"
+    " running machines of the fleet it could read, every account's and every set of scopes' alike, with stopped"
+    f" machines and your own computers left out. {DOCUMENTED} So GitHub will end the oldest of the others, with"
+    " nothing said on its machine, whose gh then reads as signed out."
+)
+ASKED = "Start GitHub CLI sign-in 11 on alpha anyway?"
+NOT_STARTED = (
+    "alpha: GitHub CLI sign-in 11 was not started, since {why}: GitHub would end one of the 10 device-flow logins this"
+    f" run counted on the fleet's other machines. {DOCUMENTED}"
+)
+NO_TERMINAL = NOT_STARTED.format(why="there was no terminal to ask at")
+ANSWERED_NO = NOT_STARTED.format(why="you answered no")
+TWO_WAYS = (
+    "aw login alpha --only github at a terminal, which asks first; or one token for every machine, aw vault"
+    " github_token, then aw deploy alpha --tags github_projects"
+)
+SHOWN = (
+    "alpha: enter the code {code} at https://github.com/login/device and authorise GitHub CLI there. This run waits"
+    " for that: the wait ends by itself when the code expires, after fifteen minutes, and Ctrl-C ends the whole run."
+    " {count}"
+)
+GAVE = f"alpha: GitHub's device flow waits for the code this run gave to be entered at {PAGE}. {{count}}"
+
+
+def _token(prefix: str, number: int) -> str:
+    return f"{prefix}_fleet{number:015d}"
+
+
+def _fleet(reach, logins: int, *, prefix: str = "gho") -> dict[str, object]:
+    """logins stand-in machines of the fleet, each signed in to gh by a token of prefix's kind, by name."""
+    made = {}
+    for number in range(1, logins + 1):
+        name = f"m{number:02}"
+        made[name] = target(reach(name, **{"fake-token": _token(prefix, number)}))
+    return made
+
+
+def _next(heard: list[jobs.Event]) -> list[tuple[str, str]]:
+    return [(event.data["matter"], event.text) for event in heard if event.kind == "next"]
+
+
+def test_each_sentence_says_github_s_rule_as_documented_and_what_comes_at_the_tenth_and_after():
+    """GitHub's rule is documented, not observed (X15a put off, O12a): every count says it, the tenth says the next
+    one ends a login, and past the tenth that GitHub ends the oldest, with nothing said where it does."""
+    assert signin.counted(signin.Count()) == FIRST
+    assert signin.counted(signin.Count(3, 3, (), 1)) == FOURTH
+    assert signin.counted(signin.Count(9, 9)) == TENTH
+    assert signin.counted(signin.Count(10, 10)) == ELEVENTH
+    assert signin.Count(10, 10).number == 11
+    for logins in range(0, 12):
+        said = signin.counted(signin.Count(logins, logins))
+        assert said.count(DOCUMENTED) == 1
+        assert ("The next sign-in will end one of these logins." in said) is (logins == 9)
+        assert ("So GitHub will end the oldest of the others" in said) is (logins >= 10)
+
+
+def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_device_flow_logins(job, reach, tmp_path):
+    """Only a login of kind oauth counts: never a token pasted by hand, a signed-out gh or a login GitHub refused. A
+    stopped machine is left out and one whose gh could not be read, out of reach or too old to say, is named; no token
+    leaves its machine."""
+    machines = {
+        "oauth1": target(reach("oauth1", **{"fake-token": _token("gho", 1)})),
+        "oauth2": target(reach("oauth2", **{"fake-token": _token("gho", 2)})),
+        "pasted": target(reach("pasted", **{"fake-token": _token("ghp", 3)})),
+        "out": target(reach("out")),
+        "refused": target(reach("refused", **{"fake-token": _token("gho", 4), "fake-refused": ""})),
+        "old": target(reach("old", **{"fake-token": _token("gho", 5), "fake-old": ""})),
+        "gone": target(reach("gone", **{"fake-token": _token("gho", 6)}), known_hosts=tmp_path / "none"),
+        "stopped": None,
+    }
+    heard = _heard(job)
+    found = asyncio.run(signin.count(job, machines, env=dict(os.environ)))
+    assert found == signin.Count(logins=2, read=5, unread=("gone", "old"), stopped=1)
+    assert signin.counted(found) == (
+        "This is GitHub CLI sign-in 3 of the ten GitHub keeps: this run counted 2 device-flow logins on the 5 other"
+        " running machines of the fleet it could read (not gone, old, which it could not read), every account's and"
+        " every set of scopes' alike, with the 1 stopped machine and your own computers left out."
+        f" {DOCUMENTED}"
+    )
+    said = json.dumps([[event.text, dict(event.data)] for event in heard])
+    kept = "".join(path.read_text(errors="replace") for path in job.folder.rglob("*") if path.is_file())
+    assert [number for number in range(1, 7) if _token("gho", number)[4:] in said + kept] == []
+
+
+def test_the_fleet_counted_is_each_machine_s_name_and_target_or_none(job):
+    for fleet in ([("alpha", None)], {"alpha": "192.0.2.1"}, {1: None}):
+        with pytest.raises(signin.runner.Refused, match="the fleet counted is each machine's name and its Target"):
+            asyncio.run(signin.count(job, fleet, env={}))
+
+
+def test_every_device_flow_block_says_the_count(job, reach):
+    fleet = {**_fleet(reach, 3), "stopped": None}
+    made, heard, shown = reach(), _heard(job), []
+    found = asyncio.run(signin.attend(_ctx(job, made), fleet=fleet, show=shown.append))
+    assert found is not None and found.state == "signed_in" and found.code is not None
+    assert [line.replace(found.code.reveal(), "<code>") for line in shown] == [
+        SHOWN.format(code="<code>", count=FOURTH)
+    ]
+    assert _waits(heard) == [(GAVE.format(count=FOURTH), PAGE), ("", None)]
+    assert _reports(heard) == [SIGNED_IN]
+
+
+def test_the_tenth_is_started_with_one_sentence_more_and_no_question(job, reach, monkeypatch):
+    fleet = _fleet(reach, 9)
+    made, heard, shown = reach(), _heard(job), []
+
+    async def never(*_args, **_kwargs):
+        pytest.fail("the tenth sign-in is asked about")
+
+    monkeypatch.setattr(ask, "ask", never)
+    found = asyncio.run(signin.attend(_ctx(job, made), fleet=fleet, run=_Run(job), show=shown.append))
+    assert found is not None and found.state == "signed_in" and found.code is not None
+    assert [line.replace(found.code.reveal(), "<code>") for line in shown] == [SHOWN.format(code="<code>", count=TENTH)]
+    assert _waits(heard) == [(GAVE.format(count=TENTH), PAGE), ("", None)]
+    assert len(_logins(made)) == 1
+
+
+class _Run:
+    """What runs/ask.py asks through, of a run's Context: its job, its cancel flag and its events."""
+
+    def __init__(self, job: jobs.Job) -> None:
+        self.job = job
+        self.cancelled = threading.Event()
+
+    def emit(self, kind: str, machine: str | None, text: str, **data: object) -> jobs.Event:
+        return self.job.emit(kind, machine, text, **data)
+
+
+@pytest.mark.parametrize("given", [True, False], ids=["a run with no terminal", "no run to ask through"])
+@pytest.mark.parametrize("auto", [True, False], ids=["auto start", "asked first"])
+def test_with_no_terminal_the_eleventh_is_never_started_and_next_steps_names_the_two_ways(
+    job, reach, monkeypatch, capsys, given, auto
+):
+    """With nobody to ask (an agent's job, a script, a detached run), the question's default, no, is the answer: gh is
+    never started, and the machine's NEXT STEPS name the way on at a terminal and the token for every machine.
+    github_login_auto_start, which skips the question of whether to start at all, never skips this one."""
+    fleet = _fleet(reach, 10)
+    made, heard, shown = reach(), _heard(job), []
+    monkeypatch.setattr(ask, "terminal", lambda: None)
+    ctx = _ctx(job, made, _settings(github_login_auto_start=auto))
+    run = _Run(job) if given else None
+    assert asyncio.run(signin.attend(ctx, fleet=fleet, run=run, show=shown.append)) is None
+    assert shown == [] and _logins(made) == []
+    assert _reports(heard) == [NO_TERMINAL]
+    assert _next(heard) == [("github", TWO_WAYS)]
+    steps = [event.text for event in heard if event.kind == "step"]
+    err = capsys.readouterr().err
+    if given:
+        assert steps == [f"{ASKED}: not asked, with no terminal: no"]
+        assert f"aw: not asked, with no terminal to ask at: {ASKED} - no" in err
+    else:
+        assert steps == [] and ASKED not in err
+
+
+# A run at a pseudo-terminal, as a verb makes one, that signs alpha in with the fleet given: it writes down every event
+# it emits and how attend ended.
+QUESTION_RUN = r"""
+import asyncio, json, os, pickle, sys
+from pathlib import Path
+
+lib, jobs_dir, given, folder = sys.argv[1:]
+sys.path.insert(0, lib)
+from claude_vm import runs
+from claude_vm.guest.layer2 import step
+from claude_vm.guest.signin import github
+
+made_target, identity, settings, fleet = pickle.loads(Path(given).read_bytes())
+folder = Path(folder)
+
+
+def heard(event):
+    said = {"kind": event.kind, "machine": event.machine, "text": event.text, "data": event.data}
+    with (folder / "events.jsonl").open("a") as out:
+        out.write(json.dumps(said, default=str) + "\n")
+
+
+async def body(ctx):
+    ctx.job.listen(heard)
+    machine = step.Context(ctx.job, made_target, identity, settings, dict(os.environ), ctx.cancelled, become_exe="sudo")
+    found = await github.attend(machine, fleet=fleet, run=ctx, show=lambda line: None)
+    (folder / "ended").write_text("none" if found is None else found.state)
+    return 0
+
+
+draft = runs.Draft(
+    Path(jobs_dir),
+    "login",
+    "aw login alpha --only github",
+    "pve",
+    ["alpha"],
+    {"kind": "terminal"},
+    True,
+    values={"names": ["alpha"]},
+    lock_machines=[("pve", "alpha")],
+)
+sys.exit(runs.run(draft, body))
+"""
+
+
+def _asked_at_a_terminal(reach, tmp_path: Path, keys: list[bytes]) -> tuple[str, str, list[dict]]:
+    """alpha's sign-in past ten device-flow logins at a pseudo-terminal of the test's own, keys typed at the menu:
+    how attend ended, what the terminal showed, and the run's events."""
+    fleet = _fleet(reach, 10)
+    made = reach()
+    given = tmp_path / "given.pickle"
+    given.write_bytes(pickle.dumps((target(made), made.identity, _settings(), fleet)))
+    folder = tmp_path / "run"
+    folder.mkdir()
+    jobs_dir = paths.jobs_dir(paths.home(REPO))
+    argv = [sys.executable, "-I", "-X", "utf8", "-c", QUESTION_RUN, str(REPO / "lib"), str(jobs_dir), str(given)]
+    env = {**os.environ, "TERM": "xterm-256color", "PYTHONUTF8": "1"}
+    typed: list[bytes] = []
+
+    def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        if typed or choose.HINT.encode() not in output or not harness._in_raw_mode(master):
+            return
+        for key in keys:
+            os.write(master, key)
+            typed.append(key)
+
+    rc, raw = harness._at_a_pseudo_terminal(
+        [*argv, str(folder)], tmp_path, env, size=(100, 30), act=act, timeout=120, poll=0.05
+    )
+    shown = raw.decode(errors="replace")
+    assert rc == 0 and typed == keys, shown
+    events = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines()]
+    return (folder / "ended").read_text(), shown, events
+
+
+def test_the_eleventh_is_asked_about_at_a_terminal_and_enter_is_no(home, reach, tmp_path):
+    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\r"])
+    assert ended == "none", shown
+    assert "This is GitHub CLI sign-in 11 of the ten GitHub keeps" in shown and ASKED in shown
+    assert f"{ASKED} no" in shown
+    texts = [(event["kind"], event["text"]) for event in events if event["kind"] in ("waiting", "step", "report")]
+    assert texts == [("waiting", ASKED), ("waiting", ""), ("step", f"{ASKED}: no"), ("report", ANSWERED_NO)]
+    assert [(event["data"]["matter"], event["text"]) for event in events if event["kind"] == "next"] == [
+        ("github", TWO_WAYS)
+    ]
+
+
+def test_a_yes_at_the_terminal_starts_the_eleventh_and_its_block_says_what_github_will_do(home, reach, tmp_path):
+    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\x1b[A", b"\r"])
+    assert ended == "signed_in", shown
+    assert f"{ASKED} yes" in shown
+    waits = [event["text"] for event in events if event["kind"] == "waiting"]
+    assert waits == [ASKED, "", GAVE.format(count=ELEVENTH), ""]
+    assert [event["text"] for event in events if event["kind"] == "report"] == [SIGNED_IN]
