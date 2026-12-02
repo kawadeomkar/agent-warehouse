@@ -603,16 +603,23 @@ second; the step that waited on it sees it killed, its machine's failure. Giving
 it reaches the person, is the owner's to ask for.
 
 On macOS the watch reads each child's own record, never `waitid`. There asyncio, with no pidfd, watches each child
-`start` made from a thread of its own (`_ThreadedChildWatcher`), which waits for its end with
-`waitid(WEXITED | WNOWAIT)`, and macOS wakes that call on a stop too. On 3.14.10, as C28's third CI run ran it, the
-thread then takes the stop with `waitid(WSTOPPED | WNOHANG)`, which has no `WNOWAIT`, and waits again: from then no
-`waitid` reads the stop, though the child stays stopped. The child's record still says it is stopped, and by which
-signal, until a SIGCONT, and no wait takes that. On 3.14.9, by its code, the thread instead hands the loop's thread a
-reap, `waitpid(pid, 0)`, which holds the loop until the child ends: no look, no bound's timer, and a first Ctrl-C's
-stop waits on that loop, so only a second Ctrl-C, a SIGTERM or a SIGHUP, which end the tree from their handler, free
-it. `tests/unit/test_aw_children.py`'s test of the loop at a child's stop says how long a loop was held; which
-releases hold it is C43's to find. 3.14.6's thread, by its code, waits with `waitpid(pid, 0)` alone, as 3.13's does,
-and takes no stop. On Linux asyncio watches through a pidfd and takes nothing.
+`start` made from a thread of its own (`_ThreadedChildWatcher`). From 3.14.7 that thread waits for the child's end
+with `waitid(WEXITED | WNOWAIT)`, leaving the reap to the loop, and macOS wakes that call on a stop too; 3.14.6's and
+3.13's wait with `waitpid(pid, 0)`, which no stop wakes, and reap in the thread. On 3.14.10 the thread then takes the
+stop with `waitid(WSTOPPED | WNOHANG)`, which has no `WNOWAIT`, and waits again: from then no `waitid` reads the stop,
+though the child stays stopped. The child's record still says it is stopped, and by which signal, until a SIGCONT, and
+no wait takes that. On 3.14.7, 3.14.8 and 3.14.9 the thread instead hands the loop's thread a reap at the stop,
+`waitpid(pid, 0)`, which holds the loop until the child ends (C43's CI run: no beat of the loop for the 5 seconds
+until the test's watchdog killed the child): no look, no bound's timer, and a first Ctrl-C's stop would wait on that
+loop. uv's managed Python for `3.14` is one of them wherever uv knows no later 3.14 (0.13.5, the lock's, knows 3.14.9
+at most), so `just install` makes such an environment on macOS. There `start` makes the loop's watcher, once and only
+where it is asyncio's threaded one, `StopTakingWatcher` (`children.watching`, `HOLDS_THE_LOOP_AT_A_STOP`): a thread
+for each child waits as 3.14.7's does, takes a stop or a continue that wakes it, as 3.14.10's does, waits again, and
+hands the loop the reap of a child that has ended, so the loop runs on and the reap stays the loop's, as `ssh/`'s
+`_caught` needs ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)). The releases are fixed: nothing of asyncio's that
+the watcher relies on changes under them. On Linux asyncio watches through a pidfd and takes nothing.
+`tests/unit/test_aw_children.py` holds each: the loop's beats while a child is stopped, the watcher's ends, and where
+`start` installs it.
 
 **Nothing holds the process once its record is written.** The engine's blocking calls (`asyncio.to_thread`, a
 `run_in_executor` of the default) run on the ladder's own executor, the loop's default: each call on a daemon thread of
