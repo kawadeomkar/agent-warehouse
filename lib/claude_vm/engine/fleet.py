@@ -46,8 +46,9 @@ other host of the fleet whether a VM of each name no alias places is its own, re
 sentence, and saying and passing a host that does not answer.
 
 **State and address.** Whether a VM runs is read from the VM's own endpoint (`current`), never a listing's status, the
-cluster's or a pool's, which lags what a run itself just changed by up to ten seconds. A VM's address is taken from its
-guest agent alone, on its own network card (the MAC of `proxmox_nic`), through pve/agent.py's `address` (today's
+cluster's or a pool's, which lags what a run itself just changed by up to ten seconds; where that read is refused or
+fails, the VM reads as not running, with the sentence that says so (`Target.state_unread`). A VM's address is taken from
+its guest agent alone, on its own network card (the MAC of `proxmox_nic`), through pve/agent.py's `address` (today's
 `checks.guest_ipv4`): one IPv4 address `ipaddress` parses, never 0.0.0.0, multicast or reserved. A VM whose address
 another running member the fleet owns reports too is left without one, and said: in a read, among every such member of
 the pool, the targets asked or not, so that a VM asked alone is never given its sibling's address; and in `address`, the
@@ -158,13 +159,14 @@ class Target:
     """A machine a run reads: a Proxmox VM (kind vm), its name, its identity (agent-warehouse-<its SMBIOS UUID>, ""
     where its configuration gives none), the host's name, its node and VMID, the account a run logs in as (vm_user), its
     address ("" for none: stopped, not answering, or one another member reports too), its record (None for none), and
-    whether it runs, from its own endpoint. Beside them, what refusal() reads: whether it is a template; why its
-    configuration or record could not be read ("" where they were); the VMIDs of the other members that carry its UUID;
-    the MAC of its own network card, which its address is read on; the address another member reported too; the digest
-    of the configuration it was read from; and its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None
-    where it gives none). It is for reading: a change is made on its Owned, which a changing read gives it (owned, None
-    in any other read) and owned() makes (built() and aged() an image's), from the Member its read made (member, which
-    no constructor takes and dataclasses.replace leaves None: see the module's docstring)."""
+    whether it runs, from its own endpoint (state_unread: why not, where that could not be read). Beside them, what
+    refusal() reads: whether it is a template; why its configuration or record could not be read ("" where they were);
+    the VMIDs of the other members that carry its UUID; the MAC of its own network card, which its address is read on;
+    the address another member reported too; the digest of the configuration it was read from; and its sizes as the
+    pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none). It is for reading: a change is made
+    on its Owned, which a changing read gives it (owned, None in any other read) and owned() makes (built() and aged()
+    an image's), from the Member its read made (member, which no constructor takes and dataclasses.replace leaves None:
+    see the module's docstring)."""
 
     kind: str
     name: str
@@ -185,6 +187,7 @@ class Target:
     maxcpu: int | None = None
     maxmem: int | None = None
     maxdisk: int | None = None
+    state_unread: str = ""
     owned: Owned | None = None
     member: ownership.Member | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
 
@@ -397,12 +400,13 @@ def _pool(host: Host) -> Pool:
         raise Refused(f"the pool {host.pool} on {host.name} could not be read: {sentence(error)}") from None
 
 
-def _running(host: Host, node: str, vmid: int) -> bool:
-    """Whether the VM runs, from its own endpoint, never a listing's status, which lags what a run just changed."""
+def _running(host: Host, node: str, vmid: int, who: str) -> tuple[bool, str]:
+    """Whether the VM runs, from its own endpoint, never a listing's status, which lags what a run just changed; where
+    that read is refused or fails, False with the sentence that says so, naming it as who."""
     try:
-        return host.client.current(node, vmid).status == RUNNING
-    except (Denied, Answered, Malformed):
-        return False
+        return host.client.current(node, vmid).status == RUNNING, ""
+    except (Denied, Answered, Malformed) as error:
+        return False, f"whether {who} runs could not be read ({one_line(sentence(error), SAID_MOST)})"
 
 
 def _member(
@@ -441,6 +445,9 @@ def _member(
             found = record.read(config)
         except record.Unreadable as error:
             unread = f"{sentence(error)}: it is never changed or deleted"
+    running, state_unread = False, ""
+    if not config.template:
+        running, state_unread = _running(host, config.node, config.vmid, config.name or entry.name or "the VM")
     target = Target(
         kind=KIND,
         name=config.name or entry.name,
@@ -450,7 +457,7 @@ def _member(
         vmid=config.vmid,
         user=host.user,
         record=found,
-        running=False if config.template else _running(host, config.node, config.vmid),
+        running=running,
         template=config.template,
         unread=unread,
         twins=twins,
@@ -459,6 +466,7 @@ def _member(
         maxcpu=entry.maxcpu,
         maxmem=entry.maxmem,
         maxdisk=entry.maxdisk,
+        state_unread=state_unread,
     )
     object.__setattr__(target, "member", ownership.Member.read(config, unread=unread, twins=twins))
     return target

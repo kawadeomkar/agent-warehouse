@@ -222,23 +222,33 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
 
 def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to_the_flow(job, monkeypatch) -> None:
     """F27's fleet, as F45 takes it: a machine reached by its runner Target, asked of the route one machine at a time;
-    a running one with no address by NO_ADDRESS's sentence, one the route refuses by its refusal; one not read by its
-    unread sentence, though it reads as stopped (review 242, 1); a stopped one None. A member the read left out by name
-    is keyed by its name and VMID: its line where it runs, None where it is stopped, its unread sentence where it was
-    not read. The route's Unusable stops the read."""
+    a running one with no address by NO_ADDRESS's sentence, one the route refuses by its refusal; one whose
+    configuration or state was not read by that sentence, though it reads as stopped (review 242, 1); a stopped one
+    None; one with no name by its target.said, each counted once, UNNAMED where it runs. A member the read left out by
+    name is keyed by its name and VMID: its line where it runs, None where it is stopped, its sentence where it or its
+    state was not read. The route's Unusable stops the read."""
     hidden = "the token may not read the configuration of hidden (VMID 9015), a member of the pool: it is never changed"
     twice = "Left out: twin, each the name of more than one VM of the pool aw-fleet, and a VM is found by its name."
+    dark = "whether dark runs could not be read (Proxmox answered 500: refused)"
     vms = [
-        SimpleNamespace(name="on", running=True, address="192.0.2.1", unread=""),
-        SimpleNamespace(name="off", running=False, address="", unread=""),
-        SimpleNamespace(name="new", running=True, address="", unread=""),
-        SimpleNamespace(name="odd", running=True, address="192.0.2.2", unread=""),
-        SimpleNamespace(name="hidden", running=False, address="", unread=hidden),
+        SimpleNamespace(name="on", running=True, address="192.0.2.1", unread="", state_unread=""),
+        SimpleNamespace(name="off", running=False, address="", unread="", state_unread=""),
+        SimpleNamespace(name="new", running=True, address="", unread="", state_unread=""),
+        SimpleNamespace(name="odd", running=True, address="192.0.2.2", unread="", state_unread=""),
+        SimpleNamespace(name="hidden", running=False, address="", unread=hidden, state_unread=""),
+        SimpleNamespace(name="dark", running=False, address="", unread="", state_unread=dark),
+        SimpleNamespace(
+            name="", said="the VM with no name (VMID 9017)", running=False, address="", unread="", state_unread=""
+        ),
+        SimpleNamespace(
+            name="", said="the VM with no name (VMID 9018)", running=True, address="", unread="", state_unread=""
+        ),
     ]
     left = (
-        (SimpleNamespace(said="twin (VMID 9013)", running=True, unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9014)", running=False, unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9016)", running=False, unread=hidden), twice),
+        (SimpleNamespace(said="twin (VMID 9013)", running=True, unread="", state_unread=""), twice),
+        (SimpleNamespace(said="twin (VMID 9014)", running=False, unread="", state_unread=""), twice),
+        (SimpleNamespace(said="twin (VMID 9016)", running=False, unread=hidden, state_unread=""), twice),
+        (SimpleNamespace(said="twin (VMID 9019)", running=False, unread="", state_unread=dark), twice),
     )
     reads, asked, reached = [], [], SimpleNamespace(identity="on")
 
@@ -265,9 +275,13 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
         "new": no_address,
         "odd": "odd's vm_ssh_options name UserKnownHostsFile, which only the product sets.",
         "hidden": hidden,
+        "dark": dark,
+        "the VM with no name (VMID 9017)": None,
+        "the VM with no name (VMID 9018)": signin_github.UNNAMED,
         "twin (VMID 9013)": twice,
         "twin (VMID 9014)": None,
         "twin (VMID 9016)": hidden,
+        "twin (VMID 9019)": dark,
     }
     assert asyncio.run(provider.counted()) is pool and reads == [((), False)] and asked == [["on"], ["odd"]]
     attended = _Attended()
