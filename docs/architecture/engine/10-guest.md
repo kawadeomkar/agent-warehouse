@@ -107,8 +107,10 @@ where every one parses within a second; or more than it may send, in bytes or in
 refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns today's `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
-definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own tasks; `settings` is one machine's in
-the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
+definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own tasks, but for one: GitHub's
+refusal, which layer 2 and the sign-in take from `HTTP 401` alone (`REFUSED`, below), while the new `aw status` still
+reads today's rule, `HTTP 40[13]` (`lib/claude_vm/status/found.py`'s `unchecked`), until the cutover (card K28);
+`settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
 (Tailscale's), and where sudo refuses, as the machine's user once more, within what is left of `limits.seconds`, root's
 part said not read, as today's `just status` does; every other read is the user's, with no `sudo` at all. found.py is
 reused as it stands, one name taken from it, so `states.py` is one of the modules `tests/unit/test_aw_vendor_trust.py`'s
@@ -810,10 +812,10 @@ token never leaving it. Only kind `oauth`, the prefix a device flow gives, count
 signed out or a login GitHub refused. GitHub's refusal is its `HTTP 401` alone, layer 2's `REFUSED`, the one rule
 `Found.refused` and so `due` follow: every other state of a login gh holds that is not `success`, an `error` of
 another kind (a 403, which a spent rate limit may also give, a 429, a transport's error) or `timeout`, is a login
-GitHub could not be reached to check, which `due` leaves and starts no flow over, since a new token would be one
+gh could not check with GitHub, which `due` leaves and starts no flow over, since a new token would be one
 more of GitHub's ten while the old one may live. A running machine the count could not read is named unread: one
 with no `Target`, named with its reason; one out of reach or whose gh is too old to report; and one whose gh holds a
-login GitHub could not be reached to check, whose kind the probe does not tell. Every machine unread is counted as a
+login it could not check with GitHub, whose kind the probe does not tell. Every machine unread is counted as a
 device-flow login (the owner's word of 2026-12-02), so a person is asked whenever an eleventh might end another
 machine's login, and the line names each with why it was not read and says it was counted. The `Count` keeps the
 logins, the machines read, those unread (and of them those unchecked and those with no `Target`, with its reason, for
