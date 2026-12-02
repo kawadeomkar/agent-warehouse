@@ -542,6 +542,21 @@ def pytest_command(folder: Path, *words: str) -> list[str]:
     return [sys.executable, "-m", "pytest", *blocked, "--basetemp", temp, *words]
 
 
+def _held(master: int) -> bytes:
+    """What a pseudo-terminal this side still holds open has queued for its reader once its process has ended: read
+    while any is there, before this side's close, which on macOS would throw the rest away."""
+    data = b""
+    while select.select([master], [], [], 0)[0]:
+        try:
+            chunk = os.read(master, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
 def _drain(master: int, deadline: float) -> bytes:
     """What a pseudo-terminal still holds once its process has ended: read until the terminal says it is closed.
 
@@ -611,7 +626,11 @@ def _at_a_pseudo_terminal(
     Every test that runs something at a terminal goes through here: the
     sign-ins' and init's prompts (_run_at_a_terminal), the live outputs
     (test_status_live.py, test_deploy_live.py), and just code's Claude
-    terminal (test_code_session.py).
+    terminal (test_code_session.py). The terminal stays open on this side, as
+    a person's shell keeps theirs, until the run has ended and what it holds
+    is read (_held): on macOS a terminal's last close throws away what its
+    reader has not taken yet, so a reader behind at the run's end got none of
+    its last words there (card C44).
     """
     master, slave = pty.openpty()
     if size:
@@ -625,7 +644,6 @@ def _at_a_pseudo_terminal(
         stderr=slave,
         preexec_fn=_take_the_terminal,  # only signal, setsid and ioctl, safe beside xdist's thread
     )
-    os.close(slave)
     output, deadline = b"", time.monotonic() + timeout
     try:
         while True:
@@ -643,7 +661,10 @@ def _at_a_pseudo_terminal(
                     break
                 output += chunk
             elif process.poll() is not None:
-                rest = _drain(master, deadline)
+                rest = _held(master)
+                os.close(slave)
+                slave = -1
+                rest += _drain(master, deadline)
                 output += rest
                 if act is not None and rest:
                     act(rest, output, master, process)
@@ -654,6 +675,8 @@ def _at_a_pseudo_terminal(
     finally:
         if process.poll() is None:
             _end(process)
+        if slave != -1:
+            os.close(slave)
         os.close(master)
     return process.returncode, output
 
