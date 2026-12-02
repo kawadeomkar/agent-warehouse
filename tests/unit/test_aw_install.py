@@ -10,13 +10,17 @@ program's `aw install` brings it to the newest release, or --version's, the rele
 release's signers do not allow leaves no folder and the link and the launcher as they were; a run killed between the
 clone and the rename leaves the old release running; a run that holds the fleet's lock refuses it; --from and H15's
 options, and --lock in the installed program, are refused where they do not apply; aw help prints the table's words
-alike in the installed program and in the clone of its tag, a checkout. After every case nothing is written outside the
-test's homes, and the data folder's vault-key, beside releases/, is byte for byte what it was (review/trim-rulings.md,
-V2-2).
+alike in the installed program and in the clone of its tag, a checkout. H15's: --newer says the newer release and the
+interpreter as the stand-in uv knows it, changing nothing; --rollback goes back to the release kept, refused across a
+format the older release does not read; step 6 asks uv for the newest patch, its refusal no failed install; uv is never
+asked to uninstall; aw --version says the release or the checkout, and the interpreter. After every case nothing is
+written outside the test's homes, and the data folder's vault-key, beside releases/, is byte for byte what it was
+(review/trim-rulings.md, V2-2).
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
 import json
@@ -27,6 +31,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,8 +44,8 @@ from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
 
 from claude_vm.cli import help as helps
-from claude_vm.cli import install, main
-from claude_vm.fleet import paths
+from claude_vm.cli import install, main, parse
+from claude_vm.fleet import paths, record
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS
@@ -50,6 +55,26 @@ PRINCIPAL = "releases@agent-warehouse"
 SYNC = ["sync", "--locked", "--managed-python", "--python", "3.14", "--no-default-groups"]
 TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py")
 QUIET_SOURCE = (("receive.autogc", "false"), ("maintenance.auto", "false"), ("gc.auto", "0"))
+# What the stand-in uv lists of CPython 3.14 (X20a's JSON): 3.14.9 known by its download, and 3.14.7 installed, whose
+# path _uv fills in; a free-threaded build, which is no patch of the default variant.
+KNOWN_PATCH = {
+    "key": "cpython-3.14.9-linux-x86_64-gnu",
+    "version": "3.14.9",
+    "path": None,
+    "url": "https://releases.astral.sh/github/python-build-standalone/releases/download/20261021/"
+    "cpython-3.14.9%2B20261021-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "implementation": "cpython",
+    "variant": "default",
+}
+INSTALLED_PATCH = {**KNOWN_PATCH, "key": "cpython-3.14.7-linux-x86_64-gnu", "version": "3.14.7", "url": None}
+THREADED_PATCH = {
+    **KNOWN_PATCH,
+    "key": "cpython-3.14.10+freethreaded-linux-x86_64-gnu",
+    "version": "3.14.10",
+    "variant": "freethreaded",
+}
+PATCH_KNOWN = "Python 3.14.7, built 2026-09-29; this uv knows 3.14.9, built 2026-10-21: aw install upgrades it."
+PATCH_NEWEST = "Python 3.14.7, built 2026-09-29: the newest this uv knows; a newer uv may know a newer patch."
 
 
 @dataclass
@@ -103,13 +128,35 @@ def _uv(where: Path) -> Path:
     """A uv that records its words, the variables it is given and where it ran, and its PATH and GIT_DIR apart; makes
     the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
     the words it was started with in python.started; with UV_STAND_IN_SLEEP set,
-    writes its pid and sleeps first; with UV_STAND_IN_FAIL set, exits 2. Its folder, for first_on_path."""
+    writes its pid and sleeps first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
+    stand-in of uv's folder (find, UV_STAND_IN_FIND; list, the file UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
+    says (upgrade). Its folder, for first_on_path."""
     folder = where / "uv-bin"
     folder.mkdir()
     wrapper = f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\nexec "{sys.executable}" "$@"\n'
     (folder / "python").write_text(wrapper)
+    patch = folder / "uv-python" / "cpython-3.14.7-linux-x86_64-gnu"
+    (patch / "bin").mkdir(parents=True)
+    (patch / "bin" / "python3.14").write_text("")
+    (patch / "BUILD").write_text("20260929\n")
+    (patch.parent / "cpython-3.14-linux-x86_64-gnu").symlink_to(patch.name)
+    found = patch.parent / "cpython-3.14-linux-x86_64-gnu" / "bin" / "python3.14"
+    (folder / "list.json").write_text(json.dumps([KNOWN_PATCH, {**INSTALLED_PATCH, "path": str(found)}]))
     (folder / "uv").write_text(
         "#!/bin/sh\n"
+        'if [ "$1" = python ]; then\n'
+        f'  echo "$*" >> "{folder}/uv.python"\n'
+        '  case "$2" in\n'
+        f'    find) echo "${{UV_STAND_IN_FIND:-{found}}}" ;;\n'
+        f'    list) cat "${{UV_STAND_IN_LIST:-{folder}/list.json}}" ;;\n'
+        '    upgrade) case "${UV_STAND_IN_UPGRADE:-}" in\n'
+        '      installed) echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
+        '      offline) echo "error: Failed to install cpython-3.14.9-linux-x86_64-gnu" >&2; exit 1 ;;\n'
+        '      *) echo "Python 3.14 is already on the latest supported patch release" >&2 ;;\n'
+        "    esac ;;\n"
+        "  esac\n"
+        "  exit 0\n"
+        "fi\n"
         f'{{ for word in "$@"; do printf "%s\\n" "$word"; done; echo --end--; }} >> "{folder}/uv.args"\n'
         f'echo "UV_PROJECT_ENVIRONMENT=${{UV_PROJECT_ENVIRONMENT:-}}" >> "{folder}/uv.env"\n'
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{folder}/uv.env"\n'
@@ -128,14 +175,22 @@ def _uv(where: Path) -> Path:
 
 
 def _uv_runs(world: World) -> list[list[str]]:
-    """The words of each run of the stand-in uv, but the last two, --project and the folder it names, which is the
-    real path of the folder the run was in."""
-    record = world.uv / "uv.args"
-    text = record.read_text() if record.exists() else ""
+    """The words of each sync of the stand-in uv, but the last two, --project and the folder it names, which is the
+    real path of the folder the run was in; no word of any run of uv, its python words among them, is uninstall: a
+    run reads its patch's standard library for its life (X20a's draft C)."""
+    kept = world.uv / "uv.args"
+    text = kept.read_text() if kept.exists() else ""
     runs = [run.splitlines() for run in text.split("--end--\n")[:-1]]
     where = [line.removeprefix("PWD=") for each in _uv_env(world) for line in each if line.startswith("PWD=")]
     assert [run[-2:] for run in runs] == [["--project", each] for each in where], runs
+    assert not [run for run in [*runs, *_uv_python(world)] if "uninstall" in run], (runs, _uv_python(world))
     return [run[:-2] for run in runs]
+
+
+def _uv_python(world: World) -> list[list[str]]:
+    """The words of each run of the stand-in uv's python."""
+    kept = world.uv / "uv.python"
+    return [line.split() for line in kept.read_text().splitlines()] if kept.exists() else []
 
 
 def _uv_env(world: World) -> list[list[str]]:
@@ -284,6 +339,9 @@ def _installed_first(world: World) -> None:
     assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
     assert _uv_env(world) == [[f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]]
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
+    # Step 6, once the release is switched: uv's newest patch of 3.14, and what changed said.
+    assert _uv_python(world) == [["python", "upgrade", "3.14"]]
+    assert result.stdout.splitlines()[-1] == "Python 3.14 is on the newest patch this uv knows.", result.stdout
 
 
 def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment_the_launcher_and_the_link(
@@ -458,18 +516,21 @@ def _a_tree(where: Path) -> Path:
     return where
 
 
-def test_from_and_what_h15_builds_are_refused_where_they_do_not_apply(monkeypatch, capsys, home, tmp_path) -> None:
+def test_from_newer_and_rollback_are_refused_where_they_do_not_apply(monkeypatch, capsys, home, tmp_path) -> None:
     release = _a_tree(paths.installed()[2] / "releases" / "v3.0.0")
     (release / "release.json").write_text('{"version": "v3.0.0", "repository": "/nowhere"}\n')
     clone, other = _a_tree(tmp_path / "clone"), _a_tree(tmp_path / "other")
     cases = {
         (release, "--from", str(release)): "error: --from is a first install's, in the clone of a release's tag: the"
         " installed program fetches its releases itself, with aw install",
-        (release, "--rollback"): "error: --rollback is not built yet (card H15 builds it)",
+        (release, "--newer", "--rollback"): "error: --newer, --rollback are not taken together: --newer only reads, and"
+        " --rollback goes back to the release kept before the one installed now",
+        (release, "--version", "v3.0.0", "--rollback"): "error: --version, --rollback are not taken together: --newer"
+        " only reads, and --rollback goes back to the release kept before the one installed now",
         (release, "--lock"): "error: --lock is a checkout's, which writes uv.lock after a pin is edited: the installed"
         " program fetches its releases with their own lock, with aw install",
-        (clone, "--from", str(clone), "--newer", "--rollback"): "error: --newer, --rollback are not built yet (card H15"
-        " builds them)",
+        (clone, "--from", str(clone), "--newer", "--rollback"): "error: --newer, --rollback are not taken with --from,"
+        " which installs the release its clone has checked out",
         (clone, "--from", str(other)): f"error: --from names {other}, which is not the tree of the aw that runs,"
         f" {clone}: a first install runs the clone's own aw, in that clone",
         (clone, "--from", str(clone), "--version", "v3.0.0", "--lock"): "error: --version, --lock are not taken with"
@@ -478,6 +539,10 @@ def test_from_and_what_h15_builds_are_refused_where_they_do_not_apply(monkeypatc
     for (root, *words), sentence in cases.items():
         assert _in_process(monkeypatch, capsys, root, *words) == (EXITS["refused"], [sentence]), words
     assert _jobs() == [] and not (paths.installed()[2] / "current").exists()
+    # Neither --newer nor --rollback takes a word.
+    for words in (["install", "--newer=yes"], ["install", "--rollback", "v1.0.0"]):
+        with pytest.raises(parse.Refused):
+            parse.read(words)
 
 
 def test_a_first_install_from_a_clone_that_is_at_no_one_release_s_tag_fails_and_writes_nothing(world) -> None:
@@ -893,12 +958,12 @@ def test_an_environment_without_its_stamp_is_synced_again_kept_or_current(world)
         (new / ".venv" / install.STAMP).unlink(missing_ok=True)
         repaired = _installed(world, *words)
         assert repaired.returncode == EXITS["done"], repaired.stderr
-        assert repaired.stdout.splitlines()[-1] == (
+        assert repaired.stdout.splitlines()[-2] == (
             f"v1.1.0 is the release installed now, in {kept}: its environment is synced again."
         ), repaired.stdout
     assert (new / ".venv" / install.STAMP).is_file() and len(_uv_runs(world)) == 6
     again = _installed(world, "install")
-    assert again.stdout.splitlines()[-1].endswith("has no newer release: nothing to install."), again.stdout
+    assert again.stdout.splitlines()[-2].endswith("has no newer release: nothing to install."), again.stdout
     assert len(_uv_runs(world)) == 6 and _current(world) == "releases/v1.1.0"
 
 
@@ -1038,3 +1103,181 @@ def test_a_push_into_the_world_s_source_starts_no_git_maintenance_there(world, m
     started = [line for line in trace.read_text().splitlines() if "run_command:" in line]
     assert any("receive-pack" in line for line in started), started
     assert not [line for line in started if re.search(r"run_command: .*\bgit (?:gc|maintenance)\b", line)], started
+
+
+# ---------------------------------------------------------------- H15: --newer, --rollback, step 6, --version ----
+
+
+def test_newer_says_the_newer_release_and_the_interpreter_and_changes_nothing(world) -> None:
+    """--newer reads the repository's tags and uv's two answers and writes nothing of a release's; where the repository
+    cannot be read it says so, and the interpreter's line still, and exits 1."""
+    _installed_first(world)
+    syncs, asked = len(_uv_runs(world)), len(_uv_python(world))
+    said = _installed(world, "install", "--newer")
+    assert said.returncode == EXITS["done"], said.stderr
+    assert said.stdout.splitlines() == [
+        "v1.1.0 is newer than v1.0.0, which runs: aw install installs it, its signature checked then.",
+        PATCH_KNOWN,
+    ], said.stdout
+    reads = [["python", "find", "3.14"], ["python", "list", "3.14", "--output-format", "json"]]
+    assert _uv_python(world)[asked:] == reads
+    assert _current(world) == "releases/v1.0.0" and not (world.data / "releases" / "v1.1.0").exists()
+    world.source.rename(world.top / "gone.git")
+    unread = _installed(world, "install", "--newer")
+    assert unread.returncode == EXITS["refused"], unread.stderr
+    refusal = f"error: The releases of {world.source}: git ls-remote said: "
+    assert [each for each in unread.stderr.splitlines() if each.startswith(refusal)], unread.stderr
+    assert unread.stdout.splitlines() == [PATCH_KNOWN], unread.stdout
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == syncs
+    assert ["python", "upgrade", "3.14"] not in _uv_python(world)[asked:]
+
+
+def test_the_release_line_says_the_newest_release_above_the_running_one_or_none() -> None:
+    newer = "v1.1.0 is newer than {running}, which runs: aw install installs it, its signature checked then."
+    lines = {
+        (("v1.0.0", "v1.1.0", "v1.2.0-rc.1", "latest"), "v1.0.0"): newer.format(running="v1.0.0"),
+        (("v1.1.0",), "v1.1.0-rc.1"): newer.format(running="v1.1.0-rc.1"),
+        (("v1.0.0", "v1.1.0"), "v1.1.0"): "v1.1.0 runs, and /src.git has no newer release.",
+        (("v1.0.0",), "v1.1.0"): "v1.1.0 runs, and /src.git has no newer release.",
+        ((), "v1.1.0"): "v1.1.0 runs, and /src.git has no newer release.",
+    }
+    for (tags, running), line in lines.items():
+        assert install.release_line(tags, running, "/src.git") == line, (tags, running)
+
+
+def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_asked(home, tmp_path) -> None:
+    """uv's answers through the stand-in, a path listed from the working folder read as uv prints it; uv absent, a
+    sentence. Then the line from answers that do not agree, in this process."""
+    folder = _uv(tmp_path)
+    found = folder / "uv-python" / "cpython-3.14-linux-x86_64-gnu" / "bin" / "python3.14"
+    (folder / "newest.json").write_text(
+        json.dumps([THREADED_PATCH, {**INSTALLED_PATCH, "path": str(found.relative_to(folder))}])
+    )
+    empty = tmp_path / "no-uv"
+    empty.mkdir()
+    job = jobs.create(paths.jobs_dir(paths.home(REPO)), "install", "aw install", None, [], {"kind": "terminal"}, True)
+    on_path = f"{folder}{os.pathsep}{os.defpath}"
+    absent = "error: uv python find 3.14 did not start (No such file or directory)."
+    rows = {
+        "a newer patch known": ({"PATH": on_path}, (True, PATCH_KNOWN)),
+        "none": ({"PATH": on_path, "UV_STAND_IN_LIST": str(folder / "newest.json")}, (True, PATCH_NEWEST)),
+        "uv absent": ({"PATH": str(empty)}, (False, absent)),
+    }
+    for row, (env, line) in rows.items():
+        assert asyncio.run(install.interpreter(job, env, folder)) == line, row
+    unlisted = json.dumps([KNOWN_PATCH])
+    for listed, why in ((unlisted, "which is none of those uv python list 3.14 lists"), ("{}", "answered no list")):
+        with pytest.raises(ValueError, match=why):
+            install.interpreter_line(str(found), listed, folder)
+
+
+def test_step_6_s_sentence_says_what_uv_changed_and_a_refusal_fails_no_install(world) -> None:
+    """uv's answers to python upgrade, in this process; then one through the installed program: a nonzero exit is a
+    sentence on standard error, the release installed, the run done."""
+    sentences = {
+        (0, "Downloading cpython-3.14.9\nInstalled Python 3.14.9 in 886ms\n + cpython-3.14.9-linux-x86_64-gnu"): (
+            False,
+            "Python 3.14 is now 3.14.9, by uv; the patch before stays, for the runs that use it.",
+        ),
+        (0, "Python 3.14 is already on the latest supported patch release"): (
+            False,
+            "Python 3.14 is on the newest patch this uv knows.",
+        ),
+        (0, "a word of a later uv"): (False, "uv python upgrade 3.14 said: a word of a later uv."),
+        (1, "error: Failed to install cpython-3.14.9-linux-x86_64-gnu"): (
+            True,
+            "Python 3.14 is as it was: uv python upgrade 3.14 ended with exit 1 (error: Failed to install"
+            " cpython-3.14.9-linux-x86_64-gnu); the release is installed.",
+        ),
+        (None, "No such file or directory"): (
+            True,
+            "Python 3.14 is as it was: uv python upgrade 3.14 did not start (No such file or directory); the release is"
+            " installed.",
+        ),
+    }
+    for (status, heard), said in sentences.items():
+        assert install.upgrade_said(status, heard) == said, heard
+    _installed_first(world)
+    offline = _installed(world, "install", env={"UV_STAND_IN_UPGRADE": "offline"})
+    assert offline.returncode == EXITS["done"], offline.stderr
+    refusal = sentences[1, "error: Failed to install cpython-3.14.9-linux-x86_64-gnu"][1]
+    assert offline.stderr.splitlines()[-1] == refusal, offline.stderr
+    assert _current(world) == "releases/v1.1.0" and _uv_python(world) == [["python", "upgrade", "3.14"]] * 2
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
+
+
+def _fleet_record(vault: int) -> None:
+    """The fleet's record, fleet.json, as a release that keeps the vault in format vault wrote it."""
+    where = record.path(paths.home(REPO))
+    where.parent.mkdir(parents=True, exist_ok=True)
+    stores = {**record.KNOWN, "vault": vault}
+    where.write_text(json.dumps({"format": record.FORMAT, "fleet": str(uuid.uuid4()), "stores": stores}) + "\n")
+
+
+def test_rollback_goes_back_to_the_release_kept_and_never_across_a_format_it_does_not_read(world) -> None:
+    """--rollback asks the older release's own Python what it reads, refuses where the fleet's record keeps more, and
+    otherwise switches to it as kept, with no network, no sync and no step 6."""
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"] and _current(world) == "releases/v1.1.0"
+    syncs, asked = len(_uv_runs(world)), len(_uv_python(world))
+    _fleet_record(2)
+    refused = _installed(world, "install", "--rollback")
+    assert refused.returncode == EXITS["refused"], refused.stderr
+    assert refused.stderr.splitlines()[-1] == (
+        "error: this fleet keeps its vault in format 2, where v1.0.0 reads 1 at most: going back to v1.0.0 is refused,"
+        " and v1.1.0 stays installed"
+    ), refused.stderr
+    assert _current(world) == "releases/v1.1.0"
+    _fleet_record(1)
+    world.source.rename(world.top / "gone.git")
+    back = _installed(world, "install", "--rollback")
+    assert back.returncode == EXITS["done"], back.stderr
+    kept = world.data / "releases" / "v1.0.0"
+    assert f"aw is now v1.0.0, in {kept}, kept from before: nothing fetched." in back.stdout.splitlines(), back.stdout
+    assert _current(world) == "releases/v1.0.0"
+    assert len(_uv_runs(world)) == syncs and _uv_python(world)[asked:] == []
+
+
+def test_rollback_takes_the_newest_whole_release_kept_older_than_the_one_installed(tmp_path) -> None:
+    releases = tmp_path / "releases"
+    for tag, version in (("v1.0.0", "v1.0.0"), ("v1.1.0", "v1.1.0"), ("v1.2.0", "v1.2.0"), ("v1.0.7", "v1.0.6")):
+        (releases / tag).mkdir(parents=True)
+        (releases / tag / "release.json").write_text(json.dumps({"version": version, "repository": "/src.git"}))
+    # A leftover with no record, a link, a staging folder: none is a release kept whole.
+    (releases / "v1.1.5").mkdir()
+    (releases / "v1.1.6").symlink_to("v1.1.0")
+    (releases / ".v1.1.7.123").mkdir()
+    chosen = {"v1.2.0": "v1.1.0", "v1.1.9": "v1.1.0", "v1.1.0": "v1.0.0", "v1.1.0-rc.1": "v1.0.0", "v1.0.0": None}
+    assert {named: install.older_kept(releases, named) for named in chosen} == chosen
+    assert install.older_kept(tmp_path / "none", "v1.1.0") is None
+
+
+def test_a_format_raised_above_what_the_older_release_reads_is_said_each_by_name() -> None:
+    fleet, reads = str(uuid.uuid4()), {"format": 1, "stores": {"vault": 1, "settings": 1, "hosts": 1}}
+    kept = {
+        (1, 1, 1, 1): None,
+        (1, 2, 1, 5): "its vault in format 2, where v1.0.0 reads 1 at most",
+        (2, 1, 3, 1): "its record (fleet.json) in format 2, where v1.0.0 reads 1 at most and its settings in format 3,"
+        " where v1.0.0 reads 1 at most",
+    }
+    for (number, vault, settings, jobs_format), said in kept.items():
+        stores = {"vault": vault, "settings": settings, "hosts": 1, "jobs": jobs_format}
+        assert install.raised(record.FleetRecord(number, fleet, stores), reads, "v1.0.0") == said, stores
+    for answer in ({"format": True, "stores": {}}, {"format": 1, "stores": {"vault": 0}}, ["format"]):
+        with pytest.raises(ValueError):
+            install.raised(record.FleetRecord(1, fleet, record.KNOWN), answer, "v1.0.0")
+
+
+def test_aw_version_says_the_release_and_its_folder_or_the_checkout_and_the_interpreter(home, capsys) -> None:
+    python = ".".join(str(part) for part in sys.version_info[:3])
+    release = _a_tree(paths.installed()[2] / "releases" / "v3.0.0")
+    (release / "tools").mkdir()
+    (release / "release.json").write_text('{"version": "v3.0.0", "repository": "/nowhere"}\n')
+    real = Path(os.path.realpath(release))
+    said = {
+        str(release / "tools" / "aw"): f"aw v3.0.0, installed in {real}, on Python {python}",
+        str(REPO / "tools" / "aw"): f"aw from the checkout {REPO.resolve()}, on Python {python}",
+    }
+    for program, line in said.items():
+        assert main.main([program, "--version"]) == EXITS["done"]
+        assert capsys.readouterr().out == line + "\n", program
