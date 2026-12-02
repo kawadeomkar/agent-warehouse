@@ -5,11 +5,11 @@ Every machine is F30's stand-in (tests/unit/aw_machine.py) with F38's gh (tests/
 as tests/molecule/fake_gh.sh's state: a token with gho_, the prefix of a device-flow login, is of kind oauth, one with
 ghp_ a token pasted by hand. The count reads gh's kind on every running machine at once through the probe, counts only
 the oauth ones, leaves a stopped machine and the machine signing in out, and names one it could not read, a login
-GitHub could not be reached to check counted as one (card F45); each sentence says GitHub's rule as documented and not
-observed. Eleven machines: the tenth sign-in started with one sentence more; the eleventh asked about at a
-pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), Enter its no, which starts nothing and leaves NEXT
-STEPS the two ways on, the token's setting the method to auto under web, and a yes starting it; with no terminal, never
-started, github_login_auto_start or not.
+GitHub could not be reached to check among them, each counted as a login (card F45); each sentence says GitHub's rule
+as documented and not observed. Eleven machines: the tenth sign-in started with one sentence more; the eleventh asked
+about at a pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), Enter its no, which starts nothing and
+leaves NEXT STEPS the two ways on, the token's setting the method to auto under web, and a yes starting it; with no
+terminal, never started, github_login_auto_start or not.
 """
 
 from __future__ import annotations
@@ -123,9 +123,9 @@ def test_each_sentence_says_github_s_rule_as_documented_and_what_comes_at_the_te
 
 def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_device_flow_logins(job, reach, tmp_path):
     """Only a login of kind oauth counts: never a token pasted by hand, a signed-out gh or a login GitHub refused. A
-    stopped machine is left out and one whose gh could not be read, out of reach or too old to say, is named; so is one
-    whose login GitHub could not be reached to check, its kind unread, counted as one (F45); no token leaves its
-    machine."""
+    stopped machine is left out; one whose gh could not be read, out of reach, too old to say or holding a login GitHub
+    could not be reached to check, is named with why and counted as a login (F45, the owner's word of 2026-12-02); no
+    token leaves its machine."""
     machines = {
         "oauth1": target(reach("oauth1", **{"fake-token": _token("gho", 1)})),
         "oauth2": target(reach("oauth2", **{"fake-token": _token("gho", 2)})),
@@ -143,10 +143,10 @@ def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_devic
         logins=2, read=5, unread=("gone", "old", "unchecked"), stopped=1, unchecked=("unchecked",)
     )
     assert signin.counted(found) == (
-        "This is GitHub CLI sign-in 4 of the ten GitHub keeps: this run counted 2 device-flow logins on the 5 other"
+        "This is GitHub CLI sign-in 6 of the ten GitHub keeps: this run counted 2 device-flow logins on the 5 other"
         " running machines of the fleet it could read (not gone, old, which it could not read; not unchecked, where gh"
-        " holds a login GitHub could not be reached to check, each counted as one), every account's and every set of"
-        f" scopes' alike, with the 1 stopped machine and your own computers left out. {DOCUMENTED}"
+        " holds a login GitHub could not be reached to check; each counted as a login), every account's and every set"
+        f" of scopes' alike, with the 1 stopped machine and your own computers left out. {DOCUMENTED}"
     )
     said = json.dumps([[event.text, dict(event.data)] for event in heard])
     kept = "".join(path.read_text(errors="replace") for path in job.folder.rglob("*") if path.is_file())
@@ -293,9 +293,9 @@ def _asked_at_a_terminal(reach, tmp_path: Path, keys: list[bytes], fleet: dict) 
 
 
 def test_the_eleventh_is_asked_about_at_a_terminal_and_enter_is_no(home, reach, tmp_path):
-    """Ten device-flow logins, one GitHub could not be reached to check: the eleventh is asked about all the same."""
-    unchecked = target(reach("m10", **{"fake-token": _token("gho", 10), "fake-unchecked": ""}))
-    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\r"], {**_fleet(reach, 9), "m10": unchecked})
+    """Nine device-flow logins and a machine out of reach, counted as a login: the eleventh is asked about."""
+    gone = target(reach("m10", **{"fake-token": _token("gho", 10)}), known_hosts=tmp_path / "none")
+    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\r"], {**_fleet(reach, 9), "m10": gone})
     assert ended == "none", shown
     assert "This is GitHub CLI sign-in 11 of the ten GitHub keeps" in shown and ASKED in shown
     assert f"{ASKED} no" in shown
