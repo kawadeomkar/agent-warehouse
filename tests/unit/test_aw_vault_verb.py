@@ -22,11 +22,13 @@ import contextlib
 import json
 import os
 import resource
+import select
 import shlex
 import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -804,6 +806,44 @@ def test_ctrl_backslash_s_handler_is_put_back_as_it_was_found_and_after_a_ctrl_c
         assert signal.getsignal(signal.SIGQUIT) == signal.SIG_DFL
     finally:
         signal.signal(signal.SIGQUIT, found)
+
+
+def test_a_ctrl_backslash_due_as_the_answer_s_read_begins_ends_it_at_once() -> None:
+    """A Ctrl-\\ whose handler is due as the answer's read begins ends the read at once, never once a line is typed
+    (_line's wait wakes on the signals' wakeup). Here the signal reaches another thread once the wait is called, as at
+    [Y/n] one reached aw between Python's last look for a signal and its read (C53: 2 in 600 under load, aw then
+    sleeping in the terminal's read with SIGQUIT caught, unblocked and not pending, till a typed Enter ended it 130)."""
+    read, written = os.pipe()
+    called, ended = threading.Event(), threading.Event()
+    freed: list[bool] = []
+
+    def hook(_frame: object, event: str, arg: object) -> None:
+        if event == "c_call" and arg in (select.select, os.read):
+            called.set()
+
+    def quit_once_called() -> None:
+        called.wait(10)
+        time.sleep(0.05)
+        signal.pthread_kill(threading.get_ident(), signal.SIGQUIT)
+        if not ended.wait(5):
+            freed.append(True)
+            os.write(written, b"\n")
+
+    helper = threading.Thread(target=quit_once_called)
+    helper.start()
+    try:
+        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+            sys.setprofile(hook)
+            try:
+                vault_verb._line(read)
+            finally:
+                sys.setprofile(None)
+    finally:
+        ended.set()
+        helper.join()
+        os.close(read)
+        os.close(written)
+    assert freed == [], "the read waited for a line after the Ctrl-\\ was due"
 
 
 def test_the_runtime_folder_is_taken_only_at_0700_by_an_absolute_path_and_a_link_to_one_is_followed(tmp_path) -> None:

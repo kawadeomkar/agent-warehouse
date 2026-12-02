@@ -392,12 +392,15 @@ def test_a_check_past_its_time_limit_is_refused_and_its_children_ended(
 
 
 def _alive(pid: int) -> bool:
+    """Whether pid is a process that is no zombie: on Linux by its /proc/<pid>/stat, where a pid reaped between the
+    kill and the read, or between the read's open and its read, is gone (C53); elsewhere by the kill alone."""
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+        if not Path("/proc/self/stat").exists():
+            return True
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0] != "Z"
+    except (ProcessLookupError, FileNotFoundError):
         return False
-    stat = Path(f"/proc/{pid}/stat")
-    return not (stat.exists() and stat.read_text().rsplit(")", 1)[-1].split()[0] == "Z")
 
 
 def test_the_tracked_signers_file_allows_git_on_every_key_line_and_no_test_key(made, tmp_path) -> None:
