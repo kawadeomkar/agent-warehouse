@@ -616,8 +616,16 @@ def test_a_quick_command_imports_nothing_heavy(home, tmp_path, quick: Quick) -> 
     assert faults(quick, run) == []
 
 
-@pytest.mark.parametrize("whole", [True, False], ids=["the whole fleet", "its record alone"])
-@pytest.mark.parametrize("quick", [quick for quick in QUICK if quick.words[:1] in {(read,) for read in READS}], ids=_id)
+# Every read against the whole fleet; against its record alone, two: the kit's check of the exit is one line for all.
+@pytest.mark.parametrize(
+    ("quick", "whole"),
+    [
+        pytest.param(quick, whole, id=f"{_id(quick)}-{'the whole fleet' if whole else 'its record alone'}")
+        for whole in (True, False)
+        for quick in QUICK
+        if quick.words[:1] in {(read,) for read in READS} and (whole or quick.words in {("logs",), ("status",)})
+    ],
+)
 def test_a_read_is_held_to_its_work_past_its_first_check(home, tmp_path, quick: Quick, whole: bool) -> None:
     # A made-up handler reads what its read reads and refuses at its first check where the fleet lacks it; past the
     # check, it loads Jinja2, as a read's work would load what it loads. Against the fleet _fleet makes, it gets past

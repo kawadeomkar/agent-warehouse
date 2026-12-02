@@ -246,6 +246,12 @@ def test_any_word_of_a_verb_that_refuses_every_one_is_refused_by_its_own_rule_in
         ["--attended"],
         [f"--detached-run={TYPED}", "deploy"],
         ["--no-lock", "deploy"],
+        # A value with a bell in it, a second ID after logs', the program's option before status, cancel's job.
+        ["deploy", "--cores", BAD],
+        ["deploy", BAD],
+        ["logs", "0123456789abcdef", TYPED],
+        [f"--attended={TYPED}", "status"],
+        ["cancel", BAD],
     ],
 )
 def test_a_refusal_is_one_sentence_of_the_project_s_that_says_nothing_typed(words: list[str]) -> None:
@@ -782,22 +788,10 @@ def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys)
 
 # ---------------------------------------------------------------- tools/aw and the launcher, as a person runs them ----
 
-REFUSED = [
-    ("deploy", "--core", "8"),
-    ("deploy", "--cores", BAD),
-    ("deploy", BAD),
-    ("deploy", f"--bogus={TYPED}"),
-    ("deploy", f"--check={TYPED}"),
-    ("logs", "0123456789abcdef", TYPED),
-    ("init", TYPED),
-    (TYPED,),
-    (f"--attended={TYPED}", "status"),
-    ("login", "alpha"),
-    ("cancel", BAD),
-]
 
-
-@pytest.mark.parametrize("words", REFUSED, ids=lambda words: " ".join(words).replace("\x07", "^G"))
+# One case a road through main (the parser's, a habit's); every other spelling's sentence is held in-process by
+# test: tests/unit/test_aw_cli_parse.py::test_a_refusal_is_one_sentence_of_the_project_s_that_says_nothing_typed
+@pytest.mark.parametrize("words", [("deploy", "--core", "8"), ("login", "alpha")], ids=" ".join)
 def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(home, words) -> None:
     launched = run_launcher(*words, home=home, cwd=home, first_on_path=(on_path(home),))
     for ran in (run_aw(*words, home=home), launched):

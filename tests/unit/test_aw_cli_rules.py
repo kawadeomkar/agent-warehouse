@@ -422,7 +422,9 @@ def test_a_word_of_free_text_is_never_said_back_by_the_parser() -> None:
 # ---------------------------------------------------------------- each refusal, end to end ----
 
 
-@pytest.mark.parametrize("code", list(REFUSALS))
+# One case a verb's road through main; every other refusal's sentence is held in-process by
+# test: tests/unit/test_aw_cli_rules.py::test_each_case_is_refused_by_the_rule_its_code_names
+@pytest.mark.parametrize("code", ["help.1-1", "init.1-1", "deploy.1-1"])
 def test_each_refusal_gives_its_status_and_sentence_through_the_launcher(home, code) -> None:
     # aw on PATH is the launcher, so each command a sentence names is aw.
     words, status, sentence = REFUSALS[code]
@@ -430,14 +432,18 @@ def test_each_refusal_gives_its_status_and_sentence_through_the_launcher(home, c
     assert (result.returncode, result.stdout, result.stderr) == (status, "", sentence + "\n")
 
 
-@pytest.mark.parametrize("code", list(PARSER_REFUSALS))
-def test_each_refusal_of_the_parser_s_own_gives_its_status_and_sentence_through_the_launcher(
-    home, monkeypatch, code
-) -> None:
+# One case through the launcher; each refusal's sentence is held in-process by
+# test: tests/unit/test_aw_cli_rules.py::test_each_refusal_of_the_parser_s_own_is_its_sentence_in_this_process
+@pytest.mark.parametrize("code", ["pattern-1"])
+def test_each_refusal_of_the_parser_s_own_gives_its_status_and_sentence_through_the_launcher(home, code) -> None:
     words, status, sentence = PARSER_REFUSALS[code]
     result = run_launcher(*words, home=home, cwd=home, first_on_path=(on_path(home),))
     assert (result.returncode, result.stdout, result.stderr) == (status, "", sentence + "\n")
-    # And it is the parser's own sentence, in this process too.
+
+
+@pytest.mark.parametrize("code", list(PARSER_REFUSALS))
+def test_each_refusal_of_the_parser_s_own_is_its_sentence_in_this_process(monkeypatch, code) -> None:
+    words, _, sentence = PARSER_REFUSALS[code]
     monkeypatch.setattr(printer, "_program", printer.PROGRAM)
     with pytest.raises(parse.Refused) as refused:
         parse.read(words)
@@ -752,10 +758,10 @@ def test_deploy_takes_a_vm_named_like_a_recipe(words: list[str], names: list[str
     assert _values("deploy", *words) == {"names": names}
 
 
-@pytest.mark.parametrize(
-    "words",
-    [["configure"], ["alpha", "template"], ["provision"], ["ssh-config"], ["alpha,check"], ["check", "provision"]],
-)
+# template and ssh-config as stages are held in-process by
+# test: tests/unit/test_aw_cli_rules.py::test_the_answer_meets_the_rules_and_says_no_default_where_names_are_left and
+# test: tests/unit/test_aw_cli_rules.py::test_no_question_for_another_verb_or_beside_a_stage_given
+@pytest.mark.parametrize("words", [["configure"], ["provision"], ["alpha,check"], ["check", "provision"]])
 def test_deploy_without_a_terminal_takes_a_stage_word_for_neither(home, words: list[str]) -> None:
     result = run_aw("deploy", *words, home=home)
     assert (result.returncode, result.stdout) == (1, "")

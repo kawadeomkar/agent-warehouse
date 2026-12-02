@@ -765,21 +765,30 @@ def test_a_token_proxmox_does_not_take_for_the_pool_writes_nothing(fake, secret_
 # ---------------------------------------------------------------- what made records ----
 
 
+MADE_ROWS = {
+    "own-pool": (OWN_POOL, ENGINE_USER, ENGINE_TOKEN, ("user", "token")),
+    "own-user-and-token": (ENGINE_POOL, OWN_USER, OWN_TOKEN, ("pool",)),
+    "own-token-id": (ENGINE_POOL, ENGINE_USER, OWN_TOKEN, ("pool", "user")),
+    "all-own": (OWN_POOL, OWN_USER, OWN_TOKEN, ()),
+    # Review 55, E19.md 1: the person's own user with the token ID aw, whose full ID is not the engine's token; and
+    # a default name in another case, which to Proxmox is another object.
+    "own-user-token-aw": (ENGINE_POOL, OWN_USER, ENGINE_TOKEN, ("pool",)),
+    "pool-in-capitals": ("AW-FLEET", ENGINE_USER, ENGINE_TOKEN, ("user", "token")),
+}
+# Set rather than given, only the pool's source changes: the user's and the token's rows are held given, the pool set
+# by all-own and pool-in-capitals.
+SET_ROWS = ("all-own", "own-user-token-aw", "pool-in-capitals")
+
+
 @pytest.mark.parametrize(
-    ("pool", "user", "token_id", "recorded"),
+    ("source", "pool", "user", "token_id", "recorded"),
     [
-        (OWN_POOL, ENGINE_USER, ENGINE_TOKEN, ("user", "token")),
-        (ENGINE_POOL, OWN_USER, OWN_TOKEN, ("pool",)),
-        (ENGINE_POOL, ENGINE_USER, OWN_TOKEN, ("pool", "user")),
-        (OWN_POOL, OWN_USER, OWN_TOKEN, ()),
-        # Review 55, E19.md 1: the person's own user with the token ID aw, whose full ID is not the engine's token; and
-        # a default name in another case, which to Proxmox is another object.
-        (ENGINE_POOL, OWN_USER, ENGINE_TOKEN, ("pool",)),
-        ("AW-FLEET", ENGINE_USER, ENGINE_TOKEN, ("user", "token")),
+        pytest.param(source, *row, id=f"{source}-{name}")
+        for source in ("given", "set")
+        for name, row in MADE_ROWS.items()
+        if source == "given" or name in SET_ROWS
     ],
-    ids=["own-pool", "own-user-and-token", "own-token-id", "all-own", "own-user-token-aw", "pool-in-capitals"],
 )
-@pytest.mark.parametrize("source", ["given", "set"])
 def test_made_records_only_the_engine_s_default_names_and_the_report_still_names_the_fleet(
     fake, tmp_path, pool, user, token_id, recorded, source
 ) -> None:
