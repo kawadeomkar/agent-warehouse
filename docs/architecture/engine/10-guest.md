@@ -804,10 +804,12 @@ is stopped, the machine signing in left out (`own`, its key and its name), and t
 every running one at once (`guest/states.py`'s `document`), gh's kind of login told on the machine from its token's
 prefix, the token never leaving it. Only kind `oauth`, the prefix a device flow gives, counts: never a token pasted by
 hand, a gh signed out or a login GitHub refused. A machine whose gh could not be read, out of reach or too old to
-report, is named unread; so is one whose gh holds a login GitHub could not be reached to check (gh's state `error`
-that is not GitHub's 401 or 403, `REFUSED`), whose kind the probe does not tell, and that one is counted as a
-device-flow login, as `due` takes it for a login, so a fleet at ten never starts an eleventh unasked. The `Count`
-keeps the logins, the machines read, those unread, those stopped and those unchecked. The count reads gh's kind
+report, is named unread, and so is one whose gh holds a login GitHub could not be reached to check (gh's state
+`error` that is not GitHub's 401 or 403, `REFUSED`), whose kind the probe does not tell, as `due` takes it for a login.
+Every machine unread is counted as a device-flow login (the owner's word of 2026-12-02), so a person is asked whenever
+an eleventh might end another machine's login, and the line names each with why it was not read and says it was
+counted. The `Count` keeps the logins, the machines read, those unread (and of them those unchecked, for the line's
+why) and those stopped. The count reads gh's kind
 alone, since which account the person will approve is not known before the flow, so it takes every account's and
 every set of scopes' alike, and says so, with stopped machines and the person's own computers left out. `counted`
 makes the sentence, which the line that shows the code and the `waiting` event both end with: sign-in N of the ten;
