@@ -73,7 +73,8 @@ from claude_vm.status.lines import github_login_report, github_too_old_said
 
 # The settings this step reads, by name: the rows, the store's secret, and what the run sets for itself, each with its
 # value where it sets none (the machine's name is required).
-ROWS = ("github_auth", "github_auth_method", "github_login_scopes")
+METHOD = "github_auth_method"
+ROWS = ("github_auth", METHOD, "github_login_scopes")
 SECRET = "github_token"
 RUN_SET = {"vm_name": None, "host_flag": "", "github_projects_sign_in_follows": False}
 METHODS = ("auto", "web", "token")
@@ -94,9 +95,9 @@ GITHUB = runner.Limits(seconds=90.0, silent=None)
 ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 # gh as git's helper, as gh writes its entry: its path, then its words.
 GH_HELPER = re.compile(r"!(?:[^ ]*/)?gh(?: |\Z)")
-# gh's check of a login refused by GitHub, as gh's state error says it; any other error is a check that never got an
-# answer (status/found.py's unchecked).
-REFUSED = re.compile(r"HTTP 40[13]")
+# gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
+# them, is a check that never got an answer (§16.10).
+REFUSED = re.compile(r"HTTP 401")
 # A token's source gh names where it came from the environment (GH_TOKEN, GITHUB_TOKEN).
 FROM_ENV = re.compile(r".*_TOKEN\Z")
 # A placeholder as the printer writes one: a word gh said that looks like one is said without its brackets, since a
@@ -190,7 +191,7 @@ def _setting(ctx: Context, name: str) -> object:
 
 def wanted(ctx: Context) -> Wanted:
     """The settings, held: a method of none of METHODS refused by name, before anything is read."""
-    method = _setting(ctx, "github_auth_method")
+    method = _setting(ctx, METHOD)
     if method not in METHODS:
         raise Failed(
             f"github_auth_method is {text.one_line(str(method), 40)!r}, not one of {', '.join(METHODS)}. A GitHub"
@@ -268,7 +269,7 @@ class Found:
 
     @property
     def refused(self) -> bool:
-        """Whether GitHub refused the token of the login gh holds, by GitHub's own HTTP 401 or 403."""
+        """Whether GitHub refused the token of the login gh holds, by GitHub's own HTTP 401."""
         return self.state == "error" and REFUSED.match(self.error) is not None
 
     @property
