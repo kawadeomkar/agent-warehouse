@@ -217,7 +217,9 @@ ROWS: tuple[Row, ...] = (
         path="a run's own short-lived directory, `aw-run-<job>-<random>`, in the per-user temporary directory",
         what=(
             "what one run hands its children: layer 1's configuration and variables, a first connection's scratch"
-            " known-hosts file, and the aliases' text while ssh validates it"
+            " known-hosts file, and the aliases' text while ssh validates it; and layer 1's password socket, in a"
+            " folder of its own in /tmp, `aw-secrets-<job>-<random>`, where its path in the run's directory would be"
+            " too long for a socket"
         ),
         writer="every run (runs/rundir.py), and those of its steps",
         when="every run",

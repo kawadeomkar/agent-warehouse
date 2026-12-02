@@ -8,8 +8,10 @@ it is in no file of the run, no event, no text log, no word or variable of the c
 the lookup alone, and the socket is gone once the child ends. A task that prints it has it struck from every event and
 the text log, by the run's strike or Ansible's own mask. The system play's check of the connection passes the lookup the
 engine wrote and refuses a password set over it. The socket answers a name the run declared alone, and its own user
-alone; a password that is no one line is refused before anything is written or started; and with no password the
-inventory and the environment hold no lookup.
+alone; under a TMPDIR as long as macOS's own, where its path in the run's directory would pass the 103 bytes macOS binds
+(card F41), it is served from a short folder of the run's own, 0700 and gone with it; a password that is no one line
+is refused before anything is written or started; and with no password the inventory and the environment hold no
+lookup.
 
 Ansible's own --become-password-file was tried first (the check, F24's Notes of 2026-11-29): ansible-core 2.22.0
 resolves /dev/fd/<n> to the pipe's /proc name and refuses it, and gives no task the password as a variable.
@@ -21,8 +23,10 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
 import socket
 import stat
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -56,11 +60,11 @@ FORMS = list(
         ]
     )
 )
+# The length of macOS's own TMPDIR, /var/folders/<2>/<30>/T, as every Mac and GitHub's runner have it (card F41).
+MACOS_TMPDIR = len("/var/folders/xx/" + "x" * 30 + "/T")
 
 
-@pytest.fixture
-def made(home: Path):
-    """A job of this process's own with its run's directory, as the run that starts layer 1 has; both gone after."""
+def _job_and_directory():
     job = jobs.create(
         paths.jobs_dir(paths.home(REPO)), "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
     )
@@ -69,6 +73,22 @@ def made(home: Path):
     textlog.finish(job)
     rundir.remove(job)
     jobs.drop(job)
+
+
+@pytest.fixture
+def made(home: Path):
+    """A job of this process's own with its run's directory, as the run that starts layer 1 has; both gone after."""
+    yield from _job_and_directory()
+
+
+@pytest.fixture
+def made_long(home: Path, tmp_path: Path, monkeypatch):
+    """made's job, its run's directory under a TMPDIR at least as long as macOS's own."""
+    padded = tmp_path / ("t" * max(1, MACOS_TMPDIR - len(str(tmp_path)) - 1))
+    padded.mkdir()
+    monkeypatch.setenv("TMPDIR", str(padded))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    yield from _job_and_directory()
 
 
 def _asking(root: Path):
@@ -101,10 +121,17 @@ def _run(job: jobs.Job, made_machine, play: Path, **given) -> layer1.Ended:
     )
 
 
-def _sockets(job: jobs.Job) -> list[str]:
+def _short_folders(job: jobs.Job) -> list[Path]:
+    """The folders of the job's own that layer1._short made for its socket."""
+    return sorted(Path(rundir.FALLBACK).glob(f"{layer1.SOCKET_PREFIX}{job.id}-*"))
+
+
+def _sockets(job: jobs.Job) -> list[Path]:
+    """Each socket in the run's directory, and in a short folder of the job's own."""
     directory = rundir.made(job)
     assert directory is not None
-    return [entry.name for entry in directory.iterdir() if stat.S_ISSOCK(entry.lstat().st_mode)]
+    folders = [directory, *_short_folders(job)]
+    return [entry for folder in folders for entry in folder.iterdir() if stat.S_ISSOCK(entry.lstat().st_mode)]
 
 
 def test_a_play_with_become_reaches_root_by_the_password_the_run_answers_and_finds_it_nowhere_else(made, tmp_path):
@@ -289,6 +316,59 @@ def test_a_socket_path_too_long_for_the_system_is_refused(made, tmp_path) -> Non
         asyncio.run(layer1._serve(deep / "s.sock", {}))
 
 
+def test_a_socket_path_that_fits_stays_and_one_past_the_most_goes_to_a_short_folder_of_the_job_s_own(made) -> None:
+    """A path of SOCKET_MOST bytes is bound where it is, as on Linux's /tmp; one byte more goes, by its name, into a
+    folder made for the job under /tmp, 0700 and this account's, short enough for any socket's name of the run's."""
+    name = f"{layer1.SOCKET_PREFIX}{'0' * 16}{layer1.SOCKET_SUFFIX}"
+    fits = Path("/") / ("d" * (layer1.SOCKET_MOST - len(name) - 2)) / name
+    assert len(os.fsencode(fits)) == layer1.SOCKET_MOST
+    assert layer1._short(made, fits) == (fits, None) and _short_folders(made) == []
+    past = fits.with_name(f"0{name}")
+    moved, folder = layer1._short(made, past)
+    try:
+        assert folder is not None and _short_folders(made) == [folder] and moved == folder / past.name
+        found = folder.lstat()
+        assert stat.S_ISDIR(found.st_mode) and stat.S_IMODE(found.st_mode) == 0o700 and found.st_uid == os.geteuid()
+        assert len(os.fsencode(folder / name)) < layer1.SOCKET_MOST
+    finally:
+        if folder is not None:
+            shutil.rmtree(folder)
+
+
+def test_under_a_tmpdir_as_long_as_macos_s_own_the_password_is_served_from_a_short_folder(made_long, tmp_path) -> None:
+    """macOS's own TMPDIR puts the socket's path in the run's directory past the 103 bytes macOS binds, which nine
+    tests met on macOS as the refusal (card F41): the play still reaches root by the password, asked over a socket in a
+    folder of the run's own under /tmp, 0700 and this account's, which is gone with the socket once the child ends."""
+    directory = rundir.made(made_long)
+    assert directory is not None and len(str(directory.parent)) >= MACOS_TMPDIR
+    name = f"{layer1.SOCKET_PREFIX}{'0' * 16}{layer1.SOCKET_SUFFIX}"
+    assert len(os.fsencode(directory / name)) > layer1.SOCKET_MOST
+    alpha = _asking(tmp_path / "machines")
+    digest = alpha.home / "digest"
+    play = _play(
+        tmp_path / "play",
+        {
+            "name": "what the tasks are given",
+            "ansible.builtin.copy": {"dest": str(digest), "content": "{{ common_user_password | hash('sha256') }}"},
+            "no_log": True,
+        },
+    )
+    seen: dict[str, list] = {}
+
+    def started(child) -> None:
+        seen["sockets"] = _sockets(made_long)
+        found = [each.lstat() for each in _short_folders(made_long)]
+        seen["folders"] = [(stat.S_IMODE(each.st_mode), each.st_uid) for each in found]
+
+    ended = _run(made_long, alpha, play, become=Secret(PASSWORD), started=started)
+    assert ended.status == 0, ended.said
+    assert digest.read_text() == hashlib.sha256(PASSWORD.encode()).hexdigest()
+    [asked] = seen["sockets"]
+    assert asked.parent.parent == Path(rundir.FALLBACK) and len(os.fsencode(asked)) <= layer1.SOCKET_MOST
+    assert seen["folders"] == [(0o700, os.geteuid())]
+    assert _sockets(made_long) == [] and _short_folders(made_long) == []
+
+
 @pytest.mark.parametrize("given", ["", "f24-line\nbreak", "f24-return\r", "f24\x00nul"])
 def test_a_password_that_is_no_one_line_is_refused_before_anything_is_written_or_started(made, tmp_path, given) -> None:
     alpha = _asking(tmp_path / "machines")
@@ -315,7 +395,7 @@ def test_with_no_password_the_inventory_and_the_environment_name_no_lookup(made,
     assert layer1.ASKED not in json.dumps(host)
     config = tmp_path / "layer1.cfg"
     assert layer1.SECRETS_VARIABLE not in layer1.environment(dict(os.environ), config, 3)
-    seen: dict[str, list[str]] = {}
+    seen: dict[str, list[Path]] = {}
     play = _play(tmp_path / "play", {"name": "ping", "ansible.builtin.ping": {}})
     ended = _run(made, alpha, play, test_connection=layer1_host(alpha), started=lambda _: seen.update(s=_sockets(made)))
     assert ended.status == 0, ended.said
