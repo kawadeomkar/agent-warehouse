@@ -52,6 +52,7 @@ UNREAD = "{name}: aw could not read how it is signed in to {provider}: {why} {li
 AFTER_BROKE = "{name}: the work after the {provider} sign-in failed: {why} {line} does it again."
 NOT_BEGUN = "not begun: the run is stopping"
 STOPPED_AT = "stopped at its sign-in: the run is stopping"
+NOBODY = "nobody to ask: run it at a terminal"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -96,9 +97,10 @@ class Target:
 
 
 class Provider(Protocol):
-    """A sign-in of the queue (§16.4): name, --only's value and its NEXT STEPS matter; state reads one machine, nothing
-    changed; wanted decides from that machine's facts alone; attend signs it in, saying each end itself; after runs
-    the work a sign-in leads to on every machine signed in, at once, giving each failure's sentence by key, said."""
+    """A sign-in of the queue (§16.4): name, --only's value and its NEXT STEPS matter; state reads one machine,
+    nothing changed on it; wanted decides from that machine's facts alone; attend signs it in, saying each end itself;
+    after runs the work a sign-in leads to on every machine signed in, at once, giving each failure's sentence by key,
+    said."""
 
     name: str
 
@@ -197,7 +199,7 @@ class Queue:
             return
         if not self.answers:
             facts.ended[provider.name] = SKIPPED
-            self._step(target, provider, "skipped", "nobody to ask")
+            self._step(target, provider, "skipped", NOBODY)
             return
         try:
             ended = await provider.attend(target)

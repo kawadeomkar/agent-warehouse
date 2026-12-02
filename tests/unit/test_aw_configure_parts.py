@@ -35,6 +35,7 @@ from test_aw_tailscale import ON_STDIN
 from test_tailscale import KEYS, NODE
 
 from claude_vm.engine import aliases, configure, fleet
+from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import system
 from claude_vm.guest.layer2 import step, tailscale
@@ -220,9 +221,45 @@ def test_layer_2_s_steps_are_today_s_order_each_of_its_part() -> None:
         configure.layer_2("common")
 
 
+def test_the_join_field_s_one_writer_adds_and_sets_the_stage_and_keyed_only_where_given(monkeypatch) -> None:
+    """configure.record_joined, which configure's record and Tailscale's sign-in both write by (card G12c): the VPNs
+    added after the record's own, never one cleared, the stage and keyed set only where given, keyed never cleared, and
+    nothing sent where the record already says it all."""
+    unfinished = Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="unfinished")
+    finished = dataclasses.replace(unfinished, stage="finished", keyed=True, joined=("tailscale",))
+    rows = [
+        (unfinished, ("tailscale",), {}, ("unfinished", False, ("tailscale",))),
+        (finished, (), {}, None),
+        (dataclasses.replace(finished, keyed=False), ("tailscale",), {"stage": "finished"}, None),
+        (unfinished, ("tailscale",), {"stage": "finished", "keyed": True}, ("finished", True, ("tailscale",))),
+        (unfinished, (), {"stage": "finished", "keyed": True}, ("finished", True, ())),
+        (finished, ("tailscale",), {"stage": "finished", "keyed": True}, None),
+        (None, ("tailscale",), {"stage": "finished", "keyed": True}, None),
+    ]
+    for now, vpns, fields, then in rows:
+        gave: list[Record | None] = []
+
+        def write(client, owned, change, now=now, gave=gave):
+            assert (client, owned) == ("client", "owned")
+            gave.append(change(now))
+
+        monkeypatch.setattr("claude_vm.engine.record.write", write)
+        configure.record_joined("client", "owned", vpns, **fields)
+        [new] = gave
+        assert (None if new is None else (new.stage, new.keyed, new.joined)) == then, (now, vpns, fields)
+
+
 def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed_and_joined(
-    made, job, heard, parts
+    made, job, heard, parts, monkeypatch
 ) -> None:
+    called: list[tuple[tuple[str, ...], dict]] = []
+    joined = configure.record_joined
+
+    def spied(client, owned, vpns, **fields) -> None:
+        called.append((tuple(vpns), fields))
+        joined(client, owned, vpns, **fields)
+
+    monkeypatch.setattr(configure, "record_joined", spied)
     [(vmid, machine)] = _provisioned(made, "delta").values()
     parts.machines[machine.identity] = machine
     _logged_in(machine)
@@ -236,6 +273,7 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     record = made.record(vmid)
     assert (record.stage, record.keyed, record.joined) == ("finished", True, ("tailscale",))
     assert parts.joins[-1].seen == {machine.identity: True}
+    assert called == [(("tailscale",), {"stage": "finished", "keyed": True})]
     # The record's one write, between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
     assert len(made.writes(sent)) == 3 and made.record(vmid).job == ""
     assert "Host delta" in config.read_text()

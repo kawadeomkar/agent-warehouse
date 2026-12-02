@@ -85,7 +85,8 @@ def _said(heard: list[jobs.Event], machine: str) -> list[tuple[str, str]]:
 def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
     """Today's playbooks/vars/sign_in.yml: started where Claude was not asked, or auto_start is on and Claude's sign-in
     was not skipped; held back where it was skipped; with auto_start off, Enter starts it where Claude signed in, y
-    elsewhere. The work after is configure's github_projects steps."""
+    elsewhere, a failed Claude sign-in too, where today a code entered and refused takes Enter (§16.4 says the one
+    case). The work after is configure's github_projects steps."""
     rows = [
         (None, True, signin_github.GO),
         (None, False, signin_github.GO),
@@ -126,6 +127,9 @@ class _Attended:
         self.calls.append({"ctx": ctx, "fleet": fleet, "run": run, "show": show})
         if isinstance(self.ends, BaseException):
             raise self.ends
+        if self.ends == "cancel":
+            run.cancelled.set()
+            raise asyncio.CancelledError
         if self.ends == "stop":
             run.cancelled.set()
             return device.Signin(ctx.machine, "cancelled")
@@ -196,13 +200,17 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
     job, heard, monkeypatch
 ) -> None:
     """F18's failure kept in its own words where it names the machine, else said with the line that signs it in later;
-    a Ctrl-C at the question (the run's stop, a cancel) is not caught here, so the queue ends the run (130)."""
+    a Ctrl-C at the question, or inside F18's flow (the eleventh's question, the wait), the run's stop and a cancel, is
+    not caught here, so the queue ends the run (130)."""
     expired = "a: the GitHub sign-in did not complete. The code expired after fifteen minutes. aw login a gives one."
     ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=step.Failed(expired))
     assert ended == login.Ended(login.FAILED, expired)
     ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=step.Failed("login_desktop is true or false"))
     broke = f"a: GitHub's sign-in failed: login_desktop is true or false. {LINE} signs it in later."
     assert ended == login.Ended(login.FAILED, broke)
+    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE)]
+    with pytest.raises(asyncio.CancelledError):
+        _attend(job, monkeypatch, signin_github.GO, ends="cancel")
     assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE)]
 
     async def stopped(run, question, default, choices, *, machine):
@@ -302,6 +310,29 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
 
 
 # ------------------------------------------------------------------ on stand-in machines ----
+
+
+def test_the_work_after_runs_on_every_machine_signed_in_at_once(job, monkeypatch) -> None:
+    """after's steps begin on each machine before either's end: each stand-in waits until both have begun, so steps run
+    one machine after another would fail the first (card G12c)."""
+    begun: list[str] = []
+    both = asyncio.Event()
+
+    async def run_steps(ctx, steps) -> step.Ran:
+        begun.append(ctx.machine)
+        if len(begun) == 2:
+            both.set()
+        await asyncio.wait_for(both.wait(), 2.0)
+        return step.Ran("succeeded")
+
+    monkeypatch.setattr(step, "run_steps", run_steps)
+    run = _run(job)
+    targets = [
+        login.Target(name, f"id-{name}", SimpleNamespace(job=job, machine=f"id-{name}"), run, "", SimpleNamespace())
+        for name in ("a", "b")
+    ]
+    assert asyncio.run(signin_github.GitHub().after(targets)) == {}
+    assert sorted(begun) == ["id-a", "id-b"]
 
 
 @pytest.fixture
