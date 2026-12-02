@@ -1199,7 +1199,9 @@ STARTERS = {
     "lib/claude_vm/runs/children.py": "the one way a run starts a child",
     "lib/claude_vm/fleet/editor.py": "the person's own editor (VISUAL, EDITOR or vi) for settings edit and vault, in"
     " the foreground at their terminal, in edited alone: no run's child, so no job's marker, and started while no lock"
-    " is held, every descriptor but its standard streams closed, and waited for before anything is written",
+    " is held, every descriptor but its standard streams closed, and waited for before anything is written; by"
+    " os.posix_spawnp, so that Ctrl-C and Ctrl-\\ are ignored here from before the start and at their defaults in"
+    " the editor from its exec, with no preexec_fn (tests/unit/test_aw_vault_verb.py)",
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",

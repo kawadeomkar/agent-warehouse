@@ -11,8 +11,9 @@ that host's token and no other name. A value is put typed hidden at the terminal
 file open to other accounts is said. The invariant: the plaintext is in no file but the editor's document, at 0600 in a
 folder of its own, while the editor runs (the stand-in lists every file under the home and the temporary folder and
 reads each for the made-up secrets), and in none once the command has ended, however it ended: a SIGKILL of aw
-included, through the guard it starts, and a Ctrl-\\ at its own questions, which is a Ctrl-C there; a process that
-opened the vault dumps no core. No refusal says a value, and no tool of the agents' server runs vault.
+included, through the guard it starts, and a Ctrl-\\ at its own questions, which is a Ctrl-C there; a Ctrl-C in the
+editor's first instant is the editor's, as one later is; a process that opened the vault dumps no core. No refusal
+says a value, and no tool of the agents' server runs vault.
 """
 
 from __future__ import annotations
@@ -487,6 +488,91 @@ def test_a_ctrl_c_while_the_editor_is_open_is_the_editor_s_and_leaves_no_plainte
     assert (status, sealed.path(where).read_bytes()) == (EXITS["refused"], before), output
     assert "the editor was ended by signal 2: nothing was written" in output
     _nothing_left(home, tmp_path)
+
+
+def _ctrl_c_first(tmp_path: Path, monkeypatch) -> list[str]:
+    """A stand-in editor whose first instructions send a Ctrl-C to its parent and then to itself, as a Ctrl-C at the
+    terminal reaches both, with a start of it (os.posix_spawnp's, or subprocess.Popen's) returning only once it has
+    sent the parent's: the editor's first instant, widened past any moment aw could ignore it after the start. Returns
+    the stand-in's words."""
+    own = tmp_path / "first-instant"
+    own.mkdir()
+    sent = own / "sent"
+    script = own / "stand_in.txt"
+    script.write_text(
+        "import os, signal, time\nos.kill(os.getppid(), signal.SIGINT)\n"
+        f"open({str(sent)!r}, 'x').close()\nos.kill(os.getpid(), signal.SIGINT)\ntime.sleep(10)\n"
+    )
+    words = [sys.executable, "-I", str(script)]
+
+    def late(real: Callable) -> Callable:
+        def start(*args, **kwargs):
+            child = real(*args, **kwargs)
+            if any(isinstance(each, list) and each[: len(words)] == words for each in args):
+                deadline = time.monotonic() + 30
+                while not sent.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                time.sleep(0.1)
+            return child
+
+        return start
+
+    monkeypatch.setattr(os, "posix_spawnp", late(os.posix_spawnp))
+    monkeypatch.setattr(subprocess, "Popen", late(subprocess.Popen))
+    return words
+
+
+def test_a_ctrl_c_in_the_editor_s_first_instant_is_the_editor_s_and_leaves_the_vault_as_it_was(
+    home, tmp_path, monkeypatch, capsys
+) -> None:
+    """aw ignores a Ctrl-C from before it starts the editor, not once it has started: a Ctrl-C that comes before the
+    start has returned (C44's round-2 macOS run met it, 3 of 100 on a loaded runner) is the editor's, as one a moment
+    later is, and no 'Nothing was written.' of aw's own."""
+    where, _key = _fleet()
+    before = sealed.path(where).read_bytes()
+    words = _ctrl_c_first(tmp_path, monkeypatch)
+    monkeypatch.setattr(editor, "command", lambda environ=None: words)
+    monkeypatch.setattr("tempfile.tempdir", str(_tmp(tmp_path)))
+    monkeypatch.setattr(vault_verb, "_terminal", lambda: 0)
+    status = vault_verb.vault(None)
+    err = capsys.readouterr().err
+    assert (status, sealed.path(where).read_bytes()) == (EXITS["refused"], before), err
+    assert "the editor was ended by signal 2: nothing was written" in err and vault_verb.NOTHING not in err
+    _nothing_left(home, tmp_path)
+
+
+def test_the_editor_starts_with_ctrl_c_and_ctrl_backslash_ignored_here_and_at_their_defaults_in_it(
+    tmp_path, monkeypatch
+) -> None:
+    """A disposition of SIG_IGN outlives an exec, so the editor is started with both at their defaults, and SIGPIPE
+    and SIGXFSZ, which Python ignores, with them; here both are ignored from before the start to the editor's end, and
+    the handlers found are put back. A descriptor here that a child would inherit is closed in the editor."""
+    seen, script, document = tmp_path / "seen.json", tmp_path / "stand_in.txt", tmp_path / "document"
+    read, written = os.pipe()
+    os.set_inheritable(written, True)
+    script.write_text(
+        "import json, os, signal\n"
+        f"open({str(seen)!r}, 'w').write(json.dumps([signal.getsignal(signal.SIGINT) is signal.default_int_handler,"
+        f" signal.getsignal(signal.SIGQUIT) == signal.SIG_DFL, {written} not in map(int, os.listdir('/dev/fd'))]))\n"
+    )
+    document.write_text("kept\n")
+    real, at_start = os.posix_spawnp, []
+
+    def spawn(*args, **kwargs):
+        at_start.append(([signal.getsignal(each) for each in editor.LEFT_TO_IT], set(kwargs.get("setsigdef", ()))))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(os, "posix_spawnp", spawn)
+    found = [signal.getsignal(each) for each in editor.LEFT_TO_IT]
+    try:
+        assert editor.edited(document, [sys.executable, "-I", str(script)]) == "kept\n"
+    finally:
+        os.close(read)
+        os.close(written)
+    every = {signal.SIGINT, signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ}
+    assert at_start == [([signal.SIG_IGN, signal.SIG_IGN], every)]
+    assert json.loads(seen.read_text()) == [True, True, True]
+    assert [signal.getsignal(each) for each in editor.LEFT_TO_IT] == found
 
 
 def test_the_editor_s_changes_are_one_write_of_the_whole_vault(home, tmp_path, monkeypatch, capsys) -> None:
