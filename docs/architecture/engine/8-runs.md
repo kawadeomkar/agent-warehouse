@@ -693,25 +693,35 @@ marked running as `run_forever` would have (`_run_forever_cleanup`) before it ru
 runs, and on 3.14 a `with` calls its `__enter__` at a point where Python runs one, before the `with`'s exit is armed
 (3.13's `BEFORE_WITH` has no such point): a lock taken there was never given back, its next take waited for good, and a
 second Ctrl-C there left the run hung, its terminal raw and no end in its record (`TextLog._write`, a record write's
-short lock, a section). So the run's thread takes every lock of its own inside the hold (`runs/whole.py`): the ladder's
-handler hands its `Abandoned` to `HOLD.end_at_once`, which raises it at once outside a hold and inside one keeps it for
-the outermost hold's end, once what the hold holds is let go; a hold in another thread holds nothing, since no handler
-runs there. The text log's lock, a call's hand-over to its thread (`_Threads.submit`'s guard and count), a short lock
-(its in-process lock, its file's descriptor and `flock`, through the caller's whole `with`), and a section's entry and
-its descriptor's open and `flock` are taken so, and a shared entry's count; a section gives all back with no call
-before the descriptor's `os.close`, its count lowered, deletions and tests alone, where Python runs no handler, its
-entry one of this process's in `_ENTERED` by its file's real path.
-The ladder's own hold counts itself before it blocks the signals and puts the mask back before it
-counts itself out. The terminal's hold (`tui/live_region.py`'s `uninterrupted`) notes each handler before it swaps it,
-in a loop that ends in no `if`, and puts them back in a loop run again while one is left. A second end at once while
-the drive closes the loop is taken as the first is: the close closes a loop a raise left marked running before it
-closes it, the drive cleans a stale mark inside the `try` that catches the raise, and an end at once out of the close's
-end of the watch or of the loop's close is let go there, so the other still runs and the run is always recorded, its
-exit the one its outcome gives. `tests/unit/test_aw_whole.py` raises in each of these at each point where Python runs a
-handler, one point a call (`tests/unit/raises.py`), and holds that nothing is left held, the mask and the handlers put
-back, and the raise come out; `tests/unit/test_aw_attached.py` holds it at a pseudo-terminal with, for each lock, a
-stand-in whose `__enter__` takes it and then sends the second Ctrl-C, with a SIGTERM in the drive's clean of a loop
-left marked running, and with an `Abandoned` out of each step of the close before the record.
+short lock, a section, the run's `stopping` event). So the run's thread takes every lock of its own that is not
+reentrant inside the hold (`runs/whole.py`): the ladder's handler hands its `Abandoned` to `HOLD.end_at_once`, which
+raises it at once outside a hold and inside one keeps it for the outermost hold's end, once what the hold holds is let
+go; a hold in another thread holds nothing, since no handler runs there. The text log's lock, a call's hand-over to its
+thread (`_Threads.submit`'s guard and count), a short lock (its in-process lock, its file's descriptor and `flock`,
+through the caller's whole `with`), a section's entry and its descriptor's open and `flock`, and the `stopping` event's
+lock, set at a first Ctrl-C's stop and at an end at once's wake, are taken so, and a shared entry's count; a section
+gives all back with no call before the descriptor's `os.close`, its count lowered, deletions and tests alone, where
+Python runs no handler, its entry one of this process's in `_ENTERED` by its file's real path. Two reentrant locks are
+taken outside the hold: the display's (`runs/live.py`) and a call's `Future`'s condition, which asyncio takes as it
+hands a call to its thread. One an end at once leaves held, the run's thread takes again, so its end is still written;
+it blocks only other threads, the spinner, a daemon never joined, and a call's thread, which the run's end leaves to
+`_end_now`'s exit once the record is written. A hold around them would wrap every take of the display's, the region's
+among them, and asyncio's own hand-over, and buy nothing the run's end waits on. The ladder's own hold counts itself
+before it blocks the signals and puts the mask back before it counts itself out. The terminal's hold
+(`tui/live_region.py`'s `uninterrupted`) notes each handler before it swaps it, in a loop that ends in no `if`, and puts
+them back in a loop run again while one is left. A second end at once while the drive closes the loop is taken as the
+first is: the close closes a loop a raise left marked running before it closes it, the drive cleans a stale mark inside
+the `try` that catches the raise, and an end at once out of the close's end of the watch or of the loop's close is let
+go there, so the other still runs and the run is always recorded, its exit the one its outcome gives. A body's own
+KeyboardInterrupt or SystemExit out of either (an asynchronous generator's `finally` as the loop closes) is kept, the
+first of them, the other step still run, and raised once the record is written and the handlers put back, so the process
+ends as the body asked; where a call is still in a thread, it ends at once with the record's status, as every run's end
+does there. `tests/unit/test_aw_whole.py` raises in each of these at each point where Python runs a handler, one point a
+call (`tests/unit/raises.py`), and holds that nothing is left held, the mask and the handlers put back, and the raise
+come out; `tests/unit/test_aw_attached.py` holds it at a pseudo-terminal with, for each lock, a stand-in whose
+`__enter__` takes it and then sends the second Ctrl-C, with a SIGTERM in the drive's clean of a loop left marked
+running, with an `Abandoned` out of each step of the close before the record, and with a body's own KeyboardInterrupt
+and SystemExit in an asynchronous generator's `finally` at the loop's close.
 
 `tests/unit/test_aw_attached.py` holds it, with runs in child processes whose bodies start four stand-in Ansible
 children (one that ends on SIGINT, one that ignores it, one with a grandchild in a session of its own, one that records

@@ -548,6 +548,7 @@ class _Ladder:
         # A detached run's limit, in seconds, and whether the run was stopped at it.
         self.limit: float | None = None
         self.limited = False
+        self.late_end: KeyboardInterrupt | SystemExit | None = None
 
     # ---------------------------------------------------------------- the handler, and what it starts ----
 
@@ -711,7 +712,8 @@ class _Ladder:
         if self.ctx.cancelled.is_set() or self.cut is not None or self.task is None or self.task.done():
             return
         self.ctx.cancelled.set()
-        self.ctx.stopping.set()
+        with HOLD:  # §16.8
+            self.ctx.stopping.set()
         self.remember()
         self._record_stop()
         self._interrupt(self._due())
@@ -775,7 +777,8 @@ class _Ladder:
         self.wake()
 
     def wake(self) -> None:
-        self.ctx.stopping.set()
+        with HOLD:  # §16.8
+            self.ctx.stopping.set()
         if not self.now.done():
             self.now.set_result(None)
 
@@ -952,6 +955,16 @@ class _Ladder:
             self.loop.run_until_complete(asyncio.wait({closing}, timeout=SETTLE))
         self.loop.close()
 
+    def _closed(self, step: Callable[[], None]) -> None:
+        """step, one of the close's before the record: an end at once out of it let go, its end already taken; a body's
+        own KeyboardInterrupt or SystemExit out of it kept, the first, for run to raise once the record is written."""
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        try:
+            step()
+        except (KeyboardInterrupt, SystemExit) as raised:
+            if not isinstance(raised, Abandoned) and self.late_end is None:
+                self.late_end = raised
+
     def _end(self, outcome: str, status: int, why: str) -> None:
         """The run's directory removed, then its exit record written: the last thing a run does, but for putting the
         terminal's settings back (_put_back) once what the record's end said is on the screen."""
@@ -1014,10 +1027,8 @@ class _Ladder:
                 # close) runs with no signal blocked, as everything it starts does, and a signal meanwhile is the
                 # handler's at once, which from here only ends the tree and takes note of what to die of (closing).
                 # test: tests/unit/test_aw_attached.py::test_an_end_at_once_in_the_close_still_records_the_run
-                with contextlib.suppress(Abandoned):
-                    self._unwatch()
-                with contextlib.suppress(Abandoned):
-                    self._close_loop()
+                self._closed(self._unwatch)
+                self._closed(self._close_loop)
                 # The record held as a read of the table is: a signal meanwhile, in whichever thread, is noted, then
                 # handled once the record is written, which takes note of what to die of.
                 with self._held():
@@ -1039,6 +1050,8 @@ class _Ladder:
         if self.threads.calling() or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.
             _end_now(status, error)
+        if self.late_end is not None:
+            raise self.late_end
         if error is not None:
             raise error
         return status

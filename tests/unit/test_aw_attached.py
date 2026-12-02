@@ -361,7 +361,7 @@ if way == "stale-close":
         close_loop(self)
 
     attached._Ladder._close_loop = stale_then_close
-if way.startswith("late-"):
+if way in ("late-unwatch", "late-close"):
     # An end at once raised out of a step of the run's close before its record, as a hold's kept Abandoned raises at
     # the hold's end: the step done, then the raise.
     step = {"late-unwatch": "_unwatch", "late-close": "_close_loop"}[way]
@@ -631,6 +631,18 @@ async def suspended(ctx):
         await asyncio.sleep(600)
 
 
+async def raising(ctx):
+    # An asynchronous generator the body leaves suspended, whose finally, at the run's close, raises the body's own
+    # KeyboardInterrupt or SystemExit, with a mark once it has begun (review/code/C46-D23.md 2).
+    try:
+        yield
+    finally:
+        mark(folder / "late", repr(time.time()))
+        if way == "late-interrupt":
+            raise KeyboardInterrupt
+        raise SystemExit(3)
+
+
 async def held_open(ctx):
     # An asynchronous generator the body leaves suspended, whose finally, at the run's close, waits while the file hold
     # is there, with a mark once it has begun.
@@ -656,7 +668,7 @@ async def swallows_and_holds(ctx, said):
 
 
 async def closes(ctx, said):
-    generator = suspended(ctx)
+    generator = raising(ctx) if way.startswith("late-") else suspended(ctx)
     await generator.__anext__()
     KEPT.append(generator)
     say(said)
@@ -680,10 +692,22 @@ def staged(ctx):
 ENTERED = []
 
 
+def stopping_entered(ctx):
+    # The lock under the run's stopping event's Condition made a stand-in, and armed.
+    ctx.stopping._cond = threading.Condition(Entered(threading.Lock()))
+    ENTERED.append(ctx.stopping._cond._lock)
+    ARMED.set()
+
+
 async def entering(ctx):
     # Once the first Ctrl-C is taken, the way's lock is made a stand-in, armed and entered: the text log's, a write of
-    # the record's short lock's, a section's, or the executor's guard as a call is handed to its thread.
+    # the record's short lock's, a section's, or the executor's guard as a call is handed to its thread. The stopping
+    # event's is armed before, for the first Ctrl-C's stop to enter, or after, for the grace's end at once to.
+    if way == "entry-stopping":
+        stopping_entered(ctx)
     await ctx.cancelled.wait()
+    if way == "entry-wake":
+        stopping_entered(ctx)
     if way == "entry-log":
         log = textlog.of(ctx.job)
         log._lock = Entered(log._lock)
@@ -742,7 +766,7 @@ async def body(ctx):
         return await stopping(ctx, said)
     if way.startswith("thread-child"):
         return await thread_child(ctx, said)
-    if way == "close-generator":
+    if way in ("close-generator", "late-interrupt", "late-exit"):
         return await closes(ctx, said)
     if way == "close-held":
         return await swallows_and_holds(ctx, said)
@@ -1913,6 +1937,9 @@ ENTRIES = {
     "a record write's short lock": "entry-short",
     "a section's descriptor": "entry-section",
     "the executor's guard": "entry-call",
+    "the stopping event's lock, at the first Ctrl-C's stop": "entry-stopping",
+    # The only way whose lock is entered at an end at once's wake (the grace's end, made short), not at the stop.
+    "the stopping event's lock, at an end at once's wake": "entry-wake",
 }
 
 
@@ -1933,7 +1960,8 @@ def test_an_end_at_once_at_a_lock_s_entry_ends_the_run_and_leaves_nothing_held(p
             state["sent"] = True
             os.write(master, b"\x03")
 
-    argv = [sys.executable, "-I", "-c", WATCHES, *_argv(tmp_path, jobs_dir, ENTRIES[place], 60, quiet=True)]
+    grace = 0.2 if ENTRIES[place] == "entry-wake" else 60
+    argv = [sys.executable, "-I", "-c", WATCHES, *_argv(tmp_path, jobs_dir, ENTRIES[place], grace, quiet=True)]
     try:
         rc, output = harness._at_a_pseudo_terminal(argv, tmp_path, _env(home, tmp_path), act=act, timeout=90)
         left = _left(tmp_path)
@@ -1970,6 +1998,20 @@ def test_an_end_at_once_in_the_close_still_records_the_run(way, home, jobs_dir, 
     assert (tmp_path / "late").is_file()
     assert process.returncode == 130, (tmp_path / "err").read_text()
     assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
+
+
+@pytest.mark.parametrize(("way", "returncode"), [("late-interrupt", -signal.SIGINT), ("late-exit", 3)])
+def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, returncode, home, jobs_dir, tmp_path) -> None:
+    # Review 232's 2: a body's own KeyboardInterrupt or SystemExit, raised in an asynchronous generator's finally as the
+    # loop closes, passed the close and skipped the record: the job read lost. Now the record is written first, with
+    # the outcome the body's return gave, and the process ends as the body asked.
+    with _run(home, tmp_path, jobs_dir, way, 60) as (process, said):
+        process.wait(timeout=90)
+    assert (tmp_path / "late").is_file()
+    assert process.returncode == returncode, (tmp_path / "err").read_text()
+    job = jobs.find(jobs_dir, said["job"])
+    assert job is not None and jobs.state(job) == "succeeded"
+    assert _ended_as(jobs_dir, said)[:2] == ("succeeded", 0)
 
 
 def test_a_loop_left_marked_running_at_the_close_is_still_closed(home, jobs_dir, tmp_path) -> None:
