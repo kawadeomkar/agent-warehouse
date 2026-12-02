@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -292,9 +293,10 @@ def test_the_import_cost_test_walks_every_new_subpackage() -> None:
 def test_aw_version_names_this_checkout(tmp_path, home) -> None:
     # From another working directory, by its absolute path, and from the checkout by a relative one: the line names
     # the checkout tools/aw is in, never the directory it was started from.
+    said = f"aw from the checkout {REPO}, on Python {'.'.join(str(part) for part in sys.version_info[:3])}\n"
     for cwd, program in ((tmp_path, AW), (REPO, "tools/aw")):
         result = run_aw("--version", home=home, cwd=cwd, program=program)
-        assert (result.returncode, result.stdout, result.stderr) == (0, f"aw from the checkout {REPO}\n", ""), cwd
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, ""), cwd
 
 
 @pytest.mark.parametrize(

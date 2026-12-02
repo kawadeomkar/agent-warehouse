@@ -1299,7 +1299,8 @@ def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path
 
 def test_run_aw_runs_the_program_and_says_what_it_said(home) -> None:
     ran = run_aw("--version", home=home)
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"aw from the checkout {REPO}\n", "")
+    python = ".".join(str(part) for part in sys.version_info[:3])
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"aw from the checkout {REPO}, on Python {python}\n", "")
     # Isolated, by its absolute path, from the home.
     assert ran.args[:3] == [sys.executable, "-I", str(AW)]
     # Text on its standard input, which today's aw reads none of.
@@ -1395,7 +1396,7 @@ def test_aw_at_a_terminal_runs_the_program_at_a_terminal_of_its_own(home) -> Non
 
 
 def test_imports_of_lists_what_a_run_loaded(home) -> None:
-    loaded = imports_of("--version", home=home)
+    loaded = imports_of("help", home=home)
     assert ENTRY in loaded and "claude_vm.fleet" not in loaded
     assert not {name for name in loaded if name.split(".")[0] in ("ansible", "yaml", "asyncio", "subprocess")}
 

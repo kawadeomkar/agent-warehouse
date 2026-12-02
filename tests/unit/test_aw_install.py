@@ -1276,10 +1276,7 @@ def test_aw_version_says_the_release_and_its_folder_or_the_checkout_and_the_inte
     (release / "tools").mkdir()
     (release / "release.json").write_text('{"version": "v3.0.0", "repository": "/nowhere"}\n')
     real = Path(os.path.realpath(release))
-    said = {
-        str(release / "tools" / "aw"): f"aw v3.0.0, installed in {real}, on Python {python}",
-        str(REPO / "tools" / "aw"): f"aw from the checkout {REPO.resolve()}, on Python {python}",
-    }
-    for program, line in said.items():
-        assert main.main([program, "--version"]) == EXITS["done"]
-        assert capsys.readouterr().out == line + "\n", program
+    assert main.main([str(release / "tools" / "aw"), "--version"]) == EXITS["done"]
+    assert capsys.readouterr().out == f"aw v3.0.0, installed in {real}, on Python {python}\n"
+    assert main.main([str(REPO / "tools" / "aw"), "--version"]) == EXITS["done"]
+    assert capsys.readouterr().out == f"aw from the checkout {REPO.resolve()}, on Python {python}\n"
