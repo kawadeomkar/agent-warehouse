@@ -19,6 +19,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -44,6 +45,7 @@ PRINCIPAL = "releases@agent-warehouse"
 # The words a release's sync gives uv: its lock, a uv-managed CPython 3.14, the mcp group alone of the groups.
 SYNC = ["sync", "--locked", "--managed-python", "--python", "3.14", "--no-default-groups"]
 TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py")
+QUIET_SOURCE = (("receive.autogc", "false"), ("maintenance.auto", "false"), ("gc.auto", "0"))
 
 
 @dataclass
@@ -142,7 +144,9 @@ def _uv_env(world: World) -> list[list[str]]:
 def world(home: Path, tmp_path: Path) -> Iterator[World]:
     """The world, two releases published, v1.0.0 and v1.1.0, both signed by the owner's key, and the home's
     ~/.local/share a link to a folder beside it, so that a release's path and its real path differ; after the test,
-    the data folder's vault-key still byte for byte what it was."""
+    the data folder's vault-key still byte for byte what it was. The bare repository's own config keeps git's
+    maintenance out of it: git's local transport takes GIT_CONFIG_COUNT, and so GIT_ENV's maintenance.auto, from the
+    receive-pack a push starts there (test_a_push_into_the_world_s_source_starts_no_git_maintenance_there)."""
     keys = tmp_path / "keys"
     keys.mkdir()
     work = tmp_path / "work"
@@ -158,6 +162,8 @@ def world(home: Path, tmp_path: Path) -> Iterator[World]:
     (work / "uv").write_text('#!/bin/sh\ntouch "$HOME/tree-uv-ran"\nexit 7\n')
     (work / "uv").chmod(0o755)
     _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(tmp_path / "source.git"))
+    for name, value in QUIET_SOURCE:
+        _git(tmp_path / "source.git", "config", name, value)
     (home / ".local" / "share.real").mkdir(parents=True)
     (home / ".local" / "share").symlink_to("share.real")
     data = paths.installed()[2]
@@ -181,10 +187,21 @@ def _outside(world: World) -> dict[str, tuple[int, int, int]]:
     for root, dirs, files in os.walk(world.top):
         dirs[:] = [each for each in dirs if Path(root, each) not in skipped and each != "__pycache__"]
         for each in (*dirs, *files):
-            seen = os.lstat(Path(root, each))
+            try:
+                seen = os.lstat(Path(root, each))
+            except FileNotFoundError:
+                continue
             kept = (0, 0) if each in dirs else (seen.st_size, seen.st_mtime_ns)
             found[str(Path(root, each))] = (seen.st_mode, *kept)
     return found
+
+
+def _unchanged_outside(world: World, before: dict[str, tuple[int, int, int]]) -> None:
+    """_outside as before, or the paths that differ said: a path gone between the walk's listing and its lstat is one
+    the walk did not find."""
+    after = _outside(world)
+    differ = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+    assert not differ, [(path, before.get(path), after.get(path)) for path in differ]
 
 
 def _first(world: World, *words: str, tag: str = "v1.0.0") -> subprocess.CompletedProcess[str]:
@@ -197,7 +214,7 @@ def _first(world: World, *words: str, tag: str = "v1.0.0") -> subprocess.Complet
     result = run_launcher(
         "install", "--from", ".", *words, home=world.home, launcher=clone / "aw", cwd=clone, first_on_path=(world.uv,)
     )
-    assert _outside(world) == before
+    _unchanged_outside(world, before)
     return result
 
 
@@ -232,7 +249,7 @@ def _installed(
         timeout=180,
         check=False,
     )
-    assert _outside(world) == before
+    _unchanged_outside(world, before)
     return result
 
 
@@ -959,3 +976,17 @@ def test_the_sync_names_the_release_s_project_whatever_uv_project_says(world) ->
     real = os.path.realpath(world.data / "releases" / "v1.1.0")
     last = (world.uv / "uv.args").read_text().split("--end--\n")[-2].splitlines()
     assert last[-2:] == ["--project", real], last
+
+
+# ---------------------------------------------------------------- H42: the world's own git ----
+
+
+def test_a_push_into_the_world_s_source_starts_no_git_maintenance_there(world, monkeypatch) -> None:
+    """A detached git maintenance in source.git, which a push's receive-pack starts there, writes in what _outside
+    walks while a test walks it (objects/maintenance.lock, on git 2.56): the source's own config keeps it out."""
+    trace = world.home / "push.trace"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    _release(world, "v1.2.0", world.owner, world.owner)
+    started = [line for line in trace.read_text().splitlines() if "run_command:" in line]
+    assert any("receive-pack" in line for line in started), started
+    assert not [line for line in started if re.search(r"run_command: .*\bgit (?:gc|maintenance)\b", line)], started
