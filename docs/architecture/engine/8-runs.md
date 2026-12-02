@@ -626,7 +626,14 @@ end is taken by its wake, and the loop's exception handler keeps the loop's own 
 left - a task destroyed pending, a callback a cut left half done, a body's own callback - off the person's terminal (the
 run's text log takes them once there is one). An error of the ladder's own callbacks, a Ctrl-C's stop, the grace's end
 or the wake, is never handed it: each says its own at once, in one line of `aw`'s own. Work that will not take its
-cancel, still pending once the run has settled, gets one line of `aw`'s own.
+cancel, still pending once the run has settled, gets one line of `aw`'s own. CPython skips the `finally` around a
+`while` loop when a signal's handler raises at the loop's backward jump (on 3.14 for a loop that ends `if ...: break`,
+asyncio's `run_forever` among them; on 3.13 for `while <condition>:`), so an `Abandoned` raised there left the loop
+marked running, its close skipped: the drive's next `run_until_complete` was refused ("This event loop is already
+running"), then the loop's close, and the run exited 1 with no summary and no end in its record, a Ctrl-Z there
+followed by `kill %1` or a `Ctrl-\` there among the ways in (C45). So the drive (`_drive`) closes a loop a raise left
+marked running as `run_forever` would have (`_run_forever_cleanup`) before it runs it again;
+`tests/unit/test_aw_attached.py`'s ways out of a run hold it with a `run_forever` whose close a raise skips.
 
 `tests/unit/test_aw_attached.py` holds it, with runs in child processes whose bodies start four stand-in Ansible
 children (one that ends on SIGINT, one that ignores it, one with a grandchild in a session of its own, one that records
