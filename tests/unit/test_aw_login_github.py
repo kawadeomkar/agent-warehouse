@@ -222,19 +222,29 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
 
 def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to_the_flow(job, monkeypatch) -> None:
     """F27's fleet, as F45 takes it: a machine reached by its runner Target, asked of the route one machine at a time;
-    a running one with no address by NO_ADDRESS's sentence, one the route refuses by its refusal; a stopped one None.
-    The route's Unusable stops the read."""
+    a running one with no address by NO_ADDRESS's sentence, one the route refuses by its refusal; one not read by its
+    unread sentence, though it reads as stopped (review 242, 1); a stopped one None. A member the read left out by name
+    is keyed by its name and VMID: its line where it runs, None where it is stopped, its unread sentence where it was
+    not read. The route's Unusable stops the read."""
+    hidden = "the token may not read the configuration of hidden (VMID 9015), a member of the pool: it is never changed"
+    twice = "Left out: twin, each the name of more than one VM of the pool aw-fleet, and a VM is found by its name."
     vms = [
-        SimpleNamespace(name="on", running=True, address="192.0.2.1"),
-        SimpleNamespace(name="off", running=False, address=""),
-        SimpleNamespace(name="new", running=True, address=""),
-        SimpleNamespace(name="odd", running=True, address="192.0.2.2"),
+        SimpleNamespace(name="on", running=True, address="192.0.2.1", unread=""),
+        SimpleNamespace(name="off", running=False, address="", unread=""),
+        SimpleNamespace(name="new", running=True, address="", unread=""),
+        SimpleNamespace(name="odd", running=True, address="192.0.2.2", unread=""),
+        SimpleNamespace(name="hidden", running=False, address="", unread=hidden),
     ]
+    left = (
+        (SimpleNamespace(said="twin (VMID 9013)", running=True, unread=""), twice),
+        (SimpleNamespace(said="twin (VMID 9014)", running=False, unread=""), twice),
+        (SimpleNamespace(said="twin (VMID 9016)", running=False, unread=hidden), twice),
+    )
     reads, asked, reached = [], [], SimpleNamespace(identity="on")
 
     def requested(host, names, *, change):
         reads.append((names, change))
-        return SimpleNamespace(targets=tuple(vms))
+        return SimpleNamespace(targets=tuple(vms), left=left)
 
     async def targets(machines):
         asked.append([each.name for each in machines])
@@ -254,6 +264,10 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
         "off": None,
         "new": no_address,
         "odd": "odd's vm_ssh_options name UserKnownHostsFile, which only the product sets.",
+        "hidden": hidden,
+        "twin (VMID 9013)": twice,
+        "twin (VMID 9014)": None,
+        "twin (VMID 9016)": hidden,
     }
     assert asyncio.run(provider.counted()) is pool and reads == [((), False)] and asked == [["on"], ["odd"]]
     attended = _Attended()
