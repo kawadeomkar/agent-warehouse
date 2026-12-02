@@ -765,28 +765,29 @@ def test_a_token_proxmox_does_not_take_for_the_pool_writes_nothing(fake, secret_
 # ---------------------------------------------------------------- what made records ----
 
 
-MADE_ROWS = {
-    "own-pool": (OWN_POOL, ENGINE_USER, ENGINE_TOKEN, ("user", "token")),
-    "own-user-and-token": (ENGINE_POOL, OWN_USER, OWN_TOKEN, ("pool",)),
-    "own-token-id": (ENGINE_POOL, ENGINE_USER, OWN_TOKEN, ("pool", "user")),
-    "all-own": (OWN_POOL, OWN_USER, OWN_TOKEN, ()),
-    # Review 55, E19.md 1: the person's own user with the token ID aw, whose full ID is not the engine's token; and
-    # a default name in another case, which to Proxmox is another object.
-    "own-user-token-aw": (ENGINE_POOL, OWN_USER, ENGINE_TOKEN, ("pool",)),
-    "pool-in-capitals": ("AW-FLEET", ENGINE_USER, ENGINE_TOKEN, ("user", "token")),
-}
-# Set rather than given, only the pool's source changes: the user's and the token's rows are held given, the pool set
-# by all-own and pool-in-capitals.
-SET_ROWS = ("all-own", "own-user-token-aw", "pool-in-capitals")
+# Review 55, E19.md 1: the person's own user with the token ID aw, whose full ID is not the engine's token.
+OWN_USER_TOKEN_AW = (ENGINE_POOL, OWN_USER, ENGINE_TOKEN, ("pool",))
+# A default name in another case, which to Proxmox is another object.
+POOL_IN_CAPITALS = ("AW-FLEET", ENGINE_USER, ENGINE_TOKEN, ("user", "token"))
 
 
+# Each case beside the fault it catches (the test budget's rule 2), the user and the token ID read from host.yml in a
+# set row, as given rows give them on the command line too.
 @pytest.mark.parametrize(
     ("source", "pool", "user", "token_id", "recorded"),
     [
-        pytest.param(source, *row, id=f"{source}-{name}")
-        for source in ("given", "set")
-        for name, row in MADE_ROWS.items()
-        if source == "given" or name in SET_ROWS
+        # A token judged by its user alone, the engine's user with a token ID of the person's.
+        pytest.param("given", ENGINE_POOL, ENGINE_USER, OWN_TOKEN, ("pool", "user"), id="given-own-token-id"),
+        # A token judged by its ID alone, aw under the person's own user.
+        pytest.param("given", *OWN_USER_TOKEN_AW, id="given-own-user-token-aw"),
+        # F4b: a name compared without its case, given.
+        pytest.param("given", *POOL_IN_CAPITALS, id="given-pool-in-capitals"),
+        # F4a: the pool set in the host's settings ignored, and nothing recorded where every name is the person's.
+        pytest.param("set", OWN_POOL, OWN_USER, OWN_TOKEN, (), id="set-all-own"),
+        # The made pool read from init's command line alone (init.py's names), which no given row tells apart.
+        pytest.param("set", *OWN_USER_TOKEN_AW, id="set-own-user-token-aw"),
+        # F4a and F4b, set: the set pool's name compared without its case.
+        pytest.param("set", *POOL_IN_CAPITALS, id="set-pool-in-capitals"),
     ],
 )
 def test_made_records_only_the_engine_s_default_names_and_the_report_still_names_the_fleet(

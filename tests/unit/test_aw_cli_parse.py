@@ -798,14 +798,12 @@ def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys)
 # ---------------------------------------------------------------- tools/aw and the launcher, as a person runs them ----
 
 
-# Two of the parser's refusals through main (an option it does not have, a name it refuses); every other spelling's
-# sentence is held in-process by
+# The parser's refusal through main's one except, a name holding TYPED: a process layer that says the typed words fails
+# it. Every spelling's sentence is held in-process by
 # test: tests/unit/test_aw_cli_parse.py::test_a_refusal_is_one_sentence_of_the_project_s_that_says_nothing_typed
-# and the not-built line, which no verb says since G12, by test_the_done_lines_are_said_as_the_card_says.
-@pytest.mark.parametrize(
-    "words", [("deploy", "--core", "8"), ("login", BAD)], ids=lambda words: " ".join(words).replace("\x07", "^G")
-)
-def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(home, words) -> None:
+# and deploy --core 8's through the launcher by test_the_done_lines_are_said_as_the_card_says.
+def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(home) -> None:
+    words = ("login", BAD)
     launched = run_launcher(*words, home=home, cwd=home, first_on_path=(on_path(home),))
     for ran in (run_aw(*words, home=home), launched):
         assert (ran.returncode, ran.stdout) == (1, ""), ran

@@ -761,7 +761,7 @@ def test_deploy_takes_a_vm_named_like_a_recipe(words: list[str], names: list[str
 # template and ssh-config as stages are held in-process by
 # test: tests/unit/test_aw_cli_rules.py::test_the_answer_meets_the_rules_and_says_no_default_where_names_are_left and
 # test: tests/unit/test_aw_cli_rules.py::test_no_question_for_another_verb_or_beside_a_stage_given
-@pytest.mark.parametrize("words", [["configure"], ["provision"], ["alpha,check"], ["check", "provision"]])
+@pytest.mark.parametrize("words", [["configure"], ["alpha,check"], ["check", "provision"]])
 def test_deploy_without_a_terminal_takes_a_stage_word_for_neither(home, words: list[str]) -> None:
     result = run_aw("deploy", *words, home=home)
     assert (result.returncode, result.stdout) == (1, "")

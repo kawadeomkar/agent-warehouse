@@ -1460,7 +1460,7 @@ def test_a_signal_ignored_on_the_way_in_stays_ignored(home, jobs_dir, tmp_path) 
 def test_the_grace_is_today_s_stop_grace() -> None:
     from claude_vm.mcp import jobs as mcp_jobs
 
-    assert attached.STOP_GRACE == mcp_jobs.STOP_GRACE == 30
+    assert attached.STOP_GRACE == mcp_jobs.STOP_GRACE == 30 and attached.SETTLE == 5
 
 
 # ---------------------------------------------------------------- a call in a thread ----
