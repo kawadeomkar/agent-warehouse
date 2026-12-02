@@ -31,6 +31,7 @@ checkout or takes the program that runs for a checkout, and one that names a che
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import os
 import re
@@ -246,20 +247,20 @@ def test_help_and_the_reference_name_no_adopted_machine() -> None:
     assert {page: found.group(0) for page, text in pages.items() if (found := ADOPTED.search(text))} == {}
 
 
-def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card() -> None:
-    # The installed program's update of H15, which every program refuses yet: the table marks it, and help reads the
-    # mark; H14's, built, are shown.
+def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card(monkeypatch) -> None:
+    # No option is a later card's now: the installed program's, H14's and H15's, are shown. One marked so, as install's
+    # --newer was until H15, is left out of help and the reference, and the parser and the check take it all the same.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {("install", "newer"): "H15", ("install", "rollback"): "H15"}
-    for long in ("version", "without", "from"):
+    assert later == {}
+    for long in ("version", "newer", "rollback", "without", "from", "lock"):
         assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long
-    for (name, long), _ in later.items():
-        assert f"--{long}" not in helps.of(name) and f"`--{long} " not in reference.commands(), long
-        assert f"`--{long}`" not in reference.commands(), long
-    assert "--lock" in helps.of("install")
-    # The parser and the check take them all the same: the verb refuses them.
+    verb = VERBS["install"]
+    marked = tuple(dataclasses.replace(each, until="H15") if each.long == "newer" else each for each in verb.options)
+    monkeypatch.setitem(VERBS, "install", dataclasses.replace(verb, options=marked))
+    assert "--newer" not in helps.of("install") and "`--newer" not in reference.commands()
+    assert "--rollback" in helps.of("install")
     assert parse.read(["install", "--newer"]).values == {"newer": True}
 
 
