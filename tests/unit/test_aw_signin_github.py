@@ -508,6 +508,19 @@ def test_a_machine_the_device_flow_would_not_sign_in_gets_its_report_and_no_flow
     assert _flow_calls(made) == [] and _waits(heard) == []
 
 
+def test_only_github_s_401_starts_the_device_flow_over_a_login_gh_holds():
+    """GitHub's refusal is its 401 alone (layer 2's REFUSED): a 403, which a spent rate limit may give while the token
+    lives, or gh's timeout, starts no flow, since a new token would be one more of GitHub's ten (review 236, A)."""
+    want = github.Wanted(True, "auto", None, "", (), False, "alpha", "dev", "aw login alpha", "aw deploy alpha")
+    checks = {
+        ("error", "HTTP 401: Bad credentials (https://api.github.com/)"): True,
+        ("error", "HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/)"): False,
+        ("timeout", ""): False,
+    }
+    for (state, error), flows in checks.items():
+        assert signin.due(github.Found(True, account="molecule", state=state, error=error), want) is flows, state
+
+
 def test_a_login_gh_could_not_check_is_left_as_it_is_with_no_flow(job, reach):
     """Unlike today's github_projects_login_due, which signs in again over a login gh could not check with GitHub, F18's
     due leaves it: on a clean slate a login made by hand stays, and gh's step's report says the run leaves it."""

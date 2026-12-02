@@ -71,15 +71,19 @@ NOT_STARTED = (
     f" run counted on the fleet's other machines. {DOCUMENTED}"
 )
 NO_TERMINAL = NOT_STARTED.format(why="there was no terminal to ask at")
-ANSWERED_NO = NOT_STARTED.format(why="you answered no")
+ANSWERED_NO = (
+    "alpha: GitHub CLI sign-in 11 was not started, since you answered no: GitHub may end one of the 9 device-flow"
+    " logins this run counted on the fleet's other machines, or a login on the 1 machine it could not read."
+    f" {DOCUMENTED}"
+)
 TWO_WAYS = (
     "aw login alpha --only github at a terminal, which asks first; or one token for every machine, aw vault"
     " github_token, then aw deploy alpha --tags github_projects"
 )
 WEB_WAYS = (
     "aw login alpha --only github at a terminal, which asks first; or one token for every machine, aw vault"
-    " github_token, github_auth_method set to auto (web never uses a stored token), then aw deploy alpha --tags"
-    " github_projects"
+    " github_token, aw settings github_auth_method --value auto (web never uses a stored token), then aw deploy alpha"
+    " --tags github_projects"
 )
 SHOWN = (
     "alpha: enter the code {code} at https://github.com/login/device and authorise GitHub CLI there. This run waits"
@@ -119,6 +123,9 @@ def test_each_sentence_says_github_s_rule_as_documented_and_what_comes_at_the_te
         assert said.count(DOCUMENTED) == 1
         assert ("The next sign-in will end one of these logins." in said) is (logins == 9)
         assert ("So GitHub will end the oldest of the others" in said) is (logins >= 10)
+    supposed = [signin.counted(signin.Count(logins, logins, ("gone",))) for logins in (8, 9)]
+    assert supposed[0].endswith("The next sign-in may end one of these logins.")
+    assert "So GitHub may end the oldest of the others" in supposed[1]
 
 
 def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_device_flow_logins(job, reach, tmp_path):
@@ -154,9 +161,51 @@ def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_devic
 
 
 def test_the_fleet_counted_is_each_machine_s_name_and_target_or_none(job):
-    for fleet in ([("alpha", None)], {"alpha": "192.0.2.1"}, {1: None}):
+    for fleet in ([("alpha", None)], {"alpha": ""}, {"alpha": 1}, {1: None}):
         with pytest.raises(signin.runner.Refused, match="the fleet counted is each machine's name and its Target"):
             asyncio.run(signin.count(job, fleet, env={}))
+
+
+def _status(state: str, error: str = "") -> dict[str, object]:
+    """The probe's github part for an active account in state, gh's check's error with it (no token in either)."""
+    account = {"state": state, "error": error, "active": True, "host": "github.com", "login": "molecule"}
+    stdout = json.dumps({"hosts": {"github.com": [account]}})
+    return {"found": True, "status": {"rc": 0, "stdout": stdout, "stderr": ""}, "kind": "", "marked": False}
+
+
+GH_SAID = {
+    "rate": _status("error", "HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/)"),
+    "slow": _status("timeout"),
+    "revoked": _status("error", "HTTP 401: Bad credentials (https://api.github.com/)"),
+    "oauth": {**_status("success"), "kind": "oauth"},
+}
+
+
+def test_only_github_s_401_reads_as_no_login_and_every_other_check_that_failed_is_counted(job, reach, monkeypatch):
+    """GitHub's refusal is its 401 alone (layer 2's REFUSED): a 403, which a spent rate limit may give, and gh's timeout
+    are logins GitHub could not be reached to check, named and counted. A running machine with no Target is named with
+    the reason it has none, and counted; None is a stopped one, left out (review 236, A, B and Later 1)."""
+    fleet = {name: target(reach(name)) for name in GH_SAID}
+
+    async def said(_job, aimed, _asked, **_kwargs):
+        return {"user": {"github": GH_SAID[next(name for name, each in fleet.items() if each is aimed)]}}
+
+    monkeypatch.setattr(signin.states, "document", said)
+    machines = {**fleet, "waiting": "no address yet.", "stopped": None}
+    found = asyncio.run(signin.count(job, machines, env={}))
+    assert found == signin.Count(
+        logins=1,
+        read=2,
+        unread=("rate", "slow", "waiting"),
+        stopped=1,
+        unchecked=("rate", "slow"),
+        unreached=(("waiting", "no address yet."),),
+    )
+    assert found.number == 5
+    assert (
+        " (not rate, slow, where gh holds a login GitHub could not be reached to check; not waiting: no address yet;"
+        " each counted as a login)"
+    ) in signin.counted(found)
 
 
 def test_attend_takes_the_fleet_and_the_run_each_with_no_default():
