@@ -1255,7 +1255,8 @@ after the sign-ins runs; a machine that had its turn ends with what it did, the 
 after it cancelled. Once the last prompt is answered the route's hop is made sure of again, and each provider's `after` runs
 the work a sign-in leads to on every machine it signed in, at once: Claude's is Remote Control's step
 (`guest/layer2/remote_control.py`), whose failure is said with the `aw deploy <name> --tags claude_code` line that
-starts it; an `after` that raises fails its machines, never the run. Each machine's end comes last: failed where anything of it failed, every failure in its why, so that `login`
+starts it; an `after` that raises fails its machines, never the run, each said with the `aw deploy <name> --only
+configure` line that does the work again. Each machine's end comes last: failed where anything of it failed, every failure in its why, so that `login`
 exits 2 (EXITS' failed) only once every machine had every turn. `queue(..., in_deploy=True)` is the same queue for
 `deploy` (card G10 composes it), whose `raised()` gives only the work after a sign-in, never a failed sign-in or a
 machine not reached. `aw login` with no name reads every machine the pool holds at once, nothing asked or started, and
