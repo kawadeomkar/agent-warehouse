@@ -571,8 +571,12 @@ deleted the folder, and waits for the guard; an `aw` killed by SIGKILL, which no
 by the kernel, so the guard deletes the folder at once, not at some later command, while the editor, orphaned, is the
 person's to end, its file gone. A SIGKILL of the guard too leaves the folder, named `aw-vault-<pid>-<random>` for the
 program's process, in the runtime folder until the person's logout or the next `aw vault`, which deletes each such
-folder in each of `_places` that is the person's own, at 0700, and whose pid is no process now (`os.kill(pid, 0)`: a pid
-of another account's, or used again, keeps it, so a live run's is never deleted; never by age), and says so. The
+folder in each of `_places` that is the person's own, a folder and no link, whatever its mode, and whose pid is no
+process now (`os.kill(pid, 0)`: a pid of another account's, or used again, keeps it, so a live run's is never deleted;
+never by age), and says so. The name and the dead pid are what make it `aw`'s, not its mode: an orphaned editor that
+makes a missing folder on save (vim's `:w ++p`, Emacs's offer to create the directory) writes the document, every
+secret, back into a folder of that name at the person's umask (0775 in experiment 46), and the next `aw vault` deletes
+that one too, and says so. The
 document as left is held in memory meanwhile, where a Ctrl-\ at the verb's own questions (`[Y/n]` and the hidden read)
 is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. Each
 line is a name, a colon and its value, the text after the colon without the spaces around it, as `settings edit` reads
