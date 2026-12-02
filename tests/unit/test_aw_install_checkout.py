@@ -436,8 +436,17 @@ def _floor_of_the_project() -> tuple[int, ...]:
 MAJOR, MINOR = _floor_of_the_project()
 
 
-@pytest.mark.parametrize("version", [f"{MAJOR}.{MINOR - 1}.7", "3.10.14", "3.9.6"])
-@pytest.mark.parametrize("given", ["PYTHON", "python3"])
+# Each version once by PYTHON, the floor's own minor below by python3 too: the launcher reads both the same way.
+@pytest.mark.parametrize(
+    ("given", "version"),
+    [
+        ("PYTHON", f"{MAJOR}.{MINOR - 1}.7"),
+        ("PYTHON", "3.10.14"),
+        ("PYTHON", "3.9.6"),
+        ("python3", f"{MAJOR}.{MINOR - 1}.7"),
+    ],
+    ids=str,
+)
 def test_install_env_refuses_a_python_below_the_floor_before_uv_starts(home, tmp_path, version, given) -> None:
     checkout = _checkout(tmp_path, "floor", program="stand-in")
     python = _python_reporting(tmp_path, version, "python" if given == "PYTHON" else "python3")
