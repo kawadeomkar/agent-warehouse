@@ -862,17 +862,18 @@ is held here on either family, so a forward still up after `SETTLE` seconds is t
 page), the page is opened as a child meant to outlive the run, and `outcome` waits for claude to end by itself once the
 browser's return reaches its callback, for `claude_code_login_approval_timeout` at most, or until the forward ends; the
 forward is closed (its pipe, then its group) however the wait ends. A forward that fails, or ends while the browser is
-away, is said and falls back to the paste, as does every other case. The paste says the short page (opened here under
-`login_desktop`) and asks `Code:` hidden, through `runs/ask.py`, never `/dev/tty`: the sign-ins' `pasted` takes the
-space around the code off and makes a blank one no answer (it alone reads the code's value here), and the code is handed
-to `complete`, which writes it to claude's standard input; where claude asks for the whole code again, that is said and
-`Code:` asked once more. Enter alone, a blank code or no terminal is the skip: the attempt ended, "no code was entered",
-and the machine's `aw login <name> --only claude` line kept for NEXT STEPS. One Ctrl-C at the question ends the run, the
-attempt with it. Each end is said once: signed in, the line taken back; failed, why with the line. Two sign-ins of one
-run are one machine after another, so no lock is taken for this computer's desk; a port another run holds fails this
-forward, which falls back to the paste. `tests/unit/test_aw_signin_forward.py` holds both paths and the skip on stand-in
-machines, the paste at a pseudo-terminal of the test's own, the forward's endings at a Ctrl-C, the run's end and a
-killed run with nothing left on either side, and the openers as recorders of the test's own.
+away, is said and falls back to the paste, as does every other case. The paste says the short page (opened here at a
+terminal by the full page's rule, `login_desktop` on and the run not over SSH: one predicate, `_at_the_desk`) and asks
+`Code:` hidden, through `runs/ask.py`, never `/dev/tty`: the sign-ins' `pasted` takes the space around the code off and
+makes a blank one no answer (it alone reads the code's value here), and the code is handed to `complete`, which writes
+it to claude's standard input; where claude asks for the whole code again, that is said and `Code:` asked once more.
+Enter alone, a blank code or no terminal is the skip: the attempt ended, "no code was entered", and the machine's `aw
+login <name> --only claude` line kept for NEXT STEPS. One Ctrl-C at the question ends the run, the attempt with it. Each
+end is said once: signed in, the line taken back; failed, why with the line. Two sign-ins of one run are one machine
+after another, so no lock is taken for this computer's desk; a port another run holds fails this forward, which falls
+back to the paste. `tests/unit/test_aw_signin_forward.py` holds both paths and the skip on stand-in machines, the paste
+at a pseudo-terminal of the test's own, the forward's endings at a Ctrl-C, the run's end and a killed run with nothing
+left on either side, and the openers as recorders of the test's own.
 
 **A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
 `common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
