@@ -346,8 +346,10 @@ call twice: only the process that made the directory removes it, even once its j
 remove it tries again at the same path, whatever the record says by then; a call for a job another process made is
 refused, as `make` and `path_for` refuse one, so that another process deletes nothing whatever the job's lock and
 record say: a living run's directory is its own, and one a killed run left is no other run's to judge. No secret is
-ever written there: a secret travels on standard input or stays in memory, as today. No socket is made there either: a
-shared connection lives in the one control directory. `tests/unit/test_aw_rundir.py` holds it, with a scan that finds
+ever written there: a secret travels on standard input or stays in memory, as today. No socket is made there but layer 1's
+password socket while its child runs, which goes in a folder of the run's own under `/tmp` where its path there would be
+too long for a socket ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); a shared
+connection lives in the one control directory. `tests/unit/test_aw_rundir.py` holds it, with a scan that finds
 no write in the module, by any of the codebase's ways (`store.replace`, a copy, a link, a rename, a folder made).
 
 **The locks: `locks.py`.** Two runs are kept apart by the kernel's file locks, `flock` on files of the state folder's

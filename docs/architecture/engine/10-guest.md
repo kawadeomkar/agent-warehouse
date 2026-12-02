@@ -235,7 +235,11 @@ empty, or refused before anything is written, and joins the run's redaction list
 given no value of it: its inventory names `ansible_become_password` and `common_user_password` each as the lookup
 `{{ lookup('aw_secret', 'become') }}` (`layer1.ASKED`), never in the variables file, which takes neither name. While
 the child runs, the run listens on a Unix socket of its own directory, `aw-secrets-<random>.sock` (0600, in the
-directory's 0700), named to the child by `AGENT_WAREHOUSE_SECRETS`; the lookup sends the name, one line of JSON, and the
+directory's 0700), named to the child by `AGENT_WAREHOUSE_SECRETS`. Where that path would pass the 103 bytes macOS binds
+a socket's path to (`layer1.SOCKET_MOST`), as it does under macOS's own `TMPDIR`, `/var/folders/<2>/<30>/T/`, the
+socket goes in a folder of the run's own instead, `/tmp/aw-secrets-<job>-<random>` (0700), made for the child and
+removed with the socket (`_short`); Linux's `/tmp` keeps it in the run's directory, and a path that still cannot fit is
+refused before the child starts; the lookup sends the name, one line of JSON, and the
 run answers one line of JSON, the value of the name it declared for that child, `become`, and of no other, and only to
 a peer of its own user (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS); the lookup registers it as Ansible's own
 secret (`register_secret`), so that what Ansible prints masks it, and returns it unsafe, so that it is never a template. The socket is gone however the call ends. So today's `roles/common/tasks/sudo.yml` meets the two
@@ -246,7 +250,8 @@ and it hands no task the password as a variable. `tests/unit/test_aw_layer1_beco
 `sudo` asks, root reached by the password read once, the tasks given it under both names, and it in no file of the run,
 event, the run's own text log, word or variable of the child, in any form the run strikes (plain, JSON's, `repr`'s);
 a task's print of it struck; the system play's check passing the lookup and refusing a password set over it; the
-socket's answers, its mode and its peer's user; and each refusal.
+socket's answers, its mode and its peer's user; the password served under a `TMPDIR` as long as macOS's own; and each
+refusal.
 
 **The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
