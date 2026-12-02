@@ -309,6 +309,50 @@ def test_reach_fails_a_running_machine_with_no_address_alone_and_stops_on_a_rout
     assert asyncio.run(login._report(run, host, route, [a], "claude")) == {"id-a": [said]}
 
 
+def test_a_bare_login_says_a_member_with_no_name_or_whose_state_was_not_read_as_it_is_and_passes_it(
+    job, heard, monkeypatch
+) -> None:
+    """Review 244, 2 and 3: a member with no name said by its target.said and passed, the printer never asked for a
+    line with no name; one whose state or configuration was not read said by that sentence, never "stopped", passed in
+    the report and failed, with the line that tries it again, where it was named; a stopped one named, with `aw deploy
+    <name> --start`, a line rule deploy.10 takes (G10's finding)."""
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    host = SimpleNamespace(host_flag="", environ={})
+    route = SimpleNamespace(ready=_ready)
+    dark = "whether dark runs could not be read (Proxmox answered 500: refused)"
+    hidden = "the token may not read the configuration of hidden (VMID 9015), a member of the pool: it is never changed"
+    nameless = fleet.Target("vm", "", "", "pve", "pve", 9016, "dev", "", None, True, digest="d")
+    found = [
+        nameless,
+        dataclasses.replace(nameless, vmid=9018, running=False),
+        dataclasses.replace(nameless, name="dark", identity="id-dark", running=False, state_unread=dark),
+        dataclasses.replace(nameless, name="hidden", identity="id-hidden", running=False, unread=hidden, digest=""),
+        dataclasses.replace(nameless, name="off", identity="id-off", running=False),
+    ]
+
+    async def settle(run, host):
+        return route
+
+    monkeypatch.setattr(fleet, "requested", lambda host, names, change: SimpleNamespace(said=(), targets=found))
+    monkeypatch.setattr(routes, "settle", settle)
+    monkeypatch.setattr(login, "providers", lambda only, host, route: (Stood("claude", []),))
+    assert asyncio.run(login.signed_in(run, host, login.Asked((), None, False, (), True, False))) == 0
+    assert [event.text for event in heard if event.kind == "report"] == [
+        "the VM with no name (VMID 9018) is stopped, so its sign-ins were not read.",
+        f"The sign-ins of dark were not read: {dark}.",
+        f"The sign-ins of hidden were not read: {hidden}.",
+        "off is stopped, so its sign-ins were not read.",
+        "the VM with no name (VMID 9016) was not reached, since a machine is reached by its name.",
+    ]
+    reached, failed = asyncio.run(login.reach(run, host, route, [found[2], found[4]], "claude", "claude"))
+    said = f"dark was not signed in: {dark}; aw login dark --only claude tries it again."
+    stopped = (
+        "off is stopped, so it was not signed in: aw deploy off --start starts it and configures it, then aw login off"
+        " --only claude signs it in."
+    )
+    assert (reached, failed) == ([], {"id-dark": said, "id-off": stopped})
+
+
 async def _ready():
     return None
 

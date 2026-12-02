@@ -111,6 +111,7 @@ DECLARED = Declared(
 # The NEXT STEPS matter of the window, and of a VM a deploy left stopped.
 MATTER = "editor"
 STOPPED_MATTER = "vm"
+RUNS_UNREAD = "Not opening {name}: {why}; {again} tries it again."
 # The helpers any editor's task runs, every one the plan may name: the shared one (code.yml's code_shared_helpers), then
 # the family's that starts its terminal (its vars file's code_helpers, its module's HELPERS), held to both by the test.
 SHARED_HELPERS = ("claude-start.sh",)
@@ -560,6 +561,9 @@ class Opening:
         if why:
             raise Failed(f"Not opening {name}: {why}")
         await self._stand_back(target)
+        if target.runs_unread:
+            values = {"name": name, "why": one_line(target.runs_unread, None), "again": self.again()}
+            raise Failed(said(RUNS_UNREAD, values))
         if not target.running:
             raise Failed(
                 said(

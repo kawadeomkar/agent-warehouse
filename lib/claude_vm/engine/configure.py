@@ -124,6 +124,7 @@ LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) is stopped, so it was left as it is and not configured. Start it in Proxmox, or with'
     " {start}, then run {line} again."
 )
+RUNS_UNREAD = "{name} was not configured: {why}; {line} tries it again."
 TAILSCALE_FAILED = '{name}: Tailscale failed at "{step}": {why}'
 NO_ALIAS = "{name}: no SSH alias was written for it, so nothing on this computer reaches it by its name"
 CLOUD_INIT = (
@@ -462,6 +463,8 @@ class Configuring:
         if found is None or not found.provisioned or found.stage == "cloning":
             filled = {"name": self.name, "provision": self.provision_line(), "line": self.line()}
             raise Failed(said(NOT_PROVISIONED, filled))
+        if target.runs_unread:
+            raise Failed(said(RUNS_UNREAD, {"name": self.name, "why": target.runs_unread, "line": self.line()}))
         if not target.running and not self.plan.start:
             start = self.provision_line(start=True)
             filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
