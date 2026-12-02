@@ -237,8 +237,7 @@ def _holding(*names: str) -> Iterator[jobs.Job]:
         locks.take(holder, "machines", [("pve", name) for name in names], "machine")
         yield holder
     finally:
-        for _, held, _ in locks._TAKEN.pop(jobs._key(holder.folder), []):
-            os.close(held)
+        locks._let_go(jobs._key(holder.folder))
         jobs.drop(holder)
 
 

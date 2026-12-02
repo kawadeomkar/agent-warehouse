@@ -8,7 +8,7 @@ the kind of lock a run of it takes, one of KINDS, which runs.run hands locks.tak
   exclusively. login, code, destroy and release.
 - `fleet`: the fleet's lock exclusively, whatever is named. init, in every mode, and install.
 - `none`: no lock of a run. status, logs, settings (a read or a write), help, cancel and mcp, none of which is a job
-  (a settings write is a short section under store.locked, below). The one job of this kind, `deploy --check`, writes
+  (a settings write is a short write under its short lock, below). The one job of this kind, `deploy --check`, writes
   nothing on a machine or in the fleet's files, since it holds no machine's lock nor the fleet's: so `--check` takes
   no option that writes on a machine (schema/rules.py's deploy.13).
 
@@ -37,9 +37,9 @@ that locks.section waits for:
 
 A run enters `nextid` outside `template`, never inside it (SECTIONS is in that order): two runs that nested them the
 other way round would each wait for the other, and the sections have no time limit. Nor does a task enter a section it
-already holds: a flock is held per open file and each entry opens the file anew, so, but where both are shared, the
-second entry waits on the first, in the same task, with no limit but the run's stop. The others are each write of the
-managed SSH config and of the known-hosts file, of the overrides and of the vault, under store.locked by their owners,
+already holds: two tasks of one run in one section go one after the other, shared or not, so the second entry waits on
+the first, in the same task, with no limit but the run's stop. The others are each write of the managed SSH config and
+of the known-hosts file, of the overrides and of the vault, under its short lock (locks.short), taken by its owner,
 which is why `settings` and a vault's put take no lock of a run, as today. There is no desk: two runs that sign in at
 once go side by side, since a port held by another run makes Claude's forward fall back to the paste, as today, two
 pages open in two tabs, and a device code copied over another is also printed at the terminal.

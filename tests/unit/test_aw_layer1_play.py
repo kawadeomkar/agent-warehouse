@@ -87,7 +87,7 @@ def _alpha(tmp_path: Path) -> Machine:
     alpha = machine(tmp_path / "machines", "alpha")
     blob = (11).to_bytes(4, "big") + b"ssh-ed25519" + (32).to_bytes(4, "big") + b"\x02" * 32
     key = hostkeys.Key("ssh-ed25519", base64.b64encode(blob).decode())
-    hostkeys.file(target(alpha).known_hosts, alpha.identity, key)
+    hostkeys.file(target(alpha).known_hosts, alpha.identity, key, paths.state(paths.home(REPO)))
     return alpha
 
 

@@ -49,7 +49,7 @@ from test_settings import (
     PROMISED_WRITE_KEYS,
 )
 
-from claude_vm import store, wiring
+from claude_vm import wiring
 from claude_vm.fleet import (
     editor,
     hosts,
@@ -63,6 +63,7 @@ from claude_vm.fleet import (
     settings_verb,
     vaultkey,
 )
+from claude_vm.runs import locks
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, PLACEHOLDER
 from claude_vm.secret import Secret
@@ -419,7 +420,7 @@ def test_a_write_waits_while_another_writer_holds_the_file_and_then_writes() -> 
     path = _fleet_file(where)
     before = path.read_bytes()
     done: list[int] = []
-    with store.locked(path):
+    with locks.short(paths.state(where), path):
         writer = threading.Thread(target=lambda: done.append(settings_verb.settings(None, name="vm_cores", value="8")))
         writer.start()
         writer.join(timeout=3)

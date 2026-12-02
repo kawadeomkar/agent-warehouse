@@ -16,15 +16,15 @@ That is how the add-on adds what it needs later: every store has its number from
 
 `read(where)` returns the record of the fleet whose home is `where` (a `paths.Home`), or None where `fleet.json` is not
 there yet, before `init`; anything there that is no record is `Unreadable`, said by its path and what is wrong, never by
-what it holds. `write(where, record)` writes it through `files.write` under `store.locked`, and reads what is there
+what it holds. `write(where, record)` writes it through `files.write` under its short lock, and reads what is there
 under the same lock first, so that of two writers neither undoes the other: it is refused where `fleet.json` names
 another fleet, since a fleet's ID never changes; where it cannot be read, or is newer, since nothing is written over
 what this program cannot read; and where the record would lower or drop the number of a store `fleet.json` holds, since
 an older program never undoes a newer one's. `new_id()` makes a fleet's ID, `uuid.uuid4()` in its canonical form, and
 `first(fleet)` is the record a new fleet starts with.
 
-Standard library only, with `store`, `files`, `paths` and the patterns. Nothing here reads Proxmox: the pool's mark is
-mark.py's, and no record ever takes a copy of it.
+Standard library only, with `files`, `paths`, the patterns and runs/locks.py's short lock. Nothing here reads
+Proxmox: the pool's mark is mark.py's, and no record ever takes a copy of it.
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from claude_vm import store
 from claude_vm.fleet import files, paths
 from claude_vm.schema import patterns
 from claude_vm.text import plain_text
@@ -212,14 +211,16 @@ def _text(record: FleetRecord) -> str:
 
 
 def write(where: paths.Home, record: FleetRecord) -> None:
-    """record written as fleet.json, under the lock on its folder, read there first: refused where what is there names
+    """record written as fleet.json, under its short lock, read there first: refused where what is there names
     another fleet, cannot be read or is newer, or numbers a store that record would lower or drop. The folder is made
     at DIR_MODE where it is missing, the file at FILE_MODE (files.py)."""
     if not isinstance(record, FleetRecord):
         raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
     found = path(where)
     files.folder(found.parent)
-    with store.locked(found):
+    from claude_vm.runs import locks
+
+    with locks.short(paths.state(where), found):
         there = read(where)
         if there is not None:
             if there.fleet != record.fleet:

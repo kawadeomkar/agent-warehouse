@@ -72,8 +72,8 @@ the type, a second line and a control character are refused, and nothing of the 
 known-hosts line under the identity. `kept` reads the product's file as `ssh` reads it - a name, names and patterns
 split by commas with `*`, `?` and `!`, or a name `ssh` hashed under `HashKnownHosts` - and returns the keys filed under
 the identity, passing over a comment, a marker's line and a key of a type it does not file. `file` adds the line under
-`store.locked`, the lock on the file's folder that every writer through `store` takes, reading the file only once it
-holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
+the file's short lock (`runs/locks.py`'s `short`, 16.8), a lock file of its own in the fleet's `locks/`, never one
+beside the file, reading the file only once it holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
 (the three ECDSA curves count as one), and where another is, it raises `Changed`, which names both fingerprints and the
 `ssh-keygen -R` that takes the old one out, the file left byte for byte. It never replaces or removes a line, so a
 deleted machine's key stays under an identity no machine made later has. For a first use, `fresh` makes an empty

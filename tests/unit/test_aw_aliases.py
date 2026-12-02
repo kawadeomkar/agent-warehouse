@@ -83,7 +83,7 @@ def job(home):
 @pytest.fixture
 def files(home) -> Files:
     """The SSH files under the test's own home."""
-    return Files.of({"HOME": str(home)})
+    return Files.of({"HOME": str(home)}, paths.state(paths.home(REPO)))
 
 
 @pytest.fixture
@@ -623,6 +623,7 @@ def _host(home: Path, ssh: str, others: tuple[str, ...] = ()) -> SimpleNamespace
         reached_by=("pve", "127.0.0.1"),
         host_flag=" --host pve" if others else "",
         environ={"HOME": str(home)},
+        home=paths.home(REPO),
         values={"ssh_executable": SimpleNamespace(value=ssh)},
     )
 
@@ -684,7 +685,8 @@ def fake(home, tmp_path, pki):
         for name, vmid in VMIDS.items():
             _pve(base, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
             _record(base, vmid, name)
-        yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=Files.of({"HOME": str(home)}))
+        files = Files.of({"HOME": str(home)}, paths.state(paths.home(REPO)))
+        yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=files)
 
 
 def _deploy(fake, *words: str) -> subprocess.CompletedProcess[str]:
@@ -827,12 +829,12 @@ def test_a_write_that_met_the_file_changed_works_its_text_out_again_from_the_new
     real = engine_aliases.swap
     raced: list[Path] = []
 
-    def racing(path, before, after):
+    def racing(path, before, after, **named):
         # Another run's write lands between this one's read and its swap, once.
         if path == files.config and not raced:
             raced.append(path)
             _planted(files, "theirs", "nuc")
-        return real(path, before, after)
+        return real(path, before, after, **named)
 
     monkeypatch.setattr(engine_aliases, "swap", racing)
     _write(job, files, [BETA], _rules(ssh, home))

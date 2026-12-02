@@ -151,7 +151,7 @@ def test_a_write_to_a_place_no_row_names_is_found() -> None:
 def test_the_rows_name_the_aliases_files_as_the_aliases_write_them() -> None:
     from claude_vm.engine import aliases
 
-    files = aliases.Files.of({"HOME": "/x"})
+    files = aliases.Files.of({"HOME": "/x"}, Path("/x/state"))
     by_id = {row.id: row for row in ROWS}
     assert f"`~/.ssh/{files.config.name}`" == by_id["ssh_config"].path
     assert f"`~/.ssh/{files.known_hosts.name}`" == by_id["vm_known_hosts"].path
