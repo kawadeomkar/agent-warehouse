@@ -96,7 +96,7 @@ ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 # gh as git's helper, as gh writes its entry: its path, then its words.
 GH_HELPER = re.compile(r"!(?:[^ ]*/)?gh(?: |\Z)")
 # gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
-# them, is a check that never got an answer (§16.10).
+# them, is a login gh could not check with GitHub (§16.10).
 REFUSED = re.compile(r"HTTP 401")
 # A token's source gh names where it came from the environment (GH_TOKEN, GITHUB_TOKEN).
 FROM_ENV = re.compile(r".*_TOKEN\Z")
