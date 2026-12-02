@@ -19,13 +19,12 @@ if TYPE_CHECKING:
 
 # §16.10
 WRAPPER = ("bash", "-c", 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)')
-NAME = "aw-signin"
 
 
-def wrapped(command: Sequence[str]) -> list[str]:
-    """command as a held sign-in runs it on a machine: under WRAPPER, bash's $0 NAME, so that the end of its channel
-    ends its whole group there, however the channel ends."""
-    return [*WRAPPER, NAME, *command]
+def wrapped(name: str, command: Sequence[str]) -> list[str]:
+    """command as a held sign-in runs it on a machine: under WRAPPER, bash's $0 name (the sign-in's own), so that the
+    end of its channel ends its whole group there, however the channel ends."""
+    return [*WRAPPER, name, *command]
 
 
 def open_page(job: Job, page: str, env: Mapping[str, str]) -> None:

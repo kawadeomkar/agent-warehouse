@@ -7,15 +7,18 @@ test_github_auth.py's device-flow cases, which stays as it is and still holds to
 page shown, the approval found by gh's state and not its words, an expired code, a gh that shows no code or hangs, one
 that quits after naming another page, never quoted, the scopes set, the desktop's steps off, and its two opened_*
 runs with recorders first on PATH. Its own: X26's wrapper in the command word for word, the code read from standard
-error, the code shown and in no event, record or text log, the login marked as the product's by its own marker, the
-flow ended at Ctrl-C, at the run's end and with the run killed with nothing of it left on the machine, gh's sign-out
-recording its revoke, and a private repository cloned after the sign-in.
+error, the code shown and in no event, record or text log, the default shown only at an attached run's terminal and in
+no detached run's log, due's gates and the unchecked login it leaves, the login marked as the product's by its own
+marker, the flow ended at Ctrl-C, at the run's end and with the run killed with nothing of it left on the machine,
+gh's sign-out recording its revoke, and a private repository cloned after the sign-in.
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import hashlib
+import io
 import json
 import os
 import pickle
@@ -37,13 +40,13 @@ from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
 from test_github_auth import CANNED, FOREIGN_PAGE, TOKENS, USERNAME
 
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, registry
 from claude_vm.guest import signin as signins
 from claude_vm.guest.layer2 import github, step
 from claude_vm.guest.layer2.clones import Clones
 from claude_vm.guest.layer2.github import GitHubAuth
 from claude_vm.guest.signin import github as signin
-from claude_vm.runs import children, textlog
+from claude_vm.runs import ask, children, textlog
 from claude_vm.runs import job as jobs
 
 PAGE = "https://github.com/login/device"
@@ -64,10 +67,20 @@ FRESH = "aw login alpha --only github gives a fresh code."
 AGAIN = "aw login alpha --only github tries again."
 SIGNED_IN = "alpha: signed in to GitHub as molecule through a device-flow login."
 OPEN_PAGE_SAID = f"Open this URL to continue in your web browser: {PAGE}."
+AT_TERMINAL = f"alpha: GitHub's device flow waits for the code this run's terminal shows to be entered at {PAGE}."
+GAVE = f"alpha: GitHub's device flow waits for the code this run gave to be entered at {PAGE}."
+ON_CLIPBOARD = (
+    f"alpha: GitHub's device flow waits for the code put on this computer's clipboard to be entered at {PAGE}."
+)
+NEEDS = (
+    "alpha: GitHub's device flow needs a terminal: this run shows its code only at one and copies it only under"
+    f" login_desktop, so it waits for a code no one was given, at {PAGE}. aw login alpha --only github at a terminal"
+    " gives a fresh code."
+)
 LEFT = 15
 api = test_aw_clones.api
 RECORDER = '#!/bin/sh\nprintf \'%s %s\\n\' "${0##*/}" "$*" >> "$(dirname "$0")/desktop.log"\n'
-CLIP_RECORDER = '#!/bin/sh\nprintf \'%s %s\\n\' "${0##*/}" "$(cat)" >> "$(dirname "$0")/desktop.log"\n'
+CLIP_RECORDER = '#!/bin/sh\nprintf \'%s [%s] %s\\n\' "${0##*/}" "$*" "$(cat)" >> "$(dirname "$0")/desktop.log"\n'
 
 
 @pytest.fixture
@@ -75,6 +88,16 @@ def job(home: Path):
     """A job of this process's own, as a run that holds the runner's children has; dropped after the test."""
     made = jobs.create(
         paths.jobs_dir(paths.home(REPO)), "login", "login alpha", None, ["alpha"], {"kind": "terminal"}, True
+    )
+    yield made
+    jobs.drop(made)
+
+
+@pytest.fixture
+def detached_job(home: Path):
+    """A job of this process's own, as a detached run's: not attached."""
+    made = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "login", "login alpha", None, ["alpha"], {"kind": "detach"}, False
     )
     yield made
     jobs.drop(made)
@@ -208,8 +231,7 @@ def test_an_approved_code_signs_gh_in_and_the_product_marks_the_login_as_its_own
     assert found is not None and (found.state, found.account, found.page) == ("signed_in", USERNAME, PAGE)
     assert found.code is not None and found.code.reveal() == DEVICE_CODE and DEVICE_CODE not in repr(found)
     assert shown == [SHOWN]
-    waits = f"alpha: GitHub's device flow waits for the code this run's terminal shows to be entered at {PAGE}."
-    assert _waits(heard) == [(waits, PAGE), ("", None)]
+    assert _waits(heard) == [(GAVE, PAGE), ("", None)]
     assert _reports(heard) == [SIGNED_IN]
     assert [(event.data["matter"], event.text) for event in heard if event.kind == "next"] == [("github", "")]
     digest = hashlib.sha256(DEVICE_TOKEN.encode()).hexdigest()
@@ -225,6 +247,7 @@ def test_an_approved_code_signs_gh_in_and_the_product_marks_the_login_as_its_own
 def test_the_command_is_x26_s_wrapper_word_for_word_under_today_s_wait(job, reach):
     made = reach()
     assert signins.WRAPPER == ("bash", "-c", X26)
+    assert signins.wrapped("aw-claude-signin", ["claude"]) == ["bash", "-c", X26, "aw-claude-signin", "claude"]
     _attend(job, made)
     words = ["timeout", "930", "bash", "-c", X26, "aw-signin", *DEVICE_FLOW]
     assert _flow_calls(made) == [shlex.join(words)]
@@ -271,6 +294,101 @@ def test_the_code_is_shown_and_in_no_event_record_or_text_log(job, reach, tmp_pa
     assert job.redacted[-1].reveal() == DEVICE_CODE
 
 
+class _Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize(
+    ("attached", "terminal", "stream", "shows"),
+    [
+        (True, 0, _Terminal, True),
+        (False, 0, _Terminal, False),
+        (True, None, _Terminal, False),
+        (True, 0, io.StringIO, False),
+    ],
+    ids=["attached at a terminal", "detached", "input no terminal", "error no terminal"],
+)
+def test_the_default_shows_the_code_only_on_an_attached_run_s_terminal(
+    job, detached_job, reach, monkeypatch, attached, terminal, stream, shows
+):
+    """With no show of the caller's, the code goes on standard error only where the job is attached, its standard
+    input a terminal whose foreground it is and its standard error a terminal: a detached run's standard error is its
+    text log. Anywhere else nothing shows it, and the waiting event says the flow needs a terminal."""
+    made, run, err = reach(), job if attached else detached_job, stream()
+    heard = _heard(run)
+    monkeypatch.setattr(ask, "terminal", lambda: terminal)
+    monkeypatch.setattr(sys, "stderr", err)
+    found = asyncio.run(signin.attend(_ctx(run, made)))
+    assert found is not None and found.state == "signed_in"
+    assert (SHOWN in err.getvalue().splitlines()) is shows
+    assert (DEVICE_CODE in err.getvalue()) is shows
+    assert _waits(heard) == [(AT_TERMINAL if shows else NEEDS, PAGE), ("", None)]
+
+
+# A detached run that signs a machine in with attend's default show: its standard output and error its text log.
+DETACHED_RUN = r"""
+import asyncio, os, pickle, sys, threading
+from pathlib import Path
+
+lib, jobs_dir, given = sys.argv[1:]
+sys.path.insert(0, lib)
+from claude_vm.guest.layer2 import step
+from claude_vm.guest.signin import github
+from claude_vm.runs import detached, textlog
+from claude_vm.runs import job as jobs
+
+made_target, identity, settings = pickle.loads(Path(given).read_bytes())
+job = jobs.create(Path(jobs_dir), "login", "login alpha", None, ["alpha"], {"kind": "detach"}, False)
+textlog.start(job, textlog.Logs(None), "login", False)
+detached.under_way(job)
+ctx = step.Context(job, made_target, identity, settings, dict(os.environ), threading.Event(), become_exe="sudo")
+print("ended", asyncio.run(github.attend(ctx)).state, flush=True)
+"""
+
+
+def test_the_default_shows_no_code_in_a_detached_run_s_text_log(reach, tmp_path):
+    """A detached run, every run of the agents' server's, points its standard output and error at its text log
+    (runs/detached.py's under_way): the default show writes nothing there, and the log says the flow needs a
+    terminal."""
+    made = reach()
+    given = tmp_path / "given.pickle"
+    given.write_bytes(pickle.dumps((target(made), made.identity, _settings())))
+    jobs_dir = paths.jobs_dir(paths.home(REPO))
+    argv = [sys.executable, "-I", "-c", DETACHED_RUN, str(REPO / "lib"), str(jobs_dir), str(given)]
+    ran = subprocess.run(
+        argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, preexec_fn=_default_signals
+    )
+    assert ran.returncode == 0, ran.stderr
+    word, job_id = ran.stdout.split()
+    assert word == "started", ran.stdout
+    places = {
+        str(path): path.read_bytes().decode("utf-8", "replace")
+        for path in (jobs_dir / job_id).rglob("*")
+        if path.is_file()
+    }
+    [log] = [said for said in places.values() if "ended signed_in" in said]
+    assert SIGNED_IN in log and "GitHub's device flow needs a terminal" in log, log
+    assert [where for where, said in places.items() if DEVICE_CODE in said] == []
+    assert DEVICE_CODE not in ran.stdout + ran.stderr
+
+
+@pytest.mark.parametrize("page", [None, FOREIGN_PAGE], ids=["genuine", "foreign"])
+def test_with_no_terminal_the_code_goes_to_the_clipboard_alone_under_login_desktop(detached_job, reach, desktop, page):
+    """With no terminal the waiting event says where the code went, and warns of a page gh named that is not GitHub's
+    own, which no line showing the code said."""
+    made, heard = reach(**({} if page is None else {"fake-page": page})), _heard(detached_job)
+    env = {name: value for name, value in os.environ.items() if name != "BROWSER"}
+    ctx = _ctx(detached_job, made, _settings(login_desktop=True), env=env)
+    assert asyncio.run(signin.attend(ctx)).state == "signed_in"
+    assert _waits(heard) == [(ON_CLIPBOARD + (ELSEWHERE if page else ""), PAGE), ("", None)]
+    for _ in range(LEFT * 10):
+        if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
+            break
+        time.sleep(0.1)
+    assert sorted(desktop.read_text().splitlines()) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
+
+
 def test_the_outcome_is_gh_s_login_state_not_its_wording(job, reach):
     made, heard = reach(**{"fake-said": "all done, in other words\n"}), _heard(job)
     assert _attend(job, made).state == "signed_in"
@@ -311,8 +429,8 @@ def test_a_wait_the_machine_s_own_timeout_ends_first_is_said_as_the_code_s_expir
     child's status is timeout's 124, said as the run's deadline is."""
     held = signin.runner.hold
 
-    async def sooner(job, target, command, env, *, deadline, limits):
-        return await held(job, target, ["timeout", "2", *command], env, deadline=deadline, limits=limits)
+    async def sooner(job, target, command, env, *, deadline):
+        return await held(job, target, ["timeout", "2", *command], env, deadline=deadline)
 
     monkeypatch.setattr(signin.runner, "hold", sooner)
     made = reach(**{"fake-approve-after": "60"})
@@ -375,6 +493,50 @@ def test_a_machine_the_device_flow_would_not_sign_in_gets_its_report_and_no_flow
     assert _flow_calls(made) == [] and _waits(heard) == []
 
 
+def test_a_login_gh_could_not_check_is_left_as_it_is_with_no_flow(job, reach):
+    """Unlike today's github_projects_login_due, which signs in again over a login gh could not check with GitHub, F18's
+    due leaves it: on a clean slate a login made by hand stays, and gh's step's report says the run leaves it."""
+    made, heard = reach(**{"fake-token": TOKENS["oauth"] + "\n", "fake-unchecked": ""}), _heard(job)
+    assert _attend(job, made) is None
+    [said] = _reports(heard)
+    assert said.startswith(
+        "alpha: gh holds a login to GitHub as molecule by a login of your own, which it could not check with GitHub ("
+    ), said
+    assert said.endswith("), so this run leaves it as it is."), said
+    assert _flow_calls(made) == [] and _waits(heard) == []
+
+
+@pytest.mark.parametrize(
+    ("gh", "over", "said"),
+    [
+        (
+            {},
+            {"github_auth": False},
+            "alpha: not signed in to GitHub, and this project leaves gh alone there (github_auth: false).",
+        ),
+        ({"fake-old": ""}, {}, "alpha: gh could not report its login state (unknown flag: --json); "),
+        (None, {}, "alpha: gh is not installed (dev_tools_install_gh), so there is nothing to sign in."),
+        (
+            {},
+            {"github_auth_method": "token"},
+            "alpha: not signed in to GitHub, so only public repositories are cloned and git push fails there."
+            " github_auth_method is token, ",
+        ),
+    ],
+    ids=["github_auth off", "gh too old", "gh absent", "method token"],
+)
+def test_a_machine_whose_gates_shut_the_flow_gets_its_report_and_no_flow(job, reach, monkeypatch, gh, over, said):
+    """due's gates: the run manages gh, gh is there and reports its state, and the method takes the web. gh absent is
+    what gh's step's look for it finds on a machine without it (the guard's failing gh stands first on its PATH)."""
+    made, heard = reach(**(gh or {})), _heard(job)
+    if gh is None:
+        monkeypatch.setattr(github, "FIND", "echo absent")
+    assert _attend(job, made, **over) is None
+    [report] = _reports(heard)
+    assert report.startswith(said), report
+    assert _flow_calls(made) == [] and _waits(heard) == [] and _logins(made) == []
+
+
 @pytest.mark.parametrize(
     ("over", "said"),
     [
@@ -402,7 +564,18 @@ def test_the_page_opened_here_is_github_s_own_and_the_code_goes_to_the_clipboard
         if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
             break
         time.sleep(0.1)
-    assert sorted(desktop.read_text().splitlines()) == [f"open {PAGE}", f"pbcopy {DEVICE_CODE}"]
+    assert sorted(desktop.read_text().splitlines()) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
+
+
+def test_the_settings_read_are_its_rows():
+    every = {row.name for row in registry.rows()}
+    assert all(registry.row(name).name == name for name in signin.ROWS)
+    named = {
+        node.value
+        for node in ast.walk(ast.parse(Path(signin.__file__).read_text()))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in every
+    }
+    assert named == set(signin.ROWS)
 
 
 def test_with_login_desktop_off_nothing_is_opened_or_copied(job, reach, desktop):
