@@ -9,22 +9,22 @@ import dataclasses
 import re
 import urllib.parse
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from claude_vm import text
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import remote_control
-from claude_vm.guest.layer2.step import Context
-from claude_vm.secret import Secret
+from claude_vm.guest.layer2.step import Context, Failed
+from claude_vm.guest.signin import wrapped
+from claude_vm.secret import Secret, struck_all
 from claude_vm.ssh import runner
 
 if TYPE_CHECKING:
     import asyncio
 
 # §16.10
-WRAPPER = 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)'
-NAME = "aw-claude-signin"
+ROWS = ("claude_code_login_args", "claude_code_login_timeout", "claude_code_login_approval_timeout")
 PAGE_WRITER_PATH = "/usr/local/bin/aw-signin-page"
 PAGE_WRITER = '#!/bin/sh\nprintf \'\\n%s\\n\' "$1" > "/proc/$PPID/fd/1"\n'
 FIND = ("bash", "-lc", "command -v claude")
@@ -32,14 +32,15 @@ LOGIN = ("auth", "login")
 PAGE_PATTERN = r"^https://(claude[.]com/cai|claude[.]ai)/oauth/authorize[?]"
 URL = re.compile(r"https://[!-~]+\Z")
 FOUND = re.compile(r"/[^\x00-\x1f\x7f]*\Z")
+WORD = re.compile(r"[!-~]+\Z")
 CALLBACK = re.compile(r"http://localhost:([1-9][0-9]{0,4})/callback\Z")
 STATES = ("starting", "waiting", "signed_in", "cancelled", "failed")
-SIGNED_IN, ENDED = 0, 143
+SIGNED_IN, ENDED, TIMED_OUT = 0, 143, 124
 QUICK = runner.Limits(seconds=30.0, silent=None)
 MOST = 64 * 1024
 PAGE_SECONDS = 30.0
 FULL_SECONDS = 5.0
-ANSWER_SECONDS = 60.0
+ATTEMPT_SECONDS = 1800.0
 ASKED_SECONDS = 1.0
 END_SECONDS = 5.0
 SLICE = 0.5
@@ -76,11 +77,43 @@ class Pages:
     refused: tuple[str, ...] = ()
 
 
-def command(claude: str) -> list[str]:
-    """`claude auth login` on a machine, claude its absolute path there: BROWSER the page writer, inside WRAPPER."""
+@dataclasses.dataclass(frozen=True)
+class Bounds:
+    """The rows' values: words after `claude auth login`, the seconds claude has to answer a code, and the seconds the
+    browser has to come back."""
+
+    words: tuple[str, ...]
+    answer: int
+    approval: int
+
+    @property
+    def deadline(self) -> float:
+        """The held child's longest life, at both of its ends: the page, the person's time, then the browser's return
+        or two answers."""
+        return PAGE_SECONDS + FULL_SECONDS + max(ATTEMPT_SECONDS, self.approval) + 2 * self.answer
+
+
+def bounds(settings: Mapping[str, object]) -> Bounds:
+    """The rows of settings as a Bounds; Failed where one is not of its type."""
+    words = settings.get(ROWS[0])
+    if not isinstance(words, (list, tuple)) or not all(isinstance(word, str) and WORD.match(word) for word in words):
+        raise Failed("claude_code_login_args is a list of words for claude auth login, such as --sso, with no space")
+    return Bounds(tuple(str(word) for word in words), _seconds(settings, ROWS[1]), _seconds(settings, ROWS[2]))
+
+
+def _seconds(settings: Mapping[str, object], name: str) -> int:
+    seconds = settings.get(name)
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1:
+        raise Failed(f"{name} is a whole number of seconds, 1 or more")
+    return seconds
+
+
+def command(claude: str, words: Sequence[str] = ()) -> list[str]:
+    """`claude auth login` and words on a machine, claude its absolute path there: BROWSER the page writer, the rest
+    under the sign-ins' wrapper."""
     if not isinstance(claude, str) or not FOUND.match(claude):
         raise runner.Refused("claude is the absolute path a machine's shell found it at")
-    return ["env", f"BROWSER={PAGE_WRITER_PATH}", "bash", "-c", WRAPPER, NAME, claude, *LOGIN]
+    return ["env", f"BROWSER={PAGE_WRITER_PATH}", *wrapped("aw-claude-signin", [claude, *LOGIN, *words])]
 
 
 def _port(full: str) -> int | None:
@@ -121,7 +154,9 @@ class Attempt:
         self.seen = [signin]
         self.held: runner.Held | None = None
         self.result: runner.Result | None = None
+        self.bounds: Bounds | None = None
         self.said: list[str] = []
+        self._codes: list[Secret] = []
         self._out = bytearray()
         self._again = False
         self._sent = False
@@ -139,6 +174,7 @@ class Attempt:
     ) -> Signin:
         now = self.signin
         shown = found or Pages(now.page, now.full_page, now.port)
+        said = None if said is None else struck_all(said, self._codes)
         self.seen.append(
             dataclasses.replace(
                 now,
@@ -153,9 +189,9 @@ class Attempt:
         return self.signin
 
     def lines(self) -> list[str]:
-        """Each whole line claude printed so far, plain."""
+        """Each whole line claude printed so far, plain, every code sent struck."""
         whole = bytes(self._out).split(b"\n")[:-1]
-        return [text.plain_text(line.decode("utf-8", "replace")) for line in whole]
+        return [struck_all(text.plain_text(line.decode("utf-8", "replace")), self._codes) for line in whole]
 
     def ended(self) -> bool:
         assert self.held is not None
@@ -179,7 +215,7 @@ class Attempt:
     async def _errors(self) -> None:
         assert self.held is not None and self._heard is not None
         async for line in self.held.errors():
-            self.said.append(line)
+            self.said.append(struck_all(line, self._codes))
             self._heard.set()
 
     async def _until(self, done: Callable[[], object], seconds: float) -> bool:
@@ -221,7 +257,8 @@ class Attempt:
             await asyncio.wait_for(asyncio.shield(self._tasks[0]), END_SECONDS)
         except TimeoutError:
             self._tasks[0].cancel()
-        self.result = await self.held.result()
+        ended = await self.held.result()
+        self.result = dataclasses.replace(ended, said=struck_all(ended.said, self._codes))
         await asyncio.gather(*self._tasks[1:], return_exceptions=True)
         machine, status = self.signin.machine, getattr(self.result, "status", None)
         if why:
@@ -231,6 +268,9 @@ class Attempt:
             return self._to("failed", said=f"{quoting}: {claude_said}", again=False)
         if self._ending or self.ctx.cancelled.is_set() or status == ENDED:
             return self._to("cancelled", again=False)
+        if (isinstance(self.result, runner.TimedOut) or status == TIMED_OUT) and self.bounds is not None:
+            longest = f"{self.bounds.deadline:g} seconds"
+            return self._to("failed", said=f"{machine}: the Claude sign-in ended at its longest, {longest}")
         if isinstance(self.result, runner.Unreachable):
             lost = runner_why(self.result)
             return self._to("failed", said=f"{machine}: the connection was lost during the Claude sign-in: {lost}")
@@ -275,11 +315,17 @@ async def start(ctx: Context) -> Attempt:
     page, and the full page and its port where claude gave them; `failed` with why, or `cancelled` where the run
     stops, its child ended."""
     attempt = Attempt(ctx, Signin(uuid.uuid4().hex, str(ctx.target.identity), ctx.machine, "starting"))
+    try:
+        bound = attempt.bounds = bounds(ctx.settings)
+    except Failed as failed:
+        attempt._to("failed", said=f"{ctx.machine}: {failed}")
+        return attempt
     claude, why = await _found(ctx)
     if not claude or ctx.cancelled.is_set():
         attempt._to("failed" if why else "cancelled", said=why)
         return attempt
-    attempt._hold(await runner.hold(ctx.job, ctx.target, command(claude), dict(ctx.env)))
+    words = command(claude, bound.words)
+    attempt._hold(await runner.hold(ctx.job, ctx.target, words, dict(ctx.env), deadline=bound.deadline))
 
     def shown() -> bool:
         found = pages(attempt.lines())
@@ -312,24 +358,29 @@ async def start(ctx: Context) -> Attempt:
 async def complete(attempt: Attempt, code: Secret) -> Signin:
     """code, the pasted code, written as one line to the child's standard input, and its answer read: `signed_in`;
     `waiting` with again, the whole code asked once more; or `failed` or `cancelled`, the child ended. An attempt not
-    `waiting` is returned as it is, nothing sent."""
+    `waiting` is returned as it is, nothing sent. code goes on the run's redaction list first, and is struck from all
+    claude says."""
     if not isinstance(code, Secret):
         raise runner.Refused("a sign-in's code is a Secret")
-    if attempt.signin.state != "waiting" or attempt.held is None:
+    if attempt.signin.state != "waiting" or attempt.held is None or attempt.bounds is None:
         return attempt.signin
+    attempt.ctx.job.redact(code)
+    attempt._codes.append(code)
     if attempt.ended():
         return await attempt._settled()
+    answer = attempt.bounds.answer
     before = attempt._from = len(attempt.said)
     try:
         await attempt.held.send(code)
     except runner.Ended:
         return await attempt._settled()
     attempt._sent = True
-    if not await attempt._until(lambda: attempt.ended() or len(attempt.said) > before, ANSWER_SECONDS):
+    if not await attempt._until(lambda: attempt.ended() or len(attempt.said) > before, answer):
         if attempt.ctx.cancelled.is_set():
             return await end(attempt)
         await attempt._stop()
-        return await attempt._settled(f"{attempt.signin.machine}: claude did not answer the code within a minute")
+        unanswered = f"claude did not answer the code within {answer} seconds"
+        return await attempt._settled(f"{attempt.signin.machine}: {unanswered}")
     if not attempt.ended() and not await attempt._until(attempt.ended, ASKED_SECONDS):
         if attempt.ctx.cancelled.is_set():
             return await end(attempt)
@@ -343,13 +394,18 @@ async def complete(attempt: Attempt, code: Secret) -> Signin:
 
 
 async def outcome(attempt: Attempt) -> Signin:
-    """The attempt once its child has ended by itself, the browser's return taken by claude's own callback, or the run
-    stopping: `signed_in`, `failed` or `cancelled`."""
-    if attempt.signin.state != "waiting" or attempt.held is None:
+    """The attempt once its child has ended by itself, the browser's return taken by claude's own callback, within
+    claude_code_login_approval_timeout, or the run stopping: `signed_in`, `failed` or `cancelled`; past it, `failed`."""
+    if attempt.signin.state != "waiting" or attempt.held is None or attempt.bounds is None:
         return attempt.signin
-    while not await attempt._until(attempt.ended, ANSWER_SECONDS):
+    approval = attempt.bounds.approval
+    if not await attempt._until(attempt.ended, approval):
         if attempt.ctx.cancelled.is_set():
             return await end(attempt)
+        await attempt._stop()
+        machine = attempt.signin.machine
+        gone = f"the browser did not come back within {approval} seconds, so Claude Code is left signed out there"
+        return await attempt._settled(f"{machine}: {gone}")
     attempt._sent = True
     return await attempt._settled()
 
