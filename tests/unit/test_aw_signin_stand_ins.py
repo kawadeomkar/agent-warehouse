@@ -79,6 +79,9 @@ RECORDER = (
 )
 # The recorder, its standard input named first: claude's /dev/null, never the channel.
 STDIN_REPORTER = '#!/bin/sh\nreadlink "/proc/$$/fd/0" > "$HOME/browser-stdin"\n' + RECORDER.removeprefix("#!/bin/sh\n")
+# The recorder marked as it starts and a second late, so that its page comes after an attempt that ends at once: claude
+# never waits for BROWSER, and on macOS's runner it ended before the recorder had written (card F44).
+LATE_RECORDER = '#!/bin/sh\n: > "$HOME/browser-ran"\nsleep 1\n' + RECORDER.removeprefix("#!/bin/sh\n")
 SHORT = re.compile(r"https://claude\.ai/oauth/authorize\?z-([A-Za-z0-9_-]{43})\Z")
 CODE = "f38-canary-code"
 WAIT = 20
@@ -176,6 +179,16 @@ def _whole(job: jobs.Job, made: Machine, command: list[str], stdin: bytes = b"")
     shown, result = asyncio.run(go())
     assert isinstance(result, runner.Done) and result.lines == (), result
     return result.status, shown.decode(), result.said
+
+
+def _recorded(made: Machine) -> str:
+    """The page LATE_RECORDER wrote, waited for up to WAIT seconds; else a failure that says whether it ran."""
+    page, ran = made.home / "browser-page", made.home / "browser-ran"
+    for _ in range(WAIT * 10):
+        if page.exists():
+            return page.read_text()
+        time.sleep(0.1)
+    pytest.fail(f"no page in {WAIT} s: BROWSER {'ran' if ran.exists() else 'never ran'}, claude {_log(_claude(made))}")
 
 
 async def _result(held: runner.Held) -> runner.Result:
@@ -526,9 +539,9 @@ def test_claude_s_other_attempts_are_today_s_fake_s_state_files(job, alpha, tmp_
     assert (status, _shown(shown)[1], said) == (1, "", "Your account is on hold.")
     (folder / "fake-refusal").unlink()
     _knob(folder, "fake-foreign-page")
-    browser = _browser(tmp_path, RECORDER)
+    browser = _browser(tmp_path, LATE_RECORDER)
     assert _whole(job, alpha, _with_browser(browser), f"{CODE}#state\n".encode())[0] == 0
-    assert (alpha.home / "browser-page").read_text().startswith("https://evil.example/cai/oauth/authorize?")
+    assert _recorded(alpha).startswith("https://evil.example/cai/oauth/authorize?")
     assert _log(folder) == [*["auth login"] * 2, "gone", "auth login", "refused", "auth login", "accepted"]
 
 
