@@ -68,7 +68,9 @@ IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 (cards H14 and H15): a checkout gets a newer version with"
     " git pull, and then aw install"
 )
-NOT_YET = "error: --newer is not built yet (card H15 builds it)"
+NO_RECORD = (
+    "error: {file} is not a release's record (its version and its repository): it names no version and repository"
+)
 COPIED = (
     "error: {launcher} is a copy of aw outside its checkout, so it finds none of the checkout's tools: link to the aw"
     " at the top of your checkout with ln -s, never copy it"
@@ -403,10 +405,11 @@ def test_an_installed_program_is_install_py_s_installed_and_a_stray_release_json
     monkeypatch, capsys, home, tmp_path
 ) -> None:
     # Told by its release.json before its .git, as a release is a clone of its tag, in the data folder's releases/:
-    # what H15 builds is refused there before any job (tests/unit/test_aw_install.py holds the rest).
+    # its record is read there before any job (tests/unit/test_aw_install.py holds the rest).
     release = _a_checkout(paths.installed()[2] / "releases" / "v3.0.0")
     (release / "release.json").write_text("{}\n")
-    assert _in_process(monkeypatch, capsys, release, "--newer") == (EXITS["refused"], [NOT_YET])
+    said = NO_RECORD.format(file=release / "release.json")
+    assert _in_process(monkeypatch, capsys, release, "--newer") == (EXITS["refused"], [said])
     stray = _a_checkout(tmp_path / "stray")
     (stray / "release.json").write_text("{}\n")
     said = IN_A_CHECKOUT.format(flags="--version", are="is")

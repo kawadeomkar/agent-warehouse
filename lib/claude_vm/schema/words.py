@@ -81,8 +81,8 @@ class Option:
     an agent's tool. metavar names what its value is, in lower case, as placeholder writes it (host, for --host <host>;
     name=value, for --set <name>=<value>), None for a flag and a count. until is None, or the card that builds what
     the option does: help and the command reference leave the option out until then, and the parser and the check take
-    it all the same, its verb refusing it (install's options of the installed program, H14's and H15's, which a
-    checkout refuses). value_words and example are what its value may be in words and an example of one, the option's
+    it all the same, its verb refusing it (none is marked now: install's options of the installed program were, until
+    H15). value_words and example are what its value may be in words and an example of one, the option's
     own in place of its pattern's, which help and a refusal say after its help (patterns.py's form), where the pattern
     is shared with values of another kind (init --bridge's vmbr1, not a storage's name): None for the pattern's. Its
     pattern holds the example, which is said only where the pattern shows one, and the words are never wider than the
@@ -456,13 +456,11 @@ _VERBS: tuple[Verb, ...] = (
                 "Say whether a newer release exists, and the interpreter's version and age, changing nothing; refused "
                 "in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H15",
             ),
             _flag(
                 "rollback",
                 "Go back to the release kept before this one; refused in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H15",
             ),
             _value(
                 "without",

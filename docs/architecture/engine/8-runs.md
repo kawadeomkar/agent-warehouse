@@ -776,7 +776,11 @@ own limit.
   before it is under way is said again on the starter's standard error as it came, made plain, so that a refusal at its
   locks (which leaves no job), a refusal of its handler's and a line the printer would not write are all said; the line
   `started <job id>` ends the read, and the starter prints the job's ID, then `aw logs <id> --follow` and
-  `aw cancel <id>`, each a whole line of the printer's printed by itself, and exits 0. A run that ends before it is
+  `aw cancel <id>`, each a whole line of the printer's printed by itself, and exits 0. The run is started by
+  `sys.executable`, the environment's `bin/python`, which names uv's minor link of 3.14, so it runs on the patch the
+  link names then and keeps it for its life; a Python child it starts later takes the patch the link names then, so
+  after `uv python upgrade 3.14` (16.3, `install`'s step 6) one run may span two patches of 3.14, which is safe, one set
+  of packages and one ABI, and never across a patch's removal, which nothing in the product does (X20a). A run that ends before it is
   under way ends the starter with its own status, 1 where it said nothing and ended otherwise; with no `started` in
   time, or at a Ctrl-C of the starter's, the run is ended with everything under it (`proc.end`, never its group
   alone), and the starter says so and exits 1, or 130.
