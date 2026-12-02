@@ -19,13 +19,21 @@ contract of v2.7.0's command line, which was taken out of the tree (H26).
 
 from __future__ import annotations
 
+import collections
+import errno
 import io
 import json
 import os
+import pty
 import re
+import select
+import subprocess
 import sys
+import time
+from pathlib import Path
 from string import Formatter
 
+import harness
 import pytest
 from aw_kit import aw_at_a_terminal, on_path, run_aw, run_launcher
 from harness import REPO, repo_files, repo_texts
@@ -1163,6 +1171,82 @@ def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
         rc, output = again, said_again
     said = output.decode(errors="replace")
     assert rc == 1 and reached in said and "Did you mean" not in said, said
+
+
+SAYS_AND_ENDS = {
+    "at once": ("import os; os.write(1, b'aw: said\\n')", 40),
+    "a moment after": ("import os, time; os.write(1, b'aw: said\\n'); time.sleep(0.3)", 15),
+}
+READ_ONCE_ENDED = {"as its session's leader": True, "as no session's leader": False}
+READ_ONCE_ENDED_TURNS = 10
+WAITED_FOR_THE_END = 3
+
+
+def _read_once_ended(folder: Path, env: dict, leads: bool) -> dict:
+    """SAYS_AND_ENDS' "at once" at a pseudo-terminal of its own, its session's leader and the terminal's controller or
+    in a session of its own the terminal does not control, read only once it has ended or WAITED_FOR_THE_END seconds
+    have passed: whether it had ended unread, each read's result, its status and whether its line came."""
+    master, slave = pty.openpty()
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-c", SAYS_AND_ENDS["at once"][0]],
+        cwd=folder,
+        env=env,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        start_new_session=not leads,
+        preexec_fn=harness._take_the_terminal if leads else None,
+    )
+    os.close(slave)
+    looks: list[int | str] = []
+    data = b""
+    try:
+        deadline = time.monotonic() + WAITED_FOR_THE_END
+        while process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        ended = process.poll() is not None
+        for _ in range(8):
+            if not select.select([master], [], [], 1)[0]:
+                looks.append("nothing to read")
+                break
+            try:
+                chunk = os.read(master, 65536)
+            except OSError as error:
+                looks.append(errno.errorcode.get(error.errno or 0, str(error.errno)))
+                break
+            if not chunk:
+                looks.append("end")
+                break
+            looks.append(len(chunk))
+            data += chunk
+        process.wait(timeout=30)
+    finally:
+        if process.poll() is None:
+            harness._end(process)
+        os.close(master)
+    return {"ended unread": ended, "looks": looks, "status": process.returncode, "said": b"aw: said" in data}
+
+
+def test_what_a_program_writes_at_its_terminal_as_it_ends_reaches_the_terminal_s_reader(tmp_path) -> None:
+    """Every line a program at a pseudo-terminal of its own writes as it ends reaches the reader: read as it writes by
+    the kit's reader, at once or a moment before its end, and read only once it has ended, as its session's leader and
+    as no session's (card C44's probe: on macOS a run at a pseudo-terminal that reaches the dispatch gave none of what
+    it wrote, once). What each way read once ended is said; the turns that lost the line are the failure."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
+    lost: dict[str, list] = {}
+    for name, (code, times) in SAYS_AND_ENDS.items():
+        lost[f"read as it writes, {name}"] = []
+        for turn in range(times):
+            rc, output = harness._at_a_pseudo_terminal([sys.executable, "-I", "-c", code], tmp_path, env, timeout=30)
+            if rc != 0 or b"aw: said" not in output:
+                lost[f"read as it writes, {name}"].append([turn, rc, output.decode(errors="replace")])
+    read: dict[str, dict[str, int]] = {}
+    for name, leads in READ_ONCE_ENDED.items():
+        turns = [_read_once_ended(tmp_path, env, leads) for _ in range(READ_ONCE_ENDED_TURNS)]
+        read[name] = dict(collections.Counter(json.dumps(turn, sort_keys=True) for turn in turns))
+        lost[f"read once ended, {name}"] = [turn for turn in turns if turn["status"] != 0 or not turn["said"]]
+    print(f"card C44, on {sys.platform}, what was read once the program ended: {json.dumps(read)}")
+    assert lost == {name: [] for name in lost}, f"card C44, on {sys.platform}, the runs that lost it: {lost}"
 
 
 def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> None:
