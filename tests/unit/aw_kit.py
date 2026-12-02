@@ -44,9 +44,6 @@ syntax tree for one):
   record, for the tests of what a write sends: the one place outside pve/ownership.py's Member.read that marks a
   Member read (tests/unit/test_aw_ownership.py's scan names it); every other test owns through a read.
 
-`STOP_UNSEEN`, `STOP_TAKEN` (both strict) and `STOP_GONE` mark, on macOS with Python 3.14 alone, the tests of a stop
-at the terminal that fail there, for the cause card C28 found, until card C43 fixes it.
-
 docs/architecture/testing.md §11.1 says how the suite holds them.
 """
 
@@ -87,52 +84,6 @@ MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE})
 # pytest's own, which it sets again for each phase of a test: kept in an engine test's process, never passed to a run.
 PYTEST_OWN = "PYTEST_CURRENT_TEST"
-# What macOS with Python 3.14.10 does with a child asyncio watches (card C28, from its macOS runs of 2026-12-01): its
-# child watcher there, a thread for each child that macOS's waitid wakes on a stop as on an end, takes the stop with a
-# waitid of its own, and from then waitid reads it at most once, though the child stays stopped; route.py's ssh, which
-# subprocess starts, is read at every look, and so is every child on Linux, where asyncio watches through a pidfd
-# (docs/architecture/engine/8-runs.md, "A child the terminal stopped"). Each mark holds to what was seen, macOS with
-# 3.14.10 or a later 3.14: 3.14.9's watcher, by its code, holds the loop at the stop instead, and 3.14.6's waits as
-# 3.13's does and takes nothing. Each mark expects only the failure of the one check that reads the stop (raises=);
-# every other check of its test holds there too.
-ON_MACOS_FROM_3_14_10 = sys.platform == "darwin" and (3, 14, 10) <= sys.version_info[:3] < (3, 15)
-
-
-class StopUnseen(AssertionError):
-    """The watch said no stop of a child the terminal stopped."""
-
-
-class StopGone(AssertionError):
-    """waitid read no stop of a child the process table said was stopped."""
-
-
-# The stopped-asking test's two rows of a child the run started itself, stopped by SIGTTIN or by SIGTTOU: the watch
-# said no stop in every run there. Strict, so a pass fails the mark and is seen.
-STOP_UNSEEN = pytest.mark.xfail(
-    ON_MACOS_FROM_3_14_10,
-    reason="card C43: on macOS with Python 3.14.10 on, asyncio's child watcher takes a child's stop, never read by the "
-    "watch",
-    raises=StopUnseen,
-    strict=True,
-)
-# The look at a child's stop sent to its group, as children.start starts it, turn by turn: read once at most and then
-# gone while ps says the child is stopped, in every run there. Strict.
-STOP_TAKEN = pytest.mark.xfail(
-    ON_MACOS_FROM_3_14_10,
-    reason="card C43: on macOS with Python 3.14.10 on, asyncio's child watcher takes a child's stop, read once at most",
-    raises=StopGone,
-    strict=True,
-)
-# The children's test of a stopped child, which reads the stop with waitid, as asking does, at each step: whether the
-# watcher takes the stop before a read differs from run to run (it failed in one of A34's two runs, passed in C28's),
-# so not strict. StopGone only where the test's own waitid reads no stop while ps says the child is stopped; asking
-# reading no stop that waitid still reads fails plainly.
-STOP_GONE = pytest.mark.xfail(
-    ON_MACOS_FROM_3_14_10,
-    reason="card C43: on macOS with Python 3.14.10 on, asyncio's child watcher takes a child's stop, read once at most",
-    raises=StopGone,
-    strict=False,
-)
 
 
 def runtime(home: Path) -> Path:
