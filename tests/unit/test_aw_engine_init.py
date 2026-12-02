@@ -97,7 +97,7 @@ from pathlib import Path
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw, searched_for
 from aw_machine import Machine, filed, machine, ssh_stand_in, target, unbounded, unrouted
-from fleet_fixture import mark_pool, refusing_ssh, whole_fleet, with_port
+from fleet_fixture import Template, mark_pool, refusing_ssh, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
     ENGINE_ROLE,
@@ -131,6 +131,7 @@ from claude_vm.pve import pin
 from claude_vm.pve import script as pve_script
 from claude_vm.pve.client import Proxmox, Token
 from claude_vm.runs import job as jobs
+from claude_vm.runs import locks
 from claude_vm.schema import rules
 from claude_vm.schema.check import no_option
 from claude_vm.schema.words import EXITS
@@ -1356,9 +1357,22 @@ def test_a_run_stopped_after_any_write_goes_on_from_what_it_wrote(fake, secret_f
 
 # ---------------------------------------------------------------- the fleet fixture ----
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
 
-def test_the_fleet_fixture_gives_a_whole_fleet_folder_in_one_call(fake) -> None:
-    made = whole_fleet(_home().root, fake.base, fake.directory, fake.pki)
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+@pytest.mark.parametrize("copied", [False, True], ids=["made by init", "copied"])
+def test_the_fleet_fixture_gives_a_whole_fleet_folder_in_one_call(fake, worker_fleet, copied) -> None:
+    # Copied, every value of the worker's fleet is the test's own: the host reached at the fake's port, pinned to the
+    # node's certificate this fake serves, the vault's token this fake made, the pool marked with the copy's fleet ID.
+    made = whole_fleet(_home().root, fake.base, fake.directory, fake.pki, template=worker_fleet if copied else None)
     _only_the_engine_s_names()
     reached = _reached()
     assert (reached.host.name, reached.host.problem) == (made.host, "")
@@ -1369,6 +1383,51 @@ def test_the_fleet_fixture_gives_a_whole_fleet_folder_in_one_call(fake) -> None:
     with Proxmox(f"https://127.0.0.1:{made.port}", pinned, Token(made.token, secret)) as client:
         assert mark.parse(client.pool(ENGINE_POOL).comment) == mark.Mark(made.fleet, mark.NONE)
     _sealed(made.secret)
+    if copied:
+        assert worker_fleet.made is not None and made.fleet != worker_fleet.made.fleet
+        assert made.port != worker_fleet.made.port and made.fingerprint != worker_fleet.made.fingerprint
+
+
+def _inodes(folder: Path) -> dict[tuple[int, int], Path]:
+    return {(found.st_dev, found.st_ino): path for path in folder.rglob("*") for found in [path.lstat()]}
+
+
+def test_a_copy_of_the_worker_s_fleet_shares_no_file_with_it(fake, worker_fleet) -> None:
+    # A copy that shared a file with the worker's fleet - a link, a hard link - would carry one test's writes into the
+    # next test's copy: no path of the copy is a link or another name of one of the fleet's files, and what is written
+    # into every file of the copy leaves the worker's fleet as it was, byte for byte.
+    made = whole_fleet(_home().root, fake.base, fake.directory, fake.pki, template=worker_fleet)
+    assert worker_fleet.made is not None
+    source = worker_fleet.made.home
+    kept = {path: path.read_bytes() for path in source.rglob("*") if path.is_file()}
+    copy = sorted(made.home.rglob("*"))
+    assert [path for path in copy if path.is_symlink()] == []
+    assert sorted(set(_inodes(made.home)) & set(_inodes(source.parent))) == []
+    for path in copy:
+        if path.is_file():
+            path.write_bytes(path.read_bytes() + b"written by the test")
+    assert {path: path.read_bytes() for path in source.rglob("*") if path.is_file()} == kept
+
+
+def test_a_copy_names_nothing_of_the_worker_s_fleet_but_what_every_fleet_names(fake, worker_fleet) -> None:
+    # The copy holds the files init leaves, by the same names but a short lock's, and none of them names the worker's
+    # fleet: its home, its folder, its node's fingerprint or its fleet's ID, in the job's record and log as in the
+    # stores; and each short lock is named from a file of the copy's, as init's are from the files they guard.
+    made = whole_fleet(_home().root, fake.base, fake.directory, fake.pki, template=worker_fleet)
+    assert worker_fleet.made is not None
+    source = worker_fleet.made
+
+    def held(home: Path) -> list[str]:
+        named = [str(path.relative_to(home)) for path in home.rglob("*")]
+        return sorted(locks.SHORT if name.startswith(f"state/locks/{locks.SHORT}") else name for name in named)
+
+    assert held(made.home) == held(source.home)
+    theirs = [str(source.home), str(source.home.parent), source.fingerprint, source.fleet]
+    assert searched_for(theirs, made.home) == []
+    assert searched_for([made.fingerprint, str(made.home)], paths.state(_home())) != []
+    named = {locks._short_path(made.home, path, make=False).name for path in [made.home, *made.home.parent.rglob("*")]}
+    shorts = sorted(lock.name for lock in paths.locks_dir(_home()).glob(f"{locks.SHORT}*"))
+    assert shorts and [name for name in shorts if name not in named] == []
 
 
 # ---------------------------------------------------------------- at a terminal: the questions (card E5) ----

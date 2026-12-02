@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import run_launcher
-from fleet_fixture import HOST, recorded, refusing_ssh, whole_fleet
+from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
@@ -39,14 +39,25 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def two(home, tmp_path, pki, engine_guard):
+def two(home, tmp_path, pki, engine_guard, worker_fleet):
     """E4's fleet with its host pve, then nuc beside it against a fake of its own: pve's, nuc's, each fake's folder."""
     first_dir, second_dir = tmp_path / f"fake-{HOST}", tmp_path / f"fake-{OTHER}"
     first_dir.mkdir()
     second_dir.mkdir()
     for first_base in fake_fleet(first_dir, engine=True, certificate=(pki["cert"], pki["key"])):
-        pve = whole_fleet(home, first_base, first_dir, pki)
+        pve = whole_fleet(home, first_base, first_dir, pki, template=worker_fleet)
         recorded(first_base, (9010, 9011, 9012))
         for second_base in fake_fleet(second_dir, engine=True, certificate=(pki["cert"], pki["key"])):
             nuc = whole_fleet(home, second_base, second_dir, pki, host=OTHER, fleet=pve.fleet)

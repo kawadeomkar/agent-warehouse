@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 from aw_kit import run_launcher
 from aw_machine import machine, planted, ssh_stand_in
-from fleet_fixture import HOST, recorded, refusing_ssh, whole_fleet
+from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
@@ -88,28 +88,39 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
-def _made(home, tmp_path, pki, engine_guard, enforce=False):
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+def _made(home, tmp_path, pki, engine_guard, template, enforce=False):
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=enforce):
-        fleet = whole_fleet(home, base, directory, pki)
+        fleet = whole_fleet(home, base, directory, pki, template=template)
         recorded(base, FLEET_VMS, down=DOWN)
         engine_guard.first_on_path(refusing_ssh(home))
         yield fleet
 
 
 @pytest.fixture
-def made(home, tmp_path, pki, engine_guard):
+def made(home, tmp_path, pki, engine_guard, worker_fleet):
     """E4's whole fleet against the fake, its VMs tagged and its pool's members with their records; a refusing ssh
     first on PATH from then on."""
-    yield from _made(home, tmp_path, pki, engine_guard)
+    yield from _made(home, tmp_path, pki, engine_guard, worker_fleet)
 
 
 @pytest.fixture
-def held(home, tmp_path, pki, engine_guard):
+def held(home, tmp_path, pki, engine_guard, worker_fleet):
     """made, with the fake holding the engine's token to the table of privileges (harness.fake_fleet's enforce): the
     test fails at its end where a request of the token's was a call no row of the table names."""
-    yield from _made(home, tmp_path, pki, engine_guard, enforce=True)
+    yield from _made(home, tmp_path, pki, engine_guard, worker_fleet, enforce=True)
 
 
 def _aw(made, home, tmp_path, *words, env=None, first=None):

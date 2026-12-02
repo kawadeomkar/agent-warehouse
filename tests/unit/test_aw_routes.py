@@ -48,7 +48,7 @@ from pathlib import Path
 import fleet_fixture
 import pytest
 from aw_machine import LOOPBACK, Machine, hop, hop_modes, machine, ssh_stand_in, unrouted
-from fleet_fixture import ROUTE, whole_fleet, with_port
+from fleet_fixture import ROUTE, Template, whole_fleet, with_port
 from harness import REPO, fake_fleet, repo_files
 from pki import proxmox_pki
 from test_aw_layout import NEW_MODULES
@@ -79,13 +79,24 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made_fleet(home, tmp_path, pki):
+def made_fleet(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake, its host pve at the fake's own address, its route pinned direct."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
-        yield whole_fleet(home, base, directory, pki)
+        yield whole_fleet(home, base, directory, pki, template=worker_fleet)
 
 
 @pytest.fixture
@@ -808,11 +819,13 @@ def test_every_harness_pins_the_route_direct(made_fleet, short):
         assert host.values[ROUTE].value == "direct"
 
 
-def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(home, tmp_path, pki, monkeypatch):
+def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(
+    home, tmp_path, pki, monkeypatch, worker_fleet
+):
     # Each maker of a fleet the new engine's tests have, read back as tests/unit/test_vm_route.py reads today's
     # harnesses (review 46, G7.md 6), each in a home of its own: whole_fleet's before aw init, which reads the fleet
-    # first, and with_port, which every init test writes its host with; H34's fleet of the quick commands; the host the
-    # certificate's tests keep; and the settings the template's tests read.
+    # first, and its copy of the worker's fleet (card A47); with_port, which every init test writes its host with; H34's
+    # fleet of the quick commands; the host the certificate's tests keep; and the settings the template's tests read.
     import test_aw_cli_imports
     import test_aw_engine_certificate
     import test_aw_engine_template
@@ -839,6 +852,11 @@ def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(home, 
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
         made_one = whole_fleet(home, base, directory, pki)
     assert at_init == [pinned] and route_of(made_one.host) == pinned
+    own_home("copied")
+    (tmp_path / "copied-fake").mkdir()
+    for base in fake_fleet(tmp_path / "copied-fake", engine=True, certificate=(pki["cert"], pki["key"])):
+        made_two = whole_fleet(tmp_path / "copied", base, tmp_path / "copied-fake", pki, template=worker_fleet)
+    assert all(at == pinned for at in at_init) and route_of(made_two.host) == pinned
     with_port(8006, "nuc")
     assert route_of("nuc") == pinned
     own_home("quick")

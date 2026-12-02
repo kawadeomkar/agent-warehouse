@@ -24,6 +24,15 @@ for the test), and the fingerprint kept.
 The folder is the test's own: AGENT_WAREHOUSE_HOME (tests/unit/conftest.py's aw_home), so a test calls it with the kit's
 `home` fixture made. Nothing here reaches a network but the fake on loopback, nor this computer's ssh, ~/.ssh or
 ~/.claude.
+
+Given a Template (a test module's `worker_fleet`, made once a module on each worker), a first fleet in an empty home -
+the host pve, every default - is not made by init again but copied (card A47): the template is made once, by the
+first test that asks, under that test's guard, by the very init above against a fake of its own; each copy is new
+files, never a link, and gets the test's own values: the fake's port and the node's certificate (host.yml and its
+anchor), a new fleet ID (fleet.json and the pool's mark), the fake's token secret (sealed in the vault, with the key
+the copy holds), the test's home and folder in init's job record and log, and each short lock under its file's name
+in the copy. init writes nothing to the host, so the test's own fake needs nothing of it. A second host's call runs
+init as before.
 """
 
 from __future__ import annotations
@@ -31,19 +40,24 @@ from __future__ import annotations
 import dataclasses
 import os
 import re
+import shutil
 from collections.abc import Iterable
 from pathlib import Path
 
+import pytest
 from aw_kit import run_aw
 from aw_machine import ssh_stand_in
-from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, engine_token
+from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, engine_token, fake_fleet
+from pki import proxmox_pki
 
 from claude_vm import trust
 from claude_vm.engine.init_checks import PREFIX
 from claude_vm.engine.init_checks import PROBLEM as PROBLEM_STATE
 from claude_vm.engine.record import Record
-from claude_vm.fleet import hosts, mark, overrides, paths, record
+from claude_vm.fleet import hosts, mark, overrides, paths, record, sealed, vaultkey
 from claude_vm.pve import record as block
+from claude_vm.runs import locks
+from claude_vm.secret import Secret
 
 # The host init sets up, unless a test names another; and its node, storage and bridge, the fake's.
 HOST = "pve"
@@ -70,6 +84,17 @@ class Fleet:
     token: str
     secret: str
     fingerprint: str
+
+
+@dataclasses.dataclass
+class Template:
+    """A folder of one worker's own for one test module (its module-scoped `worker_fleet`, made with nothing in it):
+    the fleet whole_fleet copies, made there by the first test that asks, with the certificates its fake served.
+    Nothing until then."""
+
+    folder: Path
+    made: Fleet | None = None
+    pki: dict | None = None
 
 
 def mark_pool(base: str, fleet: str, pool: str = ENGINE_POOL, controller: str = mark.NONE) -> None:
@@ -142,11 +167,33 @@ def whole_fleet(
     storage: str = STORAGE,
     bridge: str = BRIDGE,
     fleet: str | None = None,
+    template: Template | None = None,
 ) -> Fleet:
     """A whole fleet folder at home, made by aw init with nobody there against the fake at base, whose state is in
     directory and which serves pki's node certificate (harness.fake_fleet(directory, engine=True,
     certificate=(pki["cert"], pki["key"]))): see the module's docstring. fleet is the fleet's ID the pool's mark is
-    given, a new one unless given: a second host of the fleet at home, called host, is given the fleet's own."""
+    given, a new one unless given: a second host of the fleet at home, called host, is given the fleet's own. With
+    template, a first fleet with every default is template's fleet copied (copied)."""
+    first = (host, node, storage, bridge, fleet) == (HOST, NODE, STORAGE, BRIDGE, None)
+    if template is not None and first and not (home.exists() and any(home.iterdir())):
+        return copied(made(template), home, base, directory, pki)
+    return initialised(home, base, directory, pki, host=host, node=node, storage=storage, bridge=bridge, fleet=fleet)
+
+
+def initialised(
+    home: Path,
+    base: str,
+    directory: Path,
+    pki: dict,
+    *,
+    host: str = HOST,
+    node: str = NODE,
+    storage: str = STORAGE,
+    bridge: str = BRIDGE,
+    fleet: str | None = None,
+) -> Fleet:
+    """whole_fleet's fleet made by aw init itself, as every call made it before card A47: see the module's
+    docstring."""
     port = int(base.rsplit(":", 1)[1])
     fleet = fleet or record.new_id()
     mark_pool(base, fleet)
@@ -185,3 +232,91 @@ def whole_fleet(
             digest = own.digest if own is not None else overrides.MISSING
             overrides.set(where, setting, value, host, digest)
     return Fleet(where.root, host, fleet, base, port, token, secret, fingerprint)
+
+
+def made(template: Template) -> Template:
+    """template with its fleet made, the first time, in its folder: the certificates, a fake of its own that holds
+    init to the engine's table of privileges (enforce), and initialised's fleet against it, under the guard of the
+    test that asks; the fake ended once init has run, its checks at its end held."""
+    if template.made is None:
+        home = template.folder / "aw-home"
+        home.mkdir()
+        pki = proxmox_pki(template.folder / "pki", key_usage=True)
+        directory = template.folder / "fake"
+        directory.mkdir()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv(paths.VARIABLE, str(home))
+            for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
+                fleet = initialised(home, base, directory, pki)
+        template.made, template.pki = fleet, pki
+    return template
+
+
+def copied(template: Template, home: Path, base: str, directory: Path, pki: dict) -> Fleet:
+    """template's fleet (made) copied into home, empty, for the fake at base, whose state is in directory and which
+    serves pki's node certificate: new files, none a link, each value of the template's rewritten to the test's own
+    (the module's docstring), each through its one writer where it has one. What whole_fleet returns."""
+    source, given = template.made, template.pki
+    assert source is not None and given is not None, "a template is made before it is copied (made)"
+    links = [str(path) for path in source.home.rglob("*") if path.is_symlink()]
+    assert links == [], f"the template's fleet holds a link, which its copies would share: {links}"
+    shutil.copytree(source.home, home, dirs_exist_ok=True)
+    where = paths.home(REPO)
+    assert where.root.resolve() == home.resolve(), (where.root, home)
+    _relocked(source.home, home, paths.state(where))
+    port = int(base.rsplit(":", 1)[1])
+    fleet = record.new_id()
+    mark_pool(base, fleet)
+    kept = record.read(where)
+    assert kept is not None and kept.fleet == source.fleet, kept
+    record.path(where).unlink()
+    record.write(where, dataclasses.replace(kept, fleet=fleet))
+    token, secret = engine_token(directory)
+    key = vaultkey.open(where, key_file="", key_command=())
+    sealed.put(where, key, "token", Secret(secret), host=HOST)
+    fingerprint = trust.pem_fingerprint(pki["node"])
+    layout = hosts.Layout(where)
+    state = layout.state(HOST)
+    assert state.fields is not None and state.fields.trust_kind is not None and state.anchor is not None, state
+    assert given["node"].strip() in state.anchor, "the host's anchor is the template's node certificate"
+    anchor = hosts.Anchor(
+        state.anchor.replace(given["node"].strip(), pki["node"].strip()), state.fields.trust_kind, fingerprint
+    )
+    hosts.write(layout, HOST, state.digest, change=lambda raw: raw.update(api_port=port), anchor=anchor)
+    _retold(
+        paths.state(where),
+        ((str(source.home), str(home)), (str(source.home.parent), str(home.parent)), (source.fingerprint, fingerprint)),
+    )
+    secret_file = home.parent / "token-secret"
+    secret_file.write_text(secret + "\n")
+    os.chmod(secret_file, 0o600)
+    refusing_ssh(home)
+    return Fleet(where.root, HOST, fleet, base, port, token, secret, fingerprint)
+
+
+def _relocked(source: Path, home: Path, state: Path) -> None:
+    """Each short lock file of state's locks/ (runs/locks.py's short), named from the real path of what it guards in
+    the template's home at source, named again from that path's twin under home: a lock whose target the template's
+    folder does not hold fails the test, for a new one of init's to be read here first."""
+    folder = state / paths.LOCKS
+    twins = {locks._short_path(state, path, make=False).name: path for path in [source, *source.parent.rglob("*")]}
+    for lock in sorted(folder.glob(f"{locks.SHORT}*")):
+        assert lock.name in twins, f"init made a short lock of something outside the template's folder: {lock.name}"
+        target = twins[lock.name]
+        if target.is_relative_to(source):
+            twin = home / target.relative_to(source)
+        else:
+            twin = home.parent / target.relative_to(source.parent)
+        os.replace(lock, locks._short_path(state, twin, make=False))
+
+
+def _retold(state: Path, told: Iterable[tuple[str, str]]) -> None:
+    """Each file under state (init's job record and its log) with each template's value of told, in order, for the
+    test's: the record of a run, not a store, which no writer but the run's own writes."""
+    for path in sorted(state.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            data = original = path.read_bytes()
+            for old, new in told:
+                data = data.replace(old.encode(), new.encode())
+            if data != original:
+                path.write_bytes(data)

@@ -75,7 +75,7 @@ import pytest
 import yaml
 from aw_kit import imports_of, run_aw
 from aw_machine import SYSTEM_PATH, Machine, filed, machine, ssh_stand_in, target
-from fleet_fixture import HOST, STORAGE, pinned, refusing_ssh, whole_fleet, with_port
+from fleet_fixture import HOST, STORAGE, Template, pinned, refusing_ssh, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
     FAKES,
@@ -105,9 +105,9 @@ from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
 REPO = Path(__file__).resolve().parents[2]
-# The module's certificate authority, which signs the fake's certificate, and the image vendor's key of the build's
-# tests: cheap enough to make again on each worker (tests/unit/conftest.py).
-EACH_WORKER = {"pki", "signer"}
+# The module's certificate authority, which signs the fake's certificate, the image vendor's key of the build's tests,
+# and the folder of the fleet whole_fleet copies: cheap enough to make again on each worker (tests/unit/conftest.py).
+EACH_WORKER = {"pki", "signer", "worker_fleet"}
 # The fake's template (tests/molecule/fake_pve_api.py's VMS), as the settings' defaults name it.
 TEMPLATE = 9000
 NAME = "ubuntu-24.04-cloudinit"
@@ -1642,12 +1642,19 @@ class Deploying:
         return made[0]
 
 
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def deploying(home, tmp_path, pki):
+def deploying(home, tmp_path, pki, worker_fleet):
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
-        whole_fleet(home, base, directory, pki)
+        whole_fleet(home, base, directory, pki, template=worker_fleet)
         engine_grant(base, "/vms", "VM.Audit")
         token_id, secret = engine_token(directory)
         found = Fleet(base, directory, Token(token_id, Secret(secret)), pki)
