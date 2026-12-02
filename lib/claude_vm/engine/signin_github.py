@@ -33,6 +33,7 @@ NO_ONE = (
 )
 ANSWERED_NO = "{name}: GitHub's sign-in was skipped, as answered: {login} starts it."
 BROKE = "{name}: GitHub's sign-in failed: {why} {login} signs it in later."
+UNNAMED = "it runs with no name, and a machine is reached by its name, so it could not be read."
 LATE = "{name} is signed in to GitHub, but configuring its repositories failed: {why} {deploy} does it again."
 
 
@@ -142,10 +143,10 @@ class GitHub:
         return login.Ended(login.STOPPED if target.ctx.cancelled.is_set() else login.SKIPPED)
 
     async def counted(self) -> Mapping[str, runner.Target | str | None]:
-        """Every machine of the pool by name, as GitHub's count takes it: its runner Target asked of the route one
-        machine at a time, the sentence of why a running one has none (no address yet, the route's refusal), its
-        unread sentence where it was not read, None where it is stopped; a member the read left out under its
-        target.said, its line where it runs; read once a run, {} with no host."""
+        """Every machine of the pool by name (one with none by its target.said), as GitHub's count takes it: its runner
+        Target asked of the route one machine at a time, the sentence of why a running one has none (no address yet, the
+        route's refusal), the sentence of why it or its state was not read, None where it is stopped; a member the read
+        left out under its target.said, its line where it runs; read once a run, {} with no host."""
         import asyncio
 
         if self.pool is not None:
@@ -156,26 +157,29 @@ class GitHub:
         requested = await asyncio.to_thread(fleet.requested, host, (), change=False)
         pool: dict[str, runner.Target | str | None] = {}
         for each in requested.targets:
-            if each.unread:
-                pool[each.name] = each.unread
+            key = each.name or each.said
+            if each.unread or each.state_unread:
+                pool[key] = each.unread or each.state_unread
             elif not each.running:
-                pool[each.name] = None
+                pool[key] = None
+            elif not each.name:
+                pool[key] = UNNAMED
             elif not each.address:
                 values = {
                     "name": each.name,
                     "status": Line("status", {}, host_flag=host.host_flag),
                     "login": Line("login", {"names": [each.name], "only": NAME}, host_flag=host.host_flag),
                 }
-                pool[each.name] = said(login.NO_ADDRESS, values)
+                pool[key] = said(login.NO_ADDRESS, values)
             else:
                 try:
-                    [pool[each.name]] = await route.targets([each])
+                    [pool[key]] = await route.targets([each])
                 except routes.Unusable:
                     raise
                 except routes.Refused as refused:
-                    pool[each.name] = refused.sentence
+                    pool[key] = refused.sentence
         for each, why in requested.left:
-            pool[each.said] = each.unread or (why if each.running else None)
+            pool[each.said] = each.unread or each.state_unread or (why if each.running else None)
         self.pool = pool
         return pool
 

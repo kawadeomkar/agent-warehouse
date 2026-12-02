@@ -413,6 +413,14 @@ def test_a_member_the_token_may_not_read_is_said_and_never_changed(fake) -> None
     assert target.unread and target.record is None
 
 
+def test_a_member_whose_state_cannot_be_read_reads_as_not_running_and_says_why(fake) -> None:
+    _pve(fake.base, "PUT", "fake/refuse", suffix=f"qemu/{BETA}/status/current", methods="GET")
+    beta = _by_name(_requested(change=False))["beta"]
+    assert not beta.running and not beta.unread
+    assert beta.state_unread.startswith("whether beta runs could not be read ("), beta.state_unread
+    assert _by_name(_requested(change=False))["beta"].state_unread == ""
+
+
 def test_an_unreadable_record_is_never_changed(fake) -> None:
     notes = "\n".join(["agent-warehouse record (format 9)", "kind: vm", block.END])
     _pve(fake.base, "PUT", f"nodes/pve/qemu/{BETA}/config", description=notes)
