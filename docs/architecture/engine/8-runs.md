@@ -691,11 +691,13 @@ its file's real path. The ladder's own hold counts itself before it blocks the s
 counts itself out. The terminal's hold (`tui/live_region.py`'s `uninterrupted`) notes each handler before it swaps it,
 in a loop that ends in no `if`, and puts them back in a loop run again while one is left. A second end at once while
 the drive closes the loop is taken as the first is: the close closes a loop a raise left marked running before it
-closes it, and the run is recorded and said whatever ends its drive. `tests/unit/test_aw_whole.py` raises in each of
-these at each point where Python runs a handler, one point a call (`tests/unit/raises.py`), and holds that nothing is
-left held, the mask and the handlers put back, and the raise come out; `tests/unit/test_aw_attached.py` holds it at a
-pseudo-terminal with, for each lock, a stand-in whose `__enter__` takes it and then sends the second Ctrl-C, and with a
-SIGTERM in the drive's close of a loop left marked running.
+closes it, the drive cleans a stale mark inside the `try` that catches the raise, and an end at once out of the close's
+end of the watch or of the loop's close is let go there, so the other still runs and the run is always recorded, its
+exit the one its outcome gives. `tests/unit/test_aw_whole.py` raises in each of these at each point where Python runs a
+handler, one point a call (`tests/unit/raises.py`), and holds that nothing is left held, the mask and the handlers put
+back, and the raise come out; `tests/unit/test_aw_attached.py` holds it at a pseudo-terminal with, for each lock, a
+stand-in whose `__enter__` takes it and then sends the second Ctrl-C, with a SIGTERM in the drive's clean of a loop
+left marked running, and with an `Abandoned` out of each step of the close before the record.
 
 `tests/unit/test_aw_attached.py` holds it, with runs in child processes whose bodies start four stand-in Ansible
 children (one that ends on SIGINT, one that ignores it, one with a grandchild in a session of its own, one that records

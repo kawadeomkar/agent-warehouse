@@ -343,12 +343,35 @@ if way == "uncleaned-twice":
     unmark = attached._Ladder._unmark
 
     def term_then_unmark(self):
-        if sys._getframe(1).f_code.co_name == "_drive" and not (folder / "termed").exists():
+        stale = self.loop.is_running() and sys._getframe(1).f_code.co_name == "_drive"
+        if stale and not (folder / "termed").exists():
             mark(folder / "termed", repr(time.time()))
             signal.raise_signal(signal.SIGTERM)
         unmark(self)
 
     attached._Ladder._unmark = term_then_unmark
+if way == "stale-close":
+    # The loop marked running as C45's skipped cleanup leaves it, found by the close whatever left it there.
+    close_loop = attached._Ladder._close_loop
+
+    def stale_then_close(self):
+        self.loop._run_forever_setup()
+        mark(folder / "late", repr(time.time()))
+        close_loop(self)
+
+    attached._Ladder._close_loop = stale_then_close
+if way.startswith("late-"):
+    # An end at once raised out of a step of the run's close before its record, as a hold's kept Abandoned raises at
+    # the hold's end: the step done, then the raise.
+    step = {"late-unwatch": "_unwatch", "late-close": "_close_loop"}[way]
+    done = getattr(attached._Ladder, step)
+
+    def late(self):
+        done(self)
+        mark(folder / "late", repr(time.time()))
+        raise attached.Abandoned(signal.SIGINT)
+
+    setattr(attached._Ladder, step, late)
 if way.startswith("entry"):
     # A lock whose entry, once armed, takes the lock and then runs the ladder's handler of a second Ctrl-C there, as
     # CPython 3.14 runs a pending signal's after a C __enter__ returns and before the with's exit is armed
@@ -1928,6 +1951,29 @@ def test_a_second_end_at_once_in_the_drive_still_ends_the_run(home, jobs_dir, tm
     assert (tmp_path / "termed").is_file()
     assert process.returncode == -signal.SIGTERM, (tmp_path / "err").read_text()
     assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
+
+
+@pytest.mark.parametrize("way", ["late-unwatch", "late-close"])
+def test_an_end_at_once_in_the_close_still_records_the_run(way, home, jobs_dir, tmp_path) -> None:
+    # An Abandoned out of the close's end of the watch or of the loop's close, before the record: the other step still
+    # runs, and the run still records its end and exits with the status its outcome gives (Ctrl-C twice, 130).
+    with _run(home, tmp_path, jobs_dir, way, 60) as (process, said):
+        _send(process, (signal.SIGINT, signal.SIGINT), tmp_path / "err")
+        process.wait(timeout=90)
+    assert (tmp_path / "late").is_file()
+    assert process.returncode == 130, (tmp_path / "err").read_text()
+    assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
+
+
+def test_a_loop_left_marked_running_at_the_close_is_still_closed(home, jobs_dir, tmp_path) -> None:
+    # Review 224's 2, in the close: a loop still marked running there is closed as its run_forever would have, so its
+    # close is not refused and the run still records its end.
+    with _run(home, tmp_path, jobs_dir, "stale-close", 60) as (process, said):
+        _send(process, (signal.SIGINT, signal.SIGINT), tmp_path / "err")
+        process.wait(timeout=90)
+    assert (tmp_path / "late").is_file()
+    assert process.returncode == 130, (tmp_path / "err").read_text()
+    assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
 
 
 # ---------------------------------------------------------------- a child meant to outlive the run ----
