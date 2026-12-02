@@ -57,10 +57,12 @@ bound and closed beside it there alone, which both refuse; a listener whose acce
 A test macOS fails for a cause not yet known is marked an expected failure there alone, its reason naming the card that
 finds the cause, strict where it failed in every run, so that a pass fails the mark, and narrowed with `raises=` to a
 subclass of `AssertionError` the test raises where it sees that failure, so that any other fails it; one macOS fails
-for a cause found and not yet fixed is marked the same way, its reason naming the card that fixes it. The test of a
-run at a pseudo-terminal that reaches the dispatch expects a failure on macOS in one outcome alone, not strictly: the
-run ended with its status and its terminal gave none of what it wrote, and the same run made once more then gave all of
-it. Two such runs in a row fail.
+for a cause found and not yet fixed is marked the same way, its reason naming the card that fixes it. The harness's
+reader of a pseudo-terminal (`harness._at_a_pseudo_terminal`) keeps its side of the terminal open, as a person's shell
+keeps theirs, until the run has ended and what the terminal holds is read: on macOS a terminal's last close throws away
+what its reader has not taken yet, where Linux keeps it for the reader, so a reader behind at the run's end once got
+none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds both: the reader behind at the end, and the last
+close on each system.
 
 `just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `docs/` and
 `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
