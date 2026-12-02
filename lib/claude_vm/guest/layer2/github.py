@@ -282,7 +282,7 @@ class Found:
         return any(GH_HELPER.match(line) for line in self.helpers)
 
 
-def _active(lines: tuple[str, ...]) -> Mapping[str, object]:
+def active(lines: tuple[str, ...]) -> Mapping[str, object]:
     """The active github.com account of gh's status JSON, or {}: anything else reads as signed out."""
     said = "\n".join(lines).strip()
     if not said.startswith("{"):
@@ -313,7 +313,7 @@ async def read(ctx: Context) -> Found:
     status = await ctx.run(list(STATUS), limits=QUICK)
     if not isinstance(status, runner.Done):
         raise Failed(f"gh auth status could not be read on the machine: {_failure(status)}")
-    account = _active(status.lines) if status.status == 0 else {}
+    account = active(status.lines) if status.status == 0 else {}
     read_state = {
         "status": status.status,
         "status_said": text.plain_text(status.said).strip(),

@@ -154,13 +154,24 @@ def _ctx(job, made, settings=None, cancelled=None, env=None) -> step.Context:
 
 def _attend(job, made, shown: list[str] | None = None, **over) -> signin.Signin | None:
     said = [] if shown is None else shown
-    return asyncio.run(signin.attend(_ctx(job, made, _settings(**over)), fleet={}, show=said.append))
+    return asyncio.run(signin.attend(_ctx(job, made, _settings(**over)), fleet={}, run=_Run(job), show=said.append))
 
 
 def _failed(job, made, shown: list[str] | None = None, **over) -> str:
     with pytest.raises(step.Failed) as failed:
         _attend(job, made, shown, **over)
     return str(failed.value)
+
+
+class _Run:
+    """What runs/ask.py asks through, of a run's Context: its job, its cancel flag and its events."""
+
+    def __init__(self, job: jobs.Job) -> None:
+        self.job = job
+        self.cancelled = threading.Event()
+
+    def emit(self, kind: str, machine: str | None, text: str, **data: object) -> jobs.Event:
+        return self.job.emit(kind, machine, text, **data)
 
 
 def _heard(job: jobs.Job) -> list[jobs.Event]:
@@ -322,7 +333,7 @@ def test_the_default_shows_the_code_only_on_an_attached_run_s_terminal(
     heard = _heard(run)
     monkeypatch.setattr(ask, "terminal", lambda: terminal)
     monkeypatch.setattr(sys, "stderr", err)
-    found = asyncio.run(signin.attend(_ctx(run, made), fleet={}))
+    found = asyncio.run(signin.attend(_ctx(run, made), fleet={}, run=_Run(run)))
     assert found is not None and found.state == "signed_in"
     assert (SHOWN in err.getvalue().splitlines()) is shows
     assert (DEVICE_CODE in err.getvalue()) is shows
@@ -331,7 +342,7 @@ def test_the_default_shows_the_code_only_on_an_attached_run_s_terminal(
 
 # A detached run that signs a machine in with attend's default show: its standard output and error its text log.
 DETACHED_RUN = r"""
-import asyncio, os, pickle, sys, threading
+import asyncio, os, pickle, sys, threading, types
 from pathlib import Path
 
 lib, jobs_dir, given = sys.argv[1:]
@@ -346,7 +357,8 @@ job = jobs.create(Path(jobs_dir), "login", "login alpha", None, ["alpha"], {"kin
 textlog.start(job, textlog.Logs(None), "login", False)
 detached.under_way(job)
 ctx = step.Context(job, made_target, identity, settings, dict(os.environ), threading.Event(), become_exe="sudo")
-print("ended", asyncio.run(github.attend(ctx, fleet={})).state, flush=True)
+run = types.SimpleNamespace(job=job, cancelled=ctx.cancelled, emit=job.emit)
+print("ended", asyncio.run(github.attend(ctx, fleet={}, run=run)).state, flush=True)
 """
 
 
@@ -383,7 +395,7 @@ def test_with_no_terminal_the_code_goes_to_the_clipboard_alone_under_login_deskt
     made, heard = reach(**({} if page is None else {"fake-page": page})), _heard(detached_job)
     env = {name: value for name, value in os.environ.items() if name != "BROWSER"}
     ctx = _ctx(detached_job, made, _settings(login_desktop=True), env=env)
-    assert asyncio.run(signin.attend(ctx, fleet={})).state == "signed_in"
+    assert asyncio.run(signin.attend(ctx, fleet={}, run=_Run(ctx.job))).state == "signed_in"
     assert _waits(heard) == [(ON_CLIPBOARD + (ELSEWHERE if page else "") + f" {FIRST}", PAGE), ("", None)]
     for _ in range(LEFT * 10):
         if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
@@ -560,7 +572,8 @@ def test_the_settings_are_held_before_the_machine_is_read(job, reach, over, said
 def test_the_page_opened_here_is_github_s_own_and_the_code_goes_to_the_clipboard(job, reach, desktop, page):
     made, shown = reach(**({} if page is None else {"fake-page": page})), []
     env = {name: value for name, value in os.environ.items() if name != "BROWSER"}
-    asyncio.run(signin.attend(_ctx(job, made, _settings(login_desktop=True), env=env), fleet={}, show=shown.append))
+    ctx = _ctx(job, made, _settings(login_desktop=True), env=env)
+    asyncio.run(signin.attend(ctx, fleet={}, run=_Run(job), show=shown.append))
     assert shown[0].startswith(f"alpha: enter the code {DEVICE_CODE} at {PAGE} and authorise GitHub CLI there{OPENS}.")
     assert (ELSEWHERE in shown[0]) is (page is not None)
     for _ in range(LEFT * 10):
@@ -584,7 +597,7 @@ def test_the_settings_read_are_its_rows():
 def test_with_login_desktop_off_nothing_is_opened_or_copied(job, reach, desktop):
     made, shown = reach(), []
     env = {name: value for name, value in os.environ.items() if name != "BROWSER"}
-    asyncio.run(signin.attend(_ctx(job, made, env=env), fleet={}, show=shown.append))
+    asyncio.run(signin.attend(_ctx(job, made, env=env), fleet={}, run=_Run(job), show=shown.append))
     assert shown == [SHOWN] and not desktop.exists()
 
 
@@ -598,7 +611,8 @@ def test_the_flow_ended_by_the_run_leaves_nothing_of_it_on_the_machine(job, reac
     cancelled = threading.Event()
 
     async def scenario():
-        task = asyncio.ensure_future(signin.attend(_ctx(job, made, cancelled=cancelled), fleet={}, show=shown.append))
+        ctx = _ctx(job, made, cancelled=cancelled)
+        task = asyncio.ensure_future(signin.attend(ctx, fleet={}, run=_Run(job), show=shown.append))
         for _ in range(LEFT * 10):
             if shown:
                 break
@@ -629,7 +643,7 @@ def test_the_flow_ended_by_the_run_leaves_nothing_of_it_on_the_machine(job, reac
 
 # A run that holds the device flow and is then killed: it says "shown" once the code is shown, then waits.
 KILLED_RUN = r"""
-import asyncio, os, pickle, sys, threading
+import asyncio, os, pickle, sys, threading, types
 from pathlib import Path
 
 lib, jobs_dir, given = sys.argv[1:]
@@ -641,7 +655,8 @@ from claude_vm.runs import job as jobs
 made_target, identity, settings = pickle.loads(Path(given).read_bytes())
 job = jobs.create(Path(jobs_dir), "login", "login alpha", None, ["alpha"], {"kind": "terminal"}, True)
 ctx = step.Context(job, made_target, identity, settings, dict(os.environ), threading.Event(), become_exe="sudo")
-asyncio.run(github.attend(ctx, fleet={}, show=lambda line: print("shown", flush=True)))
+run = types.SimpleNamespace(job=job, cancelled=ctx.cancelled, emit=job.emit)
+asyncio.run(github.attend(ctx, fleet={}, run=run, show=lambda line: print("shown", flush=True)))
 """
 
 
@@ -687,7 +702,7 @@ def test_signing_gh_out_of_the_device_flow_s_login_revokes_its_token_and_records
 def test_a_private_repository_is_cloned_after_the_device_flow(job, reach, api):
     made, heard = reach(), _heard(job)
     settings = clone_settings(api("pub-one", "secret:private"), login_desktop=False)
-    found = asyncio.run(signin.attend(_ctx(job, made, settings), fleet={}, show=lambda line: None))
+    found = asyncio.run(signin.attend(_ctx(job, made, settings), fleet={}, run=_Run(job), show=lambda line: None))
     assert found is not None and found.state == "signed_in"
     ran = asyncio.run(step.run_steps(_ctx(job, made, settings), [GitHubAuth(), Clones(python="python3")]))
     assert ran.outcome == "succeeded", ran
