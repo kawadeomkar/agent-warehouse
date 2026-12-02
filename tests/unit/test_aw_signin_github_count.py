@@ -4,20 +4,22 @@ device-flow block says, and the question asked before an eleventh (card F27; doc
 Every machine is F30's stand-in (tests/unit/aw_machine.py) with F38's gh (tests/unit/aw_signins.py), its login seeded
 as tests/molecule/fake_gh.sh's state: a token with gho_, the prefix of a device-flow login, is of kind oauth, one with
 ghp_ a token pasted by hand. The count reads gh's kind on every running machine at once through the probe, counts only
-the oauth ones, leaves a stopped machine out and names one it could not read; each sentence says GitHub's rule as
-documented and not observed. Eleven machines: the tenth sign-in started with one sentence more; the eleventh asked about
-at a pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), Enter its no, which starts nothing and leaves
-NEXT STEPS the two ways on, and a yes starting it; with no terminal, never started, github_login_auto_start or not.
+the oauth ones, leaves a stopped machine and the machine signing in out, and names one it could not read, a login
+GitHub could not be reached to check counted as one (card F45); each sentence says GitHub's rule as documented and not
+observed. Eleven machines: the tenth sign-in started with one sentence more; the eleventh asked about at a
+pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), Enter its no, which starts nothing and leaves NEXT
+STEPS the two ways on, the token's setting the method to auto under web, and a yes starting it; with no terminal, never
+started, github_login_auto_start or not.
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import pickle
 import sys
-import threading
 from pathlib import Path
 
 import harness
@@ -25,9 +27,10 @@ import pytest
 import test_aw_signin_github
 from aw_machine import target
 from harness import REPO
-from test_aw_signin_github import SIGNED_IN, _ctx, _heard, _logins, _reports, _settings, _waits
+from test_aw_signin_github import SIGNED_IN, _ctx, _heard, _logins, _reports, _Run, _settings, _waits
 
 from claude_vm.fleet import paths
+from claude_vm.guest.layer2 import github
 from claude_vm.guest.signin import github as signin
 from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
@@ -73,6 +76,11 @@ TWO_WAYS = (
     "aw login alpha --only github at a terminal, which asks first; or one token for every machine, aw vault"
     " github_token, then aw deploy alpha --tags github_projects"
 )
+WEB_WAYS = (
+    "aw login alpha --only github at a terminal, which asks first; or one token for every machine, aw vault"
+    " github_token, github_auth_method set to auto (web never uses a stored token), then aw deploy alpha --tags"
+    " github_projects"
+)
 SHOWN = (
     "alpha: enter the code {code} at https://github.com/login/device and authorise GitHub CLI there. This run waits"
     " for that: the wait ends by itself when the code expires, after fifteen minutes, and Ctrl-C ends the whole run."
@@ -115,8 +123,9 @@ def test_each_sentence_says_github_s_rule_as_documented_and_what_comes_at_the_te
 
 def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_device_flow_logins(job, reach, tmp_path):
     """Only a login of kind oauth counts: never a token pasted by hand, a signed-out gh or a login GitHub refused. A
-    stopped machine is left out and one whose gh could not be read, out of reach or too old to say, is named; no token
-    leaves its machine."""
+    stopped machine is left out and one whose gh could not be read, out of reach or too old to say, is named; so is one
+    whose login GitHub could not be reached to check, its kind unread, counted as one (F45); no token leaves its
+    machine."""
     machines = {
         "oauth1": target(reach("oauth1", **{"fake-token": _token("gho", 1)})),
         "oauth2": target(reach("oauth2", **{"fake-token": _token("gho", 2)})),
@@ -125,20 +134,23 @@ def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_devic
         "refused": target(reach("refused", **{"fake-token": _token("gho", 4), "fake-refused": ""})),
         "old": target(reach("old", **{"fake-token": _token("gho", 5), "fake-old": ""})),
         "gone": target(reach("gone", **{"fake-token": _token("gho", 6)}), known_hosts=tmp_path / "none"),
+        "unchecked": target(reach("unchecked", **{"fake-token": _token("gho", 7), "fake-unchecked": ""})),
         "stopped": None,
     }
     heard = _heard(job)
     found = asyncio.run(signin.count(job, machines, env=dict(os.environ)))
-    assert found == signin.Count(logins=2, read=5, unread=("gone", "old"), stopped=1)
+    assert found == signin.Count(
+        logins=2, read=5, unread=("gone", "old", "unchecked"), stopped=1, unchecked=("unchecked",)
+    )
     assert signin.counted(found) == (
-        "This is GitHub CLI sign-in 3 of the ten GitHub keeps: this run counted 2 device-flow logins on the 5 other"
-        " running machines of the fleet it could read (not gone, old, which it could not read), every account's and"
-        " every set of scopes' alike, with the 1 stopped machine and your own computers left out."
-        f" {DOCUMENTED}"
+        "This is GitHub CLI sign-in 4 of the ten GitHub keeps: this run counted 2 device-flow logins on the 5 other"
+        " running machines of the fleet it could read (not gone, old, which it could not read; not unchecked, where gh"
+        " holds a login GitHub could not be reached to check, each counted as one), every account's and every set of"
+        f" scopes' alike, with the 1 stopped machine and your own computers left out. {DOCUMENTED}"
     )
     said = json.dumps([[event.text, dict(event.data)] for event in heard])
     kept = "".join(path.read_text(errors="replace") for path in job.folder.rglob("*") if path.is_file())
-    assert [number for number in range(1, 7) if _token("gho", number)[4:] in said + kept] == []
+    assert [number for number in range(1, 8) if _token("gho", number)[4:] in said + kept] == []
 
 
 def test_the_fleet_counted_is_each_machine_s_name_and_target_or_none(job):
@@ -147,10 +159,17 @@ def test_the_fleet_counted_is_each_machine_s_name_and_target_or_none(job):
             asyncio.run(signin.count(job, fleet, env={}))
 
 
+def test_attend_takes_the_fleet_and_the_run_each_with_no_default():
+    """No caller starts a flow without the count, or turns the question past ten into a refusal by giving no run."""
+    held = inspect.signature(signin.attend).parameters
+    assert [held[name].default is inspect.Parameter.empty for name in ("fleet", "run")] == [True, True]
+
+
 def test_every_device_flow_block_says_the_count(job, reach):
-    fleet = {**_fleet(reach, 3), "stopped": None}
+    """The machine signing in, in the fleet given by its key or its name, is not one of the others counted."""
     made, heard, shown = reach(), _heard(job), []
-    found = asyncio.run(signin.attend(_ctx(job, made), fleet=fleet, show=shown.append))
+    fleet = {**_fleet(reach, 3), "stopped": None, "alpha": target(made), made.identity: target(made)}
+    found = asyncio.run(signin.attend(_ctx(job, made), fleet=fleet, run=_Run(job), show=shown.append))
     assert found is not None and found.state == "signed_in" and found.code is not None
     assert [line.replace(found.code.reveal(), "<code>") for line in shown] == [
         SHOWN.format(code="<code>", count=FOURTH)
@@ -174,41 +193,29 @@ def test_the_tenth_is_started_with_one_sentence_more_and_no_question(job, reach,
     assert len(_logins(made)) == 1
 
 
-class _Run:
-    """What runs/ask.py asks through, of a run's Context: its job, its cancel flag and its events."""
-
-    def __init__(self, job: jobs.Job) -> None:
-        self.job = job
-        self.cancelled = threading.Event()
-
-    def emit(self, kind: str, machine: str | None, text: str, **data: object) -> jobs.Event:
-        return self.job.emit(kind, machine, text, **data)
-
-
-@pytest.mark.parametrize("given", [True, False], ids=["a run with no terminal", "no run to ask through"])
-@pytest.mark.parametrize("auto", [True, False], ids=["auto start", "asked first"])
 def test_with_no_terminal_the_eleventh_is_never_started_and_next_steps_names_the_two_ways(
-    job, reach, monkeypatch, capsys, given, auto
+    job, reach, monkeypatch, capsys
 ):
     """With nobody to ask (an agent's job, a script, a detached run), the question's default, no, is the answer: gh is
     never started, and the machine's NEXT STEPS name the way on at a terminal and the token for every machine.
-    github_login_auto_start, which skips the question of whether to start at all, never skips this one."""
+    github_login_auto_start, which skips the question of whether to start at all, never skips this one: it is on."""
     fleet = _fleet(reach, 10)
     made, heard, shown = reach(), _heard(job), []
     monkeypatch.setattr(ask, "terminal", lambda: None)
-    ctx = _ctx(job, made, _settings(github_login_auto_start=auto))
-    run = _Run(job) if given else None
-    assert asyncio.run(signin.attend(ctx, fleet=fleet, run=run, show=shown.append)) is None
+    ctx = _ctx(job, made, _settings(github_login_auto_start=True))
+    assert asyncio.run(signin.attend(ctx, fleet=fleet, run=_Run(job), show=shown.append)) is None
     assert shown == [] and _logins(made) == []
     assert _reports(heard) == [NO_TERMINAL]
     assert _next(heard) == [("github", TWO_WAYS)]
-    steps = [event.text for event in heard if event.kind == "step"]
-    err = capsys.readouterr().err
-    if given:
-        assert steps == [f"{ASKED}: not asked, with no terminal: no"]
-        assert f"aw: not asked, with no terminal to ask at: {ASKED} - no" in err
-    else:
-        assert steps == [] and ASKED not in err
+    assert [event.text for event in heard if event.kind == "step"] == [f"{ASKED}: not asked, with no terminal: no"]
+    assert f"aw: not asked, with no terminal to ask at: {ASKED} - no" in capsys.readouterr().err
+
+
+def test_under_the_web_method_the_token_s_way_on_also_sets_the_method_to_auto(job, reach):
+    """web never uses a stored token, so the token alone would meet the device flow and this question again."""
+    made = reach()
+    assert signin.next_steps(github.wanted(_ctx(job, made))) == TWO_WAYS
+    assert signin.next_steps(github.wanted(_ctx(job, made, _settings(github_auth_method="web")))) == WEB_WAYS
 
 
 # A run at a pseudo-terminal, as a verb makes one, that signs alpha in with the fleet given: it writes down every event
@@ -256,10 +263,9 @@ sys.exit(runs.run(draft, body))
 """
 
 
-def _asked_at_a_terminal(reach, tmp_path: Path, keys: list[bytes]) -> tuple[str, str, list[dict]]:
-    """alpha's sign-in past ten device-flow logins at a pseudo-terminal of the test's own, keys typed at the menu:
-    how attend ended, what the terminal showed, and the run's events."""
-    fleet = _fleet(reach, 10)
+def _asked_at_a_terminal(reach, tmp_path: Path, keys: list[bytes], fleet: dict) -> tuple[str, str, list[dict]]:
+    """alpha's sign-in past ten device-flow logins on fleet at a pseudo-terminal of the test's own, keys typed at the
+    menu: how attend ended, what the terminal showed, and the run's events."""
     made = reach()
     given = tmp_path / "given.pickle"
     given.write_bytes(pickle.dumps((target(made), made.identity, _settings(), fleet)))
@@ -287,7 +293,9 @@ def _asked_at_a_terminal(reach, tmp_path: Path, keys: list[bytes]) -> tuple[str,
 
 
 def test_the_eleventh_is_asked_about_at_a_terminal_and_enter_is_no(home, reach, tmp_path):
-    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\r"])
+    """Ten device-flow logins, one GitHub could not be reached to check: the eleventh is asked about all the same."""
+    unchecked = target(reach("m10", **{"fake-token": _token("gho", 10), "fake-unchecked": ""}))
+    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\r"], {**_fleet(reach, 9), "m10": unchecked})
     assert ended == "none", shown
     assert "This is GitHub CLI sign-in 11 of the ten GitHub keeps" in shown and ASKED in shown
     assert f"{ASKED} no" in shown
@@ -299,7 +307,7 @@ def test_the_eleventh_is_asked_about_at_a_terminal_and_enter_is_no(home, reach, 
 
 
 def test_a_yes_at_the_terminal_starts_the_eleventh_and_its_block_says_what_github_will_do(home, reach, tmp_path):
-    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\x1b[A", b"\r"])
+    ended, shown, events = _asked_at_a_terminal(reach, tmp_path, [b"\x1b[A", b"\r"], _fleet(reach, 10))
     assert ended == "signed_in", shown
     assert f"{ASKED} yes" in shown
     waits = [event["text"] for event in events if event["kind"] == "waiting"]

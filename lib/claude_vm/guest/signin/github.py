@@ -10,7 +10,7 @@ import dataclasses
 import re
 import shutil
 import sys
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from typing import TYPE_CHECKING
 
 from claude_vm import text
@@ -64,8 +64,9 @@ DOCUMENTED = (
     " one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in an hour."
 )
 YES, NO = "y", "n"
-RUN_SET = {"host_flag": ""}
-TWO_WAYS = "{login} at a terminal, which asks first; or one token for every machine, {vault}, then {configure}"
+UNCHECKED = "unchecked"
+TWO_WAYS = "{login} at a terminal, which asks first; or one token for every machine, {vault},{auto} then {configure}"
+AUTO = " github_auth_method set to auto (web never uses a stored token),"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -83,17 +84,19 @@ class Signin:
 @dataclasses.dataclass(frozen=True)
 class Count:
     """The device-flow logins (gh's of kind oauth) this run read on the fleet's running machines, how many machines it
-    read, the running ones it could not read, by name, and how many it left out as stopped."""
+    read, the running ones it could not read, by name, how many it left out as stopped, and the unread ones whose gh
+    holds a login GitHub could not be reached to check, by name, each counted as one."""
 
     logins: int = 0
     read: int = 0
     unread: tuple[str, ...] = ()
     stopped: int = 0
+    unchecked: tuple[str, ...] = ()
 
     @property
     def number(self) -> int:
         """The number a device flow started now makes of GitHub's ten."""
-        return self.logins + 1
+        return self.logins + len(self.unchecked) + 1
 
 
 async def _kind(job: Job, target: runner.Target, env: Mapping[str, str]) -> str | None:
@@ -106,24 +109,34 @@ async def _kind(job: Job, target: runner.Target, env: Mapping[str, str]) -> str 
     status = part.get("status")
     if part["found"] and not (isinstance(status, dict) and status.get("rc") == 0):
         return None
-    return str(part.get("kind") or "none")
+    if part.get("kind") or not isinstance(status, dict):
+        return str(part.get("kind") or "none")
+    active = github.active(tuple(str(status.get("stdout") or "").splitlines()))
+    held = github.Found(True, state=str(active.get("state") or ""), error=str(active.get("error") or ""))
+    return UNCHECKED if held.held and not held.signed_in and not held.refused else "none"
 
 
-async def count(job: Job, fleet: Mapping[str, runner.Target | None], *, env: Mapping[str, str]) -> Count:
-    """The device-flow logins on fleet, each machine by its name with its Target where it runs and None where it is
-    stopped: gh's kind of login as the probe reads it (guest/states.py), every machine at once, its token never leaving
-    it; a machine whose gh state could not be read is named unread."""
+async def count(
+    job: Job, fleet: Mapping[str, runner.Target | None], *, env: Mapping[str, str], own: Collection[str] = ()
+) -> Count:
+    """The device-flow logins on fleet, but the names in own, each machine by its name with its Target where it runs and
+    None where it is stopped: gh's kind of login as the probe reads it (guest/states.py), every machine at once, its
+    token never leaving it; a machine whose gh state could not be read, or whose login GitHub could not be reached to
+    check, is named unread."""
     import asyncio
 
     if not isinstance(fleet, Mapping) or not all(
         isinstance(name, str) and (each is None or isinstance(each, runner.Target)) for name, each in fleet.items()
     ):
         raise runner.Refused("the fleet counted is each machine's name and its Target, or None where it is stopped")
-    running = {name: each for name, each in fleet.items() if each is not None}
-    kinds = await asyncio.gather(*(_kind(job, each, env) for each in running.values()))
-    unread = tuple(sorted(name for name, kind in zip(running, kinds, strict=True) if kind is None))
-    oauth = sum(1 for kind in kinds if kind == "oauth")
-    return Count(oauth, len(running) - len(unread), unread, len(fleet) - len(running))
+    others = {name: each for name, each in fleet.items() if name not in own}
+    running = {name: each for name, each in others.items() if each is not None}
+    gathered = await asyncio.gather(*(_kind(job, each, env) for each in running.values()))
+    kinds = dict(zip(running, gathered, strict=True))
+    unread = tuple(sorted(name for name, kind in kinds.items() if kind in (None, UNCHECKED)))
+    unchecked = tuple(sorted(name for name, kind in kinds.items() if kind == UNCHECKED))
+    oauth = sum(1 for kind in kinds.values() if kind == "oauth")
+    return Count(oauth, len(running) - len(unread), unread, len(others) - len(running), unchecked)
 
 
 def _many(number: int, what: str) -> str:
@@ -137,7 +150,14 @@ def counted(found: Count) -> str:
     where = "with no other running machine of the fleet read"
     if found.read:
         where = f"on the {_many(found.read, 'other running machine')} of the fleet it could read"
-    unread = f" (not {', '.join(found.unread)}, which it could not read)" if found.unread else ""
+    plain = [name for name in found.unread if name not in found.unchecked]
+    left = [f"not {', '.join(plain)}, which it could not read"] if plain else []
+    if found.unchecked:
+        left.append(
+            f"not {', '.join(found.unchecked)}, where gh holds a login GitHub could not be reached to check, each"
+            " counted as one"
+        )
+    unread = f" ({'; '.join(left)})" if left else ""
     stopped = f"the {_many(found.stopped, 'stopped machine')}" if found.stopped else "stopped machines"
     said = (
         f"This is GitHub CLI sign-in {found.number} of the ten GitHub keeps: this run counted {logins} {where}{unread},"
@@ -158,32 +178,31 @@ def question(want: github.Wanted, found: Count) -> str:
     return f"{want.name}: {counted(found)}\nStart GitHub CLI sign-in {found.number} on {want.name} anyway?"
 
 
-def next_steps(ctx: Context, want: github.Wanted) -> str:
-    """NEXT STEPS for a machine whose eleventh sign-in was not started: the two ways on."""
-    host = ctx.settings.get("host_flag", RUN_SET["host_flag"])
-    host = "" if host is None else str(host)
+def next_steps(want: github.Wanted) -> str:
+    """NEXT STEPS for a machine whose eleventh sign-in was not started: the two ways on, the token's with the method
+    set to auto where it is web, which never uses a stored token."""
     filled = {
-        "login": Line("login", {"names": [want.name], "only": "github"}, host_flag=host),
+        "login": want.login_command,
         "vault": Line("vault", {"name": github.SECRET}),
-        "configure": Line("deploy", {"names": [want.name], "tags": github.GitHubAuth.part}, host_flag=host),
+        "auto": AUTO if want.method == "web" else "",
+        "configure": want.configure_command,
     }
     return printer.said(TWO_WAYS, filled)
 
 
-async def _past_ten(ctx: Context, want: github.Wanted, found: Count, run: Run | None) -> bool:
+async def _past_ten(ctx: Context, want: github.Wanted, found: Count, run: Run) -> bool:
     from claude_vm.runs import ask
 
-    asked = run is not None and ask.terminal() is not None
-    if run is not None:
-        choices = (ask.Choice(YES, "yes"), ask.Choice(NO, "no"))
-        if await ask.ask(run, question(want, found), NO, choices, machine=ctx.machine) == YES:
-            return True
+    asked = ask.terminal() is not None
+    choices = (ask.Choice(YES, "yes"), ask.Choice(NO, "no"))
+    if await ask.ask(run, question(want, found), NO, choices, machine=ctx.machine) == YES:
+        return True
     why = "you answered no" if asked else "there was no terminal to ask at"
     said = (
         f"{want.name}: GitHub CLI sign-in {found.number} was not started, since {why}: GitHub would end one of the"
-        f" {_many(found.logins, 'device-flow login')} this run counted on the fleet's other machines. {DOCUMENTED}"
+        f" {_many(found.number - 1, 'device-flow login')} this run counted on the fleet's other machines. {DOCUMENTED}"
     )
-    _say(ctx, said, next_steps(ctx, want))
+    _say(ctx, said, next_steps(want))
     return False
 
 
@@ -392,13 +411,13 @@ async def attend(
     ctx: Context,
     *,
     fleet: Mapping[str, runner.Target | None],
-    run: Run | None = None,
+    run: Run,
     show: Callable[[str], None] | None = None,
 ) -> Signin | None:
-    """One device flow on ctx's machine where due() holds and, past GitHub's ten counted on fleet (count's, the other
-    machines), run's terminal says yes; else its report alone and None. show takes the one line that holds the code;
-    by default standard error where at_terminal holds. Signin's state is signed_in, or cancelled where the run stopped;
-    Failed where the settings are not held, gh starts no flow or the code was not approved."""
+    """One device flow on ctx's machine where due() holds and, past GitHub's ten counted on fleet (count's, ctx's own
+    machine left out by its key and its name), run's terminal says yes; else its report alone and None. show takes the
+    line with the code; by default standard error where at_terminal holds. Signin's state is signed_in, or cancelled
+    where the run stopped; Failed where the settings are not held, gh starts no flow or the code was not approved."""
     protocol, opens = _held(ctx)
     want = github.wanted(ctx)
     found = await github.read(ctx)
@@ -407,7 +426,7 @@ async def attend(
         return None
     if ctx.cancelled.is_set():
         return Signin(ctx.machine, "cancelled")
-    logins = await count(ctx.job, fleet, env=ctx.env)
+    logins = await count(ctx.job, fleet, env=ctx.env, own=(ctx.machine, want.name))
     if logins.number > TEN and not await _past_ten(ctx, want, logins, run):
         return None
     if ctx.cancelled.is_set():
