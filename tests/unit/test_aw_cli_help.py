@@ -25,7 +25,8 @@ second word in help.1's sentence. help and the reference import the standard lib
 among it, and aw help loads nothing of the engine. The reference gives a row for every verb but help, every option but
 a later card's and the words of each, and every option given before a verb but the hidden one, each held to a pattern
 with what a value may be in words and then the pattern as code, never split by a | nor shown with a backslash; and
-escapes a cell as tools/docs.py does.
+escapes a cell as tools/docs.py does. No sentence of the table, nor help's closing paragraph, names a file of today's
+checkout or takes the program that runs for a checkout, and one that names a checkout says its kind (H41).
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ from claude_vm.schema import check as checks
 from claude_vm.schema import printer, rules
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.printer import said
-from claude_vm.schema.words import BEFORE, EXITS, LINES, SET, VERBOSE, VERBS, Option, Words, placeholder
+from claude_vm.schema.words import BEFORE, EXITS, LINES, SET, VERBOSE, VERBS, Agent, Option, Words, placeholder
 
 MODULES = ("claude_vm.cli.help", "claude_vm.cli.reference")
 # Of the new engine's own, what help and the reference may load: schema/, and these.
@@ -677,3 +678,65 @@ def test_the_reference_escapes_a_cell_as_tools_docs_does() -> None:
     texts += ["<name> & a | b", "`<code> | x` <y>", "<code>a|b</code> [x](<y>) `` ` ``", " padded "]
     for text in texts:
         assert (reference.escape(text), reference.cell(text)) == (docs.escape(text), docs.cell(text)), text
+
+
+# ---------------------------------------------------------------- wherever aw runs ----
+
+# The files of today's checkout, which a fleet of the new engine has in neither kind: its settings', its vault's and its
+# hosts' files, and its folder of run logs.
+TODAYS_FILES = re.compile(r"\b(?:local|vault|hosts)\.yml\b|(?<![\w/])\.logs\b")
+# What says a checkout as one kind of two: a checkout, in a checkout, a checkout's.
+A_CHECKOUT = re.compile(r"\ba checkout\b", re.IGNORECASE)
+# What takes the program that runs for a checkout.
+THIS_CHECKOUT = re.compile(r"\bthis checkout\b", re.IGNORECASE)
+
+
+def _why_of(where: str, agent: Agent) -> dict[str, str]:
+    fates = agent.items() if isinstance(agent, dict) else [("", agent)]
+    return {f"{where} {tool}".rstrip() + " why": fate.why for tool, fate in fates if fate.why}
+
+
+def sentences() -> dict[str, str]:
+    """Every sentence of the table a person or an agent reads, by where it stands: each verb's doc, its words' help,
+    each option's help (--detach's and those given before any verb among them), every fate's why, the reason no tool
+    runs a verb, and help's closing paragraph."""
+    found = {f"closing {at}": sentence for at, sentence in enumerate(helps.CLOSING)}
+    for option in BEFORE:
+        found |= {f"--{option.long}": option.help or ""} | _why_of(f"--{option.long}", option.agent)
+    for name, verb in VERBS.items():
+        found[f"{name} doc"] = verb.doc
+        if isinstance(verb.tools, str):
+            found[f"{name} tools"] = verb.tools
+        if verb.words is not None:
+            found[f"{name} <{verb.words.name}>"] = verb.words.help
+            found |= _why_of(f"{name} <{verb.words.name}>", verb.words.agent)
+        for option in checks.options_of(verb):
+            where = f"{name} {helps.shown(option)}"
+            found |= {where: option.help or ""} | _why_of(where, option.agent)
+    return found
+
+
+def unsaid(text: str) -> list[str]:
+    """What text names that is one kind's alone and does not say so: a file of today's checkout, a checkout it takes
+    the program for, or a checkout named with no word of its kind."""
+    found = TODAYS_FILES.findall(text) + THIS_CHECKOUT.findall(text)
+    if re.search(r"checkout", text, re.IGNORECASE) and not A_CHECKOUT.search(text):
+        found.append("checkout")
+    return found
+
+
+def test_no_sentence_of_the_table_names_a_file_of_today_s_checkout_or_takes_the_program_for_a_checkout() -> None:
+    """X20a found the installed program's aw help in the checkout's words (H41): help says what a verb does wherever
+    aw runs, so a sentence is said of the fleet (its settings, its vault, its jobs' logs), and one true of a checkout
+    alone says so, in a checkout, beside the installed program's own words where they differ."""
+    every = sentences()
+    named = {"init doc", "logs doc", "mcp --any-branch", "settings --value <value>", "deploy --detach why"}
+    named |= {"settings --value <value> settings why", "help tools", "--attended why"}
+    assert named <= every.keys(), sorted(every)
+    found = {where: unsaid(text) for where, text in every.items() if unsaid(text)}
+    assert not found, found
+    assert unsaid("Set up this checkout") == ["this checkout", "checkout"]
+    assert unsaid("its checkout brought") == ["checkout"]
+    listed = ["local.yml", "vault.yml", "hosts.yml", ".logs"]
+    assert unsaid("in local.yml, or vault.yml, hosts.yml and .logs/") == listed
+    assert unsaid("refused in a checkout, for its host.yml") == []
