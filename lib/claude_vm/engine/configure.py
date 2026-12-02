@@ -218,6 +218,11 @@ def joined(target: fleet.Target, seen: bool) -> tuple[str, ...]:
     return tuple(dict.fromkeys((*marks, *(mark for change in plan.marks for mark in change.add))))
 
 
+def kept_joined(now: record.Record, vpns: Sequence[str]) -> tuple[str, ...]:
+    """The VPNs now's record names with vpns, joined's, added after its own: the record's join field."""
+    return tuple(dict.fromkeys((*now.joined, *vpns)))
+
+
 def stage_after(ran: Sequence[str]) -> str | None:
     """The stage a VM's record takes once a configure ran the parts ran: finished where it ran every one of today's six
     parts in that one configure, else None, the stage left as it is."""
@@ -728,7 +733,7 @@ class Configuring:
             if now is None:
                 return None
             # The converged digest stays empty, and so unwritten: F28 makes one.
-            kept = tuple(dict.fromkeys((*now.joined, *vpns)))
+            kept = kept_joined(now, vpns)
             if (now.stage, now.keyed, now.joined) == (stage, True, kept):
                 return None
             return dataclasses.replace(now, stage=stage, keyed=True, joined=kept)

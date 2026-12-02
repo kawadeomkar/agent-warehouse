@@ -1265,11 +1265,10 @@ machine not reached. `aw login` with no name reads every machine the pool holds 
 fails a machine it could not reach or whose read broke ("could not read how it is signed in"); it takes no lock (16.8).
 A provider is `Provider`'s shape, made by `providers(only, host=..., route=...)` with the run's host and route, its
 `name` the value of `--only` and its NEXT STEPS matter: `state(target)`, `wanted(target, facts)`, `attend(target)` and
-`after(targets)`, where a `Target` carries the machine's step Context and its `fleet.Target` (`vm`: record and VMID);
-`--only tailscale` is refused, naming card G12b, until it adds its own. Claude's state
-is `claude auth status` and settings.json as Remote Control's step reads them (`auth`, `in_the_way`): not installed,
-with the line that installs it; signed out, wanted unless the vault's Anthropic API key makes it needless; signed in,
-said with the account and whether Remote Control can use it. Its `attend` is `guest/signin/claude.py`'s `start` and
+`after(targets)`, where a `Target` carries the machine's step Context and its `fleet.Target` (`vm`: record and VMID).
+Claude's state is `claude auth status` and settings.json as Remote Control's step reads them (`auth`, `in_the_way`): not
+installed, with the line that installs it; signed out, wanted unless the vault's Anthropic API key makes it needless; signed
+in, said with the account and whether Remote Control can use it. Its `attend` is `guest/signin/claude.py`'s `start` and
 `attend` (16.10). GitHub's (`signin_github.py`, card G12a): its state is gh's as layer 2 reads and reports it
 (`guest/layer2/github.py`), a sign-in wanted where `guest/signin/github.py`'s `due` holds, its line then
 `aw login <name> --only github`. How the device flow goes on a machine is `decided` from that machine's facts alone, as
@@ -1288,8 +1287,19 @@ out where it runs; read once a run). A caller's `show` (`GitHub(host, route, sho
 (`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
 arrive in the same run with the token gh stored at the login; a failure is said with the
 `aw deploy <name> --tags github_projects` line that does it again, and raised inside `deploy` too. A machine signed in
-before the run is not cloned by `login`: configure clones it. Each named VM is held by `claims.stand_back` first, as
-above.
+before the run is not cloned by `login`: configure clones it.
+Tailscale's provider, `signin_tailscale.py` (card G12b), reads each machine on a step Context of
+its own without the store's `tailscale_auth_key`, which a sign-in never sends: its state is the join's report
+(`guest/layer2/tailscale.py`'s `read` and `reported`), wanted where the web login would sign the machine in
+(`guest/signin/tailscale.py`'s `possible`). Its `wanted` decides from that machine's facts: with `--only tailscale`
+the web login starts; after Claude's sign-in, never where that was skipped (said, with the `aw login <name> --only
+tailscale` line, NEXT STEPS's in place of the report's where the machine is merely signed out), by itself where
+`tailscale_login_auto_start` is on, and where it is off asked first, Enter going where Claude's signed the machine
+in and `y` alone elsewhere, nothing started where there is no terminal to ask at. Its `attend` is
+`guest/signin/tailscale.py`'s (16.10); a login seen there, or a sign-in under way, is written to the VM's record as
+configure writes it (`configure.joined` and `kept_joined`, by `record.write` under its Owned), never read back from
+the machine, and a write that fails fails the machine with the `aw deploy <name> --tags tailscale` line that records
+it. No work follows it. Each named VM is held by `claims.stand_back` first, as above.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
