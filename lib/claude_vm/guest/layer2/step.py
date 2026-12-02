@@ -42,7 +42,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from claude_vm.guest import remote
 from claude_vm.schema.printer import said
@@ -82,17 +82,21 @@ class Cancelled(Protocol):
     def is_set(self) -> bool: ...
 
 
-class Step(Protocol):
-    """A step of layer 2: see the module's docstring."""
+class Step[S](Protocol):
+    """A step of layer 2, S its probe's state: see the module's docstring."""
 
     name: str
     part: str
 
-    async def probe(self, ctx: Context) -> object: ...
+    async def probe(self, ctx: Context) -> S: ...
 
-    async def apply(self, ctx: Context, state: object) -> bool: ...
+    async def apply(self, ctx: Context, state: S) -> bool: ...
 
-    def difference(self, state: object) -> Difference | None: ...
+    def difference(self, state: S) -> Difference | None: ...
+
+
+# §16.10
+type AnyStep = Step[Any]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -184,7 +188,7 @@ class Checked:
 VERDICTS = ("would change", "would not change", "would apply", "not evaluated")
 
 
-async def check_steps(ctx: Context, steps: Sequence[Step]) -> tuple[Checked, ...]:
+async def check_steps(ctx: Context, steps: Sequence[AnyStep]) -> tuple[Checked, ...]:
     """steps answered on ctx's machine from their probes and differences, none applied: see the module's docstring."""
     made = []
     for step in _held(steps):
@@ -217,7 +221,7 @@ class Ran:
     why: str = ""
 
 
-def _held(steps: object) -> tuple[Step, ...]:
+def _held(steps: object) -> tuple[AnyStep, ...]:
     """steps as run_steps takes them: a sequence of steps, each named as a step is and of a part of a configure, no
     name twice."""
     if isinstance(steps, (str, bytes)) or not isinstance(steps, Sequence):
@@ -235,14 +239,14 @@ def _held(steps: object) -> tuple[Step, ...]:
     return tuple(steps)
 
 
-def _event(ctx: Context, step: Step, **data: object) -> None:
+def _event(ctx: Context, step: AnyStep, **data: object) -> None:
     extra: dict[str, object] = {"part": step.part, **data}
     if ctx.stage is not None:
         extra["stage"] = ctx.stage
     ctx.emit("step", step.name, **extra)
 
 
-async def run_steps(ctx: Context, steps: Sequence[Step]) -> Ran:
+async def run_steps(ctx: Context, steps: Sequence[AnyStep]) -> Ran:
     """steps run on ctx's machine in their order, each probed and applied, the first that fails stopping the machine:
     see the module's docstring."""
     held = _held(steps)

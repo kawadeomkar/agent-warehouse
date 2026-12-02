@@ -193,7 +193,7 @@ def first_use(job: Job, target: runner.Target) -> runner.Target:
     directory (rundir.made), never by its address; target as it is where a key is filed. What a changing verb's first
     connection to a machine calls, and status, which takes no key, never. The caller files the key it took
     (hostkeys.taken, then hostkeys.file), and only then makes sure of the machine's master (ensure)."""
-    if not isinstance(target, runner.Target) or target.is_host or target.first_use:
+    if not isinstance(target, runner.Target) or target.is_host or target.first_use or target.known_hosts is None:
         raise runner.Refused("a first use is decided for a machine's Target that checks the product's known-hosts file")
     if hostkeys.kept(target.known_hosts, str(target.identity)):
         return target
@@ -254,7 +254,7 @@ class Connections:
 
     # ------------------------------------------------------------ the route ----
 
-    async def route(self, setting: str, host: runner.Target, *, jump: str = "", name: str = "") -> dict:
+    async def route(self, setting: str, host: runner.Target, *, jump: str = "", name: str = "") -> dict[str, object]:
         """The run's route to host's machines, `{route, setting, hop, policy, addresses}` as route.py's callers keep
         it: route.hop_settings of the Proxmox host's own Target - its account, or the account `jump` (vm_ssh_jump)
         names, its port, key and ssh, its socket in the shared directory, labelled with the host's `name` - and
@@ -275,9 +275,17 @@ class Connections:
             raise runner.Refused(f"vm_ssh_route is one of {', '.join(route.ROUTES)}, not {setting!r}")
         return await asyncio.to_thread(self._settle, setting, host, jump, name)
 
-    def _settle(self, setting: str, host: runner.Target, jump: str, name: str) -> dict:
+    def _settle(self, setting: str, host: runner.Target, jump: str, name: str) -> dict[str, object]:
         # The hop's host key is the Proxmox host's own, taken at first use into the person's own known_hosts.
-        none = {"route": "direct", "setting": setting, "hop": {}, "policy": runner._policy(host), "addresses": []}
+        no_hop: dict[str, object] = {}
+        no_addresses: list[str] = []
+        none: dict[str, object] = {
+            "route": "direct",
+            "setting": setting,
+            "hop": no_hop,
+            "policy": runner._policy(host),
+            "addresses": no_addresses,
+        }
         if setting == "direct":
             return none
         try:
@@ -346,7 +354,7 @@ class Connections:
             raise runner.Refused(f"the hop's socket lives in the run's one control directory, {self.control_dir}")
         return await asyncio.to_thread(route.hop_stop, dict(hop), str(settled["policy"]), process_group=OWN_GROUP)
 
-    async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> dict:
+    async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> dict[str, object]:
         """One forward of its own through the hop to target's address at its port, as route.hop_forward makes it - a
         connection of its own (ControlPath=none), its standard input closed, at LogLevel=VERBOSE, under its hard limit -
         its ssh in a process group of its own and off the loop: what it says of the hop (route.forward_verdict's

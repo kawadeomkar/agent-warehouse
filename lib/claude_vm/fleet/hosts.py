@@ -54,6 +54,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from claude_vm import store
 from claude_vm.fleet import files as fleet_files
@@ -327,11 +328,12 @@ def _digest(host: bytes | None, anchor: bytes | None) -> str:
     return made.hexdigest()
 
 
-def _host_file(raw: dict, lines: Mapping[tuple[str, ...], int], path: Path, name: str) -> HostFile:
+def _host_file(raw: dict[object, object], lines: Mapping[tuple[str, ...], int], path: Path, name: str) -> HostFile:
     """host.yml's mapping, read from path, each field held to what it takes: the HostFile it is. Refused, by its path
     and line and the field's name, never its value, where it holds what it may not or lacks what it must give."""
     settings = {row.name for row in registry.rows()}
-    kept: dict[str, object] = {}
+    # test: tests/unit/test_aw_fleet_hosts.py::test_each_field_s_reader_gives_the_type_host_file_holds_it_as
+    kept: dict[str, Any] = {}
     for key, value in raw.items():
         at = f"{path} line {lines.get((key,), 1) if isinstance(key, str) else 1}"
         if key not in FIELDS:
@@ -502,8 +504,27 @@ class Layout:
         folder = f"{HOSTS_REL}/{name}"
         first = self.folders() == [name]
 
-        def unusable(problem: str, **known) -> model.Host:
-            return model.Host(name=name, folder=folder, first=first, problem=problem, **known)
+        def unusable(
+            problem: str,
+            *,
+            address: str | None = None,
+            local: dict[str, object] | None = None,
+            incomplete: bool = False,
+        ) -> model.Host:
+            if address is None:
+                return model.Host(name=name, folder=folder, first=first, problem=problem)
+            if local is None:
+                return model.Host(name=name, folder=folder, first=first, problem=problem, kind=KIND, address=address)
+            return model.Host(
+                name=name,
+                folder=folder,
+                first=first,
+                kind=KIND,
+                address=address,
+                local=local,
+                problem=problem,
+                incomplete=incomplete,
+            )
 
         refusal = model.name_refusal(name)
         if refusal:
@@ -517,25 +538,25 @@ class Layout:
         try:
             self.anchor(name, fields)
         except Refused as refused:
-            return unusable(str(refused), kind=KIND, address=fields.address)
+            return unusable(str(refused), address=fields.address)
         try:
             own = overrides.read(self.home, name, environ=self.environ).host
             values = overrides.resolve(self.home, name, environ=self.environ)
         except (overrides.Refused, paths.Refused) as error:
-            return unusable(str(error), kind=KIND, address=fields.address)
+            return unusable(str(error), address=fields.address)
         local = {row.name: values[row.name].value for row in registry.rows() if row.scope == "host"}
-        known = {"kind": KIND, "address": fields.address, "local": local}
-        settings = {} if own is None else own.settings
+        settings: Mapping[str, object] = {} if own is None else own.settings
         missing = [setting for setting in KIND.always if settings.get(setting) in (None, "")]
         if missing:
             return unusable(
                 f"{self.hosts_dir / name / overrides.SETTINGS} does not set {', '.join(missing)}, which each host sets"
                 " for itself:"
                 f" {_init(name)} writes {_them(missing)}",
+                address=fields.address,
+                local=local,
                 incomplete=True,
-                **known,
             )
-        return model.Host(name=name, folder=folder, first=first, **known)
+        return unusable("", address=fields.address, local=local)
 
     def every(self) -> list[model.Host]:
         """Every host, by its folder's name."""
@@ -589,7 +610,7 @@ class Layout:
             if (host is None or other.name != host.name) and not model.name_refusal(other.name)
         )
 
-    def defaults(self) -> dict:
+    def defaults(self) -> dict[str, object]:
         """The table's defaults of the rows of scope host, each a copy: what a host's setting is where nothing sets
         it."""
         return {
@@ -766,13 +787,13 @@ def _commit(folder: Path, kind_now: bool, text: str | None, pem: str | None | _U
 
 
 def _target(
-    raw: dict,
-    change: Callable[[dict], None] | None,
+    raw: dict[object, object],
+    change: Callable[[dict[object, object]], None] | None,
     held: Anchor | None | _Unchanged,
     anchor_now: str | None,
     path: Path,
     name: str,
-) -> tuple[dict, str | None, HostFile]:
+) -> tuple[dict[object, object], str | None, HostFile]:
     """What host.yml and the anchor become: host.yml's mapping once change and the anchor's kind and fingerprint are in
     it, the anchor's text, and the HostFile the reader will take it for. Refused, with nothing written, where change
     touches the anchor's kind or fingerprint, or the reader would refuse what would be written."""
@@ -805,7 +826,7 @@ def write(
     name: str,
     expect: str,
     *,
-    change: Callable[[dict], None] | None = None,
+    change: Callable[[dict[object, object]], None] | None = None,
     anchor: Anchor | None | _Unchanged = UNCHANGED,
 ) -> str:
     """Write the host called name's host.yml, and its anchor: the one writer of both. change edits host.yml's mapping

@@ -16,6 +16,7 @@ import ast
 import hashlib
 import re
 from pathlib import Path
+from typing import get_args, get_type_hints
 
 import pytest
 import yaml
@@ -436,6 +437,16 @@ def test_each_field_of_host_yml_is_held_and_its_value_never_said(home, field: st
     assert f"{folder / 'host.yml'} line" in refused and words in refused and ODD not in refused, refused
 
 
+def test_each_field_s_reader_gives_the_type_host_file_holds_it_as() -> None:
+    """HostFile is made from the fields each HELD reader gave, keyed by the field's name, which no type says: so each
+    reader's return is the type of its field, one reader a field."""
+    fields = get_type_hints(hosts.HostFile)
+    assert set(hosts.HELD) == set(fields) == set(hosts.FIELDS), set(hosts.HELD) ^ set(fields)
+    for name, reader in hosts.HELD.items():
+        given = get_type_hints(reader)["return"]
+        assert given == fields[name] or given in get_args(fields[name]), (name, given, fields[name])
+
+
 @pytest.mark.parametrize(
     ("text", "words"),
     [
@@ -696,7 +707,7 @@ def test_no_module_of_the_new_engine_reads_a_host_s_today_s_files() -> None:
 
 
 def test_an_aw_run_loads_neither_today_s_layout_nor_its_vault_reader() -> None:
-    # hosts/choose.py names today's Layout for its annotations alone, and the adapter gives its rules a layout of its
+    # hosts/choose.py names a Layout protocol for its annotations alone, and the adapter gives its rules a layout of its
     # own: an import of the hosts adapter, as an aw run's, in a fresh interpreter loads neither hosts/layout.py nor the
     # vault reader it imports, which the new road never reads.
     loaded = _python(
