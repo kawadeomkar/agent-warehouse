@@ -1013,7 +1013,10 @@ with no terminal: in a session of its own (so `/dev/tty` fails at once), out of 
 keeper forked away from it, which the system then holds, starts the command, waits for it and hands its status back on
 a pipe), on pipes the stand-in holds, with that home, its `bin/` first on `PATH` and the test's own failing stand-ins
 next, and nothing else of the test's environment; its standard input is copied to the command's whole, and the
-command's output and error to its own until both end. So the end of the local `ssh`, the runner's, a kill, or an
+command's output and error to its own until both end, whatever ends its caller hands it: one it left nonblocking, or
+one socket for input and output, as an `rsync` hands its `-e` command, is waited on where it would block, as `ssh`
+polls its own, so an input with nothing in it yet is no end of it, and the hand-off's `rsync` reaches a stand-in as a
+VM (`tests/unit/test_aw_machine.py`). So the end of the local `ssh`, the runner's, a kill, or an
 attached run's own at a Ctrl-C, a `SIGTERM` or its settling, which reach everything under the run and nothing of a VM's,
 closes the command's input, output and error and sends it nothing: a command that never reads or writes them goes on,
 as on a VM (experiment X26), and only a wrapper that ends the command's group at its input's end leaves nothing; a

@@ -8,24 +8,26 @@ machine's identity at another's address is refused as ssh refuses it, as is one 
 files the key as ssh does, a machine's under its identity in its scratch file and the Proxmox host's under its address
 in the test's own known-hosts file; words whose first StrictHostKeyChecking is neither yes nor accept-new, or whose
 first BatchMode is not yes, another account, a known-hosts file of this computer's own ~/.ssh and a sudo named by its
-path are refused, and nothing runs; standard input arrives whole, and a held child reads a line sent later; a command
-runs in a session of its own out of its ssh's process tree, as sshd runs one with no terminal, so that one that ignores
-its input's end outlives its ended ssh and an attached run's Ctrl-C and SIGTERM, one that reads it ends there, X26's
-wrapper leaves nothing, and its kill -TERM 0 reaches its own session alone, while an ssh a signal ends exits 255, as
-ssh does, and the kit ends what a test left once it ends; the home's .bashrc, where it has one, is read before the
-command, as bash run by sshd reads it; a machine's command has no terminal, its own HOME, its bin/ first on PATH (its
-python3 the test's own Python) and the test's own failing stand-ins next, and nothing else of the test's environment,
-and calls.log keeps the names of the variables it was started with, never their values; a sudo that asks receives the
-password only after -n was refused for want of one, takes each line after a wrong one as a further attempt, up to sudo's
-three, and keeps it nowhere but as a digest; under sudo a command has sudo's HOME and secure_path whatever the caller's,
-and sudo's options; -O check and -O stop answer as a live master would, and a forward is recorded and never opened; ssh
--G is answered by this computer's own ssh with the test's own configuration; a hop answers its control commands from its
-socket's file, opens its master in its login's mode and forwards in its forward's; and a machine behind a ProxyCommand
-is reached only where the proxy reaches its sshd. A machine's home and system files are made as today's stand-in VMs
-make theirs (tests/unit/test_status_vms.py's `_vms`, case by case); planted makes the Proxmox fake's VM report the
-machine's address and identity; and a play of one task over the local connection touches only its machine's directory.
-The rules with a test of their own: no test_aw_*.py file writes an ssh stand-in of its own, or hands the runner an ssh
-of its own, but the SSH layer's own tests and the guard's, each named with why.
+path are refused, and nothing runs; standard input arrives whole, and a held child reads a line sent later, whatever
+ends the caller hands the stand-in, nonblocking or one socket for input and output, as an rsync hands its -e command, so
+rsync reaches a machine through it as through ssh; a command runs in a session of its own out of its ssh's process tree,
+as sshd runs one with no terminal, so that one that ignores its input's end outlives its ended ssh and an attached run's
+Ctrl-C and SIGTERM, one that reads it ends there, X26's wrapper leaves nothing, and its kill -TERM 0 reaches its own
+session alone, while an ssh a signal ends exits 255, as ssh does, and the kit ends what a test left once it ends; the
+home's .bashrc, where it has one, is read before the command, as bash run by sshd reads it; a machine's command has no
+terminal, its own HOME, its bin/ first on PATH (its python3 the test's own Python) and the test's own failing stand-ins
+next, and nothing else of the test's environment, and calls.log keeps the names of the variables it was started with,
+never their values; a sudo that asks receives the password only after -n was refused for want of one, takes each line
+after a wrong one as a further attempt, up to sudo's three, and keeps it nowhere but as a digest; under sudo a command
+has sudo's HOME and secure_path whatever the caller's, and sudo's options; -O check and -O stop answer as a live master
+would, and a forward is recorded and never opened; ssh -G is answered by this computer's own ssh with the test's own
+configuration; a hop answers its control commands from its socket's file, opens its master in its login's mode and
+forwards in its forward's; and a machine behind a ProxyCommand is reached only where the proxy reaches its sshd. A
+machine's home and system files are made as today's stand-in VMs make theirs (tests/unit/test_status_vms.py's `_vms`,
+case by case); planted makes the Proxmox fake's VM report the machine's address and identity; and a play of one task
+over the local connection touches only its machine's directory. The rules with a test of their own: no test_aw_*.py file
+writes an ssh stand-in of its own, or hands the runner an ssh of its own, but the SSH layer's own tests and the guard's,
+each named with why.
 """
 
 from __future__ import annotations
@@ -34,15 +36,19 @@ import ast
 import asyncio
 import base64
 import dataclasses
+import functools
 import hmac
 import json
 import os
 import pwd
+import select
+import shlex
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -542,6 +548,150 @@ def test_standard_input_arrives_whole_and_a_held_child_reads_a_line_sent_later(t
         return first, await child.result()
 
     assert asyncio.run(held()) == ("ready", runner.Done(0, ("ready", "got a line sent once the child spoke"), ""))
+
+
+def _read_to_end(fd: int, seconds: float, enough: int, reached: threading.Event) -> bytes:
+    """What fd gives until its end or seconds have passed, reached set once enough bytes have come."""
+    got, deadline = b"", time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([fd], [], [], 0.5)
+        if not ready:
+            continue
+        data = os.read(fd, 65536)
+        if not data:
+            break
+        got += data
+        if len(got) >= enough:
+            reached.set()
+    return got
+
+
+@pytest.mark.parametrize("ends", ["one socket", "two pipes"])
+def test_input_and_output_ends_handed_nonblocking_are_relayed_whole_as_ssh_relays_them(two, ends) -> None:
+    """ssh polls whatever ends it is handed, so a caller's nonblocking ends, or one socket for its input and output (as
+    an rsync hands its -e command one), end nothing it relays: an input with nothing in it yet is no end of input. The
+    output is read only after half a second, so a relay that took its full output for an end has closed it by then;
+    the second half is sent only once the first has come back, so one that took its empty input for an end has
+    closed the command's input by then."""
+    alpha, _, folder = two
+    half = bytes(range(256)) * 4096
+    words = runner.argv(target(alpha), ["cat"])[1:]
+    if ends == "one socket":
+        ours, theirs = socket.socketpair()
+        given, sent, received = (theirs.fileno(), theirs.fileno()), ours.fileno(), ours.fileno()
+        finished, handed, kept = functools.partial(ours.shutdown, socket.SHUT_WR), [theirs.close], [ours.close]
+    else:
+        input_end, sent = os.pipe()
+        received, output_end = os.pipe()
+        given, finished = (input_end, output_end), functools.partial(os.close, sent)
+        handed, kept = [functools.partial(os.close, input_end), functools.partial(os.close, output_end)], []
+        kept.append(functools.partial(os.close, received))
+    for each in set(given):
+        os.set_blocking(each, False)
+    ssh = subprocess.Popen([str(folder / "ssh"), *words], stdin=given[0], stdout=given[1], stderr=subprocess.PIPE)
+    for close in handed:
+        close()
+    echoed, failed = threading.Event(), []
+
+    def send() -> None:
+        try:
+            _written(sent, half)
+            if echoed.wait(30):
+                time.sleep(0.2)
+                _written(sent, half)
+        except OSError as error:
+            failed.append(error)
+        finally:
+            finished()
+
+    sender = threading.Thread(target=send, daemon=True)
+    sender.start()
+    try:
+        time.sleep(0.5)
+        got = _read_to_end(received, 60, len(half), echoed)
+        ssh.wait(30)
+    finally:
+        if ssh.poll() is None:
+            ssh.kill()
+            ssh.wait()
+        sender.join(5)
+        for close in kept:
+            close()
+    said = ssh.stderr.read().decode(errors="replace") if ssh.stderr else ""
+    assert (ssh.returncode, len(got), got == half * 2, failed) == (0, 2 * len(half), True, []), (
+        f"handed {ends}, nonblocking, the stand-in gave back {len(got)} of {2 * len(half)} bytes, exit"
+        f" {ssh.returncode}, sending failed with {failed}, said {said!r}: its relay took an end it was handed with"
+        " nothing in it yet, or full, for the stream's end, which ssh, polling its ends, never does"
+    )
+    assert left(alpha) == []
+
+
+def _written(fd: int, data: bytes) -> None:
+    """data written whole to fd, which is blocking."""
+    while data:
+        data = data[os.write(fd, data) :]
+
+
+# What an rsync hands its -e command, recorded before the stand-in ssh runs, so that a failure says it: each of its
+# standard input, output and error's kind and whether it is nonblocking, and whether input and output are one.
+ENDS = r"""
+import json, os, stat, sys
+def kind(fd):
+    try:
+        mode = os.fstat(fd).st_mode
+    except OSError:
+        return "closed"
+    return "socket" if stat.S_ISSOCK(mode) else "pipe" if stat.S_ISFIFO(mode) else "other"
+facts = {str(fd): [kind(fd), "nonblocking" if kind(fd) != "closed" and not os.get_blocking(fd) else "blocking"]
+         for fd in (0, 1, 2)}
+same = kind(0) != "closed" and kind(1) != "closed"
+facts["one"] = same and (os.fstat(0).st_dev, os.fstat(0).st_ino) == (os.fstat(1).st_dev, os.fstat(1).st_ino)
+with open(sys.argv[1], "a") as out:
+    out.write(json.dumps(facts) + "\n")
+os.execvp("ssh", ["ssh", *sys.argv[2:]])
+"""
+
+
+def test_rsync_reaches_a_machine_through_the_stand_in_ssh_as_it_reaches_a_vm(two, tmp_path) -> None:
+    """The hand-off's and the carry's rsync (engine/handoff.py's), this computer's own at both ends, sends files into a
+    machine through the stand-in ssh as through ssh, whatever ends it hands its -e command (macOS's is openrsync)."""
+    alpha, *_ = two
+    source = tmp_path / "source"
+    (source / "nested").mkdir(parents=True)
+    (source / "small").write_text("a small file\n")
+    (source / "nested" / "large").write_bytes(os.urandom(4 * 1024 * 1024))
+    (source / "nested" / "left out").write_text("not named\n")
+    named = ["small", "nested/large"]
+    record = tmp_path / "ends.jsonl"
+    (tmp_path / "ends.py").write_text(ENDS)
+    ends = harness._executable(
+        tmp_path / "ends", f'#!/bin/sh\nexec "{sys.executable}" -I "{tmp_path / "ends.py"}" "{record}" "$@"\n'
+    )
+    at = target(alpha)
+    shell = shlex.join([str(ends), *runner.options(at), "-l", at.account, "-p", str(at.port), "--"])
+    mirror = alpha.home / "mirror"
+    argv = [
+        "rsync",
+        "-az",
+        "-r",
+        "--files-from=-",
+        "--itemize-changes",
+        "-e",
+        shell,
+        f"{source}/",
+        f"{at.address}:{mirror}/",
+    ]
+    version = subprocess.run(["rsync", "--version"], capture_output=True, text=True, timeout=30)
+    ran = subprocess.run(argv, input="\n".join(named), capture_output=True, text=True, timeout=120)
+    handed = record.read_text().strip() if record.exists() else "nothing recorded"
+    arrived = sorted(str(each.relative_to(mirror)) for each in mirror.rglob("*") if each.is_file())
+    assert (ran.returncode, arrived) == (0, sorted(named)), (
+        f"{version.stdout.splitlines()[:1]} through the stand-in ssh: exit {ran.returncode}, said {ran.stderr!r},"
+        f" {arrived} arrived; it handed its -e command {handed}"
+    )
+    for each in named:
+        assert (mirror / each).read_bytes() == (source / each).read_bytes(), each
+    assert left(alpha) == []
 
 
 def test_the_home_s_bashrc_is_read_before_the_command_as_bash_run_by_sshd_reads_it(two, made) -> None:
