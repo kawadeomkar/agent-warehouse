@@ -866,10 +866,11 @@ class _Ladder:
         task = self.loop.create_task(make())
         while True:
             try:
+                # test: tests/unit/test_aw_attached.py::test_a_second_end_at_once_in_the_drive_still_ends_the_run
+                self._unmark()
                 self.loop.run_until_complete(task)
                 return
             except (KeyboardInterrupt, SystemExit):
-                self._unmark()
                 if task.done():
                     task = self.loop.create_task(make())
 
@@ -944,7 +945,7 @@ class _Ladder:
         and asyncio's report of it goes to the loop's handler (_unsaid)."""
         import asyncio
 
-        # test: tests/unit/test_aw_attached.py::test_a_second_end_at_once_in_the_drive_still_ends_the_run
+        # test: tests/unit/test_aw_attached.py::test_a_loop_left_marked_running_at_the_close_is_still_closed
         self._unmark()
         with contextlib.suppress(Exception):
             closing = self.loop.create_task(self.loop.shutdown_asyncgens())
@@ -989,50 +990,49 @@ class _Ladder:
         unraisable = sys.unraisablehook
         sys.unraisablehook = _dropping(unraisable)
         try:
+            for signum in TAKEN:
+                # One ignored on the way in - nohup's SIGHUP, or SIGINT for a job a shell started with & - stays so.
+                if signal.getsignal(signum) != signal.SIG_IGN:
+                    previous[signum] = signal.signal(signum, self.signalled)
+            if mask is not None:
+                # runs.run held the signals off from before the job was made: one that came meanwhile is the
+                # handler's now, and from here every one is.
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            if limit:
+                # Counted on the loop's clock, the monotonic one, from here.
+                self.limit = limit
+                self.loop.call_later(limit, self._own, self.at_the_limit, "stop at the limit")
+            self._drive(self.until_done)
+            self._drive(self.settle)
+            self._left()
+        finally:
+            self.closing = True
             try:
-                for signum in TAKEN:
-                    # One ignored on the way in - nohup's SIGHUP, or SIGINT for a job a shell started with & - stays so.
-                    if signal.getsignal(signum) != signal.SIG_IGN:
-                        previous[signum] = signal.signal(signum, self.signalled)
-                if mask is not None:
-                    # runs.run held the signals off from before the job was made: one that came meanwhile is the
-                    # handler's now, and from here every one is.
-                    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-                if limit:
-                    # Counted on the loop's clock, the monotonic one, from here.
-                    self.limit = limit
-                    self.loop.call_later(limit, self._own, self.at_the_limit, "stop at the limit")
-                self._drive(self.until_done)
-                self._drive(self.settle)
-                self._left()
-            finally:
-                self.closing = True
-                try:
-                    # A call in a thread still waiting stops at its next look.
-                    self.ctx.stopping.set()
-                    # The loop's last runs, unheld: what of the body's runs there (a task left pending, a generator's
-                    # close) runs with no signal blocked, as everything it starts does, and a signal meanwhile is the
-                    # handler's at once, which from here only ends the tree and takes note of what to die of (closing).
+                # A call in a thread still waiting stops at its next look.
+                self.ctx.stopping.set()
+                # The loop's last runs, unheld: what of the body's runs there (a task left pending, a generator's
+                # close) runs with no signal blocked, as everything it starts does, and a signal meanwhile is the
+                # handler's at once, which from here only ends the tree and takes note of what to die of (closing).
+                # test: tests/unit/test_aw_attached.py::test_an_end_at_once_in_the_close_still_records_the_run
+                with contextlib.suppress(Abandoned):
                     self._unwatch()
+                with contextlib.suppress(Abandoned):
                     self._close_loop()
-                    # The record held as a read of the table is: a signal meanwhile, in whichever thread, is noted, then
-                    # handled once the record is written, which takes note of what to die of.
-                    with self._held():
-                        outcome, status, why, error = self.outcome()
-                        try:
-                            self._end(outcome, status, why)
-                        finally:
-                            # After the run's last words, which its end said (the summary, NEXT STEPS).
-                            _put_back(found, outcome == "cancelled" or self.interrupts > 0)
-                finally:
-                    # Then the handlers the run found are put back.
-                    for signum, handler in previous.items():
-                        # None: a handler no Python installed, which leaves its default to put back.
-                        signal.signal(signum, signal.SIG_DFL if handler is None else handler)
-                    sys.unraisablehook = unraisable
-        except Abandoned:
-            # test: tests/unit/test_aw_attached.py::test_a_second_end_at_once_in_the_drive_still_ends_the_run
-            pass
+                # The record held as a read of the table is: a signal meanwhile, in whichever thread, is noted, then
+                # handled once the record is written, which takes note of what to die of.
+                with self._held():
+                    outcome, status, why, error = self.outcome()
+                    try:
+                        self._end(outcome, status, why)
+                    finally:
+                        # After the run's last words, which its end said (the summary, NEXT STEPS).
+                        _put_back(found, outcome == "cancelled" or self.interrupts > 0)
+            finally:
+                # Then the handlers the run found are put back.
+                for signum, handler in previous.items():
+                    # None: a handler no Python installed, which leaves its default to put back.
+                    signal.signal(signum, signal.SIG_DFL if handler is None else handler)
+                sys.unraisablehook = unraisable
         if self.dies_of is not None:
             _die_of(self.dies_of)
             return 128 + self.dies_of
