@@ -17,8 +17,10 @@ settings:
 
 1. `AGENT_WAREHOUSE_VAULT_KEY_FILE`, the one override, for a script and for the agents' server: the path of a file
    that holds the key and nothing else, read and never run, even where its mode lets it run.
-2. `vault_key_command`, a command of the person's whose output is the key. Its place in the order is here; running it
-   is not built yet, so a run where it is set refuses, saying so, and never reads the file after it.
+2. `vault_key_command`, a command of the person's whose output is the key: run as an argument list, never through a
+   shell, at the run's terminal where it has one, in a group of its own that is the terminal's foreground, and with
+   none in a session of its own with standard input `/dev/null`; ended with everything it started at
+   `KEY_COMMAND_LIMIT` (`KEY_COMMAND_LIMIT_AT_A_TERMINAL` at one), its output read no further.
 3. The file `vault_key_file` names, `""` the default above.
 
 `ANSIBLE_VAULT_PASSWORD_FILE`, which opens today's ansible-vault file, is never read and is no refusal.
@@ -46,6 +48,11 @@ Every refusal is a `sealed.Refused`, so a caller catches the vault's and the key
 `status`. No refusal says the key, a value given where a path goes, or anything a file held. A run with nobody at the
 terminal opens the vault as one at a terminal does: nothing here reads the terminal or asks.
 
+**`rotate` seals the vault to a new key.** The new key is written beside the key file (`vault-key.new`, `O_EXCL`,
+0600), the vault sealed again to it under its short lock and renamed over the old, and then the new key's file over the
+key file; a run that finds the vault does not open with the key file and `vault-key.new` there opens it with that and
+finishes the rename. A key from the variable's file or a command is the person's to change, and is refused.
+
 **A process that holds the key dumps no core.** Before the key is looked for or a key made, `undumpable` sets this
 process's core limit to none, soft and hard, which its children inherit, and on Linux takes away its dumpable flag
 (`PR_SET_DUMPABLE`), since a `core_pattern` piped to a program is handed the core whatever the limit; where either
@@ -56,11 +63,13 @@ Standard library only at import, with fleet/ and the printer; `pyrage` is import
 
 from __future__ import annotations
 
+import contextlib
 import os
 import stat
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from claude_vm.fleet import files, paths, sealed
 from claude_vm.schema.printer import quoted, said
@@ -80,6 +89,21 @@ MOST = 1024
 # read it has every secret, and one who could write it could put a key of theirs in its place.
 OPEN_TO_OTHERS = 0o077
 PR_SET_DUMPABLE = 4
+KEY_COMMAND_LIMIT = 30.0
+KEY_COMMAND_LIMIT_AT_A_TERMINAL = 120.0
+STEP = 0.05
+LAST_LINE = 200
+NEW = ".new"
+NAMED = "the command vault_key_command names"
+ROTATE_VARIABLE = (
+    "error: {variable} names the file the vault's key is read from here, and a key named there is not changed from"
+    " here: unset it for {rotate}; nothing was changed"
+)
+ROTATE_COMMAND = (
+    "error: the vault's key comes from the command vault_key_command names, and is yours to change where that command"
+    " reads it: put the key it prints in {file} (vault_key_file) and take vault_key_command out of client.yml, then"
+    " {rotate} makes a new key there, which you put where your command reads it; nothing was changed"
+)
 NO_CORE = (
     "error: this process could not be kept from writing its memory to a core file ({why}), so the vault's key is not"
     " opened in it: nothing was read or made"
@@ -299,6 +323,185 @@ def _key(found: Source, data: bytes) -> Secret:
     return Secret(text)
 
 
+def _ended(status: int) -> str:
+    """How a command ended, as a sentence says it: its exit, or the signal that ended it by its name."""
+    if status >= 0:
+        return f"exit {status}"
+    import signal
+
+    try:
+        return f"ended by {signal.Signals(-status).name}"
+    except ValueError:
+        return f"ended by signal {-status}"
+
+
+def _last(err: bytes) -> str:
+    """The last line a command said on its standard error, made plain and one line, at most LAST_LINE characters."""
+    lines = [line for line in err.decode(errors="replace").splitlines() if line.strip()]
+    return one_line(plain_text(lines[-1]))[:LAST_LINE] if lines else ""
+
+
+def _failed(status: int, err: bytes | None) -> str:
+    """The sentence for a command that ended without a key: in its own last line where it said one with no terminal;
+    as a keyring's command that says nothing where it said nothing; its words above it at a terminal."""
+    if err is None:
+        return f"error: {NAMED} failed ({_ended(status)}), and what it said is above: nothing else is tried"
+    last = _last(err)
+    if last:
+        return f"error: {NAMED} failed ({_ended(status)}: {last}): nothing else is tried"
+    if status < 0:
+        return f"error: {NAMED} failed ({_ended(status)}): nothing else is tried"
+    return (
+        f"error: {NAMED} printed no key and ended with {_ended(status)}, saying nothing, as a keyring's command does"
+        " for an item it does not hold or a keyring locked with nobody to unlock it: nothing else is tried"
+    )
+
+
+def _gave_no_key(limit: float) -> str:
+    return (
+        f"error: {NAMED} gave no key within {limit:g} s, and was ended with everything it started: a command that waits"
+        " for a person has nobody to answer it here, and the key file vault_key_file names opens the vault with nobody"
+        " there; nothing else is tried"
+    )
+
+
+def _drained(fd: int) -> bytes:
+    """What fd holds now, read without waiting, up to its end or what is not written yet."""
+    import select
+
+    got = b""
+    while len(got) <= MOST * 4 and select.select([fd], [], [], 0)[0]:
+        more = os.read(fd, 4096)
+        if not more:
+            break
+        got += more
+    return got
+
+
+def _exited(pid: int) -> bool:
+    """Whether the child pid has ended, left unreaped, so that its pid still names its group until it is waited for."""
+    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+
+def _ran(words: Sequence[str]) -> bytes:
+    """What the command printed, once it ended with exit 0: run at the run's terminal (runs/ask.py's) or with none,
+    and ended with everything it started at the limit or on any raise. Failed, in one sentence, where it cannot be
+    run, fails, prints more than MOST, or gives no key within the limit."""
+    import select
+    import signal
+    import subprocess
+    import time
+
+    from claude_vm import proc
+    from claude_vm.runs import ask
+
+    tty = ask.terminal()
+    limit = KEY_COMMAND_LIMIT if tty is None else KEY_COMMAND_LIMIT_AT_A_TERMINAL
+    started = time.monotonic()
+    try:
+        process = subprocess.Popen(
+            list(words),
+            stdin=subprocess.DEVNULL if tty is None else tty,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if tty is None else None,
+            start_new_session=tty is None,
+            process_group=None if tty is None else 0,
+            preexec_fn=proc.unheld,
+        )
+    except OSError as error:
+        raise Failed(f"error: {NAMED} cannot be run ({_words(error)}): nothing else is tried") from None
+    assert process.stdout is not None
+    out_fd = process.stdout.fileno()
+    reading = [out_fd] if process.stderr is None else [out_fd, process.stderr.fileno()]
+    out, err = b"", b""
+    owner = os.getpgrp()
+    settings = None if tty is None else _settings(tty)
+    try:
+        if tty is not None:
+            _foreground(tty, process.pid)
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGCONT)
+        while out_fd in reading or not _exited(process.pid):
+            left = started + limit - time.monotonic()
+            if left <= 0:
+                raise Failed(_gave_no_key(limit))
+            if not reading:
+                time.sleep(min(left, STEP))
+                continue
+            for fd in select.select(reading, [], [], left if out_fd in reading else min(left, STEP))[0]:
+                more = os.read(fd, 4096)
+                if not more:
+                    reading.remove(fd)
+                elif fd == out_fd:
+                    out += more
+                else:
+                    err = (err + more)[-MOST * 4 :]
+            if len(out) > MOST:
+                raise Failed(f"error: {NAMED} printed more than {MOST} bytes, which no key is: nothing else is tried")
+        if reading:
+            err = (err + _drained(reading[0]))[-MOST * 4 :]
+    except BaseException:
+        proc.end(process.pid)
+        process.wait()
+        raise
+    finally:
+        if tty is not None:
+            _foreground(tty, owner, settings)
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+    status = process.wait()
+    if status != 0:
+        raise Failed(_failed(status, None if tty is not None else err))
+    return out
+
+
+def _settings(tty: int) -> list[Any] | None:
+    import termios
+
+    try:
+        return termios.tcgetattr(tty)
+    except termios.error:
+        return None
+
+
+def _foreground(tty: int, group: int, settings: list[Any] | None = None) -> None:
+    """group made the terminal's foreground, and settings put back where given, SIGTTOU blocked in this thread
+    meanwhile so that a process in the background may do both; a group gone already is let be."""
+    import signal
+    import termios
+
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+    try:
+        with contextlib.suppress(OSError):
+            os.tcsetpgrp(tty, group)
+        if settings is not None:
+            with contextlib.suppress(termios.error):
+                termios.tcsetattr(tty, termios.TCSANOW, settings)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
+def _from_command(found: Source) -> Secret:
+    """The key the command of found printed, one trailing newline taken off: Failed where it printed nothing, and
+    WrongKey, never saying what it printed, where that is no age key."""
+    data = _ran(found.words)
+    if data.endswith(b"\n"):
+        data = data[:-1]
+    if not data:
+        raise Failed(f"error: {NAMED} printed nothing, so there is no key: nothing else is tried")
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        text = ""
+    if not text or not _is_age_key(text):
+        raise WrongKey(
+            f"error: {NAMED} printed no age key, so it does not open the fleet's vault: it prints the key alone, one"
+            " line that starts AGE-SECRET-KEY-1; nothing else is tried"
+        )
+    return Secret(text)
+
+
 def _nothing(where: paths.Home, file: Path) -> str:
     """The first sentence: no place exists, and what would open the vault, by the key file vault_key_file names and
     never the variable, which is a script's and the agents' server's."""
@@ -353,24 +556,117 @@ def open(
         raise NoKey(_nothing(where, place(where, key_file, environ=env)))
     if found.place != FILE and not os.path.lexists(sealed.path(where)):
         raise NoVaultYet(_unmade(found, place(where, key_file, environ=env)))
-    if found.place == COMMAND:
-        raise Failed(
-            "error: vault_key_command names a command for the vault's key, and this version of the program runs none"
-            " yet: take it out of client.yml, and the key file is read; nothing else is tried"
-        )
-    key = _key(found, _read(found))
+    key = _from_command(found) if found.place == COMMAND else _key(found, _read(found))
     try:
         opened = sealed.read(where, key)
     except sealed.NotOpened:
-        raise WrongKey(
-            f"error: the key in {found.said()} does not open {_shown(sealed.path(where))}: it is another fleet's key,"
-            " or the vault was changed after it was written; nothing else is tried"
-        ) from None
+        finished = _finished(where, found) if found.place == FILE else None
+        if finished is None:
+            raise WrongKey(_opens_not(where, found)) from None
+        return finished
     if opened is None and found.place != FILE:
         # The vault went between the look above and the read: a key from elsewhere than the key file is given back
         # only for a vault it opened.
         raise NoVaultYet(_unmade(found, place(where, key_file, environ=env)))
     return key
+
+
+def _opens_not(where: paths.Home, found: Source) -> str:
+    whose = f"the key {found.said()} printed" if found.place == COMMAND else f"the key in {found.said()}"
+    return (
+        f"error: {whose} does not open {_shown(sealed.path(where))}: it is another fleet's key, or the vault was"
+        " changed after it was written; nothing else is tried"
+    )
+
+
+def _new(path: Path) -> Path:
+    """The new key's file of a rotation: beside the key file, by the file a link there names."""
+    real = Path(os.path.realpath(path))
+    return real.with_name(real.name + NEW)
+
+
+def _finished(where: paths.Home, found: Source) -> Secret | None:
+    """The key in the new key's file of a rotation cut short between its renames, once it opens the vault, its file
+    renamed over the key file under the vault's short lock; the key file's own where the rotation ended meanwhile.
+    None where neither opens it."""
+    assert found.path is not None
+    new = _new(found.path)
+    if not os.path.lexists(new):
+        return None
+    with sealed.held(where):
+        for each in (found, Source(FILE, new, default=True)):
+            try:
+                key = _key(each, _read(each))
+                sealed.read(where, key)
+            except Refused:
+                continue
+            if each is not found:
+                _renamed(new, found.path)
+            return key
+    return None
+
+
+def _renamed(new: Path, path: Path) -> None:
+    """new renamed over the file path names, through a link there, and the rename made to last."""
+    real = Path(os.path.realpath(path))
+    os.replace(new, real)
+    _synced(real.parent)
+
+
+def _opens(where: paths.Home, key: Secret) -> bool:
+    try:
+        sealed.read(where, key)
+    except Refused:
+        return False
+    return True
+
+
+def rotatable(
+    where: paths.Home,
+    *,
+    key_file: str | os.PathLike[str] | None,
+    key_command: Sequence[str],
+    environ: Mapping[str, str] | None = None,
+) -> None:
+    """Failed, in one sentence, where the key comes from the variable's file or a command: the person's to change where
+    it is read, never here. Reads and runs nothing."""
+    env = os.environ if environ is None else environ
+    rotating = Line("vault", {"rotate": True})
+    if env.get(VARIABLE, ""):
+        raise Failed(said(ROTATE_VARIABLE, {"variable": VARIABLE, "rotate": rotating}))
+    found = source(where, key_file=key_file, key_command=key_command, environ=env)
+    if found is not None and found.place == COMMAND:
+        raise Failed(said(ROTATE_COMMAND, {"file": _shown(place(where, key_file, environ=env)), "rotate": rotating}))
+
+
+def rotate(
+    where: paths.Home,
+    *,
+    key_file: str | os.PathLike[str] | None,
+    key_command: Sequence[str],
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """The vault sealed to a new key, made in the new key's file beside the key file and renamed over it once the new
+    vault is in place: the key file, which holds the new key. Refused where the key comes from the variable's file or
+    a command, where it does not open the vault, or where the vault cannot be sealed, the key file then as it was.
+    The caller holds the fleet's lock (runs/locks.py's exclusive)."""
+    env = os.environ if environ is None else environ
+    rotatable(where, key_file=key_file, key_command=key_command, environ=env)
+    found = source(where, key_file=key_file, key_command=key_command, environ=env)
+    key = open(where, key_file=key_file, key_command=key_command, environ=env)
+    assert found is not None and found.path is not None
+    path, new = found.path, _new(found.path)
+    with contextlib.suppress(OSError):
+        os.unlink(new)
+    new_key = make_key(new)
+    try:
+        sealed.reseal(where, key, new_key, then=lambda: _renamed(new, path))
+    except BaseException:
+        if _opens(where, key):
+            with contextlib.suppress(OSError):
+                os.unlink(new)
+        raise
+    return Path(os.path.realpath(path))
 
 
 def make_key(path: str | os.PathLike[str]) -> Secret:
