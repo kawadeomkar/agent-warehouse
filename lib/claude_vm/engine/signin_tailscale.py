@@ -34,7 +34,6 @@ ASK = (
 )
 GOES = {True: ("", "y", "yes"), False: ("y", "yes")}
 UNRECORDED = "{name} has had a Tailscale login, but its record could not say so: {why} {deploy} records it."
-UNRECORDED_READ = "its record could not say it has had a Tailscale login: {why}"
 
 
 def _line(line: Line) -> str:
@@ -70,7 +69,8 @@ class Tailscale:
     async def state(self, target: login.Target) -> login.State:
         """How target is on Tailscale, as the join reports it, nothing changed on it and nothing read where Tailscale is
         not chosen: wanted where the web login would sign it in (guest/signin/tailscale.py's possible). A login it finds
-        is written to the record where the run's read gave an Owned (a named run); step.Failed where that failed."""
+        is written to the record where the run's read gave an Owned (a named run); login.Failing, UNRECORDED said,
+        where that failed."""
         ctx = self.context(target)
         want = tailscale.wanted(ctx, keyless=True)
         if not want.chosen:
@@ -82,7 +82,7 @@ class Tailscale:
         if found.login_seen and target.vm.owned is not None:
             why = await self._record(target)
             if why:
-                raise step.Failed(UNRECORDED_READ.format(why=why))
+                raise login.Failing(self._unrecorded(target, why))
         self.read[target.key] = Read(found.no_login and not found.auth_url, left)
         return login.State(web.possible(found, want), said_, left)
 
@@ -130,10 +130,7 @@ class Tailscale:
         seen = await web.attend(ctx)
         why = await self._record(target) if seen else ""
         if why:
-            deploy = Line("deploy", {"names": [target.name], "tags": NAME}, host_flag=target.host_flag)
-            sentence = said(UNRECORDED, {"name": target.name, "why": why, "deploy": deploy})
-            report.say(target.ctx.job, target.key, NAME, sentence, _line(deploy))
-            return login.Ended(login.FAILED, sentence)
+            return login.Ended(login.FAILED, self._unrecorded(target, why))
         if ctx.cancelled.is_set():
             return login.Ended(login.STOPPED)
         return login.Ended(login.SIGNED_IN if seen else login.NOT_WANTED)
@@ -153,6 +150,13 @@ class Tailscale:
         except Exception as error:
             return login.full_stop(one_line(str(error), None) or type(error).__name__)
         return ""
+
+    def _unrecorded(self, target: login.Target, why: str) -> str:
+        """UNRECORDED, said with the deploy line that records the login: its sentence."""
+        deploy = Line("deploy", {"names": [target.name], "tags": NAME}, host_flag=target.host_flag)
+        sentence = said(UNRECORDED, {"name": target.name, "why": why, "deploy": deploy})
+        report.say(target.ctx.job, target.key, NAME, sentence, _line(deploy))
+        return sentence
 
     async def after(self, targets: Sequence[login.Target]) -> dict[str, str]:
         """No work follows a Tailscale sign-in: no failure, by key."""

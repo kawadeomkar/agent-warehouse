@@ -34,7 +34,7 @@ NO_ONE = (
 ANSWERED_NO = "{name}: GitHub's sign-in was skipped, as answered: {login} starts it."
 BROKE = "{name}: GitHub's sign-in failed: {why} {login} signs it in later."
 UNNAMED = "it runs with no name, and a machine is reached by its name, so it could not be read."
-ELSEWHERE = "a VM of {host}, another host of the fleet, whose gh this run does not read"
+ELSEWHERE = "{host} is another host of the fleet, and this run does not read the gh of its machines"
 UNLISTED = "{host} could not be read, so which of its machines run is not known: {why}"
 LATE = "{name} is signed in to GitHub, but configuring its repositories failed: {why} {deploy} does it again."
 

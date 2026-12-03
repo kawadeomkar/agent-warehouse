@@ -831,8 +831,8 @@ def _others(host: Host) -> list[str]:
 
 @dataclasses.dataclass(frozen=True)
 class Elsewhere:
-    """The fleet's VMs on its other hosts that their listing does not call stopped, each (host, its name, or for one
-    with none, the VM with no name and its id), and each other host whose listing could not be read, (host, why)."""
+    """The fleet's VMs on its other hosts that their listing does not call stopped, each (host, the VM as Target.said
+    says it), and each other host whose listing could not be read, (host, why)."""
 
     running: tuple[tuple[str, str], ...] = ()
     unread: tuple[tuple[str, str], ...] = ()
@@ -859,7 +859,7 @@ def elsewhere(host: Host) -> Elsewhere:
             client.close()
         for entry in found.members:
             if entry.type == QEMU and entry.status != "stopped":
-                running.append((other, entry.name or f"the VM with no name ({entry.id})"))
+                running.append((other, f"{entry.name or 'the VM with no name'} (VMID {entry.vmid})"))
     return Elsewhere(tuple(running), tuple(unread))
 
 

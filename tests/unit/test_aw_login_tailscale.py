@@ -339,7 +339,8 @@ def test_a_named_login_of_a_machine_signed_in_records_the_join_it_finds_and_a_ba
     job, heard, stood, written
 ) -> None:
     """2.x recorded every login it found: so does a named run's state, by configure's writer, where the record read
-    lacks the join; a failed write fails the machine with the aw login line, which now records it (card G12c)."""
+    lacks the join (card G12c); a failed write fails the machine as a failure to record, with the deploy line that
+    records it, as attend's does, never as a failed sign-in (review 250, 4)."""
     made = stood("signed", ts={**SIGNED, "prefs-hostname": "signed"}, marker=NODE)["signed"]
     key = made.identity
     run = _run(job)
@@ -358,11 +359,12 @@ def test_a_named_login_of_a_machine_signed_in_records_the_join_it_finds_and_a_ba
     queue = _queue(run, [failing], [_target(job, run, made, vm(()))])
     assert queue.raised() == {
         key: [
-            "signed: the tailscale sign-in failed: its record could not say it has had a Tailscale login: the notes"
-            " would pass 8192 characters. aw login signed --only tailscale signs it in later."
+            "signed has had a Tailscale login, but its record could not say so: the notes would pass 8192 characters."
+            " aw deploy signed --tags tailscale records it."
         ]
     }
-    assert _next(heard, key) == "aw login signed --only tailscale"
+    assert _next(heard, key) == "aw deploy signed --tags tailscale"
+    assert queue.facts[key].ended["tailscale"] == login.FAILED
 
 
 @pytest.fixture
