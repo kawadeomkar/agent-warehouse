@@ -76,6 +76,15 @@ class Ended:
     why: str = ""
 
 
+class Failing(Exception):
+    """A provider's state of a machine read, which fails the machine with its own sentence, said by the provider as
+    attend says an Ended's: the queue neither wraps it in BROKE nor says the state unread."""
+
+    def __init__(self, sentence: str) -> None:
+        super().__init__(sentence)
+        self.sentence = sentence
+
+
 @dataclasses.dataclass
 class Facts:
     """One machine's facts in one run, by provider's name: the state each read there, and how each sign-in ended."""
@@ -101,9 +110,9 @@ class Target:
 
 class Provider(Protocol):
     """A sign-in of the queue (§16.4): name, --only's value and its NEXT STEPS matter; state reads one machine,
-    nothing changed on it; wanted decides from that machine's facts alone; attend signs it in, saying each end itself;
-    after runs the work a sign-in leads to on every machine signed in, at once, giving each failure's sentence by key,
-    said."""
+    nothing changed on it (Failing where it fails the machine, said); wanted decides from that machine's facts alone;
+    attend signs it in, saying each end itself; after runs the work a sign-in leads to on every machine signed in, at
+    once, giving each failure's sentence by key, said."""
 
     name: str
 
@@ -147,17 +156,22 @@ class Queue:
     def _failed(self, target: Target, sentence: str, *, after: bool = False) -> None:
         (self.late if after else self.failed).setdefault(target.key, []).append(one_line(sentence, None))
 
-    async def _read(self, target: Target, provider: Provider) -> State | None:
-        """provider's state of target read and said, kept in its facts; None, said and failed, where it broke."""
+    async def _read(self, target: Target, provider: Provider) -> State | str:
+        """provider's state of target read and said, kept in its facts; where it broke, or failed the machine
+        (Failing), said and failed, its step's why."""
         key = target.key
         try:
             state = await provider.state(target)
+        except Failing as failing:
+            self._failed(target, failing.sentence)
+            self.facts.setdefault(key, Facts()).ended[provider.name] = FAILED
+            return failing.sentence
         except Exception as error:
             if self.prompts:
                 self._broke(target, provider, error)
             else:
                 self._unread(target, provider, error)
-            return None
+            return "its state could not be read"
         self.facts.setdefault(key, Facts()).states[provider.name] = state
         report.say(self.run, key, provider.name, state.said, state.left)
         return state
@@ -193,8 +207,8 @@ class Queue:
         self._step(target, provider)
         state = await self._read(target, provider)
         facts = self.facts.setdefault(target.key, Facts())
-        if state is None:
-            self._step(target, provider, "failed", "its state could not be read")
+        if isinstance(state, str):
+            self._step(target, provider, "failed", state)
             return
         if not (self.prompts and provider.wanted(target, facts)):
             facts.ended[provider.name] = NOT_WANTED
@@ -277,7 +291,7 @@ class Queue:
             for provider in self.asked:
                 self._step(target, provider)
                 state = await self._read(target, provider)
-                self._step(target, provider, "done" if state is not None else "failed")
+                self._step(target, provider, "done" if isinstance(state, State) else "failed")
 
         async with asyncio.TaskGroup() as group:
             for target in targets:

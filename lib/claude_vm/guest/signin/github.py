@@ -157,7 +157,8 @@ def _many(number: int, what: str) -> str:
 
 def counted(found: Count) -> str:
     """What every device-flow block says of the count: the sign-in's number of GitHub's ten, what the count read and
-    left out, GitHub's documented rule, and at the tenth and past it what GitHub does next."""
+    left out (a reason several share said once, after their names), GitHub's documented rule, and at the tenth and past
+    it what GitHub does next."""
     logins = _many(found.logins, "device-flow login") if found.logins else "no device-flow login"
     where = "with no other running machine of the fleet read"
     if found.read:
@@ -167,7 +168,10 @@ def counted(found: Count) -> str:
     left = [f"not {', '.join(plain)}, which it could not read"] if plain else []
     if found.unchecked:
         left.append(f"not {', '.join(found.unchecked)}, where gh holds a login it could not check with GitHub")
-    left += [f"not {name}: {text.one_line(reason, 200).rstrip('.')}" for name, reason in found.unreached]
+    shared: dict[str, list[str]] = {}
+    for name, reason in found.unreached:
+        shared.setdefault(text.one_line(reason, 200).rstrip("."), []).append(name)
+    left += [f"not {', '.join(names)}: {reason}" for reason, names in shared.items()]
     unread = f" ({'; '.join(left)}; each counted as a login)" if left else ""
     stopped = f"the {_many(found.stopped, 'stopped machine')}" if found.stopped else "stopped machines"
     said = (
