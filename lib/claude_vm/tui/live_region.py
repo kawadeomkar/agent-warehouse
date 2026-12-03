@@ -47,7 +47,8 @@ function it draws nothing and only routes, for a run whose output is not a termi
 
 from __future__ import annotations
 
-import _signal
+# typeshed has no stub of _signal, the C module _unstopped calls (its docstring says why).
+import _signal  # pyrefly: ignore[missing-import]
 import atexit
 import contextlib
 import errno
@@ -57,7 +58,10 @@ import sys
 import termios
 import threading
 import time
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
+from types import FrameType
+from typing import IO, Any
 
 FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 SYNC_ON, SYNC_OFF = "\x1b[?2026h", "\x1b[?2026l"
@@ -76,6 +80,14 @@ ENDING_GRACE = 0.2
 # Ctrl-\ (SIGQUIT), which the hold of the terminal (_Hold) takes, the region erased before the stop or the quit.
 HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGTSTP, signal.SIGQUIT)
 
+# A terminal's settings as termios gives them (typeshed's tcgetattr returns list[Any]): the flags, the speeds, and the
+# list of control characters, bytes or ints by the mode (§7.8).
+type Settings = list[Any]
+# A signal's handler as signal.getsignal gives it.
+type Handler = Callable[[int, FrameType | None], object] | int | signal.Handlers | None
+# A frame's lines for the terminal's (cols, rows), the spinner's glyph given.
+type Frame = Callable[[int, int, str], list[str]]
+
 
 @contextmanager
 def uninterrupted():
@@ -92,14 +104,14 @@ def uninterrupted():
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-    held = []
-    swapped = {}
+    held: list[int] = []
+    swapped: dict[int, Handler] = {}
 
-    def note(signum, _frame):
+    def note(signum: int, _frame: FrameType | None) -> None:
         held.append(signum)
 
     # A hold's own, which the terminal's hold (_Hold) never takes a signal from.
-    note.holding = True
+    setattr(note, HOLDING, True)
     # Each one to swap is known before the first is swapped, and each swap is noted before it is made, so that a
     # handler that raises meanwhile, at any point, leaves none swapped and unnoted: no loop here ends in an if,
     # whose jump back CPython 3.14 leaves outside the try around it.
@@ -110,7 +122,7 @@ def uninterrupted():
             signal.signal(signum, note)
         yield
     finally:
-        raised = None
+        raised: BaseException | None = None
         # Each handler put back whatever another one raises meanwhile (one put back before it, at a signal now), with
         # no call before the first try, and each forgotten only once it is back; the hold of the terminal's, given back
         # meanwhile, as the one it took (_in_place_of).
@@ -134,7 +146,7 @@ def uninterrupted():
             raise raised
 
 
-def set_terminal(fd, when, settings):
+def set_terminal(fd: int, when: int, settings: Settings) -> None:
     """termios.tcsetattr(fd, when, settings), made again where a signal interrupted it (EINTR), which says nothing of
     the terminal: TCSADRAIN waits for the output to drain, and a signal whose handler raises nothing - a program's first
     Ctrl-C, a hold's note (uninterrupted), a resize - ends the wait with EINTR, since Python sets its handlers without
@@ -149,7 +161,7 @@ def set_terminal(fd, when, settings):
                 raise
 
 
-def foreground(fd) -> bool:
+def foreground(fd: int) -> bool:
     """Whether this process is the terminal's foreground, where a change of its settings is its own to make: its group
     the terminal's, or a terminal that is not this process's controlling one (tcgetpgrp fails), whose changes stop
     nobody."""
@@ -159,7 +171,7 @@ def foreground(fd) -> bool:
         return True
 
 
-def _unstopped(call):
+def _unstopped[T](call: Callable[[], T]) -> T:
     """call() with SIGTTOU held off in this thread, and what it returns: a change of the terminal's settings, or a flush
     of its input, made while this process is no longer its foreground goes through, rather than stopping the process.
     Held and put back by the C function itself (_signal's), which changes the mask before it runs a handler due, with
@@ -173,12 +185,12 @@ def _unstopped(call):
         _signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
 
-def _made(fd, when, settings) -> bool:
+def _made(fd: int, when: int, settings: Settings) -> bool:
     """settings made (set_terminal), only while this process is the terminal's foreground and with SIGTTOU held off;
     whether they were. A process the shell put in the background (Ctrl-Z, then bg) leaves the shell's settings, and
     is not stopped by a change of its own."""
 
-    def made():
+    def made() -> bool:
         if not foreground(fd):
             return False
         set_terminal(fd, when, settings)
@@ -207,25 +219,26 @@ class _Hold:
     hold's. A forked process's copy is no hold of its own: its Ctrl-Z does nothing there (a child forked and not yet
     exec'd is never stopped by it), and its other handlers hand each signal on, or take its default."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.pid = 0
-        self.fd = None
-        self.found = None
-        self.made = None  # (when, settings): the mode made last
+        self.fd: int | None = None
+        self.found: Settings | None = None
+        self.made: tuple[int, Settings] | None = None  # (when, settings): the mode made last
         # What holds the terminal, told before a stop or a quit (away) and once the mode is made again after a stop
         # (back); and whether it waits for the terminal (change's wait: a question).
-        self.away = self.back = None
+        self.away: Callable[[bool], object] | None = None
+        self.back: Callable[[], object] | None = None
         self.waits = False
         # Whether back is owed: a stop since the mode was last made.
         self.owed = False
         # signum: the handler in place before the hold's, kept while the hold's is in place - given back, or not, as a
         # handler of a hold (uninterrupted) put it back after the give back.
-        self.taken = {}
+        self.taken: dict[int, Handler] = {}
 
     def ours(self) -> bool:
         return self.found is not None and self.pid == os.getpid()
 
-    def take(self, fd):
+    def take(self, fd: int) -> None:
         if self.ours() and self.fd == fd:
             return
         if self.ours():
@@ -243,13 +256,13 @@ class _Hold:
                 self.taken[signum] = signal.signal(signum, mine)
 
     @staticmethod
-    def _takes(signum, handler) -> bool:
+    def _takes(signum: int, handler: Handler) -> bool:
         """Whether the hold takes signum from handler: a Ctrl-C from a Python handler, never a hold's note
         (uninterrupted) nor one that throws the keys typed away itself (DISCARDS: the new engine's ladder); a Ctrl-Z,
         the continue after it and a Ctrl-\\ only from their default, never from a handler of the program's own."""
         if signum != signal.SIGINT:
             return handler == signal.SIG_DFL
-        return callable(handler) and not getattr(handler, "holding", False) and not getattr(handler, DISCARDS, False)
+        return callable(handler) and not getattr(handler, HOLDING, False) and not getattr(handler, DISCARDS, False)
 
     def give_back(self):
         self.found = self.made = self.fd = None
@@ -262,7 +275,7 @@ class _Hold:
                 signal.signal(signum, handler)
                 del self.taken[signum]
 
-    def _handed_on(self, signum, frame):
+    def _handed_on(self, signum: int, frame: FrameType | None) -> None:
         """The signal to the handler that was in place before the hold's."""
         handler = self.taken.get(signum)
         if callable(handler):
@@ -270,7 +283,7 @@ class _Hold:
         elif signum == signal.SIGINT:
             signal.default_int_handler(signum, frame)
 
-    def _interrupted(self, signum, frame):
+    def _interrupted(self, signum: int, frame: FrameType | None) -> None:
         if self.ours():
             discard_typed(self.fd)
         self._handed_on(signum, frame)
@@ -284,9 +297,10 @@ class _Hold:
             with contextlib.suppress(Exception):
                 self.away(True)
         with contextlib.suppress(OSError, termios.error):
+            assert self.fd is not None and self.found is not None
             _made(self.fd, termios.TCSAFLUSH, self.found)
 
-    def _stopped(self, signum, _frame):
+    def _stopped(self, signum: int, _frame: FrameType | None) -> None:
         """A Ctrl-Z: the terminal as found, then the stop at SIGTSTP's default; once the process goes on, what stepped
         away told so (away(False)), foreground or not, and the mode again (_again): a question in the background stops
         there, from here, till it is the foreground. Nothing in a process that is not the hold's: a forked copy."""
@@ -302,7 +316,7 @@ class _Hold:
                 away(False)
         self._again(stop=True)
 
-    def _continued(self, _signum, _frame):
+    def _continued(self, _signum: int, _frame: FrameType | None) -> None:
         """The process goes on (SIGCONT), from the signal's handler: the mode made again only in the foreground, never a
         stop here (_again). Python runs a handler still due at the first line of another's, so a shell's kill of a run
         stopped at a question (kill %1: SIGTERM, then SIGCONT) can come here before the kill's own handler has done
@@ -310,26 +324,30 @@ class _Hold:
         own Ctrl-Z stops a question again in the background (_stopped)."""
         self._again(stop=False)
 
-    def _made_again(self, when, settings) -> bool:
+    def _made_again(self, when: int, settings: Settings) -> bool:
         """The mode made last made again where the terminal is not in it, only while this process is the terminal's
         foreground (whether it is), under _unstopped."""
-        if not foreground(self.fd):
+        fd = self.fd
+        assert fd is not None
+        if not foreground(fd):
             return False
-        if termios.tcgetattr(self.fd) != list(settings):
-            set_terminal(self.fd, when, settings)
+        if termios.tcgetattr(fd) != list(settings):
+            set_terminal(fd, when, settings)
         return True
 
-    def _again(self, *, stop):
+    def _again(self, *, stop: bool) -> None:
         """The mode made last made again where the terminal is no longer in it - the shell put its own settings back at
         the stop - only while this process is the terminal's foreground, but with stop for a question (waits), which in
         the background stops there (SIGTTOU) till it is; then, after a stop, back told, once."""
         if not self.ours() or self.made is None:
             return
         when, settings = self.made
+        fd = self.fd
+        assert fd is not None
         try:
             if self.waits and stop:
                 # A question in the background stops till it is the foreground (_once_foreground).
-                if not _once_foreground(self.fd, when, settings, self._waiting, changed=True):
+                if not _once_foreground(fd, when, settings, self._waiting, changed=True):
                     return
             elif not _unstopped(lambda: self._made_again(when, settings)):
                 return
@@ -344,13 +362,13 @@ class _Hold:
     def _waiting(self) -> bool:
         return self.waits and self.ours()
 
-    def _quit(self, signum, _frame):
+    def _quit(self, signum: int, _frame: FrameType | None) -> None:
         """A Ctrl-\\: the terminal as found, then the quit at SIGQUIT's default."""
         self._as_found()
         _at_default(signum)
 
 
-def _at_default(signum):
+def _at_default(signum: int) -> None:
     """signum's default taken at once, in this thread - the stop, or the end - and the handler in place put back once
     the process goes on."""
     handler = signal.signal(signum, signal.SIG_DFL)
@@ -365,7 +383,7 @@ def _at_default(signum):
 
 
 # The hold's own handler of each signal it takes, by its name.
-_OWN = {
+_OWN: dict[int, str] = {
     signal.SIGINT: "_interrupted",
     signal.SIGTSTP: "_stopped",
     signal.SIGCONT: "_continued",
@@ -374,10 +392,12 @@ _OWN = {
 # Set true on a handler that throws the keys typed away itself at a Ctrl-C (discard_typed), which the hold then leaves
 # in place.
 DISCARDS = "discards_typed"
+# Set true on a hold's own note (uninterrupted), which the hold of the terminal never takes a signal from.
+HOLDING = "holding"
 _HOLD = _Hold()
 
 
-def _in_place_of(signum, handler):
+def _in_place_of(signum: int, handler: Handler) -> Handler:
     """The handler to put back for handler once a hold (uninterrupted) ends: the hold of the terminal's own, where the
     hold was given back meanwhile, which could not put back the one it took while the note was in its place, is that
     one; any other is itself."""
@@ -387,7 +407,15 @@ def _in_place_of(signum, handler):
     return handler
 
 
-def change(fd, when, settings, *, wait=False, away=None, back=None) -> bool:
+def change(
+    fd: int,
+    when: int,
+    settings: Settings,
+    *,
+    wait: bool = False,
+    away: Callable[[bool], object] | None = None,
+    back: Callable[[], object] | None = None,
+) -> bool:
     """A mode of this process's own made (set_terminal): the terminal held (_Hold) from the first one, the settings
     found before it kept, and this mode as the one made last. Made only while this process is the terminal's
     foreground, SIGTTOU held off (whether it was is given back) - but with wait, for a question that needs the
@@ -403,7 +431,9 @@ def change(fd, when, settings, *, wait=False, away=None, back=None) -> bool:
     return _made(fd, when, settings)
 
 
-def _once_foreground(fd, when, settings, waiting, *, changed=False) -> bool:
+def _once_foreground(
+    fd: int, when: int, settings: Settings, waiting: Callable[[], bool], *, changed: bool = False
+) -> bool:
     """settings made (set_terminal) once this process is the terminal's foreground, for a question that needs the
     terminal - with changed, only where the terminal is not in them - and till then the process stopped, as the
     terminal stops it (SIGTTOU at its default), but from Python, SIGTTOU held off at the change (_unstopped): each time
@@ -421,7 +451,7 @@ def _once_foreground(fd, when, settings, waiting, *, changed=False) -> bool:
         set_terminal(fd, when, settings)
         return True
 
-    def made():
+    def made() -> bool:
         if not foreground(fd):
             return False
         if not changed or termios.tcgetattr(fd) != list(settings):
@@ -451,7 +481,7 @@ def _parent_in_session() -> bool:
         return False
 
 
-def put_back(fd, when, settings, *, last=False) -> bool:
+def put_back(fd: int, when: int, settings: Settings, *, last: bool = False) -> bool:
     """settings put back, with the signals of HELD held off till they are (uninterrupted): a second Ctrl-C never leaves
     a change back half made. Only while this process is the terminal's foreground, SIGTTOU held off;
     whether they were made. A draining one (TCSADRAIN) of the settings the terminal has already is no change. The
@@ -481,7 +511,7 @@ def ending():
     _HOLD.waits = False
 
 
-def discard_typed(fd=None) -> bool:
+def discard_typed(fd: int | None = None) -> bool:
     """What was typed and not read yet thrown away (TCIFLUSH), as the terminal's own Ctrl-C throws it away where NOFLSH
     is off: only while this process is the terminal's foreground, SIGTTOU held off; whether it was. Nothing for an
     input that is no terminal, or has gone."""
@@ -490,7 +520,7 @@ def discard_typed(fd=None) -> bool:
         if not os.isatty(fd):
             return False
 
-        def flushed():
+        def flushed() -> bool:
             if not foreground(fd):
                 return False
             termios.tcflush(fd, termios.TCIFLUSH)
@@ -501,7 +531,7 @@ def discard_typed(fd=None) -> bool:
         return False
 
 
-def can_draw(stream=None, environ=None) -> bool:
+def can_draw(stream: IO[str] | None = None, environ: Mapping[str, str] | None = None) -> bool:
     """Whether a stream is a terminal that can take the region: one, not dumb, and UTF-8 for the glyphs."""
     stream = stream or sys.stdout
     environ = os.environ if environ is None else environ
@@ -517,7 +547,15 @@ class LiveRegion:
     """The region. frame(cols, rows, glyph) returns its lines; route(kwargs) returns display()'s keyword arguments;
     more says the lines a frame taller than the screen leaves out, {} their number."""
 
-    def __init__(self, display, frame=None, route=None, stream=None, more="⋮ {} more lines", on_prompt=None):
+    def __init__(
+        self,
+        display: Any,  # §7.8: Ansible's Display, or a program's own like it, its methods replaced in place (_wrap)
+        frame: Frame | None = None,
+        route: Callable[[dict[str, object]], dict[str, object]] | None = None,
+        stream: IO[str] | None = None,
+        more: str = "⋮ {} more lines",
+        on_prompt: Callable[[bool], object] | None = None,
+    ) -> None:
         self._display = display
         self._frame = frame
         self._route = route
@@ -526,22 +564,22 @@ class LiveRegion:
         self._stream = stream or sys.stdout
         self._pid = os.getpid()
         self._drawn = 0
-        self._size = None
+        self._size: tuple[int, int] | None = None
         self._resized = False
         self._tick = 0
         self._paused = False
         self._stepped = False  # away for a stop, till the run goes on
         self._started = False
         self._stop = threading.Event()
-        self._thread = None
-        self._title = None
-        self._echo = None  # the terminal's settings before the echo went off, while it is off
-        self._kept = None  # the same, while finish(kept=True) has left NOFLSH on for release() to put back
+        self._thread: threading.Thread | None = None
+        self._title: str | None = None
+        self._echo: Settings | None = None  # the terminal's settings before the echo went off, while it is off
+        self._kept: Settings | None = None  # the same, while finish(kept=True) has left NOFLSH on for release()
         self._settle = 0.0  # the moment before which, after a prompt, nothing is drawn
         self.prompting = False
 
     # --- the screen -------------------------------------------------------------------------------------------
-    def _write(self, text):
+    def _write(self, text: str) -> None:
         self._stream.write(text)
         self._stream.flush()
 
@@ -580,7 +618,7 @@ class LiveRegion:
                     self._write("\n" * rows + f"\x1b[{rows - 1}A\r")
                     self._drawn = 0
             self._size = (cols, rows)
-            lines = self._frame(cols, rows, FRAMES[self._tick % len(FRAMES)])
+            lines: list[str] = self._frame(cols, rows, FRAMES[self._tick % len(FRAMES)])
             if rows < MIN_ROWS or cols < MIN_COLS:
                 lines = []
             limit = rows - 1
@@ -593,7 +631,7 @@ class LiveRegion:
                 self._write(SYNC_ON + up + "\r" + "\x1b[K\n".join(lines) + "\x1b[K\x1b[J" + SYNC_OFF)
                 self._drawn = len(lines)
 
-    def title(self, text):
+    def title(self, text: str) -> None:
         """The terminal's title, written when it changes."""
         if self._frame and text != self._title and os.getpid() == self._pid:
             self._title = text
@@ -605,7 +643,7 @@ class LiveRegion:
             with self._display._lock:
                 self._write("\a")
 
-    def _quiet(self, on, kept=False):
+    def _quiet(self, on: bool, kept: bool = False) -> None:
         """The terminal's echo off and its output kept at an interrupt (on=True), or both back exactly as found - or,
         with kept, all but NOFLSH, which release() puts back after the run's last words. NOFLSH: at a Ctrl-C (a quit,
         a suspend) the terminal otherwise throws away what was written and not yet read by it - a line said above the
@@ -633,7 +671,7 @@ class LiveRegion:
         except (OSError, ValueError, AttributeError, termios.error):
             self._echo = None
 
-    def _away(self, going):
+    def _away(self, going: bool) -> None:
         """Before a stop (Ctrl-Z) or a quit (Ctrl-\\) while the region holds the terminal (going): the region erased,
         so that the shell's lines take its place, and none drawn till the run goes on (not going), then drawn below
         them. In the main thread, from the signal's handler: Display's lock waited for a second at most."""
@@ -681,10 +719,16 @@ class LiveRegion:
         original_display = display.display
 
         def wrapped_display(
-            msg, color=None, stderr=False, screen_only=False, log_only=False, newline=True, caplevel=None
-        ):
-            kwargs = {"color": color, "stderr": stderr, "screen_only": screen_only, "log_only": log_only,
-                      "newline": newline, "caplevel": caplevel}  # fmt: skip
+            msg: object,
+            color: str | None = None,
+            stderr: bool = False,
+            screen_only: bool = False,
+            log_only: bool = False,
+            newline: bool = True,
+            caplevel: int | None = None,
+        ) -> object:
+            kwargs: dict[str, object] = {"color": color, "stderr": stderr, "screen_only": screen_only,
+                                         "log_only": log_only, "newline": newline, "caplevel": caplevel}  # fmt: skip
             # A forked worker's display goes over the queue to this process, which draws.
             if os.getpid() != self._pid:
                 return original_display(msg, **kwargs)
@@ -700,8 +744,8 @@ class LiveRegion:
                 original_display(msg, **kwargs)
                 self.redraw()
 
-        def stepping_aside(original):
-            def wrapped_prompt(*args, **kwargs):
+        def stepping_aside[**P, R](original: Callable[P, R]) -> Callable[P, R]:
+            def wrapped_prompt(*args: P.args, **kwargs: P.kwargs) -> R:
                 # The prompt prints through display() or input(), with the region aside.
                 with self.aside():
                     return original(*args, **kwargs)
@@ -741,7 +785,7 @@ class LiveRegion:
             # so one sent while an end holds the interrupts off in the run's thread waits for that hold to end.
             proc._held_off(self._thread.start)
 
-    def finish(self, kept=False):
+    def finish(self, kept: bool = False) -> None:
         """Erase the region and draw no more; Display's output goes on as it would without the region. The terminal's
         settings back as found - but with kept, NOFLSH kept on, so that a Ctrl-C the terminal has not read the run's
         last words by (its summary, NEXT STEPS) throws none of them away: release() then puts it back."""
@@ -776,8 +820,15 @@ class Output:
     stderr, which still reaches the screen."""
 
     def __init__(
-        self, display, frame=None, live=None, color=False, to_log=False, more="⋮ {} more lines", on_prompt=None
-    ):
+        self,
+        display: Any,  # §7.8: as LiveRegion's
+        frame: Frame | None = None,
+        live: bool | None = None,
+        color: bool = False,
+        to_log: bool = False,
+        more: str = "⋮ {} more lines",
+        on_prompt: Callable[[bool], object] | None = None,
+    ) -> None:
         self.display = display
         self.live = can_draw() if live is None else live
         self.color = bool(color) and self.live
@@ -803,7 +854,7 @@ class Output:
     def finish(self):
         self.region.finish()
 
-    def title(self, text):
+    def title(self, text: str) -> None:
         self.region.title(text)
 
     def bell(self):
@@ -820,12 +871,12 @@ class Output:
         finally:
             self._speaking.on = previous
 
-    def _route(self, kwargs):
+    def _route(self, kwargs: dict[str, object]) -> dict[str, object]:
         if getattr(self._speaking, "on", False) or kwargs.get("stderr"):
             return kwargs
         return {**kwargs, "log_only": True}
 
-    def print(self, lines):
+    def print(self, lines: Iterable[tuple[str, str]]) -> None:
         """Lines of the output's own, (coloured, plain) each: the colour to the screen, the plain text to the log."""
         with self.say():
             for coloured, plain in lines:
