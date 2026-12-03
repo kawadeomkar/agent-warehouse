@@ -239,8 +239,8 @@ beside it, so that a run killed at any step before leaves the release before run
 before (a Ctrl-C during a kept release's check, or while an older release is asked what it reads, among them: the
 cancel is read again just before the launcher and the switch) ends `cancelled`, nothing switched; a sentence that
 cannot be printed after the switch fails nothing. The switch is what the run is for (`Context.done`, 16.8): a Ctrl-C
-after it, once or twice, during step 6 below among them, stops what is left and leaves the run `done`, and where step 6
-was cut short one sentence says that the switch stands, as does whatever `uv python upgrade` had done by then; a SIGTERM,
+after it, once or twice, during step 6 below among them, stops what is left and leaves the run `done`, and where one
+Ctrl-C cut step 6 short a sentence says that the switch stands, as does whatever `uv python upgrade` had done by then; a SIGTERM,
 a SIGHUP or a SIGQUIT after it is recorded `cancelled`, with the release installed. The release before is kept, and the
 run names it with the line that goes back to it, `aw install --version` of its tag, the printer's; after a first
 install, `--from`'s, the line is the installed program's (`aw` its first word) and the sentence names that program's

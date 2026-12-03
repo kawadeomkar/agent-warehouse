@@ -1,7 +1,8 @@
 """aw install --newer in the installed program (cards H15 and H15a; docs/architecture/engine.md §16.3): a read answered
 before any run, so with no lock, no job and no log, its children started by runs/children.py's start_read and waited
 for. A Ctrl-C ends the child that runs with its tree and exits 130; a SIGTERM, a SIGHUP or a SIGQUIT is taken as a
-Ctrl-C is, then the process dies of it, as a run does (runs/attached.py); one that follows the first stops nothing."""
+Ctrl-C is, then the process dies of it, as a run does (runs/attached.py); one that follows the first stops nothing of
+the end it began."""
 
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ def answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping[
     """The newest release of source above running, its tags listed in root, and the interpreter as uv knows it, asked
     in cwd, each said in one line, nothing changed: done where both were read, refused where either was not, cancelled
     at a Ctrl-C; at another of HELD the process dies of it. One ignored on the way in stays ignored, and one that comes
-    after the first does nothing, to the process's end."""
+    after the first does nothing until the read's tree has ended, then what it does by default."""
     came: list[int] = []
 
     def once(signum: int, frame: FrameType | None) -> None:
@@ -47,6 +48,8 @@ def answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping[
             signal.signal(each, found[each])
         return status
     except Signalled as signalled:
+        for each in taken:
+            signal.signal(each, signal.SIG_DFL)
         if signalled.signum != signal.SIGINT:
             from claude_vm.runs import attached
 
@@ -84,7 +87,8 @@ def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
 
 def _read(argv: list[str], cwd: Path, environ: Mapping[str, str], step: str) -> tuple[bool, str]:
     """argv's standard output, run in cwd with environ cleaned (children.start_read), within release.SECONDS, its tree
-    ended where it does not end in time or at the first of HELD; else the sentence that begins with step."""
+    ended where it does not end in time or at the first of HELD, though that one comes as it is being ended; else the
+    sentence that begins with step."""
     import subprocess
 
     from claude_vm import proc
@@ -104,7 +108,11 @@ def _read(argv: list[str], cwd: Path, environ: Mapping[str, str], step: str) -> 
             out, err = process.communicate(timeout=release.SECONDS)
         except BaseException as error:
             if process.returncode is None:
-                proc.end(process.pid)
+                try:
+                    proc.end(process.pid)
+                except BaseException:
+                    proc.end(process.pid)
+                    raise
             if isinstance(error, subprocess.TimeoutExpired):
                 return False, f"{step} took longer than {release.SECONDS:g} s."
             raise
