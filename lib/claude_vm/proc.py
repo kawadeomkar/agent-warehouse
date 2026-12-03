@@ -21,6 +21,16 @@ body one call, so that a handler that raises anywhere in the hold leaves none of
 program it starts after. A loop stays out of the `try` itself: CPython 3.14's exception table leaves out the backward
 jump an `if` with no `else` ends a loop's body with, where a handler's raise passes the `finally` by.
 
+A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
+its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
+every thread starts with HELD blocked and keeps it - a pool's by its initializer (`held`), any other started inside the
+hold, since a thread takes its maker's mask - and a signal sent meanwhile waits for the hold's end: `just status`'s
+pools and its hosts' readers, what a probe's thread starts, the parts' engine's poller and the live region's spinner.
+A child takes its thread's mask through exec, so a program such a thread starts unblocks them before its exec
+(`unheld`, its preexec_fn) and takes a Ctrl-C, a hangup or a kill as any other. The new engine's run holds by its
+ladder's own as well (runs/attached.py's `_held`), whose handler only takes note whatever thread is handed the signal,
+and its threads, which start the programs of its calls, block nothing.
+
 Imported as claude_vm.proc, by the parts' engine, the new engine's runs/attached.py and tests/unit/harness.py
 (docs/architecture/custom-code.md §7.10).
 """
@@ -109,7 +119,7 @@ def _signal(pids: list[int], groups: set[int], signum: int, spared: frozenset[in
             os.kill(each, signum)
 
 
-def _held_off(call: Callable[[], list[int]]) -> list[int]:
+def _held_off[T](call: Callable[[], T]) -> T:
     """call() with HELD held off in this thread, and what it returns (the module's docstring says how)."""
     held = c_signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
@@ -117,6 +127,18 @@ def _held_off(call: Callable[[], list[int]]) -> list[int]:
         return call()
     finally:
         c_signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
+def held() -> None:
+    """HELD blocked in this thread for good: a pool's initializer, in a process whose main thread takes the hold (the
+    module's docstring)."""
+    c_signal.pthread_sigmask(signal.SIG_BLOCK, HELD)
+
+
+def unheld() -> None:
+    """HELD unblocked: the preexec_fn of a program started from a thread that holds them (held), in the child before its
+    exec, which keeps the mask. One call that takes no lock, as is safe in a child forked beside other threads."""
+    c_signal.pthread_sigmask(signal.SIG_UNBLOCK, HELD)
 
 
 def end(

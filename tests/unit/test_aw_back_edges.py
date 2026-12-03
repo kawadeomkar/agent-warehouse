@@ -4,15 +4,19 @@ with an `if ...: break`, a comprehension's filter, an inlined any() or all()) wi
 handler's raise there (a Ctrl-C's KeyboardInterrupt, the ladder's end at once) leaves the frame past the try's except
 and finally and the with's __exit__: a lock left held, a child left running, a line not said. Such a loop is a function
 of its own, which the try calls: a raise in it comes out at the call, which the table covers
-(docs/architecture/engine/8-runs.md §16.8)."""
+(docs/architecture/engine/8-runs.md §16.8). And a hold of proc.py's holds whatever thread is alive: every thread the
+product starts where one is taken blocks the interrupts from its start, and what it starts unblocks them (review
+257)."""
 
 from __future__ import annotations
 
 import _signal
+import ast
 import dis
 import io
 import itertools
 import signal
+import subprocess
 import sys
 import threading
 import types
@@ -25,11 +29,11 @@ import raises
 from harness import REPO
 
 from claude_vm import proc
-from claude_vm.status import hosts, reach
+from claude_vm.status import engine, hosts, reach
 from claude_vm.status import settings as status_settings
 
 LIB = REPO / "lib" / "claude_vm"
-# The Python the list below was read on: on another, a list that differs is said, never failed on.
+# The Python the lists below were read on, by major and minor: on any Python a place more fails, a place fewer is said.
 HELD_ON = (3, 14)
 HELD = {int(each) for each in proc.HELD}
 JUMP = dis.opmap["JUMP_BACKWARD"]
@@ -115,10 +119,21 @@ def places(source: str, filename: str) -> Counter[str]:
 
 
 def _differs(found: dict, expected: dict) -> str:
-    """How found differs from expected, said for a Python they were not read on."""
+    """How found differs from expected, and on which Python, beside the one they were read on."""
     more = {key: found[key] for key in found if found[key] > expected.get(key, 0)}
     fewer = {key: expected[key] for key in expected if found.get(key, 0) < expected[key]}
-    return f"Python {sys.version.split()[0]}'s bytecode leaves out {more or 'nothing more'} and covers {fewer or 'all'}"
+    read = "the Python they were read on" if sys.version_info[:2] == HELD_ON else f"not {HELD_ON[0]}.{HELD_ON[1]}"
+    said = f"leaves out {more or 'nothing more'} and covers {fewer or 'all'}"
+    return f"Python {sys.version.split()[0]}'s bytecode ({read}) {said}"
+
+
+def _held_to(found: dict, expected: dict) -> None:
+    """A place more than expected fails, on any Python: a hole a Python of CI's has that the list does not name. A place
+    fewer is a skip that says so: a Python that covers an edge 3.14.9 leaves out (a later 3.14, or 3.13) needs no
+    entry, while the lanes' 3.14 still do."""
+    assert all(found[key] <= expected.get(key, 0) for key in found), _differs(found, expected)
+    if found != expected:
+        pytest.skip(_differs(found, expected))
 
 
 def test_the_scan_finds_each_shape_whose_back_edge_the_table_leaves_out() -> None:
@@ -126,25 +141,21 @@ def test_the_scan_finds_each_shape_whose_back_edge_the_table_leaves_out() -> Non
     hands on to a with's, one an else covers, and one in a function of its own, which the try calls."""
     found = {shape: places(source, shape)["f"] for shape, (source, _) in SHAPES.items()}
     expected = {shape: count for shape, (_, count) in SHAPES.items()}
-    if sys.version_info[:2] != HELD_ON and found != expected:
-        pytest.skip(_differs(found, expected))
-    assert found == expected
+    _held_to(found, expected)
 
 
 def test_no_back_edge_out_of_the_exception_table_skips_a_cleanup() -> None:
     """Every place in lib/claude_vm/ where a raise at a loop's back edge would pass a try's handlers or a with's exit by
     is one HARMLESS names, as often as it says: a loop that a cleanup holds is a function of its own (status/reach.py's
     _killed, status/hosts.py's _ran, engine/init.py's _ran_of and the others C56 made). A place gone is taken off the
-    list. On a Python but 3.14 the list may differ: said, never failed on."""
+    list. A place more fails on any Python; a place fewer is said (_held_to)."""
     found: Counter[tuple[str, str]] = Counter()
     for path in sorted(LIB.rglob("*.py")):
         name = path.relative_to(LIB).as_posix()
         for code, count in places(path.read_text(encoding="utf-8"), str(path)).items():
             found[name, code] = count
     expected = {key: count for key, (count, _) in HARMLESS.items()}
-    if sys.version_info[:2] != HELD_ON and dict(found) != expected:
-        pytest.skip(_differs(dict(found), expected))
-    assert dict(found) == expected
+    _held_to(dict(found), expected)
 
 
 def _unblocked() -> set[int]:
@@ -154,14 +165,17 @@ def _unblocked() -> set[int]:
 
 def test_a_raise_anywhere_in_status_s_end_of_its_connections_leaves_its_lock_free(monkeypatch) -> None:
     """A second Ctrl-C at any point of reach.end_all where Python runs a handler (tests/unit/raises.py), the interrupts
-    not held off there, leaves _children_lock free: the end after it (status/engine.py's) waits for it. The with's
-    __enter__ and the loop's back edge, where 3.14 would skip the with's exit, are each inside proc's hold."""
+    not held off there, leaves _children_lock free: the end after it (status/engine.py's) waits for it. The lock's take
+    and the loop's back edge, where 3.14 would skip the try's finally, are each inside proc's hold; one connection has
+    ended (poll() answers 0), so the loop's if takes its false road too."""
     lock = threading.Lock()
     monkeypatch.setattr(reach, "_children_lock", lock)
     monkeypatch.setattr(reach, "_over", threading.Event())
     killed: list[int] = []
+    answers = {7: None, 8: 0, 9: None}
     connections = [
-        SimpleNamespace(pid=each, poll=lambda: None, kill=lambda each=each: killed.append(each)) for each in (7, 8)
+        SimpleNamespace(pid=each, poll=lambda each=each: answers[each], kill=lambda each=each: killed.append(each))
+        for each in answers
     ]
     monkeypatch.setattr(reach, "_children", connections)
     found = _unblocked()
@@ -180,20 +194,250 @@ def test_a_raise_anywhere_in_status_s_end_of_its_connections_leaves_its_lock_fre
             _signal.pthread_sigmask(signal.SIG_SETMASK, found - HELD)
     finally:
         _signal.pthread_sigmask(signal.SIG_SETMASK, found)
-    assert left == [] and killed, left
+    assert left == [] and killed and 8 not in killed, left
+
+
+# A process of its own, with no thread but the ones it makes: a process-directed signal goes to a thread that does not
+# block it, which in pytest's own process may be one of its own. argv: lib/, then what to run.
+ALONE = """
+import os, signal, sys, threading, time, types
+sys.path.insert(0, sys.argv[1])
+from claude_vm import proc
+from claude_vm.status import engine, reach
+from claude_vm.tui import live_region
+"""
+
+# Probe C1 of review 257: SIGINT sent inside proc's hold with one other thread alive, made as the product makes it.
+WITH_A_THREAD = """
+go = threading.Event()
+way = sys.argv[2]
+if way == "a thread of status's pools":
+    engine._pool(1).submit(go.wait)
+elif way == "the live region's spinner":
+    live_region.LiveRegion.spin(types.SimpleNamespace(_frame=True, _started=True, _thread=None, _spin=go.wait))
+elif way == "a thread started inside the hold":
+    proc._held_off(threading.Thread(target=go.wait, daemon=True).start)
+else:
+    threading.Thread(target=go.wait, daemon=True).start()
+said = []
+
+def call():
+    os.kill(os.getpid(), signal.SIGINT)
+    time.sleep(0.2)
+    said.append("the call ended")
+
+try:
+    proc._held_off(call)
+except KeyboardInterrupt:
+    print("after the hold" if said else "inside the hold")
+go.set()
+"""
+
+# Probe C2 of review 257: a thread of the probes' pool holds the lock, as _attempt does around a connection's start,
+# and the Ctrl-C comes once end_all waits for it inside its hold.
+WHILE_A_START_HOLDS_THE_LOCK = """
+real, waiting, taken = reach._children_lock, threading.Event(), threading.Event()
+
+class Lock:
+    def acquire(self, *args, **kwargs):
+        waiting.set()
+        return real.acquire(*args, **kwargs)
+
+    def release(self):
+        real.release()
+
+    def __enter__(self):
+        return self.acquire()
+
+    def __exit__(self, *_):
+        self.release()
+
+def start():
+    with real:
+        taken.set()
+        waiting.wait(5)
+        time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(0.2)
+
+reach._children_lock = Lock()
+engine._pool(1).submit(start)
+taken.wait(5)
+try:
+    reach.end_all()
+except KeyboardInterrupt:
+    print("raised; the lock left held:", real.locked())
+"""
+
+
+def _alone(script: str, *words: str) -> str:
+    """What script, run after ALONE in a Python process of its own, printed."""
+    argv = [sys.executable, "-c", ALONE + script, str(LIB.parent), *words]
+    return subprocess.run(argv, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ("way", "lands"),
+    [
+        ("a thread of status's pools", "after the hold"),
+        ("the live region's spinner", "after the hold"),
+        ("a thread started inside the hold", "after the hold"),
+        ("a thread started as any other", "inside the hold"),
+    ],
+)
+def test_a_ctrl_c_sent_inside_proc_s_hold_waits_for_its_end_whatever_thread_the_product_started(way, lands) -> None:
+    """A mask is a thread's own: a signal sent to the process goes to a thread that does not block it, and Python runs
+    its handler in the main thread, inside the hold. Every thread the product starts in a process that takes the hold
+    blocks the interrupts from its start (proc.py), so the Ctrl-C waits for the hold's end; one started as any other
+    takes it, and the KeyboardInterrupt lands inside (review 257, probe C1)."""
+    assert _alone(WITH_A_THREAD, way) == lands
+
+
+def test_a_second_ctrl_c_while_a_probe_s_start_holds_the_lock_leaves_it_free_for_the_end_after_it() -> None:
+    """end_all waits inside its hold for the lock a pool's thread holds while it starts a connection, and the Ctrl-C
+    comes meanwhile: the pool's thread blocks it, so it lands once the hold has ended, the lock let go. Taken by the
+    pool's thread, it would land as the lock was taken, before the end's try, and leave it held for good: status's end
+    after it would wait on it with the interrupts blocked (review 257, probe C2)."""
+    assert _alone(WHILE_A_START_HOLDS_THE_LOCK) == "raised; the lock left held: False"
+
+
+def test_a_lock_an_earlier_raise_left_held_never_hangs_status_s_end(monkeypatch) -> None:
+    """end_all waits TAKE_SECONDS for its lock at most, then ends a copy of the connections all the same."""
+    lock = threading.Lock()
+    lock.acquire()
+    monkeypatch.setattr(reach, "_children_lock", lock)
+    monkeypatch.setattr(reach, "_over", threading.Event())
+    monkeypatch.setattr(reach, "TAKE_SECONDS", 0.1)
+    killed: list[int] = []
+    monkeypatch.setattr(reach, "_children", [SimpleNamespace(pid=7, poll=lambda: None, kill=lambda: killed.append(7))])
+    ending = threading.Thread(target=reach.end_all, daemon=True)
+    ending.start()
+    ending.join(10)
+    assert not ending.is_alive() and killed == [7] and reach._over.is_set() and lock.locked()
+
+
+def test_a_probe_s_connection_started_on_a_thread_of_the_pool_takes_the_interrupts(monkeypatch) -> None:
+    """The pool's thread holds the interrupts off from its start; the connection it starts unblocks them before its exec
+    (proc.unheld), so that ssh takes a Ctrl-C, a hangup or a kill as any program does."""
+    monkeypatch.setattr(reach, "_over", threading.Event())
+    monkeypatch.setattr(reach, "_children", set())
+    says = "import json, signal; print(json.dumps({'blocked': sorted(signal.pthread_sigmask(signal.SIG_BLOCK, []))}))"
+    pool = engine._pool(1)
+    try:
+        held = pool.submit(lambda: set(_signal.pthread_sigmask(signal.SIG_BLOCK, ()))).result(30)
+        done = pool.submit(reach._attempt, [sys.executable, "-c", says], "", lambda _early: None).result(60)
+    finally:
+        pool.shutdown()
+    assert HELD <= {int(each) for each in held}, held
+    assert done["final"] is not None and HELD.isdisjoint(done["final"]["blocked"]), done
+
+
+# Every thread lib/claude_vm/ starts, by file and code, and how it keeps the rule of proc.py: in a process whose main
+# thread takes proc's hold, it blocks the interrupts from its start. "hold": started inside it (proc._held_off of its
+# start); "pool": proc.held its pool's initializer; "maker": a thread it is made on blocks them; "none": no hold is
+# taken in its process, or the new engine's ladder holds whatever thread takes the signal (runs/attached.py's _held).
+# asyncio.to_thread runs on a loop's own executor: the new engine's (_Threads) or the agents' server's.
+THREADS = {
+    ("ansible/parts.py", "Part.work"): (1, "hold", "the poller"),
+    ("cli/mcp_runs.py", "stop"): (1, "none", "the agents' server's, which takes no hold"),
+    ("guest/helper/clones.py", "run"): (1, "none", "the machine's helper, which takes no hold"),
+    ("mcp/cancels.py", "tee_stdin"): (1, "none", "the agents' server's, which takes no hold"),
+    ("route.py", "addresses_of"): (1, "maker", "a lookup: on status's pools, or the new engine's _Threads"),
+    ("runs/attached.py", "_Threads.submit"): (1, "none", "the new engine's, whose programs take every signal"),
+    ("runs/children.py", "StopTakingWatcher.add_child_handler"): (1, "none", "the new engine's, as _Threads"),
+    ("status/engine.py", "_pool"): (1, "pool", "the probes' pool and the reads'"),
+    ("status/hosts.py", "_started"): (1, "maker", "a host's reader, made inside the hold _ran takes"),
+    ("status/reach.py", "_attempt"): (4, "maker", "a connection's timers and pipes, made on the probes' pool"),
+    ("tui/live_region.py", "LiveRegion.spin"): (1, "hold", "the spinner"),
+}
+
+
+class _Starts(ast.NodeVisitor):
+    """Each call of Thread, Timer or ThreadPoolExecutor, by the qualified name of the code it is in, and how each code
+    keeps the interrupts off: a call of _held_off given a thread's start, a pool given proc.held as its initializer."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+        self.found: Counter[str] = Counter()
+        self.ways: dict[str, set[str]] = {}
+
+    def _named(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> None:
+        self.names.append(node.name)
+        self.generic_visit(node)
+        self.names.pop()
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _named
+
+    def visit_Call(self, node: ast.Call) -> None:
+        code = ".".join(self.names)
+        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+        if called in ("Thread", "Timer", "ThreadPoolExecutor"):
+            self.found[code] += 1
+        given = node.args[0] if node.args else None
+        if called == "_held_off" and isinstance(given, ast.Attribute) and given.attr == "start":
+            self.ways.setdefault(code, set()).add("hold")
+        if any(each.arg == "initializer" and ast.unparse(each.value) == "proc.held" for each in node.keywords):
+            self.ways.setdefault(code, set()).add("pool")
+        self.generic_visit(node)
+
+
+def test_every_thread_the_product_starts_is_named_with_how_it_keeps_the_interrupts_off() -> None:
+    """A thread started where proc's hold is taken blocks the interrupts from its start, or a Ctrl-C it is handed runs
+    its handler inside the hold (proc.py): a new one is named here with how, once that is so; one started inside the
+    hold is started through _held_off, a pool's has proc.held for its initializer."""
+    found: Counter[tuple[str, str]] = Counter()
+    ways: dict[tuple[str, str], set[str]] = {}
+    for path in sorted(LIB.rglob("*.py")):
+        starts = _Starts()
+        starts.visit(ast.parse(path.read_text(encoding="utf-8")))
+        name = path.relative_to(LIB).as_posix()
+        found.update({(name, code): count for code, count in starts.found.items()})
+        ways.update({(name, code): way for code, way in starts.ways.items()})
+    assert dict(found) == {key: count for key, (count, _, _) in THREADS.items()}
+    unkept = [key for key, (_, how, _) in THREADS.items() if how in ("hold", "pool") and how not in ways.get(key, ())]
+    assert unkept == [], unkept
+
+
+def test_every_program_status_asks_route_py_for_takes_the_interrupts_unblocked() -> None:
+    """status/ asks route.py's ssh on a thread of its pools, which hold the interrupts off: each call of a function of
+    route.py's that starts one (it takes a preexec_fn), or that hands one to _off_main, gives proc.unheld as its
+    preexec_fn, so that the ssh, the hop's shared master among them, takes a Ctrl-C, a hangup or a kill."""
+    route = ast.parse((LIB / "route.py").read_text(encoding="utf-8"))
+    starting = {
+        each.name
+        for each in route.body
+        if isinstance(each, ast.FunctionDef) and any(arg.arg == "preexec_fn" for arg in each.args.kwonlyargs)
+    }
+    unheld = []
+    for path in sorted((LIB / "status").glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            named = {ast.unparse(each) for each in [node.func, *node.args]}
+            if any(f"routes.{each}" in named for each in starting):
+                given = {each.arg: ast.unparse(each.value) for each in node.keywords}
+                unheld += [] if given.get("preexec_fn") == "proc.unheld" else [f"{path.name}:{node.lineno}"]
+    assert starting and unheld == [], unheld
 
 
 def test_a_raise_anywhere_in_status_s_reads_of_its_hosts_ends_every_child_it_started(monkeypatch, capsys) -> None:
-    """A Ctrl-C at any point of hosts.run where Python runs a handler, the hosts' reads started, ends each child it
-    started that has not ended (run's except KeyboardInterrupt, _ended): none is left reading on in its own session."""
+    """A Ctrl-C at any point of hosts.run where Python runs a handler, the interrupts not held off there, ends each
+    child it started that has not ended (run's except KeyboardInterrupt, _ended): none is left reading on in its own
+    session, one started and not yet stored among them, since each is started and stored inside proc's hold (_started).
+    Each child takes the interrupts unblocked (proc.unheld); its reader, started inside the hold, keeps its mask."""
     pids = itertools.count(100)
     ended: list[int] = []
     seen: list[list[hosts.Child]] = []
+    made: list[Process] = []
+    masks: list[set[int]] = []
+    unheld: list[bool] = []
 
     class Process:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
+        def __init__(self, *_args: object, **kwargs: object) -> None:
             self.pid, self.returncode = next(pids), None
             self.stdout, self.stderr = iter(()), io.StringIO("")
+            unheld.append(kwargs.get("preexec_fn") is proc.unheld)
+            made.append(self)
 
         def poll(self) -> int | None:
             return self.returncode
@@ -211,7 +455,8 @@ def test_a_raise_anywhere_in_status_s_reads_of_its_hosts_ends_every_child_it_sta
             return next((each for each in seen[-1] if each.name == name), None)
 
     monkeypatch.setattr(hosts, "subprocess", SimpleNamespace(Popen=Process, PIPE=-1, DEVNULL=-3))
-    reader = SimpleNamespace(start=int, join=int)
+    started = lambda: masks.append({int(each) for each in _signal.pthread_sigmask(signal.SIG_BLOCK, ())})  # noqa: E731
+    reader = SimpleNamespace(start=started, join=int)
     monkeypatch.setattr(hosts, "threading", SimpleNamespace(Thread=lambda **_kwargs: reader))
     monkeypatch.setattr(hosts, "HostsScreen", Screen)
     monkeypatch.setattr(hosts, "command", lambda _opts, _host: ["status"])
@@ -222,12 +467,20 @@ def test_a_raise_anywhere_in_status_s_reads_of_its_hosts_ends_every_child_it_sta
     opts = SimpleNamespace(inventory=None, only=None, taken=True, json=False, names="")
 
     def raise_() -> None:
-        raise raises.Raised()
+        if signal.SIGINT not in _signal.pthread_sigmask(signal.SIG_BLOCK, ()):
+            raise raises.Raised()
 
     left = []
     run = lambda: hosts.run(opts, [{"name": "pve"}, {"name": "nuc"}])  # noqa: E731
-    for call in raises.raising(run, raises.codes(hosts.run, hosts._ran), raise_):
-        started = [each.process for each in seen[-1] if each.process is not None] if seen else []
-        left += [(call.where, each.pid) for each in started if each.returncode is None and each.pid not in ended]
+    found = _unblocked()
+    try:
+        codes = raises.codes(hosts.run, hosts._ran, hosts._started, proc._held_off)
+        for call in raises.raising(run, codes, raise_):
+            left += [(call.where, each.pid) for each in made if each.returncode is None and each.pid not in ended]
+            made.clear()
+            _signal.pthread_sigmask(signal.SIG_SETMASK, found - HELD)
+    finally:
+        _signal.pthread_sigmask(signal.SIG_SETMASK, found)
     capsys.readouterr()
-    assert left == [] and ended, left
+    assert left == [] and ended and all(unheld), (left, unheld)
+    assert masks and all(HELD <= mask for mask in masks), masks

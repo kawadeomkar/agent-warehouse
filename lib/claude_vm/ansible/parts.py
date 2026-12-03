@@ -636,7 +636,9 @@ class Part(Drawn):
             # As a shell says it: 127 for a command it cannot find, 126 for one it found and cannot run.
             return self._ended(127 if isinstance(error, FileNotFoundError) else 126)
         poller = threading.Thread(target=self._polling, daemon=True)
-        poller.start()
+        # Started inside proc.py's hold, whose mask it keeps: a second Ctrl-C reaches it never, and waits for the end's
+        # own hold (_interrupt) to end.
+        processes._held_off(poller.start)
         try:
             self.reading = True
             for raw in iter(child.stdout.readline, b""):
