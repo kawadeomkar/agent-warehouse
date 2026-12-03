@@ -646,7 +646,7 @@ async def raising(ctx):
         elif way in ("late-interrupt", "late-both"):
             raise KeyboardInterrupt
         else:
-            raise SystemExit(3)
+            raise SystemExit(0 if way == "late-exit-after-2" else 3)
 
 
 async def leftover(ctx):
@@ -694,7 +694,7 @@ async def closes(ctx, said):
     if way in ("late-cancel", "late-both"):
         KEPT.append(asyncio.ensure_future(leftover(ctx)))
     say(said)
-    return 0
+    return 2 if way == "late-exit-after-2" else 0
 
 
 def staged(ctx):
@@ -788,7 +788,7 @@ async def body(ctx):
         return await stopping(ctx, said)
     if way.startswith("thread-child"):
         return await thread_child(ctx, said)
-    if way in ("close-generator", "late-interrupt", "late-exit", "late-cancel", "late-both"):
+    if way in ("close-generator", "late-interrupt", "late-exit", "late-exit-after-2", "late-cancel", "late-both"):
         return await closes(ctx, said)
     if way == "close-held":
         return await swallows_and_holds(ctx, said)
@@ -2030,16 +2030,18 @@ LATE = [
     ("late-cancel", ("succeeded", 0, "done")),
     # Only this one catches the last of two late ends kept over the first, or a late end out of the watch's end.
     ("late-both", ("failed", 4, "exit 4")),
+    # Only this one catches a late end read over a failure the body returned: SystemExit(0) recorded succeeded, exit 0.
+    ("late-exit-after-2", ("failed", 2, "exit 2")),
 ]
 
 
 @pytest.mark.parametrize(("way", "ended"), LATE)
 def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, ended, home, jobs_dir, tmp_path) -> None:
-    """Reviews 232's 2 and 237's 1 to 3: a body's own KeyboardInterrupt or SystemExit, raised as the loop closes (an
-    asynchronous generator's finally, a task left behind), or its cancel of the close's own wait, skipped the record
-    and the job read lost; then the record kept the body's return while the process ended as the late end asked. The
-    record is written, the first late end read as _outcome reads the body's own raise, the other step still run, and
-    the process ends with the record's exit, as `aw job` and the shell both read it."""
+    """Reviews 232's 2, 237's 1 to 3 and 245's 1: a body's own KeyboardInterrupt or SystemExit raised as the loop
+    closes (a generator's finally, a task left behind), or its cancel of the close's wait, skipped the record; then the
+    record and the process read two ends; then a late end hid a failure the body returned. The record is written, the
+    first late end read as the body's own raise only over a body that returned 0, the other step still run, and the
+    process ends with the record's exit, as `aw job` and the shell both read it."""
     with _run(home, tmp_path, jobs_dir, way, 60) as (process, said):
         process.wait(timeout=90)
     assert (tmp_path / "late").is_file()
