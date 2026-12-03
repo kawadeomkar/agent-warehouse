@@ -9,18 +9,19 @@ which macOS and Linux both have, and must be read before anything is signalled: 
 PID 1, or to a subreaper, where nothing leads to them. `snapshot` keeps a tree with each process's start, for an
 `end` after part of it has gone: a pid remembered is signalled only while the process of that start is still at it,
 never once another has it. `carrying` finds a tree's processes by a mark their environment carries, where this system
-shows environments (Linux's /proc), for a worker that left its tree before any snapshot could see it. `end` signals a
-process, every process under it and each of their groups but this process's own, so a child started in this group is
-ended alone, never this process with it; the root's group is signalled whether or not it can still be looked up, since
-both callers start it as a group leader, a child that has exited, a zombie, no longer answers for its group on macOS,
-and its children moved on the moment it exited, found under it no more. `end_under` signals what is under a process and
-never the process, its group or this one's: the new engine's run ends what it started, and goes on to say how it ended.
-The interrupts are held off while the table is read and the tree signalled, since a second one - a hangup moments after
-a kill - would otherwise end the end itself. `_held_off` holds them around a call: blocked and put back by `_signal`'s
-own call, which changes the mask before it runs a handler due, the block inside the `try` that puts it back and that
-`try`'s body one call, so that a handler that raises anywhere in the hold leaves none of them blocked in the thread, for
-every program it starts after. A loop stays out of the `try` itself: CPython 3.14's exception table leaves out the
-backward jump an `if` with no `else` ends a loop's body with, where a handler's raise passes the `finally` by.
+shows environments (Linux's /proc, macOS's ps -E), for a worker that left its tree before any snapshot could see it.
+`end` signals a process, every process under it and each of their groups but this process's own, so a child started in
+this group is ended alone, never this process with it; the root's group is signalled whether or not it can still be
+looked up, since both callers start it as a group leader, a child that has exited, a zombie, no longer answers for its
+group on macOS, and its children moved on the moment it exited, found under it no more. `end_under` signals what is
+under a process and never the process, its group or this one's: the new engine's run ends what it started, and goes on
+to say how it ended. The interrupts are held off while the table is read and the tree signalled, since a second one - a
+hangup moments after a kill - would otherwise end the end itself. `_held_off` holds them around a call: blocked and put
+back by `_signal`'s own call, which changes the mask before it runs a handler due, the block inside the `try` that puts
+it back and that `try`'s body one call, so that a handler that raises anywhere in the hold leaves none of them blocked
+in the thread, for every program it starts after. A loop stays out of the `try` itself: CPython 3.14's exception table
+leaves out the backward jump an `if` with no `else` ends a loop's body with, where a handler's raise passes the
+`finally` by.
 
 A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
 its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
@@ -50,6 +51,7 @@ HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # The table as ps lists it, after the pid ps runs as, which the shell's exec keeps: the one line _table leaves out.
 OWN_PS = 'echo "$$" && exec ps -axo pid=,ppid=,lstart='
 ENVIRON = "/proc/{pid}/environ"
+SHOWN_PS = "exec ps -axEww -o pid=,command="
 
 
 class Blind(OSError):
@@ -108,15 +110,36 @@ def snapshot(pid: int, *, leaving: Iterable[int] = ()) -> dict[int, str]:
 
 
 def carrying(name: str, value: str) -> dict[int, str] | None:
-    """Every process whose environment, as it was started, holds name=value, with its start as snapshot keeps it: what
-    a child left behind, found by the mark it carries, for end_left. None where this system shows no process's
-    environment (no /proc/<pid>/environ: macOS); Blind when ps cannot be read."""
-    if not os.path.isfile(ENVIRON.format(pid="self")):
-        return None
-    mark = f"{name}={value}".encode()
-    found = [int(each) for each in os.listdir("/proc") if each.isdigit() and _carries(int(each), mark)]
+    """Every process whose environment, as at its exec, holds name=value, with its start as snapshot keeps it: what a
+    child left behind, found by the mark it carries, for end_left. Read from /proc/<pid>/environ (Linux), else from
+    ps -E (macOS); None where neither shows it (a ps that takes no -E); Blind when ps cannot be read."""
+    if os.path.isfile(ENVIRON.format(pid="self")):
+        mark = f"{name}={value}".encode()
+        found = [int(each) for each in os.listdir("/proc") if each.isdigit() and _carries(int(each), mark)]
+    else:
+        shown = _shown(f"{name}={value}")
+        if shown is None:
+            return None
+        found = shown
     table = _table()
     return {each: table[each][1] for each in found if each in table}
+
+
+def _shown(mark: str) -> list[int] | None:
+    """The pids whose command, as ps -E shows it with the environment after it, word by word and unquoted, holds mark as
+    a whole word; None where ps takes no -E."""
+    try:
+        out = subprocess.run(
+            ["sh", "-c", SHOWN_PS], capture_output=True, text=True, errors="replace", check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    found: list[int] = []
+    for line in out.splitlines():
+        pid, _, shown = line.strip().partition(" ")
+        if pid.isdigit() and mark in shown.split():
+            found.append(int(pid))
+    return found
 
 
 def _carries(pid: int, mark: bytes) -> bool:
