@@ -36,6 +36,7 @@ from claude_vm import route
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
+from claude_vm.status import found
 from claude_vm.status import settings as todays
 
 # The project's ansible.cfg's settings that today's status reads: how many machines a run reaches at once, and ssh's
@@ -482,6 +483,20 @@ def test_the_token_goes_into_the_api_s_header_alone_and_nothing_is_kept(made) ->
     rest = {key: value for key, value in config.items() if key != "fleet"}
     assert made.secret not in json.dumps({**rest, "fleet": {**config["fleet"], "headers": None}}, default=str)
     assert files() == before
+
+
+def test_the_tailscale_block_reaches_the_line_that_files_the_key_through_found_on_aw_s_road(made) -> None:
+    """Under key with no key filed, a VM never joined: aw status's block, through found.tailscale_found, names the
+    vault's own name for the key, never the ValueError of a block that lost key_name and vault_command (review 258,
+    1)."""
+    given = status_inputs.Opts(set=("vpn=tailscale", "tailscale_auth_method=key"))
+    block = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["tailscale"]
+    assert block["key_wanted"] is False
+    signed_out = json.dumps({"BackendState": "NeedsLogin", "Self": {}})
+    part = {"package": "installed", "marker": "x", "status": {"rc": 0, "stdout": signed_out}}
+    said = found.tailscale_found(part, block, "alpha", False)
+    assert said["case"] == "NeedsLogin", said
+    assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said["line"], said
 
 
 def test_claude_code_s_method_and_unit_are_the_options_a_person_set(made) -> None:
