@@ -1343,7 +1343,10 @@ by its name and VMID as `target.said` says them, `<name> (VMID <n>) on <host>`, 
 host's why (`ELSEWHERE`) said once in the line for all of them; and a host that cannot be opened or listed counts as
 one possible login, whatever it runs, keyed `<host>'s machines` and named in the question's line with why
 (`UNLISTED`); read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
-`providers` makes it with none. Its `after` runs configure's `github_projects` steps, gh's step and the clones
+`providers` gives it `runs/detached.py`'s `handed()`: none at a terminal, and in a run the agents' server started, the
+writer of that line to the descriptor the server handed it (card I8, 16.3 and 16.8), so that the agent is given the
+code in its tool's result. A line that descriptor does not take (the server gone) fails the sign-in, said with its
+line. Its `after` runs configure's `github_projects` steps, gh's step and the clones
 (`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
 arrive in the same run with the token gh stored at the login; a failure is said with the
 `aw deploy <name> --tags github_projects` line that does it again, and raised inside `deploy` too. A machine signed in

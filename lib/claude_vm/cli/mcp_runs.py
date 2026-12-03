@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 JOBS = "jobs"
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
+CODE = "AGENT_WAREHOUSE_MCP_CODE"
 RUNNING = ("running", "cancelling")
 SUCCEEDED = "succeeded"
 POLL = 0.5
@@ -100,6 +101,30 @@ def logged(record: jobs.Record, since: int, ended: bool = False) -> tuple[str, i
     whole = data if ended or (not cut and len(data) >= MOST) else data[:cut]
     text = whole.decode("utf-8", "replace")
     return text if text.endswith("\n") or not text else text + "\n", since + len(whole)
+
+
+def handed_over(server: Any, job: jobs.Job) -> str:
+    """What job's run wrote on the descriptor this server handed it since the last read, the lines with a sign-in's
+    code, each read once; the descriptor closed once the run has closed its end."""
+    descriptor = server.backend.handed.get(job.id)
+    said = b""
+    while descriptor is not None:
+        try:
+            chunk = os.read(descriptor, MOST)
+        except BlockingIOError:
+            break
+        if not chunk:
+            dropped(server, job)
+            break
+        said += chunk
+    return said.decode("utf-8", "replace").strip()
+
+
+def dropped(server: Any, job: jobs.Job) -> None:
+    """The descriptor this server handed job's run closed, whatever it still holds left unread."""
+    descriptor = server.backend.handed.pop(job.id, None)
+    if descriptor is not None:
+        os.close(descriptor)
 
 
 def named(record: jobs.Record, key: object) -> str:
@@ -236,9 +261,9 @@ def branch_refusal(server: Any) -> str:
     )
 
 
-def _child(server: Any, argv: list[str], env: dict[str, str], out: int) -> Any:
+def _child(server: Any, argv: list[str], env: dict[str, str], out: int, handed: int | None = None) -> Any:
     """argv started as one of the server's children: in a session of its own, standard input /dev/null, the signals
-    at their defaults, its standard output and error out."""
+    at their defaults, its standard output and error out, and handed, where given, at its number in env's CODE."""
     import subprocess
 
     from claude_vm.mcp.jobs import default_signals
@@ -246,12 +271,13 @@ def _child(server: Any, argv: list[str], env: dict[str, str], out: int) -> Any:
     return subprocess.Popen(
         argv,
         cwd=server.config.checkout,
-        env=env,
+        env=env if handed is None else {**env, CODE: str(handed)},
         stdin=subprocess.DEVNULL,
         stdout=out,
         stderr=out,
         start_new_session=True,
         preexec_fn=default_signals,
+        pass_fds=() if handed is None else (handed,),
     )
 
 
@@ -284,15 +310,31 @@ async def asked(server: Any, argv: list[str]) -> tuple[int, str, str]:
 
 
 async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job:
-    """The job aw <verb> --detach started, once the run holds its locks, its starter this server by its ID. Read in a
-    thread, which reads on past a call that ends: a person's stop meanwhile is the starter's Ctrl-C, which ends a run
-    not yet under way, and aw cancel for one it said; any other end of the call leaves the run."""
+    """The job aw <verb> --detach started, once the run holds its locks, its starter this server by its ID, handed the
+    write end of a pipe whose read end this server keeps for it (handed_over). Read in a thread, which reads on past a
+    call that ends: a person's stop meanwhile is the starter's Ctrl-C, which ends a run not yet under way, and aw cancel
+    for one it said; any other end of the call leaves the run."""
+    reading, writing = os.pipe()
+    try:
+        try:
+            job = await _started(server, tool, argv, ctx, writing)
+        finally:
+            os.close(writing)
+    except BaseException:
+        os.close(reading)
+        raise
+    os.set_blocking(reading, False)
+    server.backend.handed[job.id] = reading
+    return job
+
+
+async def _started(server: Any, tool: str, argv: list[str], ctx: Any, handed: int) -> jobs.Job:
     import asyncio
     import subprocess
 
     from mcp.server.mcpserver.exceptions import ToolError
 
-    process = _child(server, argv, {**server.env(), SERVER: server.backend.server_id}, subprocess.PIPE)
+    process = _child(server, argv, {**server.env(), SERVER: server.backend.server_id}, subprocess.PIPE, handed)
     held = threading.Lock()
     kept: dict[str, Any] = {}
 
@@ -349,13 +391,17 @@ def _next_call(job: jobs.Job, since: int) -> str:
     return f'job(id="{job.id}", since={since})'
 
 
-def waits(server: Any, job: jobs.Job, record: jobs.Record, waiting: dict[str, object], since: int) -> str:
-    """A call's result at a wait for the person: what it waits for, and how to follow the run past it."""
+def waits(
+    server: Any, job: jobs.Job, record: jobs.Record, waiting: dict[str, object], since: int, code: str = ""
+) -> str:
+    """A call's result at a wait for the person: what it waits for, the lines with a sign-in's code the run handed this
+    server (handed_over), and how to follow the run past it."""
     where = " in the browser" if waiting.get("page") else ""
     machine = named(record, waiting.get("machine"))
     first = f"{_head(server, record)}: waiting for the user{where} ({machine}), job {job.id}"
+    said = "\n".join(part for part in (str(waiting.get("text")), code) if part)
     body = (
-        f"{waiting.get('text')}\n\nThe run goes on. Tell the user now what it waits for, then call "
+        f"{said}\n\nThe run goes on. Tell the user now what it waits for, then call "
         f"{_next_call(job, since)} to follow it to its next wait or its end."
     )
     return text_result(first, body)
@@ -435,14 +481,16 @@ async def follow(
             if text:
                 continue
             if state is None:
+                dropped(server, job)
                 raise ToolError(f"job {job.id} is gone: its folder was removed")
             if state not in RUNNING:
+                dropped(server, job)
                 return ended(server, job, record, state, lines, fine)
             waiting = awaited(record)
             seen = server.backend.said_waits
             if waiting is not None and (job.id, waiting.get("since")) not in seen:
                 seen.add((job.id, waiting.get("since")))
-                return waits(server, job, record, waiting, at)
+                return waits(server, job, record, waiting, at, handed_over(server, job))
             now = time.monotonic()
             if wait_seconds is not None and now - began >= wait_seconds:
                 first = f"{_head(server, record)}: still running, job {job.id}"

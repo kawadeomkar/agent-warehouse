@@ -128,11 +128,12 @@ class Provider(Protocol):
 def providers(only: str | None, *, host: fleet.Host | None, route: routes.Route | None) -> tuple[Provider, ...]:
     """The providers a run signs in to, in today's order: --only's one, or every one built, each given the run's host
     and route (None in a test that reaches no fleet)."""
+    from ..runs import detached
     from . import signin_claude, signin_github, signin_tailscale
 
     built: dict[str, Provider] = {
         signin_claude.NAME: signin_claude.Claude(host, route),
-        signin_github.NAME: signin_github.GitHub(host, route),
+        signin_github.NAME: signin_github.GitHub(host, route, detached.handed()),
         signin_tailscale.NAME: signin_tailscale.Tailscale(host, route),
     }
     return tuple(built[name] for name in ORDER if name in built and only in (None, name))

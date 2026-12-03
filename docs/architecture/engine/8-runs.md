@@ -289,7 +289,9 @@ holds once the transport is closed or collected. Nothing ends it; a caller that 
 run** is `start_detached(argv, env, answer)`'s, the one child started before any job exists, by the starter of
 `--detach` (`detached.py`, below): unmarked, since it makes its own job and marks its own children, in a session of its
 own, its standard input `/dev/null`, the signals at their defaults, its standard output and error both `answer`, the
-pipe its starter reads, and nothing else open, a lock's descriptor refused by the lock's name before anything starts;
+pipe its starter reads, and nothing else open but `handed`, the agents' server's descriptor where the starter was handed
+one, at its number (`pass_fds`, here and in `start` alone), a lock's descriptor refused by the lock's name before
+anything starts;
 entered in no registry, since it is no child of a run's. **A guard** is `start_guard(argv, env, end)`'s, a child that
 outlives its starter however that ends, SIGKILL included: unmarked, in a session of its own, so that no terminal stops
 it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
@@ -795,7 +797,12 @@ own limit.
   `runs.run` as any run does, which reads `running()`: the job is made with the starter `starter()` gives and
   `attached` false, whatever the verb gave: `detach`, or `{"kind": "mcp", "server": <id>}` where the agents' server
   named itself in `AGENT_WAREHOUSE_MCP_SERVER`, a job's ID's sixteen hex digits, which `begin()` takes out of the
-  environment, so that no child of the run carries it and a value of another form is no server's; its locks are taken by the run itself
+  environment, so that no child of the run carries it and a value of another form is no server's; where that server
+  also named `AGENT_WAREHOUSE_MCP_CODE`, the write end of a pipe it holds the read end of, which the starter hands on
+  where it is one (`handing`: a pipe's write end open past the standard streams, with a server named) and drops from
+  the run's environment otherwise, `begin()` takes it out too, closes it to every child and makes it non-blocking, and
+  `handed()` is then the run's one writer of a line on it (16.4's GitHub `show`), `Unhanded` where it does not take the
+  line whole (the server gone): the one-time code goes nowhere else (card I8); its locks are taken by the run itself
   (C6), so a second run on its machine is refused while it lives and proceeds once it has ended; its text log is opened
   (16.8's text log: `LOG_DIR`'s, or the job's own folder where `LOG_DIR` is empty or the verb gave none), the prune's
   lines said before it, on the pipe; and then `under_way(job)` writes `started <id>` on a line of its own (a newline

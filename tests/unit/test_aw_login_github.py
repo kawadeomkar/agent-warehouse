@@ -38,7 +38,7 @@ from claude_vm.guest.layer2 import step
 from claude_vm.guest.layer2.clones import Clones
 from claude_vm.guest.layer2.github import GitHubAuth
 from claude_vm.guest.signin import github as device
-from claude_vm.runs import ask
+from claude_vm.runs import ask, detached
 from claude_vm.runs import job as jobs
 
 api = test_aw_clones.api
@@ -208,10 +208,13 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
     ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=step.Failed("login_desktop is true or false"))
     broke = f"a: GitHub's sign-in failed: login_desktop is true or false. {LINE} signs it in later."
     assert ended == login.Ended(login.FAILED, broke)
-    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE)]
+    ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=detached.Unhanded(detached.UNHANDED))
+    gone = f"a: GitHub's sign-in failed: {detached.UNHANDED} {LINE} signs it in later."
+    assert ended == login.Ended(login.FAILED, gone)
+    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE), (gone, LINE)]
     with pytest.raises(asyncio.CancelledError):
         _attend(job, monkeypatch, signin_github.GO, ends="cancel")
-    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE)]
+    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE), (gone, LINE)]
 
     async def stopped(run, question, default, choices, *, machine):
         run.cancelled.set()

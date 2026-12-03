@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from ..guest.layer2 import step
 from ..guest.signin import github as device
+from ..runs import detached
 from ..schema import printer
 from ..schema.printer import said
 from ..schema.words import Line
@@ -132,7 +133,7 @@ class GitHub:
             return self._left(target, NO_ONE)
         try:
             found = await device.attend(target.ctx, fleet=await self.counted(), run=target.run, show=self.show)
-        except step.Failed as failed:
+        except (step.Failed, detached.Unhanded) as failed:
             why = one_line(str(failed), None)
             if not why.startswith((f"{target.name}: ", f"gh on {target.name} ")):
                 why = said(BROKE, {"name": target.name, "why": login.full_stop(why), "login": _login(target)})
