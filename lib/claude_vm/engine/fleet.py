@@ -112,6 +112,7 @@ __all__ = [
     "connect",
     "count_made_by_agent",
     "elsewhere",
+    "forks",
     "lost_clones",
     "members",
     "open_for_run",
@@ -379,6 +380,13 @@ def aged(target: Target) -> Owned:
         return ownership.aged(_read(target))
     except ownership.NotOwned as refused:
         raise NotOwned(refused.sentence) from None
+
+
+def forks(host: Host) -> int:
+    """How many machines a run over several works on at once on host: the setting run_forks (runs/fleet_run.py)."""
+    most = host.values["run_forks"].value
+    assert isinstance(most, int)
+    return most
 
 
 def open_for_run(home: paths.Home, reached: hosts.Reached, words: Sequence[str], environ: Mapping[str, str]) -> Host:
