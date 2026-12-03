@@ -307,6 +307,8 @@ def _vm(
             "configure_command": lines["tailscale_configure"],
             "login_command": lines["tailscale_login"],
             "reconfigure_command": lines["reconfigure"],
+            "key_name": "tailscale_auth_key",
+            "vault_command": printer.line("vault", {"name": "tailscale_auth_key"}, refused=False),
             # The program the line's own words name (status/lines.py's tailscale_report).
             "program": PROGRAM,
         },

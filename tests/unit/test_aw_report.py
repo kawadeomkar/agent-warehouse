@@ -31,7 +31,7 @@ from test_aw_configure import Swapped, _aw, _configured, _fed, _provisioned
 from test_aw_create import Made, _making, _ok
 
 from claude_vm.engine import configure, report
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, secrets
 from claude_vm.run import next_steps as todays
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model, rundir
@@ -222,7 +222,6 @@ def _tailscale(**given: object) -> dict:
     [
         ({"sign_in_follows": True}, "{program} deploy signs it in next, in this run."),
         ({"key_wanted": True}, "joins it on the next {program} deploy --only configure."),
-        ({"auth_method": "key"}, "put one in the vault ({program} vault)"),
     ],
 )
 def test_status_lines_name_the_program_by_its_parameter_just_by_default(given, said) -> None:
@@ -248,6 +247,14 @@ NOT_SIGNED_IN = {
         " filed: put one in the vault (just vault), then CONFIGURE joins it; or, with tailscale_auth_method auto,"
         " LOGIN signs it in from your browser."
     ),
+    ("key", True, True): (
+        "Tailscale is installed but not signed in, and vault_tailscale_auth_key is not sent again to a VM that joined"
+        " before; with tailscale_auth_method auto, LOGIN signs it in from your browser."
+    ),
+    ("key", False, True): (
+        "Tailscale is installed but not signed in, and tailscale_auth_method key sends no key to a VM that joined"
+        " before, filed or not; with tailscale_auth_method auto, LOGIN signs it in from your browser."
+    ),
 }
 
 
@@ -258,6 +265,22 @@ def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
         facts = _tailscale(auth_method=method, key_wanted=filed, joined_before=before, key_held_back=filed and before)
         made = lines.tailscale_report(facts)
         assert (made["case"], made["line"], made["left"]) == ("NeedsLogin", said, True), (method, filed, before)
+
+
+def test_the_line_that_files_the_key_names_it_as_each_road_s_vault_keeps_it() -> None:
+    """Under key with none filed, a VM never joined: today's road names vault_tailscale_auth_key and just vault; aw's
+    the store's own name and the printer's aw vault line, given in the facts, a ValueError where none is (review 255,
+    2)."""
+    facts = _tailscale(auth_method="key")
+    said = lines.tailscale_report(facts)["line"]
+    assert "no vault_tailscale_auth_key filed: put one in the vault (just vault)" in said, said
+    with pytest.raises(ValueError, match="vault_command"):
+        lines.tailscale_report(facts, program="aw")
+    assert secrets.row("tailscale_auth_key") is not None
+    vault = printer.line("vault", {"name": "tailscale_auth_key"}, refused=False)
+    said = lines.tailscale_report({**facts, "key_name": "tailscale_auth_key", "vault_command": vault}, "aw")["line"]
+    assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said, said
+    assert "just" not in said and "vault_tailscale_auth_key" not in said, said
 
 
 @pytest.mark.parametrize("backend", [{"check_without_package": True}, {"backend": "Running", "daemon_up": False}])

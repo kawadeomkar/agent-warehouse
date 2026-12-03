@@ -42,6 +42,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
 
 CANARY = "tskey-auth-g12b-canary"
+CLIENT = "tskey-client-g42-canary"
 HELD = "{0}: Tailscale's sign-in was not started, since {1}: aw login {0} --only tailscale starts it."
 RECORD = record.Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="finished", name="delta")
 HOST = SimpleNamespace(client="client")
@@ -334,6 +335,29 @@ def test_the_keyless_state_is_told_whether_the_key_is_filed_so_a_vm_that_joined_
     assert "vault_tailscale_auth_key is not sent again to a VM that joined before" in said[True], said
     assert "joins it on the next" not in said[True] and "vault_tailscale_auth_key" not in said[False], said
     assert CANARY not in " ".join(event.text for event in heard)
+
+
+def test_the_keyless_state_says_an_oauth_client_s_secret_with_no_tags_is_refused_never_that_it_joins(
+    job, heard, stood
+) -> None:
+    """A VM that never joined, method auto, no tailscale_advertise_tags: with an OAuth client's secret filed its line
+    says configure refuses it, as configure does and aw status says, never that the key joins it on the next configure;
+    a key that would be sent keeps its line. The Context holds the key's kind as a flag, never the key (review 255,
+    3)."""
+    made = stood("fresh")["fresh"]
+    run = _run(job)
+    provider = signin_tailscale.Tailscale(HOST)
+    said: dict[str, str] = {}
+    for key in (CANARY, CLIENT):
+        each = _target(job, run, made, **{tailscale.SECRET: Secret(key)})
+        settings = provider.context(each).settings
+        assert settings[tailscale.FILED_CLIENT] is (key == CLIENT) and tailscale.SECRET not in settings
+        said[key] = asyncio.run(provider.state(each)).said
+    assert "vault_tailscale_auth_key joins it on the next aw deploy --only configure" in said[CANARY], said
+    assert "an OAuth client secret needs the tags it may apply in tailscale_advertise_tags" in said[CLIENT], said
+    assert "joins it on the next" not in said[CLIENT], said
+    told = " ".join(event.text for event in heard)
+    assert CANARY not in told and CLIENT not in told
 
 
 def test_a_named_login_of_a_machine_signed_in_records_the_join_it_finds_and_a_bare_one_writes_nothing(
