@@ -37,6 +37,7 @@ import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, layer1_host
 from fleet_fixture import Template, refusing_ssh
+from harness import ENGINE_POOL, REPO, _pve
 from pki import proxmox_pki
 from test_aw_claims import _named, _printed, _said, _theirs
 from test_aw_code import OFF as CODE_OFF
@@ -46,7 +47,10 @@ from test_aw_destroy import CSI
 from test_aw_login import OFF as LOGIN_OFF
 from test_aw_login import _native
 
-from claude_vm.engine import aliases, code, configure, create, deploy, fleet, login, routes, template
+from claude_vm.engine import aliases, code, configure, create, deploy, fleet, golden, login, routes, template
+from claude_vm.fleet import hosts, paths
+from claude_vm.hosts.model import Request
+from claude_vm.pve import record as block
 from claude_vm.pve.client import ProxmoxError
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, Line
@@ -95,6 +99,9 @@ class Run:
         for listener in self.listeners:
             listener(SimpleNamespace(kind=kind, machine=machine, text=text, data=data))
 
+    def done(self, status: int) -> None:
+        self.status = status
+
     def next_steps(self) -> list[str]:
         return [text for kind, _, text, _ in self.events if kind == "next" and text]
 
@@ -121,7 +128,7 @@ class Links:
         async def ensure(ctx, host, settings, *, terminal):
             self.ran.append(template.STAGE)
 
-        async def provisioned(ctx, host, names, plan, *, route=None):
+        async def provisioned(ctx, host, names, plan, *, route=None, choices=None):
             self.ran.append(create.STAGE)
             return {name: provisions.get(name, create.PROVISIONED) for name in names}
 
@@ -139,7 +146,7 @@ class Links:
             return True
 
         async def settle(ctx, host):
-            return SimpleNamespace(through=False)
+            return SimpleNamespace(through=False, stopped="")
 
         def requested(host, names, **reading):
             return SimpleNamespace(targets=[SimpleNamespace(name=name, identity=f"id-{name}") for name in names])
@@ -155,6 +162,9 @@ class Links:
             self.windows.append(asked.name)
             return True
 
+        async def images(ctx, host, route, choices):
+            self.ran.append(deploy.GOLDEN)
+
         for module, name, value in (
             (template, "ensure", ensure),
             (create, "provisioned", provisioned),
@@ -165,6 +175,7 @@ class Links:
             (fleet, "requested", requested),
             (login, "queue", queue),
             (code, "window", window),
+            (deploy, "_golden", images),
         ):
             monkeypatch.setattr(module, name, value)
 
@@ -272,7 +283,7 @@ def test_the_finish_ends_a_vm_again_with_what_its_taken_back_end_said(monkeypatc
     finish ends it with what that end said, never an empty why."""
     Links(monkeypatch, provisions={"delta": "left stopped"})
 
-    async def provisioned(ctx, host, names, plan, *, route=None):
+    async def provisioned(ctx, host, names, plan, *, route=None, choices=None):
         ctx.emit("stage", "id-delta", create.STAGE, name="delta")
         ctx.emit("end", "id-delta", "left stopped", outcome="succeeded")
         return {"delta": "left stopped"}
@@ -293,7 +304,7 @@ def test_the_finish_says_a_vm_s_last_end_where_two_links_ended_it_before_a_later
     finish says the last end, never the first."""
     Links(monkeypatch)
 
-    async def provisioned(ctx, host, names, plan, *, route=None):
+    async def provisioned(ctx, host, names, plan, *, route=None, choices=None):
         ctx.emit("stage", "id-delta", create.STAGE, name="delta")
         ctx.emit("end", "id-delta", create.PROVISIONED, outcome="succeeded")
         return {"delta": create.PROVISIONED}
@@ -459,7 +470,7 @@ def test_a_stop_ends_the_chain_before_its_next_link(monkeypatch) -> None:
     links = Links(monkeypatch)
     run = Run()
 
-    async def stopped(ctx, host, names, plan, *, route=None):
+    async def stopped(ctx, host, names, plan, *, route=None, choices=None):
         links.ran.append(create.STAGE)
         run.cancelled.set()
         return dict.fromkeys(names, create.PROVISIONED)
@@ -502,7 +513,6 @@ def test_a_clone_s_source_is_judged_again_under_the_shared_section(monkeypatch, 
 
 
 def test_a_source_judged_changed_fails_the_vm_with_nothing_cloned(monkeypatch) -> None:
-    from claude_vm.pve import record as block
     from claude_vm.runs import locks
 
     @contextlib.asynccontextmanager
@@ -784,6 +794,29 @@ def test_a_deploy_that_stood_back_offers_its_own_line_which_walks_every_link_to_
     places = [summary.find(label) for label in ("template", "provision", "configure", "sign in", "editor")]
     assert -1 not in places and places == sorted(places), summary
     assert made.record(FIRST).stage == "finished"
+
+
+def test_a_create_clones_the_golden_of_its_key_and_sets_the_vm_up_in_full(made) -> None:
+    words = (f"{golden.SETTING}=true",)
+    home = paths.home(REPO)
+    reached = hosts.reach(hosts.Layout(home), Request())
+    with fleet.open_for_run(home, reached, words, dict(os.environ)) as host:
+        values = {name: found.value for name, found in host.values.items()}
+        source = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
+        choice = golden.select(host, "delta", "32G", source, key_digest=golden.digest(host))
+    assert choice.wanted and choice.golden is None, choice
+    _pve(made.base, "POST", "nodes/pve/qemu/9000/clone", newid=9300, name=f"agent-warehouse-golden-{choice.key[:12]}")
+    uuid = made.config(9300)["smbios1"].removeprefix("uuid=")
+    image = {"kind": "golden", "uuid": uuid, "key": choice.key, "built": golden.now(), "build": "1", "disk": "12G"}
+    notes = block.render("", {**image, "job": "2026112811590002"})
+    _pve(made.base, "PUT", "nodes/pve/qemu/9300/config", description=notes)
+    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9300")
+    _pve(made.base, "POST", "nodes/pve/qemu/9300/template")
+    made.stand_in("m0", FIRST)
+    _ok(made.deploy("delta", "--set", *words))
+    cloned = [each["path"].split("/")[-2] for each in made.writes() if each["path"].endswith("/clone")]
+    assert cloned == ["9300"], cloned
+    assert made.record(FIRST).kind == "vm" and made.record(FIRST).provisioned and made.config(FIRST)["ciuser"]
 
 
 def test_a_configure_that_fails_after_its_clone_exits_2_with_nothing_asked_and_no_window(made, tmp_path) -> None:

@@ -30,15 +30,18 @@ import pytest
 import yaml
 from harness import ENGINE_POOL, REPO, _pve, _pve_requests, engine_grant, engine_token, fake_fleet
 from pki import proxmox_pki
+from test_aw_deploy import Links
+from test_aw_deploy import Run as ChainRun
 
 from claude_vm import proxmox
-from claude_vm.engine import fleet, golden
+from claude_vm.engine import configure, create, deploy, fleet, golden
 from claude_vm.engine import record as engine_record
 from claude_vm.fleet import overrides, paths
 from claude_vm.fleet.overrides import Value
-from claude_vm.guest import image
+from claude_vm.guest import image, system, wiring
 from claude_vm.pve import ownership, pin, privileges
 from claude_vm.pve import record as block
+from claude_vm.pve import template as judging
 from claude_vm.pve.client import FILE, Changed, Locked, Proxmox, TaskFailed, TaskTimedOut, Token
 from claude_vm.secret import Secret
 
@@ -797,17 +800,106 @@ def test_the_golden_on_setting_is_off_by_default(lab) -> None:
     assert golden.on(lab.host) is True
 
 
-def test_nothing_of_engine_but_golden_py_builds_or_collects_one_yet() -> None:
-    """G21 is the two call sites in deploy's chain, for a whole deploy alone (never under --only): until it lands no
-    module of engine/ calls build, collect or leftovers, so no --only stage can reach them."""
+class _Chain(ChainRun):
+    """The chain's run with what a golden's build reads of it beside: its job's ID, its stop and its shield."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.id = JOB
+        self.cancelled = asyncio.Event()  # type: ignore[assignment]
+        self.stopping = threading.Event()
+
+    shield = _Run.shield
+
+
+def _deploy(lab: Lab, monkeypatch, name: str, bake=None) -> tuple[int, _Chain, list[int]]:
+    """A bare deploy of name over the fake, each link a stand-in but the template its clone takes (create.py's) and the
+    last, its golden's bake a stand-in: the exit status, the run, and the VMIDs cloned."""
+    link, run, cloned = deploy._golden, _Chain(), []
+    source = judging.Compared("same", "ubuntu-template", 9000, "pve", ENGINE_POOL)
+
+    async def provisioned(ctx, host, names, plan, *, route=None, choices=None):
+        for each in names:
+            making = create.Making(ctx, host, route, plan, source, each, each, image=DIGEST)
+            cloned.append(await making._chosen(source))
+            choices.append(making.choice)
+        return dict.fromkeys(names, create.PROVISIONED)
+
+    async def baked(ctx, host, route, machine, key):
+        if bake is not None:
+            bake(run)
+
+    Links(monkeypatch)
+    monkeypatch.setattr(deploy, "_golden", link)
+    monkeypatch.setattr(create, "provisioned", provisioned)
+    monkeypatch.setattr(golden, "bake", baked)
+    asked = deploy.Asked(None, (name,), create.Plan(), configure.Plan())
+    return asyncio.run(deploy.walk(run, lab.host, asked)), run, cloned
+
+
+def test_a_second_deploy_clones_the_image_the_first_built(lab, monkeypatch) -> None:
+    status, run, cloned = _deploy(lab, monkeypatch, "alpha-two")
+    [image_made] = lab.named(PREFIX)
+    assert (status, run.status, cloned) == (0, 0, [9000]), run.events
+    status, run, cloned = _deploy(lab, monkeypatch, "alpha-three")
+    assert (status, cloned) == (0, [image_made["vmid"]]) and len(lab.named(PREFIX)) == 1, run.events
+
+
+def _fails(run) -> None:
+    raise golden.Failed("its install did not go well")
+
+
+def _stopped(run) -> None:
+    run.cancelled.set()
+    raise asyncio.CancelledError
+
+
+@pytest.mark.parametrize(("bake", "said"), [(_fails, "its install did not go well"), (_stopped, deploy.STOPPED)])
+def test_a_build_that_fails_or_is_stopped_is_one_line_and_never_the_deploy_s_status(
+    bake, said, lab, monkeypatch
+) -> None:
+    status, run, _ = _deploy(lab, monkeypatch, "alpha-two", bake)
+    lines = [text for kind, _, text, _ in run.events if kind == "report"]
+    assert (status, run.status) == (0, 0) and len([line for line in lines if "golden" in line.lower()]) == 1, lines
+    assert said in lines[-1] and lab.named(PREFIX, BUILD_PREFIX) == [], lines
+    stages = [data.get("outcome") for kind, _, text, data in run.events if (kind, text) == ("stage", deploy.GOLDEN)]
+    assert stages == [None, "skipped"]
+
+
+def test_a_vm_is_configured_with_the_very_options_its_image_was_built_with(lab) -> None:
+    """Today's refusal of a clone whose own image options differ has no case here: every option of a golden's key is
+    what the same run's configure gives the VM, since no setting is one VM's own."""
+    served = wiring.role_variables(lab.host.values, "alpha", image.PARTS)
+    made = image.options(lab.host.values)
+    both = {name: value for role in image.PARTS for name, value in made[role].items() if name in served}
+    assert both and both == {name: served[name] for name in both}
+    assert system.PASSWORDLESS not in both
+
+
+def test_the_chain_alone_builds_and_collects_and_golden_images_are_on_in_these_tests_alone() -> None:
+    """No --only form and no create reaches a build: deploy.py's _golden alone calls build, collect and leftovers, and
+    the chain alone calls it. And no other test turns golden images on by golden.SETTING, as
+    tests/unit/test_golden.py holds of the setting's own name."""
     engine = REPO / "lib" / "claude_vm" / "engine"
-    calling = [
-        path.name
-        for path in sorted(engine.glob("*.py"))
-        if path.name != "golden.py"
-        and any(f"golden.{name}(" in path.read_text() for name in ("build", "collect", "leftovers"))
-    ]
-    assert calling == []
+    trees = {path.name: ast.parse(path.read_text()) for path in sorted(engine.glob("*.py")) if path.name != "golden.py"}
+    calling = set()
+    for name, tree in trees.items():
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            for node in ast.walk(function):
+                if isinstance(node, ast.Attribute) and ast.unparse(node) in (
+                    "golden.build",
+                    "golden.collect",
+                    "golden.leftovers",
+                ):
+                    calling.add((name, function.name, node.attr))
+                if isinstance(node, ast.Name) and node.id == "_golden":
+                    calling.add((name, function.name, node.id))
+    links = {("deploy.py", "_golden", called) for called in ("build", "collect", "leftovers")}
+    assert calling == {*links, ("deploy.py", "chain", "_golden")}
+    on = {path.name for path in (REPO / "tests").rglob("*.py") if "golden.SETTING" in path.read_text()}
+    assert on == {"test_aw_engine_golden.py", "test_aw_deploy.py", "test_aw_fleet_deploy.py"}
 
 
 def test_an_aged_owned_is_stopped_only_on_the_way_to_its_deletion() -> None:

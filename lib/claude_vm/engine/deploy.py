@@ -20,7 +20,7 @@ from ..runs.stages import DEPLOY, Declared
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
 from ..text import one_line
-from . import aliases, claims, code, configure, create, fleet, login, report, routes, template
+from . import aliases, claims, code, configure, create, fleet, golden, login, report, routes, template
 
 if TYPE_CHECKING:
     from ..runs import job as jobs
@@ -32,6 +32,7 @@ STAGE = "provision"
 ALIASES = "ssh-config"
 BUILT = (STAGE, template.STAGE, configure.STAGE, ALIASES)
 FINISH = "finish"
+GOLDEN = "golden"
 DECLARED = {template.STAGE: template.DECLARED, configure.STAGE: configure.DECLARED, ALIASES: aliases.DECLARED}
 CHAIN = Declared(
     "deploy",
@@ -39,11 +40,11 @@ CHAIN = Declared(
         *template.DECLARED.stages,
         *create.DECLARED.stages,
         *configure.DECLARED.stages,
-        *(stage for stage in DEPLOY.stages if stage.key in (login.STAGE, code.STAGE, FINISH)),
+        *(stage for stage in DEPLOY.stages if stage.key in (login.STAGE, code.STAGE, FINISH, GOLDEN)),
     ),
 )
 LINKS: dict[str | None, tuple[str, ...]] = {
-    None: (template.STAGE, STAGE, configure.STAGE, login.STAGE, code.STAGE, FINISH),
+    None: (template.STAGE, STAGE, configure.STAGE, login.STAGE, code.STAGE, FINISH, GOLDEN),
     template.STAGE: (template.STAGE,),
     STAGE: (STAGE,),
     configure.STAGE: (configure.STAGE,),
@@ -53,6 +54,9 @@ WAITS = "opens a page in your browser, and the run waits for you there."
 FLEET_WINDOWS = "{editor} opens one VM at a time, so this deploy for {count} VMs opened none."
 OPENS = "{name}: {line} opens it in {editor}."
 SIGN_INS = "claude"
+STOPPED = "The golden template's build was stopped: this deploy's VMs are done, and a later deploy builds one."
+UNBUILT = "No golden template is built: {why}"
+UNTENDED = "The golden templates could not be looked after, and this deploy's VMs are done: {why}"
 SKIPPED = "The sign-ins were skipped, since {why}; to sign in later: {line}"
 
 
@@ -215,6 +219,44 @@ class Kept:
             self.said[event.machine] = event.text
 
 
+def declared(stage: str | None, images: bool) -> Declared:
+    """What a run of the stage declares: the chain's golden template only where golden images are on (images)."""
+    if stage is not None:
+        return DECLARED.get(stage, create.DECLARED)
+    return CHAIN if images else Declared(CHAIN.title, tuple(each for each in CHAIN.stages if each.key != GOLDEN))
+
+
+async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: Sequence[golden.Choice]) -> None:
+    """The chain's last link (§16.4): the golden template choices want built, then what the fleet's images left by age
+    deleted, on or off. Its failure or a Ctrl-C is an event and a line, never a raise."""
+    import asyncio
+
+    lines: list[str] = []
+    begun, outcome = False, "skipped"
+    try:
+        want = golden.wanted(choices)
+        if want is None:
+            lines += (await asyncio.to_thread(golden.leftovers, host, "")).said
+        elif route.stopped:
+            lines.append(UNBUILT.format(why=route.stopped))
+        else:
+            ctx.emit("stage", None, GOLDEN)
+            begun = True
+            built = await golden.build(ctx, host, route, want)
+            lines.append(" ".join(each if each.endswith(".") else f"{each}." for each in built.said))
+            outcome = "done" if built.made is not None else "skipped"
+        if not ctx.cancelled.is_set():
+            lines += (await asyncio.to_thread(golden.collect, host)).said
+    except asyncio.CancelledError:
+        lines.append(STOPPED)
+    except Exception as error:
+        lines.append(UNTENDED.format(why=one_line(fleet.sentence(error), 300)))
+    if begun:
+        ctx.emit("stage", None, GOLDEN, outcome=outcome)
+    for text in lines:
+        report.say(ctx, None, "vm", text, "")
+
+
 async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     """A bare deploy's links in order (LINKS[None]), each VM going on only where the link before it went well; the
     exit status (§16.4)."""
@@ -230,7 +272,8 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     kept = Kept()
     ctx.job.listen(kept)
     report.say(ctx, None, "vm", opening(asked.chosen, settings, host.secrets, sign_in), "")
-    made = await create.provisioned(ctx, host, asked.chosen, asked.plan, route=route)
+    choices: list[golden.Choice] = []
+    made = await create.provisioned(ctx, host, asked.chosen, asked.plan, route=route, choices=choices)
     going = [name for name, ended in made.items() if ended == create.PROVISIONED]
     configured: tuple[configure.Configured, ...] = ()
     if going and not ctx.cancelled.is_set():
@@ -258,7 +301,12 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
         else:
             ctx.emit("end", key, kept.said.get(key, ""), outcome="succeeded")
     failed = create.FAILED in made.values() or not all(each.ok for each in configured) or bool(late)
-    return EXITS["failed"] if failed else EXITS["done"]
+    status = EXITS["failed"] if failed else EXITS["done"]
+    if not ctx.cancelled.is_set():
+        ctx.done(status)
+        done = {each.name for each in ready}
+        await _golden(ctx, host, route, [each for each in choices if each.vm in done])
+    return status
 
 
 async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
@@ -366,7 +414,7 @@ def deploy(run: Any, **values: object) -> int:
 
         live.Live(
             ctx.job,
-            CHAIN if stage is None else DECLARED.get(stage, create.DECLARED),
+            declared(stage, settings[golden.SETTING].value is True),
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
