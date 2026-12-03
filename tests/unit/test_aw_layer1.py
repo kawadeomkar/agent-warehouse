@@ -34,6 +34,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -658,6 +659,10 @@ ASLEEP = 600
 ENDS_WITHIN = 30
 
 
+def _reports(heard: list[jobs.Event]) -> list[str]:
+    return [event.text for event in heard if event.kind == "report"]
+
+
 def _waiting(alpha: Machine) -> dict:
     """A task that says it has begun, then waits: a Ctrl-C sent then lands while nothing forks."""
     return {
@@ -763,7 +768,7 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
 
 @pytest.mark.parametrize("road", ["this system's own", "ps -E"])
 def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_mark(
-    made, root, tmp_path, monkeypatch, road
+    made, root, tmp_path, monkeypatch, engine_guard, road
 ):
     # F3's finding 2, review 262's 1: the kill lands as the task's worker begins, which no tree read before saw; the
     # mark found by /proc on Linux, by ps -E on macOS, and here by a ps that answers as macOS's does.
@@ -771,8 +776,10 @@ def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_
         if not os.path.isfile(proc.ENVIRON.format(pid="self")):
             pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is this system's own road")
         monkeypatch.setattr(proc, "ENVIRON", str(tmp_path / "none" / "{pid}"))
-        monkeypatch.setenv("PATH", f"{macos_ps(tmp_path / 'bin')}{os.pathsep}{os.environ['PATH']}")
+        engine_guard.first_on_path(macos_ps(tmp_path / "bin"))
     monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
     alpha = _alpha(root)
     play = _play(tmp_path, _waiting(alpha))
 
@@ -794,7 +801,93 @@ def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_
     remembered, ended, left = asyncio.run(scenario())
     assert ended.status == -signal.SIGKILL and len(remembered) >= 2, remembered
     assert ended.left and not ended.running and left == [], (ended, left)
+    assert _reports(heard) == [layer1.LEFT_ENDED.format(name="alpha")]
     assert children.live(made) == []
+
+
+def test_a_call_cancelled_once_its_child_was_killed_ends_what_it_left(made, root, tmp_path, monkeypatch) -> None:
+    # Review 265's finding 1: a hard stop of the run inside the grace, the task's worker orphaned by the child's SIGKILL
+    # and so under neither the child nor this process. The grace is long, so that only the call's end can end it.
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", ASLEEP)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario():
+        held: dict[str, object] = {}
+        remembered: dict[int, str] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            process = held["process"]
+            remembered.update(proc.snapshot(process.pid))
+            os.kill(process.pid, signal.SIGKILL)
+            async with asyncio.timeout(ENDS_WITHIN):
+                await process.wait()
+            assert not running.done()
+            running.cancel()
+            done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
+            assert running in done and running.cancelled()
+            return dict(remembered), _still(remembered)
+        finally:
+            await _ended_left(held, remembered, running)
+
+    remembered, left = asyncio.run(scenario())
+    assert len(remembered) >= 2 and left == [], (remembered, left)
+
+
+@pytest.mark.parametrize(
+    ("reads", "held", "left", "running"),
+    [
+        ([{1: "a"}, {2: "b"}, {}], False, (1, 2), False),
+        ([{3: "c"}] * layer1.ENDS, False, (3,), True),
+        ([{1: "a"}, None], False, (1,), True),
+        ([{}], True, (), True),
+        ([None], True, (), True),
+        ([None], False, (), False),
+    ],
+    ids=["read again", "never gone", "blind after an end", "held by another", "no environment shown", "let go"],
+)
+def test_what_may_still_run_is_said_unless_a_read_after_the_last_end_finds_no_mark(
+    monkeypatch, reads, held, left, running
+) -> None:
+    # Review 265's findings 2 and 4.
+    asked = iter(reads)
+    monkeypatch.setattr(proc, "carrying", lambda name, mark: next(asked))
+    monkeypatch.setattr(proc, "end_left", list)
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.01)
+
+    async def scenario():
+        heeding = asyncio.get_running_loop().create_future()
+        if not held:
+            heeding.set_result(None)
+        return await layer1._left(heeding, "mark")
+
+    assert asyncio.run(scenario()) == (left, running)
+
+
+def test_what_the_child_left_is_reported_where_its_run_went_well_too(made, root, tmp_path, monkeypatch) -> None:
+    # Review 265's finding 5: every caller of run, its success included. The pipe is held, as a process left holds it,
+    # until what is left was looked for.
+    real, looked = events.Heard.read, threading.Event()
+
+    async def read(self, reader):
+        counts = await real(self, reader)
+        await asyncio.to_thread(looked.wait, ENDS_WITHIN)
+        return counts
+
+    def end_marked(mark):
+        looked.set()
+        return (4242,), True
+
+    monkeypatch.setattr(events.Heard, "read", read)
+    monkeypatch.setattr(layer1, "_end_marked", end_marked)
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    ended = _run(made, target(alpha), _play(tmp_path, PING), test_connection=layer1_host(alpha))
+    assert ended.status == 0 and ended.left == (4242,), ended
+    assert _reports(heard) == [layer1.LEFT_RUNNING.format(name="alpha")]
 
 
 # ---------------------------------------------------------------- the connection ----

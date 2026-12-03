@@ -397,14 +397,10 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     monkeypatch.setattr(configure.keys, "remove", remove)
     asyncio.run(configuring._remove_key(None))  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=0, recap=0)
-    ended = SimpleNamespace(counts=counts, status=0, said="", left=(), running=False)
+    ended = SimpleNamespace(counts=counts, status=0, said="")
     said = configuring._failed(ended)  # type: ignore[arg-type]
     assert "run aw deploy delta --only configure again." in said and "--remove-key" not in said, said
     assert said.endswith("give them again (vm_cores)."), said
-    # Review 262's finding 1: what layer 1's child left behind, as Ended says it.
-    for left, running, sentence in (((), True, configure.LEFT_RUNNING), ((4242,), False, configure.LEFT_ENDED)):
-        killed = SimpleNamespace(counts=counts, status=-9, said="", left=left, running=running)
-        assert configuring._failed(killed).endswith(sentence)  # type: ignore[arg-type]
 
 
 def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:
@@ -414,7 +410,7 @@ def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again
     plan = configure.Plan(asked={"names": ["delta"]})
     configuring = configure.Configuring(Run(), _host(), None, plan, target, failures)  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=1, recap=1)
-    ended = SimpleNamespace(counts=counts, status=2, said="", left=(), running=False)
+    ended = SimpleNamespace(counts=counts, status=2, said="")
     said = configuring._failed(ended)  # type: ignore[arg-type]
     # Review 259's finding 7: the setting in a sentence of its own, after the printer's line whole.
     repair = "Or repair it by hand, then run aw deploy delta. Give that run --set configure_wait_for_cloud_init=false,"
