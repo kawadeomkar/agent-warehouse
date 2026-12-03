@@ -28,6 +28,8 @@ SECONDS = 45
 CONNECT_SECONDS = 10
 # How long a host may take to start the probe: a VM that takes a connection and then says nothing is not waited on.
 START_SECONDS = 20
+# How long end_all waits for its lock: a start under it takes a moment, and a lock a raise left held never ends the end.
+TAKE_SECONDS = 2
 # The script's first line. sudo -S reads the password up to its newline and leaves the rest; a sudo that asks for none
 # leaves the password there too, so what starts the probe looks for this mark and drops whatever comes before it,
 # never handing the password to Python, whose syntax error would say the line.
@@ -60,24 +62,31 @@ def loads(text):
 def end_all() -> None:
     """Every connection still open ended, and none made after: a run that is over waits for none of them. One being
     started meanwhile is waited for and ended with the rest, so that a run about to end at once (os._exit, which runs
-    no thread's finally) leaves none to run on by itself. The interrupts are held off meanwhile (proc.py's hold), so
-    that a second Ctrl-C never leaves the lock held for the end after it."""
+    no thread's finally) leaves none to run on by itself. The interrupts are held off meanwhile (proc.py's hold), in
+    this thread and in every thread of the probes' pools, which block them from their start (status/engine.py's _pool),
+    so that a second Ctrl-C waits for the hold's end and never lands between the lock's take and the end's; and the
+    lock is waited for TAKE_SECONDS at most, then the connections ended whether or not it was taken, so that a lock an
+    earlier raise left held never hangs the end after it (a start slower than that is then left to its own limits)."""
     from .. import proc
 
     proc._held_off(_ended)
 
 
 def _ended() -> list[int]:
-    with _children_lock:
+    taken = _children_lock.acquire(timeout=TAKE_SECONDS)
+    try:
         _over.set()
-        return _killed()
+        return _killed(_children.copy())
+    finally:
+        if taken:
+            _children_lock.release()
 
 
-def _killed() -> list[int]:
-    """Each connection still running killed: the pids. A loop of its own, never in _ended's with, whose back edge
-    CPython 3.14 can leave outside the with's exception table (tests/unit/test_aw_back_edges.py)."""
+def _killed(processes) -> list[int]:
+    """Each of processes still running killed: the pids. A loop of its own, never in _ended's try, whose back edge
+    CPython 3.14 can leave outside the try's exception table (tests/unit/test_aw_back_edges.py)."""
     killed = []
-    for process in _children:
+    for process in processes:
         if process.poll() is None:
             process.kill()
             killed.append(process.pid)
@@ -145,11 +154,20 @@ def _attempt(argv: list[str], stdin: str, early) -> dict:
     is started (OSError)."""
     import subprocess  # only where a connection is made: imported with the package, it would slow every run's start
 
+    from .. import proc
+
     with _children_lock:
         if _over.is_set():
             raise OSError("the run ended before it was reached")
+        # On a thread of the probes' pool, which holds the interrupts off: the connection takes them unblocked.
         process = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace"
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            preexec_fn=proc.unheld,
         )
         _children.add(process)
     timer = threading.Timer(SECONDS, process.kill)

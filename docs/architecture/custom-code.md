@@ -757,9 +757,14 @@ inventory that says so. Once a run has ended (`end_all`), every connection still
 each is started and recorded in one step under the lock `end_all` takes, as `route.py`'s ssh is, so that one being
 started as the run ends is waited for and killed with the rest. `end_all` takes that lock and kills with the
 interrupts held off (`proc.py`'s hold, [§7.10](#710-libclaude_vm--the-controllers-python-as-one-package)), its loop a
-function of its own, so that a second Ctrl-C there never leaves the lock held for the end after it, and
-`hosts.py`'s reads of every host are a function its `try` calls, so that its Ctrl-C handler ends the children
-whatever point the Ctrl-C comes at (CPython 3.14 leaves a loop's back edge out of the exception table:
+function of its own. A mask is a thread's own, so every thread of the probes' pools holds them off from its start
+(`engine.py`'s `_pool`, `proc.held`), and what such a thread starts, a connection or `route.py`'s `ssh`, takes them
+unblocked (`proc.unheld`): a second Ctrl-C then waits for the hold's end and never lands between the lock's take and
+the end's. `end_all` waits 2 s for the lock at most and ends a copy of the connections whether or not it took it, so
+that a lock an earlier raise left held never hangs the end after it. `hosts.py` starts and stores each host's read,
+and its reader, in one step inside that hold, the reader keeping its mask, and its reads of every host are a function
+its `try` calls, so that its Ctrl-C handler ends the children whatever point the Ctrl-C comes at (CPython 3.14
+leaves a loop's back edge out of the exception table:
 [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run),
 `tests/unit/test_aw_back_edges.py`). The script sent is
 the probe and the two files of `playbooks/module_utils/` it imports, held in memory under their own names. Root
@@ -961,7 +966,9 @@ is drawn as one run, its parts in turn:
   under the child before the first Ctrl-C went out (`lib/claude_vm/proc.py`, which reads the table `ps`
   prints, each process with its start, so a pid another process has by then is left alone, and leaves out the `ps`
   itself, which has ended by then, with the interrupts held off around one call by `_signal`'s own call, the block
-  inside the `try` that puts the mask back, so that a handler raising in the hold leaves none blocked), since one in a
+  inside the `try` that puts the mask back, so that a handler raising in the hold leaves none blocked; the part's
+  poller and the live region's spinner are started inside it and keep its mask, so that a second Ctrl-C reaches no
+  thread but the part's own, as `proc.py` says of every process that takes the hold), since one in a
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
   from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the new engine's

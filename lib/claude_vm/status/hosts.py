@@ -15,6 +15,7 @@ such VM (the prune against that host clears it), and a VM name two hosts each ha
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import signal
@@ -373,17 +374,7 @@ def _ran(opts, children: list[Child], screen: HostsScreen, asks: bool) -> None:
     whose back edge CPython 3.14 can leave outside the try's exception table: a Ctrl-C there would pass run's handler
     by, the children left running (tests/unit/test_aw_back_edges.py)."""
     for child in children:
-        child.process = subprocess.Popen(
-            command(opts, child.host),
-            stdin=None if asks else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=None if asks else subprocess.PIPE,
-            text=True,
-            env=_environment(),
-            start_new_session=not asks,
-        )
-        child.reader = threading.Thread(target=_read, args=(child, screen), daemon=True)
-        child.reader.start()
+        proc._held_off(functools.partial(_started, opts, child, screen, asks))
         if asks:
             child.process.wait()
             child.reader.join()
@@ -391,6 +382,24 @@ def _ran(opts, children: list[Child], screen: HostsScreen, asks: bool) -> None:
         child.stderr = "" if asks else child.process.stderr.read()
         child.process.wait()
         child.reader.join()
+
+
+def _started(opts, child: Child, screen: HostsScreen, asks: bool) -> None:
+    """child's read started and stored, and its reader with it, in one step inside proc.py's hold (_ran): a Ctrl-C
+    waits for the store, and _ended finds the child. The reader takes the hold's mask from its maker and keeps it, so
+    that a Ctrl-C reaches no reader while _ended holds the interrupts off; the child takes them unblocked."""
+    child.process = subprocess.Popen(
+        command(opts, child.host),
+        stdin=None if asks else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=None if asks else subprocess.PIPE,
+        text=True,
+        env=_environment(),
+        start_new_session=not asks,
+        preexec_fn=proc.unheld,
+    )
+    child.reader = threading.Thread(target=_read, args=(child, screen), daemon=True)
+    child.reader.start()
 
 
 def _blocks(found_settings: dict) -> list[dict]:

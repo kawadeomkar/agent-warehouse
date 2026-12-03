@@ -734,8 +734,12 @@ class LiveRegion:
     def spin(self):
         """Redraw ten times a second, for the spinner, until finish()."""
         if self._frame and self._started and self._thread is None:
+            from claude_vm import proc
+
             self._thread = threading.Thread(target=self._spin, daemon=True)
-            self._thread.start()
+            # Started inside proc.py's hold, whose mask it keeps: it starts no program, and a Ctrl-C reaches it never,
+            # so one sent while an end holds the interrupts off in the run's thread waits for that hold to end.
+            proc._held_off(self._thread.start)
 
     def finish(self, kept=False):
         """Erase the region and draw no more; Display's output goes on as it would without the region. The terminal's
