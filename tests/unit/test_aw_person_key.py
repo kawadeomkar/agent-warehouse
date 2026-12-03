@@ -1,0 +1,328 @@
+"""A run with the person's own key (card B38; docs/architecture/engine.md §16.6 and §16.10), against the real OpenSSH:
+an sshd of the test's own on loopback, run as this account, and a real ssh-agent behind a stand-in that counts its
+signatures (aw_agent_tap.py, run as a program). The machine's Target is the runner's own, at an address of RFC 5737's
+that an ssh of the test's own (-F, a configuration of the test's alone) sends to the sshd: nothing of the account's
+~/.ssh is read, no default key of it offered, and no ssh stands in where a signature is counted.
+
+Layer 1 logs in once: the shared connection's open asks the agent for the one signature, and the system play's wait,
+which never ends that connection, rides it with every later task. A refused key fails in under 2 s, each way it comes;
+a login that waits on an agent that answered once and never again ends at layer 1's bound with a sentence; and a key
+named as the Target's identity file logs in with no agent at all.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses
+import json
+import os
+import pwd
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+import yaml
+from harness import REPO
+
+from claude_vm.fleet import paths
+from claude_vm.guest import layer1
+from claude_vm.runs import job as jobs
+from claude_vm.runs import rundir
+from claude_vm.ssh import connections, hostkeys, runner
+
+# The system's own folders: OpenSSH's programs found by their paths, never on the PATH the engine's guard gives a test,
+# whose ssh is a failing stand-in.
+SYSTEM = os.pathsep.join(("/usr/bin", "/bin", "/usr/sbin", "/sbin"))
+SSH, KEYGEN, SSHD, AGENT, ADD = (
+    shutil.which(name, path=SYSTEM) for name in ("ssh", "ssh-keygen", "sshd", "ssh-agent", "ssh-add")
+)
+ADDRESS = "203.0.113.38"
+TAP = Path(__file__).with_name("aw_agent_tap.py")
+QUICK = 2.0
+LIMITS = runner.Limits(seconds=20.0, silent=15.0)
+TRUE = ["true"]
+
+
+@dataclasses.dataclass
+class Rig:
+    """The sshd's folder, port and account, the identity its host key is filed under, the ssh of the test's own, the
+    short folder of sockets (the control directory and the agents'), and the processes to end after the test."""
+
+    folder: Path
+    port: int
+    account: str
+    identity: str
+    ssh: Path
+    short: Path
+    job: jobs.Job
+    ended: list[subprocess.Popen] = dataclasses.field(default_factory=list)
+
+    def target(self, identity_file: Path | None = None, port: int | None = None) -> runner.Target:
+        """The machine's Target as the route marks one reached directly."""
+        made = runner.machine(
+            self.identity,
+            ADDRESS,
+            self.account,
+            self.short / "cp",
+            port=port or self.port,
+            known_hosts=self.folder / "known_hosts",
+            identity_file=identity_file,
+            ssh=str(self.ssh),
+        )
+        return dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
+
+    def env(self, agent: Path | None = None) -> dict[str, str]:
+        """A run's environment, the agent's socket SSH_AUTH_SOCK where one is given."""
+        made = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "LANG": "C.UTF-8"}
+        return made if agent is None else {**made, "SSH_AUTH_SOCK": str(agent)}
+
+    def agent(self, *keys: str) -> Path:
+        """A real ssh-agent of the test's own holding keys (by their names in the folder): its socket."""
+        sock = self.short / f"agent-{len(self.ended)}"
+        self.ended.append(subprocess.Popen([AGENT, "-D", "-a", str(sock)], stdout=subprocess.DEVNULL))
+        _until(sock.exists)
+        for key in keys:
+            subprocess.run(
+                [ADD, "-q", str(self.folder / key)], env={"SSH_AUTH_SOCK": str(sock)}, check=True, timeout=30
+            )
+        return sock
+
+    def tap(self, agent: Path, mode: str = "pass") -> Path:
+        """The stand-in agent in front of agent, answering as mode says: its socket."""
+        sock = self.short / "tap"
+        (self.folder / "tap.log.mode").write_text(mode)
+        argv = [sys.executable, "-I", str(TAP), str(sock), str(agent), str(self.folder / "tap.log")]
+        self.ended.append(subprocess.Popen(argv))
+        _until(sock.exists)
+        return sock
+
+    def signs(self) -> int:
+        """The signatures the stand-in agent was asked for."""
+        log = self.folder / "tap.log"
+        return sum(" sign " in line for line in log.read_text().splitlines()) if log.exists() else 0
+
+    def master(self, target: runner.Target) -> int | None:
+        """The pid of the master at target's socket, where one answers."""
+        sock = connections.socket_path(target)
+        checked = subprocess.run(
+            [str(self.ssh), "-O", "check", "-o", f"ControlPath={sock}", ADDRESS],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        said = checked.stderr.strip()
+        return int(said.split("pid=")[1].rstrip(")")) if "pid=" in said else None
+
+
+def _until(ready, within: float = 10.0) -> None:
+    deadline = time.monotonic() + within
+    while not ready():
+        assert time.monotonic() < deadline, "a process of the test's own did not start"
+        time.sleep(0.05)
+
+
+def _key(folder: Path, name: str, passphrase: str = "") -> str:
+    argv = [KEYGEN, "-q", "-t", "ed25519", "-N", passphrase, "-C", f"b38-{name}", "-f", str(folder / name)]
+    subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30)
+    return (folder / f"{name}.pub").read_text().strip()
+
+
+def _answers(port: int) -> bool:
+    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=2) as connection:
+        return connection.recv(64).startswith(b"SSH-")
+    return False
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+@pytest.fixture
+def rig(home: Path, tmp_path: Path) -> Iterator[Rig]:
+    """The sshd, its keys (user and locked, a passphrase's, in its authorized_keys; stranger not), the ssh of the
+    test's own and a job with its run's directory; every process of the test's own ended after it, the masters its
+    runs opened among them."""
+    if not (SSH and KEYGEN and SSHD and AGENT and ADD):
+        pytest.skip("this computer has no ssh, ssh-keygen, sshd, ssh-agent or ssh-add in its system folders")
+    folder = tmp_path / "sshd"
+    folder.mkdir(mode=0o700)
+    short = Path(tempfile.mkdtemp(prefix="b38-", dir="/tmp"))
+    (short / "cp").mkdir(mode=0o700)
+    host = _key(folder, "host")
+    allowed = [_key(folder, "user"), _key(folder, "locked", "a passphrase")]
+    _key(folder, "stranger")
+    (folder / "authorized_keys").write_text("\n".join(allowed) + "\n")
+    identity = f"agent-warehouse-{uuid.uuid4()}"
+    hostkeys.file(folder / "known_hosts", identity, hostkeys.parse(host), paths.state(paths.home(REPO)))
+    account = pwd.getpwuid(os.getuid()).pw_name
+    ssh = folder / "ssh"
+    (folder / "ssh_config").write_text(f"Host {ADDRESS}\n  HostName 127.0.0.1\n  IdentityFile {folder / 'none'}\n")
+    ssh.write_text(f'#!/bin/sh\nexec {SSH} -F {folder / "ssh_config"} "$@"\n')
+    ssh.chmod(0o700)
+    daemon = None
+    for _ in range(3):
+        port = _free_port()
+        config = [
+            f"Port {port}",
+            "ListenAddress 127.0.0.1",
+            f"HostKey {folder / 'host'}",
+            f"AuthorizedKeysFile {folder / 'authorized_keys'}",
+            f"PidFile {folder / 'sshd.pid'}",
+            f"AllowUsers {account}",
+            f"SetEnv HOME={folder}",
+            "PubkeyAuthentication yes",
+            "PasswordAuthentication no",
+            "KbdInteractiveAuthentication no",
+            "UsePAM no",
+            "StrictModes no",
+            "PermitUserRC no",
+            "PermitTTY no",
+            "PrintMotd no",
+            "",
+        ]
+        (folder / "sshd_config").write_text("\n".join(config))
+        with open(folder / "sshd.log", "wb") as out:
+            daemon = subprocess.Popen(
+                [SSHD, "-D", "-e", "-f", str(folder / "sshd_config")],
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        deadline = time.monotonic() + 15
+        while daemon.poll() is None and time.monotonic() < deadline and not _answers(port):
+            time.sleep(0.05)
+        if daemon.poll() is None and _answers(port):
+            break
+        daemon.kill()
+        daemon.wait()
+    else:
+        pytest.skip(f"sshd would not start here as this account: {(folder / 'sshd.log').read_text()[-300:]}")
+    job = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
+    )
+    rundir.make(job)
+    made = Rig(folder, port, account, identity, ssh, short, job)
+    try:
+        yield made
+    finally:
+        pid = made.master(made.target())
+        if pid is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for process in made.ended:
+            process.kill()
+            process.wait()
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(daemon.pid, signal.SIGKILL)
+        daemon.wait()
+        rundir.remove(job)
+        jobs.drop(job)
+        shutil.rmtree(short, ignore_errors=True)
+
+
+def _system_wait() -> tuple[dict, dict]:
+    """The system play's own wait for the machine, as playbooks/system.yml holds it, and the play's vars."""
+    [play] = yaml.safe_load((REPO / "playbooks" / "system.yml").read_text())
+    [wait] = [task for task in play["pre_tasks"] if task.get("name") == "Wait for the VM to accept connections"]
+    return wait, play["vars"]
+
+
+def _play(folder: Path, *tasks: dict, variables: dict | None = None) -> Path:
+    play = folder / "play.yml"
+    written = {"hosts": "all", "gather_facts": False, "become": False, "vars": variables or {}, "tasks": list(tasks)}
+    play.write_text(json.dumps([written]))
+    return play
+
+
+PING = {"name": "ping", "ansible.builtin.ping": {}}
+
+
+def test_layer_1_asks_the_agent_for_one_signature_and_leaves_the_shared_connection_alive(rig) -> None:
+    # The fault it catches: wait_for_connection's reset (ssh -O stop) as the play's first task.
+    env = rig.env(rig.tap(rig.agent("user")))
+    target = rig.target()
+    conns = connections.Connections(rig.short / "cp", env)
+    master = asyncio.run(conns.ensure(rig.job, target))
+    assert master == connections.Master(ok=True, opened=True, said=""), master
+    pid = rig.master(target)
+    assert rig.signs() == 1 and pid is not None
+    wait, variables = _system_wait()
+    play = _play(rig.folder, wait, PING, PING, PING, variables=variables)
+    ended = asyncio.run(layer1.run(rig.job, target, play, name="alpha", host_flag="", env=env))
+    assert ended.status == 0 and ended.counts.unreachable == 0, ended.said
+    assert rig.signs() == 1, (rig.folder / "tap.log").read_text()
+    assert rig.master(target) == pid
+    assert asyncio.run(conns.ensure(rig.job, target)) == connections.Master(ok=True, opened=False, said="")
+
+
+def test_a_key_the_machine_took_none_of_fails_in_under_two_seconds_each_way_it_comes(rig) -> None:
+    gone = rig.short / "gone"
+    rows = [
+        # No agent: nothing offered.
+        ("no agent", rig.env(), None),
+        # An agent whose socket is gone: ssh says so and offers nothing.
+        ("a gone socket", rig.env(gone), None),
+        # A key locked by a passphrase and no agent to ask: BatchMode takes no passphrase.
+        ("a locked key", rig.env(), rig.folder / "locked"),
+        # A key the account does not list, offered by a real agent.
+        ("a key refused", rig.env(rig.agent("stranger")), None),
+    ]
+    for way, env, identity_file in rows:
+        target = rig.target(identity_file)
+        started = time.monotonic()
+        result = asyncio.run(runner.run(rig.job, target, TRUE, None, LIMITS, env))
+        ran = time.monotonic() - started
+        master = asyncio.run(connections.Connections(rig.short / "cp", env).ensure(rig.job, target))
+        opened = time.monotonic() - started - ran
+        assert isinstance(result, runner.Unreachable) and runner.key_refused(result.said), (way, result)
+        assert master is not None and not master.ok and runner.key_refused(master.said), (way, master)
+        assert ran < QUICK and opened < QUICK, (way, ran, opened)
+    # A refused connection is a machine still booting, waited for: never read as a key refused.
+    closed = asyncio.run(runner.run(rig.job, rig.target(port=_free_port()), TRUE, None, LIMITS, rig.env()))
+    assert isinstance(closed, runner.Unreachable) and not runner.key_refused(closed.said), closed
+
+
+def test_a_login_waiting_on_an_agent_that_answered_once_ends_at_layer_1_s_bound_with_a_sentence(
+    rig, monkeypatch
+) -> None:
+    env = rig.env(rig.tap(rig.agent("user"), "after 1 never"))
+    target = rig.target()
+    done = asyncio.run(runner.run(rig.job, target, TRUE, None, LIMITS, env))
+    assert isinstance(done, runner.Done) and done.status == 0 and rig.signs() == 1, done
+    monkeypatch.setattr(layer1, "QUIET", 6.0)
+    started = time.monotonic()
+    ended = asyncio.run(layer1.run(rig.job, target, _play(rig.folder, PING), name="alpha", host_flag="", env=env))
+    assert time.monotonic() - started < 30
+    assert ended.quiet and ended.status != 0 and rig.signs() == 2, ended
+    assert ended.said.endswith(layer1.QUIET_SAID.format(name="alpha", seconds=6.0)), ended.said
+
+
+def test_the_shared_connection_s_open_waits_for_a_slow_touch_up_to_its_own_limit(rig, monkeypatch) -> None:
+    # The fault it catches: the master's open bounded by another limit than connections.OPEN.
+    env = rig.env(rig.tap(rig.agent("user"), "wait 2"))
+    target = rig.target()
+    conns = connections.Connections(rig.short / "cp", env)
+    limit = connections.OPEN
+    assert limit > 30
+    monkeypatch.setattr(connections, "OPEN", 0.5)
+    short = asyncio.run(conns.ensure(rig.job, target))
+    assert short is not None and not short.ok and "no answer within 0.5 s" in short.said, short
+    monkeypatch.setattr(connections, "OPEN", limit)
+    assert asyncio.run(conns.ensure(rig.job, target)) == connections.Master(ok=True, opened=True, said="")
+
+
+def test_a_key_file_named_as_the_identity_file_logs_in_with_no_agent(rig) -> None:
+    result = asyncio.run(runner.run(rig.job, rig.target(rig.folder / "user"), TRUE, None, LIMITS, rig.env()))
+    assert isinstance(result, runner.Done) and result.status == 0, result

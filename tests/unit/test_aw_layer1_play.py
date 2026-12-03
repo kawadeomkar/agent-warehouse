@@ -376,10 +376,11 @@ def test_a_variables_file_that_points_inventory_file_at_a_forged_copy_fails_the_
 
 def test_a_variable_of_the_connection_the_play_or_a_role_sets_is_held_by_the_ratchet_s_scan() -> None:
     # The check reads the host's variables, and the play's own vars and its roles' are none of them: the play sets
-    # only the check's list, and the ratchet's scan holds every file the play reaches to setting no ansible_ variable.
+    # only the check's list and the wait's switch (card B38), and the ratchet's scan holds every file the play reaches
+    # to setting no ansible_ variable.
     import test_aw_layer1_ratchet as ratchet
 
-    assert list(SYSTEM["vars"]) == ["system_connection_variables"]
+    assert list(SYSTEM["vars"]) == ["system_connection_variables", "configure_wait_for_connection"]
     assert ratchet.setting_connection_variables() == []
 
 
@@ -481,6 +482,8 @@ NOT_TAKEN = [
     "system_not_written",
     "system_connection_variables",
     "configure_base",
+    "configure_answered",
+    "configure_wait_for_connection",
     "configure_no_connection",
     "common_names_1x",
     "common_sshd_hardening",

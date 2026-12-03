@@ -1203,8 +1203,9 @@ async def _reached(
 ) -> runner.Target | str:
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
     the road through the host is what does not answer, or where this computer cannot make its connection (§16.4). A
-    VM this run started is waited for, up to SSHD, or Failed once the run is stopping; through the hop, the first
-    reach's words never decide it, a refused host key included: its forward's verdict does."""
+    VM this run started is waited for, up to SSHD, or Failed once the run is stopping, but not past an sshd that took
+    no key offered it (runner.key_refused); through the hop, the first reach's words never decide it, a refused host
+    key or login included: its forward's verdict does."""
     import asyncio
     import contextlib
     import time
@@ -1222,6 +1223,7 @@ async def _reached(
     except routes.Refused as refused:
         raise Kept(f"{one_line(refused.sentence, 300).rstrip('.')}, so nothing was dialled") from None
     end, keyed = time.monotonic() + (SSHD if started else 0.0), False
+    untaken = runner.KEY_NOT_TAKEN.format(name=name, address=address)
     while True:
         if ctx.cancelled.is_set():
             raise Failed(f"the run was stopped {before}")
@@ -1233,6 +1235,10 @@ async def _reached(
                 return KEY_CHANGED.format(identity=target.identity)
             keyed = True
             break
+        if runner.key_refused(why):
+            if reached.hop is None:
+                return untaken
+            break
         if time.monotonic() >= end:
             break
         with contextlib.suppress(TimeoutError):
@@ -1240,7 +1246,7 @@ async def _reached(
     did = f"{name} at {address} did not answer ({one_line(why, 300).rstrip('.')})"
     if reached.hop is None:
         return " ".join(part for part in (did + ".", reach.gone(False)) if part)
-    verdict = await reach.verdict(reached)
+    verdict, refused = await reach.verdict(reached), False
     if verdict.get("why") in ("prohibited", "failed", "stalled"):
         raise Kept(reach.kept(name, address, verdict), road=True)
     if verdict.get("why") == "answered":
@@ -1250,11 +1256,13 @@ async def _reached(
         why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
         if not why:
             return reached
-        keyed = KEY_REFUSED in why
+        keyed, refused = KEY_REFUSED in why, runner.key_refused(why)
         if not keyed and hop_words.hop_unanswered(why):
             raise Kept(reach.kept(name, address, verdict, held, {"unreachable": True, "msg": why}), road=True)
     if keyed:
         return KEY_CHANGED.format(identity=target.identity)
+    if refused:
+        return untaken
     return " ".join(part for part in (did + ".", reach.gone(True, verdict)) if part)
 
 

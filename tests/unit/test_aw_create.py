@@ -81,6 +81,7 @@ from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 from claude_vm.vendors.transport import Unknown
 
 CREATE = REPO / "lib" / "claude_vm" / "engine" / "create.py"
@@ -614,6 +615,20 @@ def test_a_vm_no_key_and_no_password_would_reach_is_refused_before_anything_is_s
     _ok(ran, 1)
     assert "The VM would be unreachable: set vm_ssh_public_keys" in ran.stderr
     assert made.writes(sent) == []
+
+
+def test_a_vm_whose_sshd_took_no_key_offered_it_fails_at_its_first_use_at_once_saying_what_to_do(made) -> None:
+    """Card B38: step 8's wait for the VM's sshd ends at the first refusal of every key, never SSHD later."""
+    stand_in = made.stand_in("one", FIRST)
+    made.machines[-1] = dataclasses.replace(stand_in, account="another")
+    ssh_stand_in(made.root, made.machines)
+    started = time.monotonic()
+    ran = made.deploy("delta")
+    assert time.monotonic() - started < 60
+    _ok(ran, EXITS["failed"])
+    said = " ".join((ran.stdout + ran.stderr).split())
+    assert runner.KEY_NOT_TAKEN.format(name="delta", address=stand_in.address) in said, said
+    assert [call["outcome"] for call in stand_in.calls()].count("refused: another account") == 1
 
 
 def test_a_template_with_no_cloud_init_drive_is_never_cloned(made) -> None:

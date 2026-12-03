@@ -822,8 +822,8 @@ class Making:
 
     async def _key(self, address: str) -> None:
         """Step 8: the key taken at first use and filed under the identity where the record says none was filed
-        (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY). Then its master
-        made sure of."""
+        (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY), and so does one
+        whose sshd took no key offered it, at once (runner.key_refused). Then its master made sure of."""
         import asyncio
         import time
 
@@ -847,8 +847,10 @@ class Making:
                     result = await runner.run(self.ctx.job, first, ["true"], None, FIRST, dict(self.host.environ))
                     if isinstance(result, runner.Done) and result.status == 0:
                         break
+                    why = getattr(result, "said", "") or "it did not answer"
+                    if runner.key_refused(why):
+                        raise Failed(runner.KEY_NOT_TAKEN.format(name=self.name, address=address) + ".")
                     if time.monotonic() > end:
-                        why = getattr(result, "said", "") or "it did not answer"
                         raise Failed(f"{self.name} did not let this run take its SSH host key: {one_line(why, 300)}")
                     await asyncio.sleep(PAUSE)
                 assert first.known_hosts is not None and base.known_hosts is not None
