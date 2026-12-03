@@ -2195,8 +2195,9 @@ def test_two_clones_of_one_run_follow_side_by_side_and_another_run_finds_nextid_
     )
     before = dict(locks.locks_held())
     mine = block.Claim(own_job.id)
+    route = SimpleNamespace(stopped="")
     making = [
-        create.Making(ctx, host, None, create.Plan(), source, name, name, mine=mine)  # type: ignore[arg-type]
+        create.Making(ctx, host, route, create.Plan(), source, name, name, mine=mine)  # type: ignore[arg-type]
         for name in ("alpha", "beta")
     ]
 
@@ -2209,6 +2210,49 @@ def test_two_clones_of_one_run_follow_side_by_side_and_another_run_finds_nextid_
     assert client.sent == {100: False, 101: False}, client.sent
     assert judged == [(True, True)] * 2, judged
     assert locks.locks_held() == before and locks._ENTERED == {}
+
+
+def test_a_stop_the_route_kept_while_a_clone_waited_for_nextid_sends_nothing(own_job, monkeypatch) -> None:
+    # Review 262's finding 2: a VM past _made's look at the stop waits for nextid while another VM's forward stops the
+    # route. And finding 4: the template changed meanwhile, CHANGED's line names the --set values it leaves out.
+    folder = locks._folder(locks._state_of(own_job))
+    client = _Cloning(folder / NEXTID, folder / TEMPLATE)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values, host_flag="")
+    source = SimpleNamespace(template_id=9000, node="pve")
+    waited: list[str] = []
+
+    def emit(kind: str, machine: str | None, text: str, **_: object) -> None:
+        if kind == "waiting" and text:
+            waited.append(text)
+
+    ctx = SimpleNamespace(job=own_job, emit=emit, cancelled=asyncio.Event(), stopping=threading.Event())
+    route = SimpleNamespace(stopped="")
+    plan = create.Plan(asked={"names": ["alpha"], "set": ["vm_cores=4"]})
+    mine = block.Claim(own_job.id)
+    making = create.Making(ctx, host, route, plan, source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
+    changed: list[str | None] = ["the base template's disk changed"]
+    monkeypatch.setattr(create, "judged_again", lambda host, source: changed[0])
+    with pytest.raises(create.Failed) as failed:
+        asyncio.run(making._clone())
+    assert failed.value.sentence.endswith("give them again (vm_cores)."), failed.value.sentence
+    changed[0] = None
+
+    async def scene() -> None:
+        async with locks.section(ctx, NEXTID, machine="beta"):  # type: ignore[arg-type]
+            cloning = asyncio.create_task(making._clone())
+            for _ in range(250):
+                if waited:
+                    break
+                await asyncio.sleep(0.02)
+            assert waited, "the clone did not wait for nextid"
+            route.stopped = "the host refused to forward"
+        with pytest.raises(create.Failed, match="alpha: the host refused to forward"):
+            await cloning
+
+    asyncio.run(scene())
+    assert client.sent == {} and client.free == 100, client.sent
+    assert locks._ENTERED == {}
 
 
 def test_a_short_lock_is_a_lock_file_of_its_own_in_the_locks_folder_named_from_the_target_s_real_path(

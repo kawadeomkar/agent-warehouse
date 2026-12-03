@@ -217,10 +217,13 @@ for no protection more), the events pipe's descriptor
 (`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, and the job's marker; no other `ANSIBLE_*`,
 `PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
-runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. While the child
-runs, its tree is read each `KEPT_EVERY` (`proc.snapshot`), so where the child alone was ended (a SIGKILL) and the events
-pipe is still held once `EVENTS_GRACE` is over, what is left of that tree is ended (`proc.end_left`), its pids in
-`Ended.left` (review 259, from F3's review). Only a test passes
+runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Each child
+carries a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers and what they
+start inherit. Where the child is gone (a SIGKILL of it alone) and the events pipe is still held once `EVENTS_GRACE` is
+over, every process that carries that mark is ended (`proc.carrying`, read from `/proc/<pid>/environ`, then
+`proc.end_left`, each held to its start), its pids in `Ended.left`; where the pipe is still held a grace after that (a
+system with no `/proc`, as macOS, which shows no process's environment), `Ended.running` says something may still run,
+and configure's sentence for the VM says so (`LEFT_RUNNING`). Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
 `community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
 (`test_collections`), named in place of the empty folder. `tests/unit/test_aw_layer1.py` holds it: the configuration

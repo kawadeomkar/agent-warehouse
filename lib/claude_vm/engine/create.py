@@ -484,6 +484,8 @@ class Making:
                     changed = await self.call(judged_again, self.host, source)
                     if changed is not None:
                         raise Failed(self.again(CHANGED, {"name": self.name, "why": changed, "line": self.line()}))
+                    if self.route.stopped:
+                        raise Failed(f"{self.name}: {self.route.stopped}")
                     newid = await self.call(client.next_id)
                     # Sent, a clone cannot be undone: a stop waits for its task's end and its record's write, or it
                     # would land in its first form, which no later run may own. Entered once both sections are held,
