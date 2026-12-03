@@ -328,10 +328,10 @@ async def _line(context: Context, fd: int, out: IO[str], prompt: str, *, echo: b
     # of a paste, the line after a token - is discarded with the change back, never left for the shell after the run.
     # Made at once: a run in the background waits for the terminal there (SIGTTOU), as the question needs it.
     live_region.change(fd, termios.TCSAFLUSH, mode, wait=True, back=again)
-    got = b""
+    got = bytearray()
     try:
         _write(out, prompt)
-        got = await _typed(context, fd)
+        await _typed(context, fd, got)
     finally:
         # The question's end with the run's signals held off till it is made (a second Ctrl-C, a SIGTERM, a SIGHUP
         # delivered after): never half made. A hidden answer's Enter, the end of the input, and a read cut short (a
@@ -349,17 +349,16 @@ async def _line(context: Context, fd: int, out: IO[str], prompt: str, *, echo: b
     return got.decode(errors="replace").rstrip("\r\n")
 
 
-async def _typed(context: Context, fd: int) -> bytes:
-    """What is typed, up to its Enter or the input's end. A loop of its own, never in _line's try, whose back edge
+async def _typed(context: Context, fd: int, got: bytearray) -> None:
+    """What is typed, up to its Enter or the input's end, added to got as each read gives it, so that _line's finally
+    sees what a raise before the return leaves (review 263). A loop of its own, never in _line's try, whose back edge
     CPython 3.13 leaves outside the exception table: a raise there would leave the terminal as the question set it
     (tests/unit/test_aw_back_edges.py)."""
-    got = b""
     while not got.endswith(b"\n"):
         more = await context.typed(fd)
         if not more:
-            break
-        got += more
-    return got
+            return
+        got.extend(more)
 
 
 async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
