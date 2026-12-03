@@ -35,7 +35,7 @@ ENDS = {"signed_in": login.SIGNED_IN, "failed": login.FAILED}
 
 def steps() -> tuple[step.AnyStep, ...]:
     """The work a Claude sign-in leads to on its machine: Remote Control's step."""
-    return (remote_control.RemoteControl(),)
+    return (step.held(remote_control.RemoteControl()),)
 
 
 def _plain(value: object) -> str:

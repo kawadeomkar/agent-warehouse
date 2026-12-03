@@ -218,6 +218,7 @@ def test_a_stopped_vm_is_not_running_at_once_with_one_request_made(fleet) -> Non
     with pytest.raises(NotRunning) as stopped:
         _wait(fleet, 9012, mac, deadline=60.0)
     assert stopped.value.vmid == 9012 and time.monotonic() - began < 10
+    assert stopped.value.__context__ is None
     assert fleet.polls(9012) == 1
 
 
@@ -317,6 +318,7 @@ def test_proxmox_says_no_agent_only_for_a_configuration_with_no_agent_key(fleet)
         with pytest.raises(Refused) as off:
             client.agent_interfaces("pve", 9021)
     assert none.value.setting is None and off.value.status == 500
+    assert none.value.__context__ is None
     assert off.value.reason == SAID["AGENT_NOT_RUNNING"] and not NO_AGENT.search(off.value.reason)
     assert NO_AGENT.fullmatch(SAID["NO_AGENT"])
 
