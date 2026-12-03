@@ -385,6 +385,7 @@ async def start(
     stdout: int | IO[bytes] | IO[str] | None,
     stderr: int | IO[bytes] | IO[str] | None,
     kind: str,
+    *,
     pass_fds: Sequence[int] = (),
     cwd: str | os.PathLike[str] | None = None,
 ) -> Process:
@@ -463,19 +464,18 @@ def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subpr
 
 
 def start_detached(
-    argv: Sequence[str], env: Mapping[str, str], answer: int, handed: int | None = None
+    argv: Sequence[str], env: Mapping[str, str], answer: int, *, pass_fds: tuple[int, ...] = ()
 ) -> subprocess.Popen[bytes]:
     """argv started as a detached run (runs/detached.py), and its process: the one child started before any job exists,
     by the starter of `--detach`, which holds no job and so marks nothing. Unmarked, since the run makes its own job and
     marks its own children; in a session of its own, so no terminal stops it, hangs it up or reaches it with a Ctrl-C;
     its standard input /dev/null, the signals at their defaults, its standard output and error both answer, the write
-    end of the pipe its starter reads its first words from, and handed, the agents' server's descriptor, at its number:
+    end of the pipe its starter reads its first words from, and pass_fds, the agents' server's descriptor, by number:
     no other descriptor open, and never a lock's, refused by the lock's name before anything starts. Started by
     subprocess itself, as `outlive`'s child is, and entered in no registry: it is no child of a run's."""
-    kept = () if handed is None else (handed,)
-    if any(isinstance(each, bool) or not isinstance(each, int) or each < 0 for each in (answer, *kept)):
+    if any(isinstance(each, bool) or not isinstance(each, int) or each < 0 for each in (answer, *pass_fds)):
         raise TypeError("a detached run's answer and its handed descriptor are descriptors, by their numbers")
-    return _in_a_session(_argv(argv), env, answer, pass_fds=kept)
+    return _in_a_session(_argv(argv), env, answer, pass_fds=pass_fds)
 
 
 def start_guard(argv: Sequence[str], env: Mapping[str, str], end: int) -> subprocess.Popen[bytes]:
