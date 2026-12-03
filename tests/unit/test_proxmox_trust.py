@@ -12,12 +12,13 @@ from __future__ import annotations
 import ssl
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import pytest
 import yaml
 from harness import REPO
 from pki import proxmox_pki
+from servers import ThreadingServer
 
 from claude_vm import trust
 
@@ -60,7 +61,7 @@ class _ProxmoxDelaying(_Proxmox):
 
 
 def _serve(pki, handler=_Proxmox):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = ThreadingServer(("127.0.0.1", 0), handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(pki["cert"], pki["key"])
     server.socket = context.wrap_socket(server.socket, server_side=True)

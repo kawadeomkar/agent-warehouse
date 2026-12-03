@@ -85,6 +85,7 @@ from pathlib import Path
 import aw_signins
 import harness
 import pytest
+import servers
 from aw_kit import SESSIONS, in_sessions, sessions, stand_ins
 from harness import FAKES, GETENT, STAND_INS
 from test_status_vms import SYSTEMCTL, _tree
@@ -975,6 +976,7 @@ def _programs(root: Path) -> Path:
     }
     (folder / "sudo.py").write_text(SUDO)
     (folder / "signins.py").write_text(Path(aw_signins.__file__).read_text())
+    (folder / "servers.py").write_text(Path(servers.__file__).read_text())
     for fake in ("fake_claude.sh", "fake_gh.sh"):
         (folder / fake).write_text((FAKES / fake).read_text())
     (folder / "timeout.py").write_text(TIMEOUT)
