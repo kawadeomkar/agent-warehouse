@@ -1697,7 +1697,9 @@ that takes, and runs nothing of Ansible's.
   `Match exec`: each is checked against the door, started and recorded in one step under the lock `end_all` takes, which
   shuts the door under it. Each of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone,
   since it shares their own process group, and one the new engine starts in a process group of its own
-  (`process_group=0`, and `preexec_fn` to put its signals at their defaults) with that group, the program a `Match exec` started with it - one it put in the background too,
+  (`process_group=0`, and `preexec_fn` to put its signals at their defaults, as it starts each child of its own, so
+  that an `ssh` asking at the terminal is stopped by SIGTTIN or SIGTTOU even where the engine was started with them
+  ignored) with that group, the program a `Match exec` started with it - one it put in the background too,
   which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group (`_kill`
   decides by `returncode`, never by `poll()`, which would reap it) (`leading` lists those, which the new engine's run
   watches for a stop at the terminal, [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).

@@ -535,9 +535,9 @@ def _run(
     terminal's Ctrl-C, which the engine takes as "finish the step", never reaches it, and each kill of it here, at its
     limit or when its caller ends, ends that group with it (_kill); None, today's callers', leaves it in this process's
     group, and a kill ends it alone. ``preexec_fn``, Popen's too: the new engine's puts every signal at its default and
-    unblocks it in the child before its exec, as the engine starts each child of its own, so that a signal the run
-    ignores (SIGHUP under nohup, SIGINT and SIGQUIT under a shell's ``&``) still ends this ssh when its group is sent
-    it; None, today's callers', leaves the signals as this process has them."""
+    unblocks it in the child before its exec, as the engine starts each child of its own, so that this ssh, asking at
+    the terminal, is stopped by SIGTTIN or SIGTTOU even where the engine was started with them ignored; None, today's
+    callers', leaves the signals as this process has them."""
     import subprocess  # only where ssh is run: imported with the package, it would slow every run's start
 
     first = b""
