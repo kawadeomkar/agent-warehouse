@@ -22,6 +22,7 @@ written outside the test's homes, and the data folder's vault-key, beside releas
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
 import json
@@ -33,11 +34,12 @@ import signal
 import subprocess
 import sys
 import time
+import types
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 import harness
 import pytest
@@ -670,6 +672,18 @@ def test_a_file_at_the_launcher_s_place_is_left_as_it_is_and_said(world, there) 
     ), result.stdout
     assert (os.readlink(place) if place.is_symlink() else place.read_text()) == text
     assert os.lstat(place).st_mode == seen.st_mode and _current(world) == "releases/v1.0.0"
+    if there != "a file of the person's":
+        return
+    # Review 268, 7: the person's own file is never called the installed program, and no line is given for it.
+    newer = _first(world, tag="v1.1.0")
+    assert newer.returncode == EXITS["done"], newer.stderr
+    assert f"The release before, in {world.data / 'releases' / 'v1.0.0'}, is kept." in newer.stdout.splitlines()
+    older = _first(world)
+    assert older.returncode == EXITS["refused"], older.stderr
+    clone = world.top / "clone"
+    assert (
+        f"error: {world.data / 'current'} names v1.1.0, and {clone} is at v1.0.0, which is not newer: nothing installed"
+    ) in older.stderr.splitlines(), older.stderr
 
 
 def test_a_clone_whose_head_is_not_the_tag_s_commit_is_refused_and_removed(world) -> None:
@@ -1394,6 +1408,19 @@ def test_a_ctrl_c_during_step_6_leaves_the_install_done_and_says_what_it_cut_sho
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
 
 
+def test_step_6_cut_short_says_a_switch_stands_only_where_one_was_made(capsys, tmp_path) -> None:
+    """Review 268, 4: an install with nothing newer switches nothing, so its step 6 cut short says nothing stands."""
+    done: list[int] = []
+    cancelled = types.SimpleNamespace(is_set=lambda: True)
+    ctx: Any = types.SimpleNamespace(cancelled=cancelled, emit=lambda *_: None, done=done.append)
+    step = install._Steps(ctx, False, {})
+    assert asyncio.run(step.upgraded(tmp_path)) == EXITS["cancelled"]
+    assert capsys.readouterr().out == "" and done == []
+    step.switched()
+    assert asyncio.run(step.upgraded(tmp_path)) == EXITS["cancelled"]
+    assert capsys.readouterr().out == install.CUT_SHORT.format(python="3.14") + "\n" and done == [EXITS["done"]]
+
+
 # A read that does not end, as a git ls-remote that waits: it starts a child in a process group of its own, says both
 # pids in the file it is given, and sleeps.
 SPAWNS = r"""
@@ -1446,16 +1473,26 @@ def test_a_read_of_newer_s_that_does_not_end_in_time_is_ended_with_its_tree(monk
     assert len(started) == 2 and left == [], started
 
 
-def test_newer_s_read_ends_with_its_tree_at_a_ctrl_c_and_at_a_sigterm(world) -> None:
-    """Review 266, 2 and 5: a git ls-remote that waits, having started a child in a group of its own, is ended with it
-    at a Ctrl-C, which exits 130, and at a SIGTERM, taken as a Ctrl-C is, which aw then dies of."""
+def _ignoring_hangups() -> None:
+    """In aw, before it starts: the interrupts at their defaults, then SIGHUP ignored, as nohup leaves it."""
+    harness._default_signals()
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+
+def test_newer_s_read_ends_with_its_tree_at_a_ctrl_c_and_at_two_signals_at_once(world) -> None:
+    """Reviews 266 (2, 5) and 268 (1, 3): a git ls-remote that waits, having started a child in a group of its own, is
+    ended with it at a Ctrl-C, which exits 130, a hangup ignored on the way in (nohup) ending nothing before it; and at
+    a SIGTERM and a SIGHUP pending at once, the second stopping nothing of the end the first began: aw dies of one."""
     _installed_first(world)
     argv, said = _spawner(world.top)
     git = world.top / "waiting-git"
     git.mkdir()
     (git / "git").write_text(f"#!/bin/sh\nexec {shlex.join(argv)}\n")
     (git / "git").chmod(0o755)
-    for signum, status in ((signal.SIGINT, EXITS["cancelled"]), (signal.SIGTERM, -signal.SIGTERM)):
+    for preexec, sent, statuses in (
+        (_ignoring_hangups, (signal.SIGHUP, signal.SIGINT), {EXITS["cancelled"]}),
+        (harness._default_signals, (signal.SIGTERM, signal.SIGHUP), {-signal.SIGTERM, -signal.SIGHUP}),
+    ):
         said.unlink(missing_ok=True)
         process = subprocess.Popen(
             [str(world.home / ".local" / "bin" / "aw"), "install", "--newer"],
@@ -1465,6 +1502,7 @@ def test_newer_s_read_ends_with_its_tree_at_a_ctrl_c_and_at_a_sigterm(world) -> 
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            preexec_fn=preexec,  # only signal, safe beside xdist's thread
         )
         started: list[int] = []
         try:
@@ -1473,15 +1511,20 @@ def test_newer_s_read_ends_with_its_tree_at_a_ctrl_c_and_at_a_sigterm(world) -> 
                 assert process.poll() is None and time.monotonic() < end, "git ls-remote never began"
                 time.sleep(0.05)
             started = [int(each) for each in said.read_text().split()]
-            process.send_signal(signum)
-            out, err = process.communicate(timeout=120)
+            # Stopped while they are sent, so that both are pending when it goes on.
+            os.kill(process.pid, signal.SIGSTOP)
+            assert os.WIFSTOPPED(os.waitpid(process.pid, os.WUNTRACED)[1])
+            for signum in sent:
+                os.kill(process.pid, signum)
+            os.kill(process.pid, signal.SIGCONT)
+            out, err = process.communicate(timeout=20)
             left = [pid for pid in started if not _gone(pid)]
         finally:
             if process.poll() is None:
                 harness._end(process)
             _killed(started)
-        assert process.returncode == status, (signum, out, err)
-        assert len(started) == 2 and left == [], (signum, started)
+        assert process.returncode in statuses, (sent, out, err)
+        assert len(started) == 2 and left == [], (sent, started)
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
 
 

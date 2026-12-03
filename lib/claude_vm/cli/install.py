@@ -92,17 +92,18 @@ OLDER = (
     "error: {current} names {running}, and {tree} is at {tag}, which is not newer: the installed program, {launcher},"
     " goes back to it with {line}"
 )
+OLDER_STILL = "error: {current} names {running}, and {tree} is at {tag}, which is not newer: nothing installed"
 UNSYNCED = (
     "error: {environment}, the environment of the release installed now, is not whole: run {line} again once uv can"
     " sync it"
 )
 BEFORE_KEPT = "The release before, in {folder}, is kept: {line} goes back to it."
+BEFORE_KEPT_STILL = "The release before, in {folder}, is kept."
 BEFORE_KEPT_BY = (
     "The release before, in {folder}, is kept: the installed program, {launcher}, goes back to it with {line}."
 )
 CUT_SHORT = (
-    "The Ctrl-C came after the switch, which stands: uv python upgrade {python} was stopped, and the interpreter stays"
-    " as it was."
+    "The Ctrl-C came after the switch, which stands, and so does whatever uv python upgrade {python} had done by then."
 )
 NOTHING_BEFORE = "error: {releases} keeps no whole release older than {named}: there is none to go back to"
 RAISED = "error: this fleet keeps {kept}: going back to {tag} is refused, and {named} stays installed"
@@ -258,12 +259,7 @@ def installed(run: Any, found: str, **values: object) -> int:
         status = await _chosen(step)
         if status != EXITS["done"] or rollback:
             return status
-        status = await step.upgraded(data)
-        if status != EXITS["cancelled"] or not step.made:
-            return status
-        with contextlib.suppress(OSError):
-            step.say(CUT_SHORT.format(python=MANAGED_PYTHON))
-        return EXITS["done"]
+        return await step.upgraded(data)
 
     async def _chosen(step: _Steps) -> int:
         from claude_vm.cli import release
@@ -279,8 +275,9 @@ def installed(run: Any, found: str, **values: object) -> int:
             running = _named_by(current)
             if running is not None and running != tag and not _newer(tag, running):
                 shown = {"current": current, "running": running, "tree": PROGRAM_ROOT, "tag": tag}
-                back = as_aw(Line("install", {"version": tag}))
-                step.say(said(OLDER, {**shown, "launcher": user.joinpath(*LAUNCHER), "line": back}), err=True)
+                back, launcher = as_aw(Line("install", {"version": tag})), _own_launcher(user, data)
+                older = OLDER if launcher is not None else OLDER_STILL
+                step.say(said(older, {**shown, "launcher": launcher, "line": back}), err=True)
                 return EXITS["refused"]
         elif rollback:
             repository = source = str(record["repository"])
@@ -321,14 +318,13 @@ def installed(run: Any, found: str, **values: object) -> int:
         with contextlib.suppress(OSError):
             step.say(f"aw is now {tag}, in {folder}{', kept from before: nothing fetched' if kept_before else ''}.")
             if before is not None and os.path.realpath(data / before) != os.path.realpath(folder):
-                if left is not None and patterns.full("release", left) and first:
-                    back = as_aw(Line("install", {"version": left}))
-                    shown = {"folder": data / before, "launcher": user.joinpath(*LAUNCHER), "line": back}
-                    step.say(said(BEFORE_KEPT_BY, shown))
-                elif left is not None and patterns.full("release", left):
-                    step.say(said(BEFORE_KEPT, {"folder": data / before, "line": Line("install", {"version": left})}))
+                shown = {"folder": data / before, "launcher": _own_launcher(user, data) if first else None}
+                if left is None or not patterns.full("release", left) or (first and shown["launcher"] is None):
+                    step.say(said(BEFORE_KEPT_STILL, shown))
                 else:
-                    step.say(f"The release before, in {data / before}, is kept.")
+                    back = Line("install", {"version": left})
+                    sentence, named = (BEFORE_KEPT_BY, as_aw(back)) if first else (BEFORE_KEPT, back)
+                    step.say(said(sentence, {**shown, "line": named}))
             step.say(
                 f"Nothing removes a release's folder yet: remove one you no longer need from {releases}"
                 f" yourself, never the one {current} names."
@@ -659,16 +655,30 @@ def launcher_text(data: Path) -> str:
     )
 
 
+def _at_launcher(user: Path) -> str | None:
+    """What ~/.local/bin/aw holds: None where nothing is there, and nothing where it cannot be read as text."""
+    path = user.joinpath(*LAUNCHER)
+    try:
+        return path.read_text() if path.exists() or path.is_symlink() else None
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _own_launcher(user: Path, data: Path) -> Path | None:
+    """~/.local/bin/aw where it is the launcher of the program installed in data; None where it is not."""
+    return user.joinpath(*LAUNCHER) if _at_launcher(user) == launcher_text(data) else None
+
+
 class _Steps:
     """The steps of a release's install, each a child of ctx's run or a write, each saying what it did."""
 
     def __init__(self, ctx: Context, away: bool, environ: Mapping[str, str]) -> None:
         self.ctx, self.away, self.environ = ctx, away, environ
-        self.made = False
+        self.stands = False
 
     def switched(self) -> None:
         """The release is switched to: the run's work is done (Context.done), whatever cuts step 6 short."""
-        self.made = True
+        self.stands = True
         self.ctx.done(EXITS["done"])
 
     def say(self, text: str, err: bool = False) -> None:
@@ -859,8 +869,8 @@ class _Steps:
 
     async def upgraded(self, cwd: Path) -> int:
         """Step 6: uv's newest patch of CPython 3.14 that it knows, asked for in cwd once the release is installed, its
-        words kept as the run's events, and what changed said in one sentence; uv's refusal, or a sentence that cannot
-        be printed, fails no install. Done, or cancelled."""
+        words kept as the run's events, and what changed said in one sentence, or, where a Ctrl-C cut it short, that a
+        switch made stands; uv's refusal, or a sentence that cannot be printed, fails no install. Done, or cancelled."""
         from claude_vm.cli import release
 
         heard: list[str] = []
@@ -870,6 +880,9 @@ class _Steps:
         except OSError as error:
             status, heard = -1, [error.strerror or str(error)]
         if status is None:
+            if self.stands:
+                with contextlib.suppress(OSError):
+                    self.say(CUT_SHORT.format(python=MANAGED_PYTHON))
             return EXITS["cancelled"]
         fault, sentence = upgrade_said(None if status == -1 else status, "\n".join(heard))
         with contextlib.suppress(OSError):
@@ -880,10 +893,7 @@ class _Steps:
         """The launcher written to ~/.local/bin/aw, where none is or it is this one; said where another is left."""
         path = user.joinpath(*LAUNCHER)
         text = launcher_text(data)
-        try:
-            there = path.read_text() if path.exists() or path.is_symlink() else None
-        except (OSError, UnicodeDecodeError):
-            there = ""
+        there = _at_launcher(user)
         if there == text:
             return
         if there is not None:

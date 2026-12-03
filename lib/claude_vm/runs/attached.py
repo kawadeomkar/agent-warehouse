@@ -432,7 +432,7 @@ def _flush() -> None:
             stream.flush()
 
 
-def _die_of(signum: int) -> None:
+def die_of(signum: int) -> None:
     """The process ended by signum, at its default, as a shell expects to see a kill, a hangup or a quit end it: for
     SIGQUIT with no core, since the run has ended its tree and written its record, and a core of the run's own Python is
     nobody's to read."""
@@ -1067,7 +1067,7 @@ class _Ladder:
                     signal.signal(signum, signal.SIG_DFL if handler is None else handler)
                 sys.unraisablehook = unraisable
         if self.dies_of is not None:
-            _die_of(self.dies_of)
+            die_of(self.dies_of)
             return 128 + self.dies_of
         if self.threads.calling() or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.
