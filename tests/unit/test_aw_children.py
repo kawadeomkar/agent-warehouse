@@ -1322,6 +1322,9 @@ STARTERS = {
     "lib/claude_vm/engine/mcp.py": "aw mcp's children, which no run starts: claude mcp, git and the interpreter's"
     " check of the MCP SDK, each on /dev/null and waited for, with no job or lock held"
     " (tests/unit/test_aw_mcp_register.py)",
+    "lib/claude_vm/cli/newer.py": "aw install --newer's children, which no run starts: git ls-remote, uv python find"
+    " and uv python list, each in a process group of its own on /dev/null, waited for within release.py's SECONDS"
+    " and its group killed at a Ctrl-C, with no job or lock held (tests/unit/test_aw_install.py)",
     "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
     " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
