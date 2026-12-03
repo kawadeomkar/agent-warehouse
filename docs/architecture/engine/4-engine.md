@@ -798,16 +798,20 @@ counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose w
 failed (`Configured.late`, `raised()`) ends failed with every such sentence, and each VM a later link began after its
 end (`job.unended()`) ends succeeded. A VM's end is taken back when its next stage begins (`runs/job.py`, 16.8), so a
 VM cut in a later link gets an end that agrees with the run's. A refusal of another computer's line under
-`machine_claims: refuse` offers the run's own line with `--take-over` (`claims.again` over the run's values), a bare
-deploy for a bare deploy. A stop ends the chain at the link it reached, exiting 130; a VM failed at any link exits 2;
+`machine_claims: refuse` at provision or configure offers the run's own line with `--take-over` (`claims.again` over
+the run's values), a bare deploy for a bare deploy; the window is `code`'s, which reads another computer's line only on
+a VM that runs, so a VM left stopped is said with `aw deploy <name> --start`, never `aw code <name> --take-over`, which
+cannot open it. A stop ends the chain at the link it reached, exiting 130; a VM failed at any link exits 2;
 a refusal before anything was sent exits 1. `tests/unit/test_aw_deploy.py` holds it: each `--only` form running its
 links and nothing after, and the chain's order, by the links recorded in process; the names read before the template;
 the opening sentence's cases; when the sign-ins run, and configure's `follows` with them; a refused read skipping the
 sign-ins; two names opening no window and saying two `code` lines with the host flag; a failed template, provision or
-configure, a VM left stopped, a late failure and a stop; a read that failed in the window inside deploy; the source
-judged again failing its VM with nothing cloned; and, against the fake and F30's stand-ins, a deploy that stood back
+configure, a VM left stopped, a late failure and a stop; a read or a write that failed in the window inside deploy; a
+stopped VM said stopped before any line on it is stood back from; provision's take-over line a bare deploy's; the
+source judged again failing its VM with nothing cloned; and, against the fake and F30's stand-ins, a deploy that stood back
 under `refuse` whose printed line, run as printed at a terminal, takes the VM over and reaches the editor's stand-in
-with its `aw login` line in NEXT STEPS, a configure that fails after its clone exiting 2 with no editor started, and a
+with its `aw login` line in NEXT STEPS, a configure that fails after its clone exiting 2 with no editor started and
+its VM ended failed at configure in the job's record, and a
 template refused exiting 1 with nothing sent. A whole deploy's Ctrl-C (130, the region gone) and its run with no
 terminal are the live view's own tests' (`tests/unit/test_aw_live.py`).
 
@@ -1167,7 +1171,8 @@ names (`tests/unit/test_aw_settings_read.py`). Refused before anything is writte
 sentence, exit 1: an editor `code` cannot open; the managed SSH file off (`claude_ssh_config`); more than one name and
 a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`);
 then, from a live read that changes nothing (`fleet.requested`, `change=False`, and `fleet.refusal`): a VM not there or
-not the fleet's, a stopped one with the line that starts it, one with no address, one with no key filed; a home (the
+not the fleet's, a stopped one with the line that starts it (before any other computer's line on it is read), another
+computer's line under `refuse` (`claims.stand_back`), one with no address, one with no key filed; a home (the
 password database's, read as the VM's account) or `vm_projects_dir` that is not one plain absolute path; `code`'s own
 directory (`editor_files_dir`, else `<projects>/.agent-warehouse`) that is not one, is `/`, is the projects directory or
 the folder opened with the Claude terminal; a folder that is not there, said with what the projects directory holds;

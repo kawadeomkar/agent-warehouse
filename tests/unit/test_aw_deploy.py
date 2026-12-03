@@ -41,12 +41,14 @@ from pki import proxmox_pki
 from test_aw_claims import _named, _printed, _said, _theirs
 from test_aw_code import OFF as CODE_OFF
 from test_aw_code import Editors, no_editor_but_the_test_s  # noqa: F401
-from test_aw_create import FIRST, Made, _making, _ok
+from test_aw_create import FIRST, Made, _ends, _making, _ok
 from test_aw_destroy import CSI
 from test_aw_login import OFF as LOGIN_OFF
 from test_aw_login import _native
 
 from claude_vm.engine import aliases, code, configure, create, deploy, fleet, login, routes, template
+from claude_vm.pve.client import ProxmoxError
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, Line
 
 SIZE = (200, 50)
@@ -329,7 +331,6 @@ def test_a_stop_ends_the_chain_before_its_next_link(monkeypatch) -> None:
 )
 def test_a_clone_s_source_is_judged_again_under_the_shared_section(monkeypatch, found, drive, why) -> None:
     from claude_vm.pve import template as judging
-    from claude_vm.pve.client import ProxmoxError
 
     judged = judging.Compared("same", "aw-template", 9000, "pve", "aw")
 
@@ -408,9 +409,17 @@ def test_a_template_no_vm_may_be_cloned_from_is_refused_with_the_line_that_build
     )
 
 
-def test_inside_deploy_a_read_that_failed_in_the_window_skips_it_and_fails_nothing(monkeypatch) -> None:
-    from claude_vm.pve.client import ProxmoxError
-
+@pytest.mark.parametrize(
+    ("error", "why", "outside"),
+    [
+        (ProxmoxError("the node did not answer"), "pve could not be read: the node did not answer", code.Failed),
+        (FileNotFoundError("no such file: .ssh/config"), "delta: no such file: .ssh/config", FileNotFoundError),
+    ],
+    ids=["read", "OSError"],
+)
+def test_inside_deploy_a_read_or_a_write_that_failed_in_the_window_skips_it_and_fails_nothing(
+    monkeypatch, error, why, outside
+) -> None:
     class Opening:
         machine, editor_name, step_open = "id-delta", "VS Code", ""
 
@@ -418,7 +427,7 @@ def test_inside_deploy_a_read_that_failed_in_the_window_skips_it_and_fails_nothi
             self.why = ""
 
         async def run(self) -> None:
-            raise ProxmoxError("the node did not answer")
+            raise error
 
         def again(self) -> Line:
             return Line("code", {"name": "delta"}, host_flag="")
@@ -431,13 +440,44 @@ def test_inside_deploy_a_read_that_failed_in_the_window_skips_it_and_fails_nothi
     run = Run()
     opened = asyncio.run(code.window(run, _host(), code.Asked(name="delta"), in_deploy=True))  # type: ignore[arg-type]
     said = [text for kind, _, text, _ in run.events if kind == "report"]
-    assert opened is False and said == [
-        "pve could not be read: the node did not answer VS Code was not opened; to open it later: aw code delta"
-    ]
+    assert opened is False and said == [f"{why} VS Code was not opened; to open it later: aw code delta"]
     assert ("stage", "id-delta", code.STAGE, {"outcome": "skipped"}) in run.events
     assert not [kind for kind, *_ in run.events if kind == "end"]
-    with pytest.raises(code.Failed):
+    with pytest.raises(outside):
         asyncio.run(code.window(Run(), _host(), code.Asked(name="delta")))  # type: ignore[arg-type]
+
+
+def test_a_stopped_vm_is_said_stopped_before_any_line_on_it_is_stood_back_from(monkeypatch) -> None:
+    """Probe PB's case: a stopped VM another computer's line is on, under refuse, takes the stopped skip with the
+    deploy that starts it, never `aw code <name> --take-over`, which cannot open it (review 251, finding 2)."""
+
+    async def stood_back(target: object) -> None:
+        raise code.Failed("delta: a run from another computer is recorded on it, so this run stands back.")
+
+    stopped = SimpleNamespace(identity="id-delta", name="delta", running=False, address="", record=None)
+    found = SimpleNamespace(said=(), targets=[stopped])
+    monkeypatch.setattr(fleet, "requested", lambda host, names, **reading: found)
+    monkeypatch.setattr(fleet, "refusal", lambda target: "")
+    asked, host = code.Asked(name="delta"), _host()
+    opening = SimpleNamespace(asked=asked, host=host, settings={}, ctx=Run(), _stand_back=stood_back)
+    opening.step = lambda *_: None
+    opening.start = lambda: code.Opening.start(opening)  # type: ignore[arg-type]
+    opening.again = lambda: code.Opening.again(opening)  # type: ignore[arg-type]
+    with pytest.raises(code.Failed) as failed:
+        asyncio.run(code.Opening.find(opening))  # type: ignore[arg-type]
+    stopped_said = "delta is stopped, so there is nothing to connect to: aw deploy delta --start starts it"
+    assert failed.value.matter == code.STOPPED_MATTER and failed.value.sentence.startswith(stopped_said)
+
+
+def test_a_bare_deploy_s_take_over_line_at_provision_is_a_bare_deploy() -> None:
+    """create's half of review 249's high: the line a provision link's refusal offers inside the chain is the run's
+    own, a bare deploy with --take-over, never --only provision (review 251, finding 1)."""
+    asked = {"names": ["delta"], "start": True, "set": ["machine_claims=refuse"]}
+    plan = create.Plan(start=True, asked=asked)
+    making = create.Making(Run(), _host(), None, plan, None, "delta", "delta")  # type: ignore[arg-type]
+    over = making.takes_over()
+    shown = printer.line(over.verb, over.values, refused=False, host_flag=over.host_flag)
+    assert shown == "aw deploy delta --start --take-over"
 
 
 # ---------------------------------------------------------------- what it says before it starts ----
@@ -599,6 +639,7 @@ def test_a_configure_that_fails_after_its_clone_exits_2_with_nothing_asked_and_n
     rc, shown, editors, skipped = _deployed(made, tmp_path, fails)
     assert rc == EXITS["failed"] and skipped["count"] == 0 and editors.started() == [], shown
     assert "g10-configure-failed" in " ".join(shown.split()), shown
+    assert _ends() == [("failed", "configure")], _ends()
 
 
 def test_a_template_to_build_with_no_way_to_build_it_and_no_terminal_refuses_before_anything_is_made(made) -> None:
