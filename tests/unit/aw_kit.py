@@ -625,16 +625,18 @@ play = Path(given["play"])
 system.PLAY = play
 configure.layer_2 = lambda part: ()
 layer1.PLAY_NAMES = {**layer1.PLAY_NAMES, play: system.NAMES}
-real = layer1.run
 
 
-async def run(job, target, play, variables_file=None, **more):
-    assert "test_connection" not in more and "test_collections" not in more, more
-    more["test_connection"] = given["connections"][target.identity]
-    return await real(job, target, play, variables_file, **more)
+def swapped(real):
+    async def run(job, target, play, variables_file=None, **more):
+        assert "test_connection" not in more and "test_collections" not in more, more
+        more["test_connection"] = given["connections"][target.identity]
+        return await real(job, target, play, variables_file, **more)
+
+    return run
 
 
-layer1.run = run
+layer1.run, layer1.check = swapped(layer1.run), swapped(layer1.check)
 sys.argv = sys.argv[2:]
 runpy.run_path(program, run_name="__main__")
 """

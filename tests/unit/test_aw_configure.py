@@ -442,8 +442,8 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     ]
 
 
-def _vm_password(value: str) -> None:
-    """The fleet's vault given value as vm_password."""
+def _vm_password(value: str, name: str = "vm_password") -> None:
+    """The fleet's vault given value as vm_password, or as the secret name."""
     where = paths.home(REPO)
     values = overrides.resolve(where, "pve")
     key = vaultkey.open(
@@ -453,7 +453,7 @@ def _vm_password(value: str) -> None:
         environ=os.environ,
     )
     before = dict(sealed.read(where, key) or {})
-    sealed.write(where, key, {**before, secrets.entry("vm_password"): Secret(value)}, expect=before)
+    sealed.write(where, key, {**before, secrets.entry(name): Secret(value)}, expect=before)
 
 
 class _Handed:
