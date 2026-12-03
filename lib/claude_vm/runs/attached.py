@@ -33,7 +33,8 @@ and a kill (docs/architecture/engine.md §16.8).
   a failed run does. A stop asked before it (a Ctrl-C's, a cancel's) has its grace cut short there instead, and stays
   the run's end.
 - Once the body said its work is done, by `Context.done`, the record says what that status is at a Ctrl-C, a SIGHUP
-  (which the process still dies of) and a detached run's limit alike; a SIGTERM or SIGQUIT is recorded as ever.
+  (which the process still dies of) and a detached run's limit alike; a SIGTERM or SIGQUIT is recorded as ever, but
+  for one after a SIGHUP, since the first signal from outside is the one the run takes.
 
 While the run lives, a child the terminal stopped for asking a question there (runs/children.py's asking: SIGTTIN or
 SIGTTOU, a passphrase, a host key to accept or a second factor asked by the `ssh` of a person's own ProxyJump, a
@@ -289,7 +290,7 @@ class Context:
     def done(self, status: int) -> None:
         """The run's work is done, its exit status this one: a Ctrl-C from here on, once or twice, a SIGHUP or a
         detached run's limit stops what the body still does, and the record says what status does. A SIGTERM or a
-        SIGQUIT is recorded as ever."""
+        SIGQUIT is recorded as ever, but for one after a SIGHUP: the first signal from outside is the one taken."""
         if isinstance(status, bool) or not isinstance(status, int):
             raise TypeError(f"a run's work done gives its exit status, an int, not a {type(status).__name__}")
         self._ladder.done = status
@@ -999,7 +1000,7 @@ class _Ladder:
                 _say(f"aw: the run's directory could not be removed whole (job {self.job.id})")
         except (OSError, ValueError, RuntimeError) as error:
             _say(f"aw: the run's directory was left (job {self.job.id}): {plain_text(str(error))}")
-        if outcome == "cancelled" or (self.limited and self.done is None):
+        if outcome == "cancelled" or self.limited:
             # A second Ctrl-C, a SIGTERM or a SIGHUP raises Abandoned wherever the loop's thread is, so a machine's own
             # handler may never have run: each machine begun and not ended is ended stopped at the stage it reached,
             # and none that has an end is given a second (a runner's, runs/fleet_run.py, is the one the record keeps).

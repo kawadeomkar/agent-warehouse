@@ -54,7 +54,7 @@ FLEET_WINDOWS = "{editor} opens one VM at a time, so this deploy for {count} VMs
 OPENS = "{name}: {line} opens it in {editor}."
 SIGN_INS = "claude"
 UNBUILT = "No golden template is built: {why}"
-UNTENDED = "The golden templates could not be looked after, and this deploy's VMs are done: {why}"
+UNTENDED = "The golden templates could not be looked after, which changes none of this deploy's VMs: {why}"
 SKIPPED = "The sign-ins were skipped, since {why}; to sign in later: {line}"
 
 

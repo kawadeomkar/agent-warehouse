@@ -967,11 +967,12 @@ sys.exit(status)
 # terminal echoes and how the run ended, as one line of JSON. A Ctrl-C typed reaches both: this one takes it with a
 # handler that does nothing, never SIG_IGN, which the run would inherit.
 WATCHES = r"""
-import json, signal, subprocess, sys, termios
+import json, select, signal, subprocess, sys, termios
 signal.signal(signal.SIGINT, lambda *_: None)
 run = subprocess.Popen(sys.argv[1:])
 status = run.wait()
 print(json.dumps({"echo": bool(termios.tcgetattr(0)[3] & termios.ECHO), "status": status}), flush=True)
+print(json.dumps({"left typed": bool(select.select([0], [], [], 0)[0])}), flush=True)
 """
 REPORT = re.compile(rb'\{"job": "[0-9a-f]{16}"[^}]*\}')
 # What the run's process says once runs.run has returned: its status, and whether Python's own unraisable hook is back.
@@ -1467,8 +1468,9 @@ def test_a_signal_ignored_on_the_way_in_stays_ignored(home, jobs_dir, tmp_path) 
 
 def test_once_the_work_is_done_only_a_sigterm_or_a_sigquit_changes_what_the_run_ended_as() -> None:
     """Context.done (a deploy's golden template, §16.4): a Ctrl-C once or twice, a closed window and a detached run's
-    limit end the run as its status says; a SIGTERM or a SIGQUIT is what is recorded, after any of them too. A body that
-    goes on past the grace, cancelled there (install's step 6, §16.3), changes nothing of it."""
+    limit end the run as its status says; a SIGTERM or a SIGQUIT is what is recorded, after a Ctrl-C or the limit too. A
+    body that goes on past the grace, cancelled there (install's step 6, §16.3), changes nothing of it. After a SIGHUP
+    neither is taken (_Ladder.signalled): the first signal from outside is the run's."""
     at_the_grace = types.SimpleNamespace(done=lambda: True, cancelled=lambda: True)
 
     def ended(
@@ -1956,7 +1958,9 @@ def test_python_s_report_of_an_end_it_dropped_is_dropped_and_no_other() -> None:
 
 # ---------------------------------------------------------------- at a terminal ----
 
-AT_A_TERMINAL = ("Ctrl-C once", "Ctrl-C twice", "SIGHUP", "SIGTERM", "SIGQUIT", "an error")
+# The last alone has a run recorded done throw away what was typed: a hangup sent to it, its terminal still there.
+LAST = "SIGHUP once the work is done"
+AT_A_TERMINAL = ("Ctrl-C once", "Ctrl-C twice", "SIGHUP", "SIGTERM", "SIGQUIT", "an error", LAST)
 
 
 @pytest.mark.parametrize("way", AT_A_TERMINAL)
@@ -1977,6 +1981,7 @@ def test_at_a_terminal_the_echo_is_back_after_each_end(way, home, jobs_dir, tmp_
         if signum == signal.SIGINT:
             os.write(master, b"\x03")
         else:
+            os.write(master, b"typed\n")
             os.kill(state["said"]["pid"], signum)
 
     argv = [sys.executable, "-I", "-c", WATCHES, *_argv(tmp_path, jobs_dir, given.body, given.grace, quiet=True)]
@@ -1990,6 +1995,7 @@ def test_at_a_terminal_the_echo_is_back_after_each_end(way, home, jobs_dir, tmp_
     assert rc == 0 and watched is not None, said
     assert (watched.group(1), int(watched.group(2))) == (b"true", given.status), said
     assert state["said"] is not None and _record(jobs_dir, state["said"])["outcome"] == given.outcome, said
+    assert b'{"left typed": false}' in output, said
     assert left == []
 
 
