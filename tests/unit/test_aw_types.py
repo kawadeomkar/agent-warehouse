@@ -28,6 +28,7 @@ REUSED = (
     "lib/claude_vm/wire.py",
     "lib/claude_vm/openpgp.py",
     "lib/claude_vm/proc.py",
+    "lib/claude_vm/status",
     "lib/claude_vm/tui",
 )
 HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
@@ -126,6 +127,7 @@ def test_the_reused_modules_that_pass_stay_held():
         "lib/claude_vm/wire.py",
         "lib/claude_vm/openpgp.py",
         "lib/claude_vm/proc.py",
+        "lib/claude_vm/status",
         "lib/claude_vm/tui",
     } <= set(REUSED)
 
