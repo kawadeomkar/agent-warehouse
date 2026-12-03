@@ -799,7 +799,7 @@ def test_a_create_clones_the_golden_of_its_key_and_sets_the_vm_up_in_full(made) 
     words = (f"{golden.SETTING}=true",)
     home = paths.home(REPO)
     reached = hosts.reach(hosts.Layout(home), Request())
-    with fleet.open_for_run(home, reached, words, dict(os.environ)) as host:
+    with fleet.open_for_run(home, reached, words, dict(os.environ), aside=contextlib.nullcontext) as host:
         values = {name: found.value for name, found in host.values.items()}
         source = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
         choice = golden.select(host, "delta", "32G", source, key_digest=golden.digest(host))

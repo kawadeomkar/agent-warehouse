@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import json
 import os
 import shlex
@@ -181,7 +182,7 @@ def _code(world: World, *words: str, session: str = "", project: str = "", edito
     async def body() -> code.Failed | None:
         ctx = Ctx(job=made, cancelled=asyncio.Event(), emit=made.emit)
         reached = hosts.reach(hosts.Layout(home, environ), Request(host="", names=("delta",)))
-        with fleet.open_for_run(home, reached, words, environ) as host:
+        with fleet.open_for_run(home, reached, words, environ, aside=contextlib.nullcontext) as host:
             try:
                 await code.window(ctx, host, code.Asked("delta", project, editor, session))
             except code.Failed as failed:
