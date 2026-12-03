@@ -378,6 +378,17 @@ def _drained(fd: int) -> bytes:
     return got
 
 
+def _at_defaults() -> None:
+    """In the command, before its exec: a Ctrl-C's, a hangup's and a stop's signals at their defaults and none blocked,
+    whatever this process ignored or held; signal.signal and pthread_sigmask alone, as runs/children.py's are."""
+    import signal
+
+    for number in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP, signal.SIGTSTP, signal.SIGTTIN):
+        with contextlib.suppress(OSError, ValueError):
+            signal.signal(number, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_SETMASK, ())
+
+
 def _exited(pid: int) -> bool:
     """Whether the child pid has ended, left unreaped, so that its pid still names its group until it is waited for."""
     return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
@@ -406,7 +417,7 @@ def _ran(words: Sequence[str]) -> bytes:
             stderr=subprocess.PIPE if tty is None else None,
             start_new_session=tty is None,
             process_group=None if tty is None else 0,
-            preexec_fn=proc.unheld,
+            preexec_fn=_at_defaults,
         )
     except OSError as error:
         raise Failed(f"error: {NAMED} cannot be run ({_words(error)}): nothing else is tried") from None

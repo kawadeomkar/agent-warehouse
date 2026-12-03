@@ -1389,6 +1389,11 @@ STARTERS = {
     "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
     " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
+    "lib/claude_vm/fleet/vaultkey.py": "the person's vault_key_command, in _ran alone, for every opener of the vault,"
+    " verbs that are no run among them: an argument list, with no terminal in a session of its own on /dev/null, at"
+    " the run's terminal in a group of its own made its foreground, the signals at their defaults, every descriptor"
+    " but its standard streams closed, and ended with everything it started at its limit"
+    " (tests/unit/test_aw_fleet_vaultkey.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, a pool of
