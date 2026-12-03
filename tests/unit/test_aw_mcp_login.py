@@ -7,13 +7,18 @@ provider writes the line with the code on it alone (handed, login.providers): th
 into the result. Held in process: which descriptor a run takes, and a line the server's end no longer takes. Through
 tools/aw-mcp over stdio, test_aw_mcp_jobs.py's stand-in aw with login the program's own, on F30's stand-in machines
 against the fake Proxmox and the fake gh: the code and the page in the result, the pool the run's own host counts in
-it, and the code's bytes in no file of the test's, the job's record, events and text log among them.
+it, and the code's bytes in no file of the test's, the job's record, events and text log among them. Card I8a: in
+process, the newest line of each job's own pipe shown at a wait that says its code was handed, every older one dropped,
+none at any other wait, and why there is none where another server started the run; through an in-process server and
+test_aw_mcp_jobs.py's stand-in aw, the read end of every run that has ended closed at a start and at a follow.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import test_aw_login
@@ -21,20 +26,23 @@ from aw_machine import SSH_FOLDER
 from aw_signins import DEVICE_CODE
 from harness import REPO
 from test_aw_configure import _provisioned
-from test_aw_mcp_jobs import CANCEL_WITHIN, STANDIN, _call, _ended, _next, _serve, _text, made_world
+from test_aw_mcp_jobs import CANCEL_WITHIN, STANDIN, Ctx, _call, _ended, _next, _said, _serve, _text, made_world
 
-from claude_vm.cli import mcp_runs
+from claude_vm.cli import mcp_runs, mcp_serve
 from claude_vm.engine import login, signin_github
 from claude_vm.fleet import overrides, paths
 from claude_vm.guest.signin import github as device
+from claude_vm.mcp.server import Server
 from claude_vm.runs import detached
 from claude_vm.runs import job as jobs
+from claude_vm.schema.words import Line
 
 made = test_aw_login.made
 SERVER = "0123456789abcdef"
 LOGIN = 'if words.VERBS[each].changes and each != "login":'
 REAL_LOGIN = STANDIN.replace("if words.VERBS[each].changes:", LOGIN)
 STARTED_WITHIN = 120
+HANDED = {"text": f"delta: GitHub's device flow waits for {device.WHERE['shown']}", "page": device.PAGE, "handed": True}
 
 
 @pytest.fixture
@@ -80,7 +88,7 @@ def test_a_run_takes_the_server_s_descriptor_only_where_it_is_a_pipe_s_write_end
         ]
         for code, server in refused:
             assert _begun(monkeypatch, code, server) is None, (code, server)
-            assert detached.handed() is None and detached.handing({detached.CODE: code}) is None
+            assert detached.handed() is None
         assert _begun(monkeypatch, str(writing)) == writing
     assert not os.get_inheritable(writing) and not os.get_blocking(writing)
     [github] = login.providers(signin_github.NAME, host=None, route=None)
@@ -145,3 +153,67 @@ def test_an_agent_s_login_is_handed_the_stand_in_s_code_in_the_result_and_no_cop
         assert log.is_file() and log.stat().st_size, record
         roots = (tmp_path, where.root, where.state, job.folder, log.parent)
         assert _no_code_under(*roots, besides=made.root) == []
+
+
+def test_each_line_is_shown_at_its_own_job_s_wait_and_a_server_not_handed_the_code_says_why() -> None:
+    """Review 254, 3 and 4: at a wait that says its code was handed, the newest line of its own job's pipe, every older
+    one, whose wait ended unseen, read and dropped; at any other wait none; the read end closed once the run has closed
+    its end; and where another server started the run, the wait says this one was not handed the code."""
+    server = SimpleNamespace(backend=SimpleNamespace(handed={}, server_id=SERVER), head=lambda: "agent-warehouse")
+    delta, echo = SimpleNamespace(id="1" * 16), SimpleNamespace(id="2" * 16)
+    writing = {}
+    for job in (delta, echo):
+        server.backend.handed[job.id], writing[job.id] = os.pipe()
+        os.set_blocking(server.backend.handed[job.id], False)
+    os.write(writing[delta.id], b"delta: a code whose wait ended unseen\ndelta: the code\n")
+    os.write(writing[echo.id], b"echo: its code\n")
+    assert mcp_runs.handed_over(server, echo, HANDED) == "echo: its code"
+    assert mcp_runs.handed_over(server, delta, HANDED) == "delta: the code"
+    os.write(writing[delta.id], b"delta: another code whose wait ended unseen\n")
+    assert mcp_runs.handed_over(server, delta, {"text": "delta: a page", "page": "https://example.com"}) == ""
+    assert mcp_runs.handed_over(server, delta, HANDED) == ""
+    os.close(writing[delta.id])
+    assert mcp_runs.handed_over(server, delta, HANDED) == "" and delta.id not in server.backend.handed
+    cancel = _said(Line("cancel", {"job": echo.id}))
+    for starter, waiting, foreign in (
+        ({"kind": "mcp", "server": "fedcba9876543210"}, HANDED, True),
+        ({"kind": "mcp", "server": SERVER}, HANDED, False),
+        ({"kind": "terminal"}, {**HANDED, "handed": False}, False),
+    ):
+        code = mcp_runs.handed_over(server, echo, HANDED)
+        said = mcp_runs.waits(server, echo, {"starter": starter}, waiting, 0, code)
+        assert ("was not handed the code" in said and cancel in said) is foreign, (starter, said)
+    os.close(writing[echo.id])
+    os.close(server.backend.handed.pop(echo.id))
+
+
+def test_the_server_closes_the_read_end_of_every_run_that_has_ended_when_it_starts_or_follows_one(
+    home, tmp_path
+) -> None:
+    """Review 254, 2: a run that ended with no call following it to its end, or whose job is gone, has its read end
+    closed when this server next starts a run or follows one, and none is left once the run it follows, still held when
+    the follow began, has ended."""
+    with made_world(tmp_path, home) as world:
+        registered, config, refusal = mcp_serve.configured(world.args())
+        server = Server(config, refusal, world.env(), backend=mcp_serve.Program(registered))
+        handed = server.backend.handed
+
+        async def script() -> tuple[jobs.Job, set[str], str]:
+            ctx = Ctx("41")
+            alpha, bravo = (server.backend.command(server, "deploy", {"names": [name]}) for name in ("alpha", "bravo"))
+            first = await mcp_runs.started(server, "deploy", alpha, ctx)
+            _ended(first)
+            world.told("hold")
+            second = await mcp_runs.started(server, "deploy", bravo, ctx)
+            kept = set(handed)
+            for job_id in (first.id, "f" * 16):
+                handed[job_id], writing = os.pipe()
+                os.close(writing)
+            followed = asyncio.create_task(mcp_runs.follow(server, ctx, second, 0, None))
+            await asyncio.sleep(0.1)
+            world.told("go")
+            return second, kept, await followed
+
+        second, kept, said = asyncio.run(asyncio.wait_for(script(), STARTED_WITHIN))
+    assert kept == {second.id} and handed == {}, (kept, handed)
+    assert "standin deploy bravo: succeeded" in said, said
