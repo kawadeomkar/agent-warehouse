@@ -46,7 +46,7 @@ names, never reads your terminal, and fails its test if it calls a browser opene
 machine's `tailscale`, `gh` or `claude`.
 
 The new engine's tests, `tests/unit/test_aw_*.py`, share `tests/unit/aw_kit.py` the same way, and `just test engine`
-runs them alone, in seconds: the `home` fixture for the test's own home, and `run_aw` or `aw_at_a_terminal` for
+runs them alone, in about a quarter of an hour: the `home` fixture for the test's own home, and `run_aw` or `aw_at_a_terminal` for
 `tools/aw`, whose run also fails its test if it calls this machine's `ssh`, `ansible-playbook` or login keychain.
 `tests/unit/test_aw_guards.py` refuses a test that runs `tools/aw` any other way. The test's own process is guarded too,
 whatever its `monkeypatch` undoes: never set `PATH` there, and put a stand-in of your own first with
