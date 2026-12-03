@@ -806,7 +806,7 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
             assert children.AT_THE_TERMINAL == (signal.SIGTTIN, signal.SIGTTOU)
             for signum in (signal.SIGTTIN, signal.SIGTTOU):
                 # What the terminal sends a group that reads it, or writes or changes it, not being its own.
-                os.killpg(process.pid, signum)
+                await _stop(process.pid, signum)
                 asking = [(child, signum)]
                 await until(lambda asking=asking: children.asking(made) == asking, "the child asking", process.pid)
                 # Read and left as it was: still stopped, still the run's, never reaped, and read so at the next look.
@@ -922,6 +922,16 @@ def _state(pid: int) -> str:
     return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
 
 
+async def _stop(pid: int, signum: signal.Signals) -> None:
+    """Send signum to pid's group till ps says it is stopped 0.1 s on, five times at most: macOS now and then undoes a
+    stop that comes right after a SIGCONT."""
+    for _ in range(5):
+        os.killpg(pid, signum)
+        await asyncio.sleep(0.1)
+        if _state(pid).startswith("T"):
+            return
+
+
 def _first_stop_kept(looks: list[str], name: str) -> bool:
     """Whether stopped_by's word of a look named the stop, and from the first look that named it on, every look."""
     stopped = [look.split("/")[0] == name for look in looks]
@@ -966,7 +976,7 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
         try:
             for turn in range(3):
                 for signum in (signal.SIGTTIN, signal.SIGTTOU):
-                    os.killpg(process.pid, signum)
+                    await _stop(process.pid, signum)
                     stopped = await looks(process.pid, 50)
                     state = _state(process.pid)
                     os.kill(process.pid, signal.SIGCONT)
