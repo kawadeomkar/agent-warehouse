@@ -137,7 +137,7 @@ _CHILDREN: dict[str, list[Child]] = {}
 # The shared masters' opens this process started, entered in no registry: opening() gives those still running.
 _OPENING: list[Process] = []
 # The word of route.py's open of the hop's master that no other ssh of route.py's carries (hop_open_argv's, where every
-# other line asks for ControlMaster=auto or none): what tells that open among route.leading()'s.
+# other line asks for ControlMaster=auto, no or none): what tells that open among route.leading()'s.
 HOP_OPEN = "ControlMaster=yes"
 # The children meant to outlive their run that this process started, entered in no registry: outliving() gives those
 # still running. Kept, so that none is collected while it runs.
