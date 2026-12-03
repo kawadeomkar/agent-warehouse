@@ -14,6 +14,7 @@ modules REVEALS names read its value. No module of the engine imports a package 
 control/, and the packages a verb needs are the product's own dependencies but those two. And every pytest a test of
 the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its
 own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
+Every HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from __future__ import annotations
 import ast
 import copy
 import dataclasses
+import http.server
 import io
 import json
 import logging
@@ -41,6 +43,8 @@ import pytest
 import tomllib
 from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
 from harness import PASSED_ON, REPO, repo_files
+from servers import Server, ThreadingServer
+from test_aw_children import _dotted, _names
 from test_aw_layout import NEW
 from test_aw_transport import _imports
 
@@ -1294,6 +1298,66 @@ def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert Path((tmp_path / "seen").read_text()).is_relative_to(folders[0])
     assert (tmp_path / "kept").read_text() == "another's" and not (tmp_path / ".pytest_cache").exists()
+
+
+# ---------------------------------------------------------------- a test's HTTP servers ----
+
+# The modules whose classes named ...Server make a server; servers.py makes every one a unit test needs.
+SERVING = ("http.server", "socketserver")
+ONE_WAY = UNIT / "servers.py"
+
+
+def _servers(source: str) -> list[int]:
+    """The lines where source names a server class of SERVING's, read through its imports."""
+    tree = ast.parse(source)
+    names = _names(tree)
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            module, _, name = (_dotted(node, names) or "").rpartition(".")
+            if module in SERVING and name.endswith("Server"):
+                found.add(node.lineno)
+    return sorted(found)
+
+
+def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
+    """http.server's own bind asks socket.getfqdn for its address's name, a reverse lookup of 127.0.0.1 that took
+    about 17.5 s a server on macOS's runner (card F46). The fakes a unit test starts as scripts, tests/molecule's, keep
+    their own servers: harness.FAKE_START starts them with getfqdn answering at once, and the Molecule scenarios run
+    them in Linux containers."""
+    files = [path for path in repo_files("tests/unit", untracked=True) if path.suffix == ".py"]
+    assert ONE_WAY in files and _servers(ONE_WAY.read_text()), "the scan sees servers.py make its servers"
+    found = {
+        str(path.relative_to(REPO)): lines
+        for path in files
+        if path != ONE_WAY and (lines := _servers(path.read_text()))
+    }
+    assert found == {}, "make a test's HTTP server with servers.Server or servers.ThreadingServer"
+
+
+@pytest.mark.parametrize(
+    ("source", "makes"),
+    [
+        ('from http.server import ThreadingHTTPServer\nThreadingHTTPServer(("127.0.0.1", 0), H)', True),
+        ("import http.server\nclass S(http.server.HTTPServer):\n    pass", True),
+        ('import socketserver as ss\nss.TCPServer(("127.0.0.1", 0), H)', True),
+        ("from http.server import BaseHTTPRequestHandler\nclass H(BaseHTTPRequestHandler):\n    pass", False),
+        ('from servers import ThreadingServer\nThreadingServer(("127.0.0.1", 0), H)', False),
+        ('NAME = "http.server.HTTPServer"', False),
+    ],
+)
+def test_the_scan_for_a_server_sees_each_way(source, makes) -> None:
+    assert bool(_servers(source)) is makes
+
+
+@pytest.mark.parametrize("kind", [Server, ThreadingServer])
+def test_a_server_of_servers_py_binds_with_no_lookup_of_its_address_s_name(monkeypatch, kind) -> None:
+    def looked_up(name: str = "") -> str:
+        raise AssertionError(f"the server looked up {name!r}")
+
+    monkeypatch.setattr(socket, "getfqdn", looked_up)
+    with kind(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler) as server:
+        assert server.server_name == "127.0.0.1" and server.server_port == server.server_address[1] > 0
 
 
 # ---------------------------------------------------------------- the kit's runs ----

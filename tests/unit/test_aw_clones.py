@@ -41,7 +41,7 @@ import shutil
 import stat
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import certifi
@@ -50,6 +50,7 @@ import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import FAKES, GIT_ENV, REPO, _bare_repos, _start, load_module
 from pki import proxmox_pki
+from servers import ThreadingServer
 from test_aw_guest_helper import FLOOR, FLOOR_CHECK, _floor_python, _ran, _starting_functions
 from test_github_auth import CANNED, NOREPLY, TOKENS, USERNAME
 
@@ -695,7 +696,7 @@ def test_a_redirect_is_the_answer_and_the_token_never_reaches_where_it_points():
         def log_message(self, *args):
             pass
 
-    servers = [ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere)]
+    servers = [ThreadingServer(("127.0.0.1", 0), Elsewhere)]
     other = f"http://127.0.0.1:{servers[0].server_address[1]}"
 
     class Moved(Elsewhere):
@@ -704,7 +705,7 @@ def test_a_redirect_is_the_answer_and_the_token_never_reaches_where_it_points():
             self.send_header("Location", f"{other}/user")
             self.end_headers()
 
-    servers.append(ThreadingHTTPServer(("127.0.0.1", 0), Moved))
+    servers.append(ThreadingServer(("127.0.0.1", 0), Moved))
     api = f"http://127.0.0.1:{servers[1].server_address[1]}"
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()

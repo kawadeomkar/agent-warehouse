@@ -16,8 +16,8 @@ fake_claude.sh and fake_gh.sh, sourced as they are, with their state files, whic
   logout` of a stored token with the `gho_` prefix, which the device flow gives, prints gh's revoke line and records it
   in calls.log, and with no login stored, or a --user that is not the stored login, it refuses in gh's words, exit 1.
 
-Run on a machine as `<python> -I <this file> claude|gh <the program's words>`, by the wrappers `programs()` writes, with
-the standard library alone.
+Run on a machine as `<python> -E -s <this file> claude|gh <the program's words>`, by the wrappers `programs()` writes,
+with the standard library and tests/unit/servers.py, copied beside it: -I's path would leave its folder out.
 """
 
 from __future__ import annotations
@@ -26,13 +26,14 @@ import base64
 import http.server
 import os
 import signal
-import socketserver
 import subprocess
 import sys
 import threading
 import time
 import urllib.parse
 from pathlib import Path
+
+from servers import Server
 
 CLAUDE_RELEASE = "2.1.333"
 OLD_RELEASE = "2.1.296"
@@ -112,11 +113,11 @@ def programs(folder: Path, python: str) -> dict[str, str]:
     return {
         "claude": (
             '#!/bin/sh\ncase "$1 $2" in\n'
-            f'  "auth login"|"--version ") exec "{python}" -I "{here}" claude "$@" ;;\nesac\n'
+            f'  "auth login"|"--version ") exec "{python}" -E -s "{here}" claude "$@" ;;\nesac\n'
             f'. "{folder / "fake_claude.sh"}"\n'
         ),
         "gh": (
-            f'#!/bin/sh\ncase "$*" in\n  {DEVICE_FLOW}|{LOGOUT}) exec "{python}" -I "{here}" gh "$@" ;;\nesac\n'
+            f'#!/bin/sh\ncase "$*" in\n  {DEVICE_FLOW}|{LOGOUT}) exec "{python}" -E -s "{here}" gh "$@" ;;\nesac\n'
             f'. "{folder / "fake_gh.sh"}"\n'
         ),
     }
@@ -199,18 +200,14 @@ class _Callback(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class _Listener(http.server.HTTPServer):
+class _Listener(Server):
+    """Bound as Claude Code binds its callback's port, with no lookup of the address's name (card F42), before BROWSER
+    runs."""
+
     def __init__(self, state: Path, log: Path, attempt: str) -> None:
         super().__init__(("127.0.0.1", 0), _Callback)
         self.state, self.log, self.attempt = state, log, attempt
         self.outcome: str | None = None
-
-    def server_bind(self) -> None:
-        """Bound as Claude Code binds its callback's port, with no lookup of the address's name: http.server's own asks
-        socket.getfqdn, which on macOS's runner waits seconds on a reverse lookup of 127.0.0.1 before the listener
-        exists, and BROWSER runs after it (card F42; harness.FAKE_START keeps the fakes from it likewise)."""
-        socketserver.TCPServer.server_bind(self)
-        self.server_name, self.server_port = str(self.server_address[0]), int(self.server_address[1])
 
 
 def _serve(listener: _Listener, home: Path, release: str) -> None:
