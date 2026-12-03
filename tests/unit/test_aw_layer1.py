@@ -663,12 +663,21 @@ def _reports(heard: list[jobs.Event]) -> list[str]:
     return [event.text for event in heard if event.kind == "report"]
 
 
-def _waiting(alpha: Machine) -> dict:
-    """A task that says it has begun, then waits: a Ctrl-C sent then lands while nothing forks."""
+# A process a task leaves in a session of its own, its parent gone, whose pid it files.
+ORPHAN = (
+    "import subprocess, sys; kept = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep({asleep})'],"
+    " start_new_session=True, stdin=-3, stdout=-3, stderr=-3); open('orphan', 'w').write(str(kept.pid))"
+)
+
+
+def _waiting(alpha: Machine, orphan: bool = False) -> dict:
+    """A task that says it has begun, then waits: a Ctrl-C sent then lands while nothing forks. With orphan, it leaves
+    ORPHAN's process first."""
+    left = f"{shlex.join([sys.executable, '-c', ORPHAN.format(asleep=ASLEEP)])} && " if orphan else ""
     return {
         "name": "wait",
         "ansible.builtin.command": {
-            "argv": ["/bin/sh", "-c", f"touch started && exec sleep {ASLEEP}"],
+            "argv": ["/bin/sh", "-c", f"{left}touch started && exec sleep {ASLEEP}"],
             "chdir": str(alpha.home),
         },
     }
@@ -738,9 +747,10 @@ def test_sigint_to_the_child_s_group_ends_it_and_proc_end_leaves_no_process(made
     assert children.live(made) == []
 
 
-def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> None:
+def test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it(made, root, tmp_path) -> None:
+    # Review 270's finding 5: what left a live child's tree is found by the mark alone.
     alpha = _alpha(root)
-    play = _play(tmp_path, _waiting(alpha))
+    play = _play(tmp_path, _waiting(alpha, orphan=True))
 
     async def scenario():
         held: dict[str, object] = {}
@@ -750,6 +760,9 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
             await _begun(alpha, running)
             process = held["process"]
             remembered.update(proc.snapshot(process.pid))
+            orphan = int((alpha.home / "orphan").read_text())
+            assert orphan not in remembered
+            remembered[orphan] = proc._table()[orphan][1]
             running.cancel()
             done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
             assert running in done, f"a cancelled call did not end its child within {ENDS_WITHIN} s"
@@ -766,12 +779,17 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
     assert children.live(made) == []
 
 
-@pytest.mark.parametrize("road", ["this system's own", "ps -E"])
-def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_mark(
-    made, root, tmp_path, monkeypatch, engine_guard, road
+@pytest.mark.parametrize(
+    ("road", "worker"),
+    [("this system's own", False), ("ps -E", False), ("this system's own", True)],
+    ids=["this system's own", "ps -E", "its worker killed too"],
+)
+def test_a_sigkill_of_the_child_ends_what_carries_its_mark(
+    made, root, tmp_path, monkeypatch, engine_guard, road, worker
 ):
     # F3's finding 2, review 262's 1: the kill lands as the task's worker begins, which no tree read before saw; the
-    # mark found by /proc on Linux, by ps -E on macOS, and here by a ps that answers as macOS's does.
+    # mark found by /proc on Linux, by ps -E on macOS, and here by a ps that answers as macOS's does. Review 270's 1:
+    # the worker killed too closes the events pipe at once, and its task's programs run on.
     if road == "ps -E":
         if not os.path.isfile(proc.ENVIRON.format(pid="self")):
             pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is this system's own road")
@@ -791,7 +809,9 @@ def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_
             await _begun(alpha, running)
             process = held["process"]
             remembered.update(proc.snapshot(process.pid))
-            os.kill(process.pid, signal.SIGKILL)
+            workers = [pid for pid, (parent, _) in proc._table().items() if parent == process.pid] if worker else []
+            for pid in (process.pid, *workers):
+                os.kill(pid, signal.SIGKILL)
             done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
             assert running in done, f"a SIGKILL of the child did not end the call within {ENDS_WITHIN} s"
             return dict(remembered), running.result(), _still(remembered)
@@ -800,7 +820,7 @@ def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_
 
     remembered, ended, left = asyncio.run(scenario())
     assert ended.status == -signal.SIGKILL and len(remembered) >= 2, remembered
-    assert ended.left and not ended.running and left == [], (ended, left)
+    assert left == [], (ended, left)
     assert _reports(heard) == [layer1.LEFT_ENDED.format(name="alpha")]
     assert children.live(made) == []
 
@@ -843,14 +863,14 @@ def test_a_call_cancelled_once_its_child_was_killed_ends_what_it_left(made, root
         ([{1: "a"}, None], False, (1,), True),
         ([{}], True, (), True),
         ([None], True, (), True),
-        ([None], False, (), False),
+        ([None], False, (), True),
     ],
-    ids=["read again", "never gone", "blind after an end", "held by another", "no environment shown", "let go"],
+    ids=["read again", "never gone", "blind after an end", "held by another", "no environment shown", "let go unseen"],
 )
 def test_what_may_still_run_is_said_unless_a_read_after_the_last_end_finds_no_mark(
     monkeypatch, reads, held, left, running
 ) -> None:
-    # Review 265's findings 2 and 4.
+    # Review 265's findings 2 and 4; and the pipe let go says nothing of a program, which never held it (review 270).
     asked = iter(reads)
     monkeypatch.setattr(proc, "carrying", lambda name, mark: next(asked))
     monkeypatch.setattr(proc, "end_left", list)
@@ -863,6 +883,36 @@ def test_what_may_still_run_is_said_unless_a_read_after_the_last_end_finds_no_ma
         return await layer1._left(heeding, "mark")
 
     assert asyncio.run(scenario()) == (left, running)
+
+
+def test_a_call_cancelled_says_what_could_not_be_ended(made, root, tmp_path, monkeypatch) -> None:
+    # Review 270's finding 9: a hard stop's last words say what may still run; a listener's failure then changes none
+    # of the call's end.
+    monkeypatch.setattr(layer1, "_end_marked", lambda mark: ((), True))
+    heard: list[jobs.Event] = []
+
+    def listen(event: jobs.Event) -> None:
+        heard.append(event)
+        if event.kind == "report":
+            raise OSError("the log is gone")
+
+    made.listen(listen)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario() -> bool:
+        held: dict[str, object] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            running.cancel()
+            await asyncio.wait([running], timeout=ENDS_WITHIN)
+            return running.cancelled()
+        finally:
+            await _ended_left(held, {}, running)
+
+    assert asyncio.run(scenario())
+    assert _reports(heard) == [layer1.LEFT_RUNNING.format(name="alpha")]
 
 
 def test_what_the_child_left_is_reported_where_its_run_went_well_too(made, root, tmp_path, monkeypatch) -> None:
@@ -886,7 +936,7 @@ def test_what_the_child_left_is_reported_where_its_run_went_well_too(made, root,
     made.listen(heard.append)
     alpha = _alpha(root)
     ended = _run(made, target(alpha), _play(tmp_path, PING), test_connection=layer1_host(alpha))
-    assert ended.status == 0 and ended.left == (4242,), ended
+    assert ended.status == 0, ended
     assert _reports(heard) == [layer1.LEFT_RUNNING.format(name="alpha")]
 
 

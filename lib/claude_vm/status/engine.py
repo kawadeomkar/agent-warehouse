@@ -605,6 +605,7 @@ class Run:
                 key=given.get("key") or "",
                 control_dir=given.get("control_dir") or "~/.ansible/cp",
                 name=given.get("name") or "",
+                pinned=bool(given.get("pinned")),
             )
         except routes.HopRefused as refused:
             if setting == "auto" and routes.route_rule("auto", routes.addresses_of(given.get("host"))) == "direct":

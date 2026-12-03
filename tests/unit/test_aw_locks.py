@@ -2255,21 +2255,23 @@ def test_a_stop_the_route_kept_while_a_clone_waited_for_nextid_sends_nothing(own
     assert locks._ENTERED == {}
 
 
-def test_a_stop_the_route_kept_while_a_clone_asked_for_its_vmid_sends_nothing(own_job, monkeypatch) -> None:
-    # Review 265's finding 7: the clone recorded, not sent, and its record taken out again.
+def test_a_stop_the_route_kept_while_a_clone_was_recorded_sends_nothing(own_job, monkeypatch) -> None:
+    # Review 265's finding 7: the clone recorded, not sent, and its record taken out again. The record's write is the
+    # last wait before the clone is sent (review 270's 6).
     folder = locks._folder(locks._state_of(own_job))
     client = _Cloning(folder / NEXTID, folder / TEMPLATE)
     route = SimpleNamespace(stopped="")
 
-    def next_id() -> int:
+    def cloning(name: str, **fields: object) -> jobs.Record:
         route.stopped = "the host refused to forward"
-        return 100
+        return recorded(name, **fields)  # type: ignore[arg-type]
 
     @contextlib.asynccontextmanager
     async def shield(*_: object) -> AsyncIterator[None]:
         yield
 
-    monkeypatch.setattr(client, "next_id", next_id)
+    recorded = own_job.cloning
+    monkeypatch.setattr(own_job, "cloning", cloning)
     monkeypatch.setattr(create, "judged_again", lambda host, source: None)
     values = {"proxmox_storage": SimpleNamespace(value="")}
     host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values, host_flag="")

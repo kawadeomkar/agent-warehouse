@@ -30,8 +30,8 @@ its second form, `proxmox_host()`, for root SSH and as the hop: no identity, no 
 from the host's file, its key from this computer's, and its settings held by `route.hop_settings`, the rules the
 hop is made by, whose socket's name it shares: a connection to it rides the hop's master where one lives. From a
 home so long that the hop's socket would pass `route.SOCKET_MOST` it is still made, and each connection to it logs in
-alone (`shared` false, `ControlPath=none`), as a machine's does: the hop's master is opened only by `ensure_hop`, only
-where the settled route goes through the host, and from such a home that route is refused (`LONG_HOP`), so no master
+alone (`shared` false, `ControlPath=none`), as a machine's does: a run opens the hop's master by `ensure_hop` alone,
+only where the settled route goes through the host, and from such a home that route is refused (`LONG_HOP`), so no master
 could have been there to ride. A `Target` with no identity that carries what only a machine's takes - a known-hosts file
 of the product's, a hop, the person's options, a first use or a route's mark - is refused as it is made and again at
 every line, so a machine's made the host's in place, its identity taken off a copy, reaches nothing. Every line of the
@@ -229,11 +229,12 @@ machine takes no shared connection, `ensure` opens nothing for it, and the run s
 the Proxmox host's own `Target` from such a home, whose connections log in alone too (`UNSHARED` names both). Three
 rules hold every master. A machine's master is opened only by `ensure`, which starts it with `children.MASTER`, the one
 kind of child that carries no job's marker and is entered in no registry, in a session of its own. The hop's master is
-`route.py`'s, opened by `ensure_hop` alone, with the engine's own environment: a machine's `ProxyCommand` carries
-`ControlMaster=no`, so it rides the hop's master where one lives and otherwise logs in to the hop alone, never as a
+`route.py`'s, opened by `ensure_hop`, and by `aw status` for its own probes (`route.hop_held` too), with the engine's
+own environment: a machine's `ProxyCommand`, status's among them, carries `ControlMaster=no`, so it rides the hop's master where one lives and otherwise logs in to the hop alone, never as a
 master, which would carry its child's marks and be ended with them (`tests/unit/test_route.py`). So `Route.first_use`
-makes sure of the master (`Route.ready`) before a VM's first connection, which may come after a long boot. No run ever
-ends a master, the hop's or a machine's: it ends by itself, `ControlPersist`
+makes sure of the master (`Route.ready`) before a VM's first connection, which may come after a long boot, and a
+configure before it reaches a VM and before each layer-1 child, so that a killed master's socket file, which a
+`ProxyCommand` leaves there and says "Connection refused" of, heads no VM's failure. No run ever ends a master, the hop's or a machine's: it ends by itself, `ControlPersist`
 after its last client (`60s` for a machine, today's), and two runs never ride one machine's master at once, since each
 holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
 `route.hop_stop`, for the hop. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
@@ -284,7 +285,7 @@ gave (`routed_as`) and what it decided that from (`routed_from`), the one place 
 `held(target, settled)` asks the
 machine's own `ssh` which proxy its whole line takes (`route.ssh_shown`, `-G -F /dev/null`) and refuses any other
 (`route.vm_route_refusal`) before anything connects; a jump only the person's configuration gives is the one the line
-cannot outrank. `ensure_hop(settled)` is `route.hop_held`, the one place the engine opens the hop's master, only where
+cannot outrank. `ensure_hop(settled)` is `route.hop_held`, the one place a run opens the hop's master, only where
 the settled route goes through the host; and while that open runs a run remembers
 nothing of its tree (`children.opening`), as for a machine's; a hop that cannot be used raises `Unusable` with
 `route.login_said`'s sentence in the new engine's names (the key this computer's `ssh_identity_file`), so the run stops

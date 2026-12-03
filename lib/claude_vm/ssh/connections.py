@@ -17,12 +17,12 @@ too long as well; and the route through the host, one shared connection, is refu
 Three rules hold every master here. A machine's master is opened only by `ensure`, which starts it with
 `children.MASTER`, the one kind of child that carries no job's marker, in a session of its own: other runs may ride it
 after this one ends, and nothing that ends a run's children by its marker may end it. The hop's master is `route.py`'s,
-opened by `ensure_hop` alone, with the engine's own environment: a machine's `ProxyCommand` through the hop carries
-`ControlMaster=no`, so where it finds none live it makes a connection of its own and never a master, which would carry
-its child's job's marker and a layer-1 child's mark, and be ended with them. No run ever ends a master, the hop's or a
-machine's: it ends by itself, `PERSIST` after its last client, as today's do; two runs never ride one machine's master
-at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent, which would cut another
-run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
+opened by `ensure_hop`, and by `aw status` for its probes, with the engine's own environment: a machine's
+`ProxyCommand` carries `ControlMaster=no`, so where it finds none live it makes a connection of its own and never a
+master, which would carry its child's job's marker and a layer-1 child's mark, and be ended with them. No run ever ends
+a master, the hop's or a machine's: it ends by itself, `PERSIST` after its last client, as today's do; two runs never
+ride one machine's master at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent,
+which would cut another run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
 `ensure` never opens a master for a first use: its key is not filed yet, and a master opened then would carry later
 runs with no key checked; a first use is a connection of its own (`ControlPath=none`, the runner's). `first_use` makes
 a machine's Target one where the product's file holds no key for its identity, its scratch file fresh in the run's own
@@ -347,10 +347,10 @@ class Connections:
         and off the loop: `-O check` first, a dead socket file removed, the open of its master or nothing. Unusable,
         with route.login_said's sentence in the new engine's names, where it cannot be made: the run stops, and nothing
         dials a machine. None where the route is direct: no master is used, and none is made sure of. The one place
-        the engine opens the hop's master, only where the route goes through the host: a machine's ProxyCommand opens
-        none (route.hop_argv). route.py starts the hop's ssh with this process's own environment, which carries no
-        job's marker: a run marks only its children (children.start); while its open runs a run remembers nothing of
-        its tree (children.opening)."""
+        a run opens the hop's master, only where the route goes through the host: a machine's ProxyCommand opens none
+        (route.hop_argv). route.py starts the hop's ssh with this process's own environment, which carries no job's
+        marker: a run marks only its children (children.start); while its open runs a run remembers nothing of its tree
+        (children.opening)."""
         import asyncio
 
         if not isinstance(settled, Mapping) or settled.get("route") not in route.ROUTES:

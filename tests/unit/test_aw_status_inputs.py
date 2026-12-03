@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -36,7 +37,7 @@ from claude_vm import route
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
-from claude_vm.status import found
+from claude_vm.status import engine, found
 from claude_vm.status import settings as todays
 
 # The project's ansible.cfg's settings that today's status reads: how many machines a run reaches at once, and ssh's
@@ -242,6 +243,7 @@ def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
         "fleet.trust_file": (str(root / "proxmox-trust.pem"), anchor, there),
         "reach.control_dir": ("~/.ansible/cp", control, one),
         "hop.control_dir": ("~/.ansible/cp", control, one),
+        "hop.pinned": (ABSENT, True, "the new engine's hop: a probe's ProxyCommand makes no master (route.hop_argv)"),
         "fleet.template_wanted.build": (
             1,
             "1",
@@ -317,6 +319,16 @@ def _compare(today: dict, new: dict, differences: dict, machines: list[str]) -> 
         if differing.pop(path, None) != (was, now)
     }
     assert (differing, unmet) == ({}, {})
+
+
+def test_a_probe_through_the_hop_makes_no_master_and_today_s_status_s_still_may() -> None:
+    # Review 270's finding 4.
+    given = {"host": "pve.invalid", "user": "root", "control_dir": "/tmp/cp"}
+    for pinned, master in ((True, "no"), (False, "auto")):
+        asked = SimpleNamespace(config={"hop": {**given, "pinned": pinned}}, fleet={"route": "host"}, over_ssh=True)
+        settled = engine.Run.settle_route(asked)
+        assert settled is not None
+        assert f"ControlMaster={master}" in route.hop_option(settled["hop"], "192.0.2.60", settled["policy"])
 
 
 def test_e4_s_fleet_is_today_s_settings_for_the_example_files_path_for_path(made, tmp_path) -> None:
