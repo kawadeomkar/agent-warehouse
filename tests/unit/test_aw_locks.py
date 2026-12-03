@@ -2182,6 +2182,11 @@ def test_two_clones_of_one_run_follow_side_by_side_and_another_run_finds_nextid_
         return None
 
     monkeypatch.setattr(create.Making, "_own", owned)
+    judged: list[tuple[bool, ...]] = []
+    held = (client.nextid, client.template)
+    monkeypatch.setattr(
+        create, "judged_again", lambda host, source: judged.append(tuple(p.exists() and not _free(p) for p in held))
+    )
     ctx = SimpleNamespace(
         job=own_job, emit=lambda *_, **__: None, cancelled=asyncio.Event(), stopping=threading.Event(), shield=shield
     )
@@ -2197,6 +2202,7 @@ def test_two_clones_of_one_run_follow_side_by_side_and_another_run_finds_nextid_
 
     asyncio.run(both())
     assert client.seen == {100: (True, False, 1), 101: (True, False, 1)}, client.seen
+    assert judged == [(True, True)] * 2, judged
     assert locks.locks_held() == before and locks._ENTERED == {}
 
 
