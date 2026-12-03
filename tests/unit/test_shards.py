@@ -54,6 +54,14 @@ def test_the_shards_run_every_test_exactly_once(everything, count, tmp_path) -> 
     assert sorted(ran) == sorted(everything)
 
 
+def test_the_engine_s_halves_run_every_one_of_its_tests_exactly_once(everything, tmp_path) -> None:
+    # As CI's engine job runs them: just test engine --shard 1/2, and 2/2.
+    halves = [_collected(tmp_path, "-m", "engine", "--shard", f"{index}/2") for index in (1, 2)]
+    assert all(halves), [len(half) for half in halves]
+    engine = [test for test in everything if test.startswith("tests/unit/test_aw_")]
+    assert sorted(test for half in halves for test in half) == sorted(engine)
+
+
 def _taking(module: str, fixture: str) -> set[str]:
     """The test functions of module that ask for fixture by argument."""
     tree = ast.parse((REPO / "tests" / "unit" / module).read_text())
