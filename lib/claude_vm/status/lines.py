@@ -164,13 +164,22 @@ def _tailscale_expired(facts):
 
 
 def _tailscale_needs_login(facts, program):
+    """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
+    named as joining the VM only where one is filed."""
     configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
+    filed = facts["key_wanted"]
     if facts["sign_in_follows"] and method != "key":
         return f"Tailscale is installed; {program} deploy signs it in next, in this run."
     if method == "key" and facts["key_held_back"]:
         return (
             "Tailscale is installed but not signed in, and vault_tailscale_auth_key is not sent again to a VM that"
             f" joined before; with tailscale_auth_method auto, {login} signs it in from your browser."
+        )
+    if method == "key" and not filed:
+        return (
+            "Tailscale is installed but not signed in, and tailscale_auth_method is key with no"
+            f" vault_tailscale_auth_key filed: put one in the vault ({program} vault), then {configure} joins it;"
+            f" or, with tailscale_auth_method auto, {login} signs it in from your browser."
         )
     if method == "key":
         return (
@@ -180,7 +189,7 @@ def _tailscale_needs_login(facts, program):
     after = "."
     if facts["key_held_back"]:
         after = "; vault_tailscale_auth_key is not sent again to a VM that joined before."
-    elif method == "auto":
+    elif method == "auto" and filed:
         after = f"; vault_tailscale_auth_key joins it on the next {program} deploy --only configure."
     return f"Tailscale is installed but not signed in. {login} signs it in from your browser{after}"
 

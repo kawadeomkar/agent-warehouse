@@ -320,7 +320,8 @@ def test_the_keyless_state_is_told_whether_the_key_is_filed_so_a_vm_that_joined_
     job, heard, stood
 ) -> None:
     """A VM whose record says it joined, signed out, method auto: with a key filed its line says the key is not sent
-    again, as configure's does, never that it joins it on the next configure; the Context holds a flag, not the key."""
+    again, as configure's does, never that it joins it on the next configure; with none filed it names no key (G42);
+    the Context holds a flag, not the key."""
     made = stood("joined")["joined"]
     run = _run(job)
     provider = signin_tailscale.Tailscale(HOST)
@@ -331,7 +332,7 @@ def test_the_keyless_state_is_told_whether_the_key_is_filed_so_a_vm_that_joined_
         assert settings[tailscale.FILED] is kept and tailscale.SECRET not in settings
         said[kept] = asyncio.run(provider.state(each)).said
     assert "vault_tailscale_auth_key is not sent again to a VM that joined before" in said[True], said
-    assert "joins it on the next" not in said[True] and "not sent again" not in said[False], said
+    assert "joins it on the next" not in said[True] and "vault_tailscale_auth_key" not in said[False], said
     assert CANARY not in " ".join(event.text for event in heard)
 
 
