@@ -236,7 +236,7 @@ def _typed(fd: int, prompt: str) -> str:
     (tui/live_region.py's change and put_back, as runs/ask.py's hidden answer)."""
     import termios
 
-    from claude_vm.tui import live_region
+    from claude_vm.tui import live_region, typed
 
     found = termios.tcgetattr(fd)
     mode = list(found)
@@ -245,7 +245,7 @@ def _typed(fd: int, prompt: str) -> str:
     got = b""
     try:
         _write(prompt)
-        got = _line(fd)
+        got = typed.line(fd)
     finally:
         with live_region.uninterrupted():
             try:
@@ -486,37 +486,6 @@ def _quit_as_ctrl_c() -> Iterator[None]:
         signal.signal(signal.SIGQUIT, signal.SIG_DFL if previous is None else previous)
 
 
-def _line(fd: int) -> bytes:
-    """What is typed at fd up to its Enter, or up to the input's end. Its wait is a select on fd and on the pipe the
-    signals' wakeup writes to (signal.set_wakeup_fd, in the main thread), so a Ctrl-C or a Ctrl-\\ that comes as the
-    read begins raises at once, never once a line is typed (§16.9)."""
-    import select
-
-    woken, wakeup = os.pipe()
-    previous: int | None = None
-    got = b""
-    try:
-        os.set_blocking(woken, False)
-        os.set_blocking(wakeup, False)
-        if threading.current_thread() is threading.main_thread():
-            previous = signal.set_wakeup_fd(wakeup, warn_on_full_buffer=False)
-        while not got.endswith(b"\n"):
-            ready = select.select([fd, woken], [], [])[0]
-            if woken in ready:
-                os.read(woken, 4096)
-            if fd in ready:
-                more = os.read(fd, 4096)
-                if not more:
-                    break
-                got += more
-    finally:
-        if previous is not None:
-            signal.set_wakeup_fd(previous)
-        os.close(woken)
-        os.close(wakeup)
-    return got
-
-
 def _applied(current: Mapping[str, Secret], found: Sequence[tuple[str, Secret | None]]) -> dict[str, Secret]:
     """current with each change of found made: a value put, or None taken out."""
     written = dict(current)
@@ -533,6 +502,8 @@ def edit(host: str | None) -> int:
     the whole vault, compare-and-swap on the map last read (sealed.write). A line refused is said by its number, and
     a write another command made meanwhile (sealed.Changed) by MEANWHILE, the vault read again; either way the
     document is offered again as left. Refused with no terminal, before anything is read."""
+    from claude_vm.tui import typed
+
     if _terminal() is None:
         return _refused(said(NO_TERMINAL, {"vault": Line("vault", host_flag=host or "")}))
     words = editor.private(editor.command())
@@ -560,7 +531,7 @@ def edit(host: str | None) -> int:
             print(f"error: {each}", file=sys.stderr)
         with _quit_as_ctrl_c():
             _write(question)
-            answer = _line(sys.stdin.fileno()).decode(errors="replace")
+            answer = typed.read(sys.stdin)
         if not answer or answer.strip().lower() in ("n", "no"):
             print(NOTHING, file=sys.stderr)
             return EXITS["refused"]

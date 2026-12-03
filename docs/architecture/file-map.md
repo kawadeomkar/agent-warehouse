@@ -208,7 +208,9 @@ lib/claude_vm/                    the controller's Python as one package (§7.10
                                   terminal, all else above, and tui/screen.py, its lines: styled segments, cut,
                                   aligned, coloured in one palette (§7.8); tui/choose.py, a question with a few
                                   answers asked as a menu picked with the arrow keys, its answers carried in
-                                  built-in bytes (§7.8); proc.py, the processes under one, and
+                                  built-in bytes (§7.8); tui/typed.py, a line typed at a terminal for a verb of the
+                                  new engine that is no run, its wait never deaf to a Ctrl-C (§16.8); proc.py, the
+                                  processes under one, and
                                   their end: what a kill must reach beyond the group it was sent to - ansible-core's
                                   detached task worker, a nested run's parts (§7.8)
                                   run/recipes.py, every command drawn live, declared: its stages and steps, named

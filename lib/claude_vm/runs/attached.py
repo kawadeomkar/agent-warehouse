@@ -783,18 +783,19 @@ class _Ladder:
             self.now.set_result(None)
 
     async def watch(self) -> None:
-        """For as long as the loop runs: each child the terminal has stopped for asking a question there
-        (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its tree
-        and its group. A process that made a group of its own under one, which the terminal stops alone, is not looked
-        for: it is no child of this process's for stopped_by to read, and the watch reads no process table. Once only
-        for each; one the loop's look cannot read is said at the end, and the look ends."""
+        """For as long as the loop runs, every ASKING_POLL: each child the terminal has stopped for asking a question
+        there (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its
+        tree and its group, once only for each. A look that fails is said at the end and not made again, and the loop is
+        still woken every ASKING_POLL, so that a handler due as the loop's wait begins runs within it. A process that
+        made a group of its own under one is not looked for: the watch reads no process table (§16.8)."""
         import asyncio
 
         from claude_vm import proc
 
+        looking = True
         while True:
             try:
-                for child, _ in children.asking(self.job):
+                for child, _ in children.asking(self.job) if looking else ():
                     if child in self.asked:
                         continue
                     self.asked.add(child)
@@ -803,7 +804,7 @@ class _Ladder:
                         proc.end(child.pid, signum=signal.SIGKILL, blind=self.blind.append)
             except Exception as error:
                 self.blind.append(f"a child stopped at the terminal could not be looked for: {plain_text(str(error))}")
-                return
+                looking = False
             await asyncio.sleep(ASKING_POLL)
 
     def _unwatch(self) -> None:
