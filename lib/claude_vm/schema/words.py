@@ -460,7 +460,7 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag(
                 "rollback",
-                "Go back to the release kept before this one; refused in a checkout",
+                "Go back to the newest release kept older than this one; refused in a checkout",
                 refused(INSTALLED_REFUSED),
             ),
             _value(

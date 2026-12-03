@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
     from claude_vm.fleet.record import FleetRecord
     from claude_vm.runs.attached import Context
-    from claude_vm.runs.job import Job
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 SHELL = "/bin/sh"
@@ -52,6 +51,7 @@ LAUNCHER = (".local", "bin", "aw")
 PINNED = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 SSH_URLS = ("ssh://", "git+ssh://", "ssh+git://")
 AGAIN = Line("install", {})
+LS_REMOTE = ("git", "ls-remote", "--tags", "--refs")
 
 IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 ({cards}): a checkout gets a newer version with git pull,"
@@ -62,8 +62,8 @@ NEITHER = (
     " (release.json): {line} has nothing to install"
 )
 TOGETHER = (
-    "error: {flags} are not taken together: --newer only reads, and --rollback goes back to the release kept before the"
-    " one installed now"
+    "error: {flags} are not taken together: --newer only reads, and --rollback goes back to the newest release kept"
+    " older than the one installed now"
 )
 LOCK_INSTALLED = (
     "error: --lock is a checkout's, which writes uv.lock after a pin is edited: the installed program fetches its"
@@ -96,6 +96,7 @@ UNSYNCED = (
     "error: {environment}, the environment of the release installed now, is not whole: run {line} again once uv can"
     " sync it"
 )
+BEFORE_KEPT = "The release before, in {folder}, is kept: {line} goes back to it."
 NOTHING_BEFORE = "error: {releases} keeps no whole release older than {named}: there is none to go back to"
 RAISED = "error: this fleet keeps {kept}: going back to {tag} is refused, and {named} stays installed"
 UNREAD = (
@@ -193,7 +194,8 @@ def installed(run: Any, found: str, **values: object) -> int:
     """The installed program brought to a signed release, as a run under the fleet's lock and the releases' own: from
     the repository its release.json names (found "installed"), or from the clone the program runs in (found "checkout",
     --from). The release is checked against the release_signers of the program that runs, read first; a kept whole
-    release is switched to, never fetched again; --newer reads, and --rollback goes back one. The exit status."""
+    release is switched to, never fetched again; --newer is answered before any run, and --rollback goes back to the
+    newest release kept older than the one installed. The exit status."""
     first = found == "checkout"
     newer, rollback = _given(values, "newer"), _given(values, "rollback")
     flags = [typed for field, typed in INSTALLED.items() if _given(values, field)]
@@ -228,6 +230,10 @@ def installed(run: Any, found: str, **values: object) -> int:
             record = _record(PROGRAM_ROOT / RELEASE_FILE)
         except ValueError as error:
             return _refused(said(NO_RECORD, {"file": PROGRAM_ROOT / RELEASE_FILE, "why": error}))
+    if newer:
+        from claude_vm.cli.newer import answered
+
+        return answered(str(record["repository"]), str(record["version"]), PROGRAM_ROOT, data, environ)
     try:
         signers = (PROGRAM_ROOT / SIGNERS).read_bytes()
     except OSError as error:
@@ -241,7 +247,7 @@ def installed(run: Any, found: str, **values: object) -> int:
     async def body(ctx: Context) -> int:
         step = _Steps(ctx, away, environ)
         status = await _chosen(step)
-        if status != EXITS["done"] or newer or rollback:
+        if status != EXITS["done"] or rollback:
             return status
         return await step.upgraded(data)
 
@@ -262,8 +268,6 @@ def installed(run: Any, found: str, **values: object) -> int:
                 back = as_aw(Line("install", {"version": tag}))
                 step.say(said(OLDER, {**shown, "launcher": user.joinpath(*LAUNCHER), "line": back}), err=True)
                 return EXITS["refused"]
-        elif newer:
-            return await step.newer(str(record["repository"]), str(record["version"]), data)
         elif rollback:
             repository = source = str(record["repository"])
             base = _named_by(current) or str(record["version"])
@@ -299,11 +303,14 @@ def installed(run: Any, found: str, **values: object) -> int:
             return EXITS["failed"]
         if isinstance(done, int):
             return done
-        folder, kept_before, before = done
+        folder, kept_before, before, left = done
         with contextlib.suppress(OSError):
             step.say(f"aw is now {tag}, in {folder}{', kept from before: nothing fetched' if kept_before else ''}.")
             if before is not None and os.path.realpath(data / before) != os.path.realpath(folder):
-                step.say(f"The release before, in {data / before}, is kept.")
+                if left is not None and patterns.full("release", left):
+                    step.say(said(BEFORE_KEPT, {"folder": data / before, "line": Line("install", {"version": left})}))
+                else:
+                    step.say(f"The release before, in {data / before}, is kept.")
             step.say(
                 f"Nothing removes a release's folder yet: remove one you no longer need from {releases}"
                 f" yourself, never the one {current} names."
@@ -319,7 +326,7 @@ def installed(run: Any, found: str, **values: object) -> int:
         releases: Path,
         user: Path,
         groups: list[str],
-    ) -> int | tuple[Path, bool, str | None]:
+    ) -> int | tuple[Path, bool, str | None, str | None]:
         folder = releases / tag
         if folder.is_symlink():
             step.say(said(LINKED, {"folder": folder, "line": again}), err=True)
@@ -347,14 +354,17 @@ def installed(run: Any, found: str, **values: object) -> int:
         if status is not None:
             return status
         named = _named_by(current)
-        if named is not None and _newer(named, tag):
-            status = await step.formats(folder, tag, named, home)
+        running = named or (str(record["version"]) if record else None)
+        if running is not None and _newer(running, tag):
+            status = await step.formats(folder, tag, running, home)
             if status is not None:
                 return status
         before = os.readlink(current) if current.is_symlink() else None
+        if step.ctx.cancelled.is_set():
+            return EXITS["cancelled"]
         step.launcher(user, data)
         _switched(data, tag)
-        return folder, kept, before
+        return folder, kept, before, named
 
     async def _repaired(step: _Steps, tag: str, folder: Path, groups: list[str]) -> int:
         if await step.ready(folder):
@@ -547,24 +557,9 @@ def upgrade_said(status: int | None, heard: str) -> tuple[bool, str]:
     return True, said(NOT_UPGRADED, {"python": MANAGED_PYTHON, "ended": ended, "said": shown or "nothing more"})
 
 
-async def interpreter(job: Job, environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
-    """--newer's line of the interpreter, from uv python find 3.14 and uv python list 3.14 --output-format json, run
-    in cwd, which need no network; with whether uv answered so, its refusal where it did not."""
-    from claude_vm.cli import release
-
-    answers = []
-    for asked in (("find", MANAGED_PYTHON), ("list", MANAGED_PYTHON, "--output-format", "json")):
-        argv = ["uv", "python", *asked]
-        done = await release.captured(job, argv, str(cwd), environ, " ".join(argv))
-        if isinstance(done, str):
-            return False, f"error: {done}"
-        if done[0] != 0:
-            return False, f"error: {release.refusal(' '.join(argv) + ' said', done[0], done[2])}"
-        answers.append(done[1].decode(errors="replace"))
-    try:
-        return True, interpreter_line(answers[0].strip(), answers[1], cwd)
-    except ValueError as error:
-        return False, f"error: {error}."
+def tags_listed(listed: str) -> list[str]:
+    """The tags git ls-remote --tags --refs listed, each by its name."""
+    return [each.split("\t", 1)[1].removeprefix("refs/tags/") for each in listed.splitlines() if "\t" in each]
 
 
 def newest(tags: Sequence[str]) -> str | None:
@@ -695,11 +690,9 @@ class _Steps:
 
     async def tags(self, source: str) -> list[str] | None:
         """The tags source lists, by git ls-remote; None, said, where it could not be read."""
-        argv = ["git", "ls-remote", "--tags", "--refs", "--", source]
+        argv = list(LS_REMOTE) + ["--", source]
         listed = await self.read(argv, PROGRAM_ROOT, f"The releases of {source}: git ls-remote")
-        if listed is None:
-            return None
-        return [each.split("\t", 1)[1].removeprefix("refs/tags/") for each in listed.splitlines() if "\t" in each]
+        return None if listed is None else tags_listed(listed)
 
     async def tag_of(self, source: str, wanted: str) -> str | None:
         """The tag of source's newest release, or of the one wanted; None, said, where there is none."""
@@ -810,16 +803,6 @@ class _Steps:
             return EXITS["failed"]
         stamp.write_text(f"{folder.name}\n")
         return None
-
-    async def newer(self, source: str, running: str, cwd: Path) -> int:
-        """--newer: the newest release of source above running, and the interpreter as uv knows it, each said in one
-        line, nothing changed; done where both were read, else refused."""
-        tags = await self.tags(source)
-        if tags is not None:
-            self.say(release_line(tags, running, source))
-        read, sentence = await interpreter(self.ctx.job, self.environ, cwd)
-        self.say(sentence, err=not read)
-        return EXITS["done"] if tags is not None and read else EXITS["refused"]
 
     async def formats(self, folder: Path, tag: str, named: str, home: paths.Home) -> int | None:
         """Going back to folder's release, tag, from the release named: refused, said, where the fleet's record keeps a
