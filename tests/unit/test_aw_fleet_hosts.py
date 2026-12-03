@@ -270,6 +270,7 @@ def test_a_host_without_a_setting_each_host_sets_for_itself_is_refused_in_its_ow
     # settings and vault reach it, to put that right.
     lenient = reach(_layout(), Request(host="nuc", lenient=True))
     assert lenient.host.incomplete and lenient.host.problem == said_of_nuc
+    assert lenient.host.local["proxmox_storage"] == "local-lvm", "an incomplete host keeps what it does set"
     # An empty value is no value of its own.
     (nuc / "settings.yml").write_text(yaml.safe_dump({"proxmox_node": "", "proxmox_bridge": "vmbr0", **ALWAYS}))
     assert "does not set proxmox_node, which" in str(_refused(Request(host="nuc")))
