@@ -58,7 +58,7 @@ ATTEMPTS = 5
 SHUTDOWN = 300
 SSHD = 180.0
 PAUSE = 2.0
-STOPPED = "The golden template's build was stopped: this deploy's VMs are done, and a later deploy builds one."
+STOPPED = "The golden template's build was stopped, which changes none of this deploy's VMs: a later deploy builds one."
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 GIB = 1024**3
 LANDING = 120.0
@@ -72,12 +72,14 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Choice:
     """Which template a new VM is cloned from, proxmox.golden_choice's: the golden's VMID and name (None and "" for the
-    base), the key, the base's VMID, the size a golden is built at, whether one of the key is wanted, and why not."""
+    base), the key, the base's VMID and its configuration's digest, the size a golden is built at, whether one of the
+    key is wanted, and why not."""
 
     vm: str
     node: str
     key: str = ""
     base: int | None = None
+    digest: str = ""
     disk: str = ""
     golden: int | None = None
     golden_name: str = ""
@@ -88,10 +90,12 @@ class Choice:
 
 @dataclasses.dataclass(frozen=True)
 class Wanted:
-    """A golden one run builds, proxmox.golden_targets': its key, its base's VMID and node, its disk, its VMs."""
+    """A golden one run builds, proxmox.golden_targets': its key, its base's VMID, the digest of that base's
+    configuration and its node, its disk, its VMs."""
 
     key: str
     base: int
+    digest: str
     node: str
     disk: str
     vms: tuple[str, ...]
@@ -244,6 +248,7 @@ def select(host: Any, name: str, disk: str, base: Compared, *, key_digest: str, 
         node,
         key=key,
         base=int(made["base"]) if made["base"] else None,
+        digest=base_config.digest,
         disk=_size(size) if size else "",
         golden=int(made["golden"]) if made["golden"] else None,
         golden_name=named,
@@ -260,8 +265,8 @@ def wanted(choices: Sequence[Choice]) -> Wanted | None:
         return None
     key, base, disk = found["key"], found["base"], found["disk"]
     assert isinstance(key, str) and isinstance(base, int) and isinstance(disk, str)
-    node = next(each.node for each in choices if each.key == key)
-    return Wanted(key, int(base), node, disk, tuple(found["vms"]))
+    first = next(each for each in choices if each.key == key)
+    return Wanted(key, int(base), first.digest, first.node, disk, tuple(found["vms"]))
 
 
 def _delete(
@@ -406,7 +411,7 @@ def _room(host: Any, node: str) -> str:
 @dataclasses.dataclass
 class _Building:
     """One build in one run: its run, host, route and what it builds; the clone's task, whether its follow ended OK
-    (landed), and the Owned once made."""
+    (landed), the Owned once made, and what its looks for other builds said."""
 
     ctx: Any
     host: Any
@@ -417,6 +422,7 @@ class _Building:
     landed: bool = False
     owned: fleet.Owned | None = None
     since: float = 0.0
+    said: list[str] = dataclasses.field(default_factory=list)
 
     async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
@@ -436,12 +442,30 @@ class _Building:
         self.owned = fleet.built(await self._target(), job=self.ctx.job.id, clone=self.task)
         return self.owned
 
-    async def _clone(self) -> None:
-        """The build VM cloned under the host's template section, shared, which a rebuild of the base holds alone."""
+    async def _taken(self) -> str:
+        """The line said where another run builds a golden of the key now, "" where none does (leftovers)."""
+        found = await self.call(leftovers, self.host, self.want.key, at=self.at())
+        self.said += [each for each in found.said if each not in self.said]
+        if not found.busy:
+            return ""
+        key, vms = self.want.key[:SHOWN], ", ".join(self.want.vms)
+        return f"Another run is building a golden template of key {key}: {vms} cloned the base template."
+
+    async def _clone(self) -> str:
+        """The build VM cloned under the host's template section, shared, which a rebuild of the base holds alone: "",
+        or the line said where none is, the base changed since its key was made or another run building it by then."""
         from ..runs import lock_sets, locks
 
         async with locks.section(self.ctx, lock_sets.section_name("template", self.host.name), shared=True):
+            taken = await self._taken()
+            if taken:
+                return taken
+            base = await self.call(self.client.config, self.want.node, self.want.base, self.host.nic)
+            if base.digest != self.want.digest:
+                key, vms = self.want.key[:SHOWN], ", ".join(self.want.vms)
+                return f"No golden template of key {key} is built: the base template changed after {vms} cloned it."
             await self._cloned()
+            return ""
 
     async def _cloned(self) -> None:
         name = build_name(self.host, self.want.key)
@@ -610,16 +634,13 @@ class _Building:
     async def run(self) -> Built:
         key = self.want.key[:SHOWN]
         vms = ", ".join(self.want.vms)
-        found = Collected()
         try:
-            found = await self.call(leftovers, self.host, self.want.key, at=self.at())
-            if found.busy:
-                line = f"Another run is building a golden template of key {key}: {vms} cloned the base template."
-                return Built(None, "", (*found.said, line))
-            room = await self.call(_room, self.host, self.want.node)
-            if room:
-                return Built(None, "", (*found.said, f"No golden template of key {key} is built: {room}."))
-            await self._clone()
+            unbuilt = await self._taken()
+            if not unbuilt:
+                room = await self.call(_room, self.host, self.want.node)
+                unbuilt = f"No golden template of key {key} is built: {room}." if room else await self._clone()
+            if unbuilt:
+                return Built(None, "", (*self.said, unbuilt))
             name = await self._baked()
         except BaseException as error:
             discarded = await self._discard()
@@ -630,9 +651,9 @@ class _Building:
             line = f"A golden template of key {key} could not be built: {why}. {vms} cloned the base template."
             if self.ctx.stopping.is_set():
                 line = STOPPED
-            return Built(None, "", (*found.said, line, *((discarded,) if discarded else ())))
+            return Built(None, "", (*self.said, line, *((discarded,) if discarded else ())))
         line = f"The golden template {name} is made: the next VMs of its key clone it, the toolchain already on it."
-        return Built(self.task.vmid if self.task else None, name, (*found.said, line))
+        return Built(self.task.vmid if self.task else None, name, (*self.said, line))
 
 
 def _clock() -> float:
@@ -651,8 +672,8 @@ def _notes(made: record.Record) -> str:
 
 async def build(ctx: Any, host: Any, route: Route | None, want: Wanted, *, at: Callable[[], str] = now) -> Built:
     """The golden want names built on host and made a template, the build VM deleted where it fails: a Built that says
-    how it ended, never a raise but the run's own cancellation. A build of the key another run has under way, and a node
-    with no room for the build VM, build none."""
+    how it ended, never a raise but the run's own cancellation. A build of the key another run has under way, a base
+    changed since the key was made, and a node with no room for the build VM, build none."""
     return await _Building(ctx, host, route, want, at).run()
 
 
