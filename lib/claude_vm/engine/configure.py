@@ -60,7 +60,7 @@ the VPNs' where they are used.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .. import sessions
@@ -641,19 +641,17 @@ class Configuring:
 
     # ------------------------------------------------------------ step 5: layer 1 ----
 
-    async def _system(self, reached: runner.Target, parts: tuple[str, ...], key: str = "system") -> tuple[str, ...]:
-        """The system play run for parts, its step key: those parts, which ran."""
+    async def _play[T](
+        self, child: Callable[..., Awaitable[T]], reached: runner.Target, parts: tuple[str, ...], key: str
+    ) -> T:
+        """What child, layer 1's run or its check, returns of the system play for parts on the VM."""
         from ..runs import rundir
 
-        if not parts:
-            return ()
-        self.step(key)
-        settings = self.host.values
-        document = wiring.role_variables(settings, self.name, parts)
+        document = wiring.role_variables(self.host.values, self.name, parts)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
-        ended = await layer1.run(
+        return await child(
             self.ctx.job,
             reached,
             system.PLAY,
@@ -664,6 +662,13 @@ class Configuring:
             tags=parts,
             become=become,
         )
+
+    async def _system(self, reached: runner.Target, parts: tuple[str, ...], key: str = "system") -> tuple[str, ...]:
+        """The system play run for parts, its step key: those parts, which ran."""
+        if not parts:
+            return ()
+        self.step(key)
+        ended = await self._play(layer1.run, reached, parts, key)
         sentence = self._failed(ended)
         if sentence and self.ctx.cancelled.is_set() and not self._task_failed(ended):
             # The run's own Ctrl-C ended the child (ansible-core's "User interrupted execution", exit 99) or the grace's

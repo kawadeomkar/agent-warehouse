@@ -286,7 +286,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   that makes them, rendered; create.py, a VM made or resumed: cloned, recorded, set,
                                   started, its host key filed; configure.py, a VM configured, the frame: reached, its
                                   system layer run by layer 1, its home read, its stage written; deploy.py, deploy's
-                                  handler, each stage refused but those built; destroy.py, destroy's handler: the names
+                                  handler; dry_run.py, deploy --check: what a deploy would change, read alone;
+                                  destroy.py, destroy's handler: the names
                                   confirmed, each VM read again and deleted with its disks, its alias removed;
                                   release.py, a VM released from Claude Code, gh and Tailscale before its deletion,
                                   each step caught and said;

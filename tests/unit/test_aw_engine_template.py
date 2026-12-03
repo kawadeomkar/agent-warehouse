@@ -91,7 +91,7 @@ from pki import proxmox_pki
 from signing import Signer
 
 from claude_vm import proxmox
-from claude_vm.engine import deploy, template
+from claude_vm.engine import template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.pve import commands, pin
@@ -1742,13 +1742,6 @@ def test_a_cut_build_s_vm_at_the_id_is_handed_on_as_the_run_s_line_never_built_o
     [step] = deploying.record()["next"]
     assert (step["matter"], step["line"]) == ("template", "aw deploy --only template")
     assert deploying.writes() == [] and deploying.asked() == []
-
-
-def test_another_stage_this_card_does_not_build_is_still_refused_by_g3_s_sentence(deploying) -> None:
-    assert deploy.not_yet({"only": "template"}) is None
-    output = _ran(deploying.deploy("deploy", "--check"), EXITS["refused"])
-    assert "error: aw deploy --check is not built yet (card G20 builds it)" in output
-    assert deploying.sent() == [] and deploying.asked() == []
 
 
 class _Unlisted:

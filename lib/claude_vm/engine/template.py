@@ -754,9 +754,16 @@ async def _standing(ctx: Context, host: Host, target: runner.Target | None) -> t
     return at, "" if _ok(answered) else _why(answered)
 
 
-async def _ensured(
-    ctx: Context, host: Host, settings: Mapping[str, object], terminal: bool, target: runner.Target | None
-) -> Compared:
+async def foreseen(
+    ctx: Context,
+    host: Host,
+    settings: Mapping[str, object],
+    *,
+    terminal: bool,
+    target: runner.Target | None = None,
+) -> tuple[Compared, runner.Target | None]:
+    """The base template on host as ensure finds it, nothing built: usable, with None; or to be built, with the host's
+    root SSH it is built over. Refused where ensure would refuse it before its build."""
     import asyncio
 
     try:
@@ -767,8 +774,7 @@ async def _ensured(
     if not drive:
         raise Refused(found.without_drive(str(option(settings, "proxmox_template_storage"))))
     if found.usable:
-        report.say(ctx, None, STAGE, found.said(), "")
-        return found
+        return found, None
     if found.refused or found.custom:
         raise Refused(found.said())
     at, why = await _standing(ctx, host, target)
@@ -776,6 +782,16 @@ async def _ensured(
         raise Refused(found.unbuilt(host.name, why))
     if why or at is None:
         raise Refused(_no_way(found, host, why))
+    return found, at
+
+
+async def _ensured(
+    ctx: Context, host: Host, settings: Mapping[str, object], terminal: bool, target: runner.Target | None
+) -> Compared:
+    found, at = await foreseen(ctx, host, settings, terminal=terminal, target=target)
+    if at is None:
+        report.say(ctx, None, STAGE, found.said(), "")
+        return found
     try:
         return await build(ctx, host, settings, target=at)
     except Refused as error:

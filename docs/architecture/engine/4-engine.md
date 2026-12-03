@@ -657,7 +657,7 @@ there, before `next_id` and its clone; `aw
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
 it names no machine; `--only configure` is `configure.py`'s (below), `--only ssh-config` `aliases.py`'s (below: under
 the fleet's lock where it names no VM, each VM's where it does), and a bare `deploy` the whole chain (below); `--check`
-alone is refused naming the card that builds it (G20), and `--remove-key` is a configure's alone (below). Before
+is the dry run (`dry_run.py`, below), and `--remove-key` is a configure's alone (below). Before
 anything is created, the run reads the fleet (`fleet.requested`, a changing read, so a VM it may not
 change refuses the run), settles the route (`routes.settle`, whose hop that cannot be used stops the run), refuses a VM
 with no key in `vm_ssh_public_keys` and no console password in the vault (`vm_password`), and compares the base template
@@ -788,8 +788,7 @@ Ctrl-C during the resize's own read, and during the read before the start, sendi
 the first, and a SIGTERM, at the agent's wait still ending the VM `cancelled` at `provision`;
 a stopped VM left stopped, and started with `--start`; a size for a VM the run creates, kept on a repair and refused for
 one that exists, a larger disk on a repair too; `--repos` given, added to and refused; and, without the fake, the keys
-of today's settings call, `need_configuration`'s cases and that it reads no ownership, the one size reader, and `--check`
-refused by its card.
+of today's settings call, `need_configuration`'s cases and that it reads no ownership, and the one size reader.
 
 **The whole chain: `deploy.chain`.** A bare `aw deploy` walks its links in order (`LINKS[None]`), under each VM's lock,
 the live view given every stage of them (`CHAIN`) and each VM going on only where the link before it went well. First,
@@ -836,6 +835,25 @@ with its `aw login` line in NEXT STEPS, a configure that fails after its clone e
 its VM ended failed at configure in the job's record, and a
 template refused exiting 1 with nothing sent. A whole deploy's Ctrl-C (130, the region gone) and its run with no
 terminal are the live view's own tests' (`tests/unit/test_aw_live.py`).
+
+**The dry run: `dry_run.py`.** `aw deploy --check` says the refusals a real run would make, then what it would change on
+each VM, and changes nothing. With names and no `--tags` the real run is a bare deploy, so the links before the
+configure are read alone: the base template (`template.foreseen`, the judgement `template.ensure` builds from, with
+nothing built), and each name no VM carries said as the VM a deploy would create, with no clone and no VMID asked for.
+With `--tags`, or with no name, it stands for a configure, of every VM where none is named. A refusal of the whole run
+ends it as it ends the real one, with the same exit status; a VM refused is said in the real run's words and the others
+go on. The exit status is 0 with a report, whatever the report says. Each VM is a `Checking`, `configure.Configuring`
+with three parts replaced, so every refusal of a configure is the configure's own code: its claim met by
+`claims.stand_back`, no line written; its change a read. The system layer is layer 1's deep diff (`layer1.check`,
+`--check --diff`, each diff struck of the run's secrets), the parts after it each step's own difference
+(`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
+is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
+steps; a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
+counts none. It files no host key itself: a VM whose key was never filed is said as one whose provision is not finished,
+or refused as a configure refuses it. `tests/unit/test_aw_dry_run.py` holds it: a new name said and no link run, a
+refusal of the whole run, each refusal of one VM, layer 2's differences on a stand-in with no Claude login, and, against
+the fake, a drifted file said with its diff and with no declared secret, the machine, the fake, the fleet folder and
+`~/.ssh` unchanged.
 
 **A VM deleted: `destroy.py`, and the names confirmed: `confirm.py`.** `aw destroy` deletes each VM named, the default
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:
