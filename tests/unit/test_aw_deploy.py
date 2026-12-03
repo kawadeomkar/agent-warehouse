@@ -454,7 +454,9 @@ def test_a_stopped_vm_is_said_stopped_before_any_line_on_it_is_stood_back_from(m
     async def stood_back(target: object) -> None:
         raise code.Failed("delta: a run from another computer is recorded on it, so this run stands back.")
 
-    stopped = SimpleNamespace(identity="id-delta", name="delta", running=False, address="", record=None)
+    stopped = SimpleNamespace(
+        identity="id-delta", name="delta", running=False, address="", record=None, runs_unread=None
+    )
     found = SimpleNamespace(said=(), targets=[stopped])
     monkeypatch.setattr(fleet, "requested", lambda host, names, **reading: found)
     monkeypatch.setattr(fleet, "refusal", lambda target: "")
