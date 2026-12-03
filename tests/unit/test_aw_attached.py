@@ -176,7 +176,7 @@ if way.startswith("stopping"):
     # reads empty (CI's unit shard 6, 2026-11-23), and nothing writes it once the process has gone, so no wait of the
     # test's can. For these ways alone the end waits for the mark first, SETTLE seconds at most: a stop the ladder never
     # set leaves the wait to run out, and no mark.
-    end_now, die_of = attached._end_now, attached._die_of
+    end_now, die_of = attached._end_now, attached.die_of
 
     def marked_then_end_now(status, error):
         MARKED.wait(attached.SETTLE)
@@ -186,7 +186,7 @@ if way.startswith("stopping"):
         MARKED.wait(attached.SETTLE)
         die_of(signum)
 
-    attached._end_now, attached._die_of = marked_then_end_now, marked_then_die_of
+    attached._end_now, attached.die_of = marked_then_end_now, marked_then_die_of
 if way == "stopping-close":
     # Whether the run's stop is set as the close begins, written on the run's thread: set there, a call in a thread has
     # the whole close to stop in; set later, it is always cut.
@@ -1466,18 +1466,22 @@ def test_a_signal_ignored_on_the_way_in_stays_ignored(home, jobs_dir, tmp_path) 
 
 def test_once_the_work_is_done_a_ctrl_c_keeps_its_status_and_no_other_end_does() -> None:
     """Context.done (a deploy's golden template, §16.4): Ctrl-C once or twice ends the run as its status says; a signal
-    from outside, after a Ctrl-C too, and a detached run's limit end it as ever."""
+    from outside, after a Ctrl-C too, and a detached run's limit end it as ever. A body that goes on past the grace,
+    cancelled there (install's step 6, §16.3), changes nothing of it."""
+    at_the_grace = types.SimpleNamespace(done=lambda: True, cancelled=lambda: True)
 
-    def ended(cut: int | None, *, limited: bool = False, dies_of: int | None = None) -> tuple[str, int]:
+    def ended(
+        cut: int | None, *, limited: bool = False, dies_of: int | None = None, task: object = None
+    ) -> tuple[str, int]:
         ladder = types.SimpleNamespace(
-            done=2, cut=cut, limited=limited, dies_of=dies_of, limit=60, declined=None, task=None, late_end=None
+            done=2, cut=cut, limited=limited, dies_of=dies_of, limit=60, declined=None, task=task, late_end=None
         )
         ladder.ctx = types.SimpleNamespace(cancelled=types.SimpleNamespace(is_set=lambda: True))
         ladder._raised = lambda: None
         ladder._returned = lambda status: attached._Ladder._returned(ladder, status)
         return attached._Ladder._outcome(ladder)[:2]
 
-    assert ended(None) == ended(signal.SIGINT) == ("failed", 2)
+    assert ended(None) == ended(signal.SIGINT) == ended(None, task=at_the_grace) == ("failed", 2)
     assert ended(signal.SIGTERM) == ("cancelled", 143)
     assert ended(None, dies_of=signal.SIGTERM) == ("cancelled", 130)
     assert ended(signal.SIGTERM, limited=True) == ("failed", 2)
