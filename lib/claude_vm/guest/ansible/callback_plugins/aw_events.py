@@ -86,6 +86,13 @@ OWN = ("event", "hook", "error", "hosts")
 _UNMASKED: list[str] = []
 
 
+def _whole(fd: int, data: memoryview) -> None:
+    """data written to fd whole. A loop of its own, never in _write's with, whose back edge CPython 3.13 leaves outside
+    the exception table: a raise there would leave the lock held (tests/unit/test_aw_back_edges.py)."""
+    while data:
+        data = data[os.write(fd, data) :]
+
+
 def masked(text: str) -> str:
     """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK; MASK alone
     where the masking fails, the error's type kept in _UNMASKED for the callback to say."""
@@ -243,10 +250,8 @@ class CallbackModule(CallbackBase):
                 self._unmasked_said = True
                 said = {"event": "fault", "hook": MASKING, "error": _UNMASKED[0]}
                 line = json.dumps(said, ensure_ascii=True, separators=(",", ":")) + "\n" + line
-            data = memoryview(line.encode("ascii"))
             try:
-                while data:
-                    data = data[os.write(self._fd, data) :]
+                _whole(self._fd, memoryview(line.encode("ascii")))
             except OSError as error:
                 self._stop(error)
 

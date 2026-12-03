@@ -210,6 +210,13 @@ def _warn(sentence: str) -> None:
         print(f"warning: {sentence}", file=sys.stderr, flush=True)
 
 
+def _whole(fd: int, view: memoryview) -> None:
+    """view written to fd whole. A loop of its own, never in TextLog._write's with, whose back edge CPython 3.13 leaves
+    outside the exception table: a raise there would leave the lock held (tests/unit/test_aw_back_edges.py)."""
+    while view:
+        view = view[os.write(fd, view) :]
+
+
 class TextLog:
     """One run's text log: a listener of its job's events, and the one descriptor it writes through."""
 
@@ -275,9 +282,7 @@ class TextLog:
         with HOLD, self._lock:  # §16.8
             if self._held is None:
                 return
-            view = memoryview(data)
-            while view:
-                view = view[os.write(self._held, view) :]
+            _whole(self._held, memoryview(data))
 
     def _broken(self, error: Exception) -> None:
         with HOLD, self._lock:  # §16.8

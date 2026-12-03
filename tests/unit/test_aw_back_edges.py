@@ -33,54 +33,82 @@ from claude_vm.status import engine, hosts, reach
 from claude_vm.status import settings as status_settings
 
 LIB = REPO / "lib" / "claude_vm"
-# The Python the lists below were read on, by major and minor: on any Python a place more fails, a place fewer is said.
-HELD_ON = (3, 14)
+# The Pythons the lists below were read on, by major and minor, each a column of their counts: another is held to the
+# last. On any Python a place more fails, a place fewer is said (_held_to).
+READ_ON = ((3, 13), (3, 14))
+COLUMN = READ_ON.index(sys.version_info[:2]) if sys.version_info[:2] in READ_ON else len(READ_ON) - 1
 HELD = {int(each) for each in proc.HELD}
 JUMP = dis.opmap["JUMP_BACKWARD"]
 
-# Each place the scan finds that can leave nothing behind, by file and code, with how many and why. A try whose
-# handlers catch no KeyboardInterrupt and that has no finally does nothing a raise there skips.
+# Each place the scan finds that can leave nothing behind, by file and code, with how many on 3.13 and on 3.14 and why.
+# A try whose handlers catch no KeyboardInterrupt and that has no finally does nothing a raise there skips. 3.13 leaves
+# out a `while <cond>:` loop's back edge, 3.14 the one an if with no else ends a loop's body with (review 261): a
+# descriptor a finally closes, which the process's end closes too, is nothing left behind; a lock, a child, a thread, a
+# terminal's mode or a line is, and such a loop is a function of its own on either.
+CLOSES = "its finally closes a descriptor, which the process's end closes; its except catches OSError alone"
 HARMLESS = {
-    ("cli/mcp_runs.py", "follow"): (1, "its try catches asyncio.CancelledError alone"),
-    ("engine/aliases.py", "forget"): (1, "its try catches Refused and OSError alone"),
-    ("engine/create.py", "_waited"): (2, "its try catches ProxmoxError and TransportError alone"),
-    ("engine/deploy.py", "walk"): (1, "its try catches the verbs' Refused and a group, never a raise of its own frame"),
-    ("engine/fleet.py", "lost_clones"): (1, "its try catches OSError alone"),
-    ("engine/fleet.py", "requested"): (4, "its try catches ProxmoxError and TransportError alone"),
-    ("engine/init.py", "_further"): (1, "its try catches hosts.Refused alone"),
-    ("engine/init.py", "_host_name"): (1, "its try catches the Refused of hosts, paths and overrides alone"),
-    ("engine/init.py", "_offer"): (6, "its try catches _NotOffered alone; the y's phase holds none (_ran_of)"),
-    ("engine/init.py", "_write"): (3, "its try catches the writers' refusals and OSError alone"),
-    ("engine/init_checks.py", "_keep"): (1, "its try catches the Refused of overrides and paths, and OSError, alone"),
-    ("engine/login.py", "signed_in"): (1, "its try catches asyncio.CancelledError alone"),
-    ("guest/export.py", "_made"): (1, "its try catches OSError alone"),
-    ("guest/helper/export.py", "summarize"): (2, "the machine's helper, which no handler raises in; its file closes"),
-    ("guest/states.py", "document"): (1, "its try catches OSError alone"),
-    ("mcp/cancels.py", "tee_stdin.<locals>.pump"): (1, "a thread of its own, where no signal's handler runs"),
-    ("runs/attached.py", "_Ladder.run"): (1, "inside runs.run's hold of TAKEN, before any of its handlers is set"),
-    ("runs/job.py", "listed"): (1, "its try catches OSError alone"),
-    ("runs/locks.py", "take"): (1, "inside runs.run's hold of TAKEN, before any of its handlers is set"),
+    ("cli/mcp_runs.py", "follow"): (1, 1, "its try catches asyncio.CancelledError alone"),
+    ("engine/aliases.py", "forget"): (1, 1, "its try catches Refused and OSError alone"),
+    ("engine/create.py", "_waited"): (0, 2, "its try catches ProxmoxError and TransportError alone"),
+    ("engine/deploy.py", "walk"): (0, 1, "its try catches the verbs' Refused and a group, never a raise of its own"),
+    ("engine/fleet.py", "lost_clones"): (1, 1, "its try catches OSError alone"),
+    ("engine/fleet.py", "requested"): (4, 4, "its try catches ProxmoxError and TransportError alone"),
+    ("engine/init.py", "_further"): (0, 1, "its try catches hosts.Refused alone"),
+    ("engine/init.py", "_host_name"): (1, 1, "its try catches the Refused of hosts, paths and overrides alone"),
+    ("engine/init.py", "_offer"): (5, 6, "its try catches _NotOffered alone; the y's phase holds none (_ran_of)"),
+    ("engine/init.py", "_write"): (3, 3, "its try catches the writers' refusals and OSError alone"),
+    ("engine/init_checks.py", "_keep"): (1, 1, "its try catches overrides' and paths' Refused, and OSError, alone"),
+    ("engine/login.py", "signed_in"): (1, 1, "its try catches asyncio.CancelledError alone"),
+    ("fleet/overrides.py", "_bytes"): (1, 0, CLOSES),
+    ("fleet/vault_verb.py", "_from_file"): (1, 0, CLOSES),
+    ("fleet/vaultkey.py", "_read"): (1, 0, CLOSES),
+    ("fleet/vaultkey.py", "make_key"): (1, 0, CLOSES + ", a key written in part left as an OSError leaves it"),
+    ("guest/ansible/lookup_plugins/aw_secret.py", "ask"): (1, 0, "its with closes a socket, in a worker a Ctrl-C ends"),
+    ("guest/export.py", "_made"): (1, 1, "its try catches OSError alone"),
+    ("guest/export.py", "_write"): (1, 0, "a thread of its own (asyncio.to_thread), where no signal's handler runs"),
+    ("guest/helper/export.py", "summarize"): (2, 2, "the machine's helper, where no handler raises; its file closes"),
+    ("guest/states.py", "document"): (1, 1, "its try catches OSError alone"),
+    ("mcp/cancels.py", "tee_stdin.<locals>.pump"): (2, 1, "a thread of its own, where no signal's handler runs"),
+    ("runs/attached.py", "_Ladder.run"): (1, 1, "inside runs.run's hold of TAKEN, before any of its handlers is set"),
+    ("runs/detached.py", "handed.<locals>.show"): (1, 0, "its try catches OSError alone"),
+    ("runs/detached.py", "under_way"): (1, 0, "its with suppresses OSError alone"),
+    ("runs/job.py", "listed"): (1, 1, "its try catches OSError alone"),
+    ("runs/listing.py", "_followed"): (1, 0, "its with closes a file, which the frame's end closes too"),
+    ("runs/listing.py", "_printed"): (1, 0, "its with closes a file the frame's end closes; OSError alone caught"),
+    ("runs/locks.py", "take"): (1, 1, "inside runs.run's hold of TAKEN, before any of its handlers is set"),
+    ("ssh/hostkeys.py", "_append"): (1, 0, "its finally closes a descriptor, which the process's end closes"),
 }
 
-# Each shape the scan reads, as a function's source, and whether 3.14 leaves its back edge out inside the try or with.
+# Each shape the scan reads, as a function's source, and whether 3.13 and 3.14 leave its back edge out inside the try
+# or with.
 SHAPES = {
     "an if with no else ends a for's body, in a try with a finally": (
         "def f(each, done):\n    try:\n        for one in each:\n            if one:\n                done()\n"
         "    finally:\n        done()\n",
         1,
+        1,
     ),
     "a comprehension's filter, in a with": (
         "def f(each, held):\n    with held:\n        return [one for one in each if one]\n",
         1,
+        1,
+    ),
+    "a while with a condition, in a try with a finally": (
+        "def f(each, done):\n    try:\n        while each:\n            done(each.pop())\n"
+        "    finally:\n        done()\n",
+        1,
+        0,
     ),
     "the same for with an else": (
         "def f(each, done):\n    try:\n        for one in each:\n            if one:\n                done()\n"
         "            else:\n                done(one)\n    finally:\n        done()\n",
         0,
+        0,
     ),
     "the same for in a function the try calls": (
         "def g(each, done):\n    for one in each:\n        if one:\n            done()\n\n"
         "def f(each, done):\n    try:\n        g(each, done)\n    finally:\n        done()\n",
+        0,
         0,
     ),
 }
@@ -122,15 +150,16 @@ def _differs(found: dict, expected: dict) -> str:
     """How found differs from expected, and on which Python, beside the one they were read on."""
     more = {key: found[key] for key in found if found[key] > expected.get(key, 0)}
     fewer = {key: expected[key] for key in expected if found.get(key, 0) < expected[key]}
-    read = "the Python they were read on" if sys.version_info[:2] == HELD_ON else f"not {HELD_ON[0]}.{HELD_ON[1]}"
+    held = ".".join(map(str, READ_ON[COLUMN]))
+    read = f"read on {held}" if sys.version_info[:2] in READ_ON else f"held to {held}'s"
     said = f"leaves out {more or 'nothing more'} and covers {fewer or 'all'}"
     return f"Python {sys.version.split()[0]}'s bytecode ({read}) {said}"
 
 
 def _held_to(found: dict, expected: dict) -> None:
     """A place more than expected fails, on any Python: a hole a Python of CI's has that the list does not name. A place
-    fewer is a skip that says so: a Python that covers an edge 3.14.9 leaves out (a later 3.14, or 3.13) needs no
-    entry, while the lanes' 3.14 still do."""
+    fewer is a skip that says so: a Python that covers an edge the lanes' leaves out (a later 3.14) needs no entry,
+    while the lanes' still do."""
     assert all(found[key] <= expected.get(key, 0) for key in found), _differs(found, expected)
     if found != expected:
         pytest.skip(_differs(found, expected))
@@ -139,8 +168,8 @@ def _held_to(found: dict, expected: dict) -> None:
 def test_the_scan_finds_each_shape_whose_back_edge_the_table_leaves_out() -> None:
     """The scan below reads each road a back edge takes: one a try's handler covers, one a comprehension's handler
     hands on to a with's, one an else covers, and one in a function of its own, which the try calls."""
-    found = {shape: places(source, shape)["f"] for shape, (source, _) in SHAPES.items()}
-    expected = {shape: count for shape, (_, count) in SHAPES.items()}
+    found = {shape: places(source, shape)["f"] for shape, (source, *_) in SHAPES.items()}
+    expected = {shape: counts[COLUMN] for shape, (_, *counts) in SHAPES.items()}
     _held_to(found, expected)
 
 
@@ -154,7 +183,7 @@ def test_no_back_edge_out_of_the_exception_table_skips_a_cleanup() -> None:
         name = path.relative_to(LIB).as_posix()
         for code, count in places(path.read_text(encoding="utf-8"), str(path)).items():
             found[name, code] = count
-    expected = {key: count for key, (count, _) in HARMLESS.items()}
+    expected = {key: counts[COLUMN] for key, (*counts, _) in HARMLESS.items() if counts[COLUMN]}
     _held_to(dict(found), expected)
 
 
@@ -276,6 +305,10 @@ def _alone(script: str, *words: str) -> str:
     return subprocess.run(argv, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
 
 
+# A48: four processes. A pool's thread fails on an initializer dropped (status/engine.py's _pool), the spinner on its
+# start outside the hold (tui/live_region.py), a thread started inside the hold on that way itself, which the hosts'
+# readers and the parts' poller take; the plain thread is the control, which alone shows that the probe sees a
+# Ctrl-C land inside the hold at all.
 @pytest.mark.parametrize(
     ("way", "lands"),
     [
@@ -381,21 +414,95 @@ class _Starts(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+# How each "maker" row of THREADS is reached, by file and code, as often as said: every road ends on a thread that
+# holds the interrupts off from its start - a pool's (its submit, _off_main) or one inside _held_off - or on the new
+# engine's own (route.py's lookup from ssh/connections.py, on asyncio.to_thread). A new road is named here once so.
+MADE_ON = {
+    ("status/reach.py", "_attempt"): {("status/reach.py", "read"): 3},
+    ("status/reach.py", "read"): {("status/engine.py", "Run.probe"): 1},
+    ("status/engine.py", "Run.probe"): {
+        ("status/engine.py", "Run.from_inventory"): 1,
+        ("status/engine.py", "Run.reach_vm"): 1,
+        ("status/engine.py", "Run.recheck"): 1,
+    },
+    ("status/engine.py", "Run.reach_vm"): {("status/engine.py", "Run.reach_each"): 1},
+    ("status/hosts.py", "_started"): {("status/hosts.py", "_ran"): 1},
+    ("route.py", "addresses_of"): {
+        ("route.py", "route_settle"): 1,
+        ("ssh/connections.py", "Connections._settle"): 1,
+        ("status/engine.py", "Run.settle_route"): 1,
+    },
+    ("route.py", "route_settle"): {
+        ("ssh/connections.py", "Connections._settle"): 1,
+        ("status/engine.py", "Run.settle_route"): 1,
+    },
+    ("status/engine.py", "Run.settle_route"): {("status/engine.py", "Run.reach_each"): 1},
+}
+# What another module calls a module by, beside its own name.
+ALIASES = {"route.py": ("route", "routes")}
+
+
+def _references(tree: ast.AST, spellings: set[str]) -> Counter[str]:
+    """Each read of a name spelt as one of spellings, by the qualified name of the code it is in."""
+    found: Counter[str] = Counter()
+
+    def walk(node: ast.AST, names: tuple[str, ...]) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                walk(child, (*names, child.name))
+                continue
+            if isinstance(child, ast.Name | ast.Attribute) and ast.unparse(child) in spellings:
+                found[".".join(names)] += 1
+            walk(child, names)
+
+    walk(tree, ())
+    return found
+
+
 def test_every_thread_the_product_starts_is_named_with_how_it_keeps_the_interrupts_off() -> None:
     """A thread started where proc's hold is taken blocks the interrupts from its start, or a Ctrl-C it is handed runs
     its handler inside the hold (proc.py): a new one is named here with how, once that is so; one started inside the
-    hold is started through _held_off, a pool's has proc.held for its initializer."""
+    hold is started through _held_off, a pool's has proc.held for its initializer, and one made on its maker's mask is
+    reached by the roads MADE_ON names alone (review 261)."""
     found: Counter[tuple[str, str]] = Counter()
     ways: dict[tuple[str, str], set[str]] = {}
-    for path in sorted(LIB.rglob("*.py")):
+    trees = {
+        path.relative_to(LIB).as_posix(): ast.parse(path.read_text(encoding="utf-8")) for path in LIB.rglob("*.py")
+    }
+    for name, tree in sorted(trees.items()):
         starts = _Starts()
-        starts.visit(ast.parse(path.read_text(encoding="utf-8")))
-        name = path.relative_to(LIB).as_posix()
+        starts.visit(tree)
         found.update({(name, code): count for code, count in starts.found.items()})
         ways.update({(name, code): way for code, way in starts.ways.items()})
     assert dict(found) == {key: count for key, (count, _, _) in THREADS.items()}
     unkept = [key for key, (_, how, _) in THREADS.items() if how in ("hold", "pool") and how not in ways.get(key, ())]
     assert unkept == [], unkept
+    assert {key for key, (_, how, _) in THREADS.items() if how == "maker"} <= set(MADE_ON)
+    for (where, code), expected in MADE_ON.items():
+        named = code.rsplit(".", 1)[-1]
+        reached: Counter[tuple[str, str]] = Counter()
+        for name, tree in trees.items():
+            if name == where:
+                spellings = {f"self.{named}"} if "." in code else {named}
+            elif "." in code:
+                continue
+            else:
+                spellings = {f"{alias}.{named}" for alias in ALIASES.get(where, (where.rsplit("/", 1)[-1][:-3],))}
+            reached.update({(name, by): count for by, count in _references(tree, spellings).items()})
+        assert dict(reached) == expected, (where, code)
+
+
+def test_what_a_child_runs_before_its_exec_for_status_is_one_call_of_signal_s() -> None:
+    """proc.unheld is the preexec_fn of each program status starts from a thread that holds the interrupts off: Python
+    runs it in a child forked beside status's threads, where a lock another thread held at the fork stays held for
+    good, so it is one call of _signal's, which takes none - no import, no log, no file - as
+    tests/unit/test_aw_children.py holds children._default_signals (review 261)."""
+    tree = ast.parse((LIB / "proc.py").read_text(encoding="utf-8"))
+    [function] = [each for each in tree.body if isinstance(each, ast.FunctionDef) and each.name == proc.unheld.__name__]
+    calls = [ast.unparse(each.func) for each in ast.walk(function) if isinstance(each, ast.Call)]
+    assert calls == ["c_signal.pthread_sigmask"] and len(function.body) == 2, calls
+    kinds = (ast.Import, ast.ImportFrom, ast.With, ast.Global, ast.Try)
+    assert not [each for each in ast.walk(function) if isinstance(each, kinds)]
 
 
 def test_every_program_status_asks_route_py_for_takes_the_interrupts_unblocked() -> None:

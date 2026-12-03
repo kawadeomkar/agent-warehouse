@@ -331,11 +331,7 @@ async def _line(context: Context, fd: int, out: IO[str], prompt: str, *, echo: b
     got = b""
     try:
         _write(out, prompt)
-        while not got.endswith(b"\n"):
-            more = await context.typed(fd)
-            if not more:
-                break
-            got += more
+        got = await _typed(context, fd)
     finally:
         # The question's end with the run's signals held off till it is made (a second Ctrl-C, a SIGTERM, a SIGHUP
         # delivered after): never half made. A hidden answer's Enter, the end of the input, and a read cut short (a
@@ -351,6 +347,19 @@ async def _line(context: Context, fd: int, out: IO[str], prompt: str, *, echo: b
             finally:
                 live_region.put_back(fd, termios.TCSAFLUSH, found)
     return got.decode(errors="replace").rstrip("\r\n")
+
+
+async def _typed(context: Context, fd: int) -> bytes:
+    """What is typed, up to its Enter or the input's end. A loop of its own, never in _line's try, whose back edge
+    CPython 3.13 leaves outside the exception table: a raise there would leave the terminal as the question set it
+    (tests/unit/test_aw_back_edges.py)."""
+    got = b""
+    while not got.endswith(b"\n"):
+        more = await context.typed(fd)
+        if not more:
+            break
+        got += more
+    return got
 
 
 async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:

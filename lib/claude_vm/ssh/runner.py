@@ -957,11 +957,17 @@ class _Said:
 
     async def _read(self, stream: StreamReader | None) -> None:
         try:
-            while stream is not None and (chunk := await stream.read(CHUNK)):
-                self._keep(chunk[: max(self._most - len(self._kept), 0)])
+            await self._each(stream)
         finally:
             self._line(len(self._kept), len(self._kept))
             self._given.put_nowait(None)
+
+    async def _each(self, stream: StreamReader | None) -> None:
+        """Each chunk of stream kept, to its end. A loop of its own, never in _read's try, whose back edge CPython 3.13
+        leaves outside the exception table: a raise there would leave next() waiting for good
+        (tests/unit/test_aw_back_edges.py)."""
+        while stream is not None and (chunk := await stream.read(CHUNK)):
+            self._keep(chunk[: max(self._most - len(self._kept), 0)])
 
     def _keep(self, chunk: bytes) -> None:
         self._kept += chunk

@@ -559,13 +559,7 @@ def _run(
         end = time.monotonic() + limit
         killed = False
         try:
-            while process.poll() is None:
-                first = _drained(process, first)
-                if time.monotonic() >= end or (until and until.encode() in _read(errors.fileno())):
-                    _kill(process)
-                    killed = True
-                    break
-                time.sleep(0.05)
+            first, killed = _watched(process, first, end, until, errors.fileno())
         finally:
             # A caller ended meanwhile: ended here too, with its group where it leads one (one killed above is ending).
             if not killed:
@@ -582,6 +576,19 @@ def _run(
         "killed": killed,
         "banner": first.startswith(b"SSH-"),
     }
+
+
+def _watched(process, first: bytes, end: float, until: str, errors: int) -> tuple[bytes, bool]:
+    """``process`` watched till it ends, or killed at ``end`` or once its standard error (the descriptor ``errors``)
+    holds ``until``: what _drained kept, and whether it was killed. A loop of its own, never in _run's try, whose
+    back edge CPython 3.13 leaves outside the exception table (tests/unit/test_aw_back_edges.py)."""
+    while process.poll() is None:
+        first = _drained(process, first)
+        if time.monotonic() >= end or (until and until.encode() in _read(errors)):
+            _kill(process)
+            return first, True
+        time.sleep(0.05)
+    return first, False
 
 
 def _drained(process, first: bytes) -> bytes:
