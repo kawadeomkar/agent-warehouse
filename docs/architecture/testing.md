@@ -29,9 +29,11 @@ pause flushes the input just after it sets raw mode and then waits in silence; a
 in canonical mode (a step marked `canonical`), as soon as it asks. Every fake API a test starts binds a port the
 system picks and prints it (`harness._start`), so no port is probed, freed and then taken by another worker's fake;
 and starts with `socket.getfqdn` answering at once (`harness.FAKE_START`): for the fake Proxmox's `0.0.0.0`, macOS
-spent five seconds on it. A server a test makes in its own process, and the stand-in `claude`'s listener, is
+spent five seconds on it. An HTTP server a test makes in its own process, and the stand-in `claude`'s listener, is
 `tests/unit/servers.py`'s, which binds with no lookup of its address's name: `http.server`'s own bind spent about
-17.5 s a server on it on macOS's runner (`test_aw_guards.py` holds every server of `tests/unit/` to it).
+17.5 s a server on it on macOS's runner. `test_aw_guards.py` refuses the standard library's classes that bind so
+(`http.server.HTTPServer` and its subclasses) and its functions that make one (`wsgiref`'s `make_server`) where a
+module of `tests/unit/` names one or imports one by name; a name built at run time no scan sees.
 A run a test gives up on - a timeout, a Ctrl-C, a failure on the way -
 is ended whole (`harness._end`): its process group, and every process found under it before any is signalled
 (`lib/claude_vm/proc.py`), since ansible-core's task worker detaches into a session of its own
