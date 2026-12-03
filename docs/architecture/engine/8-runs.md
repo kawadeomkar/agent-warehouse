@@ -879,6 +879,8 @@ bound of one, for the sign-ins, and `status` gives the run's exit status from th
 succeeded, 130 where those that did not were all cancelled, else 1, a machine failed or `declined` (C38's outcome, a
 person's answer, which exits 1 as a run declined does) or one it does not know. Whether layer 1 over a fleet is one
 Ansible child a machine or one child over every machine, and the bound's default, are experiment 62's (C18).
+`deploy`'s provision and configure run their VMs on it (`create.provisioned`, `configure.configure`, 16.4), the bound
+read by `engine/fleet.py`'s `forks`.
 `tests/unit/test_aw_fleet_run.py` holds it: thirty machines never more than twenty at once and every free turn taken,
 and a bound given as five holds five; one that fails leaves twenty-nine done, none of them cut short, and the run
 failed; a cancel lets no machine begin, those under way finishing, at a real Ctrl-C too, the run's record then

@@ -87,6 +87,7 @@ from ..vendors.transport import TransportError, Unknown
 from . import claims, fleet, record, report, routes, template
 
 if TYPE_CHECKING:
+    from ..runs import fleet_run
     from ..runs.attached import Context
 
 # The run's one stage and its steps, as the live view draws them: a run declares only what it runs.
@@ -385,8 +386,9 @@ class Making:
     def values(self) -> Mapping[str, object]:
         return {name: value.value for name, value in self.host.values.items()}
 
-    def line(self, **more: object) -> Line:
-        return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
+    def line(self) -> Line:
+        """The run's own line on this VM (claims.rerun), --only provision's where the run's options are not known."""
+        return claims.rerun("deploy", self.plan.asked or {"only": STAGE}, self.host.host_flag, names=[self.name])
 
     def takes_over(self) -> Line:
         return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
@@ -398,37 +400,30 @@ class Making:
 
     # ------------------------------------------------------------ the whole ----
 
-    async def run(self) -> bool:
-        """The VM made or resumed, and said: True where it is provisioned (or left stopped, as asked), False where a
-        step failed, said. A cancellation, and a route that cannot be used, end the run; a stop that ends a wait of the
-        run's own (the guest agent's, a shield not begun), which raises asyncio.CancelledError, ends the VM stopped, its
-        stage kept, as a step the stop ended does."""
+    async def run(self) -> str:
+        """The VM made or resumed, and said, as runs/fleet_run.py's body: what its end says where it went well
+        (provisioned, or left stopped, as asked); Failed where a step failed, said. A stop that ends a wait of the
+        run's own or a step (the guest agent's, a shield not begun, the client's Stopped) raises
+        asyncio.CancelledError: the VM ended stopped, its stage kept, and left for the next run."""
         import asyncio
+
+        from ..runs import fleet_run
 
         self.emit("stage", STAGE, name=self.name)
         try:
             await self._run()
         except asyncio.CancelledError:
-            if not self.ctx.cancelled.is_set():
-                raise
-            self.emit("end", "stopped", outcome="cancelled")
             task = asyncio.current_task()
-            if task is not None and task.cancelling():
-                # The run itself is cancelled (the grace's end, a second Ctrl-C): its end goes on, the VM's said.
+            if not self.ctx.cancelled.is_set() or (task is not None and task.cancelling()):
                 raise
-            return False
+            raise asyncio.CancelledError(fleet_run.STOPPED) from None
         except Failed as failed:
-            why = one_line(failed.sentence, None)
             if self.ctx.cancelled.is_set():
-                # A step the person's stop ended (the client's Stopped): the VM is left for the next run, unfailed.
-                self.emit("end", "stopped", outcome="cancelled")
-                return False
-            self.emit("stage", STAGE, outcome="failed", why=why)
-            self.emit("end", why, outcome="failed")
-            return False
+                raise asyncio.CancelledError(fleet_run.STOPPED) from None
+            self.emit("stage", STAGE, outcome="failed", why=one_line(failed.sentence, None))
+            raise
         self.emit("stage", STAGE, outcome="done")
-        self.emit("end", self.ended_as, outcome="succeeded")
-        return True
+        return self.ended_as
 
     async def _run(self) -> None:
         import asyncio
@@ -485,8 +480,7 @@ class Making:
                     await shared.enter_async_context(locks.section(self.ctx, held, shared=True, machine=self.key))
                     changed = await self.call(judged_again, self.host, source)
                     if changed is not None:
-                        again = Line("deploy", {"names": [self.name]}, host_flag=self.host.host_flag)
-                        raise Failed(said(CHANGED, {"name": self.name, "why": changed, "line": again}))
+                        raise Failed(said(CHANGED, {"name": self.name, "why": changed, "line": self.line()}))
                     newid = await self.call(client.next_id)
                     # Sent, a clone cannot be undone: a stop waits for its task's end and its record's write, or it
                     # would land in its first form, which no later run may own. Entered once both sections are held,
@@ -990,11 +984,12 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
 async def provisioned(
     ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan, *, route: routes.Route | None = None
 ) -> dict[str, str]:
-    """Each VM of names made or resumed on host, side by side, every one said, over route (settled here where None):
-    how each ended, by name (provisioned, left stopped or FAILED). Refused (the route's, the fleet's) for the whole
-    run, before anything is created."""
+    """Each VM of names made or resumed on host, side by side on runs/fleet_run.py's runner at most run_forks at once,
+    every one said, over route (settled here where None): how each ended, by name (provisioned, left stopped or
+    FAILED). Refused (the route's, the fleet's) for the whole run, before anything is created."""
     import asyncio
 
+    from ..runs import fleet_run
     from ..runs import job as jobs
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
@@ -1031,7 +1026,13 @@ async def provisioned(
         Making(ctx, host, route, plan, None, target.name, target.identity, target=target, mine=mine)
         for target in requested.targets
     ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine) for name in requested.new]
-    async with asyncio.TaskGroup() as group:
-        tasks = [group.create_task(making.run()) for making in makings]
-    ended = zip(makings, tasks, strict=True)
-    return {making.name: making.ended_as if task.result() else FAILED for making, task in ended}
+    keyed = {making.key: making for making in makings}
+    named = {making.key: making.name for making in makings}
+    ended = await fleet_run.each(ctx, list(keyed), lambda key: keyed[key].run(), fleet.forks(host), names=named)
+    return {making.name: _ended(making, ended) for making in makings}
+
+
+def _ended(making: Making, ended: Mapping[str, fleet_run.Ended]) -> str:
+    """How making ended, by the runner's end of it under the key its events name it by at its end."""
+    found = ended.get(making.key)
+    return making.ended_as if found is not None and found.outcome == "succeeded" else FAILED

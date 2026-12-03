@@ -132,8 +132,14 @@ def again(verb: str, asked: Mapping[str, object], host_flag: str | None, **fixed
     """The run's own line, its options as asked but its names, which fixed gives, with --take-over: the line a
     refusal offers. A value asked as nothing (None, False, "", empty) is left out, and so is --set, whose values the
     printer never prints."""
-    kept = {key: value for key, value in asked.items() if key not in UNASKED and not _nothing(value)}
-    return Line(verb, {**kept, **fixed, "take_over": True}, host_flag=host_flag)
+    return rerun(verb, asked, host_flag, **fixed, take_over=True)
+
+
+def rerun(verb: str, asked: Mapping[str, object], host_flag: str | None, **fixed: object) -> Line:
+    """The run's own line as again makes it, with no --take-over but where fixed gives it: the line a failure says to
+    run again."""
+    kept = {key: value for key, value in asked.items() if key not in (*UNASKED, "take_over") and not _nothing(value)}
+    return Line(verb, {**kept, **fixed}, host_flag=host_flag)
 
 
 def _nothing(value: object) -> bool:

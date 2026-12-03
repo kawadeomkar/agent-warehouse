@@ -23,6 +23,7 @@ from ..text import one_line
 from . import aliases, claims, code, configure, create, fleet, login, report, routes, template
 
 if TYPE_CHECKING:
+    from ..runs import job as jobs
     from ..runs.attached import Context
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
@@ -202,18 +203,32 @@ async def _signed_in(
     return signing_in.raised()
 
 
+class Kept:
+    """What each machine's last end said, by the key its events name it by: what the chain's finish ends a VM with
+    again where a later link took that end back (§16.4). A listener of the job's (runs/job.py)."""
+
+    def __init__(self) -> None:
+        self.said: dict[str, str] = {}
+
+    def __call__(self, event: jobs.Event) -> None:
+        if event.kind == "end" and event.machine is not None:
+            self.said[event.machine] = event.text
+
+
 async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     """A bare deploy's links in order (LINKS[None]), each VM going on only where the link before it went well; the
     exit status (§16.4)."""
     import asyncio
 
-    await asyncio.to_thread(fleet.requested, host, asked.chosen, create=True, change=True)
+    await asyncio.to_thread(fleet.requested, host, asked.chosen, create=True, change=True, addresses=False)
     route = await routes.settle(ctx, host)
     status = await _template(ctx, host, asked.terminal)
     if status != EXITS["done"]:
         return status
     settings = {name: value.value for name, value in host.values.items()}
     sign_in = signing(settings, asked)
+    kept = Kept()
+    ctx.job.listen(kept)
     report.say(ctx, None, "vm", opening(asked.chosen, settings, host.secrets, sign_in), "")
     made = await create.provisioned(ctx, host, asked.chosen, asked.plan, route=route)
     going = [name for name, ended in made.items() if ended == create.PROVISIONED]
@@ -222,7 +237,7 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
         plan = dataclasses.replace(asked.configuring, follows=sign_in)
         configured = await configure.configure(ctx, host, going, plan, route=route)
     ready = [each for each in configured if each.outcome == "succeeded"]
-    late = {each.identity: [each.late] for each in configured if each.late}
+    late = {each.identity: [each.late] for each in configured if each.late and each.ok}
     if sign_in and ready and not ctx.cancelled.is_set():
         for key, sentences in (await _signed_in(ctx, host, route, ready, asked)).items():
             late.setdefault(key, []).extend(sentences)
@@ -241,7 +256,7 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
         if key in late:
             ctx.emit("end", key, " ".join(late[key]), outcome="failed")
         else:
-            ctx.emit("end", key, "", outcome="succeeded")
+            ctx.emit("end", key, kept.said.get(key, ""), outcome="succeeded")
     failed = create.FAILED in made.values() or not all(each.ok for each in configured) or bool(late)
     return EXITS["failed"] if failed else EXITS["done"]
 
