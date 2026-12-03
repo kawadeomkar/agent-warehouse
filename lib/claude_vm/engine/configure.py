@@ -104,6 +104,7 @@ STEPS = (
 DECLARED = Declared("deploy", (Stage(STAGE, "configure", steps=STEPS),))
 TAILSCALE = "tailscale"
 LAYER_2 = ("claude_code", "github_projects", TAILSCALE)
+FOLLOWS = ("claude_code_sign_in_follows", "github_projects_sign_in_follows", "tailscale_sign_in_follows")
 SYSTEM_PARTS = tuple(part for part in system.PARTS if part not in LAYER_2)
 SUDO = remote.SUDO
 TAG = "agent-warehouse"
@@ -121,8 +122,8 @@ CLOUD_INIT_WAIT = "configure_wait_for_cloud_init"
 
 NOT_PROVISIONED = "{name} is not provisioned yet, so nothing configures it: {provision} finishes it, then run {line}."
 LEFT_STOPPED = (
-    'VM "{name}" (VMID {vmid}) is stopped, so it was left as it is and not configured. Start it in Proxmox, or with'
-    " {start}, then run {line} again."
+    'VM "{name}" (VMID {vmid}) is stopped, so it was left as it is and not configured. Start it in Proxmox and run'
+    " {line} again, or run {start}, which starts it and finishes its deploy."
 )
 RUNS_UNREAD = "{name} was not configured: {why}; {line} tries it again."
 TAILSCALE_FAILED = '{name}: Tailscale failed at "{step}": {why}'
@@ -164,10 +165,11 @@ class Plan:
     """What a configure asks: its parts, in CONFIGURE_ROLES' order (every one where --tags named none), whether a
     stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the
     fingerprint of the key --remove-key takes off each VM's account, "" for none, --take-over (claims.take), and the
-    run's options as asked, which its take-over line repeats (claims.again)."""
+    run's options as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next."""
 
     parts: tuple[str, ...] = CONFIGURE_ROLES
     start: bool = False
+    follows: bool = False
     remove_key: str = ""
     take_over: bool = False
     asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
@@ -379,7 +381,7 @@ class Configuring:
     @property
     def settings(self) -> dict[str, object]:
         """What layer 2's steps read of this VM: see the module's docstring, step 6."""
-        return settings_of(self.host, self.target)
+        return {**settings_of(self.host, self.target), **dict.fromkeys(FOLLOWS, self.plan.follows)}
 
     def line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
@@ -466,7 +468,7 @@ class Configuring:
         if target.runs_unread:
             raise Failed(said(RUNS_UNREAD, {"name": self.name, "why": target.runs_unread, "line": self.line()}))
         if not target.running and not self.plan.start:
-            start = self.provision_line(start=True)
+            start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
             filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
             left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
             report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
@@ -782,16 +784,18 @@ def _last(text: str) -> str:
 # ---------------------------------------------------------------- the run ----
 
 
-async def configure(ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan) -> tuple[Configured, ...]:
+async def configure(
+    ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan, *, route: routes.Route | None = None
+) -> tuple[Configured, ...]:
     """`deploy --only configure` on host: each VM of names, or every VM of the pool this fleet may change where none is
-    named, configured side by side, every one said: each one's outcome. Refused (the route's, the fleet's) for the
-    whole run before anything reaches a VM."""
+    named, configured side by side over route (settled here where None), every one said: each one's outcome. Refused
+    (the route's, the fleet's) for the whole run before anything reaches a VM."""
     import asyncio
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), change=True)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
-    route = await routes.settle(ctx, host)
+    route = route if route is not None else await routes.settle(ctx, host)
     failures = Failures()
     ctx.job.listen(failures)
     rules = aliases.Rules.of(host, names, through=route.through) if host.aliases else None

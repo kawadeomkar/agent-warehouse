@@ -206,7 +206,7 @@ def test_a_stopped_vm_is_left_stopped_and_never_reached(made) -> None:
     ran = _aw(made, "delta", "--only", "configure")
     _ok(ran)
     assert 'VM "delta" (VMID 9001) is stopped, so it was left as it is and not configured' in _said(ran)
-    assert "aw deploy delta --only provision --start" in _said(ran)
+    assert "or run aw deploy delta --start, which starts it and finishes its deploy" in _said(ran)
     assert made.status(vmid) == "stopped" and made.writes(sent) == [] and len(machine.calls()) == calls
 
 

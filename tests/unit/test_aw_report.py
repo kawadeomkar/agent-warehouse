@@ -389,8 +389,8 @@ def test_a_configure_of_two_machines_prints_a_summary_line_each_and_next_steps_i
         said = f'VM "{name}" (VMID {vmids[name]}) is stopped, so it was left as it is and not configured.'
         assert _summary_line(ran.stdout, name) == said, ran.stdout
     assert _block(ran.stdout) == [
-        "aw deploy delta --only provision --start",
-        "aw deploy echo --only provision --start",
+        "aw deploy delta --start",
+        "aw deploy echo --start",
     ], ran.stdout
 
 
@@ -400,10 +400,10 @@ def test_with_two_hosts_every_line_that_names_a_vm_names_its_host(made) -> None:
     with_port(int(made.base.rsplit(":", 1)[1]), "nuc")
     ran = _aw(made, "delta", "echo", "--only", "configure")
     _ok(ran)
-    assert "delta --only provision --start --host pve" in " ".join(ran.stdout.split()), ran.stdout
+    assert "delta --start --host pve" in " ".join(ran.stdout.split()), ran.stdout
     assert _block(ran.stdout) == [
-        "aw deploy delta --only provision --start --host pve",
-        "aw deploy echo --only provision --start --host pve",
+        "aw deploy delta --start --host pve",
+        "aw deploy echo --start --host pve",
     ], ran.stdout
 
 
@@ -412,12 +412,12 @@ def test_a_provision_that_leaves_a_vm_stopped_records_its_line_with_its_host_whe
     ran = made.deploy("delta")
     _ok(ran)
     assert "already exists and is stopped" in ran.stdout, ran.stdout
-    assert _block(ran.stdout) == ["aw deploy delta --only provision --start"], ran.stdout
+    assert _block(ran.stdout) == ["aw deploy delta --start"], ran.stdout
     # A second host of the fleet, set up as a person begins one: the fleet has two from here on.
     with_port(int(made.base.rsplit(":", 1)[1]), "nuc")
     ran = made.deploy("delta")
     _ok(ran)
-    assert _block(ran.stdout) == ["aw deploy delta --only provision --start --host pve"], ran.stdout
+    assert _block(ran.stdout) == ["aw deploy delta --start --host pve"], ran.stdout
 
 
 @pytest.fixture
@@ -450,7 +450,7 @@ def test_in_process_each_report_is_followed_by_its_record_and_the_view_says_each
         kinds = [event.kind for event in heard if event.machine == machine and event.kind in SAID]
         assert kinds == ["report", "next"] * (len(kinds) // 2), (machine, kinds)
     fed = _fed(heard)
-    assert fed.next_steps() == ["aw deploy echo --only provision --start"]
+    assert fed.next_steps() == ["aw deploy echo --start"]
     summary = View(fed, started_at=0.0).summary(2.0, 120, False)
     # Delta, configured whole, has nothing to say of itself; echo, left stopped, says so once.
     assert summary.count("DELTA") == 0 and summary.count("ECHO") == 1, summary

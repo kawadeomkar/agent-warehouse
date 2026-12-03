@@ -371,8 +371,10 @@ class Opening:
     """One window's run: the VM found, reached, its folder settled, its alias written, the editor's plan made and
     applied, and the window opened, each a step of the run's editor stage."""
 
-    def __init__(self, ctx: Context, host: fleet.Host, asked: Asked, key: str) -> None:
-        self.ctx, self.host, self.asked, self.key = ctx, host, asked, key
+    def __init__(
+        self, ctx: Context, host: fleet.Host, asked: Asked, key: str, route: routes.Route | None = None
+    ) -> None:
+        self.ctx, self.host, self.asked, self.key, self.route = ctx, host, asked, key, route
         self.editor = EDITORS[key]
         self.settings = _values(host.values)
         self.machine: str | None = None
@@ -422,8 +424,7 @@ class Opening:
         return claims.again("code", asked, self.host.host_flag, name=self.asked.name)
 
     def start(self) -> Line:
-        return Line("deploy", {"names": [self.asked.name], "only": "provision", "start": True},
-                    host_flag=self.host.host_flag)  # fmt: skip
+        return Line("deploy", {"names": [self.asked.name], "start": True}, host_flag=self.host.host_flag)
 
     def step(self, key: str, outcome: str | None = None, why: str = "") -> None:
         """A step of the editor stage begun, or ended so, for the VM (the run's own before it is found)."""
@@ -594,7 +595,7 @@ class Opening:
         (its workspace still empty), where the editor reaches the VM (the alias's HostName) and the home ("" unread)."""
         self.step("reach")
         try:
-            route = await routes.settle(self.ctx, self.host)
+            route = self.route if self.route is not None else await routes.settle(self.ctx, self.host)
             [reached] = await route.targets([target])
             await route.ensure(reached)
         except routes.Refused as refused:
@@ -1029,12 +1030,14 @@ def notes_text(values: Mapping[str, object]) -> str:
     return environment.from_string(NOTES_TEMPLATE.read_text(), globals={"lookup": lookup}).render(values)
 
 
-async def window(ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False) -> bool:
-    """asked's VM opened in the editor, its editor stage run: True once the window opened. Failed for what stopped it,
-    said by the stage's end; inside deploy (in_deploy) said instead with the line that opens it later, and False, the
-    stage skipped and nothing else stopped."""
+async def window(
+    ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False, route: routes.Route | None = None
+) -> bool:
+    """asked's VM opened in the editor, its editor stage run, over route (settled where None): True once the window
+    opened. Failed for what stopped it, said by the stage's end; inside deploy (in_deploy) said instead with the line
+    that opens it later, and False, the stage skipped and nothing else stopped."""
     try:
-        opening = Opening(ctx, host, asked, before(asked, _values(host.values)))
+        opening = Opening(ctx, host, asked, before(asked, _values(host.values)), route)
     except Failed as failed:
         if not in_deploy:
             raise
