@@ -58,6 +58,7 @@ ATTEMPTS = 5
 SHUTDOWN = 300
 SSHD = 180.0
 PAUSE = 2.0
+STOPPED = "The golden template's build was stopped: this deploy's VMs are done, and a later deploy builds one."
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 GIB = 1024**3
 LANDING = 120.0
@@ -436,6 +437,13 @@ class _Building:
         return self.owned
 
     async def _clone(self) -> None:
+        """The build VM cloned under the host's template section, shared, which a rebuild of the base holds alone."""
+        from ..runs import lock_sets, locks
+
+        async with locks.section(self.ctx, lock_sets.section_name("template", self.host.name), shared=True):
+            await self._cloned()
+
+    async def _cloned(self) -> None:
         name = build_name(self.host, self.want.key)
         storage = str(_value(self.host, "proxmox_storage") or "") or None
         for _ in range(ATTEMPTS):
@@ -620,6 +628,8 @@ class _Building:
             said = fleet.sentence(error) if isinstance(error, (ProxmoxError, TransportError)) else str(error)
             why = one_line(said, 600)
             line = f"A golden template of key {key} could not be built: {why}. {vms} cloned the base template."
+            if self.ctx.stopping.is_set():
+                line = STOPPED
             return Built(None, "", (*found.said, line, *((discarded,) if discarded else ())))
         line = f"The golden template {name} is made: the next VMs of its key clone it, the toolchain already on it."
         return Built(self.task.vmid if self.task else None, name, (*found.said, line))
@@ -649,8 +659,8 @@ async def build(ctx: Any, host: Any, route: Route | None, want: Wanted, *, at: C
 async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, key: str) -> None:
     """The image baked on the started build VM machine and made a machine of no one: guest/image.py's build steps, layer
     1's under the tag image and layer 2's, then its generalise play, each deletion held to the SMBIOS UUID machine is
-    known by, over route, its host key taken into the run's own scratch file alone. Failed where a step did not go
-    well."""
+    known by, over route, its host key taken into the run's own scratch file alone, each of its events the run's own
+    (Job.apart). Failed where a step did not go well."""
     import asyncio
     import time
 
@@ -663,6 +673,7 @@ async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, 
         raise Failed("no route reaches the build VM")
     [reached] = await route.targets([machine])
     first = await route.first_use(reached)
+    ctx.job.apart(str(first.identity))
     env = dict(host.environ)
     end = time.monotonic() + SSHD
     while True:
@@ -681,7 +692,7 @@ async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, 
     if ended.status != 0 or ended.counts.failed or ended.counts.unreachable or not ended.counts.recap:
         raise Failed(f"its system layer did not run whole: {_last(ended.said)}")
     values = {name: value.value for name, value in host.values.items()}
-    context = layer.Context(ctx.job, first, first.identity or machine.name, values, env, ctx.cancelled, "golden")
+    context = layer.Context(ctx.job, first, first.identity or machine.name, values, env, ctx.cancelled)
     done = await layer.run_steps(context, steps.layer2)
     if done.outcome != "succeeded":
         raise Failed(f"its install did not go well: {one_line(getattr(done, 'why', '') or done.outcome, 300)}")

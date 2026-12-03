@@ -1379,9 +1379,11 @@ def test_a_run_cancelled_while_the_older_release_says_what_it_reads_switches_not
     assert sorted(each.read()["outcome"] for each in _jobs()) == ["cancelled", "succeeded", "succeeded"]
 
 
-def test_a_ctrl_c_during_step_6_leaves_the_install_done_and_says_what_it_cut_short(world) -> None:
+@pytest.mark.parametrize("sent", [signal.SIGINT, signal.SIGHUP])
+def test_a_ctrl_c_or_a_closed_window_during_step_6_leaves_the_install_done(sent, world) -> None:
     """Review 266, 4: the switch is what the run is for (Context.done), so a Ctrl-C once uv python upgrade has written
-    its pid stops uv alone: the release stays switched to, the run ends done, and one sentence says what was cut."""
+    its pid stops uv alone: the release stays switched to, the run ends done, and one sentence says what was cut. A
+    closed window is recorded the same, and the process dies of it with nothing more said (review 271, 1)."""
     _installed_first(world)
     begun = world.uv / "upgrade.pid"
     process = subprocess.Popen(
@@ -1398,13 +1400,14 @@ def test_a_ctrl_c_during_step_6_leaves_the_install_done_and_says_what_it_cut_sho
         while not begun.exists() or not begun.read_text().strip():
             assert process.poll() is None and time.monotonic() < end, "step 6 never began"
             time.sleep(0.05)
-        process.send_signal(signal.SIGINT)
+        process.send_signal(sent)
         out, err = process.communicate(timeout=120)
     finally:
         if process.poll() is None:
             harness._end(process)
-    assert process.returncode == EXITS["done"], err
-    assert out.splitlines()[-1] == install.CUT_SHORT.format(python="3.14"), out
+    closed = sent == signal.SIGHUP
+    assert process.returncode == (-sent if closed else EXITS["done"]), err
+    assert (out.splitlines()[-1] == install.CUT_SHORT.format(python="3.14")) is not closed, out
     assert _current(world) == "releases/v1.1.0"
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
 

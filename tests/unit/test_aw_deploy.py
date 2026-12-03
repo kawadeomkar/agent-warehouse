@@ -28,6 +28,7 @@ import dataclasses
 import json
 import os
 import re
+import signal
 import threading
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -52,6 +53,7 @@ from claude_vm.fleet import hosts, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.pve.client import ProxmoxError
+from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, Line
 
@@ -814,6 +816,43 @@ def test_a_create_clones_the_golden_of_its_key_and_sets_the_vm_up_in_full(made) 
     cloned = [each["path"].split("/")[-2] for each in made.writes() if each["path"].endswith("/clone")]
     assert cloned == ["9300"], cloned
     assert made.record(FIRST).kind == "vm" and made.record(FIRST).provisioned and made.config(FIRST)["ciuser"]
+
+
+def test_a_window_closed_while_the_last_link_tends_the_golden_images_leaves_the_deploy_done(made, tmp_path) -> None:
+    """Review 271, 1, as ruled: every VM is done by then and the editor is open, so the record says so; the process
+    still dies of the hangup. It comes while the stop of a build VM a run cut short left is unanswered."""
+    _pve(made.base, "POST", "nodes/pve/qemu/9000/clone", newid=9300, name="agent-warehouse-build-000000000000")
+    uuid = made.config(9300)["smbios1"].removeprefix("uuid=")
+    left = {"kind": "build", "uuid": uuid, "key": "0" * 64, "built": "2026-11-01T00:00:00Z", "job": "2026110100000001"}
+    notes = block.render("", left)
+    _pve(made.base, "PUT", "nodes/pve/qemu/9300/config", description=notes, tags="agent-warehouse-build")
+    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9300")
+    _pve(made.base, "POST", "nodes/pve/qemu/9300/status/start")
+    _pve(made.base, "PUT", "fake/hold", suffix="qemu/9300/status/stop", methods="POST")
+    machine, state, closed = _delta(made), made.directory / "pve", []
+
+    def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        if not closed and (state / "held").exists():
+            closed.append(process.pid)
+            process.send_signal(signal.SIGHUP)
+
+    touch = {"name": "Converge common", "ansible.builtin.file": {"path": "/dev/null", "state": "file"}}
+    try:
+        rc, output = aw_at_a_terminal(
+            "deploy", "delta", *OFF, "--set", "deploy_sign_in=false", "--set", "deploy_code=false",
+            home=made.home,
+            first_on_path=(made.root / SSH_FOLDER,),
+            layer1=Layer1(_play(tmp_path, touch), {machine.identity: layer1_host(machine)}),
+            act=act,
+            size=SIZE,
+            timeout=240,
+        )  # fmt: skip
+    finally:
+        (state / "release").touch()
+    assert closed and rc == -signal.SIGHUP, output.decode(errors="replace")
+    records = [each.read() for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
+    [record] = [each for each in records if each["verb"] == "deploy"]
+    assert (record["outcome"], record["exit"]) == ("succeeded", EXITS["done"]), record
 
 
 def test_a_configure_that_fails_after_its_clone_exits_2_with_nothing_asked_and_no_window(made, tmp_path) -> None:

@@ -53,7 +53,6 @@ WAITS = "opens a page in your browser, and the run waits for you there."
 FLEET_WINDOWS = "{editor} opens one VM at a time, so this deploy for {count} VMs opened none."
 OPENS = "{name}: {line} opens it in {editor}."
 SIGN_INS = "claude"
-STOPPED = "The golden template's build was stopped: this deploy's VMs are done, and a later deploy builds one."
 UNBUILT = "No golden template is built: {why}"
 UNTENDED = "The golden templates could not be looked after, and this deploy's VMs are done: {why}"
 SKIPPED = "The sign-ins were skipped, since {why}; to sign in later: {line}"
@@ -249,7 +248,7 @@ async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: 
         if not ctx.cancelled.is_set():
             lines += (await asyncio.to_thread(golden.collect, host)).said
     except asyncio.CancelledError:
-        lines.append(STOPPED)
+        lines.append(golden.STOPPED)
     except Exception as error:
         lines.append(UNTENDED.format(why=one_line(fleet.sentence(error), 300)))
     if begun:
@@ -341,7 +340,7 @@ async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
 
 
 def deploy(run: Any, **values: object) -> int:
-    """deploy's handler (words.py's row): what is not built refused by name, then the links the form asks (walk),
+    """deploy's handler (words.py's row): --remove-key refused outside a configure, then the links the form asks (walk),
     under each VM's lock, or, for --only template and for a configure or an --only ssh-config that names none, the
     fleet's. The exit status."""
     refused = refusal(values)

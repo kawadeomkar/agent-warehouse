@@ -34,7 +34,7 @@ not a reason for a verb to take one. Two are kernel locks of locks.py, each a fi
 that locks.section waits for:
 
 - `nextid`: the next free ID asked of the host, with the clone sent onto it, exclusively.
-- `template`: the host's template, exclusively around a build, a rebuild or a collection, and shared around a clone.
+- `template`: the host's template, exclusively around a build or a rebuild, and shared around a clone.
 
 A run enters `nextid` outside `template`, never inside it (SECTIONS is in that order): two runs that nested them the
 other way round would each wait for the other, and the sections have no time limit. Two tasks of one run in one section
@@ -66,7 +66,7 @@ MACHINES, FLEET, NONE = KINDS
 # those after it.
 SECTIONS = {
     "nextid": "the next free ID and its clone, on one host: exclusively",
-    "template": "the host's template: exclusively around a build, a rebuild or a collection, shared around a clone",
+    "template": "the host's template: exclusively around a build or a rebuild, shared around a clone",
 }
 NEXTID, TEMPLATE = SECTIONS
 

@@ -89,6 +89,16 @@ def test_a_refusal_of_the_whole_run_ends_it_with_its_own_status(monkeypatch, cap
     assert capsys.readouterr().err == "error: No template here.\n"
 
 
+def test_a_new_vm_nothing_could_reach_refuses_the_run_as_the_real_one_does(monkeypatch, capsys) -> None:
+    reachable = create.reachable
+    _fleet(monkeypatch, new=("echo",), builds=object())
+    monkeypatch.setattr(create, "reachable", reachable)
+    host = _host(**SIZE, vm_ssh_public_keys=[])
+    host.password = None
+    assert asyncio.run(deploy.walk(Run(), host, _asked("echo"))) == EXITS["refused"]
+    assert capsys.readouterr().err == f"error: {create.UNREACHABLE}\n"
+
+
 class _Job(Run):
     def redact(self, *secrets) -> None:
         pass
@@ -124,6 +134,11 @@ def test_each_refusal_of_one_vm_is_said_in_the_real_run_s_words_and_no_line_is_w
     ended, _, run, read = _checked(monkeypatch, provisioned=False, stage="unfinished")
     assert ended == dry_run.LEFT_UNFINISHED and read == []
     assert "aw deploy delta finishes it, then configures it" in _reports(run)[0]
+    monkeypatch.setattr(dry_run.hostkeys, "kept", lambda *given: "")
+    ended, _, _, read = _checked(monkeypatch, keyed=False)
+    assert ended == dry_run.LEFT_UNFINISHED and read == []
+    monkeypatch.setattr(dry_run.hostkeys, "kept", lambda *given: "a key")
+    assert _checked(monkeypatch, keyed=False)[3] == ["delta"]
     _, refused, _, read = _checked(monkeypatch, chain=False, provisioned=False, stage="unfinished")
     assert "aw deploy delta --only provision finishes it, then run aw deploy delta --only configure" in refused
     ended, _, run, read = _checked(monkeypatch, running=False)
@@ -132,6 +147,23 @@ def test_each_refusal_of_one_vm_is_said_in_the_real_run_s_words_and_no_line_is_w
     assert THEIRS.said() in refused and "aw deploy delta --take-over takes it over" in refused and read == []
     _, refused, run, read = _checked(monkeypatch, job=THEIRS.line())
     assert (refused, read) == ("", ["delta"]) and THEIRS.said() in _reports(run)[0]
+
+
+def test_tailscale_s_package_is_checked_with_the_system_layer_where_it_is_the_vpn(monkeypatch) -> None:
+    played: list[tuple[str, ...]] = []
+
+    async def play(self, child, reached, parts, key):
+        played.append(parts)
+        return SimpleNamespace(ended=None, tasks=())
+
+    monkeypatch.setattr(dry_run.Checking, "_play", play)
+    monkeypatch.setattr(dry_run.Checking, "_failed", lambda self, ended: "")
+    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}")
+    for vpn in ("tailscale", "none"):
+        host, plan = _host(vpn=vpn), configure.Plan.read("tailscale")
+        checking = dry_run.Checking(_Job(), host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]
+        assert asyncio.run(checking._system_found(None)) == []  # type: ignore[arg-type]
+    assert played == [("tailscale",)]
 
 
 # ---------------------------------------------------------------- in this process: layer 2 ----
