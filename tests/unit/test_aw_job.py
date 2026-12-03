@@ -708,6 +708,22 @@ def test_an_end_at_once_just_after_the_record_s_write_gives_the_machine_no_secon
     assert made.unended() == []
 
 
+def test_a_machine_that_begins_a_stage_after_its_end_is_unended_until_it_ends_again(made) -> None:
+    """A whole deploy's VM ends its provision, then begins configure: that end is taken back, from the run and the
+    record, so a cut in configure gets the VM an end of its own that agrees with the run's exit (LOWS 83b-1)."""
+    made.emit("stage", "alpha", "provision")
+    made.emit("stage", "alpha", "provision", outcome="done")
+    made.emit("end", "alpha", "provisioned", outcome="succeeded")
+    assert made.unended() == [] and "alpha" in made.read()["machine_outcomes"]
+    made.emit("stage", "alpha", "configure")
+    assert made.unended() == ["alpha"] and made.read()["machine_outcomes"] == {}
+    made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "configure", "why": "stopped"}
+    }
+    assert made.unended() == []
+
+
 def test_a_string_with_escape_sequences_is_plain_in_the_record_and_to_a_listener(jobs_dir) -> None:
     job = _made(jobs_dir, command="aw deploy \x1b[31malpha\x1b[0m")
     try:
