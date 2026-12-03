@@ -1,36 +1,24 @@
 """aw install --newer in the installed program (cards H15 and H15a; docs/architecture/engine.md §16.3): a read answered
 before any run, so with no lock, no job and no log, its children started by runs/children.py's start_read and waited
 for. A Ctrl-C ends the child that runs with its tree and exits 130; a SIGTERM, a SIGHUP or a SIGQUIT is taken as a
-Ctrl-C is, then the process dies of it, as a run does (runs/attached.py)."""
+Ctrl-C is, then the process dies of it, as a run does (runs/attached.py); one that follows the first stops nothing."""
 
 from __future__ import annotations
 
-import contextlib
-import os
 import signal
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from types import FrameType
-from typing import Protocol
 
 from claude_vm.cli import install, release
 from claude_vm.schema.words import EXITS
 
-OUTSIDE = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
-HELD = {signal.SIGINT, *OUTSIDE}
-
-
-class _Started(Protocol):
-    """What _end reads of the read children.start_read started: named so, since a child is started by children.py
-    alone (test_aw_children.py's scan)."""
-
-    pid: int
-    returncode: int | None
+HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
 
 class Signalled(BaseException):
-    """One of OUTSIDE, come while --newer read."""
+    """The first of HELD come while --newer read."""
 
     def __init__(self, signum: int) -> None:
         super().__init__(signum)
@@ -40,23 +28,30 @@ class Signalled(BaseException):
 def answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping[str, str]) -> int:
     """The newest release of source above running, its tags listed in root, and the interpreter as uv knows it, asked
     in cwd, each said in one line, nothing changed: done where both were read, refused where either was not, cancelled
-    at a Ctrl-C; at one of OUTSIDE that this process does not ignore, the process dies of it."""
-    taken = [each for each in OUTSIDE if signal.getsignal(each) == signal.SIG_DFL]
-    for each in taken:
-        signal.signal(each, _raised)
-    died = None
+    at a Ctrl-C; at another of HELD the process dies of it. One ignored on the way in stays ignored, and one that comes
+    after the first does nothing, to the process's end."""
+    came: list[int] = []
+
+    def once(signum: int, frame: FrameType | None) -> None:
+        if not came:
+            came.append(signum)
+            raise Signalled(signum)
+
+    found = {each: signal.getsignal(each) for each in HELD}
+    taken = [each for each in HELD if found[each] in (signal.SIG_DFL, signal.default_int_handler)]
     try:
-        status = _answered(source, running, root, cwd, environ)
-    except KeyboardInterrupt:
-        status = EXITS["cancelled"]
-    except Signalled as signalled:
-        died, status = signalled.signum, 128 + signalled.signum
-    finally:
         for each in taken:
-            signal.signal(each, signal.SIG_DFL)
-    if died is not None:
-        _die_of(died)
-    return status
+            signal.signal(each, once)
+        status = _answered(source, running, root, cwd, environ)
+        for each in taken:
+            signal.signal(each, found[each])
+        return status
+    except Signalled as signalled:
+        if signalled.signum != signal.SIGINT:
+            from claude_vm.runs import attached
+
+            attached.die_of(signalled.signum)
+        return 128 + signalled.signum
 
 
 def _answered(source: str, running: str, root: Path, cwd: Path, environ: Mapping[str, str]) -> int:
@@ -89,9 +84,10 @@ def interpreter(environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
 
 def _read(argv: list[str], cwd: Path, environ: Mapping[str, str], step: str) -> tuple[bool, str]:
     """argv's standard output, run in cwd with environ cleaned (children.start_read), within release.SECONDS, its tree
-    ended where it does not end in time, at a Ctrl-C or at one of OUTSIDE; else the sentence that begins with step."""
+    ended where it does not end in time or at the first of HELD; else the sentence that begins with step."""
     import subprocess
 
+    from claude_vm import proc
     from claude_vm.runs import children
 
     held = signal.pthread_sigmask(signal.SIG_BLOCK, HELD)
@@ -106,39 +102,12 @@ def _read(argv: list[str], cwd: Path, environ: Mapping[str, str], step: str) -> 
         try:
             signal.pthread_sigmask(signal.SIG_SETMASK, held)
             out, err = process.communicate(timeout=release.SECONDS)
-        except subprocess.TimeoutExpired:
-            _end(process)
-            return False, f"{step} took longer than {release.SECONDS:g} s."
-        except BaseException:
-            _end(process)
+        except BaseException as error:
+            if process.returncode is None:
+                proc.end(process.pid)
+            if isinstance(error, subprocess.TimeoutExpired):
+                return False, f"{step} took longer than {release.SECONDS:g} s."
             raise
     if process.returncode != 0:
         return False, release.refusal(f"{step} said", process.returncode, err)
     return True, out.decode(errors="replace")
-
-
-def _end(process: _Started) -> None:
-    """process, the tree under it and their groups killed, while process has not been reaped."""
-    from claude_vm import proc
-
-    if process.returncode is None:
-        proc.end(process.pid)
-
-
-def _raised(signum: int, frame: FrameType | None) -> None:
-    raise Signalled(signum)
-
-
-def _die_of(signum: int) -> None:
-    """The process ended by signum at its default, as a run is: for SIGQUIT with no core."""
-    for stream in (sys.stdout, sys.stderr):
-        with contextlib.suppress(OSError, ValueError):
-            stream.flush()
-    if signum == signal.SIGQUIT:
-        import resource
-
-        with contextlib.suppress(ValueError, OSError):
-            resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
-    signal.signal(signum, signal.SIG_DFL)
-    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signum})
-    os.kill(os.getpid(), signum)

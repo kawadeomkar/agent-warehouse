@@ -239,11 +239,12 @@ beside it, so that a run killed at any step before leaves the release before run
 before (a Ctrl-C during a kept release's check, or while an older release is asked what it reads, among them: the
 cancel is read again just before the launcher and the switch) ends `cancelled`, nothing switched; a sentence that
 cannot be printed after the switch fails nothing. The switch is what the run is for (`Context.done`, 16.8): a Ctrl-C
-after it, during step 6 below among them, stops what is left and the run ends `done`, the release installed, saying in
-one sentence that `uv python upgrade` was stopped and the interpreter is as it was. The release before is kept, and the
+after it, once or twice, during step 6 below among them, stops what is left and leaves the run `done`, and where step 6
+was cut short one sentence says that the switch stands, as does whatever `uv python upgrade` had done by then; a SIGTERM,
+a SIGHUP or a SIGQUIT after it is recorded `cancelled`, with the release installed. The release before is kept, and the
 run names it with the line that goes back to it, `aw install --version` of its tag, the printer's; after a first
 install, `--from`'s, the line is the installed program's (`aw` its first word) and the sentence names that program's
-launcher, since the clone's refuses `--version`; nothing removes a release's folder yet, which the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
+launcher, since the clone's refuses `--version`, or gives no line where `~/.local/bin/aw` is another's file; nothing removes a release's folder yet, which the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
 `PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a release brought. The
 trust in a release tree's `.git/config` rests on git having written it: this run's own `git clone`, and for a first
 install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
@@ -254,7 +255,7 @@ the clone's `release_signers`, and records the clone's `origin` as the repositor
 is left a checkout. An `origin` that names a user or a password (an SSH address's user alone excepted) is refused, in a
 sentence that does not say it, since `release.json` and the run's log would keep it; and where `current` names a release
 no older than the clone's, it is refused, and the sentence names the installed program's launcher, `~/.local/bin/aw`,
-and `aw install --version` of it, which goes back. The sentences that say to run a first install again name `install
+and `aw install --version` of it, which goes back (neither, where another's file is there). The sentences that say to run a first install again name `install
 --from .`. `--from` names the tree of the `aw` that runs and no other, takes no `--version`, `--lock`, `--newer` or
 `--rollback`, and is refused to the installed program, as `--lock` is, a checkout's. **Step 6, the interpreter:** an
 install that ends done, a first install, an update, a release kept or `--version`'s, and one with nothing newer to
@@ -273,7 +274,8 @@ answers while a run holds the fleet; its three children (`git ls-remote`, `uv py
 started by `children.start_read` (16.8), unmarked, each in a session of its own on `/dev/null` with the signals at their
 defaults, so that a question one asks at the terminal fails at once in its own words; each is waited for within
 `release.py`'s 60 s, and its tree ended where it does not end in time, at a Ctrl-C, which exits 130, and at a SIGTERM, a
-SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, as a run does
+SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, as a run does; the first of them alone
+is taken, so that the second hangup a closed window sends does not stop the end the first began
 (`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
 tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
 there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
