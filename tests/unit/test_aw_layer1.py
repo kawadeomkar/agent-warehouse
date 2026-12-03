@@ -12,10 +12,12 @@ caller's ANSIBLE_*, PYTHON* and an exported stdout callback never reach the chil
 and the engine's own; a target that is no machine's, a first use's, one with no key filed, an inventory name that is not
 an identity, and every other value that is not one are refused before anything is written or started; SIGINT to the
 child's group ends it, and proc.end leaves nothing of it; a call cancelled ends the child with its tree; a SIGKILL of
-the child alone ends, once the grace is over, what it left running, its detached task worker among it; and the host's
-ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's known-hosts file,
-which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The rules with a test of
-their own: the argument list never holds key=value after -e, and no product code passes the test-only connection.
+the child alone as its task begins ends, once the grace is over, every process that carries the child's mark, its
+detached task worker among it, or says that something may still run where this system shows no environment; and the
+host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's known-hosts
+file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The rules with a
+test of their own: the argument list never holds key=value after -e, and no product code passes the test-only
+connection.
 """
 
 from __future__ import annotations
@@ -758,11 +760,8 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
     assert children.live(made) == []
 
 
-def test_a_sigkill_of_the_child_alone_ends_what_it_left_running_once_the_grace_is_over(
-    made, root, tmp_path, monkeypatch
-) -> None:
-    # F3's finding 2 (review 259's 2): the task's worker, under PID 1 once the child is gone, holds the events pipe.
-    monkeypatch.setattr(layer1, "KEPT_EVERY", 0.05)
+def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_mark(made, root, tmp_path, monkeypatch):
+    # F3's finding 2, review 262's 1: the kill lands as the task's worker begins, which no tree read before saw.
     monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
     alpha = _alpha(root)
     play = _play(tmp_path, _waiting(alpha))
@@ -775,7 +774,6 @@ def test_a_sigkill_of_the_child_alone_ends_what_it_left_running_once_the_grace_i
             await _begun(alpha, running)
             process = held["process"]
             remembered.update(proc.snapshot(process.pid))
-            await asyncio.sleep(10 * layer1.KEPT_EVERY)
             os.kill(process.pid, signal.SIGKILL)
             done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
             assert running in done, f"a SIGKILL of the child did not end the call within {ENDS_WITHIN} s"
@@ -785,7 +783,11 @@ def test_a_sigkill_of_the_child_alone_ends_what_it_left_running_once_the_grace_i
 
     remembered, ended, left = asyncio.run(scenario())
     assert ended.status == -signal.SIGKILL and len(remembered) >= 2, remembered
-    assert ended.left and left == [], (ended.left, left)
+    if not os.path.isfile(proc.ENVIRON.format(pid="self")):
+        # A system that shows no process's environment says what may still run, and the test ends it.
+        assert ended.running and ended.left == (), ended
+    else:
+        assert ended.left and not ended.running and left == [], (ended, left)
     assert children.live(made) == []
 
 

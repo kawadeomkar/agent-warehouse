@@ -608,7 +608,8 @@ another takes it again from `targets`. Only
 a Proxmox VM takes the hop. Before anything connects, each machine's own `ssh` is asked with its whole line and no
 configuration file which proxy it takes, and any other than the route's is refused (`held`): every machine first, then
 the hop's login, then the forward. Where any takes the hop, its login is made, once a run (one that fails is kept as the run's stop, as a forward's
-verdict is), then one forward of its own
+verdict is: a hop that cannot be used stops the run, and every later VM of it fails, a VM given a jump of its own
+included, as the login at the run's start and a forward's verdict stop it), then one forward of its own
 to the first of them by name (`Connections.forward`): a host that refuses to forward there, or an `ssh` that cannot use
 it as a hop, stops the run, its sentence naming the account `host.yml`'s `jump` gives, and every later `targets` of the
 run raises it again, as does one that waited on that forward, so a step that caught it for one machine, or reaches its
@@ -651,7 +652,8 @@ see is the runner's to refuse.
 named, the default VM where none is (`vm_default_name`), side by side, under each VM's lock (C7's `machines`), each VM
 the body of a run over several machines (`runs/fleet_run.py`'s `each`, 16.8), at most `run_forks` at once
 (`fleet.forks`): a VM that fails fails alone, the others go on, and the run exits 2 while any failed; one that
-begins once the route kept a stop (`Route.stopped`) fails at once, before its clone; `aw
+begins once the route kept a stop (`Route.stopped`) fails at once, and one that waited for `nextid` meanwhile fails
+there, before `next_id` and its clone; `aw
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
 it names no machine; `--only configure` is `configure.py`'s (below), `--only ssh-config` `aliases.py`'s (below: under
 the fleet's lock where it names no VM, each VM's where it does), and a bare `deploy` the whole chain (below); `--check`
