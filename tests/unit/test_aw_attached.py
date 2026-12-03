@@ -2310,6 +2310,28 @@ def test_end_under_ends_what_was_remembered_by_its_start_and_never_another_at_it
         bystander.wait()
 
 
+def test_end_under_with_nothing_remembered_reads_the_table_before_it_signals_anything(tmp_path) -> None:
+    # Review 248, 2: the middle of the tree ended first would send its grandchild, in a session of its own, to PID 1,
+    # where a table read after it finds it under nothing. Read first, the whole tree is ended with no snapshot.
+    pids = tmp_path / "pids"
+    root = subprocess.Popen([sys.executable, "-I", "-c", NESTS, HOLDS, str(pids)], process_group=0)
+    found: list[int] = []
+    try:
+        _until(lambda: pids.is_file() and len(pids.read_text().split()) == 2, "the pids written")
+        found = [int(each) for each in pids.read_text().split()]
+        middle, grandchild = found
+        assert os.getsid(grandchild) == grandchild != os.getsid(middle)
+        assert sorted(proc.end_under(root.pid)) == sorted(found)
+        _until(lambda: _ended(middle) and _ended(grandchild), "the middle and its grandchild ended")
+        found = []
+        assert root.poll() is None
+    finally:
+        for each in found:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(each, signal.SIGKILL)
+        harness._end(root)
+
+
 # A child that starts two of its own: one in a session of its own that starts NESTS's shape under it, as a child meant
 # to outlive its run may start its own, and a sleeper in its group; their two pids to the last file named.
 SPLITS = (

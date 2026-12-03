@@ -60,12 +60,28 @@ def loads(text):
 def end_all() -> None:
     """Every connection still open ended, and none made after: a run that is over waits for none of them. One being
     started meanwhile is waited for and ended with the rest, so that a run about to end at once (os._exit, which runs
-    no thread's finally) leaves none to run on by itself."""
+    no thread's finally) leaves none to run on by itself. The interrupts are held off meanwhile (proc.py's hold), so
+    that a second Ctrl-C never leaves the lock held for the end after it."""
+    from .. import proc
+
+    proc._held_off(_ended)
+
+
+def _ended() -> list[int]:
     with _children_lock:
         _over.set()
-        for process in _children:
-            if process.poll() is None:
-                process.kill()
+        return _killed()
+
+
+def _killed() -> list[int]:
+    """Each connection still running killed: the pids. A loop of its own, never in _ended's with, whose back edge
+    CPython 3.14 can leave outside the with's exception table (tests/unit/test_aw_back_edges.py)."""
+    killed = []
+    for process in _children:
+        if process.poll() is None:
+            process.kill()
+            killed.append(process.pid)
+    return killed
 
 
 def probe_script(asked: dict) -> str:

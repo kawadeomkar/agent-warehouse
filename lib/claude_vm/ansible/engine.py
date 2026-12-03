@@ -405,14 +405,20 @@ class Engine(commands.Drawn):
             return
         now = self._now()
         with self.display._lock:
-            if self.run.current is not None and self.run.current.end is None:
-                for host, entry in self.run.current.hosts.items():
-                    if entry[1] is None:
-                        self.run.current.host_end(host, "stopped", now)
-            state = self.run.dump(now, self.records, self.failed_hosts, stopped=True)
+            state = self._stopped(now)
         with contextlib.suppress(OSError):
             commands.save_state(self.state_path, state)
         self.saved = True
+
+    def _stopped(self, now):
+        """The run's state, its hosts still running said stopped. Each loop under Display's lock is in a method of its
+        own, never in the with, whose back edge CPython 3.14 can leave outside the with's exception table: a Ctrl-C
+        there would leave the lock held (tests/unit/test_aw_back_edges.py)."""
+        if self.run.current is not None and self.run.current.end is None:
+            for host, entry in self.run.current.hosts.items():
+                if entry[1] is None:
+                    self.run.current.host_end(host, "stopped", now)
+        return self.run.dump(now, self.records, self.failed_hosts, stopped=True)
 
     def _stopped_title(self):
         # A part that saved its state is no stopped run: the next part, or the run's end, goes on with the title.
@@ -489,28 +495,7 @@ class Engine(commands.Drawn):
         # The VM's ID and address as proxmox_vm sets them, and only then: a task on the VM could set any fact.
         vm_facts = facts if role_of(result.task) == "proxmox_vm" else {}
         with self.display._lock:
-            for name in VM_FACTS:
-                if name in vm_facts:
-                    value = vm_facts[name]
-                    self.run.fact(host, name, plain_text(str(value)) if name == "proxmox_vm_address" else value)
-            # The declared outcomes' facts: only whether each holds is kept.
-            for name in self._facts & set(facts):
-                self.run.outcome(host, name, facts[name])
-            # A stage's info: the VMs a fact names, each held to a VM name's pattern.
-            for stage, fact in self._infos.items():
-                if fact in facts:
-                    self.run.info(stage, self._names(facts[fact]))
-            # A stage's checks, as its playbook records each: only whether it passed, and its text as plain text.
-            for stage, fact in self._checklists.items():
-                checks = facts.get(fact)
-                if isinstance(checks, list):
-                    items = [
-                        (bool(check.get("ok")), "skipped" in check, plain_text(str(check.get("text", ""))))
-                        for check in checks
-                        if isinstance(check, dict)
-                    ]
-                    self.run.checklist(stage, items)
-            self._discovered(result)
+            self._landed(result, host, facts, vm_facts)
         if result.task.action in STATS_ACTIONS:
             self._records(result)
         # A browser block, drawn by the callback, to the screen: where the route would send it to the log alone.
@@ -521,6 +506,31 @@ class Engine(commands.Drawn):
         if result.task.action in DEBUG_ACTIONS and "results" not in result.result:
             self._report(result)
         return True
+
+    def _landed(self, result, host, facts, vm_facts):
+        """A task's facts kept for the run, under Display's lock: in a method of its own (_stopped says why)."""
+        for name in VM_FACTS:
+            if name in vm_facts:
+                value = vm_facts[name]
+                self.run.fact(host, name, plain_text(str(value)) if name == "proxmox_vm_address" else value)
+        # The declared outcomes' facts: only whether each holds is kept.
+        for name in self._facts & set(facts):
+            self.run.outcome(host, name, facts[name])
+        # A stage's info: the VMs a fact names, each held to a VM name's pattern.
+        for stage, fact in self._infos.items():
+            if fact in facts:
+                self.run.info(stage, self._names(facts[fact]))
+        # A stage's checks, as its playbook records each: only whether it passed, and its text as plain text.
+        for stage, fact in self._checklists.items():
+            checks = facts.get(fact)
+            if isinstance(checks, list):
+                items = [
+                    (bool(check.get("ok")), "skipped" in check, plain_text(str(check.get("text", ""))))
+                    for check in checks
+                    if isinstance(check, dict)
+                ]
+                self.run.checklist(stage, items)
+        self._discovered(result)
 
     def item_ok(self, result):
         if result.task.action in DEBUG_ACTIONS:
@@ -573,12 +583,16 @@ class Engine(commands.Drawn):
         not repeated in the summary."""
         data = (result.result.get("ansible_stats") or {}).get("data") or {}
         with self.display._lock:
-            task = self.run.find(result.task._uuid)
-            for stat in steps.NEXT_STATS:
-                for vm, matters in (data.get(stat) or {}).items() if isinstance(data.get(stat), dict) else ():
-                    for matter, line in matters.items() if isinstance(matters, dict) else ():
-                        if isinstance(line, str):
-                            self.run.record(str(vm), str(matter), plain_text(line), task=task)
+            self._recorded(result, data)
+
+    def _recorded(self, result, data):
+        """A report's records kept for the run, under Display's lock: in a method of its own (_stopped says why)."""
+        task = self.run.find(result.task._uuid)
+        for stat in steps.NEXT_STATS:
+            for vm, matters in (data.get(stat) or {}).items() if isinstance(data.get(stat), dict) else ():
+                for matter, line in matters.items() if isinstance(matters, dict) else ():
+                    if isinstance(line, str):
+                        self.run.record(str(vm), str(matter), plain_text(line), task=task)
 
     def _report(self, result):
         """A debug message, a report: whole above the region, each of its lines kept as a line and wrapped under
