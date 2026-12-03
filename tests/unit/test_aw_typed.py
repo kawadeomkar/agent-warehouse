@@ -10,6 +10,7 @@ import signal
 import threading
 
 import raises
+from aw_kit import RETURNED_FIRST, ctrl_c_as_the_read_begins
 
 from claude_vm.tui import typed
 
@@ -70,3 +71,16 @@ def test_a_raise_anywhere_in_the_read_leaves_no_descriptor_open_and_the_wakeup_a
         if wakeup != found or _open() != before:
             left.append((call.where, wakeup, sorted(set(_open()) - set(before))))
     assert calls > 3 and left == [], left
+
+
+def test_the_kit_sends_no_ctrl_c_to_a_read_that_has_returned() -> None:
+    """Review 253's 3: the kit's Ctrl-C, sent 0.05 s after the question's wait is called, reached a read that had
+    returned by then, raising out of the kit itself or passing a case that never waited. A read whose line is there
+    before it returns at once and is sent none, its Ctrl-C held back up to a second so no stall reaches it."""
+    read, written = os.pipe()
+    try:
+        os.write(written, b"y\n")
+        assert ctrl_c_as_the_read_begins(lambda _stdin: typed.line(read), after=1) == (b"y\n", RETURNED_FIRST)
+    finally:
+        os.close(read)
+        os.close(written)

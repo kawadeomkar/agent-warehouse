@@ -44,8 +44,9 @@ syntax tree for one):
   record, for the tests of what a write sends: the one place outside pve/ownership.py's Member.read that marks a
   Member read (tests/unit/test_aw_ownership.py's scan names it); every other test owns through a read.
 - `ctrl_c_as_the_read_begins(read)`: read(stdin) called in the test's own thread, its standard input a pseudo-terminal
-  of its own, with a Ctrl-C due once its wait is called that nothing interrupts the wait for: what it came to, and
-  whether a typed Enter was needed to end it, for each question of a verb that is no run (runs/ask.py's answer).
+  of its own, with a Ctrl-C due once the question's own wait is called that nothing interrupts the wait for: what it
+  came to, and whether a typed Enter was needed to end it (`RETURNED_FIRST` where the read returned before the Ctrl-C
+  was due, and none was sent), for each question of a verb that is no run (tui/typed.py's read).
 
 docs/architecture/testing.md §11.1 says how the suite holds them.
 """
@@ -66,6 +67,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO
@@ -839,33 +841,50 @@ def owned_as_recorded(config):
     return ownership.owned(member)
 
 
-def ctrl_c_as_the_read_begins(read: Callable[[IO[str]], object]) -> tuple[object, bool]:
+# What ctrl_c_as_the_read_begins says of a read that returned before its Ctrl-C was due.
+RETURNED_FIRST = "returned before the Ctrl-C was due"
+
+
+def ctrl_c_as_the_read_begins(read: Callable[[IO[str]], object], after: float = 0.05) -> tuple[object, bool | str]:
     """read(stdin) with stdin (sys.stdin too) a pseudo-terminal's, a SIGINT at Python's own handler sent to another
-    thread once read's wait is called, so that it is due and nothing interrupts the wait, as where a person's Ctrl-C
-    came between Python's last look for a signal and the read: what read returned, or KeyboardInterrupt where it raised
-    one, and whether it waited for a line, an Enter typed after 5 s (review/code/C53.md 1, card C55)."""
+    thread `after` s once the question's own wait is called (tui/typed.py's select, or stdin's readline), so that it is
+    due and nothing interrupts the wait (review/code/C53.md 1, C54-C55.md 1 and 3): what read returned, or
+    KeyboardInterrupt, and whether it waited for an Enter typed after 5 s; RETURNED_FIRST where none was sent."""
     import select
 
-    called, ended = threading.Event(), threading.Event()
-    typed: list[bool] = []
-    master, slave = os.openpty()
+    from claude_vm.tui import typed as tui_typed
 
-    def hook(_frame: object, event: str, arg: object) -> None:
-        if event == "c_call" and (arg in (select.select, os.read) or getattr(arg, "__name__", "") == "readline"):
+    called, ended, turn = threading.Event(), threading.Event(), threading.Lock()
+    sent: list[bool] = []
+    entered: list[bool] = []
+    master, slave = os.openpty()
+    streams: list[IO[str]] = []
+
+    def hook(frame: types.FrameType, event: str, arg: object) -> None:
+        if event != "c_call":
+            return
+        if (arg is select.select and frame.f_code is tui_typed.line.__code__) or (
+            getattr(arg, "__name__", "") == "readline" and any(getattr(arg, "__self__", None) is s for s in streams)
+        ):
             called.set()
 
     def interrupt_once_called() -> None:
-        if not called.wait(10) or ended.is_set():
+        if not called.wait(10):
             return
-        time.sleep(0.05)
-        signal.pthread_kill(threading.get_ident(), signal.SIGINT)
+        ended.wait(after)
+        with turn:
+            if ended.is_set():
+                return
+            sent.append(True)
+            signal.pthread_kill(threading.get_ident(), signal.SIGINT)
         if not ended.wait(5):
-            typed.append(True)
+            entered.append(True)
             os.write(master, b"\n")
 
     got: object = None
     try:
         with open(slave, encoding="utf-8") as stdin:
+            streams.append(stdin)
             found, given = signal.signal(signal.SIGINT, signal.default_int_handler), sys.stdin
             helper = threading.Thread(target=interrupt_once_called)
             helper.start()
@@ -876,13 +895,16 @@ def ctrl_c_as_the_read_begins(read: Callable[[IO[str]], object]) -> tuple[object
                     got = read(stdin)
                 finally:
                     sys.setprofile(None)
+                    with turn:
+                        ended.set()
             except KeyboardInterrupt:
                 got = KeyboardInterrupt
             finally:
                 ended.set()
-                helper.join()
+                called.set()
                 sys.stdin = given
                 signal.signal(signal.SIGINT, found)
+                helper.join()
     finally:
         os.close(master)
-    return got, typed == [True]
+    return got, (entered == [True]) if sent else RETURNED_FIRST
