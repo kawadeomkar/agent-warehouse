@@ -99,6 +99,12 @@ class Step[S](Protocol):
 type AnyStep = Step[Any]
 
 
+def held[S](one: Step[S]) -> AnyStep:
+    """one, for a list of steps: a step whose probe returns a state its own apply or difference does not take fails
+    the type check here."""
+    return one
+
+
 @dataclasses.dataclass(frozen=True)
 class Context:
     """One machine's in one run: see the module's docstring. stage, the run's stage the steps' events belong to, or

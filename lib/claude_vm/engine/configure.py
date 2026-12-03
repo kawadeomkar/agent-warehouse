@@ -211,13 +211,18 @@ def layer_2(part: str) -> tuple[steps.AnyStep, ...]:
     """The steps of a part of layer 2, in the order they run: Claude Code's install, its settings and Remote Control;
     gh's sign-in and the clones; Tailscale's join."""
     from ..guest.layer2 import claude_install, claude_settings, clones, github, remote_control, tailscale
+    from ..guest.layer2.step import held
 
     if part == "claude_code":
-        return (claude_install.ClaudeInstall(), claude_settings.ClaudeSettings(), remote_control.RemoteControl())
+        return (
+            held(claude_install.ClaudeInstall()),
+            held(claude_settings.ClaudeSettings()),
+            held(remote_control.RemoteControl()),
+        )
     if part == "github_projects":
-        return (github.GitHubAuth(), clones.Clones())
+        return (held(github.GitHubAuth()), held(clones.Clones()))
     if part == TAILSCALE:
-        return (tailscale.VpnJoin(),)
+        return (held(tailscale.VpnJoin()),)
     raise ValueError(f"{part} is no part of layer 2's: one of {', '.join(LAYER_2)}")
 
 

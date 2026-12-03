@@ -65,8 +65,9 @@ class Steps:
 def build_steps() -> Steps:
     """The steps of an image: the system play's image entries of common and dev_tools, then Claude Code's install."""
     from claude_vm.guest.layer2 import claude_install
+    from claude_vm.guest.layer2.step import held
 
-    return Steps(system.PLAY, (TAG,), PARTS, (claude_install.ClaudeInstall(),))
+    return Steps(system.PLAY, (TAG,), PARTS, (held(claude_install.ClaudeInstall()),))
 
 
 def _document(settings: Mapping[str, Value]) -> dict[str, object]:
