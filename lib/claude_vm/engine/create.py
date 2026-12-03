@@ -500,6 +500,9 @@ class Making:
                         await self.call(self.ctx.job.cloning, self.name, vmid=newid, node=node, source=template_id)
                     except (OSError, jobs.Gone) as error:
                         raise Failed(said(UNRECORDED, {"name": self.name, "why": one_line(str(error), 200)})) from None
+                    if self.route.stopped:
+                        await self._uncloned(newid)
+                        raise Failed(f"{self.name}: {self.route.stopped}")
                     try:
                         task = await self.call(
                             client.clone,
@@ -836,7 +839,7 @@ class Making:
             except layer1.Refused as refused:
                 raise Failed(one_line(str(refused), None)) from None
         else:
-            first = self.route.first_use(base)
+            first = await self.route.first_use(base)
             if first.first_use:
                 end = time.monotonic() + SSHD
                 while True:

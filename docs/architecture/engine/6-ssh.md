@@ -229,10 +229,11 @@ machine takes no shared connection, `ensure` opens nothing for it, and the run s
 the Proxmox host's own `Target` from such a home, whose connections log in alone too (`UNSHARED` names both). Three
 rules hold every master. A machine's master is opened only by `ensure`, which starts it with `children.MASTER`, the one
 kind of child that carries no job's marker and is entered in no registry, in a session of its own. The hop's master is
-`route.py`'s: `ensure_hop` opens it with the engine's own environment, and so may any connection through the hop whose
-`ProxyCommand` finds none live - a bounded child, a first use, a forward - since that `ProxyCommand` carries
-`ControlMaster=auto`, and such a master carries that child's job's marker, so nothing may tell a master from a run's
-child by the marker alone. No run ever ends a master, the hop's or a machine's: it ends by itself, `ControlPersist`
+`route.py`'s, opened by `ensure_hop` alone, with the engine's own environment: a machine's `ProxyCommand` carries
+`ControlMaster=no`, so it rides the hop's master where one lives and otherwise logs in to the hop alone, never as a
+master, which would carry its child's marks and be ended with them (`tests/unit/test_route.py`). So `Route.first_use`
+makes sure of the master (`Route.ready`) before a VM's first connection, which may come after a long boot. No run ever
+ends a master, the hop's or a machine's: it ends by itself, `ControlPersist`
 after its last client (`60s` for a machine, today's), and two runs never ride one machine's master at once, since each
 holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
 `route.hop_stop`, for the hop. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
@@ -283,9 +284,8 @@ gave (`routed_as`) and what it decided that from (`routed_from`), the one place 
 `held(target, settled)` asks the
 machine's own `ssh` which proxy its whole line takes (`route.ssh_shown`, `-G -F /dev/null`) and refuses any other
 (`route.vm_route_refusal`) before anything connects; a jump only the person's configuration gives is the one the line
-cannot outrank. `ensure_hop(settled)` is `route.hop_held`, the one place the engine opens the hop's master itself, only
-where the settled route goes through the host; a machine's `ProxyCommand` through the hop may open it too
-(`ControlMaster=auto`), so neither is ever opened where the route is `direct`; and while that open runs a run remembers
+cannot outrank. `ensure_hop(settled)` is `route.hop_held`, the one place the engine opens the hop's master, only where
+the settled route goes through the host; and while that open runs a run remembers
 nothing of its tree (`children.opening`), as for a machine's; a hop that cannot be used raises `Unusable` with
 `route.login_said`'s sentence in the new engine's names (the key this computer's `ssh_identity_file`), so the run stops
 and nothing dials a machine. `ensure(job,

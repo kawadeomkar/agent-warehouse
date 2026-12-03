@@ -37,7 +37,8 @@ where the caller's environment has them, `ANSIBLE_CONFIG` naming the generated c
 switch at `ignore` (Ansible hands an untrusted template back as its text and never renders it; `error` would fail
 every task that reads a machine's output holding `{{`, for no protection more), the number of the events pipe's
 descriptor (`EVENTS_VARIABLE`), `ANSIBLE_VERBOSITY` only for a run
-given `-v`, the socket the run answers a secret on (`SECRETS_VARIABLE`) only for a run given `become`, and the job's
+given `-v`, the socket the run answers a secret on (`SECRETS_VARIABLE`) only for a run given `become`, the child's own
+mark (`CHILD_MARKER`, a random value), by which what it leaves running is found and ended, and the job's
 marker, which children.start adds. A run given the become password (`become`, F24) names it in the inventory as the
 lookup `ASKED`, for `ansible_become_password` and `common_user_password` alike, and answers the lookup on a socket of
 its own directory, or of a short folder of its own where that path is too long for a socket (`_short`), while the child
@@ -59,7 +60,7 @@ run opened) struck from it. A listener that fails while the child runs ends the 
 child prints on its standard output and error - with the product's callback, Ansible's own words alone: a warning, an
 error before a play starts - goes to a file of its own, never the terminal, and its last `MOST` bytes from a line's
 start come back, struck and plain the same way, with the exit status and the counts the events gave (`Ended`). However
-the call ends, nothing it started is left: a child still running when it ends is ended with its tree (claude_vm.proc).
+the call ends, a child still running is ended with its tree (claude_vm.proc), and so is what carries its mark.
 
 Only tests pass `test_connection`: the host variables of a test-only connection, `local` for a play of one task on a
 stand-in machine (tests/unit/aw_machine.py's `layer1_host`) and `community.docker.docker` for a Molecule container,
@@ -188,6 +189,16 @@ VERBOSITY_VARIABLE = "ANSIBLE_VERBOSITY"
 MOST = 64 * 1024
 EVENTS_GRACE = 1.0
 CHILD_MARKER = "AGENT_WAREHOUSE_LAYER1"
+# §16.10
+ENDS = 20
+LEFT_ENDED = (
+    "{name}: layer 1's child left processes running on this computer once it had ended: those that carried its mark"
+    " were ended."
+)
+LEFT_RUNNING = (
+    "{name}: something layer 1's child started may still run on this computer: not all it left running once it had"
+    " ended was found and ended."
+)
 
 # The test-only connections, and the host variables a test's connection may give: its kind, where it reaches, the
 # interpreter there, the module's folder there, and become with the stand-in's own sudo.
@@ -235,9 +246,8 @@ class NoKey(Refused):
 class Ended:
     """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes it printed, from a
     line's start, secrets struck and made plain (said: Ansible's words, a machine's data, said line by line, one_line);
-    the counts its events gave (guest/events.py's Counts); left, the pids that carried its mark, ended where the events
-    pipe was still held after the grace (_left); and running, where it was held a grace after that too: something it
-    started may still run here."""
+    the counts its events gave (guest/events.py's Counts); left, the pids ended where the events pipe was still held
+    after the grace; and running, whether something it started may still run here (_left). The run reported both."""
 
     status: int
     said: str
@@ -604,24 +614,34 @@ async def _serve(path: Path, declared: Mapping[str, Secret]):
     return server
 
 
-async def _left(heeding: asyncio.Future[events.Counts], mark: str) -> tuple[tuple[int, ...], bool]:
-    """Where the events pipe is still held after the grace, the child gone: every process that carries the child's mark
-    ended (proc.carrying, proc.end_left), and whether the pipe is still held a grace after, so something may still run
-    that this system could not find. The pids ended, and that."""
-    import asyncio
-
+def _end_marked(mark: str) -> tuple[tuple[int, ...], bool]:
+    """What carries the child's mark ended (proc.carrying, proc.end_left) and read again, ENDS ends at most, until a
+    read finds none: the pids ended, and whether something may still run, where no read after the last end said none."""
     from claude_vm import proc
 
-    try:
-        found = await asyncio.to_thread(proc.carrying, CHILD_MARKER, mark)
-    except proc.Blind:
-        found = None
-    ended = tuple(await asyncio.to_thread(proc.end_left, found)) if found else ()
+    ended: list[int] = []
+    for _ in range(ENDS):
+        try:
+            found = proc.carrying(CHILD_MARKER, mark)
+        except proc.Blind:
+            found = None
+        if not found:
+            return tuple(ended), found is None and bool(ended)
+        ended += [each for each in proc.end_left(found) if each not in ended]
+    return tuple(ended), True
+
+
+async def _left(heeding: asyncio.Future[events.Counts], mark: str) -> tuple[tuple[int, ...], bool]:
+    """Where the events pipe is still held after the grace, the child gone: what carries its mark ended (_end_marked),
+    and whether something may still run, the pipe held a grace after that too. The pids ended, and that."""
+    import asyncio
+
+    ended, running = await asyncio.to_thread(_end_marked, mark)
     try:
         await asyncio.wait_for(asyncio.shield(heeding), EVENTS_GRACE)
     except TimeoutError:
         return ended, True
-    return ended, False
+    return ended, running
 
 
 def _said(printed: IO[bytes], heard: events.Heard) -> str:
@@ -792,6 +812,7 @@ async def _child(
     loop = asyncio.get_running_loop()
     reading, writing = os.pipe()
     pipe = process = transport = server = folder = None
+    returned = False
     mark = os.urandom(8).hex()
     asking = directory / f"{SOCKET_PREFIX}{os.urandom(8).hex()}{SOCKET_SUFFIX}"
     tasks: list[asyncio.Future[events.Counts] | asyncio.Future[int]] = []
@@ -840,6 +861,12 @@ async def _child(
                 remains, running = await _left(heeding, mark)
             status = process.returncode
             assert status is not None
+            if remains or running:
+                from claude_vm.engine import report
+
+                text = (LEFT_RUNNING if running else LEFT_ENDED).format(name=name)
+                report.say(job, str(machine.identity), "configure", text, "")
+            returned = True
             return Ended(status, _said(printed, heard), heard.counts, remains, running), heard
     finally:
         # The pipe's reading and the wait for the child, where the call ends before them.
@@ -849,8 +876,11 @@ async def _child(
         if unfinished:
             await asyncio.wait(unfinished)
         # However the call ends - cancelled, started raising - nothing the child started is left running.
-        if process is not None and process.returncode is None:
-            proc.end(process.pid)
+        if process is not None and not returned:
+            if process.returncode is None:
+                proc.end(process.pid)
+            # test: tests/unit/test_aw_layer1.py::test_a_call_cancelled_once_its_child_was_killed_ends_what_it_left
+            _end_marked(mark)
             await process.wait()
         if transport is not None:
             transport.close()
