@@ -58,6 +58,7 @@ from test_aw_create import FIRST, SECOND, Made, _making, _ok, _open
 from test_aw_create import _ends as _job_ends
 from test_aw_routes import _set
 
+from claude_vm import route
 from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
@@ -814,7 +815,7 @@ def hopped(monkeypatch, tmp_path, made, engine_guard) -> Swapped:
 
 
 def test_a_configure_through_a_stand_in_hop_reaches_the_vm_only_through_it_and_a_refused_hop_stops_before_it(
-    made, job, heard, hopped, short
+    made, job, heard, hopped, short, monkeypatch
 ) -> None:
     [(vmid, machine)] = _provisioned(made, "delta").values()
     pve = made.machines[0]
@@ -826,8 +827,22 @@ def test_a_configure_through_a_stand_in_hop_reaches_the_vm_only_through_it_and_a
         _configured(("delta",), configure.Plan.read("common"), job, short)
     assert len(machine.calls()) == calls and hopped.calls == []
     hop_modes(pve, login="open")
+    opened = [call["outcome"] for call in pve.calls()].count("a master, opened")
+    # Review 270's finding 3: a killed master's socket file, left as each step begins, is cleared before that step's
+    # first connection, whose ProxyCommand would say it refused.
+    control = short / ".ansible" / "cp"
+    socket = Path(route.hop_settings(user="root", host=LOOPBACK, port=22, control_dir=str(control))["socket"])
+    step = configure.Configuring.step
+
+    def stale(self, key: str, *given) -> None:
+        if key in ("reach", "system") and not given:
+            socket.write_text("stale")
+        step(self, key, *given)
+
+    monkeypatch.setattr(configure.Configuring, "step", stale)
     [done] = _configured(("delta",), configure.Plan.read("common"), job, short)
     assert done.outcome == "succeeded", _ends(heard)
+    assert [call["outcome"] for call in pve.calls()].count("a master, opened") == opened + 3
     assert (machine.home / TOUCHED.format(part="common")).is_file()
     # The frame's connections and layer 1's own all rode the hop to the VM's address; nothing dialled it from here.
     words = [call["argv"] for call in machine.calls()[calls:] if call["outcome"] == "ran"]

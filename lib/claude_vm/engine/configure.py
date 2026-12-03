@@ -592,12 +592,13 @@ class Configuring:
     # ------------------------------------------------------------ step 3: reached ----
 
     async def _reach(self) -> runner.Target:
-        """The VM's Target, from the route, its master made sure of and `true` answered over it."""
+        """The VM's Target, from the route, the hop's master and its own made sure of and `true` answered over it."""
         import asyncio
         import time
 
         self.step("reach")
         [reached] = await self.route.targets([self.target])
+        await self.route.ready()
         end = time.monotonic() + SSHD
         while True:
             master = await self.route.ensure(reached)
@@ -644,13 +645,15 @@ class Configuring:
     async def _play[T](
         self, child: Callable[..., Awaitable[T]], reached: runner.Target, parts: tuple[str, ...], key: str
     ) -> T:
-        """What child, layer 1's run or its check, returns of the system play for parts on the VM."""
+        """What child, layer 1's run or its check, returns of the system play for parts on the VM, the hop's master made
+        sure of first."""
         from ..runs import rundir
 
         document = wiring.role_variables(self.host.values, self.name, parts)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
+        await self.route.ready()
         return await child(
             self.ctx.job,
             reached,

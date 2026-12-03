@@ -458,7 +458,8 @@ def _fleet(
 
 def _hop(reached: hosts.Reached, values: Mapping[str, overrides.Value], control_dir: str) -> dict[str, object]:
     """The Proxmox host's own settings, for the hop through it where the VMs are reached through it: host.yml's address,
-    account, port and jump, and this computer's key and ssh for it."""
+    account, port and jump, and this computer's key and ssh for it; pinned, as the new engine's hop is
+    (route.hop_settings)."""
     fields = reached.fields
     return {
         "name": reached.host.name,
@@ -469,6 +470,7 @@ def _hop(reached: hosts.Reached, values: Mapping[str, overrides.Value], control_
         "ssh_executable": values["ssh_executable"].value or runner.SSH_PROGRAM,
         "control_dir": control_dir,
         "jump": fields.jump,
+        "pinned": True,
     }
 
 

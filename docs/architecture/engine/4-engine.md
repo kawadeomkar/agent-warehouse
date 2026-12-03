@@ -1049,8 +1049,8 @@ of that machine's work:
   refuses `--start` beside `--only configure`), through its Owned, its address then waited for.
 - **Reached.** Its identity's key filed in the product's known-hosts file is held first (`layer1.key_filed`): with none,
   the VM fails before any connection, with the line that files it. Its `Target` is the route's (`Route.targets`, one VM
-  a call, so that one refused fails it alone), its master made sure of (`Route.ensure`) and `true` run through the
-  runner until its `sshd` answers, for `SSHD` seconds at most.
+  a call, so that one refused fails it alone), the hop's master and its own made sure of (`Route.ready`, `Route.ensure`)
+  and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most.
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for

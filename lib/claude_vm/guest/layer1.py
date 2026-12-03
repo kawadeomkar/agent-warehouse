@@ -60,7 +60,8 @@ run opened) struck from it. A listener that fails while the child runs ends the 
 child prints on its standard output and error - with the product's callback, Ansible's own words alone: a warning, an
 error before a play starts - goes to a file of its own, never the terminal, and its last `MOST` bytes from a line's
 start come back, struck and plain the same way, with the exit status and the counts the events gave (`Ended`). However
-the call ends, a child still running is ended with its tree (claude_vm.proc), and so is what carries its mark.
+the call ends, a child still running is ended with its tree (claude_vm.proc); what carries its mark is ended too, and
+what may still run is said, unless the child ended by itself and let the events pipe go.
 
 Only tests pass `test_connection`: the host variables of a test-only connection, `local` for a play of one task on a
 stand-in machine (tests/unit/aw_machine.py's `layer1_host`) and `community.docker.docker` for a Molecule container,
@@ -246,14 +247,11 @@ class NoKey(Refused):
 class Ended:
     """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes it printed, from a
     line's start, secrets struck and made plain (said: Ansible's words, a machine's data, said line by line, one_line);
-    the counts its events gave (guest/events.py's Counts); left, the pids ended where the events pipe was still held
-    after the grace; and running, whether something it started may still run here (_left). The run reported both."""
+    and the counts its events gave (guest/events.py's Counts)."""
 
     status: int
     said: str
     counts: events.Counts
-    left: tuple[int, ...] = ()
-    running: bool = False
 
 
 # ---------------------------------------------------------------- what is held before anything starts ----
@@ -616,7 +614,7 @@ async def _serve(path: Path, declared: Mapping[str, Secret]):
 
 def _end_marked(mark: str) -> tuple[tuple[int, ...], bool]:
     """What carries the child's mark ended (proc.carrying, proc.end_left) and read again, ENDS ends at most, until a
-    read finds none: the pids ended, and whether something may still run, where no read after the last end said none."""
+    read finds none: the pids ended, and whether something may still run, where no read said none."""
     from claude_vm import proc
 
     ended: list[int] = []
@@ -626,14 +624,15 @@ def _end_marked(mark: str) -> tuple[tuple[int, ...], bool]:
         except proc.Blind:
             found = None
         if not found:
-            return tuple(ended), found is None and bool(ended)
+            return tuple(ended), found is None
         ended += [each for each in proc.end_left(found) if each not in ended]
     return tuple(ended), True
 
 
 async def _left(heeding: asyncio.Future[events.Counts], mark: str) -> tuple[tuple[int, ...], bool]:
-    """Where the events pipe is still held after the grace, the child gone: what carries its mark ended (_end_marked),
-    and whether something may still run, the pipe held a grace after that too. The pids ended, and that."""
+    """The child gone, ended by a signal or the events pipe still held after the grace: what carries its mark ended
+    (_end_marked), and whether something may still run, the pipe held a grace after that too. The pids ended, and
+    that."""
     import asyncio
 
     ended, running = await asyncio.to_thread(_end_marked, mark)
@@ -642,6 +641,12 @@ async def _left(heeding: asyncio.Future[events.Counts], mark: str) -> tuple[tupl
     except TimeoutError:
         return ended, True
     return ended, running
+
+
+def _report(job: Job, machine: runner.Target, name: str, text: str) -> None:
+    from claude_vm.engine import report
+
+    report.say(job, str(machine.identity), "configure", text.format(name=name), "")
 
 
 def _said(printed: IO[bytes], heard: events.Heard) -> str:
@@ -855,19 +860,20 @@ async def _child(
             await waiting
             remains: tuple[int, ...] = ()
             running = False
+            status = process.returncode
+            assert status is not None
+            held = False
             try:
                 await asyncio.wait_for(asyncio.shield(heeding), EVENTS_GRACE)
             except TimeoutError:
+                held = True
+            # test: tests/unit/test_aw_layer1.py::test_a_sigkill_of_the_child_ends_what_carries_its_mark
+            if held or status < 0:
                 remains, running = await _left(heeding, mark)
-            status = process.returncode
-            assert status is not None
             if remains or running:
-                from claude_vm.engine import report
-
-                text = (LEFT_RUNNING if running else LEFT_ENDED).format(name=name)
-                report.say(job, str(machine.identity), "configure", text, "")
+                _report(job, machine, name, LEFT_RUNNING if running else LEFT_ENDED)
             returned = True
-            return Ended(status, _said(printed, heard), heard.counts, remains, running), heard
+            return Ended(status, _said(printed, heard), heard.counts), heard
     finally:
         # The pipe's reading and the wait for the child, where the call ends before them.
         unfinished = [task for task in tasks if not task.done()]
@@ -880,7 +886,9 @@ async def _child(
             if process.returncode is None:
                 proc.end(process.pid)
             # test: tests/unit/test_aw_layer1.py::test_a_call_cancelled_once_its_child_was_killed_ends_what_it_left
-            _end_marked(mark)
+            if _end_marked(mark)[1]:
+                with contextlib.suppress(Exception):
+                    _report(job, machine, name, LEFT_RUNNING)
             await process.wait()
         if transport is not None:
             transport.close()

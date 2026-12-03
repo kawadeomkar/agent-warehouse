@@ -1341,7 +1341,7 @@ def _serves(dotted: str) -> bool:
 
 
 def _named(node: ast.AST, names: dict[str, str]) -> str | None:
-    """The dotted name a name or attribute stands for, its head an import or importlib.import_module of a constant."""
+    """The dotted name a name or attribute stands for, its head in names or a constant module imported by a call."""
     parts = []
     while isinstance(node, ast.Attribute):
         parts.append(node.attr)
@@ -1350,7 +1350,7 @@ def _named(node: ast.AST, names: dict[str, str]) -> str | None:
         head = names[node.id]
     elif (
         isinstance(node, ast.Call)
-        and _dotted(node.func, names) == "importlib.import_module"
+        and _dotted(node.func, names) in {"importlib.import_module", "pytest.importorskip"}
         and [type(arg) for arg in node.args] == [ast.Constant]
         and isinstance(node.args[0].value, str)
     ):
@@ -1358,6 +1358,19 @@ def _named(node: ast.AST, names: dict[str, str]) -> str | None:
     else:
         return None
     return ".".join([head, *reversed(parts)])
+
+
+def _kept(tree: ast.AST, names: dict[str, str]) -> dict[str, str]:
+    """names with each plain name an assignment keeps a module, or another dotted name, in."""
+    kept = dict(names)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            dotted = _named(node.value, kept)
+            for target in targets:
+                if dotted is not None and isinstance(target, ast.Name):
+                    kept.setdefault(target.id, dotted)
+    return kept
 
 
 def _mentions(tree: ast.AST, names: dict[str, str]) -> set[int]:
@@ -1378,7 +1391,7 @@ def _mentions(tree: ast.AST, names: dict[str, str]) -> set[int]:
 def _servers(source: str) -> list[int]:
     """The lines where source names, or imports by name, what _looks_up holds."""
     tree = ast.parse(source)
-    names = _names(tree)
+    names = _kept(tree, _names(tree))
     mentions = _mentions(tree, names)
     found = set()
     for node in ast.walk(tree):
@@ -1399,9 +1412,9 @@ def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
     (http.server.HTTPServer and its subclasses) and its functions that make one by default (wsgiref's make_server),
     where a module names one or imports one by name, so a class a helper hands on is seen at the helper's import. An
     annotation and isinstance make no server, and socketserver's own servers look nothing up. No scan sees a name built
-    at run time: getattr or import_module of a variable. The fakes a unit test starts as scripts, tests/molecule's, keep
-    their own servers: harness.FAKE_START starts them with getfqdn answering at once, and the Molecule scenarios run
-    them in Linux containers."""
+    at run time (getattr or import_module of a variable), or a module handed on but by an assignment to a plain name.
+    The fakes a unit test starts as scripts, tests/molecule's, keep their own servers: harness.FAKE_START starts them
+    with getfqdn answering at once, and the Molecule scenarios run them in Linux containers."""
     files = [path for path in repo_files("tests/unit", untracked=True) if path.suffix == ".py"]
     assert ONE_WAY in files and _servers(ONE_WAY.read_text()), "the scan sees servers.py make its servers"
     found = {
@@ -1421,6 +1434,8 @@ def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
         ('import wsgiref.simple_server as simple\nsimple.make_server("127.0.0.1", 0, app)', True),
         ("from http.server import ThreadingHTTPServer as ThreadingHTTPServer", True),
         ('import importlib\nimportlib.import_module("http.server").HTTPServer(("127.0.0.1", 0), H)', True),
+        ('import pytest\nweb = pytest.importorskip("http.server")\nweb.HTTPServer(("127.0.0.1", 0), H)', True),
+        ('import http.server\nserver: http.server.HTTPServer = http.server.HTTPServer(("127.0.0.1", 0), H)', True),
         ('import socketserver as ss\nss.TCPServer(("127.0.0.1", 0), H)', False),
         ("import http.server\ndef serve(server: http.server.HTTPServer) -> None:\n    pass", False),
         ("import http.server\ndef serve() -> http.server.HTTPServer:\n    pass", False),
