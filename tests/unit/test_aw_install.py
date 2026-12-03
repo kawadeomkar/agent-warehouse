@@ -27,6 +27,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -47,6 +48,7 @@ from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
 from claude_vm.cli import help as helps
 from claude_vm.cli import install, main, parse
 from claude_vm.cli import newer as reading
+from claude_vm.cli.before import RunWords
 from claude_vm.fleet import paths, record
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
@@ -134,7 +136,7 @@ def _uv(where: Path) -> Path:
     the words it was started with in python.started; with UV_STAND_IN_SLEEP set,
     writes its pid and sleeps first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
     stand-in of uv's folder (find, UV_STAND_IN_FIND; list, the file UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
-    says (upgrade). Its folder, for first_on_path."""
+    says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
     folder = where / "uv-bin"
     folder.mkdir()
     wrapper = f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\nexec "{sys.executable}" "$@"\n'
@@ -156,6 +158,7 @@ def _uv(where: Path) -> Path:
         '    upgrade) case "${UV_STAND_IN_UPGRADE:-}" in\n'
         '      installed) echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
         '      offline) echo "error: Failed to install cpython-3.14.9-linux-x86_64-gnu" >&2; exit 1 ;;\n'
+        f'      waits) echo "$$" > "{folder}/upgrade.pid"; sleep 60 ;;\n'
         '      *) echo "Python 3.14 is already on the latest supported patch release" >&2 ;;\n'
         "    esac ;;\n"
         "  esac\n"
@@ -543,6 +546,13 @@ def test_from_newer_and_rollback_are_refused_where_they_do_not_apply(monkeypatch
     }
     for (root, *words), sentence in cases.items():
         assert _in_process(monkeypatch, capsys, root, *words) == (EXITS["refused"], [sentence]), words
+    # The run --detach starts (--detached-run) is refused --newer, a read with nothing to detach (review 266, 7).
+    monkeypatch.setattr(install, "PROGRAM_ROOT", release)
+    assert install.installed(RunWords(detached_run=True), "installed", newer=True) == EXITS["refused"]
+    assert capsys.readouterr().err.splitlines() == [
+        "error: --newer, --detach are not taken together: --newer only reads, and --rollback goes back to the newest"
+        " release kept older than the one installed now"
+    ]
     assert _jobs() == [] and not (paths.installed()[2] / "current").exists()
     # Neither --newer nor --rollback takes a word.
     for words in (["install", "--newer=yes"], ["install", "--rollback", "v1.0.0"]):
@@ -1074,6 +1084,12 @@ def test_from_in_a_clone_of_a_later_prerelease_is_taken_as_semver_orders_them(wo
     result = _first(world, tag="v1.2.0-rc.2")
     assert result.returncode == EXITS["done"], result.stderr
     assert _current(world) == "releases/v1.2.0-rc.2"
+    # Review 266, 1: the clone's own launcher refuses --version, so the line back is the installed program's.
+    left, launcher = world.data / "releases" / "v1.2.0-rc.1", world.home / ".local" / "bin" / "aw"
+    assert (
+        f"The release before, in {left}, is kept: the installed program, {launcher}, goes back to it with aw install"
+        " --version v1.2.0-rc.1."
+    ) in result.stdout.splitlines(), result.stdout
     for newer, older in [
         ("v1.2.0-rc.2", "v1.2.0-rc.1"),
         ("v1.2.0-rc.10", "v1.2.0-rc.2"),
@@ -1346,6 +1362,127 @@ def test_a_run_cancelled_while_the_older_release_says_what_it_reads_switches_not
     assert "aw is now" not in out and "error:" not in err, (out, err)
     assert _current(world) == "releases/v1.1.0"
     assert sorted(each.read()["outcome"] for each in _jobs()) == ["cancelled", "succeeded", "succeeded"]
+
+
+def test_a_ctrl_c_during_step_6_leaves_the_install_done_and_says_what_it_cut_short(world) -> None:
+    """Review 266, 4: the switch is what the run is for (Context.done), so a Ctrl-C once uv python upgrade has written
+    its pid stops uv alone: the release stays switched to, the run ends done, and one sentence says what was cut."""
+    _installed_first(world)
+    begun = world.uv / "upgrade.pid"
+    process = subprocess.Popen(
+        [str(world.home / ".local" / "bin" / "aw"), "install"],
+        cwd=world.top,
+        env=environment(world.home, {"UV_STAND_IN_UPGRADE": "waits"}, first_on_path=(world.uv,)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        end = time.monotonic() + 120
+        while not begun.exists() or not begun.read_text().strip():
+            assert process.poll() is None and time.monotonic() < end, "step 6 never began"
+            time.sleep(0.05)
+        process.send_signal(signal.SIGINT)
+        out, err = process.communicate(timeout=120)
+    finally:
+        if process.poll() is None:
+            harness._end(process)
+    assert process.returncode == EXITS["done"], err
+    assert out.splitlines()[-1] == install.CUT_SHORT.format(python="3.14"), out
+    assert _current(world) == "releases/v1.1.0"
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
+
+
+# A read that does not end, as a git ls-remote that waits: it starts a child in a process group of its own, says both
+# pids in the file it is given, and sleeps.
+SPAWNS = r"""
+import os, subprocess, sys, time
+child = subprocess.Popen(["sleep", "300"], process_group=0)
+with open(sys.argv[1] + ".part", "w") as out:
+    out.write(f"{os.getpid()} {child.pid}")
+os.rename(sys.argv[1] + ".part", sys.argv[1])
+time.sleep(30)
+"""
+
+
+def _spawner(where: Path) -> tuple[list[str], Path]:
+    """SPAWNS' command in where, and the file it says its pids in."""
+    script = where / "spawns.py"
+    script.write_text(SPAWNS)
+    return [sys.executable, "-I", str(script), str(where / "spawned")], where / "spawned"
+
+
+def _gone(pid: int, within: float = 10) -> bool:
+    end = time.monotonic() + within
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _killed(pids: list[int]) -> None:
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def test_a_read_of_newer_s_that_does_not_end_in_time_is_ended_with_its_tree(monkeypatch, tmp_path) -> None:
+    """Review 266, 5: a read is waited for within release.SECONDS, set small here; past it, it is ended with what it
+    started in a group of its own, and said."""
+    monkeypatch.setattr(reading.release, "SECONDS", 1.5)
+    argv, said = _spawner(tmp_path)
+    started: list[int] = []
+    try:
+        read = reading._read(argv, tmp_path, dict(os.environ), "The read")
+        started = [int(each) for each in said.read_text().split()] if said.exists() else []
+        left = [pid for pid in started if not _gone(pid)]
+    finally:
+        _killed(started)
+    assert read == (False, "The read took longer than 1.5 s.")
+    assert len(started) == 2 and left == [], started
+
+
+def test_newer_s_read_ends_with_its_tree_at_a_ctrl_c_and_at_a_sigterm(world) -> None:
+    """Review 266, 2 and 5: a git ls-remote that waits, having started a child in a group of its own, is ended with it
+    at a Ctrl-C, which exits 130, and at a SIGTERM, taken as a Ctrl-C is, which aw then dies of."""
+    _installed_first(world)
+    argv, said = _spawner(world.top)
+    git = world.top / "waiting-git"
+    git.mkdir()
+    (git / "git").write_text(f"#!/bin/sh\nexec {shlex.join(argv)}\n")
+    (git / "git").chmod(0o755)
+    for signum, status in ((signal.SIGINT, EXITS["cancelled"]), (signal.SIGTERM, -signal.SIGTERM)):
+        said.unlink(missing_ok=True)
+        process = subprocess.Popen(
+            [str(world.home / ".local" / "bin" / "aw"), "install", "--newer"],
+            cwd=world.top,
+            env=environment(world.home, None, first_on_path=(git, world.uv)),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        started: list[int] = []
+        try:
+            end = time.monotonic() + 120
+            while not said.exists():
+                assert process.poll() is None and time.monotonic() < end, "git ls-remote never began"
+                time.sleep(0.05)
+            started = [int(each) for each in said.read_text().split()]
+            process.send_signal(signum)
+            out, err = process.communicate(timeout=120)
+            left = [pid for pid in started if not _gone(pid)]
+        finally:
+            if process.poll() is None:
+                harness._end(process)
+            _killed(started)
+        assert process.returncode == status, (signum, out, err)
+        assert len(started) == 2 and left == [], (signum, started)
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
 
 
 def test_rollback_takes_the_newest_whole_release_kept_older_than_the_one_installed(tmp_path) -> None:

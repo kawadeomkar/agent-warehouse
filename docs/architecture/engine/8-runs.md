@@ -286,17 +286,24 @@ their defaults, its standard streams `/dev/null` and nothing else open; entered 
 waits for it nor ends it; and left out, with what is under it, of every tree the ladder remembers and ends
 (`outliving()`). It is started by `subprocess` itself, never through asyncio, whose transport kills a child it still
 holds once the transport is closed or collected. Nothing ends it; a caller that wants its status polls it. **A detached
-run** is `start_detached(argv, env, answer, *, pass_fds=())`'s, the one child started before any job exists, by the starter of
+run** is `start_detached(argv, env, answer, *, pass_fds=())`'s, the one child of a run started before any job exists, by the starter of
 `--detach` (`detached.py`, below): unmarked, since it makes its own job and marks its own children, in a session of its
 own, its standard input `/dev/null`, the signals at their defaults, its standard output and error both `answer`, the
 pipe its starter reads, and nothing else open but `pass_fds`, the agents' server's descriptor where the starter was
-handed one, at its number (given on to `_in_a_session`, which starts it, `outlive`'s child and a guard, and refuses
+handed one, at its number (given on to `_in_a_session`, which starts it, `outlive`'s child, a guard and a read, and refuses
 a lock's descriptor among its standard streams and `pass_fds` by the lock's name before anything starts);
 entered in no registry, since it is no child of a run's. **A guard** is `start_guard(argv, env, end)`'s, a child that
 outlives its starter however that ends, SIGKILL included: unmarked, in a session of its own, so that no terminal stops
 it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
 alone holds, which the kernel closes when the starter is gone, its standard output and error `/dev/null`, the signals at
 their defaults and nothing else open, a lock's descriptor refused; in no registry. `aw vault`'s is the one ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
+**A read** that no run starts, `aw install --newer`'s (`cli/newer.py`, 16.3), is `start_read(argv, env, cwd)`'s:
+unmarked, in a session of its own, so that no terminal stops it, hangs it up or reaches it with a Ctrl-C, and a question
+it asks there fails at once in its own words, its standard input `/dev/null`, its standard output and error each a pipe
+of its own, the signals at their defaults and nothing else open, a lock's descriptor refused; in no registry. Its caller
+waits for it within a limit and ends its tree with `proc.end` where it does not end in time or the caller is stopped,
+holding the Ctrl-C and the signals it takes as one blocked while it starts, so that none comes between the start and the
+`try` that ends it.
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine
@@ -544,7 +551,8 @@ workflow checks between its steps or waits on; `stopping`, a `threading.Event` s
 end, which a blocking call in a thread is handed to stop on (the Proxmox client's `follow`, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)), and a phase in a
 shield is not; `shield(reason)`, for a phase that cannot be cancelled, such as a deletion already sent; `typed(fd)`, a
 question's read; `emit`; `done(status)`, after which a Ctrl-C, once or twice, stops what the body still does and the run
-ends as that status says (a deploy's golden template, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
+ends as that status says (a deploy's golden template, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb); an
+install's switch, [§16.3](3-cli.md#163-cli--the-aw-program)); `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
 SIGTERM, SIGHUP and SIGQUIT (a `Ctrl-\`), but one ignored on the way in, as `nohup` or a shell's `&` leaves one, which
 stays ignored. The ladder:
 

@@ -641,6 +641,60 @@ def test_a_guard_is_unmarked_in_a_session_of_its_own_and_ends_at_its_pipe_s_end_
     assert process.wait(timeout=60) == 0 and Path(f"{out}.ended").exists()
 
 
+# A read, as aw install --newer's are: it says on its standard output its session, the job's marker, where it runs,
+# whether its standard input is /dev/null and its output and error two pipes apart, whether it could open the terminal,
+# and the signals it ignores or blocks; then a word on its standard error.
+READS = r"""
+import json, os, signal, stat, sys
+null = os.stat(os.devnull)
+catchable = set(signal.valid_signals()) - {signal.SIGKILL, signal.SIGSTOP, signal.SIGPIPE}
+catchable -= {getattr(signal, "SIGXFSZ", signal.SIGPIPE)}
+try:
+    open("/dev/tty").close()
+    tty = True
+except OSError:
+    tty = False
+print(json.dumps({
+    "session": os.getsid(0),
+    "marker": os.environ.get("AGENT_WAREHOUSE_JOB"),
+    "cwd": os.getcwd(),
+    "null": (os.fstat(0).st_dev, os.fstat(0).st_ino) == (null.st_dev, null.st_ino),
+    "pipes": [stat.S_ISFIFO(os.fstat(1).st_mode), stat.S_ISFIFO(os.fstat(2).st_mode)],
+    "apart": os.fstat(1).st_ino != os.fstat(2).st_ino,
+    "tty": tty,
+    "ignored": [int(one) for one in catchable if signal.getsignal(one) == signal.SIG_IGN],
+    "blocked": sorted(int(one) for one in signal.pthread_sigmask(signal.SIG_BLOCK, [])),
+}))
+print("said apart", file=sys.stderr)
+"""
+
+
+def test_a_read_is_unmarked_in_a_session_of_its_own_on_dev_null_with_a_pipe_for_each_stream(tmp_path) -> None:
+    """aw install --newer's reads (cli/newer.py): no terminal stops one, hangs it up or reaches it with a Ctrl-C, and a
+    question it asks there fails at once; the signals at their defaults, whatever its starter ignored or blocked."""
+    put_back = _ignoring_and_blocking()
+    try:
+        process = children.start_read(
+            [sys.executable, "-I", "-c", READS], {**os.environ, children.MARKER: OTHER_JOB}, tmp_path
+        )
+    finally:
+        put_back()
+    with process:
+        out, err = process.communicate(timeout=60)
+    assert json.loads(out) == {
+        "session": process.pid,
+        "marker": None,
+        "cwd": os.path.realpath(tmp_path),
+        "null": True,
+        "pipes": [True, True],
+        "apart": True,
+        "tty": False,
+        "ignored": [],
+        "blocked": [],
+    }
+    assert (process.returncode, err) == (0, b"said apart\n") and process.pid not in children.outliving()
+
+
 def test_a_guard_is_never_handed_a_lock_nor_anything_but_a_descriptor(tmp_path) -> None:
     made = jobs.create(tmp_path / "jobs", "deploy", "x", None, [], {"kind": "terminal"}, True)
     try:
@@ -1322,9 +1376,6 @@ STARTERS = {
     "lib/claude_vm/engine/mcp.py": "aw mcp's children, which no run starts: claude mcp, git and the interpreter's"
     " check of the MCP SDK, each on /dev/null and waited for, with no job or lock held"
     " (tests/unit/test_aw_mcp_register.py)",
-    "lib/claude_vm/cli/newer.py": "aw install --newer's children, which no run starts: git ls-remote, uv python find"
-    " and uv python list, each in a process group of its own on /dev/null, waited for within release.py's SECONDS"
-    " and its group killed at a Ctrl-C, with no job or lock held (tests/unit/test_aw_install.py)",
     "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
     " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
