@@ -32,6 +32,8 @@ and a kill (docs/architecture/engine.md §16.8).
   cancelled - but the process lives on to its end, the record says `failed` with the deadline as why, and it exits as
   a failed run does. A stop asked before it (a Ctrl-C's, a cancel's) has its grace cut short there instead, and stays
   the run's end.
+- Once the body said its work is done, by `Context.done`, the record says what that status is at a Ctrl-C, a SIGHUP
+  (which the process still dies of) and a detached run's limit alike; a SIGTERM or SIGQUIT is recorded as ever.
 
 While the run lives, a child the terminal stopped for asking a question there (runs/children.py's asking: SIGTTIN or
 SIGTTOU, a passphrase, a host key to accept or a second factor asked by the `ssh` of a person's own ProxyJump, a
@@ -285,8 +287,9 @@ class Context:
         self._ladder.declined = why
 
     def done(self, status: int) -> None:
-        """The run's work is done, its exit status this one: a Ctrl-C from here on, once or twice, stops what the body
-        still does and the run ends as status says. A SIGTERM or SIGHUP, or a detached run's limit, ends it as ever."""
+        """The run's work is done, its exit status this one: a Ctrl-C from here on, once or twice, a SIGHUP or a
+        detached run's limit stops what the body still does, and the record says what status does. A SIGTERM or a
+        SIGQUIT is recorded as ever."""
         if isinstance(status, bool) or not isinstance(status, int):
             raise TypeError(f"a run's work done gives its exit status, an int, not a {type(status).__name__}")
         self._ladder.done = status
@@ -912,15 +915,16 @@ class _Ladder:
     def _outcome(self) -> tuple[str, int, str, BaseException | None]:
         cancelled = EXITS["cancelled"]
         raised = self._raised()
-        if self.limited:
-            return "failed", EXITS["failed"], BY_LIMIT.format(limit=_span(self.limit or 0)), None
-        stopped = self.cut == signal.SIGINT or (self.cut is None and self.ctx.cancelled.is_set())
-        if stopped and self.done is not None and self.dies_of is None:
+        stopped = self.cut is not None or self.ctx.cancelled.is_set()
+        if stopped and self.done is not None and self.dies_of in (None, signal.SIGHUP):
             return self._returned(self.done)
+        if self.limited and self.done is None:
+            return "failed", EXITS["failed"], BY_LIMIT.format(limit=_span(self.limit or 0)), None
         if self.cut == signal.SIGINT:
             return "cancelled", cancelled, BY_CTRL_C_TWICE, None
         if self.cut is not None:
-            return "cancelled", 128 + self.cut, signal.Signals(self.cut).name, None
+            signum = self.dies_of or self.cut
+            return "cancelled", 128 + signum, signal.Signals(signum).name, None
         if self.ctx.cancelled.is_set():
             return "cancelled", cancelled, BY_CTRL_C, None
         task = self.task
@@ -995,7 +999,7 @@ class _Ladder:
                 _say(f"aw: the run's directory could not be removed whole (job {self.job.id})")
         except (OSError, ValueError, RuntimeError) as error:
             _say(f"aw: the run's directory was left (job {self.job.id}): {plain_text(str(error))}")
-        if outcome == "cancelled" or self.limited:
+        if outcome == "cancelled" or (self.limited and self.done is None):
             # A second Ctrl-C, a SIGTERM or a SIGHUP raises Abandoned wherever the loop's thread is, so a machine's own
             # handler may never have run: each machine begun and not ended is ended stopped at the stage it reached,
             # and none that has an end is given a second (a runner's, runs/fleet_run.py, is the one the record keeps).
@@ -1059,7 +1063,7 @@ class _Ladder:
                         self._end(outcome, status, why)
                     finally:
                         # After the run's last words, which its end said (the summary, NEXT STEPS).
-                        _put_back(found, outcome == "cancelled" or self.interrupts > 0)
+                        _put_back(found, outcome == "cancelled" or self.interrupts > 0 or self.cut is not None)
             finally:
                 # Then the handlers the run found are put back.
                 for signum, handler in previous.items():

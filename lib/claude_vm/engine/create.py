@@ -566,7 +566,8 @@ class Making:
             if made is not None:
                 found = dataclasses.replace(source, template_id=made)
                 if not await self.call(_has_cloud_init, self.host, found):
-                    choice = dataclasses.replace(choice, golden=None, said=NO_DRIVE.format(name=choice.golden_name))
+                    said_why = NO_DRIVE.format(name=choice.golden_name)
+                    choice = dataclasses.replace(choice, golden=None, wanted=True, said=said_why)
         except (ProxmoxError, TransportError, fleet.Refused) as error:
             report.say(self.ctx, self.key, "vm", UNCHOSEN.format(name=self.name, why=fleet.sentence(error)), "")
             return base

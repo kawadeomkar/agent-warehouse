@@ -388,7 +388,7 @@ machine. Nothing in `runs/` removes one.
 |---|---|
 | `fleet` | Shared by a run that names machines; exclusively by a run that names none, by every run under `run_lock: fleet`, and by `exclusive` |
 | `machine-<host>@<name>` | Exclusively, one for each machine a run names: `<host>` is the Proxmox host's name, or `machines` for an adopted machine, which `hosts/model.py`'s `RESERVED` keeps from every host; `@` is in neither name's pattern. A host and a name exist before the VM does, so a run that makes `alpha` and one that configures it take one lock, from before the VM exists to its deletion. The name is folded to lower case, so `Alpha` and `alpha` are one lock on every disk, as they are on macOS's: it only ever refuses more |
-| a short section, `<word>-<host>` | Waited for, by `section`: `nextid-<host>`, the next free VMID asked of the host with the clone sent onto it, exclusively; `template-<host>`, the host's template, exclusively around a build, a rebuild or a collection and shared around a clone. Their words are `lock_sets.py`'s, and no other is taken |
+| a short section, `<word>-<host>` | Waited for, by `section`: `nextid-<host>`, the next free VMID asked of the host with the clone sent onto it, exclusively; `template-<host>`, the host's template, exclusively around a build or a rebuild and shared around a clone, a golden template's build VM's among them (a golden past its age, which no run clones, is deleted under none). Their words are `lock_sets.py`'s, and no other is taken |
 
 `take(job, kind, machines, policy)` takes a run's locks once, for the job this process made: the kind is `machines`
 (the fleet's lock shared and each machine's, or with no machine named the fleet's exclusively), `fleet` (the fleet's
@@ -550,8 +550,9 @@ directory the same way. `attached.run` runs the body, a coroutine function, in t
 workflow checks between its steps or waits on; `stopping`, a `threading.Event` set with it and whenever the run is to
 end, which a blocking call in a thread is handed to stop on (the Proxmox client's `follow`, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)), and a phase in a
 shield is not; `shield(reason)`, for a phase that cannot be cancelled, such as a deletion already sent; `typed(fd)`, a
-question's read; `emit`; `done(status)`, after which a Ctrl-C, once or twice, stops what the body still does and the run
-ends as that status says (a deploy's golden template, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb); an
+question's read; `emit`; `done(status)`, after which a Ctrl-C, once or twice, a SIGHUP or a detached run's limit stops what the
+body still does and the record says what that status does, the process still dying of the SIGHUP, while a SIGTERM or a
+SIGQUIT is recorded as the table says (a deploy's golden template, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb); an
 install's switch, [§16.3](3-cli.md#163-cli--the-aw-program)); `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
 SIGTERM, SIGHUP and SIGQUIT (a `Ctrl-\`), but one ignored on the way in, as `nohup` or a shell's `&` leaves one, which
 stays ignored. The ladder:

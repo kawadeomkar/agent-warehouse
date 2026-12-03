@@ -210,6 +210,7 @@ class Job:
         self._named: set[str] = set()
         # Every machine an end of this run's has named, by the key it named it by.
         self._ended: set[str] = set()
+        self._apart: set[str] = set()
         # The run's redaction list: every secret the run opened, struck from every event it emits.
         self._redacted: list[Secret] = []
 
@@ -361,6 +362,11 @@ class Job:
             raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job hears its events")
         self._listeners.append(listener)
 
+    def apart(self, machine: str) -> None:
+        """machine is none of the run's (a golden template's build VM): from now on each event that names it is the
+        run's own, of no machine."""
+        self._apart.add(machine)
+
     def redact(self, *secrets: Secret) -> None:
         """Each of secrets added to the run's redaction list, once: struck from every event this job's run emits from
         now on. Refused, nothing added, where one is not a Secret."""
@@ -407,6 +413,8 @@ class Job:
             raise TypeError(f"an event's machine is a str or None, not a {type(machine).__name__}")
         if not isinstance(text, str):
             raise TypeError(f"an event's text is a str, not a {type(text).__name__}")
+        if machine in self._apart:
+            machine, data = None, {key: value for key, value in data.items() if key != "name"}
         carried = self._struck(_plain(self._struck(data)))
         assert isinstance(carried, dict)
         about = plain_text(machine) if machine is not None else None
