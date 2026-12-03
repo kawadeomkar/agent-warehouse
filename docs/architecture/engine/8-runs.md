@@ -330,9 +330,11 @@ without an exec (`os.fork`,
 `os.forkpty`, `pty.fork`, `posix`'s, a `fork` start method or context, or one named by a variable), since a forked child
 keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
 `HANDING` names (`start`, `_in_a_session` and `start_detached` here, `detached.py`'s `detach`, the agents' server's
-`_child` and `_started` in `cli/mcp_runs.py`, layer 1's `_child` in `guest/layer1.py`), and a function there that takes
-a descriptor to hand on takes it as `pass_fds` by its name alone, so that a `pass_fds` that `outlive` or `start_guard`
-gave, or a new caller of `start`, `start_detached` or the server's `_child` gave, would be found, and nothing else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
+`started`, `_started` and `_child` in `cli/mcp_runs.py`, layer 1's `_child` in `guest/layer1.py`), and a function there
+that takes a descriptor to hand on takes it as `pass_fds` by its name alone, so that a `pass_fds` that `outlive` or
+`start_guard` gave, or a new caller of `start`, `start_detached` or the server's `_started` or `_child` gave, would be
+found, and one set as a string, a mapping's key, a subscript or `setdefault`'s, is found too; `detach` takes none, but
+hands on what `handing` finds in its environment, a pipe's write end, never a lock; and nothing else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
 forked child runs before its exec to `signal`'s two calls.
 
 **This computer's own ID: `computer.py`.** `own(state)` gives the ID the state folder keeps in `computer`, sixteen hex
