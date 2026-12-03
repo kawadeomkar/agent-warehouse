@@ -1199,6 +1199,13 @@ class _Gate:
     def __exit__(self, *exc):
         self.lock.release()
 
+    # reach's end_all takes it for a time at most (TAKE_SECONDS), as a lock is taken: never the starting thread.
+    def acquire(self, *args, **kwargs):
+        return self.lock.acquire(*args, **kwargs)
+
+    def release(self):
+        self.lock.release()
+
 
 class _Shut(threading.Event):
     """A door whose shutting first lets a start on another thread try for half a second."""

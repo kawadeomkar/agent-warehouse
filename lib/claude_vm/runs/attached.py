@@ -63,9 +63,10 @@ daemonises out of the tree, so no end here reaches it, where under a subreaper o
 connection.
 
 The tree is the process table's (claude_vm.proc), read with the interrupts held off, and only to end it: nothing here
-decides a job's state from it. No thread blocks a signal: a process forked from a thread starts with that thread's
-mask, which stays through exec, so a program a call in a thread starts (route.py's `ssh`, a vendor's tool) would never
-take a Ctrl-C, a hangup or a kill. A signal the kernel hands another thread still runs its handler in the run's thread,
+decides a job's state from it. No thread that starts a program blocks a signal (the live region's spinner, which starts
+none, holds the interrupts off, as claude_vm.proc says): a process forked from a thread starts with that thread's mask,
+which stays through exec, so a program a call in a thread starts (route.py's `ssh`, a vendor's tool) would never take a
+Ctrl-C, a hangup or a kill. A signal the kernel hands another thread still runs its handler in the run's thread,
 wherever that is; so while the table is read and what it leads to signalled, and while the run takes its outcome and
 writes its record, the handler only takes note, and each signal noted is handled as it came once that is done
 (`_held`): the hold is real whatever thread is alive, a body's own pool and asyncio's watcher on macOS among them. No

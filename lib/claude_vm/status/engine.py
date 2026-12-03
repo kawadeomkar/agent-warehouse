@@ -235,7 +235,7 @@ class Proxmox:
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
         self.opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=context))
-        self.pool = ThreadPoolExecutor(max_workers=GET_WORKERS)
+        self.pool = _pool(GET_WORKERS)
 
     def get(self, item):
         if isinstance(item, dict) and item.get("skip"):
@@ -267,6 +267,16 @@ class Proxmox:
 
     def later(self, item):
         return self.pool.submit(self.get, item)
+
+
+def _pool(workers):
+    """A pool whose threads each hold the interrupts off from their start (proc.held): a Ctrl-C reaches none of them,
+    and one sent while the main thread holds them off (reach.end_all) waits for that hold to end, as proc.py says. What
+    a thread of it starts takes them unblocked (proc.unheld): reach's connections, and route.py's ssh, asked here with
+    it as their preexec_fn."""
+    from .. import proc  # with subprocess: imported only where a program may be started
+
+    return ThreadPoolExecutor(max_workers=workers, initializer=proc.held)
 
 
 def _off_main(pool, call, *args, **kwargs):
@@ -608,7 +618,9 @@ class Run:
                 "label": label,
                 "refused": refused,
             }
-        if routes.route_settle(setting, hop)["route"] != "host":
+        from .. import proc  # with subprocess: imported only where a program may be started
+
+        if routes.route_settle(setting, hop, preexec_fn=proc.unheld)["route"] != "host":
             return None
         return {"route": "host", "setting": setting, "hop": hop, "policy": "yes", "label": hop["label"]}
 
@@ -631,7 +643,9 @@ class Run:
             )
             return False
         hop = route["hop"]
-        held = routes.hop_held(hop, "yes")
+        from .. import proc  # with subprocess: imported only where a program may be started
+
+        held = routes.hop_held(hop, "yes", preexec_fn=proc.unheld)
         if held["ok"]:
             return True
         self.settings.update(
@@ -653,13 +667,18 @@ class Run:
             return
         hop, names = route["hop"], sorted(unanswered)
         verdicts = {}
+        from .. import proc  # with subprocess: imported only where a program may be started
+
         for name in names[:3]:
             how = unanswered[name][0]
             # Each ssh of the hop's asked off the main thread, which takes a Ctrl-C (_off_main).
-            verdicts[name] = _off_main(pool, routes.hop_forward, hop, how["host"], "yes", port=how.get("port") or 22)
+            port = how.get("port") or 22
+            verdicts[name] = _off_main(
+                pool, routes.hop_forward, hop, how["host"], "yes", port=port, preexec_fn=proc.unheld
+            )
             if verdicts[name]["why"] == "answered" and verdicts[name].get("banner"):
-                _off_main(pool, routes.hop_stop, hop, "yes")
-                _off_main(pool, routes.hop_held, hop, "yes")
+                _off_main(pool, routes.hop_stop, hop, "yes", preexec_fn=proc.unheld)
+                _off_main(pool, routes.hop_held, hop, "yes", preexec_fn=proc.unheld)
                 for job in [pool.submit(self.probe, one, *unanswered[one]) for one in names]:
                     _waited(job)
                 # Each that still did not answer: the hop's words for it, as the others get them.
@@ -674,7 +693,7 @@ class Run:
 
     def probes(self, count):
         """The pool the probes run in: no more connections at once than Ansible's forks would open."""
-        return ThreadPoolExecutor(max_workers=max(1, min(count, int(self.fleet["forks"]))))
+        return _pool(max(1, min(count, int(self.fleet["forks"]))))
 
     def clean(self, value):
         """``value`` made plain text for the screen, its commands cut to this road's length."""
@@ -882,7 +901,9 @@ class Run:
                 f"its ssh options could not be read: {one_line(str(error), 120)}",
                 "fix the ssh options the VM is given (ansible_ssh_common_args, ansible_ssh_extra_args)",
             )
-        shown = routes.ssh_shown(argv[0], argv[1:-2], argv[-2])
+        from .. import proc  # with subprocess: imported only where a program may be started
+
+        shown = routes.ssh_shown(argv[0], argv[1:-2], argv[-2], preexec_fn=proc.unheld)
         why = routes.vm_route_refusal(self.route, address, takes_hop, shown)
         if not why:
             return "", ""

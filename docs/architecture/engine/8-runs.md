@@ -657,20 +657,21 @@ with the status. A line the printer would not write, its `Unwritten`, which `cli
 `main.py` says it, in one line, the code's own fault (`printer.own_fault`), never a traceback, and the status is 1
 (16.2, 16.3).
 
-**No thread blocks a signal.** A process forked from a thread starts with that thread's signal mask, which stays through
-`exec`, so a program a call in a thread starts with `subprocess` - `route.py`'s `ssh`, the hop's shared master among
-them, which outlives the run, or a vendor's tool - would take no Ctrl-C, hangup or kill with SIGINT, SIGTERM or SIGHUP
-blocked. So each of the executor's calls runs with no signal blocked, whatever its maker held (a thread starts with its
-maker's mask, which the run's thread blocks while it holds the interrupts), and so does every program it starts;
-`children.start` and `outlive` clear the mask in their children all the same. A signal the kernel hands another thread
-still runs its handler in the run's thread, wherever that is; so while the run reads the process table and signals what
-it leads to, and while it takes its outcome and writes its record, it holds the interrupts off (`_held`): blocked in the
-run's thread, and the handler, which a signal handed another thread still runs there, only takes note; once the
-outermost hold ends, each signal noted is handled as it came, and a hold inside another hands on nothing. The hold is
-real whatever thread is alive, a body's own pool and asyncio's watcher thread on macOS among them. No hold runs the
-loop: the close's loop, which ends the watch and closes the body's generators, runs unheld, so no code of the body's
-runs with the interrupts blocked and nothing it starts takes them so; a second Ctrl-C there ends the tree, and a SIGTERM
-or SIGHUP is what the run dies of, as anywhere else.
+**No thread that starts a program blocks a signal.** (The live region's spinner, which starts none, holds the interrupts
+off from its start, as `proc.py` says.) A process forked from a thread starts with that thread's signal mask, which
+stays through `exec`, so a program a call in a thread starts with `subprocess` - `route.py`'s `ssh`, the hop's shared
+master among them, which outlives the run, or a vendor's tool - would take no Ctrl-C, hangup or kill with SIGINT,
+SIGTERM or SIGHUP blocked. So each of the executor's calls runs with no signal blocked, whatever its maker held (a
+thread starts with its maker's mask, which the run's thread blocks while it holds the interrupts), and so does every
+program it starts; `children.start` and `outlive` clear the mask in their children all the same. A signal the kernel
+hands another thread still runs its handler in the run's thread, wherever that is; so while the run reads the process
+table and signals what it leads to, and while it takes its outcome and writes its record, it holds the interrupts off
+(`_held`): blocked in the run's thread, and the handler, which a signal handed another thread still runs there, only
+takes note; once the outermost hold ends, each signal noted is handled as it came, and a hold inside another hands on
+nothing. The hold is real whatever thread is alive, a body's own pool and asyncio's watcher thread on macOS among them.
+No hold runs the loop: the close's loop, which ends the watch and closes the body's generators, runs unheld, so no code
+of the body's runs with the interrupts blocked and nothing it starts takes them so; a second Ctrl-C there ends the tree,
+and a SIGTERM or SIGHUP is what the run dies of, as anywhere else.
 
 **A question.** `typed(fd)` reads what the person types on the loop (`add_reader`), never in a thread, which would hold
 the process as above: a line in a terminal's cooked mode, a key in raw mode. It reads from a terminal, a pipe or a
@@ -717,7 +718,11 @@ whose loop such a handler covers, a comprehension's own handler handing on to it
 leaves nothing behind with why (a handler that catches no `KeyboardInterrupt`, a thread of its own, the machine's
 helper, `runs.run`'s hold of `TAKEN`); on a Python but 3.14 a list that differs is said, never failed on. The sweep of
 `tests/unit/raises.py` holds the three places where a raise left most behind: `status/reach.py`'s `end_all`, now
-inside `proc.py`'s hold, `status/hosts.py`'s reads of every host, and the y's phase of init.
+inside `proc.py`'s hold, `status/hosts.py`'s reads of every host, and the y's phase of init. Since a mask is a thread's
+own, a process whose run's thread takes `proc.py`'s hold starts every other thread with the interrupts held off and
+keeps them so (`just status`'s pools and readers, the parts' engine's poller, the live region's spinner), and a
+program such a thread starts unblocks them before its `exec` (`proc.unheld`); the run here holds by the ladder's
+`_held` as well.
 
 **An end at once in the run's thread.** The ladder raises its `Abandoned` wherever the run's thread is when its handler
 runs, and on 3.14 a `with` calls its `__enter__` at a point where Python runs one, before the `with`'s exit is armed
