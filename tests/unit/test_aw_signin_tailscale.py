@@ -395,7 +395,10 @@ def test_a_machine_it_cannot_sign_in_gets_one_line_and_no_up(job, reach, case, s
         "switched-off": lambda: (reach(), {"vpn": "none"}),
         "installed-by-hand": lambda: (reach(ours=False), {}),
         "installed-outside-dpkg": lambda: (reach(ours=False, package=False, outside=True), {}),
-        "key-only": lambda: (reach(), {"tailscale_auth_method": "key", "tailscale_auth_key": Secret(KEYS["good"])}),
+        "key-only": lambda: (
+            reach(),
+            {"tailscale_auth_method": "key", "tailscale_auth_key": Secret(KEYS["good"]), tailscale.FILED: True},
+        ),
         "signed-in": lambda: (
             reach(ts={"nodekey": NODE, "state": "Running", "prefs-hostname": "alpha"}, marker=NODE),
             {},
@@ -413,18 +416,25 @@ def test_a_machine_it_cannot_sign_in_gets_one_line_and_no_up(job, reach, case, s
 
 @pytest.mark.parametrize("key", [None, KEYS["good"]], ids=["none-in-the-store", "one-in-the-store"])
 def test_the_method_key_gets_its_line_with_the_key_never_read(job, reach, monkeypatch, key):
+    """The key's line where one is filed (the flag the queue's provider sets from the store); where none is, how to
+    file one, never that configure joins it with the key (G42)."""
+
     def refused(self):
         raise AssertionError("the web login read the store's key")
 
     monkeypatch.setattr(Secret, "reveal", refused)
     made = reach()
     heard = _heard(job)
-    over = {} if key is None else {"tailscale_auth_key": Secret(key)}
+    over = {} if key is None else {"tailscale_auth_key": Secret(key), tailscale.FILED: True}
     assert _attend(job, made, tailscale_auth_method="key", **over) is False
-    assert _reports(heard) == [
-        "alpha: Tailscale is installed but not signed in. aw deploy alpha --tags tailscale joins it with"
-        " vault_tailscale_auth_key (tailscale_auth_method: key)."
-    ]
+    said = {
+        None: "alpha: Tailscale is installed but not signed in, and tailscale_auth_method is key with no"
+        " vault_tailscale_auth_key filed: put one in the vault (aw vault), then aw deploy alpha --tags tailscale joins"
+        " it; or, with tailscale_auth_method auto, aw login alpha --only tailscale signs it in from your browser.",
+        KEYS["good"]: "alpha: Tailscale is installed but not signed in. aw deploy alpha --tags tailscale joins it with"
+        " vault_tailscale_auth_key (tailscale_auth_method: key).",
+    }
+    assert _reports(heard) == [said[key]]
     assert _ups(made) == []
 
 
