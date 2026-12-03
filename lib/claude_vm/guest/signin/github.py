@@ -484,7 +484,7 @@ async def attend(
             open_page(ctx.job, PAGE, ctx.env)
             if await _copy(ctx, code) and not where:
                 where = "clipboard"
-        ctx.emit("waiting", waits(want, where, logins, foreign=foreign), page=PAGE)
+        ctx.emit("waiting", waits(want, where, logins, foreign=foreign), page=PAGE, handed=where == "shown")
         waiting = True
         result, stopped = await flow.ended_by(ctx)
     finally:

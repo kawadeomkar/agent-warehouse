@@ -286,12 +286,12 @@ their defaults, its standard streams `/dev/null` and nothing else open; entered 
 waits for it nor ends it; and left out, with what is under it, of every tree the ladder remembers and ends
 (`outliving()`). It is started by `subprocess` itself, never through asyncio, whose transport kills a child it still
 holds once the transport is closed or collected. Nothing ends it; a caller that wants its status polls it. **A detached
-run** is `start_detached(argv, env, answer)`'s, the one child started before any job exists, by the starter of
+run** is `start_detached(argv, env, answer, handed=None)`'s, the one child started before any job exists, by the starter of
 `--detach` (`detached.py`, below): unmarked, since it makes its own job and marks its own children, in a session of its
 own, its standard input `/dev/null`, the signals at their defaults, its standard output and error both `answer`, the
 pipe its starter reads, and nothing else open but `handed`, the agents' server's descriptor where the starter was handed
-one, at its number (`pass_fds`, here and in `start` alone), a lock's descriptor refused by the lock's name before
-anything starts;
+one, at its number (`pass_fds`, given to `_in_a_session`, which starts it, `outlive`'s child and a guard, and refuses
+a lock's descriptor among its standard streams and `pass_fds` by the lock's name before anything starts);
 entered in no registry, since it is no child of a run's. **A guard** is `start_guard(argv, env, end)`'s, a child that
 outlives its starter however that ends, SIGKILL included: unmarked, in a session of its own, so that no terminal stops
 it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
@@ -328,8 +328,9 @@ in `pydoc`, `imaplib.IMAP4_stream`'s command, `ensurepip` and `venv`, and a modu
 name among them (the standard library's starts it lists, not every one there is); `close_fds` is never anything but `True`; no process is forked
 without an exec (`os.fork`,
 `os.forkpty`, `pty.fork`, `posix`'s, a `fork` start method or context, or one named by a variable), since a forked child
-keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only in `start`, and nothing
-else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
+keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
+`HANDING` names (`start`, `_in_a_session` and `start_detached` here, the agents' server's `_child` in `cli/mcp_runs.py`),
+so that a `pass_fds` that `outlive` or `start_guard` gave would be found, and nothing else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
 forked child runs before its exec to `signal`'s two calls.
 
 **This computer's own ID: `computer.py`.** `own(state)` gives the ID the state folder keeps in `computer`, sixteen hex
@@ -809,7 +810,8 @@ own limit.
   where it is one (`handing`: a pipe's write end open past the standard streams, with a server named) and drops from
   the run's environment otherwise, `begin()` takes it out too, closes it to every child and makes it non-blocking, and
   `handed()` is then the run's one writer of a line on it (16.4's GitHub `show`), `Unhanded` where it does not take the
-  line whole (the server gone): the one-time code goes nowhere else (card I8); its locks are taken by the run itself
+  line whole (the server gone), and GitHub's wait for it says `handed` in the record: the one-time code goes nowhere
+else, but under `login_desktop` to the clipboard (card I8); its locks are taken by the run itself
   (C6), so a second run on its machine is refused while it lives and proceeds once it has ended; its text log is opened
   (16.8's text log: `LOG_DIR`'s, or the job's own folder where `LOG_DIR` is empty or the verb gave none), the prune's
   lines said before it, on the pipe; and then `under_way(job)` writes `started <id>` on a line of its own (a newline
