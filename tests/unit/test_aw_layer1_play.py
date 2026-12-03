@@ -482,7 +482,6 @@ NOT_TAKEN = [
     "system_not_written",
     "system_connection_variables",
     "configure_base",
-    "configure_answered",
     "configure_wait_for_connection",
     "configure_no_connection",
     "common_names_1x",

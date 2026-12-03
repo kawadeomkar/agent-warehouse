@@ -1283,6 +1283,34 @@ def _line(**event) -> bytes:
     return json.dumps(event).encode() + b"\n"
 
 
+def test_layer_1_s_quiet_bound_is_counted_again_from_each_line_its_play_says(made, monkeypatch) -> None:
+    """Review 275's finding 5: a play that speaks is never ended for silence however long it runs in all; once it falls
+    silent, QUIET from its last line ends it (layer1._heeded over Heard.at)."""
+    monkeypatch.setattr(layer1, "QUIET", 0.3)
+
+    async def heeded() -> float:
+        reader = asyncio.StreamReader(limit=events.LINE_MOST)
+        heard = events.Heard(made, IDENTITY, "alpha")
+        heeding = asyncio.ensure_future(heard.read(reader))
+        waiting = asyncio.get_running_loop().create_future()
+
+        async def speak() -> float:
+            for _ in range(8):
+                await asyncio.sleep(0.1)
+                reader.feed_data(_line(event="play", name="a play"))
+            return time.monotonic()
+
+        speaking = asyncio.ensure_future(speak())
+        assert await layer1._heeded(heard, heeding, waiting)
+        ended = time.monotonic()
+        last = await speaking
+        reader.feed_eof()
+        await heeding
+        return ended - last
+
+    assert asyncio.run(heeded()) >= 0.25
+
+
 def test_a_line_that_is_no_event_is_said_as_one_that_could_not_be_read(made) -> None:
     heard: list[jobs.Event] = []
     made.listen(heard.append)

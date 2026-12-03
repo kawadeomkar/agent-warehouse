@@ -120,7 +120,7 @@ BEFORE_SAVED = "before its sessions were saved"
 BEFORE_RELEASED = "before it was released"
 NOT_RELEASED = "Not released - {why} - so {left}"
 OFF_RELEASED = "Not released (destroy_release: false), so {left}"
-KEY_REFUSED = "Host key verification failed"
+HOST_KEY_FAILED = "Host key verification failed"
 SESSIONS = ".sessions"
 PAUSE_UNITS = """set -u
 for unit in "$2.path" "$2.service"; do
@@ -1230,7 +1230,7 @@ async def _reached(
         why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
         if not why:
             return reached
-        if KEY_REFUSED in why:
+        if HOST_KEY_FAILED in why:
             if reached.hop is None:
                 return KEY_CHANGED.format(identity=target.identity)
             keyed = True
@@ -1256,7 +1256,7 @@ async def _reached(
         why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
         if not why:
             return reached
-        keyed, refused = KEY_REFUSED in why, runner.key_refused(why)
+        keyed, refused = HOST_KEY_FAILED in why, runner.key_refused(why)
         if not keyed and hop_words.hop_unanswered(why):
             raise Kept(reach.kept(name, address, verdict, held, {"unreachable": True, "msg": why}), road=True)
     if keyed:
