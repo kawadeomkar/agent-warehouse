@@ -83,6 +83,7 @@ def run(draft: Draft, body: Body) -> int:
     before anything is made. A run that writes a text log prunes first, once its locks are taken (runs/prune.py), and
     then opens its log (runs/textlog.py), each saying on standard error what it could not do, never stopping the run;
     the log is closed once the run has ended."""
+    import _signal  # pyrefly: ignore[missing-import]
     import contextlib
     import signal
     import time
@@ -104,8 +105,9 @@ def run(draft: Draft, body: Body) -> int:
         starter = detached.starter()
     at_a_terminal = draft.attached and not away
     # Held off while the ladder's handlers are not yet set: in between, a signal would leave the job made, never ended.
-    found = signal.pthread_sigmask(signal.SIG_BLOCK, attached.TAKEN)
+    found = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
+        _signal.pthread_sigmask(signal.SIG_BLOCK, attached.TAKEN)
         made = jobs.create(
             draft.jobs_dir,
             draft.verb,
@@ -150,7 +152,7 @@ def run(draft: Draft, body: Body) -> int:
 
             textlog.finish(made)
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, found)
+        _signal.pthread_sigmask(signal.SIG_SETMASK, found)
 
 
 def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
