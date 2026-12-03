@@ -522,7 +522,7 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_VAULT),
             ),
         ),
-        rules=("vault.2", "vault.3", "vault.4"),
+        rules=("vault.2", "vault.3", "vault.4", "vault.5"),
         handler="fleet.vault_verb:vault",
         card="D11",
         locks="words",

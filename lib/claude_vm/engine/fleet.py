@@ -389,15 +389,23 @@ def forks(host: Host) -> int:
     return most
 
 
-def open_for_run(home: paths.Home, reached: hosts.Reached, words: Sequence[str], environ: Mapping[str, str]) -> Host:
-    """The host a run is against, opened with the vault opened once: each of the run's --set values (words) held to
-    every secret the vault holds, none of which the run's record may keep, before the settings are resolved with them
-    (deploy's and destroy's way: cards G3 and G5). Refused as connect() is, and overrides', sealed's and paths' own."""
+def open_for_run(
+    home: paths.Home,
+    reached: hosts.Reached,
+    words: Sequence[str],
+    environ: Mapping[str, str],
+    *,
+    aside: vaultkey.Aside,
+) -> Host:
+    """The host a run is against, opened with the vault opened once, aside() (the run's live view's) around a key's
+    command at the terminal: each of the run's --set values (words) held to every secret the vault holds, none of which
+    the run's record may keep, before the settings are resolved with them (cards G3 and G5). Refused as connect() is,
+    and overrides', sealed's and paths' own."""
     name = reached.host.name
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, name, first, environ=environ)
     key_file, key_command = overrides.vault_key(values)
-    key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
+    key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, aside=aside)
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, name, run, environ=environ)
