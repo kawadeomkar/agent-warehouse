@@ -344,7 +344,6 @@ def test_a_size_is_read_by_one_reader_into_its_capital_form(home) -> None:
 @pytest.mark.parametrize(
     ("values", "card", "shown"),
     [
-        ({"names": ["delta"]}, "G10", "aw deploy --only provision"),
         ({"check": True}, "G20", "aw deploy --check"),
     ],
 )
@@ -364,6 +363,8 @@ def test_each_stage_and_option_not_built_yet_is_refused_naming_its_card(values, 
     assert deploy.not_yet({"only": "configure"}) is None
     assert deploy.not_yet({"only": "configure", "tags": "common,dev_tools"}) is None
     assert deploy.not_yet({"names": ["delta"], "tags": "vscode_server"}) is None
+    # The whole chain is card G10's (tests/unit/test_aw_deploy.py).
+    assert deploy.not_yet({"names": ["delta"]}) is None and deploy.not_yet({}) is None
 
 
 def test_deploy_is_built_by_this_card_and_its_handler_is_the_engine_s() -> None:
@@ -646,14 +647,8 @@ def test_a_template_with_no_cloud_init_drive_is_never_cloned(made) -> None:
     ran = made.deploy("delta")
     _ok(ran, EXITS["refused"])
     assert f"({TEMPLATE}) has no cloud-init drive, so a VM cloned from it would boot without its user" in ran.stderr
+    assert f"(qm destroy {TEMPLATE}) and run aw deploy --only template, which builds it again." in ran.stderr
     assert made.writes(sent) == []
-
-
-def test_a_bare_deploy_is_refused_naming_the_card_that_builds_it_and_sends_nothing(made) -> None:
-    sent = len(made.sent())
-    ran = run_aw("deploy", "delta", home=made.home)
-    _ok(ran, 1)
-    assert "card G10" in ran.stderr and "--only provision" in ran.stderr and len(made.sent()) == sent
 
 
 def test_a_vmid_another_guest_took_is_asked_for_again_and_that_guest_left_as_it_was(made) -> None:

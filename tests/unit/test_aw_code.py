@@ -390,7 +390,7 @@ def test_inside_deploy_a_window_that_failed_is_said_with_the_code_line_and_stops
         (
             "delta is stopped.",
             code.STOPPED_MATTER,
-            "To start it and finish the deploy: aw deploy delta --only provision --start",
+            "To start it and finish the deploy: aw deploy delta --start",
         ),
     ):
         monkeypatch.setattr(code.Opening, "run", failing(sentence, matter))
@@ -693,7 +693,7 @@ def test_a_stopped_vm_is_refused_with_the_line_that_starts_it_and_never_reached(
     _pve(made.base, "POST", f"nodes/pve/qemu/{FIRST}/status/stop")
     since = len(machine.calls())
     said = _refused_before_any_write(made, machine, Editors(tmp_path / "e", extension=True), "delta", "--editor", "zed")
-    assert "delta is stopped, so there is nothing to connect to: aw deploy delta --only provision --start" in said
+    assert "delta is stopped, so there is nothing to connect to: aw deploy delta --start" in said
     assert "run this again, aw code delta --editor zed." in said and len(machine.calls()) == since
 
 
