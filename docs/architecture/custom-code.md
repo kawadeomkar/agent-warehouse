@@ -755,7 +755,13 @@ VM with a file in `inventory/host_vars/` is rendered as itself.
 options, port and key, BatchMode, the same ControlPersist, or `docker exec` or the local interpreter for a host of the
 inventory that says so. Once a run has ended (`end_all`), every connection still open is killed and none is made:
 each is started and recorded in one step under the lock `end_all` takes, as `route.py`'s ssh is, so that one being
-started as the run ends is waited for and killed with the rest. The script sent is
+started as the run ends is waited for and killed with the rest. `end_all` takes that lock and kills with the
+interrupts held off (`proc.py`'s hold, [§7.10](#710-libclaude_vm--the-controllers-python-as-one-package)), its loop a
+function of its own, so that a second Ctrl-C there never leaves the lock held for the end after it, and
+`hosts.py`'s reads of every host are a function its `try` calls, so that its Ctrl-C handler ends the children
+whatever point the Ctrl-C comes at (CPython 3.14 leaves a loop's back edge out of the exception table:
+[§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run),
+`tests/unit/test_aw_back_edges.py`). The script sent is
 the probe and the two files of `playbooks/module_utils/` it imports, held in memory under their own names. Root
 through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin.
 The first line of what is sent after a password is a mark the bootstrap looks for, so a `sudo` that asks for none,
@@ -870,7 +876,9 @@ line (`collapsed`), to the screen and the log.
   terminal, `TERM=dumb`, a run with `-v`, which has no engine - goes to Ansible's own prompt. A Ctrl-C at the menu
   raises what `prompt_until` raises, so `pause`'s continue-or-abort follows.
 - **The keys**, read from stdin, never `/dev/tty`, with the terminal's echo, line editing and signal keys off and
-  set back however the menu ends: up and down in both cursor modes, Home and End, a digit for the answer it numbers,
+  set back however the menu ends (the loop that reads them a function of its own, which the `try` that sets them back
+  calls, since CPython 3.14 can leave a loop's back edge out of the `try`'s exception table:
+  [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)): up and down in both cursor modes, Home and End, a digit for the answer it numbers,
   an answer's first letter (`y` and `n` for a yes or no), Enter to choose, Esc to decide later. A long list scrolls
   in a window, the hint saying where the marked answer is; the terminal's size is read at each redraw, since
   `prompt_until` runs in Ansible's results thread, where no SIGWINCH handler can be set.

@@ -992,20 +992,8 @@ def edit(run: Any, *, host: str | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="aw-settings-") as folder:
             path = Path(folder) / "settings.yml"
             path.write_text(_document(read, entries), encoding="utf-8")
-            while True:
-                changes, refusals = _changes(editor.edited(path, command), entries, read, held)
-                if not refusals:
-                    # Read again: where another write changed a file meanwhile, nothing is written. The document is
-                    # offered again, its changes still those the person made to what was first read.
-                    now = overrides.read(read.home, read.host, environ=read.environ)
-                    refusals = [MEANWHILE.format(file=file) for file in _moved(read, layers, now, changes)]
-                    layers = now
-                if not refusals:
-                    break
-                for each in refusals:
-                    print(f"error: {each}", file=sys.stderr)
-                if not _again():
-                    raise _Refused("nothing was written")
+            # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+            changes, layers = _edited(path, command, entries, read, held, layers)
         if not changes:
             _print([[screen.seg(UNCHANGED, "d")]])
             return EXITS["done"]
@@ -1015,6 +1003,32 @@ def edit(run: Any, *, host: str | None = None) -> int:
     except REFUSALS as refused:
         return _refusal(refused)
     return _apply(read, layers, changes)
+
+
+def _edited(
+    path: Path,
+    command: Sequence[str],
+    entries: Sequence[tuple[registry.Row, str | None, str]],
+    read: Read,
+    held: Sequence[Secret],
+    layers: overrides.Layers,
+) -> tuple[list[tuple[registry.Row, object]], overrides.Layers]:
+    """The document at path edited with command till none of its lines is refused, and no file it writes changed since
+    layers were read: its changes and the layers read last. _Refused where the person opens it no more."""
+    while True:
+        changes, refusals = _changes(editor.edited(path, command), entries, read, held)
+        if not refusals:
+            # Read again: where another write changed a file meanwhile, nothing is written. The document is
+            # offered again, its changes still those the person made to what was first read.
+            now = overrides.read(read.home, read.host, environ=read.environ)
+            refusals = [MEANWHILE.format(file=file) for file in _moved(read, layers, now, changes)]
+            layers = now
+        if not refusals:
+            return changes, layers
+        for each in refusals:
+            print(f"error: {each}", file=sys.stderr)
+        if not _again():
+            raise _Refused("nothing was written")
 
 
 def _again() -> bool:
