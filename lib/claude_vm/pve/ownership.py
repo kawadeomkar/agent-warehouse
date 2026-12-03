@@ -88,6 +88,7 @@ __all__ = [
     "building",
     "built",
     "built_refusal",
+    "image_vm",
     "owned",
     "refusal",
 ]
@@ -524,6 +525,12 @@ def aged_refusal(member: Member) -> str:
     if not member.uuid or not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
         return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy: it is never deleted"
     return _twins(member)
+
+
+def image_vm(member: Member) -> bool:
+    """Whether member is a golden image's build VM of this engine's, whichever run's: no template, its record a build's
+    naming its own UUID. Every reader of the pool leaves it out by this one rule."""
+    return not member.template and member.recorded == BUILD and not aged_refusal(member)
 
 
 def aged(member: Member) -> Owned:

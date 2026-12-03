@@ -159,7 +159,7 @@ stage still refused; and in process, on the stand-in host, the build run where r
 it refused, what would give one, nothing run on the host.
 
 **The golden image: `golden.py`** (card E18). Where `proxmox_template_golden` is on, a new VM is cloned from a golden
-template of its key on its node, and a whole `deploy` ends by building one (card G21 calls it; nothing else does). The
+template of its key on its node, and a whole `deploy` ends by building one (`deploy._golden`, below; nothing else calls it). The
 decisions are today's functions of `lib/claude_vm/proxmox.py`, which stay where they are, given the engine's records in
 the form they read: `select(host, name, disk, base, key_digest=)` is `golden_choice` over the base template and the
 goldens of the pool on the base's node, its key `golden_key` of the build number, the base's identity and the image's
@@ -178,7 +178,7 @@ two to three minutes on the homelab ([§4.14](../lifecycle.md#414-playbooksgolde
 so 25 leaves room for a slow archive many times over, and the last 5 cover the give-up's own stop (2 minutes) and
 deletion; another run that takes a build VM past 30 minutes for left over, and stops it, never cuts a bake short. Then
 the base is cloned in full into the pool, named `<label>-build-<key>`, its notes one line naming
-the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; its first write is the build's record
+the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it, and every reader of the pool leaves it out (16.5's `image_vm`); its first write is the build's record
 (`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
 golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
 generalise play on it over the run's route, its host key taken into the run's scratch file alone; then it is shut down,
@@ -663,7 +663,11 @@ change refuses the run), settles the route (`routes.settle`, whose hop that cann
 with no key in `vm_ssh_public_keys` and no console password in the vault (`vm_password`), and compares the base template
 (`template.compare`): only one it may clone from is cloned from, any other said with why, and none with no cloud-init
 drive, which a VM's user and keys reach it by (its configuration read once, as today's custom template check reads it;
-the comparison does not hold it). Then for each VM, each step an event of the run and each safe to run again:
+the comparison does not hold it). With golden images on, each clone asks `golden.select` under the shared template
+section for a golden of its key (`Making._chosen`), which passes the same cloud-init check; the base is judged again
+all the same, and is what is cloned where no golden is of the key, its disk is too small for one, an image option
+holds a secret or the goldens cannot be read, each said. A VM cloned from a golden is configured in full, as any new
+VM: its options are the image's, since its key and its configure are made from the same settings. Then for each VM, each step an event of the run and each safe to run again:
 
 - **The clone.** Under the short section `nextid-<host>` the next free VMID is asked for and the clone sent onto it,
   full, onto `proxmox_storage`, into the pool, carrying the record's first form (kind `vm`, stage `cloning`, the name
@@ -805,7 +809,12 @@ skips the window with the line that opens it later), and for a deploy of several
 counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
-listener of the job's: `left stopped`, `configured, finished`). The sign-ins are `login.queue`'s own queue, one VM at a
+listener of the job's: `left stopped`, `configured, finished`). Last, once every VM is done and the window open, the
+golden template (`_golden`, once a run): the one the run's configured new VMs want built (`golden.wanted`, `golden.build`), or,
+where none is wanted, what a cut build left deleted (`golden.leftovers`), and the goldens past their age collected
+(`golden.collect`), whether golden images are on or off. The run's exit status is given before it (`ctx.done`, 16.8), so a
+Ctrl-C there stops the link alone and its failure is a line, never the run's outcome. Its stage is declared only where
+golden images are on (`declared`), and a build that makes no golden ends its stage skipped. No `--only` form runs it. The sign-ins are `login.queue`'s own queue, one VM at a
 time, which emits no end: the finish ends them. A VM's end is taken back when its next stage begins (`runs/job.py`, 16.8), so a
 VM cut in a later link gets an end that agrees with the run's. A refusal of another computer's line under
 `machine_claims: refuse` at provision or configure offers the run's own line with `--take-over` (`claims.again` over

@@ -434,7 +434,8 @@ carries, naming the run's job (`build_notes`), so that its base's record never r
 another put at that VMID, a person's or another run's, is never its own, or a build's or a golden's naming its own UUID and the run's job, for its
 writes, its stop and its deletion where the build fails; and `aged(member)`, an image of this engine's that its age
 alone may delete, a template whose record is a golden's or a VM whose record is a build's or a golden's, each naming
-its own UUID and carrying it alone; `built_refusal` and `aged_refusal` say why not. Each `Owned` carries the road that
+its own UUID and carrying it alone; `built_refusal` and `aged_refusal` say why not. `image_vm(member)` is the one rule of which members are build
+VMs, a build's record naming its own UUID on a VM that is no template: `engine/fleet.py` never gives one as a target, refusing it by name, and `status` leaves it out. Each `Owned` carries the road that
 made it (`Owned.road`): `engine/record.py`'s `write` and `label` take an `owned` one alone and its `image` a `built` one
 alone, and the client takes an `aged` one for `delete`, and for `stop` alone besides where it is no template (`Owned.template`),
 a build VM a run left, which may run and which Proxmox refuses to delete running: so no image's `Owned` is written as a

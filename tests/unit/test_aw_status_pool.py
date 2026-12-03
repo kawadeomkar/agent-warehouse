@@ -390,6 +390,17 @@ def test_a_copy_s_record_is_said_in_the_rule_s_own_words_and_a_vm_outside_the_po
     assert not [item for item in report["attention"] if item["vm"] == "epsilon"]
 
 
+def test_a_golden_s_build_vm_is_never_named(made, home, tmp_path) -> None:
+    name = "agent-warehouse-build-dddddddddddd"
+    _pve_vm(made.base, 9013, name)
+    uuid = _pve(made.base, "GET", "nodes/pve/qemu/9013/config")["data"]["smbios1"].removeprefix("uuid=").split(",")[0]
+    build = {"kind": "build", "uuid": uuid, "job": "2026112812000001", "key": "d" * 64, "built": "2026-11-28T12:00:00Z"}
+    _pve(made.base, "PUT", "nodes/pve/qemu/9013/config", description=block.render("", build))
+    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9013")
+    ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
+    assert [vm["name"] for vm in _report(ran)["vms"]] == LISTED and name not in ran.stdout, ran.stdout
+
+
 def test_two_members_that_carry_one_uuid_are_each_refused_as_twins(made, home, tmp_path) -> None:
     # delta given alpha's SMBIOS UUID and its record, as a restore without unique leaves them: neither is the fleet's
     # to change, since nothing tells them apart.
