@@ -561,7 +561,6 @@ class Opening:
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
-        await self._stand_back(target)
         if target.runs_unread:
             values = {"name": name, "why": one_line(target.runs_unread, None), "again": self.again()}
             raise Failed(said(RUNS_UNREAD, values))
@@ -574,6 +573,7 @@ class Opening:
                 ),
                 matter=STOPPED_MATTER,
             )
+        await self._stand_back(target)
         if not target.address:
             raise Failed(
                 said(
