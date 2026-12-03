@@ -193,12 +193,14 @@ def _ask(fills: Mapping[str, str], stdin: TextIO, stream: TextIO, environ: Mappi
     one = bool(fills["stage"])
     stream.write(ASKED.format_map(fills) + "\n")
     if choose.can_choose(stdin, stream, environ):
-        options = [{"value": "s", "text": AS_STAGE.format_map(fills), "note": ""}] if one else []
-        options += [
-            {"value": "v", "text": AS_VMS.format_map(fills), "note": ""},
-            {"value": "", "text": RUN_NOTHING, "note": ""},
-        ]
-        menu = {"title": "", "label": "", "options": options, "chosen": len(options) - 1}
+        options: list[choose.Option] = [{"value": "s", "text": AS_STAGE.format_map(fills), "note": ""}] if one else []
+        options.extend(
+            [
+                {"value": "v", "text": AS_VMS.format_map(fills), "note": ""},
+                {"value": "", "text": RUN_NOTHING, "note": ""},
+            ]
+        )
+        menu: choose.Menu = {"title": "", "label": "", "options": options, "chosen": len(options) - 1}
         stream.flush()
         try:
             answer = choose.ask(menu, stdin, stream)

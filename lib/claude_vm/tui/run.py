@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
+from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
 
 from ..run import model, recipes
 from ..run.model import one_line
@@ -28,7 +29,7 @@ SLOW = 1.0
 FAILURES_LISTED = 10
 
 
-def _end_mark(part):
+def _end_mark(part: model.Step | model.Stage) -> tuple[str, str]:
     """How a step or a stage ended, as its mark and style: failed, stopped by Ctrl-C, skipped, or done."""
     if part.failed():
         return MARKS["failed"]
@@ -48,7 +49,7 @@ class Run(model.Run):
         spec = self.specs.get(self.current.stage)
         return self.shown_stage if spec is not None and spec.quiet else self.current.stage
 
-    def _quiet(self, stage):
+    def _quiet(self, stage: model.Stage) -> bool:
         spec = self.specs.get(stage.key)
         return spec is not None and spec.quiet and not stage.failed()
 
@@ -64,25 +65,27 @@ class Run(model.Run):
         stages = self._shown()
         return len(stages) == 1 and any(key is not None for key in stages[0].steps)
 
-    def _state(self, stage):
+    def _state(self, stage: model.Stage) -> str:
         """done, running, waiting, skipped or to come."""
         if not stage.reached:
             return "to come"
         if self.running_stage() == stage.key:
             current = self.current
+            assert current is not None
             waiting = current.stage == stage.key and current.wait and current.end is None
             return "waiting" if waiting else "running"
         return "skipped" if stage.skipped() else "done"
 
-    def _step_state(self, stage, step):
+    def _step_state(self, stage: model.Stage, step: model.Step) -> str:
         if not step.tasks:
             return "to come"
-        running = self.finished is None and self.current is not None and self.current.stage == stage.key
-        if running and self.current.step == step.key:
-            return "waiting" if self.current.wait and self.current.end is None else "running"
+        current = self.current
+        running = self.finished is None and current is not None and current.stage == stage.key
+        if running and current is not None and current.step == step.key:
+            return "waiting" if current.wait and current.end is None else "running"
         return "skipped" if step.skipped() else "done"
 
-    def _changed_said(self, count):
+    def _changed_said(self, count: int) -> str:
         if not count:
             return ""
         return f"{count} would change" if self.check else f"{count} changed"
@@ -98,16 +101,18 @@ class Run(model.Run):
             return f"{len(vms)} VMs"
         return ""
 
-    def _shows_vm(self, stage):
+    def _shows_vm(self, stage: model.Stage) -> bool:
         spec = self.specs.get(stage.key)
         return spec is not None and spec.info == "vm"
 
     def _fleet(self):
         return len(self._vms()) >= 2
 
-    def _marks(self, states, glyph, room, turn=None):
+    def _marks(
+        self, states: Mapping[str, str], glyph: str, room: int, turn: tuple[str, int, int] | None = None
+    ) -> screen.Line:
         """Each VM's mark, as segments: alpha ✓ · beta ⠴ (2 of 3) · gamma ○; as counts when they do not fit room."""
-        parts = []
+        parts: screen.Line = []
         for vm, state in states.items():
             mark, style = MARKS[state]
             parts += [(f"{vm} ", ""), (mark or glyph, style)]
@@ -119,12 +124,12 @@ class Run(model.Run):
             return parts
         done = sum(state in ("done", "skipped") for state in states.values())
         failed = sum(state in ("failed", "unreachable") for state in states.values())
-        said = [(f"{done}/{len(states)} VMs", "")]
+        said: screen.Line = [(f"{done}/{len(states)} VMs", "")]
         if failed:
             said.append((f" {failed} failed", "r"))
         return said
 
-    def _vm_marks(self, stage_key, step, now, glyph, room, state):
+    def _vm_marks(self, stage_key: str, step: model.Step, now: float, glyph: str, room: int, state: str) -> screen.Line:
         """A step's VMs, each marked: every VM given - while it runs, each still in its play at it, unless its serial
         batch is still to come, and each its play left or failed as so - and none it never reached once it ended;
         empty for a run of fewer than two VMs."""
@@ -133,7 +138,7 @@ class Run(model.Run):
             return []
         spec = self.step_specs.get((stage_key, step.key)) or self.specs.get(stage_key)
         states = step.vm_states(now, vms, self.outcomes, spec)
-        marked = OrderedDict()
+        marked: OrderedDict[str, str] = OrderedDict()
         gone = self.gone.get(self.play, {}) if state in ("running", "waiting") else {}
         for vm in self.names or vms:
             if vm in states:
@@ -161,13 +166,13 @@ class Run(model.Run):
                     marked[vm] = "running"
         return self._marks(marked, glyph, room, turn)
 
-    def _clamped(self, key, fraction):
+    def _clamped(self, key: Hashable, fraction: float) -> float:
         best = max(self.best.get(key, 0.0), fraction)
         self.best[key] = best
         return best
 
     # --- the live frame ---------------------------------------------------------------------------------------
-    def frame(self, now, cols, rows, glyph, color=True):
+    def frame(self, now: float, cols: int, rows: int, glyph: str, color: bool = True) -> list[str]:
         """The region's lines: each cut to cols - 1, and few enough for rows - 1 where folding can make them so."""
         limit = cols - 1
         counts = self.recipe.counts
@@ -181,7 +186,7 @@ class Run(model.Run):
                 if len(head) + len(body) + 2 <= rows - 1:
                     break
                 body = self._stages(now, limit, glyph, tiers, fold=fold)
-            lines = [*head, *body, [], self._footer(now, limit, glyph)]
+            lines: list[screen.Line] = [*head, *body, [], self._footer(now, limit, glyph)]
         finally:
             self.frame_vms = None
         return [screen.render(screen.cut(line, limit), color) for line in lines]
@@ -190,7 +195,7 @@ class Run(model.Run):
         """The run's host, as the header and the summary say it: nothing with one host."""
         return f" · {self.host}" if self.host else ""
 
-    def _header(self, now, limit):
+    def _header(self, now: float, limit: int) -> list[screen.Line]:
         # The plan is printed whole above the region, as every report is: here it could only be cut.
         started = time.strftime("%H:%M", time.localtime(self.started_at))
         first = [("agent-warehouse", "b"), (f"  {self.title}{self._on()} · started {started}", "")]
@@ -202,7 +207,7 @@ class Run(model.Run):
             first = screen.right(first, [(self._vm_info(), "d")], limit)
         return [first, []]
 
-    def _whole(self, stage):
+    def _whole(self, stage: model.Stage) -> int:
         """The tasks a stage will reach: an ended step's as it reached them, its own tasks' all of them."""
         if self._state(stage) in ("done", "skipped"):
             return stage.reached
@@ -213,7 +218,20 @@ class Run(model.Run):
             for key, step in stage.steps.items()
         )
 
-    def _row(self, indent, glyph, label, label_width, step, state, now, tiers, info=(), limit=99, total=None):
+    def _row(
+        self,
+        indent: int,
+        glyph: str,
+        label: str,
+        label_width: int,
+        step: model.Step | model.Stage,
+        state: str,
+        now: float,
+        tiers: Mapping[str, object],
+        info: Sequence[screen.Segment] = (),
+        limit: int = 99,
+        total: int | None = None,
+    ) -> screen.Line:
         """One stage's or step's line. info: segments said after the counts."""
         mark, style = MARKS[state]
         if state == "to come":
@@ -243,10 +261,12 @@ class Run(model.Run):
         tail = [(screen.duration(seconds), "")] if state in ("done", "skipped") else [(screen.clock(seconds), "")]
         return screen.right(left, tail, limit)
 
-    def _window(self, tasks, now, glyph, limit, indent=9):
+    def _window(
+        self, tasks: Sequence[model.Task], now: float, glyph: str, limit: int, indent: int = 9
+    ) -> list[screen.Line]:
         """The step's last tasks, newest at the bottom: the running one with a timer, a skipped one dim, each with
         its VM when the run has several."""
-        lines = []
+        lines: list[screen.Line] = []
         shown = [task for task in tasks if not task.hidden][-self.recipe.window :]
         # Tasks running side by side - pytest's under xdist - are the window while they run, the longest running first.
         running = [task for task in tasks if task.parallel and task.end is None]
@@ -289,12 +309,12 @@ class Run(model.Run):
             lines.append(screen.right(line, tail, indent + width_))
         return lines
 
-    def _hosts_said(self, task, now, glyph, room):
+    def _hosts_said(self, task: model.Task, now: float, glyph: str, room: int) -> screen.Line:
         """For a task several VMs run: each VM's state, the running ones with their timer; in room characters, or
         as counts when the VMs do not fit."""
         if len(task.hosts) < 2:
             return []
-        parts = []
+        parts: screen.Line = []
         for host, (start, end, outcome) in task.hosts.items():
             if end is None:
                 parts += [(f"{host} ", ""), (glyph, "c"), (f" {screen.clock(now - start)}", "c")]
@@ -308,15 +328,16 @@ class Run(model.Run):
         ended = [entry for entry in task.hosts.values() if entry[1] is not None]
         failed = sum(outcome in ("failed", "unreachable") for _, _, outcome in ended)
         running = [start for start, end, _ in task.hosts.values() if end is None]
-        said = [(f"{len(ended)}/{len(task.hosts)} VMs ", "")]
+        said: screen.Line = [(f"{len(ended)}/{len(task.hosts)} VMs ", "")]
         if failed:
             said.append((f"{failed} failed ", "r"))
         if running:
             said += [(glyph, "c"), (f" {screen.clock(now - min(running))}", "c")]
         return said
 
-    def _waiting_line(self, indent, label, now, limit):
+    def _waiting_line(self, indent: int, label: str | None, now: float, limit: int) -> screen.Line:
         task = self.current
+        assert task is not None
         since, seconds = task.wait
         step = f"{task.step}: " if task.step and (self.specs.get(task.stage) or recipes.Stage("")).steps else ""
         waited = screen.clock(now - task.start)
@@ -328,9 +349,9 @@ class Run(model.Run):
             head.append((label.ljust(13), "b"))
         return screen.cut([*head, (said, "y")], limit)
 
-    def _stages(self, now, limit, glyph, tiers, fold):
-        lines = []
-        pending = []
+    def _stages(self, now: float, limit: int, glyph: str, tiers: Mapping[str, object], fold: int) -> list[screen.Line]:
+        lines: list[screen.Line] = []
+        pending: list[str] = []
         stages = self._shown()
         flat = self._flat()
         vms = self._vms()
@@ -358,13 +379,13 @@ class Run(model.Run):
             lines.append(screen.cut([(" ", ""), ("○ ", "d"), (f"then {', '.join(pending)}", "d")], limit))
         return lines
 
-    def _checks(self, stage, limit, indent, last=None):
+    def _checks(self, stage: str, limit: int, indent: int, last: int | None = None) -> list[screen.Line]:
         """A stage's checklist, as recorded so far: each check passed, failed or not made; the last ones when folded,
         and every one that failed."""
         items = self.checklists.get(stage, [])
         if last is not None and len(items) > last:
             items = [item for item in items[:-last] if item[0] == "failed"] + items[-last:]
-        lines = []
+        lines: list[screen.Line] = []
         for state, text in items:
             mark, style = MARKS[state]
             lines.append(
@@ -372,9 +393,19 @@ class Run(model.Run):
             )
         return lines
 
-    def _steps(self, stage, now, limit, glyph, tiers, fold, flat, vms):
+    def _steps(
+        self,
+        stage: model.Stage,
+        now: float,
+        limit: int,
+        glyph: str,
+        tiers: Mapping[str, object],
+        fold: int,
+        flat: bool,
+        vms: Sequence[str],
+    ) -> list[screen.Line]:
         """A stage's steps: under its row, or as the rows of a run of one stage."""
-        lines = []
+        lines: list[screen.Line] = []
         indent, window = (1, 5) if flat else (5, 9)
         own = stage.steps.get(None)
         running_step = self.current.step if self.current is not None and self.current.stage == stage.key else ""
@@ -382,7 +413,7 @@ class Run(model.Run):
             if flat and self._state(stage) == "waiting":
                 lines.append(self._waiting_line(1, None, now, limit))
             lines += self._window(own.tasks, now, glyph, limit, window)
-        later = []
+        later: list[str] = []
         for key, step in stage.steps.items():
             if key is None:
                 continue
@@ -402,7 +433,7 @@ class Run(model.Run):
             lines.append(screen.cut([(" " * indent, ""), ("○ ", "d"), (f"then {', '.join(later)}", "d")], limit))
         return lines
 
-    def _footer(self, now, limit, glyph):
+    def _footer(self, now: float, limit: int, glyph: str) -> screen.Line:
         waiting = self.waiting_for_you()
         stages = self._shown()
         running = self.running_stage()
@@ -423,7 +454,7 @@ class Run(model.Run):
             runs.append((f" · {self.log}", "d"))
         return screen.cut(runs, limit)
 
-    def title_text(self, now):
+    def title_text(self, now: float) -> str:
         """The terminal's title: the run, and where it is; its percentage never falls."""
         if self.finished is not None:
             ended = "declined" if self.declined else "stopped" if self.stopped else "failed" if self.failed else "done"
@@ -447,7 +478,7 @@ class Run(model.Run):
         return f"{self.title} · {where} {percent}%"
 
     # --- output that is not a terminal --------------------------------------------------------------------------
-    def ended_lines(self, now, final=False):
+    def ended_lines(self, now: float, final: bool = False) -> list[str]:
         """A line for each step and stage that has ended since the last call, for output that is not a terminal;
         final, at a part's end, its running step and stage too."""
         if final:
@@ -456,7 +487,7 @@ class Run(model.Run):
                 return self.ended_lines(now)
             finally:
                 self.current = current
-        out = []
+        out: list[str] = []
         for stage in self.stages.values():
             if not stage.reached or self._quiet(stage):
                 continue
@@ -475,7 +506,7 @@ class Run(model.Run):
                 out.append(self._ended(f"{stage.key} / {only[0]}" if only else stage.key, stage, now))
         return out
 
-    def _ended(self, label, step, now):
+    def _ended(self, label: str, step: model.Step | model.Stage, now: float) -> str:
         mark, _ = _end_mark(step)
         said = [screen.plural(step.reached, "task")]
         if step.changed():
@@ -487,10 +518,10 @@ class Run(model.Run):
         return f"{mark} {label.ljust(28)} {' · '.join(said):<36} {screen.duration(step.seconds(now))}"
 
     # --- the summary ------------------------------------------------------------------------------------------
-    def failed_vms(self, failed_hosts):
+    def failed_vms(self, failed_hosts: Iterable[str]) -> list[str]:
         """The VMs a run failed on: each failed host; for this machine, the VMs a raise there blamed, else the run's
         one VM when it has one."""
-        vms = []
+        vms: list[str] = []
         for host in failed_hosts:
             hosts = [host]
             if host == "localhost":
@@ -498,7 +529,7 @@ class Run(model.Run):
             vms += [vm for vm in hosts if vm not in vms]
         return vms
 
-    def _head(self, now, failed_hosts):
+    def _head(self, now: float, failed_hosts: Collection[str]) -> screen.Line:
         """The summary's first line: done; done, with the VMs that failed; failed, and where; or declined."""
         total = now - self.begun
         minutes, seconds = divmod(round(total), 60)
@@ -524,12 +555,19 @@ class Run(model.Run):
             said, style = f"failed after {took}{where}", "r"
         return [("agent-warehouse", "b"), (f"  {self.title}{self._on()} · {said}", style), tail]
 
-    def summary(self, now, cols, color=True, failed_hosts=(), next_steps=()):
+    def summary(
+        self,
+        now: float,
+        cols: int,
+        color: bool = True,
+        failed_hosts: Collection[str] = (),
+        next_steps: Iterable[str] = (),
+    ) -> list[str]:
         limit = cols - 1
         if self.declined:
             # An answer that ended the run before it did anything: its line, said above, and the head.
             return [screen.render(screen.cut_head(self._head(now, failed_hosts), limit), color)]
-        lines = [self._head(now, failed_hosts), []]
+        lines: list[screen.Line] = [self._head(now, failed_hosts), []]
         flat = self._flat()
         vms = self._vms()
         columns = self.recipe.columns
@@ -561,9 +599,10 @@ class Run(model.Run):
             counts += f"{part.reached:>9}" if "tasks" in columns else ""
             counts += f"{(part.changed() or '—'):>9}   " if "changed" in columns else "    "
             head.append((counts, ""))
-            parts = []
+            parts: list[str] = []
             if len(vms) >= 2:
                 if flat:
+                    assert stage is not None
                     spec = self.step_specs.get((stage.key, key)) or self.specs.get(stage.key)
                 else:
                     spec = self.specs.get(key)
@@ -588,6 +627,7 @@ class Run(model.Run):
         # A run that failed or stopped part way says what it never reached: the steps, or the stages, still to come.
         if self.failed or failed_hosts:
             if flat:
+                assert stage is not None
                 never = [key for key, step in stage.steps.items() if key is not None and not step.tasks]
             else:
                 never = [stage_.key for stage_ in self._shown() if not stage_.tasks]
@@ -609,21 +649,21 @@ class Run(model.Run):
         said = [(self._about(note, vms), note) for note in self.notes]
         # A report on a matter a later report recorded again is over: configure's "not signed in" once the sign-in
         # reports the login, under just deploy, where configure records nothing left since the sign-in follows.
-        later = set()
-        over = set()
+        later: set[str] = set()
+        over: set[int] = set()
         for _, note in reversed(said):
             if note.matters & later:
                 over.add(id(note))
             later |= note.matters
         # A line left to do that a later record replaced, though no report of its own said so.
-        replaced = set()
+        replaced: set[tuple[str, str]] = set()
         for (vm, _), recorded in self.records.items():
             replaced |= {(vm, self._unnamed(vm, line)) for line in recorded if line and line != recorded[-1]}
         # What NEXT STEPS will say whole is not said here too.
         left_to_do = {one_line(line) for line in next_steps}
         # The same report again, in a later play - configure's repositories, then the sign-in's: its last run holds.
         last = {(host, note.task.role, note.task.name): note.task for host, note in said if note.task is not None}
-        notes = OrderedDict()
+        notes: OrderedDict[str, list[str]] = OrderedDict()
         for host, note in said:
             text = self._unnamed(host, note.text)
             if id(note) in over or (host, text) in replaced:
@@ -692,5 +732,5 @@ class Run(model.Run):
         ]
 
     @staticmethod
-    def _unnamed(host, text):
+    def _unnamed(host: str, text: str) -> str:
         return text[len(host) + 2 :] if text.startswith(host + ": ") else text
