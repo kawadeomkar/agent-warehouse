@@ -69,13 +69,16 @@ import stat
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from claude_vm.fleet import files, paths, sealed
 from claude_vm.schema.printer import quoted, said
 from claude_vm.schema.words import PLACEHOLDER, Line
 from claude_vm.secret import Secret
 from claude_vm.text import one_line, plain_text
+
+if TYPE_CHECKING:
+    import subprocess
 
 # The one override: the path of a file that holds the key, for a script and for the agents' server, which `aw mcp
 # --vault-key-file` records at registration and hands each run as this variable.
@@ -398,7 +401,6 @@ def _ran(words: Sequence[str]) -> bytes:
     """What the command printed, once it ended with exit 0: run at the run's terminal (runs/ask.py's) or with none,
     and ended with everything it started at the limit or on any raise. Failed, in one sentence, where it cannot be
     run, fails, prints more than MOST, or gives no key within the limit."""
-    import select
     import signal
     import subprocess
     import time
@@ -422,9 +424,6 @@ def _ran(words: Sequence[str]) -> bytes:
     except OSError as error:
         raise Failed(f"error: {NAMED} cannot be run ({_words(error)}): nothing else is tried") from None
     assert process.stdout is not None
-    out_fd = process.stdout.fileno()
-    reading = [out_fd] if process.stderr is None else [out_fd, process.stderr.fileno()]
-    out, err = b"", b""
     owner = os.getpgrp()
     settings = None if tty is None else _settings(tty)
     try:
@@ -432,25 +431,7 @@ def _ran(words: Sequence[str]) -> bytes:
             _foreground(tty, process.pid)
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGCONT)
-        while out_fd in reading or not _exited(process.pid):
-            left = started + limit - time.monotonic()
-            if left <= 0:
-                raise Failed(_gave_no_key(limit))
-            if not reading:
-                time.sleep(min(left, STEP))
-                continue
-            for fd in select.select(reading, [], [], left if out_fd in reading else min(left, STEP))[0]:
-                more = os.read(fd, 4096)
-                if not more:
-                    reading.remove(fd)
-                elif fd == out_fd:
-                    out += more
-                else:
-                    err = (err + more)[-MOST * 4 :]
-            if len(out) > MOST:
-                raise Failed(f"error: {NAMED} printed more than {MOST} bytes, which no key is: nothing else is tried")
-        if reading:
-            err = (err + _drained(reading[0]))[-MOST * 4 :]
+        out, err = _output(process, started + limit, limit)
     except BaseException:
         proc.end(process.pid)
         process.wait()
@@ -458,13 +439,46 @@ def _ran(words: Sequence[str]) -> bytes:
     finally:
         if tty is not None:
             _foreground(tty, owner, settings)
-        for stream in (process.stdout, process.stderr):
-            if stream is not None:
-                stream.close()
+        process.stdout.close()
+        if process.stderr is not None:
+            process.stderr.close()
     status = process.wait()
     if status != 0:
         raise Failed(_failed(status, None if tty is not None else err))
     return out
+
+
+def _output(process: subprocess.Popen[bytes], deadline: float, limit: float) -> tuple[bytes, bytes]:
+    """What process printed on its standard output and error, read until it has ended with its output closed: Failed
+    at deadline, or past MOST. A function of its own, so that a raise at its loop's back edge comes out at the call
+    (tests/unit/test_aw_back_edges.py)."""
+    import select
+    import time
+
+    assert process.stdout is not None
+    out_fd = process.stdout.fileno()
+    reading = [out_fd] if process.stderr is None else [out_fd, process.stderr.fileno()]
+    out, err = b"", b""
+    while out_fd in reading or not _exited(process.pid):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise Failed(_gave_no_key(limit))
+        if not reading:
+            time.sleep(min(left, STEP))
+            continue
+        for fd in select.select(reading, [], [], left if out_fd in reading else min(left, STEP))[0]:
+            more = os.read(fd, 4096)
+            if not more:
+                reading.remove(fd)
+            elif fd == out_fd:
+                out += more
+            else:
+                err = (err + more)[-MOST * 4 :]
+        if len(out) > MOST:
+            raise Failed(f"error: {NAMED} printed more than {MOST} bytes, which no key is: nothing else is tried")
+    if reading:
+        err = (err + _drained(reading[0]))[-MOST * 4 :]
+    return out, err
 
 
 def _settings(tty: int) -> list[Any] | None:
@@ -605,15 +619,22 @@ def _finished(where: paths.Home, found: Source) -> Secret | None:
     if not os.path.lexists(new):
         return None
     with sealed.held(where):
-        for each in (found, Source(FILE, new, default=True)):
-            try:
-                key = _key(each, _read(each))
-                sealed.read(where, key)
-            except Refused:
-                continue
-            if each is not found:
-                _renamed(new, found.path)
-            return key
+        return _first_that_opens(where, found, Source(FILE, new, default=True))
+
+
+def _first_that_opens(where: paths.Home, found: Source, new: Source) -> Secret | None:
+    """The key of found, else of new renamed over found's file, the first that opens the vault; None where neither
+    does. A function of its own, its loop out of the caller's lock (tests/unit/test_aw_back_edges.py)."""
+    assert found.path is not None and new.path is not None
+    for each in (found, new):
+        try:
+            key = _key(each, _read(each))
+            sealed.read(where, key)
+        except Refused:
+            continue
+        if each is new:
+            _renamed(new.path, found.path)
+        return key
     return None
 
 
