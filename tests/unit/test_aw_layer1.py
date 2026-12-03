@@ -749,6 +749,8 @@ def test_sigint_to_the_child_s_group_ends_it_and_proc_end_leaves_no_process(made
 
 def test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it(made, root, tmp_path) -> None:
     # Review 270's finding 5: what left a live child's tree is found by the mark alone.
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
     alpha = _alpha(root)
     play = _play(tmp_path, _waiting(alpha, orphan=True))
 
@@ -777,6 +779,24 @@ def test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it(made, ro
     assert process.returncode is not None and len(remembered) >= 2, remembered
     assert left == []
     assert children.live(made) == []
+    assert _reports(heard) == []
+
+
+def test_a_play_that_fails_by_itself_leaves_what_it_started_unsaid(made, root, tmp_path) -> None:
+    # Review 273's finding 2: only a child a signal ended, or whose events pipe is held, is looked for by its mark.
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    start = shlex.join([sys.executable, "-c", ORPHAN.format(asleep=ASLEEP)])
+    fails = {"argv": ["/bin/sh", "-c", f"{start} && exit 3"], "chdir": str(alpha.home)}
+    play = _play(tmp_path, {"name": "fail", "ansible.builtin.command": fails})
+    ended = _run(made, target(alpha), play, test_connection=layer1_host(alpha))
+    orphan = int((alpha.home / "orphan").read_text())
+    try:
+        assert ended.status > 0 and orphan in proc._table()
+        assert _reports(heard) == []
+    finally:
+        os.kill(orphan, signal.SIGKILL)
 
 
 @pytest.mark.parametrize(

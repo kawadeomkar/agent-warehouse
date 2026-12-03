@@ -598,7 +598,8 @@ class Configuring:
 
         self.step("reach")
         [reached] = await self.route.targets([self.target])
-        await self.route.ready()
+        if reached.hop is not None:
+            await self.route.ready()
         end = time.monotonic() + SSHD
         while True:
             master = await self.route.ensure(reached)
@@ -653,7 +654,8 @@ class Configuring:
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
-        await self.route.ready()
+        if reached.hop is not None:
+            await self.route.ready()
         return await child(
             self.ctx.job,
             reached,
