@@ -51,6 +51,8 @@ LINKS: dict[str | None, tuple[str, ...]] = {
 WAITS = "opens a page in your browser, and the run waits for you there."
 FLEET_WINDOWS = "{editor} opens one VM at a time, so this deploy for {count} VMs opened none."
 OPENS = "{name}: {line} opens it in {editor}."
+SIGN_INS = "claude"
+SKIPPED = "The sign-ins were skipped, since {why}; to sign in later: {line}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -166,9 +168,9 @@ async def _template(ctx: Context, host: fleet.Host, terminal: bool) -> int:
     return EXITS["done"]
 
 
-def _windows(ctx: Context, host: fleet.Host, ready: Sequence[configure.Configured], editor: str) -> None:
-    """Each VM's code line, where a deploy of several opens no window."""
-    report.say(ctx, None, code.MATTER, FLEET_WINDOWS.format(editor=editor, count=len(ready)), "")
+def _windows(ctx: Context, host: fleet.Host, ready: Sequence[configure.Configured], editor: str, count: int) -> None:
+    """Each VM's code line, where a deploy of count VMs opens no window."""
+    report.say(ctx, None, code.MATTER, FLEET_WINDOWS.format(editor=editor, count=count), "")
     for each in ready:
         opens = Line("code", {"name": each.name}, host_flag=host.host_flag)
         left = line(opens.verb, opens.values, refused=False, host_flag=opens.host_flag)
@@ -179,10 +181,19 @@ def _windows(ctx: Context, host: fleet.Host, ready: Sequence[configure.Configure
 async def _signed_in(
     ctx: Context, host: fleet.Host, route: routes.Route, ready: Sequence[configure.Configured], asked: Asked
 ) -> dict[str, list[str]]:
-    """The sign-in queue over the VMs ready, inside deploy: the work after a sign-in that failed, by key."""
+    """The sign-in queue over the VMs ready, inside deploy: the work after a sign-in that failed, by key. A fleet
+    that refuses the read skips the sign-ins, said with the login line, and the deploy goes on (§16.4)."""
     import asyncio
 
-    requested = await asyncio.to_thread(fleet.requested, host, tuple(each.name for each in ready), change=True)
+    names = [each.name for each in ready]
+    try:
+        requested = await asyncio.to_thread(fleet.requested, host, tuple(names), change=True)
+    except fleet.Refused as refused:
+        later = Line("login", {"names": names}, host_flag=host.host_flag)
+        text = said(SKIPPED, {"why": getattr(refused, "sentence", None) or str(refused), "line": later})
+        left = line(later.verb, later.values, refused=False, host_flag=later.host_flag)
+        report.say(ctx, None, SIGN_INS, text, left)
+        return {}
     for target in requested.targets:
         ctx.emit("stage", target.identity, login.STAGE, name=target.name)
     signing_in = await login.queue(
@@ -194,13 +205,16 @@ async def _signed_in(
 async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     """A bare deploy's links in order (LINKS[None]), each VM going on only where the link before it went well; the
     exit status (§16.4)."""
+    import asyncio
+
+    await asyncio.to_thread(fleet.requested, host, asked.chosen, create=True, change=True)
+    route = await routes.settle(ctx, host)
     status = await _template(ctx, host, asked.terminal)
     if status != EXITS["done"]:
         return status
     settings = {name: value.value for name, value in host.values.items()}
     sign_in = signing(settings, asked)
     report.say(ctx, None, "vm", opening(asked.chosen, settings, host.secrets, sign_in), "")
-    route = await routes.settle(ctx, host)
     made = await create.provisioned(ctx, host, asked.chosen, asked.plan, route=route)
     going = [name for name, ended in made.items() if ended == create.PROVISIONED]
     configured: tuple[configure.Configured, ...] = ()
@@ -221,10 +235,13 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
         window = code.Asked(name=opened[0], take_over=asked.take_over, given=asked.given)
         await code.window(ctx, host, window, in_deploy=True, route=route)
     elif settings.get("deploy_code") is True and len(asked.chosen) > 1 and ready and editor:
-        _windows(ctx, host, ready, str(editor))
-    for key, sentences in late.items():
+        _windows(ctx, host, ready, str(editor), len(asked.chosen))
+    for key in dict.fromkeys([*late, *ctx.job.unended()]):
         ctx.emit("stage", key, FINISH)
-        ctx.emit("end", key, " ".join(sentences), outcome="failed")
+        if key in late:
+            ctx.emit("end", key, " ".join(late[key]), outcome="failed")
+        else:
+            ctx.emit("end", key, "", outcome="succeeded")
     failed = create.FAILED in made.values() or not all(each.ok for each in configured) or bool(late)
     return EXITS["failed"] if failed else EXITS["done"]
 

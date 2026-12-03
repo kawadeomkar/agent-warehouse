@@ -1044,7 +1044,14 @@ async def window(
         report.say(ctx, None, MATTER, failed.sentence, "")
         return False
     try:
-        await opening.run()
+        try:
+            await opening.run()
+        except (ProxmoxError, TransportError) as error:
+            raise Failed(f"{host.name} could not be read: {fleet.sentence(error)}", refused=False) from None
+        except OSError as error:
+            if not in_deploy:
+                raise
+            raise Failed(f"{asked.name}: {one_line(str(error), None)}", refused=False) from None
     except Failed as failed:
         why = one_line(failed.sentence, None)
         if in_deploy:
@@ -1069,10 +1076,6 @@ async def window(
             return False
         opening.failed(why)
         raise
-    except (ProxmoxError, TransportError) as error:
-        failed = Failed(f"{host.name} could not be read: {fleet.sentence(error)}", refused=False)
-        opening.failed(failed.sentence)
-        raise failed from None
     ctx.emit("stage", opening.machine, STAGE, outcome="done")
     ctx.emit("end", opening.machine, "opened", outcome="succeeded")
     return True

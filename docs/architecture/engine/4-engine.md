@@ -679,7 +679,9 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   the call has answered. Once both are held, and before the VMID is asked for, the source is judged again
   (`judged_again`: still usable, the same ID on the same node, its cloud-init drive there), since a rebuild of another
   run's, which holds `template-<host>` alone, may have changed it since; where it is not, the VM fails (`CHANGED`),
-  nothing cloned, naming the deploy that runs again. A VMID taken - at the call, or in the task by another run's clone that came first - is asked
+  nothing cloned, naming the deploy that runs again, and where it could not be read, it fails with that
+  (`UNREAD_AGAIN`). The reads lengthen the hold of `nextid`, which every clone on the host waits on. A VMID taken - at
+  the call, or in the task by another run's clone that came first - is asked
   for again, and nothing is deleted there. A clone whose answer was lost is settled by reading that VMID until no
   clone's lock holds it; where this run's first form landed there, the VM fails, since no task of the run's owns it.
   A clone joins the pool only once its task ends, so where the token may read no VM outside the pool (`VM.Audit` on
@@ -778,25 +780,36 @@ of today's settings call, `need_configuration`'s cases and that it reads no owne
 refused by its card.
 
 **The whole chain: `deploy.chain`.** A bare `aw deploy` walks its links in order (`LINKS[None]`), under each VM's lock,
-the live view given every stage of them (`CHAIN`) and each VM going on only where the link before it went well: the
-base template made sure of (`template.ensure`, a failure exiting 2 and a refusal 1 before any VM is touched); one
-sentence under matter `vm` saying what follows (`opening`: the VMs named, the sign-ins whose page opens in the browser,
-by the settings and the vault alone, and the editor); the route settled once (`routes.settle`) and given to each link
-after; each VM provisioned (`create.provisioned`), one that ended failed going no further and one left stopped going
-to the editor alone, which says `aw deploy <name> --start`; each VM provisioned configured (`configure.configure`, the
-plan's `follows` true where the sign-ins come next, so configure says none of their lines); where `deploy_sign_in` is
-on and a person can answer (at a terminal, or `--attended`), the sign-in queue over the VMs configured
-(`login.queue(..., in_deploy=True)`), else the `aw login` line said in NEXT STEPS and the deploy still done; with
-`deploy_code` on, the editor's window for a deploy of one VM (`code.window(..., in_deploy=True)`), and for a deploy of
-several no window but each VM's `code` line; and the finish, where each VM whose work after its configure or its
-sign-in failed (`Configured.late`, `raised()`) ends failed with every such sentence. A stop ends the chain at the link
-it reached, exiting 130; a VM failed at any link exits 2; a refusal before anything was sent exits 1.
-`tests/unit/test_aw_deploy.py` holds it: each `--only` form running its links and nothing after, and the chain's
-order, by the links recorded in process; the opening sentence's cases; when the sign-ins run; two names opening no
-window and saying two `code` lines; a failed provision or configure, a VM left stopped, a late failure and a stop; and,
-against the fake and F30's stand-ins, a whole deploy of one VM at a terminal reaching the editor's stand-in with its
-`aw login` line in NEXT STEPS, a configure that fails exiting 2 with no editor started, and a template refused
-exiting 1 with nothing sent.
+the live view given every stage of them (`CHAIN`) and each VM going on only where the link before it went well. First,
+as today's `deploy.yml` does, the names are read (`fleet.requested`, a creating and changing read, so a name the fleet
+refuses stops the run) and the route settled once (`routes.settle`), each a refusal that exits 1 with no link run,
+the route given to each link after; then the base template made sure of (`template.ensure`, a failure exiting 2 and a
+refusal 1 before any VM is touched); one sentence under matter `vm` saying what follows (`opening`: the VMs named, the
+sign-ins whose page opens in the browser, by the settings and the vault alone, and the editor); each VM provisioned
+(`create.provisioned`), one that ended failed going no further and one left stopped going to the editor alone, which
+says `aw deploy <name> --start`; each VM provisioned configured (`configure.configure`, the plan's `follows` true where
+the sign-ins come next, so configure says none of their lines); where `deploy_sign_in` is on and a person can answer
+(at a terminal, or `--attended`), the sign-in queue over the VMs configured (`login.queue(..., in_deploy=True)`), else
+the `aw login` line said in NEXT STEPS and the deploy still done, and where the fleet refuses the queue's read of them,
+the sign-ins skipped with the `aw login` line (`SKIPPED`) and the deploy going on; with `deploy_code` on, the editor's
+window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any failure, a read that failed among them,
+skips the window with the line that opens it later), and for a deploy of several no window but each VM's `code` line,
+counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
+failed (`Configured.late`, `raised()`) ends failed with every such sentence, and each VM a later link began after its
+end (`job.unended()`) ends succeeded. A VM's end is taken back when its next stage begins (`runs/job.py`, 16.8), so a
+VM cut in a later link gets an end that agrees with the run's. A refusal of another computer's line under
+`machine_claims: refuse` offers the run's own line with `--take-over` (`claims.again` over the run's values), a bare
+deploy for a bare deploy. A stop ends the chain at the link it reached, exiting 130; a VM failed at any link exits 2;
+a refusal before anything was sent exits 1. `tests/unit/test_aw_deploy.py` holds it: each `--only` form running its
+links and nothing after, and the chain's order, by the links recorded in process; the names read before the template;
+the opening sentence's cases; when the sign-ins run, and configure's `follows` with them; a refused read skipping the
+sign-ins; two names opening no window and saying two `code` lines with the host flag; a failed template, provision or
+configure, a VM left stopped, a late failure and a stop; a read that failed in the window inside deploy; the source
+judged again failing its VM with nothing cloned; and, against the fake and F30's stand-ins, a deploy that stood back
+under `refuse` whose printed line, run as printed at a terminal, takes the VM over and reaches the editor's stand-in
+with its `aw login` line in NEXT STEPS, a configure that fails after its clone exiting 2 with no editor started, and a
+template refused exiting 1 with nothing sent. A whole deploy's Ctrl-C (130, the region gone) and its run with no
+terminal are the live view's own tests' (`tests/unit/test_aw_live.py`).
 
 **A VM deleted: `destroy.py`, and the names confirmed: `confirm.py`.** `aw destroy` deletes each VM named, the default
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:

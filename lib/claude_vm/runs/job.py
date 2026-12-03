@@ -348,9 +348,9 @@ class Job:
         return self._change(change)
 
     def unended(self) -> list[str]:
-        """The machines this run's events gave a stage that no end of its has named, by the key their events name them
-        by now (a stand-in joined, by its identity), and whose end the record does not hold, in the order of their first
-        stage: what the run's end at once leaves without an end of its own (runs/attached.py)."""
+        """The machines this run's events gave a stage that no end of its has named since it began, by the key their
+        events name them by now (a stand-in joined, by its identity), and whose end the record does not hold, in the
+        order of their first stage: what the run's end at once leaves without an end of its own (runs/attached.py)."""
         outcomes = self.read().get("machine_outcomes")
         kept = outcomes if isinstance(outcomes, dict) else {}
         return [machine for machine in self._stages if machine not in self._ended and machine not in kept]
@@ -452,6 +452,8 @@ class Job:
             self._named.add(machine)
         if event.kind == "stage" and machine is not None:
             self._stages[machine] = event.text
+            if "outcome" not in event.data:
+                self._ended.discard(machine)
         if event.kind == "end" and machine is not None:
             self._ended.add(machine)
 
@@ -530,9 +532,18 @@ class Job:
         return joined
 
     def _kept(self, event: Event) -> Callable[[Record], Record] | None:
-        """How an event of a kind the record keeps changes it (`waiting`, `next`, an `end`), checked before anything
-        is written; None for a kind the record keeps nothing of."""
+        """How an event of a kind the record keeps changes it (`waiting`, `next`, an `end`, and a stage begun by a
+        machine that had ended, which takes that end back), checked before anything is written; None for a kind the
+        record keeps nothing of."""
         machine, text, data = event.machine, event.text, dict(event.data)
+        if event.kind == "stage" and machine in self._ended and "outcome" not in data:
+            begun = machine
+
+            def again(record: Record) -> Record:
+                outcomes = as_mapping(record.get("machine_outcomes"))
+                return {**record, "machine_outcomes": {key: kept for key, kept in outcomes.items() if key != begun}}
+
+            return again
         if event.kind == "waiting":
             if text:
                 waiting = {**data, "machine": machine, "text": text, "since": event.time}

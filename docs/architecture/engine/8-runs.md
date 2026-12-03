@@ -88,7 +88,8 @@ that finds a wait in the record finds its line in the text log already, so an of
 own line. The run remembers an event (a machine's end among them, which an end at once reads to end each machine left
 unended) only once the record has kept it, so an end at once that cuts the record's write leaves the machine to that
 end; and a machine whose end the record holds is given no second by it, so the record loses no machine's end
-and never has one replaced. A listener's error is raised over the record's own where both fail, the write's its
+and never has one replaced. A machine that begins a stage after its end (a whole deploy's VM, from its provision to its
+configure) has that end taken back, from the run and the record, so the next end is its own. A listener's error is raised over the record's own where both fail, the write's its
 cause. Only the process that made a job emits its events, listens to them or drops
 it.
 
