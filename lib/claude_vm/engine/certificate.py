@@ -59,6 +59,8 @@ from ..schema.words import Line
 from ..ssh import runner
 from ..text import one_line
 from ..trust import (
+    Candidate,
+    Shown,
     _probe,
     pem_certificates,
     pem_fingerprint,
@@ -284,7 +286,7 @@ async def _probed(url: str, pem: str, check_hostname: bool = True) -> str:
     return await asyncio.to_thread(_probe, url, pem, TIMEOUT, check_hostname)
 
 
-async def _shown(url: str) -> dict[str, str]:
+async def _shown(url: str) -> Shown:
     """trust.py's read of what the API at url presents, with no check and no credential: {"pem", "fingerprint",
     "why"}."""
     import asyncio
@@ -381,7 +383,7 @@ async def _found(host: Host, read: Read | None, no_ssh: str) -> _Found | Refusal
     an intermediate of that chain made an anchor would pass whatever it issued, for any name, for the host's own."""
     import asyncio
 
-    candidates: list[dict[str, str]]
+    candidates: list[Candidate]
     if read is None:
         own = ""
         candidates = []

@@ -7,7 +7,7 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, override
 
 from ..catalogue import rows_from
 from ..records import Checked, plain
@@ -44,6 +44,7 @@ class ProcessMatch(Checked):
     argv1: str = ""  # its first argument, whole
     argv_has: tuple[str, ...] = ()  # arguments it has, anywhere
 
+    @override
     def validate(self) -> None:
         # A match on the arguments alone would count any of the user's programs that takes them.
         if (self.argv1 or self.argv_has) and not (self.argv0_contains or self.argv0_name_prefix):
@@ -64,6 +65,7 @@ class Editor(Checked):
     version_re: str = ""
     server: ProcessMatch = ProcessMatch()  # none given: no window of it is counted
 
+    @override
     def validate(self) -> None:
         if not self.cli_candidates or not all(map(WORD.fullmatch, (self.key, *self.cli_candidates))):
             raise ValueError(f"editor {self.key!r}: its key and command names are plain words")
@@ -115,6 +117,7 @@ class OpenInputs(Checked):
     # The program every line names: the new engine's aw; "" for code.yml's, whose helpers then take none and say just.
     program: str = ""
 
+    @override
     def validate(self) -> None:
         if self.program and not re.fullmatch(r"[a-z]{1,16}", self.program):
             raise ValueError(f"not a program's name: {self.program!r}")
@@ -141,6 +144,7 @@ class VmDirectory(Checked):
     path: str  # under just code's directory, which YAML joins it to
     mode_if_new: str = "0755"  # one that exists keeps its mode; the stat stays YAML
 
+    @override
     def validate(self) -> None:
         relative(self.path, self.mode_if_new)
 
@@ -152,6 +156,7 @@ class VmFile(Checked):
     mode: str
     content: str  # the whole text; a helper goes by name, never here
 
+    @override
     def validate(self) -> None:
         relative(self.path, self.mode)
 

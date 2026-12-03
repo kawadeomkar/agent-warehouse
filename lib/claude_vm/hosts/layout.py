@@ -49,7 +49,7 @@ def _yaml(path: Path) -> object:
         raise Refused(f"{path} is not YAML{f' at line {mark.line + 1}' if mark else ''}") from error
 
 
-def _groups(data: object) -> Iterator[tuple[str, dict]]:
+def _groups(data: object) -> Iterator[tuple[str, dict[object, object]]]:
     """Every group of an inventory file's YAML, by name, at any depth: all's children and theirs."""
     if not isinstance(data, dict):
         return
@@ -61,9 +61,9 @@ def _groups(data: object) -> Iterator[tuple[str, dict]]:
                 yield from _groups(children)
 
 
-def _hosts_of(data: object) -> dict[str, dict]:
+def _hosts_of(data: object) -> dict[str, dict[object, object]]:
     """Every host an inventory file's YAML defines, in any group, with its variables there."""
-    found: dict[str, dict] = {}
+    found: dict[str, dict[object, object]] = {}
     for _, group in _groups(data):
         hosts = group.get("hosts")
         if isinstance(hosts, dict):
@@ -134,8 +134,25 @@ class Layout:
         worked out first, then the record built once."""
         folder = f"{self.hosts_rel}/{name}"
 
-        def unusable(problem: str, **known) -> Host:
-            return Host(name=name, folder=folder, first=False, problem=problem, **known)
+        def unusable(
+            problem: str,
+            *,
+            kind: Kind | None = None,
+            address: str = "",
+            local: dict[object, object] | None = None,
+            incomplete: bool = False,
+        ) -> Host:
+            local = {} if local is None else local
+            return Host(
+                name=name,
+                folder=folder,
+                first=False,
+                kind=kind,
+                address=address,
+                local=local,
+                problem=problem,
+                incomplete=incomplete,
+            )
 
         if not NAME.fullmatch(name) or name in RESERVED:
             return unusable(
@@ -176,16 +193,18 @@ class Layout:
                 f"{bare.hosts_file} gives {name} no ansible_host, its address: just init --host {name}", kind=kind
             )
         own = local if isinstance(local, dict) else {}
-        known = {"kind": kind, "address": str(values["ansible_host"]), "local": own}
+        address = str(values["ansible_host"])
         missing = [setting for setting in kind.always if own.get(setting) in (None, "")]
         if missing:
             return unusable(
                 f"{bare.local_file} does not set {', '.join(missing)}, which each host sets for itself rather than "
                 f"take {SHARED_LOCAL}'s: just init --host {name} writes them",
                 incomplete=True,
-                **known,
+                kind=kind,
+                address=address,
+                local=own,
             )
-        return Host(name=name, folder=folder, first=False, **known)
+        return Host(name=name, folder=folder, first=False, kind=kind, address=address, local=own)
 
     def _strays(self, folder: str) -> list[str]:
         """What in a host's folder Ansible would read as inventory beside its hosts.yml: a YAML or JSON file - the
@@ -257,7 +276,7 @@ class Layout:
             found.append(OtherHost(name=other.name, address=other.address))
         return tuple(found)
 
-    def defaults(self) -> dict:
+    def defaults(self) -> dict[str, object]:
         """The inventory defaults, as YAML reads them: a setting a host's files leave unset shows its default."""
         try:
             found = _yaml(self.checkout / "inventory" / "group_vars" / "all" / "defaults.yml")

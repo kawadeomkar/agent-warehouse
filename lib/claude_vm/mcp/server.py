@@ -92,7 +92,7 @@ class Recipes:
     def vault_refusal(self, config: Config) -> str:
         return checkout.vault_refusal(config)
 
-    def parameters(self, server: "Server", tool: str, extra: str) -> tuple[dict, str] | None:
+    def parameters(self, server: "Server", tool: str, extra: str) -> tuple[recipes.Json, str] | None:
         """tool's schema and description, from its recipe in just --dump; None where the justfile cannot be read."""
         try:
             recipe = recipes.recipe_of(server.dumped(), tool)
@@ -108,13 +108,13 @@ class Server:
         self.environ = environ
         self.backend = Recipes() if backend is None else backend
         self.code = checkout.code(config.checkout) if config else ""
-        self._dumped: dict | None = None
+        self._dumped: recipes.Json | None = None
 
     def env(self) -> dict[str, str]:
         assert self.config is not None
         return self.backend.env(self.config, self.environ)
 
-    def dumped(self) -> dict:
+    def dumped(self) -> recipes.Json:
         """The justfile as just --dump gives it, read once."""
         assert self.config is not None
         if self._dumped is None:
@@ -175,7 +175,7 @@ class Server:
         seconds = time.monotonic() - began
         return process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace"), seconds
 
-    async def report(self, tool: str, arguments: dict[str, Any], ok: set[int]) -> tuple[dict, str]:
+    async def report(self, tool: str, arguments: dict[str, Any], ok: set[int]) -> tuple[recipes.Json, str]:
         """A recipe's JSON report on standard output and what it said on standard error, for an exit status in ok;
         otherwise what the run said, as the error."""
         rc, out, err, seconds = await self.just(tool, arguments)
@@ -188,7 +188,7 @@ class Server:
             raise ToolError(error_result(first, err + out))
         return report, err
 
-    async def hosts_read(self, host: str = "", names: list[str] | None = None) -> dict:
+    async def hosts_read(self, host: str = "", names: list[str] | None = None) -> recipes.Json:
         """just host --json, asked which host a run given these names and --host would reach - the command line's own
         answer, the one a UI asks: this server imports nothing of the hosts, whose code a pull may change under it.
         {} where it cannot be read: a word in a title or a dialog, never a run's decision, which the run makes for
@@ -331,12 +331,12 @@ def deploy_refusal(names: list[str] | None, only: str, check: bool, host: str = 
 HOSTS_KEEP = ("current_host", "hosts")
 
 
-def many_hosts(listed: dict) -> bool:
+def many_hosts(listed: recipes.Json) -> bool:
     """Whether just host --json lists more than one host: a host in hosts/ beside the first, or without one."""
     return any(not row.get("first") for row in listed.get("hosts") or [])
 
 
-def run_host(listed: dict) -> str:
+def run_host(listed: recipes.Json) -> str:
     """The host a run is against, from just host --json asked about it (--for, --host), where the checkout has more
     than one: the host given, else the one the VMs named are on, as their aliases record, else the current one. "" with
     one host, which nothing names, and for a run the hosts refuse, which refuses itself, saying why."""
@@ -549,7 +549,7 @@ def tools(server: Server) -> list[Tool]:
         jobs.stop(found, "cancel")
         return await server.follow(found, end, 45, ctx)
 
-    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit:
+    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit[Typed]:
         """Before the person is asked: the client, the names, the lock, then what each VM holds."""
         config = server.check(vault=True)
         hyphenated = [name.replace("_", "-") for name in names or []]
@@ -587,7 +587,9 @@ def tools(server: Server) -> list[Tool]:
         arguments = {"names": hyphenated, "confirm": ",".join(hyphenated), "host": where or host}
         return await server.run("destroy", arguments, wait_seconds, ctx)
 
-    async def ask_setting(ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = "") -> Elicit:
+    async def ask_setting(
+        ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = ""
+    ) -> Elicit[Typed]:
         """Before the person is asked: the client, the allow list, the value, then what the setting is now."""
         server.check(vault=True)
         terminal = f"just settings {name} --value=<value>"
