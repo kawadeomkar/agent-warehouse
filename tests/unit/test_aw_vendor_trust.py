@@ -35,6 +35,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from harness import REPO, repo_files
 from pki import proxmox_pki
+from servers import ThreadingServer
 from test_aw_layout import _exists, _imported, _module_files, _package, _reached, _reused_modules, _within
 from test_aw_transport import _imports, _new_engine, _rel
 
@@ -119,7 +120,7 @@ def other_pki(tmp_path_factory):
     return proxmox_pki(tmp_path_factory.mktemp("other-pki"), key_usage=True, name="Another Test CA")
 
 
-class _Server(http.server.ThreadingHTTPServer):
+class _Server(ThreadingServer):
     def handle_error(self, request, client_address) -> None:
         pass  # a client that refused the certificate went first: nothing to print
 
