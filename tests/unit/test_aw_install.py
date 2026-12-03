@@ -47,6 +47,7 @@ from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
 
+from claude_vm import proc
 from claude_vm.cli import help as helps
 from claude_vm.cli import install, main, parse
 from claude_vm.cli import newer as reading
@@ -1470,6 +1471,31 @@ def test_a_read_of_newer_s_that_does_not_end_in_time_is_ended_with_its_tree(monk
     finally:
         _killed(started)
     assert read == (False, "The read took longer than 1.5 s.")
+    assert len(started) == 2 and left == [], started
+
+
+def test_a_read_of_newer_s_is_ended_with_its_tree_though_a_signal_cuts_its_end_short(monkeypatch, tmp_path) -> None:
+    """Review 269, 1: a first signal that comes as a read past its time is being ended leaves nothing of it running."""
+    ends: list[int] = []
+    end = proc.end
+
+    def cut_short(pid: int) -> None:
+        ends.append(pid)
+        if len(ends) == 1:
+            raise reading.Signalled(signal.SIGQUIT)
+        end(pid)
+
+    monkeypatch.setattr(reading.release, "SECONDS", 1.5)
+    monkeypatch.setattr(proc, "end", cut_short)
+    argv, said = _spawner(tmp_path)
+    started: list[int] = []
+    try:
+        with pytest.raises(reading.Signalled):
+            reading._read(argv, tmp_path, dict(os.environ), "The read")
+        started = [int(each) for each in said.read_text().split()] if said.exists() else []
+        left = [pid for pid in started if not _gone(pid)]
+    finally:
+        _killed(started)
     assert len(started) == 2 and left == [], started
 
 
