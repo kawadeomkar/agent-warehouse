@@ -517,7 +517,10 @@ through `runs/locks.py`'s `exclusive` for its one change, titled with the comman
 refused naming the run while any run lives, and a run is refused while it holds it. `host <name>` writes
 `client.yml`'s `current_host` through `hosts.make_current`. `host <name> --remove`, with no terminal refused before
 anything is read, refuses the fleet's one host and the current host, asks for the name to be typed holding no lock, so
-that no run is refused while the question waits, then takes the fleet's lock, makes the same checks again and deletes
+that no run is refused while the question waits (read by `tui/typed.py`'s `read`, as `settings edit`'s `[Y/n]` after
+the editor is, so that a Ctrl-C as the read begins is taken within 0.05 s,
+[§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), then takes the fleet's lock,
+makes the same checks again and deletes
 the host's folder under the lock its `host.yml`'s writer takes; its VMs and their aliases stay, and so does its token in
 the vault, which the line it prints names (`aw vault --host <name>`; O16 item 18 waits on the owner). The typed
 confirmation is the verb's own, not `engine/confirm.py`'s. `tests/unit/test_aw_host_verb.py` holds it.
@@ -585,8 +588,10 @@ secret, back into a folder of that name at the person's umask (0775 in experimen
 that one too, and says so. The
 document as left is held in memory meanwhile, where a Ctrl-\ at the verb's own questions (`[Y/n]` and the hidden read)
 is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. The
-answer's read waits on the terminal and on the signals' wakeup (`_line`), so a Ctrl-C or a Ctrl-\ that comes as the
-read begins, whose handler Python would otherwise run only once the read returned, ends it at once. Each
+answer's read is `tui/typed.py`'s `line`
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), so a Ctrl-C or a Ctrl-\ that
+comes as the read begins, whose handler Python would otherwise run only once the read returned, ends it within 0.05 s.
+Each
 line is a name, a colon and its value, the text after the colon without the spaces around it, as `settings edit` reads
 its lines; an empty value or a line taken out takes that secret out. A line that is no `name: value`, a name the
 document does not hold (said by its line alone, since the text before a colon may be part of a password pasted there), a

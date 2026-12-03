@@ -679,7 +679,14 @@ first Ctrl-C ends the run there, its read raising `asyncio.CancelledError` as th
 ends the run with 130 rather than leaving it to wait for an answer through the grace; the line that the run is stopping
 then begins on a line of its own. A prompt that reads the terminal raw, where Ctrl-C is a byte, sends the run SIGINT for
 it. No question is begun once the run is stopping, and one descriptor is read for one question at a time. The run's
-questions, a line, a menu or a hidden answer, are built on it.
+questions, a line, a menu or a hidden answer, are built on it. The ladder's handlers are `signal.signal`'s and the loop
+has no wakeup, so a Ctrl-C whose handler is due as the loop's wait begins runs at the loop's next wake: the watch's,
+every `ASKING_POLL` (0.2 s) while the run lives, its look for a child the terminal stopped ended by an error or not (a
+look that fails is said at the end and not made again). A verb that is no run (`aw vault`, `aw host --remove`,
+`aw settings edit`, deploy's question where no menu is drawn) reads its answer with `tui/typed.py`'s `read`, through its
+`line` at a terminal, in the main thread with Python's own Ctrl-C armed: it waits in a select of `STEP` (0.05 s), again
+till the line comes, so that a Ctrl-C due as a wait begins, which a `readline` would take only once a line was typed, is
+taken within it. It sets no wakeup and opens no descriptor, so a raise anywhere in it leaves nothing behind.
 
 **What Python and asyncio say.** While the ladder runs, an `Abandoned` that Python drops where it cannot raise one (a
 fork's hook) is dropped unsaid (`sys.unraisablehook`, Python's own again once the run has returned), since the run's
