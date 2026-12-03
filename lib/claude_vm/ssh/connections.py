@@ -66,6 +66,8 @@ from claude_vm.runs import children, rundir
 from claude_vm.ssh import hostkeys, runner
 
 if TYPE_CHECKING:
+    from asyncio.subprocess import Process
+
     from claude_vm.runs.job import Job
 
 # How long a machine's master lives past its last client: today's, ansible.cfg's ControlPersist for a VM. The hop's is
@@ -223,6 +225,23 @@ def _shown(lines: str) -> str:
     if shown.get("proxycommand", "none").lower() != "none":
         return f"ProxyCommand {shown['proxycommand']}"
     return ""
+
+
+async def _watched(process: Process, limit: float, until: str, errors: IO[bytes]) -> bool:
+    """Whether process was still running at limit seconds, or once errors held until: waited for till then. A loop of
+    its own, never in Connections._child's try, whose back edge CPython 3.13 leaves outside the exception table: a
+    raise there would leave the ssh running (tests/unit/test_aw_back_edges.py)."""
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    end = loop.time() + limit
+    while process.returncode is None:
+        left = end - loop.time()
+        if left <= 0 or (until and until in _read(errors)):
+            return True
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(process.wait(), min(POLL, left))
+    return False
 
 
 class Connections:
@@ -553,15 +572,7 @@ class Connections:
             process = await children.start(job, argv, own, self.env, asyncio.subprocess.DEVNULL, out, errors, kind)
             killed = False
             try:
-                loop = asyncio.get_running_loop()
-                end = loop.time() + limit
-                while process.returncode is None:
-                    left = end - loop.time()
-                    if left <= 0 or (until and until in _read(errors)):
-                        killed = True
-                        break
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(process.wait(), min(POLL, left))
+                killed = await _watched(process, limit, until, errors)
             finally:
                 runner._kill(process)
                 await process.wait()

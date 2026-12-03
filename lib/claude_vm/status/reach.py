@@ -37,8 +37,8 @@ MARK = "#!status-probe"
 BOOTSTRAP = f"import sys; d = sys.stdin.read(); exec(d[d.index({MARK!r}):])"
 
 # The connections still open, each started and added in one step under the lock end_all takes (_attempt), as route.py
-# starts its ssh (route._started), so that end_all never runs between the two; and _over, set by end_all: no connection
-# is made after it.
+# starts its ssh (route._started), so that an end_all waiting for it (TAKE_SECONDS at most) never runs between the two;
+# and _over, set by end_all: no connection is made after it.
 _children = set()
 _children_lock = threading.Lock()
 _over = threading.Event()
@@ -150,8 +150,8 @@ def command(how: dict, as_root: bool = True, password: bool = False) -> list[str
 
 def _attempt(argv: list[str], stdin: str, early) -> dict:
     """One connection: what it said, as {"started", "final", "rc", "errors"}. Started and recorded in one step under the
-    lock end_all takes: an end_all meanwhile waits for the start and ends it with the rest, and once one has run, none
-    is started (OSError)."""
+    lock end_all takes: an end_all meanwhile waits for the start, TAKE_SECONDS at most, and ends it with the rest, and
+    once one has run, none is started (OSError)."""
     import subprocess  # only where a connection is made: imported with the package, it would slow every run's start
 
     from .. import proc

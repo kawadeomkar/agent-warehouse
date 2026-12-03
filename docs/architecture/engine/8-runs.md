@@ -713,16 +713,21 @@ product's own cleanups are kept off such an edge (C56): a loop whose frame a `tr
 exit holds, where a raise there would leave something behind (a lock held, a child running, the token's delete line
 unsaid, a terminal raw), is a function of its own that the `try` calls, so that a raise in it comes out at the call,
 which the table covers (`engine/init.py`'s `_ran_of` in the y's phase, `ssh/runner.py`'s `_read_out`, and the others).
+Python 3.13, the floor CI runs, has a hole of its own: it leaves out the back edge of a `while <cond>:` loop, an `else`
+or none, which 3.14 covers, so `route.py`'s `_run`, `ssh/connections.py`'s `_child`, `runs/ask.py`'s `_line` and the
+others whose cleanup such a loop held have it in a function of their own too (`_watched`, `_typed`).
 `tests/unit/test_aw_back_edges.py` scans every code object of `lib/claude_vm/` for a backward jump the table leaves out
 whose loop such a handler covers, a comprehension's own handler handing on to it included, and names each place that
-leaves nothing behind with why (a handler that catches no `KeyboardInterrupt`, a thread of its own, the machine's
-helper, `runs.run`'s hold of `TAKEN`); on a Python but 3.14 a list that differs is said, never failed on. The sweep of
-`tests/unit/raises.py` holds the three places where a raise left most behind: `status/reach.py`'s `end_all`, now
-inside `proc.py`'s hold, `status/hosts.py`'s reads of every host, and the y's phase of init. Since a mask is a thread's
-own, a process whose run's thread takes `proc.py`'s hold starts every other thread with the interrupts held off and
-keeps them so (`just status`'s pools and readers, the parts' engine's poller, the live region's spinner), and a
-program such a thread starts unblocks them before its `exec` (`proc.unheld`); the run here holds by the ladder's
-`_held` as well.
+leaves nothing behind with why (a handler that catches no `KeyboardInterrupt`, a descriptor the process's end closes, a
+thread of its own, the machine's helper, `runs.run`'s hold of `TAKEN`), with how many on 3.13 and on 3.14; on any Python
+a place more fails, and a place fewer is said, never failed on (a later Python, held to 3.14's list, may cover an edge).
+The sweep of `tests/unit/raises.py` holds the three places where a raise left most behind: `status/reach.py`'s
+`end_all`, now inside `proc.py`'s hold, `status/hosts.py`'s reads of every host, and the y's phase of init. Since a mask
+is a thread's own, a process of today's code whose main thread takes `proc.py`'s hold (`just status`, the parts' engine)
+starts every other thread with the interrupts held off and keeps them so (status's pools and readers, the parts' poller,
+the live region's spinner), and a program such a thread starts unblocks them before its `exec` (`proc.unheld`). The run
+here takes `proc.py`'s hold too, but its threads that start a program block nothing, as said above: its ladder's
+`_held` holds whatever thread a signal is handed to.
 
 **An end at once in the run's thread.** The ladder raises its `Abandoned` wherever the run's thread is when its handler
 runs, and on 3.14 a `with` calls its `__enter__` at a point where Python runs one, before the `with`'s exit is armed
