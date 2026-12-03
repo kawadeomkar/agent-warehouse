@@ -183,13 +183,21 @@ def test_the_helper_s_held_files_pass_the_preset_at_the_machine_s_python_3_10():
 
 
 def test_no_held_file_is_switched_off_whole():
-    """Pyrefly reads no file under its ignore-errors, no function under the decorator and no finding of a line whose
-    ignore names no error, and the comment rule counts none of them in a reused module. An ignore that names its error
-    stays: it hides that one error on its line, and the preset fails one that hides nothing."""
+    """Pyrefly reads no file under its ignore-errors, no function under the decorator, no finding of a line whose ignore
+    names no error, and no code kept from a type checker (not TYPE_CHECKING, or the else of one). An ignore that names
+    its error stays: it hides that one error on its line, and the preset fails one that hides nothing."""
     off = re.compile(r"no_type_check|pyrefly:\s*ignore(?!\[)")
     held = [(path.relative_to(REPO), text) for path, text in repo_texts(*HELD, untracked=True)]
     assert {"store.py", "live_region.py", "aw"} <= {path.name for path, _ in held}
     hidden = [f"{path}: {found[0]}" for path, text in held if (found := off.search(text))]
+    hidden += [
+        f"{path}:{node.lineno}: code no type checker reads"
+        for path, text in held
+        if "TYPE_CHECKING" in text
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.unparse(node.test)
+        if node.orelse or not isinstance(node.test, ast.Name | ast.Attribute)
+    ]
     assert not hidden, f"fix the finding, or ignore it by its name on its line: {hidden}"
 
 

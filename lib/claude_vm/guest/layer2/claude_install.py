@@ -284,10 +284,8 @@ class ClaudeInstall:
 
     # ------------------------------------------------------------ the difference ----
 
-    def difference(self, state: object) -> Difference | None:
+    def difference(self, state: Installed) -> Difference | None:
         """The release installed and the one wanted, where apply would install one; None where it would not."""
-        if not isinstance(state, Installed):
-            raise TypeError("claude-install's difference is of its own probe's state, an Installed")
         wanted = state.wanted if state.wanted not in CHANNELS else f"the {state.wanted} channel's release"
         if state.version is None:
             return Difference(f"Claude Code ({state.method})", "not installed", wanted)
@@ -300,11 +298,10 @@ class ClaudeInstall:
 
     # ------------------------------------------------------------ the apply ----
 
-    async def apply(self, ctx: Context, state: object) -> bool:
+    async def apply(self, ctx: Context, state: Installed) -> bool:
         """The release wanted installed where the difference names one: whether anything was."""
         if self.difference(state) is None:
             return False
-        assert isinstance(state, Installed)
         if state.method == "npm":
             await self._npm(ctx, state)
         else:
