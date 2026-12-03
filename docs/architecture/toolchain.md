@@ -11,7 +11,7 @@ held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly
 `pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` and ansible-core 2.22 need: `just install`
 refuses a virtualenv of yours below it before uv starts, in one sentence that names the floor and the two ways out -
 a virtualenv of 3.13 or later, or none, so that the checkout's own is made - and `tools/env-run --bin` and a tool's run
-refuse it in the same sentence (`--which` only names it); ruff checks `lib/` against it (`py313`). CI runs every job on 3.14 and one shard of the unit suite on 3.13 too ([§12](ci.md)).
+refuse it in the same sentence (`--which` only names it); ruff checks `lib/` against it (`py313`). CI runs on 3.14, and on 3.13 one shard of the unit suite and the new engine's tests ([§12](ci.md)).
 That one lives in the checkout's folder outside it,
 `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`
 (`tools/env-run --data`), never a `.venv` in the checkout, so a worktree or a second clone has its own; and

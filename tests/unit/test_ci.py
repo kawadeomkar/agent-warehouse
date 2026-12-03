@@ -417,22 +417,34 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
     assert set(engine) == {"name", "if", "runs-on", "timeout-minutes", "strategy", "steps"}, sorted(engine)
     assert engine["if"] == STACK_GATE
     assert set(engine["strategy"]) == {"fail-fast", "matrix"}, engine["strategy"]
-    assert engine["name"] == "Engine tests (${{ matrix.os }}, Python ${{ matrix.python }})"
+    assert engine["name"] == "Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2)"
     assert engine["runs-on"] == "${{ matrix.os }}"
     assert engine["strategy"]["fail-fast"] is False
     matrix = engine["strategy"]["matrix"]
-    assert set(matrix) == {"os", "python"}, matrix
+    assert set(matrix) == {"os", "python", "half", "exclude"}, matrix
     assert sorted(matrix["python"]) == sorted({floor[1], default}) and len(matrix["python"]) == 2, matrix["python"]
     linux, macos = matrix["os"]
     assert linux == JOBS["unit"]["runs-on"], matrix["os"]
     assert MACOS_BY_VERSION.fullmatch(macos), macos
-    # Its limit by the row's system: 60 minutes on macOS, where the job took 35 to 37 at 33c37b2d, and 40 on Ubuntu,
-    # where it took about 22; never one number for both.
+    # Every row in two halves, and the one pair left out: the other jobs' Ubuntu on the default Python, where the unit
+    # shards run the same tests, every one of them, with nothing that narrows them.
+    assert matrix["half"] == [1, 2], matrix["half"]
+    assert matrix["exclude"] == [{"os": linux, "python": default}], matrix["exclude"]
+    unit = JOBS["unit"]
+    assert set(unit) == {"name", "if", "runs-on", "timeout-minutes", "strategy", "steps"}, sorted(unit)
+    assert set(unit["strategy"]["matrix"]) == {"shard"}, unit["strategy"]
+    shards = unit["strategy"]["matrix"]["shard"]
+    assert shards == list(range(1, len(shards) + 1)), shards
+    _, plain, every = unit["steps"]
+    assert plain == {"uses": "./.github/actions/setup"}
+    assert every["run"] == "just test unit --shard ${{ matrix.shard }}/${{ strategy.job-total }}"
+    assert set(every) == {"name", "run", "env"} and set(every["env"]) == {"PYTEST_XDIST_AUTO_NUM_WORKERS"}, every
+    # Its limit by the row's system, about twice what a half should take there; never one number for both.
     limit = LIMIT_BY_SYSTEM.fullmatch(str(engine["timeout-minutes"]))
     assert limit, engine["timeout-minutes"]
     minutes = {system: int(limit[1] if system.startswith("macos-") else limit[2]) for system in matrix["os"]}
-    assert minutes == {linux: 40, macos: 60}, minutes
-    # Each step as the unit job's: its checkout, the setup action given the matrix's Python, then the suite; before
+    assert minutes == {linux: 25, macos: 35}, minutes
+    # Each step as the unit job's: its checkout, the setup action given the matrix's Python, then its half; before
     # it, on Linux, the image of the guest helper's floor pulled, so that its test runs there and is not skipped (the
     # test never pulls; macOS's runner has no docker).
     checkout, setup, pull, run = engine["steps"]
@@ -443,7 +455,7 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
         "if": "runner.os == 'Linux'",
         "run": f"docker pull {_helper_floor_image()}",
     }
-    assert run == {"name": "Engine tests", "run": "just test engine"}
+    assert run == {"name": "Engine tests", "run": "just test engine --shard ${{ matrix.half }}/2"}
 
 
 def _helper_floor_image() -> str:

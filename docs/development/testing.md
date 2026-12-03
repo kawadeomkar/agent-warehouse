@@ -11,6 +11,7 @@ just test                     # just lint, then everything below but the last tw
 just test unit                # pytest over tests/unit/, a worker per CPU (plain pytest: one test at a time), no network
 just test unit --shard 2/6    # one of six shards of those, as CI splits them: the tests that share a run together
 just test engine              # only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: seconds
+just test engine --shard 1/2  # one half of those, as CI splits them
 just test --short             # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, docs/ and zensical.toml
 just test molecule            # every Molecule (Docker) scenario: the four below
 just test molecule --jobs 4   # the same, four at a time: each in a log of its own (needs the disk and memory for four)
@@ -126,8 +127,8 @@ they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the 
 
 `.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
 and, weekly, a canary against what the project installs from outside the repository. The new engine's
-tests (`just test engine`) run there on Ubuntu and on a hosted macOS runner, each on Python 3.13 and
-3.14, so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
+tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
+Ubuntu on 3.13 (on 3.14 the unit tests run them), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
 in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
 from forks; keep it that way.
 
