@@ -221,7 +221,8 @@ def _tailscale(**given: object) -> dict:
     ("given", "said"),
     [
         ({"sign_in_follows": True}, "{program} deploy signs it in next, in this run."),
-        ({}, "joins it on the next {program} deploy --only configure."),
+        ({"key_wanted": True}, "joins it on the next {program} deploy --only configure."),
+        ({"auth_method": "key"}, "put one in the vault ({program} vault)"),
     ],
 )
 def test_status_lines_name_the_program_by_its_parameter_just_by_default(given, said) -> None:
@@ -229,6 +230,34 @@ def test_status_lines_name_the_program_by_its_parameter_just_by_default(given, s
     assert said.format(program="just") in lines.tailscale_report(facts)["line"]
     assert said.format(program="aw") in lines.tailscale_report(facts, program="aw")["line"]
     assert "just" not in lines.tailscale_report(facts, program="aw")["line"]
+
+
+BROWSER = "Tailscale is installed but not signed in. LOGIN signs it in from your browser"
+NOT_SIGNED_IN = {
+    ("auto", True, False): f"{BROWSER}; vault_tailscale_auth_key joins it on the next just deploy --only configure.",
+    ("auto", True, True): f"{BROWSER}; vault_tailscale_auth_key is not sent again to a VM that joined before.",
+    ("auto", False, False): f"{BROWSER}.",
+    ("auto", False, True): f"{BROWSER}.",
+    ("web", False, False): f"{BROWSER}.",
+    ("key", True, False): (
+        "Tailscale is installed but not signed in. CONFIGURE joins it with vault_tailscale_auth_key"
+        " (tailscale_auth_method: key)."
+    ),
+    ("key", False, False): (
+        "Tailscale is installed but not signed in, and tailscale_auth_method is key with no vault_tailscale_auth_key"
+        " filed: put one in the vault (just vault), then CONFIGURE joins it; or, with tailscale_auth_method auto,"
+        " LOGIN signs it in from your browser."
+    ),
+}
+
+
+def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
+    """Each row (the method, a key filed, joined before) whole: key_wanted is whether a key is filed under auto and key,
+    as found.py, the role's report.yml, aw status and the sign-in's flag give it, never the key. Card G42."""
+    for (method, filed, before), said in NOT_SIGNED_IN.items():
+        facts = _tailscale(auth_method=method, key_wanted=filed, joined_before=before, key_held_back=filed and before)
+        made = lines.tailscale_report(facts)
+        assert (made["case"], made["line"], made["left"]) == ("NeedsLogin", said, True), (method, filed, before)
 
 
 @pytest.mark.parametrize("backend", [{"check_without_package": True}, {"backend": "Running", "daemon_up": False}])
