@@ -24,8 +24,10 @@ import sys
 import textwrap
 import threading
 import time
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
 from .. import proc
 from ..proxmox import ssh_config_blocks
@@ -33,6 +35,17 @@ from ..tui import live_region as live
 from ..tui import status as status_view
 from . import model
 from .engine import Display, _color_on
+from .model import Part, Record
+
+if TYPE_CHECKING:
+    from .settings import Opts
+
+    class HostsOpts(Opts, Protocol):
+        """tools/status's options, as a run across hosts reads them: --taken too."""
+
+        @property
+        def taken(self) -> bool: ...
+
 
 STATUS = Path(__file__).resolve().parents[3] / "tools" / "status"
 
@@ -40,18 +53,18 @@ STATUS = Path(__file__).resolve().parents[3] / "tools" / "status"
 class Child:
     """One host's read: its process, and what it sent."""
 
-    def __init__(self, host: dict):
+    def __init__(self, host: Part) -> None:
         self.host = host
         self.name = host["name"]
-        self.found: dict = {}
-        self.settings: dict = {}
-        self.end: dict | None = None
+        self.found: Record = {}
+        self.settings: Record = {}
+        self.end: Record | None = None
         self.stderr = ""
-        self.process: subprocess.Popen | None = None
+        self.process: subprocess.Popen[str] | None = None
         self.reader: threading.Thread | None = None
 
 
-def command(opts, host: dict) -> list[str]:
+def command(opts: Opts, host: Part) -> list[str]:
     """The child's command: this tool, emitting, with the host's sources, vaults and folder for what it keeps."""
     argv = [sys.executable, str(STATUS), "--emit"]
     if opts.names:
@@ -75,7 +88,7 @@ def command(opts, host: dict) -> list[str]:
     return argv
 
 
-def _environment() -> dict:
+def _environment() -> dict[str, str]:
     """The child's: this run's, but its inventory, which -i gives it, and its log, which this process keeps whole."""
     return {k: v for k, v in os.environ.items() if k not in ("ANSIBLE_INVENTORY", "ANSIBLE_LOG_PATH")}
 
@@ -83,7 +96,15 @@ def _environment() -> dict:
 class HostsScreen:
     """Every host's report as it fills, one block each, under one title."""
 
-    def __init__(self, children: list[Child], hosts: dict, sections, quiet, log_path, draw=True):
+    def __init__(
+        self,
+        children: list[Child],
+        hosts: Mapping[str, Part],
+        sections: list[str],
+        quiet: bool,
+        log_path: str,
+        draw: bool = True,
+    ) -> None:
         self.children = children
         self.hosts = hosts
         self.order = list(hosts)
@@ -108,12 +129,14 @@ class HostsScreen:
     def child(self, name: str) -> Child | None:
         return next((one for one in self.children if one.name == name), None)
 
-    def title(self, reports: dict) -> str:
+    def title(self, reports: Mapping[str, Part | None]) -> str:
         vms = sum(len(report["vms"]) for report in reports.values() if report)
         hosts = model.plural(len(self.order), "host")
         return f"agent-warehouse  {self.now_said()} · {hosts} · {model.plural(vms, 'VM')}"
 
-    def block(self, name: str, report: dict | None, color: bool, glyph=None, cols=None) -> str:
+    def block(
+        self, name: str, report: Part | None, color: bool, glyph: str | None = None, cols: int | None = None
+    ) -> str:
         """One host's part: its report under its own title, what it is still reading, or why it is not read - wrapped
         to the report's width when it is printed whole, and cut to the frame's while it is drawn."""
         current = "▸ " if self.hosts[name].get("current") else ""
@@ -129,7 +152,7 @@ class HostsScreen:
         titled = {**report, "title": _titled(report, name, current)}
         return status_view.status_text(titled, color, glyph=glyph, cols=cols)
 
-    def live_reports(self) -> dict:
+    def live_reports(self) -> dict[str, Record | None]:
         with self.lock:
             found = {child.name: dict(child.found) for child in self.children}
         return {
@@ -139,7 +162,7 @@ class HostsScreen:
             for name in self.order
         }
 
-    def frame(self, cols, rows, glyph):
+    def frame(self, cols: int, rows: int, glyph: str) -> list[str]:
         reports = self.live_reports()
         elapsed = f"{time.monotonic() - self.started:.1f} s"
         lines = [model.one_line(self.title(reports), cols - 1), ""]
@@ -150,7 +173,7 @@ class HostsScreen:
         doing = f"reading {', '.join(reading)}" if reading else "ranking what needs attention"
         return lines + [model.one_line(f"{glyph} {doing} · {elapsed}", cols - 1)]
 
-    def land(self, child: Child, message: dict) -> None:
+    def land(self, child: Child, message: Part) -> None:
         with self.lock:
             if "land" in message:
                 host, part, merge = message["land"]
@@ -161,14 +184,14 @@ class HostsScreen:
                 child.end = message["end"]
         self.out.redraw()
 
-    def text(self, reports: dict, color: bool) -> str:
+    def text(self, reports: Mapping[str, Part | None], color: bool) -> str:
         lines = [self.title(reports), ""]
         for name in self.order:
             lines += [self.block(name, reports.get(name), color), ""]
         lines.append(f"read in {time.monotonic() - self.started:.1f} s")
         return "\n".join(lines)
 
-    def finish(self, reports: dict) -> None:
+    def finish(self, reports: Mapping[str, Part | None]) -> None:
         self.out.title("status · done")
         self.out.finish()
         plain = self.text(reports, False)
@@ -179,7 +202,7 @@ class HostsScreen:
             self.out.print([(self.text(reports, True) if self.color else plain, plain)])
 
 
-def _said(line: str, cols) -> str:
+def _said(line: str, cols: int | None) -> str:
     """A host's one line: cut to the frame while it is drawn, wrapped to the report's width once it is printed whole,
     a report being wrapped, never cut."""
     if cols:
@@ -187,7 +210,7 @@ def _said(line: str, cols) -> str:
     return "\n".join(textwrap.wrap(model.one_line(line, 4000), status_view.WIDTH, break_on_hyphens=False))
 
 
-def _titled(report: dict, name: str, current: str) -> str:
+def _titled(report: Part, name: str, current: str) -> str:
     """A host's report's title, its own: the host's name in place of the run's, which the whole report's title says."""
     title = report.get("title") or ""
     rest = title.split(" · ", 1)[1] if " · " in title else ("not read" if report["proxmox"].get("unread") else "")
@@ -195,7 +218,9 @@ def _titled(report: dict, name: str, current: str) -> str:
 
 
 def _read(child: Child, screen: HostsScreen) -> None:
-    for line in child.process.stdout:
+    process = child.process
+    assert process is not None and process.stdout is not None
+    for line in process.stdout:
         try:
             message = json.loads(line)
         except ValueError:
@@ -210,7 +235,7 @@ def _ended(children: list[Child]) -> None:
             proc.end(child.process.pid, signum=signal.SIGTERM)
 
 
-def reconcile(reports: dict, blocks: list[dict], current: str | None = None) -> None:
+def reconcile(reports: Mapping[str, Record | None], blocks: Sequence[Part], current: str | None = None) -> None:
     """What only every host's listing together shows, added to the hosts' own ATTENTION: an alias recorded for a host
     whose listing has no VM of that name, one that records no host whose VM no host lists - on ``current``'s - and a
     name two hosts each have a VM of."""
@@ -252,10 +277,12 @@ def reconcile(reports: dict, blocks: list[dict], current: str | None = None) -> 
         for name, report in reports.items()
     )
     if whole and current in reports:
+        held = reports[current]
+        assert held is not None
         everywhere = set().union(*listed.values())
         for block in blocks:
             if not block["origin"] and block["name"] not in everywhere:
-                reports[current]["attention"].append(
+                held["attention"].append(
                     model._item(
                         "todo",
                         block["name"],
@@ -271,16 +298,18 @@ def reconcile(reports: dict, blocks: list[dict], current: str | None = None) -> 
             report["exit"] = 2 if counts["unread"] else 1 if counts["problem"] else 0
 
 
-def combined(reports: dict, problems: dict, failed: dict) -> dict:
+def combined(reports: Mapping[str, Part | None], problems: Mapping[str, Part], failed: Mapping[str, str]) -> Record:
     """The JSON: the current host's report, every key 1.0 promised where it was, and every host's rows with their
     host's name as host; each host whole under hosts, its row naming it name, as just host --json's rows do. The exit
     is the highest of the hosts', a host that did not answer counting only where it is the current one (decided: plan
     D4)."""
     current = next((name for name, one in problems.items() if one.get("current")), None)
-    base = dict(reports.get(current) or next((one for one in reports.values() if one), {}) or {})
+    own = reports.get(current) if current is not None else None
+    base = dict(own or next((one for one in reports.values() if one), {}) or {})
     out = dict(base)
-    out["hosts"] = []
-    exits = []
+    rows: list[Record] = []
+    out["hosts"] = rows
+    exits: list[int] = []
     for name, report in reports.items():
         unread = report is None or bool(report["proxmox"].get("unread"))
         exit_code = 3 if failed.get(name) else 2 if report is None else report["exit"]
@@ -303,7 +332,7 @@ def combined(reports: dict, problems: dict, failed: dict) -> dict:
     return out
 
 
-def run(opts, hosts: list[dict]) -> int:
+def run(opts: HostsOpts, hosts: list[Record]) -> int:
     """Every host's read at once, drawn as one report; its exit code. With --taken, nothing drawn: a line for each of
     the names a host has a VM of (taken <name> <host>), and one for each host that did not answer (unread <host>)."""
     from . import settings
@@ -332,12 +361,14 @@ def run(opts, hosts: list[dict]) -> int:
         screen.out.finish()
         print("just status: interrupted", file=sys.stderr)
         return 3
-    reports, failed = {}, {}
+    reports: dict[str, Record | None] = {}
+    failed: dict[str, str] = {}
     for name in problems:
         child = screen.child(name)
         if child is None:
             reports[name] = None
             continue
+        assert child.process is not None
         if child.process.returncode not in (0, 1, 2) or "localhost" not in child.found:
             said = child.stderr.strip().splitlines()
             failed[name] = said[-1] if said else f"its read exited {child.process.returncode}"
@@ -369,22 +400,25 @@ def run(opts, hosts: list[dict]) -> int:
     return report["exit"] if report["exit"] in (0, 1, 2) else 3
 
 
-def _ran(opts, children: list[Child], screen: HostsScreen, asks: bool) -> None:
+def _ran(opts: Opts, children: list[Child], screen: HostsScreen, asks: bool) -> None:
     """Each host's child started, and every one waited for. Its loops are a function of their own, never in run's try,
     whose back edge CPython 3.14 can leave outside the try's exception table: a Ctrl-C there would pass run's handler
     by, the children left running (tests/unit/test_aw_back_edges.py)."""
     for child in children:
         proc._held_off(functools.partial(_started, opts, child, screen, asks))
         if asks:
+            assert child.process is not None and child.reader is not None
             child.process.wait()
             child.reader.join()
     for child in children:
-        child.stderr = "" if asks else child.process.stderr.read()
-        child.process.wait()
-        child.reader.join()
+        process, reader = child.process, child.reader
+        assert process is not None and reader is not None
+        child.stderr = "" if asks or process.stderr is None else process.stderr.read()
+        process.wait()
+        reader.join()
 
 
-def _started(opts, child: Child, screen: HostsScreen, asks: bool) -> None:
+def _started(opts: Opts, child: Child, screen: HostsScreen, asks: bool) -> None:
     """child's read started and stored, and its reader with it, in one step inside proc.py's hold (_ran): a Ctrl-C
     waits for the store, and _ended finds the child. The reader takes the hold's mask from its maker and keeps it, so
     that a Ctrl-C reaches no reader while _ended holds the interrupts off; the child takes them unblocked."""
@@ -402,7 +436,7 @@ def _started(opts, child: Child, screen: HostsScreen, asks: bool) -> None:
     child.reader.start()
 
 
-def _blocks(found_settings: dict) -> list[dict]:
+def _blocks(found_settings: Part) -> list[Record]:
     """The managed SSH config's blocks, each with the host it records: where the children's settings say it is."""
     if not found_settings.get("ssh_config"):
         return []

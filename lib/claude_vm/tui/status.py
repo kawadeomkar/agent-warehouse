@@ -10,19 +10,15 @@ import re
 import textwrap
 import time
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
 
 from ..proxmox import NO_TEMPLATE_RECORD
-from ..status.model import fmt_gib, printed_line, remote_control, short_kernel, uptime_said, work_said
+from ..status.model import Part, fmt_gib, printed_line, remote_control, short_kernel, uptime_said, work_said
 from .screen import PENDING, Line, Segment, bar, cut, plural, render, seg, spark
 
 # The widest line the report draws, a tested limit.
 WIDTH = 100
 # The widest a VM's name is drawn, in every section: so a row fits WIDTH with every cell at its widest.
 NAME_WIDTH = 13
-# The report and each of its parts as JSON gives them (§4.6): status/model.py makes it and a host's own child sends it
-# back as JSON (status/hosts.py); each value is read by its key and drawn as it is.
-type Part = Mapping[str, Any]
 
 
 # ------------------------------------------------------------------------------------------------- the text ----

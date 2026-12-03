@@ -17,7 +17,14 @@ import math
 import os
 import shlex
 import threading
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn
+
+if TYPE_CHECKING:
+    import subprocess
+
+    from .model import Json, Record
 
 REPO = Path(__file__).resolve().parents[3]
 UTILS = REPO / "playbooks" / "module_utils"
@@ -44,16 +51,16 @@ _children_lock = threading.Lock()
 _over = threading.Event()
 
 
-def _no_number(text):
+def _no_number(text: str) -> NoReturn:
     raise ValueError(f"{text} is not a number")
 
 
-def _finite(text):
+def _finite(text: str) -> float:
     value = float(text)
     return value if math.isfinite(value) else _no_number(text)
 
 
-def loads(text):
+def loads(text: str | bytes) -> Json:
     """JSON from a VM, directly or through its guest agent. Python's parser takes NaN and makes 1e999 infinity, which
     the int() of a count then raises on: a VM's root would end the whole report with one line. Neither is an answer."""
     return json.loads(text, parse_float=_finite, parse_constant=_no_number)
@@ -82,7 +89,7 @@ def _ended() -> list[int]:
             _children_lock.release()
 
 
-def _killed(processes) -> list[int]:
+def _killed(processes: Iterable[subprocess.Popen[str]]) -> list[int]:
     """Each of processes still running killed: the pids. A loop of its own, never in _ended's try, whose back edge
     CPython 3.14 can leave outside the try's exception table (tests/unit/test_aw_back_edges.py)."""
     killed = []
@@ -93,7 +100,7 @@ def _killed(processes) -> list[int]:
     return killed
 
 
-def probe_script(asked: dict) -> str:
+def probe_script(asked: Record) -> str:
     """The probe as one script: each file of module_utils it needs defined in memory under its own name, then run."""
     sources = {name: (UTILS / f"{name}.py").read_text(encoding="utf-8") for name in SOURCES}
     return (
@@ -110,11 +117,11 @@ def probe_script(asked: dict) -> str:
     )
 
 
-def _python(how: dict) -> list[str]:
+def _python(how: Record) -> list[str]:
     return [how["python"], "-I", "-B", "-c", BOOTSTRAP]
 
 
-def _become(how: dict, password: bool) -> list[str]:
+def _become(how: Record, password: bool) -> list[str]:
     if not how["become"]:
         return _python(how)
     if password:
@@ -122,7 +129,7 @@ def _become(how: dict, password: bool) -> list[str]:
     return [how["become_exe"], "-n", "-H", *_python(how)]
 
 
-def command(how: dict, as_root: bool = True, password: bool = False) -> list[str]:
+def command(how: Record, as_root: bool = True, password: bool = False) -> list[str]:
     """The program that runs the probe on this host. ``as_root`` false runs it as whoever the connection is."""
     argv = _become(how, password) if as_root else _python(how)
     kind = how["connection"].rsplit(".", 1)[-1]
@@ -148,7 +155,7 @@ def command(how: dict, as_root: bool = True, password: bool = False) -> list[str
     return [how["ssh_executable"], *options, how["host"], shlex.join(argv)]
 
 
-def _attempt(argv: list[str], stdin: str, early) -> dict:
+def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> Record:
     """One connection: what it said, as {"started", "final", "rc", "errors"}. Started and recorded in one step under the
     lock end_all takes: an end_all meanwhile waits for the start, TAKE_SECONDS at most, and ends it with the rest, and
     once one has run, none is started (OSError)."""
@@ -170,6 +177,8 @@ def _attempt(argv: list[str], stdin: str, early) -> dict:
             preexec_fn=proc.unheld,
         )
         _children.add(process)
+    into, out, err = process.stdin, process.stdout, process.stderr
+    assert into is not None and out is not None and err is not None
     timer = threading.Timer(SECONDS, process.kill)
     timer.start()
     silent = threading.Event()
@@ -181,19 +190,19 @@ def _attempt(argv: list[str], stdin: str, early) -> dict:
     start_timer = threading.Timer(START_SECONDS, said_nothing)
     start_timer.start()
     errors: list[str] = []
-    drain = threading.Thread(target=lambda: errors.append(process.stderr.read(1 << 16)), daemon=True)
+    drain = threading.Thread(target=lambda: errors.append(err.read(1 << 16)), daemon=True)
     drain.start()
 
     def send():
         try:
-            process.stdin.write(stdin)
-            process.stdin.close()
+            into.write(stdin)
+            into.close()
         except (BrokenPipeError, OSError, ValueError):
             pass  # it ended before reading: what it said says why
 
     threading.Thread(target=send, daemon=True).start()
     started, final, last_early, cut = False, None, None, False
-    for text in iter(lambda: process.stdout.readline(LINE_BYTES), ""):
+    for text in iter(lambda: out.readline(LINE_BYTES), ""):
         if not text.endswith("\n"):
             cut = True
             process.kill()
@@ -229,7 +238,7 @@ def _attempt(argv: list[str], stdin: str, early) -> dict:
     }
 
 
-def read(how: dict, asked: dict, early, password) -> dict:
+def read(how: Record, asked: Record, early: Callable[[Record], object], password: Callable[[], object]) -> Record:
     """What this host's probe found: {"user": ..., "root": ...}, or {"unreachable": True, "msg": ssh's words}, or
     {"failed": True, "msg": why}. ``early`` is told the reads but apt's the moment only that is left; ``password`` is
     called for the VM user's password only where sudo asks for one."""
@@ -272,7 +281,7 @@ def read(how: dict, asked: dict, early, password) -> dict:
     return {"failed": True, "msg": why}
 
 
-def _why(done: dict) -> str:
+def _why(done: Record) -> str:
     if done["cut"]:
         return "it sent more than it may"
     if done["rc"] == -9:
