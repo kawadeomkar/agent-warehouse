@@ -54,6 +54,9 @@ REPLACES = {
     " (tests/unit/test_aw_fleet_host_writer.py holds that)",
     "lib/claude_vm/fleet/settings_verb.py": "settings edit's document, in a folder of its own that tempfile makes and"
     " takes out, never a file of the fleet's: what it changes is written by overrides.set and overrides.unset",
+    "lib/claude_vm/fleet/vaultkey.py": "the vault's key file, which a rotation's vault-key.new is renamed over by"
+    " _renamed alone, under the vault's short lock, once the vault is sealed to it"
+    " (tests/unit/test_aw_fleet_vaultkey.py)",
 }
 # A proxy's user and password, made up, which no refusal may say; and the sentence network_proxy is refused in for them.
 PROXY_USER = "proxyuser"
