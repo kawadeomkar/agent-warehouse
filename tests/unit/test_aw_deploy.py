@@ -198,7 +198,8 @@ def test_with_names_given_the_form_is_read_from_only_and_tags_beside_names_is_co
     assert deploy.stage_of({"names": ["delta"]}) is None and deploy.stage_of({}) is None
     assert deploy.stage_of({"names": ["delta"], "tags": "common"}) == configure.STAGE
     assert deploy.stage_of({"tags": "common"}) is None and deploy.stage_of({"only": "template"}) == "template"
-    assert deploy.not_yet({"names": ["delta"]}) is None and deploy.not_yet({"names": ["delta"], "start": True}) is None
+    assert deploy.stage_of({"check": True}) == configure.STAGE == deploy.stage_of({"check": True, "tags": "common"})
+    assert deploy.stage_of({"check": True, "names": ["delta"]}) is None
 
 
 @pytest.mark.parametrize("follows", [True, False])

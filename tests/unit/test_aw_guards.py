@@ -162,6 +162,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     " test's guard, its fake ended there (card A47): it starts nothing and reaches nothing",
     "test_aw_create.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_destroy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_dry_run.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_init.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_init_checks.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_template.py::worker_fleet": "the same folder, for this module's tests, made the same way",

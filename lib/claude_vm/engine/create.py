@@ -1011,6 +1011,32 @@ async def _waited(ctx: Context, host: fleet.Host, lost: fleet.Lost) -> None:
         await asyncio.sleep(PAUSE)
 
 
+def reachable(host: fleet.Host) -> None:
+    """fleet.Refused where a VM made on host would be reached by nothing, or its sudo would ask what no run holds."""
+    if not host.values["vm_ssh_public_keys"].value and host.password is None:
+        raise fleet.Refused(UNREACHABLE)
+    passwordless = host.values.get(system.PASSWORDLESS)
+    if passwordless is not None and passwordless.value is False and host.password is None:
+        raise fleet.Refused("; ".join(system.unserved({system.PASSWORDLESS: False})))
+
+
+def source_of(host: fleet.Host) -> template.Compared:
+    """The base template a new VM on host is cloned from, by GETs alone; fleet.Refused where none may be."""
+    values = {name: value.value for name, value in host.values.items()}
+    try:
+        source = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
+    except (ProxmoxError, TransportError) as error:
+        raise fleet.Refused(f"the template on {host.name} could not be read: {fleet.sentence(error)}") from None
+    built = Line("deploy", {"only": template.STAGE}, host_flag=host.host_flag)
+    if not source.usable:
+        raise fleet.Refused(said(UNUSABLE, {"found": source.said(), "line": built}))
+    if not _has_cloud_init(host, source):
+        number = source.template_id
+        rebuilt = "" if source.custom else said(REBUILT, {"number": number, "line": built})
+        raise fleet.Refused(NO_CLOUD_INIT.format(name=source.name, number=number, rebuilt=rebuilt))
+    return source
+
+
 async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan) -> bool:
     """`deploy --only provision` on host: True where every VM of names was provisioned (or left stopped, as asked);
     False where one failed, the others gone on (provisioned)."""
@@ -1046,25 +1072,8 @@ async def provisioned(
     route = route if route is not None else await routes.settle(ctx, host)
     source, key = None, ""
     if requested.new:
-        values = {name: value.value for name, value in host.values.items()}
-        keys = values["vm_ssh_public_keys"] or ()
-        if not keys and host.password is None:
-            raise fleet.Refused(UNREACHABLE)
-        if values.get(system.PASSWORDLESS) is False and host.password is None:
-            raise fleet.Refused("; ".join(system.unserved({system.PASSWORDLESS: False})))
-        try:
-            source = await asyncio.to_thread(
-                template.compare, host.client, values, pool=host.pool, host_flag=host.host_flag
-            )
-        except (ProxmoxError, TransportError) as error:
-            raise fleet.Refused(f"the template on {host.name} could not be read: {fleet.sentence(error)}") from None
-        built = Line("deploy", {"only": template.STAGE}, host_flag=host.host_flag)
-        if not source.usable:
-            raise fleet.Refused(said(UNUSABLE, {"found": source.said(), "line": built}))
-        if not await asyncio.to_thread(_has_cloud_init, host, source):
-            number = source.template_id
-            rebuilt = "" if source.custom else said(REBUILT, {"number": number, "line": built})
-            raise fleet.Refused(NO_CLOUD_INIT.format(name=source.name, number=number, rebuilt=rebuilt))
+        reachable(host)
+        source = await asyncio.to_thread(source_of, host)
         if golden.on(host):
             try:
                 key = await asyncio.to_thread(golden.digest, host)
