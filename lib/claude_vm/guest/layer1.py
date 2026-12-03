@@ -182,10 +182,11 @@ EVENTS_VARIABLE = "AGENT_WAREHOUSE_EVENTS"
 VERBOSITY_VARIABLE = "ANSIBLE_VERBOSITY"
 
 # How much of what the child printed comes back: its last 64 KiB, from a line's start, where Ansible says why it
-# stopped. And how long the events pipe is read once the child has ended: a task worker it left behind holds the pipe's
-# write end.
+# stopped. How long the events pipe is read once the child has ended: a task worker it left behind holds the pipe's
+# write end, and is ended. And how often the child's tree is read while it runs, for that end.
 MOST = 64 * 1024
 EVENTS_GRACE = 1.0
+KEPT_EVERY = 1.0
 
 # The test-only connections, and the host variables a test's connection may give: its kind, where it reaches, the
 # interpreter there, the module's folder there, and become with the stand-in's own sudo.
@@ -231,15 +232,16 @@ class NoKey(Refused):
 
 @dataclasses.dataclass(frozen=True)
 class Ended:
-    """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes of what it printed
-    on its standard output and error, from a line's start, every secret of the run's redaction list struck from it and
-    made plain; and the counts its events gave (guest/events.py's Counts). said is Ansible's own words of the machine's
-    run, many lines, a machine's data: the run's text log takes it, and a person's screen only line by line, never whole
-    (one_line)."""
+    """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes it printed, from a
+    line's start, every secret of the run's redaction list struck from it and made plain; the counts its events gave
+    (guest/events.py's Counts); and left, the pids of its tree ended where the events pipe was still held after the
+    grace. said is Ansible's own words of the machine's run, a machine's data: the run's text log takes it, and a
+    person's screen only line by line, never whole (one_line)."""
 
     status: int
     said: str
     counts: events.Counts
+    left: tuple[int, ...] = ()
 
 
 # ---------------------------------------------------------------- what is held before anything starts ----
@@ -600,6 +602,21 @@ async def _serve(path: Path, declared: Mapping[str, Secret]):
     return server
 
 
+async def _kept(process: Process, tree: dict[int, str]) -> None:
+    """Every process seen under the child while it runs, with its start, added to tree each KEPT_EVERY seconds
+    (proc.snapshot): what of it is left once the child alone was ended (a SIGKILL), its task's worker under PID 1."""
+    import asyncio
+
+    from claude_vm import proc
+
+    while process.returncode is None:
+        with contextlib.suppress(proc.Blind):
+            found = await asyncio.to_thread(proc.snapshot, process.pid)
+            if process.returncode is None:
+                tree.update(found)
+        await asyncio.sleep(KEPT_EVERY)
+
+
 def _said(printed: IO[bytes], heard: events.Heard) -> str:
     """The last MOST bytes the child printed, from the first line's start among them where they are not all of it,
     so that no secret on one line is cut in two before it is struck; struck and plain as an event's strings are."""
@@ -768,8 +785,9 @@ async def _child(
     loop = asyncio.get_running_loop()
     reading, writing = os.pipe()
     pipe = process = transport = server = folder = None
+    tree: dict[int, str] = {}
     asking = directory / f"{SOCKET_PREFIX}{os.urandom(8).hex()}{SOCKET_SUFFIX}"
-    tasks: list[asyncio.Future[events.Counts] | asyncio.Future[int]] = []
+    tasks: list[asyncio.Future[events.Counts] | asyncio.Future[int] | asyncio.Future[None]] = []
     try:
         if become is not None:
             asking, folder = _short(job, asking)
@@ -797,20 +815,25 @@ async def _child(
             transport, _ = await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), pipe)
             heeding = asyncio.ensure_future(heard.read(reader))
             waiting = asyncio.ensure_future(process.wait())
-            tasks += [heeding, waiting]
+            keeping = asyncio.ensure_future(_kept(process, tree))
+            tasks += [heeding, waiting, keeping]
             if started is not None:
                 started(process)
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait((heeding, waiting), return_when=asyncio.FIRST_COMPLETED)
             if heeding.done() and not waiting.done():
                 # A listener's failure ends the child, in the finally below, and is raised; a pipe at its end, read
                 # whole, lets the child end in its own time.
                 heeding.result()
             await waiting
-            with contextlib.suppress(TimeoutError):
+            keeping.cancel()
+            remains: tuple[int, ...] = ()
+            try:
                 await asyncio.wait_for(asyncio.shield(heeding), EVENTS_GRACE)
+            except TimeoutError:
+                remains = tuple(proc.end_left(tree))
             status = process.returncode
             assert status is not None
-            return Ended(status, _said(printed, heard), heard.counts), heard
+            return Ended(status, _said(printed, heard), heard.counts, remains), heard
     finally:
         # The pipe's reading and the wait for the child, where the call ends before them.
         unfinished = [task for task in tasks if not task.done()]

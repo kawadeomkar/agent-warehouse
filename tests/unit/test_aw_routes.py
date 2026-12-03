@@ -548,6 +548,39 @@ def test_a_jump_every_vm_is_given_puts_the_login_off_and_never_makes_it(made_fle
     assert stand_ins.pve.calls() == []
 
 
+def test_a_hop_login_that_failed_is_kept_as_the_run_s_stop_and_never_tried_again() -> None:
+    # Review 259's finding 6: a login put off to the machines failed once, and each later machine was trying it again.
+    tried: list[object] = []
+
+    class Refusing:
+        async def ensure_hop(self, settled: object) -> None:
+            tried.append(settled)
+            raise connections.Unusable("ssh could not log in there")
+
+    found = routes.Route(
+        run=None,  # type: ignore[arg-type]
+        host="pve",
+        host_flag="",
+        settled=types.MappingProxyType({"route": "host", "hop": {}}),
+        connections=Refusing(),  # type: ignore[arg-type]
+        home=None,  # type: ignore[arg-type]
+        values={},
+        environ={},
+        lock=asyncio.Lock(),
+    )
+
+    async def twice() -> list[str]:
+        said = []
+        for _ in range(2):
+            with pytest.raises(routes.Unusable) as refused:
+                await found.login()
+            said.append(str(refused.value))
+        return said
+
+    assert asyncio.run(twice()) == ["ssh could not log in there"] * 2
+    assert len(tried) == 1 and found.stopped == "ssh could not log in there" and not found.logged_in
+
+
 def test_a_line_that_would_lose_the_product_s_options_is_refused_before_anything_connects(
     made_fleet, short, run, stand_ins
 ):

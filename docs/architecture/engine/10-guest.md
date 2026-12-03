@@ -217,7 +217,10 @@ for no protection more), the events pipe's descriptor
 (`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, and the job's marker; no other `ANSIBLE_*`,
 `PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
-runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Only a test passes
+runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. While the child
+runs, its tree is read each `KEPT_EVERY` (`proc.snapshot`), so where the child alone was ended (a SIGKILL) and the events
+pipe is still held once `EVENTS_GRACE` is over, what is left of that tree is ended (`proc.end_left`), its pids in
+`Ended.left` (review 259, from F3's review). Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
 `community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
 (`test_collections`), named in place of the empty folder. `tests/unit/test_aw_layer1.py` holds it: the configuration

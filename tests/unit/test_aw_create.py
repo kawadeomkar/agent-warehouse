@@ -204,6 +204,10 @@ class _Reads:
         return SimpleNamespace(lock=lock, description=notes)
 
 
+# A route that kept no stop, for a VM's steps that reach no machine.
+UNSTOPPED = SimpleNamespace(stopped="")
+
+
 def _settling(client: _Reads) -> create.Making:
     ctx = SimpleNamespace(job=SimpleNamespace(id=JOB), cancelled=threading.Event())
     host = SimpleNamespace(client=client, nic="net0", pool=ENGINE_POOL)
@@ -727,7 +731,7 @@ def test_a_clone_whose_answer_was_lost_is_sent_once_under_either_scope(request, 
                 shield=_open,
             )
             mine = block.Claim(JOB)
-            making = create.Making(ctx, host, None, create.Plan(), source, "delta", "stand-in", mine=mine)
+            making = create.Making(ctx, host, UNSTOPPED, create.Plan(), source, "delta", "stand-in", mine=mine)
             if fixture == "made":
                 ending.start()
             with pytest.raises(create.Failed) as failed:
@@ -1264,7 +1268,8 @@ def _in_process(recorded: _Recorder) -> Iterator[tuple[create.Making, list[tuple
             emit=lambda *args, **_: emitted.append(args),
             shield=_open,
         )
-        yield create.Making(ctx, host, None, create.Plan(), source, "delta", "stand-in", mine=block.Claim(JOB)), emitted
+        making = create.Making(ctx, host, UNSTOPPED, create.Plan(), source, "delta", "stand-in", mine=block.Claim(JOB))
+        yield making, emitted
 
 
 def test_a_clone_whose_vmid_cannot_be_recorded_is_never_sent(made, monkeypatch) -> None:
@@ -1421,7 +1426,7 @@ def test_a_first_form_past_8192_characters_is_refused_before_anything_is_sent(ma
             emit=lambda *_, **__: None,
             shield=_open,
         )
-        making = create.Making(ctx, host, None, create.Plan(), source, "delta", "stand-in", mine=block.Claim(JOB))
+        making = create.Making(ctx, host, UNSTOPPED, create.Plan(), source, "delta", "stand-in", mine=block.Claim(JOB))
         with pytest.raises(create.Failed) as failed:
             asyncio.run(making._made())
     assert "past the 40 Proxmox takes: nothing was sent" in failed.value.sentence, failed.value.sentence
