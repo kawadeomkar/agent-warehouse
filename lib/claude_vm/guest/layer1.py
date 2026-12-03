@@ -83,6 +83,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
@@ -192,6 +193,11 @@ EVENTS_GRACE = 1.0
 CHILD_MARKER = "AGENT_WAREHOUSE_LAYER1"
 # §16.10
 ENDS = 20
+QUIET = 3600.0
+QUIET_SAID = (
+    "{name}: layer 1 heard nothing of its play for {seconds:g} s, so its child was ended: a login waiting on your"
+    " ssh-agent for a touch or a confirmation nobody gave waits that long, as does a task that hangs on the machine."
+)
 LEFT_ENDED = (
     "{name}: layer 1's child left processes running on this computer once it had ended: those that carried its mark"
     " were ended."
@@ -247,11 +253,13 @@ class NoKey(Refused):
 class Ended:
     """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes it printed, from a
     line's start, secrets struck and made plain (said: Ansible's words, a machine's data, said line by line, one_line);
-    and the counts its events gave (guest/events.py's Counts)."""
+    and the counts its events gave (guest/events.py's Counts); quiet, where it was ended for saying nothing of its play
+    for QUIET seconds, said then ending in QUIET_SAID."""
 
     status: int
     said: str
     counts: events.Counts
+    quiet: bool = False
 
 
 # ---------------------------------------------------------------- what is held before anything starts ----
@@ -643,6 +651,20 @@ async def _left(heeding: asyncio.Future[events.Counts], mark: str) -> tuple[tupl
     return ended, running
 
 
+async def _heeded(heard: events.Heard, heeding: asyncio.Future[events.Counts], waiting: asyncio.Future[int]) -> bool:
+    """Whether the child said nothing of its play for QUIET seconds, counted again from each line heard: waited for
+    until the events pipe ends, the child ends, or that."""
+    import asyncio
+
+    while True:
+        left = heard.at + QUIET - time.monotonic()
+        if left <= 0:
+            return True
+        done, _ = await asyncio.wait((heeding, waiting), timeout=left, return_when=asyncio.FIRST_COMPLETED)
+        if done:
+            return False
+
+
 def _report(job: Job, machine: runner.Target, name: str, text: str) -> None:
     from claude_vm.engine import report
 
@@ -852,8 +874,10 @@ async def _child(
             tasks += [heeding, waiting]
             if started is not None:
                 started(process)
-            await asyncio.wait((heeding, waiting), return_when=asyncio.FIRST_COMPLETED)
-            if heeding.done() and not waiting.done():
+            quiet = await _heeded(heard, heeding, waiting)
+            if quiet:
+                proc.end(process.pid)
+            elif heeding.done() and not waiting.done():
                 # A listener's failure ends the child, in the finally below, and is raised; a pipe at its end, read
                 # whole, lets the child end in its own time.
                 heeding.result()
@@ -873,7 +897,10 @@ async def _child(
             if remains or running:
                 _report(job, machine, name, LEFT_RUNNING if running else LEFT_ENDED)
             returned = True
-            return Ended(status, _said(printed, heard), heard.counts), heard
+            said = _said(printed, heard)
+            if quiet:
+                said = f"{said}\n{QUIET_SAID.format(name=name, seconds=QUIET)}".strip()
+            return Ended(status, said, heard.counts, quiet), heard
     finally:
         # The pipe's reading and the wait for the child, where the call ends before them.
         unfinished = [task for task in tasks if not task.done()]

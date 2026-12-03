@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
@@ -145,7 +146,8 @@ def _count(value: object) -> int | None:
 
 class Heard:
     """What one layer-1 child writes on its events pipe, handed to job's emit as `step` events of machine, its
-    identity, with name, the name a person chose for it, beside it, every secret of redacted struck from each."""
+    identity, with name, the name a person chose for it, beside it, every secret of redacted struck from each; `at`,
+    the monotonic time it was made or last read a whole line."""
 
     def __init__(self, job: jobs.Job, machine: str, name: str, redacted: Sequence[Secret] = ()) -> None:
         if not isinstance(job, jobs.Job):
@@ -165,6 +167,7 @@ class Heard:
         self._counted = {"failed": 0, "unreachable": 0, "changed": 0}
         self._recap: dict[str, int] | None = None
         self._tasks: list[_Task] = []
+        self.at = time.monotonic()
 
     # ---------------------------------------------------------------- what a string becomes ----
 
@@ -336,6 +339,7 @@ class Heard:
         while True:
             try:
                 line = await stream.readuntil(b"\n")
+                self.at = time.monotonic()
             except asyncio.IncompleteReadError:
                 # The pipe's end; a line the child did not finish there is no event, and was never one to say.
                 break

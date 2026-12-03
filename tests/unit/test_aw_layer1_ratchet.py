@@ -174,6 +174,11 @@ MODULE_DEFAULTS = "module_defaults"
 # exactly as Ansible's own parser reads them from the task, so that a reason is held to what runs. Those of today's
 # roles stay as they stand until the cutover trims the roles (K28); the 1.x move is a no-op on a new machine until then.
 REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
+    ("playbooks/system.yml", "Ask whether the VM answers already"): (
+        "raw, the wait's first ask: it ends no connection, where wait_for_connection's reset stops the shared one",
+        "ansible.builtin.raw",
+        {"_raw_params": "true"},
+    ),
     ("playbooks/system.yml", "Read what the VM's base has"): (
         "raw, before anything needs Python: what the base lacks and what it can never run, read once",
         "ansible.builtin.raw",
