@@ -429,8 +429,9 @@ def test_the_method_key_gets_its_line_with_the_key_never_read(job, reach, monkey
     assert _attend(job, made, tailscale_auth_method="key", **over) is False
     said = {
         None: "alpha: Tailscale is installed but not signed in, and tailscale_auth_method is key with no"
-        " vault_tailscale_auth_key filed: put one in the vault (aw vault), then aw deploy alpha --tags tailscale joins"
-        " it; or, with tailscale_auth_method auto, aw login alpha --only tailscale signs it in from your browser.",
+        " tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key), then aw deploy alpha --tags"
+        " tailscale joins it; or, with tailscale_auth_method auto, aw login alpha --only tailscale signs it in from"
+        " your browser.",
         KEYS["good"]: "alpha: Tailscale is installed but not signed in. aw deploy alpha --tags tailscale joins it with"
         " vault_tailscale_auth_key (tailscale_auth_method: key).",
     }

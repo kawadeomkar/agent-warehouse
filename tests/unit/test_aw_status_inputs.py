@@ -276,6 +276,12 @@ def _aw_lines(at: str = "vm", vm: str = status_inputs.PLACEHOLDER) -> dict[str, 
         f"aw deploy {vm} --only configure",
         "the line tailscale_report names to configure it again, printed whole, where today's writes its own",
     )
+    found[f"{at}.tailscale.key_name"] = (ABSENT, "tailscale_auth_key", "the vault's own name for the key, aw's")
+    found[f"{at}.tailscale.vault_command"] = (
+        ABSENT,
+        "aw vault tailscale_auth_key",
+        "the line tailscale_report names to file the key, printed whole, where today's writes just vault",
+    )
     return found
 
 

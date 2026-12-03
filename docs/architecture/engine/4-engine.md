@@ -1353,9 +1353,9 @@ arrive in the same run with the token gh stored at the login; a failure is said 
 `aw deploy <name> --tags github_projects` line that does it again, and raised inside `deploy` too. A machine signed in
 before the run is not cloned by `login`: configure clones it.
 Tailscale's provider, `signin_tailscale.py` (cards G12b, G12c), reads each machine on a step Context of
-its own without the store's `tailscale_auth_key`, which a sign-in never sends, told only whether one is filed (the
-run-set flag `tailscale_key_filed`, the key's value never read), so that its line says the key is held back from a VM
-that joined before as configure's does: its state is the join's report
+its own without the store's `tailscale_auth_key`, which a sign-in never sends, told only whether one is filed and whether it is an OAuth client's
+secret (the run-set flags `tailscale_key_filed` and `tailscale_key_client`, the key's kind alone), so that its line says
+the key is held back from a VM that joined before, and a client's secret with no tags refused, as configure's does: its state is the join's report
 (`guest/layer2/tailscale.py`'s `read` and `reported`), wanted where the web login would sign the machine in
 (`guest/signin/tailscale.py`'s `possible`). A login the state finds (signed in, a login expired by hand, a sign-in under
 way) is written to the VM's record where the run's read gave an Owned (a named run; a bare `aw login` writes nothing),
