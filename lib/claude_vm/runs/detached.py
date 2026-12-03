@@ -227,7 +227,7 @@ def detach(
     reading, writing = os.pipe()
     try:
         try:
-            process = children.start_detached(argv, env, writing, handed_on)
+            process = children.start_detached(argv, env, writing, pass_fds=() if handed_on is None else (handed_on,))
         finally:
             os.close(writing)
         try:

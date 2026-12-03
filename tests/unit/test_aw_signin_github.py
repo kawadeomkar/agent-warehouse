@@ -184,6 +184,12 @@ def _waits(heard: list[jobs.Event]) -> list[tuple[str, object]]:
     return [(event.text, event.data.get("page")) for event in heard if event.kind == "waiting"]
 
 
+def _handed(heard: list[jobs.Event]) -> list[object]:
+    """What each wait says of its code's line: handed, gone to show (the agents' server's pipe), so that the server
+    shows it there (cli/mcp_runs.py's handed_over), and not at a terminal's or the clipboard's wait (review 256, 2)."""
+    return [event.data.get("handed") for event in heard if event.kind == "waiting" and event.text]
+
+
 def _reports(heard: list[jobs.Event]) -> list[str]:
     return [event.text for event in heard if event.kind == "report"]
 
@@ -301,6 +307,7 @@ def test_the_code_is_shown_and_in_no_event_record_or_text_log(job, reach, tmp_pa
     assert log is not None
     _attend(job, made, shown)
     assert DEVICE_CODE in shown[0]
+    assert _handed(heard) == [True]
     places = _anywhere(job, heard, logs)
     assert any(SIGNED_IN in said for where, said in places.items() if where.startswith(str(logs))), places
     assert [where for where, said in places.items() if DEVICE_CODE in said] == []
@@ -338,6 +345,7 @@ def test_the_default_shows_the_code_only_on_an_attached_run_s_terminal(
     assert (SHOWN in err.getvalue().splitlines()) is shows
     assert (DEVICE_CODE in err.getvalue()) is shows
     assert _waits(heard) == [(AT_TERMINAL if shows else NEEDS, PAGE), ("", None)]
+    assert _handed(heard) == [False]
 
 
 # A detached run that signs a machine in with attend's default show: its standard output and error its text log.
@@ -397,6 +405,7 @@ def test_with_no_terminal_the_code_goes_to_the_clipboard_alone_under_login_deskt
     ctx = _ctx(detached_job, made, _settings(login_desktop=True), env=env)
     assert asyncio.run(signin.attend(ctx, fleet={}, run=_Run(ctx.job))).state == "signed_in"
     assert _waits(heard) == [(ON_CLIPBOARD + (ELSEWHERE if page else "") + f" {FIRST}", PAGE), ("", None)]
+    assert _handed(heard) == [False]
     for _ in range(LEFT * 10):
         if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
             break

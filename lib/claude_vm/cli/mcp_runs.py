@@ -281,9 +281,9 @@ def branch_refusal(server: Any) -> str:
     )
 
 
-def _child(server: Any, argv: list[str], env: dict[str, str], out: int, handed: int | None = None) -> Any:
+def _child(server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_fds: tuple[int, ...] = ()) -> Any:
     """argv started as one of the server's children: in a session of its own, standard input /dev/null, the signals
-    at their defaults, its standard output and error out, and handed, where given, at its number in env's CODE."""
+    at their defaults, its standard output and error out, and pass_fds, where given, at their numbers."""
     import subprocess
 
     from claude_vm.mcp.jobs import default_signals
@@ -291,13 +291,13 @@ def _child(server: Any, argv: list[str], env: dict[str, str], out: int, handed: 
     return subprocess.Popen(
         argv,
         cwd=server.config.checkout,
-        env=env if handed is None else {**env, CODE: str(handed)},
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=out,
         stderr=out,
         start_new_session=True,
         preexec_fn=default_signals,
-        pass_fds=() if handed is None else (handed,),
+        pass_fds=pass_fds,
     )
 
 
@@ -356,7 +356,8 @@ async def _started(server: Any, tool: str, argv: list[str], ctx: Any, handed: in
 
     from mcp.server.mcpserver.exceptions import ToolError
 
-    process = _child(server, argv, {**server.env(), SERVER: server.backend.server_id}, subprocess.PIPE, handed)
+    given = {**server.env(), SERVER: server.backend.server_id, CODE: str(handed)}
+    process = _child(server, argv, given, subprocess.PIPE, pass_fds=(handed,))
     held = threading.Lock()
     kept: dict[str, Any] = {}
 
