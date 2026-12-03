@@ -52,7 +52,7 @@ def jsonc_loads(text: str) -> object:
     return json.loads("".join(out))
 
 
-def _values_tree(settings: dict) -> dict:
+def _values_tree(settings: dict[str, object]) -> dict[str, object]:
     """Expand dotted keys into nested objects the way VS Code's ``toValuesTree`` does.
 
     Keys apply in file order, so the later of a flat and a nested spelling
@@ -60,16 +60,17 @@ def _values_tree(settings: dict) -> dict:
     it. A key whose path runs into a value that is not an object is dropped,
     as VS Code drops it (with a logged conflict).
     """
-    tree = {}
+    tree: dict[str, object] = {}
     for key, value in settings.items():
         node = tree
         parts = key.split(".")
         for part in parts[:-1]:
             if part not in node:
                 node[part] = {}
-            elif not isinstance(node[part], dict):
+            child = node[part]
+            if not isinstance(child, dict):
                 break
-            node = node[part]
+            node = child
         else:
             node[parts[-1]] = value
     return tree
@@ -160,7 +161,7 @@ def _notes_in_window(inputs: OpenInputs) -> bool:
     return inputs.notes and common.below(inputs.notes_dir, inputs.target)
 
 
-def _workspace(inputs: OpenInputs) -> dict:
+def _workspace(inputs: OpenInputs) -> dict[str, object]:
     """The workspace as data, written as to_nice_json writes it, so no path or message can break its JSON. Absolute
     paths throughout; the notes' folder a second one only where the window's own folder holds it."""
     vm, target, helpers = inputs.vm.name, inputs.target, posixpath.join(inputs.files_dir, common.HELPERS)
@@ -168,7 +169,9 @@ def _workspace(inputs: OpenInputs) -> dict:
     folder = _notes_in_window(inputs)
     folders = [{"path": target}] + ([{"path": inputs.notes_dir, "name": f"{vm} · session"}] if folder else [])
     own = posixpath.basename(inputs.files_dir)
-    settings = {"files.exclude": {own: True}} if posixpath.dirname(inputs.files_dir) == target else {}
+    settings: dict[str, dict[str, object]] = (
+        {"files.exclude": {own: True}} if posixpath.dirname(inputs.files_dir) == target else {}
+    )
     if inputs.notes:
         settings["workbench.editorAssociations"] = {f"**/{own}/session/*-session.md": "vscode.markdown.preview.editor"}
     shell = {

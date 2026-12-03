@@ -144,7 +144,7 @@ def listing(layout: Layout, asked: Where | None = None) -> HostList:
     """Every host from its files alone, no vault opened: what just host shows, and its --json, with ``asked``, the run
     a caller asked about."""
     try:
-        every = layout.every()
+        every: list[Host] = layout.every()
         current = pick(layout) if every else None
     except Refused as refused:
         try:
