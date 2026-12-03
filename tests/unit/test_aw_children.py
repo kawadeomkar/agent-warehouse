@@ -12,7 +12,8 @@ new engine's code a child process is started only through children.py, the SSH r
 way Python starts one, the standard library's own in platform among them; close_fds is never turned off; no process is
 forked without an exec (a forked child keeps every lock the run holds, since a descriptor that is not inheritable is
 closed only at an exec); pass_fds and set_inheritable(..., True), and every other way to make a descriptor inheritable,
-appear only in children.start and where HANDING names the agents' server's descriptor for a sign-in's code; and every
+appear only in children.start and where HANDING names the agents' server's descriptor for a sign-in's code and layer
+1's events pipe, each function there taking pass_fds by its name alone; and every
 module of runs/ that takes a kernel lock is one children.HOLDERS reads, so that its locks are refused too.
 """
 
@@ -144,7 +145,7 @@ def _probe(
             PIPE,
             PIPE,
             kind,
-            pass_fds,
+            pass_fds=pass_fds,
         )
         out, err = await asyncio.wait_for(process.communicate(), 60)
         assert process.returncode == 0, err.decode(errors="replace")
@@ -352,7 +353,7 @@ def test_a_child_is_never_handed_a_lock_and_nothing_starts(made, nothing_starts,
                     streams["stdout"],
                     streams["stderr"],
                     children.ANSIBLE,
-                    handed,
+                    pass_fds=handed,
                 )
             )
     finally:
@@ -1539,11 +1540,14 @@ def _hands_over(text: str) -> list[tuple[int, str]]:
 
 # Where a descriptor is handed to a child on purpose, by module and function: children.start's pass_fds; and the
 # descriptor the agents' server hands the run it starts for the line with a sign-in's code (card I8), by the server's
-# _child to its starter and by start_detached's pass_fds to _in_a_session, which refuses a lock's (card I8a), so that
-# a pass_fds given to _in_a_session by outlive or start_guard is one this scan finds.
+# _started through _child to its starter, and by the starter's detach through start_detached's pass_fds to
+# _in_a_session, which refuses a lock's (card I8a). Each takes it as pass_fds, by its name alone (card I8b), so that a
+# pass_fds given by outlive or start_guard, or by a new caller of start_detached or _child, is one this scan finds.
 HANDING = {
     "lib/claude_vm/runs/children.py": ("start", "_in_a_session", "start_detached"),
-    "lib/claude_vm/cli/mcp_runs.py": ("_child",),
+    "lib/claude_vm/runs/detached.py": ("detach",),
+    "lib/claude_vm/cli/mcp_runs.py": ("_child", "_started"),
+    "lib/claude_vm/guest/layer1.py": ("_child",),
 }
 
 
@@ -1591,11 +1595,19 @@ def test_pass_fds_and_set_inheritable_appear_only_where_handing_names() -> None:
         if outside := [where for where in _hands_over(text) if where[0] not in allowed]:
             found[_rel(path)] = outside
     assert found == {}, "a descriptor is handed to a child on purpose only where HANDING names"
-    # And there, it is: the scan sees each function's own.
+    # And there, it is: the scan sees each function's own; and one that takes pass_fds takes it by its name alone, so
+    # that no caller hands a descriptor by its place among the arguments, unseen (review 256, 1).
     for name, functions in HANDING.items():
         text = (REPO / name).read_text()
         for function in functions:
             assert any(where[0] in _in_start(text, (function,)) for where in _hands_over(text)), (name, function)
+        positional = [
+            node.name
+            for node in ast.parse(text).body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and "pass_fds" in [arg.arg for arg in (*node.args.posonlyargs, *node.args.args)]
+        ]
+        assert positional == [], (name, positional)
 
 
 def test_what_a_forked_child_runs_before_its_exec_is_two_calls_of_signal_s_and_nothing_else() -> None:

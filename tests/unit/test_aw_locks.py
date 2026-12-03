@@ -1191,7 +1191,7 @@ def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
                         DEVNULL,
                         DEVNULL,
                         children.PROGRAM,
-                        (descriptor,),
+                        pass_fds=(descriptor,),
                     )
                 assert name in str(raised.value)
                 refused.add(name)

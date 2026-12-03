@@ -248,7 +248,7 @@ to outlive its run. Only the process that made a job marks a child with it, and 
 it inherited (a run started from an agent's job, or from a terminal of an editor a run opened) is unset by the launcher
 and taken out of the program's environment at its start (16.3), so the children a run starts outside `start` - the
 `ssh` that `route.py` runs for the hop and `ssh -G`, the `ps` that `proc.py` runs for the tree - carry none.
-`start(job, argv, own, env, stdin, stdout, stderr, kind, pass_fds=(), cwd=None)` is the one way the engine starts a
+`start(job, argv, own, env, stdin, stdout, stderr, kind, *, pass_fds=(), cwd=None)` is the one way the engine starts a
 child that ends with its run, the SSH runner's `ssh` children among them, a coroutine over asyncio's own, in the folder
 `cwd` names, an absolute path (a relative one is refused before anything starts), or else where the run is:
 
@@ -286,11 +286,11 @@ their defaults, its standard streams `/dev/null` and nothing else open; entered 
 waits for it nor ends it; and left out, with what is under it, of every tree the ladder remembers and ends
 (`outliving()`). It is started by `subprocess` itself, never through asyncio, whose transport kills a child it still
 holds once the transport is closed or collected. Nothing ends it; a caller that wants its status polls it. **A detached
-run** is `start_detached(argv, env, answer, handed=None)`'s, the one child started before any job exists, by the starter of
+run** is `start_detached(argv, env, answer, *, pass_fds=())`'s, the one child started before any job exists, by the starter of
 `--detach` (`detached.py`, below): unmarked, since it makes its own job and marks its own children, in a session of its
 own, its standard input `/dev/null`, the signals at their defaults, its standard output and error both `answer`, the
-pipe its starter reads, and nothing else open but `handed`, the agents' server's descriptor where the starter was handed
-one, at its number (`pass_fds`, given to `_in_a_session`, which starts it, `outlive`'s child and a guard, and refuses
+pipe its starter reads, and nothing else open but `pass_fds`, the agents' server's descriptor where the starter was
+handed one, at its number (given on to `_in_a_session`, which starts it, `outlive`'s child and a guard, and refuses
 a lock's descriptor among its standard streams and `pass_fds` by the lock's name before anything starts);
 entered in no registry, since it is no child of a run's. **A guard** is `start_guard(argv, env, end)`'s, a child that
 outlives its starter however that ends, SIGKILL included: unmarked, in a session of its own, so that no terminal stops
@@ -329,8 +329,10 @@ name among them (the standard library's starts it lists, not every one there is)
 without an exec (`os.fork`,
 `os.forkpty`, `pty.fork`, `posix`'s, a `fork` start method or context, or one named by a variable), since a forked child
 keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
-`HANDING` names (`start`, `_in_a_session` and `start_detached` here, the agents' server's `_child` in `cli/mcp_runs.py`),
-so that a `pass_fds` that `outlive` or `start_guard` gave would be found, and nothing else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
+`HANDING` names (`start`, `_in_a_session` and `start_detached` here, `detached.py`'s `detach`, the agents' server's
+`_child` and `_started` in `cli/mcp_runs.py`, layer 1's `_child` in `guest/layer1.py`), and a function there that takes
+a descriptor to hand on takes it as `pass_fds` by its name alone, so that a `pass_fds` that `outlive` or `start_guard`
+gave, or a new caller of `start`, `start_detached` or the server's `_child` gave, would be found, and nothing else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
 forked child runs before its exec to `signal`'s two calls.
 
 **This computer's own ID: `computer.py`.** `own(state)` gives the ID the state folder keeps in `computer`, sixteen hex

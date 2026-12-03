@@ -787,7 +787,7 @@ async def _child(
                 printed,
                 printed,
                 children.ANSIBLE,
-                (writing,),
+                pass_fds=(writing,),
                 cwd=directory,
             )
             os.close(writing)

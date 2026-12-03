@@ -494,7 +494,7 @@ def test_start_detached_hands_the_server_s_descriptor_alone_at_its_number(tmp_pa
     try:
         try:
             process = children.start_detached(
-                [sys.executable, "-I", "-c", PROBE], dict(os.environ), writing, code_write
+                [sys.executable, "-I", "-c", PROBE], dict(os.environ), writing, pass_fds=(code_write,)
             )
         finally:
             os.close(writing)
@@ -517,7 +517,9 @@ def test_start_detached_never_hands_a_lock(tmp_path) -> None:
         answer = os.open(os.devnull, os.O_WRONLY)
         try:
             with pytest.raises(children.LockRefused, match="never handed a lock"):
-                children.start_detached([sys.executable, "-I", "-c", "pass"], dict(os.environ), answer, held)
+                children.start_detached(
+                    [sys.executable, "-I", "-c", "pass"], dict(os.environ), answer, pass_fds=(held,)
+                )
         finally:
             os.close(answer)
     finally:
