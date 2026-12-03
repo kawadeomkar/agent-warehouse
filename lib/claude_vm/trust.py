@@ -20,6 +20,8 @@ import re
 import socket
 import ssl
 import urllib.parse
+from collections.abc import Iterable
+from typing import TypedDict
 
 from .text import one_line
 
@@ -33,7 +35,54 @@ _MOST = 65536
 _STRICT = ssl.VERIFY_X509_STRICT | ssl.VERIFY_X509_PARTIAL_CHAIN
 
 
-def pem_certificates(text) -> str:
+class Candidate(TypedDict):
+    """What checking may use, as proxmox_trust_pick and proxmox_trust_presented take it."""
+
+    name: str  # store, ca or node (_NAMED)
+    pem: str | None  # its certificates as PEM text; None for this machine's trust store
+
+
+class Tried(TypedDict):
+    """A candidate proxmox_trust_pick tried before the one it kept, and why it did not verify."""
+
+    name: str
+    why: str
+
+
+class Picked(TypedDict):
+    """proxmox_trust_pick's answer: the candidate that verified, "" for each where none did."""
+
+    name: str
+    pem: str
+    fingerprint: str
+    refusals: list[Tried]
+
+
+class Holds(TypedDict):
+    """proxmox_trust_holds' answer."""
+
+    verified: bool
+    why: str
+    fingerprint: str
+
+
+class Shown(TypedDict):
+    """proxmox_trust_shown's answer."""
+
+    pem: str
+    fingerprint: str
+    why: str
+
+
+class Presented(TypedDict):
+    """proxmox_trust_presented's answer."""
+
+    fingerprint: str
+    host: bool
+    why: str
+
+
+def pem_certificates(text: object) -> str:
     """The PEM certificates of ``text`` (a file read from the Proxmox host), one after the other, each ending in a
     newline; "" where there are none, or the text is more than a certificate file is."""
     text = str(text or "")
@@ -42,17 +91,17 @@ def pem_certificates(text) -> str:
     return "".join(found.group(0).replace("\r\n", "\n") + "\n" for found in _PEM.finditer(text))
 
 
-def pem_first(text) -> str:
+def pem_first(text: object) -> str:
     """The first PEM certificate of ``text``, "" for none: of a node's certificate file, the node's own, without the
     chain a custom certificate is served with - kept whole, each intermediate would be an anchor of its own."""
     found = _PEM.search(pem_certificates(text))
     return found.group(0) + "\n" if found else ""
 
 
-def _ders(pem) -> list[bytes]:
+def _ders(pem: object) -> list[bytes]:
     """Each certificate of ``pem`` as DER; those that are no certificate are left out. The armor alone says nothing:
     each is parsed as OpenSSL parses a CA it is handed."""
-    ders = []
+    ders: list[bytes] = []
     for found in _PEM.finditer(pem_certificates(pem)):
         try:
             der = ssl.PEM_cert_to_DER_cert(found.group(0) + "\n")
@@ -68,7 +117,7 @@ def _fingerprint(der: bytes) -> str:
     return ":".join(digest[at : at + 2] for at in range(0, len(digest), 2))
 
 
-def pem_fingerprint(pem) -> str:
+def pem_fingerprint(pem: object) -> str:
     """The SHA-256 fingerprint of the first certificate of ``pem``, as openssl x509 -fingerprint -sha256 says it:
     colon-separated uppercase hex. "" for none."""
     ders = _ders(pem)
@@ -98,7 +147,7 @@ def _context(pem: str | None, cafile: str | None, check_hostname: bool = True) -
     return context
 
 
-def anchored_context(pem) -> ssl.SSLContext:
+def anchored_context(pem: object) -> ssl.SSLContext:
     """A client context that verifies the API's certificate against the certificates of ``pem`` alone - the anchor a
     host keeps, its node's own certificate or its CA - and checks the name it was reached at, with the flags the
     standard library's ready-made context has, which one made by hand lacks: strict, and a partial chain, so that the
@@ -154,12 +203,12 @@ def _probe(
     return ""
 
 
-def proxmox_trust_pick(candidates, url, timeout=10) -> dict:
+def proxmox_trust_pick(candidates: Iterable[Candidate] | None, url: object, timeout: float | str = 10) -> Picked:
     """Which of ``candidates`` - ({"name", "pem"}, the pem None for this machine's trust store) - makes the API at
     ``url`` verify: {"name", "pem", "fingerprint"} of the first that does, "" for each where none does, with
     "refusals": [{"name", "why"}] of those tried before it. Of the node's certificate file only the first certificate
     is tried and kept."""
-    refusals = []
+    refusals: list[Tried] = []
     for candidate in candidates or []:
         pem = candidate.get("pem")
         if pem is not None:
@@ -178,7 +227,7 @@ def proxmox_trust_pick(candidates, url, timeout=10) -> dict:
     return {"name": "", "pem": "", "fingerprint": "", "refusals": refusals}
 
 
-def proxmox_trust_holds(pem, url, timeout=10) -> dict:
+def proxmox_trust_holds(pem: object, url: object, timeout: float | str = 10) -> Holds:
     """Whether the API at ``url`` verifies against what checking uses now: ``pem``, the trust file's text, or this
     machine's trust store for "" - {"verified", "why", "fingerprint"}, the last the kept file's own."""
     pem = pem_certificates(pem) if pem else None
@@ -198,7 +247,7 @@ def _presented(url: str, timeout: float) -> bytes:
     return _hello(url, reading, timeout, http=False)
 
 
-def proxmox_trust_shown(url, timeout=10) -> dict:
+def proxmox_trust_shown(url: object, timeout: float | str = 10) -> Shown:
     """What the API at ``url`` presents, read with no check and no token, whole: {"pem", "fingerprint", "why"}, the
     certificate as PEM and its SHA-256 fingerprint, or "" for each and why nothing was read. For the init of the engine
     that replaces the playbooks at 3.0 (docs/architecture/engine.md §16.4), which keeps it as the host's anchor only
@@ -213,7 +262,9 @@ def proxmox_trust_shown(url, timeout=10) -> dict:
     return {"pem": ssl.DER_cert_to_PEM_cert(presented), "fingerprint": _fingerprint(presented), "why": ""}
 
 
-def proxmox_trust_presented(candidates, url, timeout=10) -> dict:
+def proxmox_trust_presented(
+    candidates: Iterable[Candidate] | None, url: object, timeout: float | str = 10
+) -> Presented:
     """What the API at ``url`` presents, read with no check and no token, and whether it is the host's own, as the
     host's files read over root SSH say (``candidates``, the store's left out: a certificate any public CA signed proves
     no host): the node's certificate itself, or one that chains to the host's CA or its node's certificate whatever
@@ -237,7 +288,7 @@ def proxmox_trust_presented(candidates, url, timeout=10) -> dict:
     return {"fingerprint": _fingerprint(presented), "host": host, "why": ""}
 
 
-def proxmox_trust_said(picked, limit=400) -> str:
+def proxmox_trust_said(picked: object, limit: int | None = 400) -> str:
     """Why each candidate ``proxmox_trust_pick`` tried before the one it kept did not verify, as one line of plain text
     of at most ``limit`` characters: "this machine's trust store: <why>; its CA: <why>". The SSL library's own words,
     which quote the certificate the host presented."""

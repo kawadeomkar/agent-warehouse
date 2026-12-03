@@ -30,6 +30,20 @@ REUSED = (
     "lib/claude_vm/proc.py",
     "lib/claude_vm/status",
     "lib/claude_vm/tui",
+    "lib/claude_vm/sessions.py",
+    "lib/claude_vm/claude_config.py",
+    "lib/claude_vm/mcp",
+    "lib/claude_vm/checks.py",
+    "lib/claude_vm/hosts",
+    "lib/claude_vm/wiring.py",
+    "lib/claude_vm/trust.py",
+    "lib/claude_vm/init.py",
+    "lib/claude_vm/text.py",
+    "lib/claude_vm/editors",
+    "lib/claude_vm/desktop.py",
+    "lib/claude_vm/vpn",
+    "lib/claude_vm/golden.py",
+    "lib/claude_vm/run/next_steps.py",
 )
 HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
 KEYS = {
@@ -129,6 +143,20 @@ def test_the_reused_modules_that_pass_stay_held():
         "lib/claude_vm/proc.py",
         "lib/claude_vm/status",
         "lib/claude_vm/tui",
+        "lib/claude_vm/sessions.py",
+        "lib/claude_vm/claude_config.py",
+        "lib/claude_vm/mcp",
+        "lib/claude_vm/checks.py",
+        "lib/claude_vm/hosts",
+        "lib/claude_vm/wiring.py",
+        "lib/claude_vm/trust.py",
+        "lib/claude_vm/init.py",
+        "lib/claude_vm/text.py",
+        "lib/claude_vm/editors",
+        "lib/claude_vm/desktop.py",
+        "lib/claude_vm/vpn",
+        "lib/claude_vm/golden.py",
+        "lib/claude_vm/run/next_steps.py",
     } <= set(REUSED)
 
 

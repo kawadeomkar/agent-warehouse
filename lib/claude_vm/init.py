@@ -12,6 +12,8 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from .checks import _LABEL, proxmox_name
 
@@ -26,6 +28,9 @@ _GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 # word, never a prefix of Tailscale's alone. Never an API access token, which the
 # same Keys page makes and which joins nothing.
 _AUTH_KEY = re.compile(r"(?!tskey-api-)[A-Za-z0-9._:/?=&+-]{20,512}")
+
+# A value Ansible hands a filter, of what a looped uri read from the API: JSON's, read where it is used (§4.13).
+type Json = Any
 
 RULES = {
     "host": (
@@ -47,7 +52,7 @@ RULES = {
 }
 
 
-def _host(text):
+def _host(text: str) -> str:
     try:
         address = ipaddress.ip_address(text)
     except ValueError:
@@ -65,7 +70,7 @@ def _host(text):
     return "" if labels[-1].isdigit() else text
 
 
-def init_answer(value, kind, choices=None):
+def init_answer(value: object, kind: str, choices: Iterable[str] | None = None) -> str:
     """Return ``value`` in the normal form of ``kind``, or ``""`` when it is not one.
 
     host: an address or a DNS name, as typed (an IP address in its compressed
@@ -99,14 +104,14 @@ def init_answer(value, kind, choices=None):
     return text if text in [str(item) for item in items] else ""
 
 
-def init_answer_rule(kind):
+def init_answer_rule(kind: str) -> str:
     """The rule an answer of ``kind`` must follow, in words, for the prompt that asks again."""
     if kind not in RULES:
         raise ValueError(f"init_answer_rule: no kind {kind!r}; one of {', '.join(RULES)}")
     return RULES[kind]
 
 
-def init_pick_question(candidates):
+def init_pick_question(candidates: Iterable[object] | None) -> dict[str, str]:
     """How just init asks for one of ``candidates``: ``{"kind", "label"}``, ``yes_no`` for the only one there is
     and ``choice``, a number, for several, which the question's text lists."""
     items = list(candidates or [])
@@ -115,7 +120,7 @@ def init_pick_question(candidates):
     return {"kind": "choice", "label": "Number, Enter to decide later"}
 
 
-def init_pick(answer, candidates):
+def init_pick(answer: object, candidates: Iterable[str] | None) -> str:
     """What an answer to init_pick_question's question picks among ``candidates``, ``""`` for none: ``y`` the first
     (the only one, asked about), ``n`` or Enter nothing, and anything else - the item a number named, as
     init_answer took it - itself."""
@@ -126,7 +131,13 @@ def init_pick(answer, candidates):
     return "" if text in ("", "n") else text
 
 
-def init_ask_menu(kind, choices=None, label="", title="", notes=None):
+def init_ask_menu(
+    kind: str,
+    choices: Iterable[object] | None = None,
+    label: object = "",
+    title: object = "",
+    notes: Iterable[object] | None = None,
+) -> dict[str, object]:
     """The menu a question of ``kind`` is asked as at a terminal that can draw (lib/claude_vm/tui/choose.py), ``{}``
     for one typed: yes or no for ``yes_no``, each item of ``choices`` for ``choice``, with the note of ``notes`` in its
     place beside it. Each answer's value is what the typed answer would be, so init_answer takes both alike. The title
@@ -147,7 +158,7 @@ def init_ask_menu(kind, choices=None, label="", title="", notes=None):
     return {"title": shown, "label": label, "options": options, "chosen": 0}
 
 
-def with_setting(text, key, value, placeholder=""):
+def with_setting(text: str, key: str, value: object, placeholder: object = "") -> str:
     """Return YAML ``text`` with top-level ``key`` set to ``value``, written as JSON.
 
     Only a line that leaves the key empty or holds ``placeholder`` - the value
@@ -183,16 +194,19 @@ def with_setting(text, key, value, placeholder=""):
     return written
 
 
-def _size(value):
+def _size(value: Json) -> str:
     """Bytes as the Proxmox UI writes them: 412 GiB, 1.8 TiB."""
     size = float(value or 0)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
         if size < 1024 or unit == "PiB":
-            return f"{size:.0f} {unit}" if size >= 10 or unit == "B" else f"{size:.1f} {unit}"
+            break
         size /= 1024
+    return f"{size:.0f} {unit}" if size >= 10 or unit == "B" else f"{size:.1f} {unit}"
 
 
-def init_candidates(results, key, prefix, required):
+def init_candidates(
+    results: Iterable[Mapping[str, Json]] | None, key: str, prefix: str, required: Iterable[str]
+) -> list[dict[str, object]]:
     """What the token can use among a node's storages or bridges, from the permission reads made for each.
 
     ``results`` are the results of a looped ``uri`` of /access/permissions,
@@ -207,7 +221,7 @@ def init_candidates(results, key, prefix, required):
     bridge is ``refused``: shown as JSON, never usable, whatever the token holds.
     """
     kind = "storage" if key == "storage" else "bridge"
-    candidates = []
+    candidates: list[dict[str, object]] = []
     for result in results or []:
         entry = result.get("item") or {}
         name = str(entry.get(key, ""))
@@ -227,13 +241,13 @@ def init_candidates(results, key, prefix, required):
     return candidates
 
 
-def init_choose_rows(candidates, path):
+def init_choose_rows(candidates: list[Mapping[str, Json]], path: object) -> list[str]:
     """The lines a choice shows: the usable candidates numbered, then the others with what the token lacks."""
     usable = [c for c in candidates if not c["lacks"] and not c.get("inactive") and not c.get("refused")]
     unusable = [c for c in candidates if c not in usable]
     name = max((len(c["name"]) for c in candidates), default=0)
     kind = max((len(c["type"]) for c in candidates), default=0)
-    lines = []
+    lines: list[str] = []
     for number, c in enumerate(usable, 1):
         prefix = f"{number}) " if len(usable) > 1 else "-  "
         lines.append(f"  {prefix}{c['name']:<{name}}   {c['type']:<{kind}}   {c['free']}".rstrip())
