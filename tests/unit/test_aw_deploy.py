@@ -5,35 +5,40 @@ In this process, each link a stand-in that records it: each `--only` form runs i
 bare deploy every link in order (LINKS); two names open no window and record each VM's code line; a sign-in is asked
 only where deploy_sign_in is on and a person can answer, at the terminal or attended; a VM whose provision or
 configure failed goes no further, the run exits 2, and so does the work after a sign-in that failed, raised at the
-finish; a refusal before anything is made exits 1. What a deploy says before its minutes of configuring carries
+finish; the names are read and the route settled before the template, and a refusal there exits 1 with no link
+run. What a deploy says before its minutes of configuring carries
 tests/unit/test_deploy_report.py's cases (opening); its template's sentence is engine/template.py's, which
 tests/unit/test_aw_engine_template.py holds, a template with no record of this engine's refused and never rebuilt
 among them.
 
-Through tools/aw against the fake and F30's stand-ins, one run for each way it ends, carrying
-tests/unit/test_deploy_live.py's case of a deploy as a person sees it: at a terminal, `aw deploy delta` walks the
-template, the provision, the configure (its system play swapped for one task, aw_kit.Layer1), the sign-in, which Enter
-skips, and the editor's stand-in, its stages drawn in today's order and its NEXT STEPS line the sign-in's (exit 0); a
-configure that fails exits 2, nothing asked and no window; a template to build with no terminal and no way to build it
-refuses before anything is made, naming `aw deploy --only template` (exit 1).
+Through tools/aw against the fake and F30's stand-ins, carrying tests/unit/test_deploy_live.py's case of a deploy as a
+person sees it: a deploy that stands back under machine_claims: refuse (exit 2) offers its own line, which, run as
+printed at a terminal, takes the VM over and walks the template, the provision, the configure (its system play swapped
+for one task, aw_kit.Layer1), the sign-in, which Enter skips, and the editor's stand-in, its stages drawn in today's
+order and its NEXT STEPS line the sign-in's (exit 0); a configure that fails after its clone exits 2, nothing asked
+and no window; a template to build with no terminal and no way to build it refuses before anything is made, naming
+`aw deploy --only template` (exit 1). A whole deploy's Ctrl-C and its run with no terminal are the runner's tests'.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import dataclasses
 import json
 import os
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, layer1_host
+from aw_machine import SSH_FOLDER, Machine, layer1_host
 from fleet_fixture import Template, refusing_ssh
 from pki import proxmox_pki
+from test_aw_claims import _named, _printed, _said, _theirs
 from test_aw_code import OFF as CODE_OFF
 from test_aw_code import Editors, no_editor_but_the_test_s  # noqa: F401
 from test_aw_create import FIRST, Made, _making, _ok
@@ -42,7 +47,7 @@ from test_aw_login import OFF as LOGIN_OFF
 from test_aw_login import _native
 
 from claude_vm.engine import aliases, code, configure, create, deploy, fleet, login, routes, template
-from claude_vm.schema.words import EXITS
+from claude_vm.schema.words import EXITS, Line
 
 SIZE = (200, 50)
 OFF = (*CODE_OFF, *LOGIN_OFF)
@@ -67,6 +72,17 @@ class Run:
     def __init__(self) -> None:
         self.events: list[tuple[str, str | None, str, dict]] = []
         self.cancelled = threading.Event()
+        self.job = self
+
+    def unended(self) -> list[str]:
+        """runs/job.py's: each machine whose last stage begun has no end since."""
+        begun: dict[str, bool] = {}
+        for kind, machine, _, data in self.events:
+            if machine is not None and kind == "stage" and "outcome" not in data:
+                begun[machine] = True
+            elif machine is not None and kind == "end":
+                begun[machine] = False
+        return [machine for machine, open_ in begun.items() if open_]
 
     def emit(self, kind: str, machine: str | None, text: str, **data: object) -> None:
         self.events.append((kind, machine, text, data))
@@ -75,9 +91,9 @@ class Run:
         return [text for kind, _, text, _ in self.events if kind == "next" and text]
 
 
-def _host(**settings: object) -> SimpleNamespace:
+def _host(host_flag: str = "", **settings: object) -> SimpleNamespace:
     values = {name: SimpleNamespace(value=value) for name, value in {**SETTINGS, **settings}.items()}
-    return SimpleNamespace(name="pve", host_flag="", values=values, secrets={})
+    return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={})
 
 
 def _ended(name: str, outcome: str = "succeeded", late: str = "") -> configure.Configured:
@@ -91,6 +107,7 @@ class Links:
     def __init__(self, monkeypatch, provisions=None, configures=None, raised=None) -> None:
         self.ran: list[str] = []
         self.windows: list[str] = []
+        self.follows: list[bool] = []
         provisions, configures, raised = provisions or {}, configures or {}, raised or {}
 
         async def ensure(ctx, host, settings, *, terminal):
@@ -106,6 +123,7 @@ class Links:
 
         async def configured(ctx, host, names, plan, *, route=None):
             self.ran.append(configure.STAGE)
+            self.follows.append(plan.follows)
             return tuple(configures.get(name, _ended(name)) for name in names)
 
         async def refresh(ctx, host, names):
@@ -115,7 +133,7 @@ class Links:
         async def settle(ctx, host):
             return SimpleNamespace(through=False)
 
-        def requested(host, names, change):
+        def requested(host, names, **reading):
             return SimpleNamespace(targets=[SimpleNamespace(name=name, identity=f"id-{name}") for name in names])
 
         async def queue(run, host, route, found, only, *, answers, attended, in_deploy):
@@ -164,6 +182,15 @@ def test_with_names_given_the_form_is_read_from_only_and_tags_beside_names_is_co
     assert deploy.not_yet({"names": ["delta"]}) is None and deploy.not_yet({"names": ["delta"], "start": True}) is None
 
 
+@pytest.mark.parametrize("follows", [True, False])
+def test_configure_tells_layer_2_whether_the_sign_ins_follow(monkeypatch, follows) -> None:
+    monkeypatch.setattr(configure, "settings_of", lambda host, target: {"vm_name": "delta"})
+    plan = dataclasses.replace(configure.Plan(), follows=follows)
+    configuring = SimpleNamespace(host=None, target=None, plan=plan)
+    found = configure.Configuring.settings.fget(configuring)  # type: ignore[attr-defined]
+    assert found == {"vm_name": "delta", **dict.fromkeys(configure.FOLLOWS, follows)}
+
+
 def test_two_names_open_no_window_and_record_each_vm_s_code_line(monkeypatch) -> None:
     links = Links(monkeypatch)
     status, run = _walk(None, ("delta", "echo"))
@@ -172,6 +199,17 @@ def test_two_names_open_no_window_and_record_each_vm_s_code_line(monkeypatch) ->
     said = [text for kind, _, text, _ in run.events if kind == "report"]
     assert "VS Code opens one VM at a time, so this deploy for 2 VMs opened none." in said
     assert "delta: aw code delta opens it in VS Code." in said and "echo: aw code echo opens it in VS Code." in said
+    ends = [(machine, data["outcome"]) for kind, machine, _, data in run.events if kind == "end"]
+    assert ends == [("id-delta", "succeeded"), ("id-echo", "succeeded")], ends
+
+
+def test_the_code_lines_name_the_host_and_count_every_vm_named(monkeypatch) -> None:
+    Links(monkeypatch, configures={"golf": _ended("golf", "failed")})
+    status, run = _walk(None, ("delta", "echo", "golf"), host=_host(host_flag="lab"))
+    assert status == EXITS["failed"]
+    assert run.next_steps() == ["aw code delta --host lab", "aw code echo --host lab"], run.next_steps()
+    said = [text for kind, _, text, _ in run.events if kind == "report"]
+    assert "VS Code opens one VM at a time, so this deploy for 3 VMs opened none." in said, said
 
 
 @pytest.mark.parametrize(
@@ -189,7 +227,7 @@ def test_a_sign_in_is_asked_only_where_deploy_sign_in_is_on_and_a_person_can_ans
     links = Links(monkeypatch)
     status, _ = _walk(None, ("delta",), terminal=terminal, attended=attended, host=_host(deploy_sign_in=deploy_sign_in))
     assert status == EXITS["done"] and (login.STAGE in links.ran) is signs_in, links.ran
-    assert links.windows == ["delta"]
+    assert links.windows == ["delta"] and links.follows == [signs_in]
 
 
 def test_a_vm_whose_provision_or_configure_failed_goes_no_further_and_the_run_exits_2(monkeypatch) -> None:
@@ -221,16 +259,48 @@ def test_the_work_after_a_sign_in_that_failed_and_tailscale_s_are_raised_at_the_
     assert ("id-delta", deploy.FINISH) in stages and ("id-echo", deploy.FINISH) in stages
 
 
-def test_a_refusal_before_anything_is_made_exits_1_and_runs_nothing_after(monkeypatch, capsys) -> None:
+def test_the_names_are_read_before_the_template_and_a_refusal_exits_1_with_no_link_run(monkeypatch, capsys) -> None:
     links = Links(monkeypatch)
 
-    async def refused(ctx, host, names, plan, *, route=None):
+    def refused(host, names, **reading):
+        assert reading == {"create": True, "change": True}
         raise fleet.Refused("delta is no VM this fleet may change")
 
-    monkeypatch.setattr(create, "provisioned", refused)
+    monkeypatch.setattr(fleet, "requested", refused)
     status, _ = _walk(None, ("delta",))
-    assert status == EXITS["refused"] and links.ran == [template.STAGE]
+    assert status == EXITS["refused"] and links.ran == []
     assert "error: delta is no VM this fleet may change" in capsys.readouterr().err
+
+
+def test_a_template_link_that_failed_stops_the_chain(monkeypatch, capsys) -> None:
+    links = Links(monkeypatch)
+
+    async def failed(ctx, host, settings, *, terminal):
+        links.ran.append(template.STAGE)
+        raise template.Failed("the image could not be downloaded")
+
+    monkeypatch.setattr(template, "ensure", failed)
+    status, _ = _walk(None, ("delta",))
+    assert status == EXITS["failed"] and links.ran == [template.STAGE]
+    assert "error: the image could not be downloaded" in capsys.readouterr().err
+
+
+def test_a_fleet_that_refuses_the_sign_ins_read_skips_them_and_the_deploy_goes_on(monkeypatch) -> None:
+    links = Links(monkeypatch)
+    reads: list[tuple] = []
+
+    def requested(host, names, **reading):
+        reads.append(names)
+        if len(reads) > 1:
+            raise fleet.Refused("delta is no longer this fleet's")
+        return SimpleNamespace(targets=[])
+
+    monkeypatch.setattr(fleet, "requested", requested)
+    status, run = _walk(None, ("delta",))
+    assert status == EXITS["done"] and login.STAGE not in links.ran and links.windows == ["delta"]
+    said = [text for kind, _, text, _ in run.events if kind == "report"]
+    skipped = "The sign-ins were skipped, since delta is no longer this fleet's; to sign in later: aw login delta"
+    assert skipped in said and "aw login delta" in run.next_steps(), said
 
 
 def test_a_stop_ends_the_chain_before_its_next_link(monkeypatch) -> None:
@@ -254,7 +324,7 @@ def test_a_stop_ends_the_chain_before_its_next_link(monkeypatch) -> None:
         (("missing", 9000, "pve"), True, "The base template"),
         (("same", 9001, "pve"), True, "The base template"),
         (("same", 9000, "pve"), False, "no cloud-init drive"),
-        (OSError("no answer"), True, "no answer"),
+        (OSError("no answer"), True, "the node did not answer"),
     ],
 )
 def test_a_clone_s_source_is_judged_again_under_the_shared_section(monkeypatch, found, drive, why) -> None:
@@ -265,14 +335,109 @@ def test_a_clone_s_source_is_judged_again_under_the_shared_section(monkeypatch, 
 
     def compare(client, values, *, pool, host_flag):
         if isinstance(found, OSError):
-            raise ProxmoxError(str(found))
+            raise ProxmoxError("the node did not answer")
         return judging.Compared(found[0], "aw-template", found[1], found[2], pool)
 
     monkeypatch.setattr(template, "compare", compare)
     monkeypatch.setattr(create, "_has_cloud_init", lambda host, source: drive)
-    host = SimpleNamespace(values={}, client=None, pool="aw", host_flag="")
+    host = SimpleNamespace(name="pve", values={}, client=None, pool="aw", host_flag="")
+    if isinstance(found, OSError):
+        with pytest.raises(fleet.Refused) as refused:
+            create.judged_again(host, judged)
+        assert refused.value.sentence == f"{create.UNREAD_AGAIN.format(host='pve', why='')}{why}"
+        return
     said = create.judged_again(host, judged)
     assert said is None if why is None else why in said
+
+
+def test_a_source_judged_changed_fails_the_vm_with_nothing_cloned(monkeypatch) -> None:
+    from claude_vm.pve import record as block
+    from claude_vm.runs import locks
+
+    @contextlib.asynccontextmanager
+    async def section(*_: object, **__: object) -> AsyncIterator[None]:
+        yield
+
+    def sent(*_: object, **__: object) -> None:
+        raise AssertionError("a VMID was asked for, or a clone sent, from a source judged changed")
+
+    monkeypatch.setattr(locks, "section", section)
+    monkeypatch.setattr(create, "judged_again", lambda host, source: "it has no cloud-init drive")
+    client = SimpleNamespace(next_id=sent, clone=sent)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw", host_flag="", values=values)
+    run = Run()
+    source = SimpleNamespace(template_id=9000, node="pve")
+    mine = block.Claim("3f9a0c1e7b2d4a58")
+    making = create.Making(
+        run,  # type: ignore[arg-type]
+        host,
+        None,
+        create.Plan(),
+        source,
+        "delta",
+        "delta",
+        mine=mine,
+    )
+    with pytest.raises(create.Failed) as failed:
+        asyncio.run(making._clone())
+    assert failed.value.sentence == (
+        "delta: the base template is not the one this run judged before it waited to clone from it (it has no"
+        " cloud-init drive), so nothing was cloned: run aw deploy delta again."
+    )
+
+
+def test_a_template_no_vm_may_be_cloned_from_is_refused_with_the_line_that_builds_it(monkeypatch) -> None:
+    from claude_vm.pve import template as judging
+
+    def requested(host, names, **reading):
+        return SimpleNamespace(lost=(), said=(), new=list(names), targets=[])
+
+    def compare(client, values, *, pool, host_flag):
+        return judging.Compared("different", "aw-template", 9000, "pve", pool, differences=("cores 2, not 4",))
+
+    monkeypatch.setattr(fleet, "requested", requested)
+    monkeypatch.setattr(template, "compare", compare)
+    host = _host(vm_ssh_public_keys=["ssh-ed25519 AAAA"])
+    host.pool, host.client, host.password, route = "aw", None, None, SimpleNamespace()
+    with pytest.raises(fleet.Refused) as refused:
+        asyncio.run(create.provisioned(Run(), host, ["delta"], create.Plan(), route=route))  # type: ignore[arg-type]
+    assert refused.value.sentence == (
+        'The base template "aw-template" (9000) differs from its settings: cores 2, not 4. No VM is cloned from it:'
+        " aw deploy --only template builds it where it is this engine's to build, or says why not."
+    )
+
+
+def test_inside_deploy_a_read_that_failed_in_the_window_skips_it_and_fails_nothing(monkeypatch) -> None:
+    from claude_vm.pve.client import ProxmoxError
+
+    class Opening:
+        machine, editor_name, step_open = "id-delta", "VS Code", ""
+
+        def __init__(self, *_: object) -> None:
+            self.why = ""
+
+        async def run(self) -> None:
+            raise ProxmoxError("the node did not answer")
+
+        def again(self) -> Line:
+            return Line("code", {"name": "delta"}, host_flag="")
+
+        def failed(self, why: str) -> None:
+            self.why = why
+
+    monkeypatch.setattr(code, "Opening", Opening)
+    monkeypatch.setattr(code, "before", lambda asked, values: "vscode")
+    run = Run()
+    opened = asyncio.run(code.window(run, _host(), code.Asked(name="delta"), in_deploy=True))  # type: ignore[arg-type]
+    said = [text for kind, _, text, _ in run.events if kind == "report"]
+    assert opened is False and said == [
+        "pve could not be read: the node did not answer VS Code was not opened; to open it later: aw code delta"
+    ]
+    assert ("stage", "id-delta", code.STAGE, {"outcome": "skipped"}) in run.events
+    assert not [kind for kind, *_ in run.events if kind == "end"]
+    with pytest.raises(code.Failed):
+        asyncio.run(code.window(Run(), _host(), code.Asked(name="delta")))  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------- what it says before it starts ----
@@ -357,13 +522,21 @@ def _play(tmp_path: Path, task: dict) -> Path:
     return play
 
 
-def _deployed(made: Made, tmp_path: Path, task: dict) -> tuple[int, str, Editors, dict]:
-    """aw deploy delta at a terminal, delta a stand-in machine with Claude Code signed out and a projects folder, its
-    system play the one task given: the status, what it showed, the editors' stand-ins and how many prompts Enter
-    skipped."""
+def _delta(made: Made) -> Machine:
+    """delta's stand-in machine, which the next clone makes, with Claude Code signed out and a projects folder."""
     machine = made.stand_in("m0", FIRST)
     _native(machine)
     (machine.home / "projects").mkdir()
+    return machine
+
+
+def _deployed(
+    made: Made, tmp_path: Path, task: dict, machine: Machine | None = None, words: tuple[str, ...] = ("deploy", "delta")
+) -> tuple[int, str, Editors, dict]:
+    """aw deploy delta (words) at a terminal, delta a stand-in machine (_delta, made here where none is given), its
+    system play the one task given: the status, what it showed, the editors' stand-ins and how many prompts Enter
+    skipped."""
+    machine = machine or _delta(made)
     editors = Editors(tmp_path / "e", extension=True)
     skipped = {"count": 0, "at": 0}
 
@@ -373,8 +546,7 @@ def _deployed(made: Made, tmp_path: Path, task: dict) -> tuple[int, str, Editors
             os.write(master, b"\r")
 
     rc, output = aw_at_a_terminal(
-        "deploy",
-        "delta",
+        *words,
         *OFF,
         home=made.home,
         first_on_path=(made.root / SSH_FOLDER, editors.folder),
@@ -386,13 +558,32 @@ def _deployed(made: Made, tmp_path: Path, task: dict) -> tuple[int, str, Editors
     return rc, CSI.sub("", output.decode(errors="replace")).replace("\r", ""), editors, skipped
 
 
-def test_a_whole_deploy_at_a_terminal_walks_every_link_to_the_editor_s_stand_in(made, tmp_path) -> None:
-    """Today's `just deploy alpha` ends at the window with every sign-in skipped by Enter: so does this, exit 0, the
-    sign-in's line left in NEXT STEPS, its five stages drawn in today's order."""
+def test_a_deploy_that_stood_back_offers_its_own_line_which_walks_every_link_to_the_editor(made, tmp_path) -> None:
+    """Under machine_claims: refuse, a bare deploy stands back from another computer's line on delta (exit 2, nothing
+    asked, no window) and offers its own line, a bare deploy with --take-over. Run as printed at a terminal, it takes
+    the line over and, as today's `just deploy alpha`, ends at the window with every sign-in skipped by Enter: exit 0,
+    the sign-in's line left in NEXT STEPS, its five stages drawn in today's order (review 249, finding 1)."""
+    machine = _delta(made)
+    _ok(made.deploy("delta"))
+    theirs = _theirs(made, tmp_path)
+    editors = Editors(tmp_path / "refused", extension=True)
+    ran = run_aw(
+        "deploy", "delta", *OFF, "--set", "machine_claims=refuse", home=made.home,
+        first_on_path=(made.root / SSH_FOLDER, editors.folder), timeout=180,
+    )  # fmt: skip
+    said = _said(ran)
+    assert ran.returncode == EXITS["failed"] and editors.started() == [], said
+    assert f"delta: {theirs.said()} is recorded on it, and machine_claims is refuse, so this run stands back" in said
+    words = _printed(said, "deploy")
+    given = {word.partition("=")[0] for word in OFF[1::2]}
+    assert words == ["deploy", "delta", "--take-over"], words
+    assert set(_named(said)) == given, said
     touch = {"name": "Converge common", "ansible.builtin.file": {"path": "/dev/null", "state": "file"}}
-    rc, shown, editors, skipped = _deployed(made, tmp_path, touch)
+    rc, shown, editors, skipped = _deployed(made, tmp_path, touch, machine, tuple(words))
     joined = " ".join(shown.split())
     assert rc == EXITS["done"] and skipped["count"] == 1, shown
+    assert f"{theirs.said()} was recorded on it, and --take-over put this run's line in its place" in joined, joined
+    assert made.record(FIRST).job == ""
     assert [started[0] for started in editors.started()][-1:] == ["code"], editors.started()
     assert "then signing in to Claude and GitHub, and opening delta in VS Code." in joined, joined
     next_steps = shown[shown.index("NEXT STEPS") :]
@@ -403,7 +594,7 @@ def test_a_whole_deploy_at_a_terminal_walks_every_link_to_the_editor_s_stand_in(
     assert made.record(FIRST).stage == "finished"
 
 
-def test_a_configure_that_fails_exits_2_with_nothing_asked_and_no_window(made, tmp_path) -> None:
+def test_a_configure_that_fails_after_its_clone_exits_2_with_nothing_asked_and_no_window(made, tmp_path) -> None:
     fails = {"name": "Fail common", "ansible.builtin.fail": {"msg": "g10-configure-failed"}}
     rc, shown, editors, skipped = _deployed(made, tmp_path, fails)
     assert rc == EXITS["failed"] and skipped["count"] == 0 and editors.started() == [], shown

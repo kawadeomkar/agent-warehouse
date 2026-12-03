@@ -148,6 +148,7 @@ CHANGED = (
     "{name}: the base template is not the one this run judged before it waited to clone from it ({why}), so nothing"
     " was cloned: run {line} again."
 )
+UNREAD_AGAIN = "the template on {host} could not be read again before the clone, so nothing was cloned: {why}"
 LOST = (
     "{name}: Proxmox's answer to its clone at VMID {newid} was lost, and {why}, so whether that clone is there cannot"
     " be told, and nothing more is cloned. Once any clone at VMID {newid} has ended, delete that VM in Proxmox where it"
@@ -388,7 +389,7 @@ class Making:
         return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
 
     def takes_over(self) -> Line:
-        return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
+        return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
 
     async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
@@ -894,15 +895,16 @@ def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:
 
 def judged_again(host: fleet.Host, source: template.Compared) -> str | None:
     """The source judged again under the shared template section, which a rebuild holds alone (§16.4): None where it
-    is still the usable template judged before, with its cloud-init drive; else why not, in a few words."""
+    is still the usable template judged before, with its cloud-init drive; else why not, in a few words. A read that
+    failed is fleet.Refused (UNREAD_AGAIN), never a change."""
     values = {name: value.value for name, value in host.values.items()}
     try:
         again = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
-        if not again.usable or (again.template_id, again.node) != (source.template_id, source.node):
-            return one_line(again.said(), 200)
-        return None if _has_cloud_init(host, again) else "it has no cloud-init drive"
-    except (ProxmoxError, TransportError, fleet.Refused) as error:
-        return one_line(getattr(error, "sentence", None) or str(error), 200)
+    except (ProxmoxError, TransportError) as error:
+        raise fleet.Refused(UNREAD_AGAIN.format(host=host.name, why=fleet.sentence(error))) from None
+    if not again.usable or (again.template_id, again.node) != (source.template_id, source.node):
+        return one_line(again.said(), 200)
+    return None if _has_cloud_init(host, again) else "it has no cloud-init drive"
 
 
 # ---------------------------------------------------------------- the run ----

@@ -2,7 +2,7 @@
 reached, its system layer brought to its settings by layer 1's child (guest/layer1.py) running the system play
 (guest/system.py), layer 2's steps run on it in today's order (guest/layer2/), Tailscale last, its user's real home
 read, its record written once every part asked for has run, and its SSH alias written (engine/aliases.py's one). The
-sign-ins (G12) are added here.
+sign-ins are the chain's, after it (deploy.py): where they follow (`Plan.follows`), layer 2 says none of their lines.
 
 **The parts.** A configure asks for parts: today's six (schema/rules.py's `CONFIGURE_ROLES`), every one where `--tags`
 names none, or those it names. The system play runs the three of layer 1 (`SYSTEM_PARTS`); then layer 2's steps of
@@ -387,7 +387,7 @@ class Configuring:
         return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
 
     def takes_over(self) -> Line:
-        return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
+        return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
 
     def provision_line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host.host_flag)
