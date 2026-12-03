@@ -220,16 +220,16 @@ for no protection more), the events pipe's descriptor
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
 runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Each child carries
 a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers inherit through their fork
-and what they start through exec. Where the child is gone (a SIGKILL of it alone) and the events pipe is still held once
-`EVENTS_GRACE` is over, every process that carries that mark is ended and the mark is read again, until a read finds
-none (`ENDS` times at most): `proc.carrying` reads each process's environment as at its exec, from `/proc/<pid>/environ`
+and what they start through exec. Where a signal ended the child (killed with its task's worker, it leaves the events
+pipe at its end and the task's programs running), or the pipe is still held once `EVENTS_GRACE` is over, every process
+that carries that mark is ended and the mark is read again, until a read finds none (`ENDS` times at most): `proc.carrying` reads each process's environment as at its exec, from `/proc/<pid>/environ`
 on Linux and from `ps -E` on macOS (the environment after the command, word by word), the mark matched as a whole word,
-each with its start from `proc`'s own table, and `proc.end_left` signals each still at that start; their pids are in
-`Ended.left`. `Ended.running` says something may still run: no read after the last end found none, or the pipe is held a
-grace after that. The run reports either, whether the play went well or not, for every caller (`LEFT_ENDED`,
-`LEFT_RUNNING`). A call that ends before it returns, a hard stop of the run inside the grace among them, ends what
-carries the mark too. A process that cleared its environment and left the tree carries no mark and is not found. None of
-this ends the hop's master: a machine's `ProxyCommand` never makes one
+each with its start from `proc`'s own table, and `proc.end_left` signals each still at that start. Something may still
+run where no read found none (one that showed no environment among them), or the pipe is held a grace after that. The
+run reports either, whether the play went well or not, for every caller (`LEFT_ENDED`, `LEFT_RUNNING`). A call that ends
+before it returns, a hard stop of the run inside the grace among them, ends what carries the mark too, and reports what
+may still run. A process that cleared its environment and left the tree carries no mark and is not found. None of this
+ends the hop's master: a machine's `ProxyCommand` never makes one
 ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh), `tests/unit/test_route.py`). `tests/unit/test_processes.py` holds
 both ways the mark is read, `ps -E` on Linux through a `ps` that answers as macOS's does. Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
