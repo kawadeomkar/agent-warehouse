@@ -913,18 +913,21 @@ class _Ladder:
         task = self.task
         if task is None or not task.done() or task.cancelled():
             return "failed", 1, "the run's work ended unfinished", None
-        if raised is None and self.late_end is not None:
+        if raised is None:
+            returned = self._returned(task.result())
+            if self.late_end is None or returned[0] != "succeeded":
+                return returned
             # §16.8
             raised = self.late_end
         if isinstance(raised, KeyboardInterrupt):
             return "cancelled", cancelled, BY_CTRL_C, None
-        status: object
         if isinstance(raised, SystemExit):
-            status = raised.code if isinstance(raised.code, int) else 0 if raised.code is None else 1
-        elif raised is not None:
-            return "failed", 1, f"an error the run did not handle: {type(raised).__name__}: {raised}", raised
-        else:
-            status = task.result()
+            return self._returned(raised.code if isinstance(raised.code, int) else 0 if raised.code is None else 1)
+        return "failed", 1, f"an error the run did not handle: {type(raised).__name__}: {raised}", raised
+
+    def _returned(self, status: object) -> tuple[str, int, str, BaseException | None]:
+        """The outcome of a status the body ended with, returned or its SystemExit's code."""
+        cancelled = EXITS["cancelled"]
         if status is None:
             status = 0
         if not isinstance(status, int) or isinstance(status, bool):
@@ -963,7 +966,7 @@ class _Ladder:
     def _closed(self, step: Callable[[], None]) -> None:
         """step, one of the close's before the record: an end at once out of it let go, its end already taken; a body's
         own KeyboardInterrupt or SystemExit out of it kept, the first, which _outcome reads as the body's end where the
-        body returned."""
+        body returned 0 or nothing."""
         # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
         try:
             step()
