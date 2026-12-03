@@ -2135,19 +2135,22 @@ def test_a_shared_entry_waits_for_an_exclusive_one_of_its_run_still_waiting_for_
 class _Cloning:
     """A host's client for create's clone, a stand-in: the next free VMID, a clone sent onto it, and a follow of its
     task that waits until the other clone of the run follows too (at most FREE seconds), then reads, from another
-    process, whether nextid is free and the template held, and the template's descriptors in this one: one read at a
-    time, since a probe holds the lock it tries for a moment."""
+    process, whether nextid is free and the template held, and the template's descriptors in this one; and at each
+    clone's call, whether nextid is free: one read at a time, since a probe holds the lock it tries for a moment."""
 
     def __init__(self, nextid: Path, template: Path) -> None:
         self.nextid, self.template, self.free = nextid, template, 100
         self.together, self.read = threading.Barrier(2, timeout=FREE), threading.Barrier(2, timeout=FREE)
         self.probing = threading.Lock()
         self.seen: dict[int, tuple[bool, bool, int] | str] = {}
+        self.sent: dict[int, bool] = {}
 
     def next_id(self) -> int:
         return self.free
 
     def clone(self, node: str, source: int, newid: int, *_: object, **__: object) -> SimpleNamespace:
+        with self.probing:
+            self.sent[newid] = _free(self.nextid)
         self.free = newid + 1
         return SimpleNamespace(upid=f"UPID:{node}:{newid}", vmid=newid, node=node)
 
@@ -2202,6 +2205,8 @@ def test_two_clones_of_one_run_follow_side_by_side_and_another_run_finds_nextid_
 
     asyncio.run(both())
     assert client.seen == {100: (True, False, 1), 101: (True, False, 1)}, client.seen
+    # Review 259's finding 3: each clone sent inside nextid's hold, which the last to clone holds alone.
+    assert client.sent == {100: False, 101: False}, client.sent
     assert judged == [(True, True)] * 2, judged
     assert locks.locks_held() == before and locks._ENTERED == {}
 

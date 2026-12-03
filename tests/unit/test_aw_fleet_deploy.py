@@ -3,7 +3,8 @@ with its own outcome (card G11; docs/architecture/engine.md §16.4 and §16.8).
 
 In this process: provision's and configure's work over several VMs goes through the runner (`fleet_run.each`), its
 bound the setting run_forks, a VM not yet made named by its name, and each VM's end read back into the verb's own
-outcome.
+outcome; a VM begun once the route kept a stop fails before its clone, and a route that cannot be used fails one VM,
+said.
 
 Through tools/aw against the fake (tests/molecule/fake_pve_api.py) and F30's stand-in machines: five VMs created at
 once, each clone sent while the clone tasks before it still run, so five VMIDs, one each; one VM whose resize the fake
@@ -33,7 +34,7 @@ from test_aw_deploy import OFF, SIZE, Run
 from test_aw_destroy import CSI
 from test_aw_login import _native
 
-from claude_vm.engine import claims, configure, create, fleet, template
+from claude_vm.engine import claims, configure, create, fleet, routes, template
 from claude_vm.guest import system
 from claude_vm.pve import record as block
 from claude_vm.runs import fleet_run
@@ -99,6 +100,33 @@ def test_each_vm_s_work_goes_through_the_runner_under_run_forks(monkeypatch) -> 
         ("foxtrot", "failed"),
         ("golf", "cancelled"),
     ]
+
+
+def test_a_vm_begun_once_the_route_kept_a_stop_fails_before_its_clone_and_an_unusable_route_fails_one_vm(
+    monkeypatch,
+) -> None:
+    # Review 259's findings 5 and 6: under the runner, a route that cannot be used is one VM's failure, said.
+    run = Run()
+    route = SimpleNamespace(stopped="the host refused to forward")
+    host = SimpleNamespace(name="pve", host_flag="", values={})
+    first = create.Making(run, host, route, create.Plan(), None, "delta", "delta")  # type: ignore[arg-type]
+    with pytest.raises(create.Failed, match="delta: the host refused to forward"):
+        asyncio.run(first.run())
+
+    async def converge(self) -> None:
+        raise routes.Unusable("ssh could not log in there")
+
+    monkeypatch.setattr(create.Making, "_converge", converge)
+    route.stopped = ""
+    made = SimpleNamespace(record=SimpleNamespace(stage="provisioned"))
+    second = create.Making(run, host, route, create.Plan(), None, "echo", "echo", target=made)  # type: ignore[arg-type]
+    with pytest.raises(create.Failed, match="echo: ssh could not log in there"):
+        asyncio.run(second.run())
+    failed = [(machine, data["why"]) for kind, machine, _, data in run.events if data.get("outcome") == "failed"]
+    assert failed == [
+        ("delta", "delta: the host refused to forward"),
+        ("echo", "echo: ssh could not log in there"),
+    ], run.events
 
 
 # ---------------------------------------------------------------- through tools/aw, against the fake ----
