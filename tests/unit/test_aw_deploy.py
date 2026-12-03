@@ -360,25 +360,40 @@ FINGERPRINT = "SHA256:" + "A" * 43
 
 def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove_key(monkeypatch) -> None:
     """Review 259's finding 1: before step 4 the line keeps --remove-key; once that key is off, a line that names it
-    again is refused at step 4, so the no-recap and cloud-init sentences name the line without it."""
-    asked = {"names": ["delta"], "only": "configure", "remove_key": FINGERPRINT}
+    again is refused at step 4, so the no-recap and cloud-init sentences name the line without it. Review 262's 4 and
+    7: what _failed returns names the --set values the line leaves out, and a VM left stopped is given the run's own
+    line as its next step, the key still to take off."""
+    asked = {"names": ["delta"], "only": "configure", "remove_key": FINGERPRINT, "set": ["vm_cores=4"]}
     host = _host()
     host.environ, host.tokens, host.password = {}, {}, None
-    target = SimpleNamespace(name="delta", identity="id-delta")
+    record = SimpleNamespace(provisioned=True, stage="finished")
+    target = SimpleNamespace(name="delta", identity="id-delta", record=record, runs_unread="", running=False, vmid=9001)
     plan = configure.Plan(remove_key=FINGERPRINT, asked=asked)
-    configuring = configure.Configuring(Run(), host, None, plan, target, configure.Failures())  # type: ignore[arg-type]
+    run = Run()
+    run.redact = lambda *_: None  # type: ignore[attr-defined]
+    configuring = configure.Configuring(run, host, None, plan, target, configure.Failures())  # type: ignore[arg-type]
     before = configuring.line()
     words = printer.argv(before.verb, before.values, refused=False, host_flag="")
     assert words[-4:] == ["--only", "configure", "--remove-key", FINGERPRINT], words
+    asyncio.run(configuring._configure())
+    [report] = [text for kind, _, text, _ in run.events if kind == "report"]
+    assert "its key not taken off" in report and report.endswith("give them again (vm_cores)."), report
+    assert run.next_steps() == [printer.line(before.verb, before.values, refused=False, host_flag="")]
 
     async def remove(*_, **__):
         return SimpleNamespace(lines=1, fingerprint=FINGERPRINT)
 
     monkeypatch.setattr(configure.keys, "remove", remove)
     asyncio.run(configuring._remove_key(None))  # type: ignore[arg-type]
-    ended = SimpleNamespace(counts=SimpleNamespace(unreachable=0, failed=0, recap=0), status=0, said="")
+    counts = SimpleNamespace(unreachable=0, failed=0, recap=0)
+    ended = SimpleNamespace(counts=counts, status=0, said="", left=(), running=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]
     assert "run aw deploy delta --only configure again." in said and "--remove-key" not in said, said
+    assert said.endswith("give them again (vm_cores)."), said
+    # Review 262's finding 1: what layer 1's child left behind, as Ended says it.
+    for left, running, sentence in (((), True, configure.LEFT_RUNNING), ((4242,), False, configure.LEFT_ENDED)):
+        killed = SimpleNamespace(counts=counts, status=-9, said="", left=left, running=running)
+        assert configuring._failed(killed).endswith(sentence)  # type: ignore[arg-type]
 
 
 def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:
@@ -387,7 +402,8 @@ def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again
     failures.found["id-delta"] = (configure.CLOUD_INIT_TASK, "")
     plan = configure.Plan(asked={"names": ["delta"]})
     configuring = configure.Configuring(Run(), _host(), None, plan, target, failures)  # type: ignore[arg-type]
-    ended = SimpleNamespace(counts=SimpleNamespace(unreachable=0, failed=1, recap=1), status=2, said="")
+    counts = SimpleNamespace(unreachable=0, failed=1, recap=1)
+    ended = SimpleNamespace(counts=counts, status=2, said="", left=(), running=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]
     # Review 259's finding 7: the setting in a sentence of its own, after the printer's line whole.
     repair = "Or repair it by hand, then run aw deploy delta. Give that run --set configure_wait_for_cloud_init=false,"

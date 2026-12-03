@@ -47,7 +47,8 @@ never written, until F28.
    the alias, where claude_ssh_config is on.
 
 A step that fails fails its VM alone, and the others go on, a route that cannot be used (routes.Unusable) among them:
-the others fail with it where the route kept a forward's stop (Route.stopped), which every later targets raises again.
+the others fail with it where the route kept a forward's or the hop login's stop (Route.stopped), which every later
+targets raises again.
 Before the machines are reached side by side, the hop's shared connection is made sure of again (Route.ready). The
 interpreter and sudo are named by their paths in what layer 1 generates and in what layer 2 runs (`SUDO`); nothing here
 passes an option that could change them, nor a test's connection.
@@ -123,9 +124,13 @@ CLOUD_INIT_TASK = "Fail with what cloud-init reported"
 CLOUD_INIT_WAIT = "configure_wait_for_cloud_init"
 
 NOT_PROVISIONED = "{name} is not provisioned yet, so nothing configures it: {provision} finishes it, then run {line}."
+STOPPED_AS_IT_IS = 'VM "{name}" (VMID {vmid}) is stopped, so it was left as it is'
 LEFT_STOPPED = (
-    'VM "{name}" (VMID {vmid}) is stopped, so it was left as it is and not configured. Start it in Proxmox and run'
-    " {line} again, or run {start}, which starts it and finishes its deploy."
+    STOPPED_AS_IT_IS + " and not configured. Start it in Proxmox and run {line} again, or run {start}, which starts it"
+    " and finishes its deploy."
+)
+LEFT_STOPPED_KEY = (
+    STOPPED_AS_IT_IS + ": not configured, and its key not taken off. Start it in Proxmox and run {line} again."
 )
 RUNS_UNREAD = "{name} was not configured: {why}; {line} tries it again."
 TAILSCALE_FAILED = '{name}: Tailscale failed at "{step}": {why}'
@@ -145,6 +150,11 @@ LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
 ENDED = "{name}: layer 1 ended with exit status {status} before any task failed: {said}"
+LEFT_ENDED = "What its child had started and left running on this computer was ended."
+LEFT_RUNNING = (
+    "Something its child started may still run on this computer: it held layer 1's events once the child had ended,"
+    " and this system shows no process's environment, where the child's mark is, so it was not found to be ended."
+)
 NO_RECAP = (
     "{name}: layer 1 ended well but no event of the product's own callback was heard, so what it did is not known: a"
     " callback plugin named aw_events beside the play or in a role was loaded in its place. Remove it, then run {line}"
@@ -482,8 +492,10 @@ class Configuring:
         if not target.running and not self.plan.start:
             start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
             filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
-            left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
-            report.say(self.ctx, self.key, "vm", self.again(LEFT_STOPPED, filled), left)
+            then = self.line() if self.plan.remove_key else start
+            left = printer.line(then.verb, then.values, refused=False, host_flag=then.host_flag)
+            sentence = LEFT_STOPPED_KEY if self.plan.remove_key else LEFT_STOPPED
+            report.say(self.ctx, self.key, "vm", self.again(sentence, filled), left)
             self.ended_as = LEFT
             return
         # Before anything connects to it: its key filed under its identity, which the route's Target is checked
@@ -677,7 +689,16 @@ class Configuring:
         return bool(counts.unreachable or counts.failed or self.key in self.failures.found)
 
     def _failed(self, ended: layer1.Ended) -> str:
-        """Why layer 1's run failed the VM, in this engine's words, or "" where it went well."""
+        """Why layer 1's run failed the VM, in this engine's words, or "" where it went well; with what its child left
+        behind: ended (layer1.Ended's left), or something that may still run on this computer (its running)."""
+        why = self._why(ended)
+        if why and ended.running:
+            return f"{why} {LEFT_RUNNING}"
+        if why and ended.left:
+            return f"{why} {LEFT_ENDED}"
+        return why
+
+    def _why(self, ended: layer1.Ended) -> str:
         counts = ended.counts
         task, message = self.failures.found.get(self.key, ("", ""))
         message = one_line(message.replace(self.key, self.name), 600) if message else ""
