@@ -35,7 +35,9 @@ kept; `put` and `remove` change one entry of the map they read under the lock. E
 under the lock before it writes, so a key that no longer opens it (a rotation came between, D13) reads nothing and
 writes nothing. Every name is held to the closed list and every value to its kind before anything is written. The file
 is replaced through `files.write`: written beside it, flushed and renamed over it, a new one at 0600 and one that is
-there keeping its mode, so that a writer killed part way leaves the old vault whole.
+there keeping its mode, so that a writer killed part way leaves the old vault whole; each write takes out, under the
+lock, the scratch file such a writer left (`files.sweep`), a whole vault sealed to the key of its day. `reseal` seals
+the whole map to a new key, for vaultkey.py's `rotate`.
 
 Every refusal is a `Refused`, one sentence that names the file and never a value, nor anything of the plaintext but an
 entry the list holds; the key is said by nothing. `pyrage` is imported only inside the functions that need it, and
@@ -47,7 +49,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -288,7 +290,16 @@ def _locked(where: paths.Home) -> Iterator[int]:
     from claude_vm.runs import locks
 
     with locks.short(paths.state(where), record.path(where)):
+        files.sweep(found)
         yield _number(where)
+
+
+@contextlib.contextmanager
+def held(where: paths.Home) -> Iterator[None]:
+    """The vault's short lock for the block, the one each write holds: a reader that takes it waits out a write, a
+    rotation's two renames among them (fleet/vaultkey.py)."""
+    with _locked(where):
+        yield
 
 
 def _there(where: paths.Home, identity: Identity, number: int) -> dict[str, Secret]:
@@ -352,6 +363,16 @@ def put(where: paths.Home, key: Secret, name: str, value: Secret, *, host: str |
         there = _there(where, identity, number)
         there[entry] = value
         _seal(where, identity, there, number)
+
+
+def reseal(where: paths.Home, key: Secret, new_key: Secret, *, then: Callable[[], None]) -> None:
+    """The whole vault, opened with key under the short lock, sealed to new_key in its place, and then() called under
+    the same lock once the new vault is there (vaultkey.rotate renames the new key's file). Refused, with nothing
+    written, where key does not open it or there is none."""
+    identity, new_identity = _identity(key), _identity(new_key)
+    with _locked(where) as number:
+        _seal(where, new_identity, _there(where, identity, number), number)
+        then()
 
 
 def remove(where: paths.Home, key: Secret, name: str, *, host: str | None = None) -> bool:

@@ -623,7 +623,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       network refused past loopback. A test never sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_`
       variable (its own program goes first by `first_on_path`), runs `tools/aw` only through the kit (`run_aw` and the
       rest), and names a fixture wider than one test in `WIDER_THAN_A_TEST`, with why. Only the modules `REVEALS` names
-      call a `Secret`'s `reveal()` (`lib/claude_vm/secret.py`). `tests/unit/test_aw_guards.py` holds all of it.
+      call a `Secret`'s `reveal()` (`lib/claude_vm/secret.py`). `tests/unit/test_aw_guards.py` holds all of it, and
+      `tests/unit/test_aw_fleet_vaultkey.py` that a vault key's command (`vault_key_command`) reaches only the stand-ins.
 - **Every live output draws through one region and one way of drawing.** Read
   [§7.8](docs/architecture/custom-code.md#78-libclaude_vmtuilive_regionpy-and-screenpy--every-live-output)
   first.

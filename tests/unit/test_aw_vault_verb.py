@@ -342,10 +342,9 @@ def test_a_removal_takes_one_out_and_one_not_there_is_said(home) -> None:
         (["made_up_name"], "made_up_name is no secret the vault keeps"),
         (["github_token", "--host", "lab2"], "github_token is one for the whole fleet"),
         (["become_password", "--remove"], "become_password is no secret the vault keeps"),
-        (["--rotate"], "aw vault --rotate is not built yet (card D13 builds it)"),
     ],
 )
-def test_a_name_the_vault_does_not_keep_there_is_refused_and_rotate_is_d13_s(home, words, says) -> None:
+def test_a_name_the_vault_does_not_keep_there_is_refused(home, words, says) -> None:
     where, _key = _fleet()
     before = sealed.path(where).read_bytes()
     ran = run_aw("vault", *words, home=home)
