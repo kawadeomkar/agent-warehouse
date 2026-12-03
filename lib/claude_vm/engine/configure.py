@@ -80,6 +80,7 @@ if TYPE_CHECKING:
     from ..guest.layer2 import step as steps
     from ..pve.client import Proxmox
     from ..pve.ownership import Owned
+    from ..runs import fleet_run
     from ..runs import job as jobs
     from ..runs.attached import Context
 
@@ -128,12 +129,15 @@ LEFT_STOPPED = (
 RUNS_UNREAD = "{name} was not configured: {why}; {line} tries it again."
 TAILSCALE_FAILED = '{name}: Tailscale failed at "{step}": {why}'
 NO_ALIAS = "{name}: no SSH alias was written for it, so nothing on this computer reaches it by its name"
-CLOUD_INIT = (
+CLOUD_INIT_FAILED = (
     "{name}: cloud-init's first boot ended in an error, so the VM may be half set up; /var/log/cloud-init-output.log on"
     " it says why. Building it again is the sure way past a failure that will not repeat (a mirror, a corrupted"
-    " download): {destroy}, then {provision} and {line}. Or repair it by hand, then run {line} with --set"
-    " {wait}=false."
+    " download): {destroy}, then "
 )
+CLOUD_INIT_REPAIR = ". Or repair it by hand, then run {line} with --set {wait}=false."
+CLOUD_INIT = CLOUD_INIT_FAILED + "{provision} and {line}" + CLOUD_INIT_REPAIR
+CLOUD_INIT_AGAIN = CLOUD_INIT_FAILED + "{line}" + CLOUD_INIT_REPAIR
+LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
 ENDED = "{name}: layer 1 ended with exit status {status} before any task failed: {said}"
@@ -281,7 +285,7 @@ class Configured:
 
     @property
     def ok(self) -> bool:
-        return self.outcome in ("succeeded", "left stopped")
+        return self.outcome in ("succeeded", LEFT)
 
 
 class Failures:
@@ -383,8 +387,15 @@ class Configuring:
         """What layer 2's steps read of this VM: see the module's docstring, step 6."""
         return {**settings_of(self.host, self.target), **dict.fromkeys(FOLLOWS, self.plan.follows)}
 
-    def line(self, **more: object) -> Line:
-        return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
+    def line(self) -> Line:
+        """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known."""
+        return claims.rerun("deploy", self.plan.asked or {"only": STAGE}, self.host.host_flag, names=[self.name])
+
+    @property
+    def provisions(self) -> bool:
+        """Whether the run's own line provisions the VM too: a bare deploy's, the chain's."""
+        asked = self.plan.asked
+        return bool(asked) and not asked.get("only") and not asked.get("tags")
 
     def takes_over(self) -> Line:
         return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
@@ -404,39 +415,30 @@ class Configuring:
 
     # ------------------------------------------------------------ the whole ----
 
-    async def run(self) -> Configured:
-        """The VM configured, and said. A cancellation, and a route that cannot be used, end the run; a stop that ends a
-        wait of the run's own (the guest agent's), which raises asyncio.CancelledError, ends the VM stopped, its stage
-        kept, as a step the stop ended does."""
+    async def run(self) -> str:
+        """The VM configured, and said, as runs/fleet_run.py's body: what its end says where it went well (configured,
+        or left stopped); Failed where a step failed, said. A stop that ends a wait of the run's own (the guest
+        agent's) or a step but one of the VM's own raises asyncio.CancelledError: the VM ended stopped, its stage
+        kept."""
         import asyncio
+
+        from ..runs import fleet_run
 
         self.emit("stage", STAGE, name=self.name)
         try:
             await self._run()
         except asyncio.CancelledError:
-            if not self.ctx.cancelled.is_set():
-                raise
-            self.emit("end", "stopped", outcome="cancelled")
             task = asyncio.current_task()
-            if task is not None and task.cancelling():
-                # The run itself is cancelled (the grace's end, a second Ctrl-C): its end goes on, the VM's said.
+            if not self.ctx.cancelled.is_set() or (task is not None and task.cancelling()):
                 raise
-            return self.outcome("cancelled")
+            raise asyncio.CancelledError(fleet_run.STOPPED) from None
         except Failed as failed:
-            why = one_line(failed.sentence, None)
             if self.ctx.cancelled.is_set() and not failed.own:
-                self.emit("end", "stopped", outcome="cancelled")
-                return self.outcome("cancelled")
-            self.emit("stage", STAGE, outcome="failed", why=why)
-            self.emit("end", why, outcome="failed")
-            return self.outcome("failed")
-        if self.ended_as == "left stopped":
-            self.emit("stage", STAGE, outcome="skipped")
-            self.emit("end", self.ended_as, outcome="succeeded")
-            return self.outcome("left stopped")
-        self.emit("stage", STAGE, outcome="done")
-        self.emit("end", self.ended_as, outcome="succeeded")
-        return self.outcome("succeeded")
+                raise asyncio.CancelledError(fleet_run.STOPPED) from None
+            self.emit("stage", STAGE, outcome="failed", why=one_line(failed.sentence, None))
+            raise
+        self.emit("stage", STAGE, outcome="skipped" if self.ended_as == LEFT else "done")
+        return self.ended_as
 
     async def _run(self) -> None:
         try:
@@ -472,7 +474,7 @@ class Configuring:
             filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
             left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
             report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
-            self.ended_as = "left stopped"
+            self.ended_as = LEFT
             return
         # Before anything connects to it: its key filed under its identity, which the route's Target is checked
         # against (runner.KNOWN_HOSTS), or the line that files it.
@@ -672,7 +674,7 @@ class Configuring:
             return UNREACHABLE.format(name=self.name, message=message or _last(ended.said))
         if task == CLOUD_INIT_TASK:
             return said(
-                CLOUD_INIT,
+                CLOUD_INIT_AGAIN if self.provisions else CLOUD_INIT,
                 {
                     "name": self.name,
                     "destroy": Line("destroy", {"names": [self.name]}, host_flag=self.host.host_flag),
@@ -788,9 +790,12 @@ async def configure(
     ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan, *, route: routes.Route | None = None
 ) -> tuple[Configured, ...]:
     """`deploy --only configure` on host: each VM of names, or every VM of the pool this fleet may change where none is
-    named, configured side by side over route (settled here where None), every one said: each one's outcome. Refused
-    (the route's, the fleet's) for the whole run before anything reaches a VM."""
+    named, configured side by side on runs/fleet_run.py's runner at most run_forks at once, over route (settled here
+    where None), every one said: each one's outcome. Refused (the route's, the fleet's) for the whole run before
+    anything reaches a VM."""
     import asyncio
+
+    from ..runs import fleet_run
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), change=True)
     for line in requested.said:
@@ -804,6 +809,14 @@ async def configure(
     mine = await asyncio.to_thread(claims.this, ctx.job)
     configurings = [Configuring(ctx, host, route, plan, target, failures, rules, mine) for target in requested.targets]
     await route.ready()
-    async with asyncio.TaskGroup() as group:
-        tasks = [group.create_task(each.run()) for each in configurings]
-    return tuple(task.result() for task in tasks)
+    keyed = {each.key: each for each in configurings}
+    ended = await fleet_run.each(ctx, list(keyed), lambda key: keyed[key].run(), fleet.forks(host))
+    return tuple(each.outcome(_outcome(each, ended.get(each.key))) for each in configurings)
+
+
+def _outcome(configuring: Configuring, ended: fleet_run.Ended | None) -> str:
+    """configuring's outcome by the runner's end of it: succeeded, left stopped, failed or cancelled."""
+    found = ended.outcome if ended is not None else "failed"
+    if found == "succeeded":
+        return LEFT if configuring.ended_as == LEFT else found
+    return found if found == "cancelled" else "failed"

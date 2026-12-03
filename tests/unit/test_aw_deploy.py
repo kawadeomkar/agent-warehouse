@@ -75,6 +75,10 @@ class Run:
         self.events: list[tuple[str, str | None, str, dict]] = []
         self.cancelled = threading.Event()
         self.job = self
+        self.listeners: list = []
+
+    def listen(self, listener) -> None:
+        self.listeners.append(listener)
 
     def unended(self) -> list[str]:
         """runs/job.py's: each machine whose last stage begun has no end since."""
@@ -88,6 +92,8 @@ class Run:
 
     def emit(self, kind: str, machine: str | None, text: str, **data: object) -> None:
         self.events.append((kind, machine, text, data))
+        for listener in self.listeners:
+            listener(SimpleNamespace(kind=kind, machine=machine, text=text, data=data))
 
     def next_steps(self) -> list[str]:
         return [text for kind, _, text, _ in self.events if kind == "next" and text]
@@ -261,11 +267,80 @@ def test_the_work_after_a_sign_in_that_failed_and_tailscale_s_are_raised_at_the_
     assert ("id-delta", deploy.FINISH) in stages and ("id-echo", deploy.FINISH) in stages
 
 
+def test_the_finish_ends_a_vm_again_with_what_its_taken_back_end_said(monkeypatch) -> None:
+    """Review 251's finding 4: a VM left stopped ends provision so; the window's stage takes that end back, and the
+    finish ends it with what that end said, never an empty why."""
+    Links(monkeypatch, provisions={"delta": "left stopped"})
+
+    async def provisioned(ctx, host, names, plan, *, route=None):
+        ctx.emit("stage", "id-delta", create.STAGE, name="delta")
+        ctx.emit("end", "id-delta", "left stopped", outcome="succeeded")
+        return {"delta": "left stopped"}
+
+    async def window(ctx, host, asked, *, in_deploy, route):
+        ctx.emit("stage", "id-delta", code.STAGE)
+        return True
+
+    monkeypatch.setattr(create, "provisioned", provisioned)
+    monkeypatch.setattr(code, "window", window)
+    status, run = _walk(None, ("delta",))
+    ends = [(machine, text, data) for kind, machine, text, data in run.events if kind == "end"]
+    assert status == EXITS["done"] and ends[-1] == ("id-delta", "left stopped", {"outcome": "succeeded"}), ends
+
+
+def test_a_vm_whose_configure_failed_after_tailscale_s_late_failure_keeps_its_own_end(monkeypatch) -> None:
+    """Review 251's finding 8: Tailscale's late sentence is raised at the finish only for a VM whose configure went
+    well; one that failed after it keeps the end that says why."""
+    Links(monkeypatch, configures={"echo": _ended("echo", "failed", late="echo: Tailscale failed.")})
+    status, run = _walk(None, ("delta", "echo"))
+    assert status == EXITS["failed"]
+    assert not [text for kind, machine, text, _ in run.events if machine == "id-echo" and kind in ("stage", "end")]
+
+
+@pytest.mark.parametrize(
+    ("asked", "provisions", "configures"),
+    [
+        ({}, "aw deploy delta --only provision", "aw deploy delta --only configure"),
+        ({"names": ["delta", "echo"], "take_over": True}, "aw deploy delta", "aw deploy delta"),
+        (
+            {"names": ["delta"], "only": "provision", "cores": "8", "set": ["vm_cores=4"]},
+            "aw deploy delta --only provision --cores 8",
+            "aw deploy delta --only provision --cores 8",
+        ),
+        ({"names": ["delta"], "tags": "common"}, "aw deploy delta --tags common", "aw deploy delta --tags common"),
+    ],
+    ids=["unknown", "bare", "provision", "tags"],
+)
+def test_a_line_that_says_to_run_again_is_the_run_s_own(asked, provisions, configures) -> None:
+    """Review 251's finding 6: NO_UUID's, CHANGED's, NO_RECAP's and CLOUD_INIT's line is the run's own, with no
+    --take-over: a bare deploy's inside the chain, never one stage's, and an --only provision's with its options."""
+    plan = create.Plan(asked=asked)
+    making = create.Making(Run(), _host(), None, plan, None, "delta", "delta")  # type: ignore[arg-type]
+    target = SimpleNamespace(name="delta", identity="id-delta")
+    of, failures = configure.Plan(asked=asked), configure.Failures()
+    configuring = configure.Configuring(Run(), _host(), None, of, target, failures)  # type: ignore[arg-type]
+    for found, want in ((making.line(), provisions), (configuring.line(), configures)):
+        assert printer.line(found.verb, found.values, refused=False, host_flag=found.host_flag) == want
+    assert configuring.provisions is (provisions == "aw deploy delta")
+
+
+def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:
+    target = SimpleNamespace(name="delta", identity="id-delta")
+    failures = configure.Failures()
+    failures.found["id-delta"] = (configure.CLOUD_INIT_TASK, "")
+    plan = configure.Plan(asked={"names": ["delta"]})
+    configuring = configure.Configuring(Run(), _host(), None, plan, target, failures)  # type: ignore[arg-type]
+    ended = SimpleNamespace(counts=SimpleNamespace(unreachable=0, failed=1, recap=1), status=2, said="")
+    said = configuring._failed(ended)  # type: ignore[arg-type]
+    assert "aw destroy delta, then aw deploy delta. Or repair it by hand, then run aw deploy delta with" in said, said
+
+
 def test_the_names_are_read_before_the_template_and_a_refusal_exits_1_with_no_link_run(monkeypatch, capsys) -> None:
     links = Links(monkeypatch)
 
     def refused(host, names, **reading):
-        assert reading == {"create": True, "change": True}
+        # Review 251's finding 9: the refusals need no address, which provision asks each guest agent for again.
+        assert reading == {"create": True, "change": True, "addresses": False}
         raise fleet.Refused("delta is no VM this fleet may change")
 
     monkeypatch.setattr(fleet, "requested", refused)
@@ -374,7 +449,7 @@ def test_a_source_judged_changed_fails_the_vm_with_nothing_cloned(monkeypatch) -
         run,  # type: ignore[arg-type]
         host,
         None,
-        create.Plan(),
+        create.Plan(asked={"names": ["delta"]}),
         source,
         "delta",
         "delta",

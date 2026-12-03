@@ -647,7 +647,9 @@ any name (an alias, an attribute chain, a bound name, `partial`, `type(target)(.
 see is the runner's to refuse.
 
 **A VM made: `create.py`, and `deploy`'s handler: `deploy.py`.** `aw deploy --only provision` makes or resumes each VM
-named, the default VM where none is (`vm_default_name`), side by side, under each VM's lock (C7's `machines`); `aw
+named, the default VM where none is (`vm_default_name`), side by side, under each VM's lock (C7's `machines`), each VM
+the body of a run over several machines (`runs/fleet_run.py`'s `each`, 16.8), at most `run_forks` at once
+(`fleet.forks`): a VM that fails fails alone, the others go on, and the run exits 2 while any failed; `aw
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
 it names no machine; `--only configure` is `configure.py`'s (below), `--only ssh-config` `aliases.py`'s (below: under
 the fleet's lock where it names no VM, each VM's where it does), and a bare `deploy` the whole chain (below); `--check`
@@ -680,7 +682,9 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   (`judged_again`: still usable, the same ID on the same node, its cloud-init drive there), since a rebuild of another
   run's, which holds `template-<host>` alone, may have changed it since; where it is not, the VM fails (`CHANGED`),
   nothing cloned, naming the deploy that runs again, and where it could not be read, it fails with that
-  (`UNREAD_AGAIN`). The reads lengthen the hold of `nextid`, which every clone on the host waits on. A VMID taken - at
+  (`UNREAD_AGAIN`). The reads lengthen the hold of `nextid`, which every clone on the host waits on: against the fake,
+five clones side by side held it 34 ms each with the judge and 17 ms without, against a clone's follow outside it of
+seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   the call, or in the task by another run's clone that came first - is asked
   for again, and nothing is deleted there. A clone whose answer was lost is settled by reading that VMID until no
   clone's lock holds it; where this run's first form landed there, the VM fails, since no task of the run's owns it.
@@ -795,11 +799,15 @@ the sign-ins skipped with the `aw login` line (`SKIPPED`) and the deploy going o
 window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any failure, a read that failed among them,
 skips the window with the line that opens it later), and for a deploy of several no window but each VM's `code` line,
 counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
-failed (`Configured.late`, `raised()`) ends failed with every such sentence, and each VM a later link began after its
-end (`job.unended()`) ends succeeded. A VM's end is taken back when its next stage begins (`runs/job.py`, 16.8), so a
+failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
+a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
+listener of the job's: `left stopped`, `configured, finished`). The sign-ins are `login.queue`'s own queue, one VM at a
+time, which emits no end: the finish ends them. A VM's end is taken back when its next stage begins (`runs/job.py`, 16.8), so a
 VM cut in a later link gets an end that agrees with the run's. A refusal of another computer's line under
 `machine_claims: refuse` at provision or configure offers the run's own line with `--take-over` (`claims.again` over
-the run's values), a bare deploy for a bare deploy; the window is `code`'s, which reads another computer's line only on
+the run's values), a bare deploy for a bare deploy, and a failure's line to run again is the run's own too, with no
+`--take-over` (`claims.rerun`: `NO_UUID`, `CHANGED`, `NO_RECAP`, `RUNS_UNREAD`, and `CLOUD_INIT`, whose bare deploy
+needs no provision line before it, `CLOUD_INIT_AGAIN`); the window is `code`'s, which reads another computer's line only on
 a VM that runs, so a VM left stopped is said with `aw deploy <name> --start`, never `aw code <name> --take-over`, which
 cannot open it. A stop ends the chain at the link it reached, exiting 130; a VM failed at any link exits 2;
 a refusal before anything was sent exits 1. `tests/unit/test_aw_deploy.py` holds it: each `--only` form running its
@@ -997,8 +1005,10 @@ plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checke
 login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. The
 converged digest stays empty, and so unwritten, until F28. Before anything reaches a VM the run reads the fleet by a
 changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out and said
-where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, under a
-task group. Then for each VM, each step an event of the run, declared as configure's (`DECLARED`: start, reach, key
+where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, each VM
+the body of a run over several machines (`fleet_run.each`, at most `run_forks` at once, one layer-1 child a VM), whose
+end is the runner's: `Configuring.run` returns what it says (configured, or left stopped), raises `Failed` to fail and
+`asyncio.CancelledError` where the run's stop ended it. Then for each VM, each step an event of the run, declared as configure's (`DECLARED`: start, reach, key
 taken off, system layer, layer 2's steps, Tailscale's package and its join, home, alias), and layer 1's own events lines
 of that machine's work:
 
