@@ -163,9 +163,20 @@ def _tailscale_expired(facts):
     )
 
 
+def _vault(facts, program):
+    """The key's name and the command that files it: the caller's key_name and vault_command, else, for today's just
+    alone, its own; ValueError on any other program's road where the caller gives none, as _again's."""
+    given = facts.get("vault_command")
+    if given:
+        return facts["key_name"], given
+    if program != "just":
+        raise ValueError(f"{program}'s lines name the vault's own name for the key: give key_name and vault_command")
+    return "vault_tailscale_auth_key", "just vault"
+
+
 def _tailscale_needs_login(facts, program):
     """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
-    named as joining the VM only where one is filed."""
+    named as joining the VM only where one is filed and the VM never joined."""
     configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
     filed = facts["key_wanted"]
     if facts["sign_in_follows"] and method != "key":
@@ -175,11 +186,17 @@ def _tailscale_needs_login(facts, program):
             "Tailscale is installed but not signed in, and vault_tailscale_auth_key is not sent again to a VM that"
             f" joined before; with tailscale_auth_method auto, {login} signs it in from your browser."
         )
-    if method == "key" and not filed:
+    if method == "key" and facts["joined_before"]:
         return (
-            "Tailscale is installed but not signed in, and tailscale_auth_method is key with no"
-            f" vault_tailscale_auth_key filed: put one in the vault ({program} vault), then {configure} joins it;"
-            f" or, with tailscale_auth_method auto, {login} signs it in from your browser."
+            "Tailscale is installed but not signed in, and tailscale_auth_method key sends no key to a VM that joined"
+            f" before, filed or not; with tailscale_auth_method auto, {login} signs it in from your browser."
+        )
+    if method == "key" and not filed:
+        name, vault = _vault(facts, program)
+        return (
+            f"Tailscale is installed but not signed in, and tailscale_auth_method is key with no {name} filed: put"
+            f" one in the vault ({vault}), then {configure} joins it; or, with tailscale_auth_method auto, {login}"
+            " signs it in from your browser."
         )
     if method == "key":
         return (

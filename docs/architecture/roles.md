@@ -895,8 +895,10 @@ plan's research record.
   but not under `tailscale_login_server`, where Headscale sends a constant. Which line applies
   (`tailscale_report_case`) and whether it leaves something to do (`tailscale_report_left`, NEXT STEPS'
   record) come from the same call, and `just status` makes it too. A VM not signed in is told the key joins it
-  only where one is filed (`tailscale_key_wanted`, whether a key is set, never the key): under `auto` with none,
-  the web login alone; under `key` with none, to put one in the vault.
+  only where one is filed (`tailscale_key_wanted`, whether a key is set, never the key) and the VM never joined:
+  under `auto` with none, the web login alone; under `key` with none, on a VM that never joined, to put one in the
+  vault (on `aw`'s road by the vault's own name, `aw vault tailscale_auth_key`), and on one that joined before, filed
+  or not, that `key` sends it no key.
 - **Under `just status`**: what `ownership.yml` and `state.yml` read, once (`connecting` is said, not waited out), and
   the report's own line, and nothing else - no install, join, setting or sign-in. The report's check-mode cases
   say what a configure would do, which status words as what is missing.
