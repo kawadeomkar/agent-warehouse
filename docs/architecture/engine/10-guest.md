@@ -821,7 +821,8 @@ with no `Target`, named with its reason; one out of reach or whose gh is too old
 login it could not check with GitHub, whose kind the probe does not tell; and one on another host of the fleet, or
 another host whose machines could not be listed, counted as one. Every machine unread is counted as a
 device-flow login (the owner's word of 2026-12-02), so a person is asked whenever an eleventh might end another
-machine's login, and the line names each with why it was not read and says it was counted. The `Count` keeps the
+machine's login, and the line names each with why it was not read, a why several share said once after their
+names, and says it was counted. The `Count` keeps the
 logins, the machines read, those unread (and of them those unchecked and those with no `Target`, with its reason, for
 the line's why) and those stopped. The count reads gh's kind alone, since which account the person will approve is
 not known before the flow, so it takes every account's and every set of scopes' alike, and says so, with stopped

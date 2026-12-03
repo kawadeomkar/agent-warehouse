@@ -829,11 +829,14 @@ def test_a_file_of_certificates_that_cannot_be_used_is_said_on_each_road_never_a
 def test_the_other_hosts_give_their_machines_not_stopped_and_a_host_not_read_with_why(fake, nuc) -> None:
     """GitHub's count of the fleet's other hosts (card G12d): each pool listed once with its host's own token, a
     stopped VM left out; a host whose listing is refused, or that cannot be opened, named with why, nothing of it
-    counted."""
-    _pve_vm(nuc, 9021, "echo", running=True)
-    _pve(nuc, "PUT", "fake/pool-member", vmid=9021, pool=ENGINE_POOL)
+    counted. Each VM by its name and VMID, so that two of one name are two (review 250, 1 and 3)."""
+    for vmid in (9021, 9022, 9023):
+        _pve_vm(nuc, vmid, "echo", running=True, agent_polls=0)
+        _pve(nuc, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
+    _pve(nuc, "PUT", "fake/unnamed", vmid=9023)
+    running = (("nuc", "echo (VMID 9021)"), ("nuc", "echo (VMID 9022)"), ("nuc", "the VM with no name (VMID 9023)"))
     with _host() as host:
-        assert fleet.elsewhere(host) == fleet.Elsewhere((("nuc", "echo"),))
+        assert fleet.elsewhere(host) == fleet.Elsewhere(running)
         _pve(nuc, "PUT", "fake/refuse", suffix="pools", methods="GET")
         [(other, why)] = fleet.elsewhere(host).unread
         assert other == "nuc" and "refused by the fixture" in why, why

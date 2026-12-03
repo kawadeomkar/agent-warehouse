@@ -1258,7 +1258,8 @@ from Claude's skip or answer on that machine), and a person can answer (a termin
 decides before the run draws, or the agents' `--attended`), its `attend` signs it in, saying each end itself; with
 nobody to answer it asks nothing and starts nothing, its step skipped with "nobody to ask: run it at a terminal" (`NOBODY`),
 and the state's line stays for NEXT STEPS. A failure, of a read or
-an `attend`, is caught, said with the line that retries it and kept; the run goes on to the machine's next sign-in and
+an `attend`, is caught, said with the line that retries it and kept (a state that read the machine and fails it with a
+sentence of its own, `login.Failing`, as `attend` says an `Ended`'s, is kept as it said it); the run goes on to the machine's next sign-in and
 the next machine. A person's Ctrl-C at a prompt stops the run (130): no machine's turn begins after it and no work
 after the sign-ins runs; a machine that had its turn ends with what it did, the one stopped at its prompt and those
 after it cancelled. Once the last prompt is answered the route's hop is made sure of again, and each provider's `after` runs
@@ -1296,8 +1297,10 @@ having said whether it runs; a member with no name, and one the read left out by
 name and VMID (`target.said`), each counted once, the line that left it out where it runs; and the fleet's machines on
 its other hosts, the owner's answer of 2026-12-02 (card G12d): `fleet.elsewhere` lists each other host's pool once with
 that host's own token, judging no ownership, and each VM its listing does not call stopped is counted as unread, keyed
-`<name> on <host>` (`ELSEWHERE`), and a host that cannot be opened or listed as one, keyed `<host>'s machines`, its why
-in the line (`UNLISTED`), so that the question past ten comes earlier, never later; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
+by its name and VMID as `target.said` says them, `<name> (VMID <n>) on <host>`, so that two of one name are two, its
+host's why (`ELSEWHERE`) said once in the line for all of them; and a host that cannot be opened or listed counts as
+one possible login, whatever it runs, keyed `<host>'s machines` and named in the question's line with why
+(`UNLISTED`); read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
 `providers` makes it with none. Its `after` runs configure's `github_projects` steps, gh's step and the clones
 (`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
 arrive in the same run with the token gh stored at the login; a failure is said with the
@@ -1310,8 +1313,9 @@ that joined before as configure's does: its state is the join's report
 (`guest/layer2/tailscale.py`'s `read` and `reported`), wanted where the web login would sign the machine in
 (`guest/signin/tailscale.py`'s `possible`). A login the state finds (signed in, a login expired by hand, a sign-in under
 way) is written to the VM's record where the run's read gave an Owned (a named run; a bare `aw login` writes nothing),
-as today's role recorded every login it found, and a write that fails fails the machine with the `aw login <name>
---only tailscale` line that records it. Its `wanted` decides from that machine's facts: with `--only tailscale`
+as today's role recorded every login it found, and a write that fails fails the machine as a failure to record, never
+as a failed sign-in: `UNRECORDED` with the `aw deploy <name> --tags tailscale` line that records it, as `attend` says it
+(`login.Failing`). Its `wanted` decides from that machine's facts: with `--only tailscale`
 the web login starts; after Claude's sign-in, never where that was skipped (said, with the `aw login <name> --only
 tailscale` line, NEXT STEPS's in place of the report's where the machine is merely signed out), by itself where
 `tailscale_login_auto_start` is on, and where it is off asked first, Enter going where Claude's signed the machine

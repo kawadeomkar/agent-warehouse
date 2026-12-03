@@ -202,27 +202,29 @@ GH_SAID = {
 def test_only_github_s_401_reads_as_no_login_and_every_other_check_that_failed_is_counted(job, reach, monkeypatch):
     """GitHub's refusal is its 401 alone (layer 2's REFUSED): a 403, which a spent rate limit may give, and gh's timeout
     are logins gh could not check with GitHub, named and counted. A running machine with no Target is named with
-    the reason it has none, and counted; None is a stopped one, left out (review 236, A, B and Later 1)."""
+    the reason it has none, and counted, a reason several share said once (review 250, 5); None is a stopped one, left
+    out (review 236, A, B and Later 1)."""
     fleet = {name: target(reach(name)) for name in GH_SAID}
 
     async def said(_job, aimed, _asked, **_kwargs):
         return {"user": {"github": GH_SAID[next(name for name, each in fleet.items() if each is aimed)]}}
 
     monkeypatch.setattr(signin.states, "document", said)
-    machines = {**fleet, "waiting": "no address yet.", "stopped": None}
+    elsewhere = "nuc is another host of the fleet."
+    machines = {**fleet, "waiting": "no address yet.", "stopped": None, "far": elsewhere, "farther": elsewhere}
     found = asyncio.run(signin.count(job, machines, env={}))
     assert found == signin.Count(
         logins=1,
         read=2,
-        unread=("rate", "slow", "waiting"),
+        unread=("far", "farther", "rate", "slow", "waiting"),
         stopped=1,
         unchecked=("rate", "slow"),
-        unreached=(("waiting", "no address yet."),),
+        unreached=(("far", elsewhere), ("farther", elsewhere), ("waiting", "no address yet.")),
     )
-    assert found.number == 5
+    assert found.number == 7
     assert (
-        " (not rate, slow, where gh holds a login it could not check with GitHub; not waiting: no address yet;"
-        " each counted as a login)"
+        " (not rate, slow, where gh holds a login it could not check with GitHub; not far, farther: nuc is another host"
+        " of the fleet; not waiting: no address yet; each counted as a login)"
     ) in signin.counted(found)
 
 
