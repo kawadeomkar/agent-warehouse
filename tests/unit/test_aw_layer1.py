@@ -12,12 +12,12 @@ caller's ANSIBLE_*, PYTHON* and an exported stdout callback never reach the chil
 and the engine's own; a target that is no machine's, a first use's, one with no key filed, an inventory name that is not
 an identity, and every other value that is not one are refused before anything is written or started; SIGINT to the
 child's group ends it, and proc.end leaves nothing of it; a call cancelled ends the child with its tree; a SIGKILL of
-the child alone as its task begins ends, once the grace is over, every process that carries the child's mark, its
-detached task worker among it, or says that something may still run where this system shows no environment; and the
-host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's known-hosts
-file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The rules with a
-test of their own: the argument list never holds key=value after -e, and no product code passes the test-only
-connection.
+the child alone as its task begins ends, once the grace is over, every process that carries the child's mark (read by
+/proc on Linux, by ps -E on macOS, and here also by a ps that answers as macOS's does), its detached task worker among
+it; and the host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's
+known-hosts file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The
+rules with a test of their own: the argument list never holds key=value after -e, and no product code passes the
+test-only connection.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ import pytest
 import yaml
 from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target
 from harness import REPO, repo_files
+from test_processes import macos_ps
 
 from claude_vm import checks, proc
 from claude_vm.fleet import paths
@@ -760,8 +761,17 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
     assert children.live(made) == []
 
 
-def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_mark(made, root, tmp_path, monkeypatch):
-    # F3's finding 2, review 262's 1: the kill lands as the task's worker begins, which no tree read before saw.
+@pytest.mark.parametrize("road", ["this system's own", "ps -E"])
+def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_mark(
+    made, root, tmp_path, monkeypatch, road
+):
+    # F3's finding 2, review 262's 1: the kill lands as the task's worker begins, which no tree read before saw; the
+    # mark found by /proc on Linux, by ps -E on macOS, and here by a ps that answers as macOS's does.
+    if road == "ps -E":
+        if not os.path.isfile(proc.ENVIRON.format(pid="self")):
+            pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is this system's own road")
+        monkeypatch.setattr(proc, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+        monkeypatch.setenv("PATH", f"{macos_ps(tmp_path / 'bin')}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
     alpha = _alpha(root)
     play = _play(tmp_path, _waiting(alpha))
@@ -783,11 +793,7 @@ def test_a_sigkill_of_the_child_alone_at_its_task_s_start_ends_what_carries_its_
 
     remembered, ended, left = asyncio.run(scenario())
     assert ended.status == -signal.SIGKILL and len(remembered) >= 2, remembered
-    if not os.path.isfile(proc.ENVIRON.format(pid="self")):
-        # A system that shows no process's environment says what may still run, and the test ends it.
-        assert ended.running and ended.left == (), ended
-    else:
-        assert ended.left and not ended.running and left == [], (ended, left)
+    assert ended.left and not ended.running and left == [], (ended, left)
     assert children.live(made) == []
 
 

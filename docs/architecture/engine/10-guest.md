@@ -217,13 +217,17 @@ for no protection more), the events pipe's descriptor
 (`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, and the job's marker; no other `ANSIBLE_*`,
 `PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
-runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Each child
-carries a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers and what they
-start inherit. Where the child is gone (a SIGKILL of it alone) and the events pipe is still held once `EVENTS_GRACE` is
-over, every process that carries that mark is ended (`proc.carrying`, read from `/proc/<pid>/environ`, then
-`proc.end_left`, each held to its start), its pids in `Ended.left`; where the pipe is still held a grace after that (a
-system with no `/proc`, as macOS, which shows no process's environment), `Ended.running` says something may still run,
-and configure's sentence for the VM says so (`LEFT_RUNNING`). Only a test passes
+runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Each child carries
+a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers inherit through their fork
+and what they start through exec. Where the child is gone (a SIGKILL of it alone) and the events pipe is still held once
+`EVENTS_GRACE` is over, every process that carries that mark is ended: `proc.carrying` reads each process's environment
+as at its exec, from `/proc/<pid>/environ` on Linux and from `ps -E` on macOS (the environment after the command, word
+by word, the mark matched as a whole word), each with its start from `proc`'s own table, and `proc.end_left` signals
+each still at that start; their pids are in `Ended.left`. Where the pipe is still held a grace after that (a `ps` that
+takes no `-E` and no `/proc`), `Ended.running` says something may still run, and configure's sentence for the VM says so
+(`LEFT_RUNNING`). The Linux lanes run the `/proc` road and the `ps -E` road through a `ps` that answers as macOS's does
+(`tests/unit/test_processes.py`'s `macos_ps`); macOS's own `ps -E` is run by the macOS engine rows of #310's CI, where
+the same case expects every process of the mark ended. Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
 `community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
 (`test_collections`), named in place of the empty folder. `tests/unit/test_aw_layer1.py` holds it: the configuration

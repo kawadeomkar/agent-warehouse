@@ -9,6 +9,7 @@ idle for good - 46 of them after a suite that hung (2026-10-27). A kill must fin
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -40,6 +41,33 @@ WAITS = """- hosts: all
       ansible.builtin.pause:
         seconds: 120
 """
+
+# macOS's ps -E, stood in for where Linux's /proc gives the environments: each process's command, then its environment
+# as at its exec, word after word and unquoted; every other call of ps is the real one's.
+MACOS_PS = """import os, subprocess, sys
+real, args = {real!r}, sys.argv[1:]
+if not any(arg.startswith("-") and "E" in arg for arg in args):
+    os.execv(real, [real, *args])
+shown = subprocess.run([real, "-axww", "-o", "pid=,args="], capture_output=True, text=True, errors="replace").stdout
+for line in shown.splitlines():
+    pid = line.split(None, 1)[0]
+    try:
+        with open(f"/proc/{{pid}}/environ", "rb") as environ:
+            words = [word.decode(errors="replace") for word in environ.read().split(bytes(1)) if word]
+    except OSError:
+        words = []
+    print(" ".join([line.rstrip(), *words]))
+"""
+
+
+def macos_ps(folder: Path) -> Path:
+    """folder, holding a ps that answers -E as macOS's does (MACOS_PS), to put first on PATH: proc.carrying's macOS
+    road, held on Linux."""
+    folder.mkdir(parents=True, exist_ok=True)
+    script = folder / "ps"
+    script.write_text(f"#!{sys.executable} -I\n" + MACOS_PS.format(real=shutil.which("ps")))
+    script.chmod(0o755)
+    return folder
 
 
 def _alive(pid: int) -> bool:
@@ -199,6 +227,32 @@ def test_a_remembered_pid_is_signalled_only_while_the_process_of_that_start_is_a
     finally:
         bystander.kill()
         bystander.wait()
+
+
+def test_carrying_finds_a_mark_as_macos_s_ps_shows_it_a_whole_word_each_with_its_start(tmp_path, monkeypatch):
+    # Review 262's finding 1, its macOS road: a decoy whose value or name holds the mark's text is never taken for it.
+    if not os.path.isfile(processes.ENVIRON.format(pid="self")):
+        pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is the road the layer-1 case takes")
+    name, value = "AGENT_WAREHOUSE_LAYER1", os.urandom(8).hex()
+    monkeypatch.setattr(processes, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+    monkeypatch.setenv("PATH", f"{macos_ps(tmp_path / 'bin')}{os.pathsep}{os.environ['PATH']}")
+    sleeping = [sys.executable, "-c", "import time; time.sleep(120)"]
+    given = ({name: value}, {name: value + "0"}, {"X" + name: value})
+    started = [subprocess.Popen(sleeping, env={**os.environ, **each}) for each in given]
+    try:
+        found = processes.carrying(name, value)
+        table = processes._table()
+        assert found == {started[0].pid: table[started[0].pid][1]}, found
+    finally:
+        for each in started:
+            each.kill()
+            each.wait()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS's ps takes -E")
+def test_carrying_says_none_where_no_proc_and_no_ps_shows_an_environment(tmp_path, monkeypatch):
+    monkeypatch.setattr(processes, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+    assert processes.carrying("AGENT_WAREHOUSE_LAYER1", "0") is None
 
 
 def test_what_a_root_long_gone_left_is_ended_by_its_starts_and_never_by_its_pid(tmp_path):
