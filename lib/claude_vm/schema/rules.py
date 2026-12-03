@@ -275,6 +275,11 @@ def _vault_list(values: Values) -> Filled | None:
     return {} if listed and (_words(values, "name") or _on(values, "file") or _on(values, "remove")) else None
 
 
+def _vault_rotate(values: Values) -> Filled | None:
+    others = _words(values, "name") or any(_on(values, field) for field in ("file", "remove", "list"))
+    return {} if _on(values, "rotate") and others else None
+
+
 # The commands the rules' sentences name whatever the values.
 _DEPLOY = Line("deploy", host_flag="")
 _PROVISION = Line("deploy", {"only": "provision"}, host_flag="")
@@ -469,6 +474,12 @@ _ALL: tuple[Rule, ...] = (
         _vault_both,
     ),
     Rule("vault.4", ("vault",), "error: --list lists every secret: give it no name, --file or --remove", _vault_list),
+    Rule(
+        "vault.5",
+        ("vault",),
+        "error: --rotate seals the whole vault to a new key: give it no name, --file, --remove or --list",
+        _vault_rotate,
+    ),
     Rule(
         "check.names.1",
         ("host",),

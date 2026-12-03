@@ -208,6 +208,11 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         1,
         "error: --list lists every secret: give it no name, --file or --remove",
     ),
+    "vault.5-1": (
+        ["vault", "github_token", "--rotate"],
+        1,
+        "error: --rotate seals the whole vault to a new key: give it no name, --file, --remove or --list",
+    ),
     "mcp.1-1": (["mcp", "extra"], 1, "error: aw mcp takes only its options (aw help mcp), and nothing after them"),
     "mcp.2-1": (
         ["mcp", "--remove", "--show"],
