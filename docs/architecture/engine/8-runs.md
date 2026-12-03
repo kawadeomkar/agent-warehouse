@@ -543,7 +543,8 @@ directory the same way. `attached.run` runs the body, a coroutine function, in t
 workflow checks between its steps or waits on; `stopping`, a `threading.Event` set with it and whenever the run is to
 end, which a blocking call in a thread is handed to stop on (the Proxmox client's `follow`, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)), and a phase in a
 shield is not; `shield(reason)`, for a phase that cannot be cancelled, such as a deletion already sent; `typed(fd)`, a
-question's read; `emit`; `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
+question's read; `emit`; `done(status)`, after which a Ctrl-C, once or twice, stops what the body still does and the run
+ends as that status says (a deploy's golden template, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
 SIGTERM, SIGHUP and SIGQUIT (a `Ctrl-\`), but one ignored on the way in, as `nohup` or a shell's `&` leaves one, which
 stays ignored. The ladder:
 

@@ -909,6 +909,10 @@ async def body(ctx):
         await ctx.cancelled.wait()
         (folder / "stopped").write_text("saw the stop")
         return 0
+    if way == "done":
+        ctx.done(0)
+        await ctx.cancelled.wait()
+        return 2
     if way == "stuck":
         # The loop held by the body once it has seen the stop, through the second Ctrl-C's end and for a while after.
         await ctx.cancelled.wait()
@@ -1005,6 +1009,7 @@ INT, TERM, HUP = frozenset({"SIGINT"}), frozenset({"SIGTERM"}), frozenset({"SIGH
 # Every way out of a run but SIGKILL.
 WAYS = {
     "Ctrl-C once": Way("waits", (signal.SIGINT,), 2, "cancelled", 130, "Ctrl-C", 130, INT),
+    "Ctrl-C once the work is done": Way("done", (signal.SIGINT,), 2, "succeeded", 0, "done", 0, INT),
     "Ctrl-C twice": Way("waits", (signal.SIGINT, signal.SIGINT), 60, "cancelled", 130, "Ctrl-C twice", 130, INT),
     "SIGHUP": Way("waits", (signal.SIGHUP,), 60, "cancelled", 129, "SIGHUP", -signal.SIGHUP, HUP),
     # A closed window: the kernel's hangup and the shell's, 8 ms apart, as zsh passes its own on (X37); bash 3.2 sends
@@ -1457,6 +1462,25 @@ def test_a_signal_ignored_on_the_way_in_stays_ignored(home, jobs_dir, tmp_path) 
         process.wait(timeout=60)
     assert process.returncode == 130
     assert _record(jobs_dir, said)["why"] == "Ctrl-C"
+
+
+def test_once_the_work_is_done_a_ctrl_c_keeps_its_status_and_no_other_end_does() -> None:
+    """Context.done (a deploy's golden template, §16.4): Ctrl-C once or twice ends the run as its status says; a signal
+    from outside, after a Ctrl-C too, and a detached run's limit end it as ever."""
+
+    def ended(cut: int | None, *, limited: bool = False, dies_of: int | None = None) -> tuple[str, int]:
+        ladder = types.SimpleNamespace(
+            done=2, cut=cut, limited=limited, dies_of=dies_of, limit=60, declined=None, task=None, late_end=None
+        )
+        ladder.ctx = types.SimpleNamespace(cancelled=types.SimpleNamespace(is_set=lambda: True))
+        ladder._raised = lambda: None
+        ladder._returned = lambda status: attached._Ladder._returned(ladder, status)
+        return attached._Ladder._outcome(ladder)[:2]
+
+    assert ended(None) == ended(signal.SIGINT) == ("failed", 2)
+    assert ended(signal.SIGTERM) == ("cancelled", 143)
+    assert ended(None, dies_of=signal.SIGTERM) == ("cancelled", 130)
+    assert ended(signal.SIGTERM, limited=True) == ("failed", 2)
 
 
 def test_the_grace_is_today_s_stop_grace() -> None:

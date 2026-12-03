@@ -34,7 +34,7 @@ from test_aw_deploy import OFF, SIZE, Run
 from test_aw_destroy import CSI
 from test_aw_login import _native
 
-from claude_vm.engine import claims, configure, create, fleet, routes, template
+from claude_vm.engine import claims, configure, create, fleet, golden, routes, template
 from claude_vm.guest import system
 from claude_vm.pve import record as block
 from claude_vm.runs import fleet_run
@@ -81,7 +81,7 @@ def test_each_vm_s_work_goes_through_the_runner_under_run_forks(monkeypatch) -> 
     monkeypatch.setattr(template, "compare", lambda *_, **__: same)
     monkeypatch.setattr(create, "_has_cloud_init", lambda host, source: True)
     values = {"run_forks": _value(3), "vm_ssh_public_keys": _value(["ssh-ed25519 AAAA"])}
-    values[system.PASSWORDLESS] = _value(True)
+    values[system.PASSWORDLESS], values[golden.SETTING] = _value(True), _value(False)
     host = SimpleNamespace(name="pve", host_flag="", pool="aw", client=None, password=None, values=values, aliases=())
     route = SimpleNamespace(through=False, ready=ready)
     making = create.provisioned(Run(), host, ["delta", "echo"], create.Plan(), route=route)  # type: ignore[arg-type]

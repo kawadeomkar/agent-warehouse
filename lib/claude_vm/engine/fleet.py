@@ -677,10 +677,10 @@ def _named_after_a_host(host: Host, targets: Sequence[Target]) -> tuple[list[Tar
 def _every(
     host: Host, everyone: Sequence[Target], change: bool, unrecorded: bool = False
 ) -> tuple[list[Target], list[str], list[tuple[Target, str]]]:
-    """Every VM of the pool but the templates, with no names given: one named after a host, one whose name another
-    member carries, and, for a changing run, one the run may not change, each left out and said, and given with the
-    line that says it."""
-    machines = [target for target in everyone if not target.template]
+    """Every VM of the pool but the templates and the build VMs, with no names given: one named after a host, one whose
+    name another member carries, and, for a changing run, one the run may not change, each left out and said, and given
+    with the line that says it."""
+    machines = [target for target in everyone if not target.template and not ownership.image_vm(_read(target))]
     candidates, lines = _named_after_a_host(host, machines)
     left = [(target, lines[0]) for target in machines if target not in candidates]
     counts = Counter(target.name for target in candidates if target.name)
@@ -704,7 +704,7 @@ def _by_name(
     host: Host, everyone: Sequence[Target], names: Sequence[str], create: bool
 ) -> tuple[list[Target], list[str]]:
     """The one VM of the pool each name names, in the order given; and the names no member carries, which a deploy that
-    would create makes (Missing for any other run). Refused for a name two members carry."""
+    would create makes (Missing for any other run). Refused for a name two members carry, or a build VM's."""
     targets: list[Target] = []
     new: list[str] = []
     for name in dict.fromkeys(names):
@@ -715,6 +715,8 @@ def _by_name(
                 f"More than one VM of the pool {host.pool} on {host.name} is named {name} (VMID {vmids}), and a VM is"
                 " found by its name: rename one of them in Proxmox."
             )
+        if carry and ownership.image_vm(_read(carry[0])):
+            raise NotOwned(refusal(carry[0]))
         if carry:
             targets.append(carry[0])
         else:

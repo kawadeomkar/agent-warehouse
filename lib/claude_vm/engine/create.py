@@ -84,7 +84,7 @@ from ..secret import Secret
 from ..ssh import hostkeys, runner
 from ..text import one_line
 from ..vendors.transport import TransportError, Unknown
-from . import claims, fleet, record, report, routes, template
+from . import claims, fleet, golden, record, report, routes, template
 
 if TYPE_CHECKING:
     from ..runs import fleet_run
@@ -150,6 +150,8 @@ CHANGED = (
     " was cloned: run {line} again."
 )
 UNREAD_AGAIN = "the template on {host} could not be read again before the clone, so nothing was cloned: {why}"
+NO_DRIVE = "the golden template {name} has no cloud-init drive"
+UNCHOSEN = "{name} is cloned from the base template: the golden templates could not be read: {why}"
 LOST = (
     "{name}: Proxmox's answer to its clone at VMID {newid} was lost, and {why}, so whether that clone is there cannot"
     " be told, and nothing more is cloned. Once any clone at VMID {newid} has ended, delete that VM in Proxmox where it"
@@ -368,6 +370,8 @@ class Making:
     ended_as: str = PROVISIONED
     mine: claims.Claim | None = None
     claimed: bool = False
+    image: str = ""
+    choice: golden.Choice | None = None
 
     # ------------------------------------------------------------ saying it ----
 
@@ -481,6 +485,7 @@ class Making:
             async with contextlib.AsyncExitStack() as shared:
                 async with locks.section(self.ctx, nextid, machine=self.key):
                     await shared.enter_async_context(locks.section(self.ctx, held, shared=True, machine=self.key))
+                    template_id = await self._chosen(source)
                     changed = await self.call(judged_again, self.host, source)
                     if changed is not None:
                         raise Failed(self.again(CHANGED, {"name": self.name, "why": changed, "line": self.line()}))
@@ -499,7 +504,7 @@ class Making:
                         task = await self.call(
                             client.clone,
                             source.node,
-                            source.template_id,
+                            template_id,
                             newid,
                             self.name,
                             self.host.pool,
@@ -543,6 +548,29 @@ class Making:
         else:
             raise Failed(f"{self.name} was not cloned: each of {ATTEMPTS} free VMIDs was taken before its clone landed")
         self.step("clone", "done")
+
+    async def _chosen(self, source: template.Compared) -> int:
+        """The template the VM is cloned from: golden.select's golden of its key on source's node where it has a
+        cloud-init drive, else source's own, which a read that failed leaves it too, said (§16.4)."""
+        base = source.template_id
+        assert base is not None
+        if not self.image:
+            return base
+        disk = self.plan.size.disk or overrides.capital("disk", str(self.values["vm_disk_size"]))
+        try:
+            choice = await self.call(golden.select, self.host, self.name, disk, source, key_digest=self.image)
+            made = choice.golden
+            if made is not None:
+                found = dataclasses.replace(source, template_id=made)
+                if not await self.call(_has_cloud_init, self.host, found):
+                    choice = dataclasses.replace(choice, golden=None, said=NO_DRIVE.format(name=choice.golden_name))
+        except (ProxmoxError, TransportError, fleet.Refused) as error:
+            report.say(self.ctx, self.key, "vm", UNCHOSEN.format(name=self.name, why=fleet.sentence(error)), "")
+            return base
+        self.choice = choice
+        if choice.said:
+            report.say(self.ctx, self.key, "vm", f"{self.name} is cloned from the base template: {choice.said}", "")
+        return base if choice.golden is None else choice.golden
 
     async def _settle(self, newid: int) -> None:
         """A clone whose answer was lost, settled before anything else is cloned. A clone joins the pool only once its
@@ -987,13 +1015,21 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
 
 
 async def provisioned(
-    ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan, *, route: routes.Route | None = None
+    ctx: Context,
+    host: fleet.Host,
+    names: Sequence[str],
+    plan: Plan,
+    *,
+    route: routes.Route | None = None,
+    choices: list[golden.Choice] | None = None,
 ) -> dict[str, str]:
     """Each VM of names made or resumed on host, side by side on runs/fleet_run.py's runner at most run_forks at once,
     every one said, over route (settled here where None): how each ended, by name (provisioned, left stopped or
-    FAILED). Refused (the route's, the fleet's) for the whole run, before anything is created."""
+    FAILED), and choices given the template each VM made was cloned from. Refused (the route's, the fleet's) for the
+    whole run, before anything is created."""
     import asyncio
 
+    from ..guest import image
     from ..runs import fleet_run
     from ..runs import job as jobs
 
@@ -1005,7 +1041,7 @@ async def provisioned(
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
     route = route if route is not None else await routes.settle(ctx, host)
-    source = None
+    source, key = None, ""
     if requested.new:
         values = {name: value.value for name, value in host.values.items()}
         keys = values["vm_ssh_public_keys"] or ()
@@ -1026,14 +1062,21 @@ async def provisioned(
             number = source.template_id
             rebuilt = "" if source.custom else said(REBUILT, {"number": number, "line": built})
             raise fleet.Refused(NO_CLOUD_INIT.format(name=source.name, number=number, rebuilt=rebuilt))
+        if golden.on(host):
+            try:
+                key = await asyncio.to_thread(golden.digest, host)
+            except image.Refused as refused:
+                report.say(ctx, None, "vm", f"No golden template is used: {one_line(str(refused), None)}", "")
     mine = await asyncio.to_thread(claims.this, ctx.job)
     makings = [
         Making(ctx, host, route, plan, None, target.name, target.identity, target=target, mine=mine)
         for target in requested.targets
-    ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine) for name in requested.new]
+    ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key) for name in requested.new]
     keyed = {making.key: making for making in makings}
     named = {making.key: making.name for making in makings}
     ended = await fleet_run.each(ctx, list(keyed), lambda key: keyed[key].run(), fleet.forks(host), names=named)
+    if choices is not None:
+        choices.extend(making.choice for making in makings if making.choice is not None and making.created)
     return {making.name: _ended(making, ended) for making in makings}
 
 
