@@ -511,17 +511,13 @@ class Layout:
             local: dict[str, object] | None = None,
             incomplete: bool = False,
         ) -> model.Host:
-            if address is None:
-                return model.Host(name=name, folder=folder, first=first, problem=problem)
-            if local is None:
-                return model.Host(name=name, folder=folder, first=first, problem=problem, kind=KIND, address=address)
             return model.Host(
                 name=name,
                 folder=folder,
                 first=first,
-                kind=KIND,
-                address=address,
-                local=local,
+                kind=None if address is None else KIND,
+                address=address or "",
+                local=local or {},
                 problem=problem,
                 incomplete=incomplete,
             )
@@ -556,7 +552,7 @@ class Layout:
                 local=local,
                 incomplete=True,
             )
-        return unusable("", address=fields.address, local=local)
+        return model.Host(name=name, folder=folder, first=first, kind=KIND, address=fields.address, local=local)
 
     def every(self) -> list[model.Host]:
         """Every host, by its folder's name."""

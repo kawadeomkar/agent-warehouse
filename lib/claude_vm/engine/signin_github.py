@@ -44,7 +44,7 @@ def steps() -> tuple[step.AnyStep, ...]:
     """The work a GitHub sign-in leads to on its machine: gh's step and the clones (configure's github_projects)."""
     from ..guest.layer2 import clones, github
 
-    return (github.GitHubAuth(), clones.Clones())
+    return (step.held(github.GitHubAuth()), step.held(clones.Clones()))
 
 
 def decided(facts: login.Facts, auto_start: object) -> str:
