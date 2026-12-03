@@ -1227,7 +1227,7 @@ lint ALL_HOOKS='' *PARTS:
 [arg('SHORT', long='short', value='yes', help="The short set, for a change that touches no file of main's but CLAUDE.md, docs/ and zensical.toml, and adds none to a folder today's product reads whole, any other refused naming the file (tools/check short): lint, the new engine's tests and the tests of today's suite that read the tree (tests/unit/conftest.py's TREE), in minutes where unit takes half an hour; a set of its own, with no part or other option")]
 [arg('JOBS', long='jobs', pattern='[1-9]?', help="Run the Molecule scenarios this many at a time, the longest first, each one's whole output in a log of its own and a line as each ends; one at a time without it, as their images share one disk (just test molecule --jobs 4)")]
 [arg('ROLES', long='role', pattern='[a-z_,]*', help="Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,claude_code)")]
-[arg('SHARD', long='shard', pattern='([1-9][0-9]*/[1-9][0-9]*)?', help='Only the I-th of N shards of the unit tests, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3)')]
+[arg('SHARD', long='shard', pattern='([1-9][0-9]*/[1-9][0-9]*)?', help='Only the I-th of N shards of the unit tests, or of the engine part alone, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3, just test engine --shard 1/2)')]
 [arg('PARTS', pattern='unit|engine|molecule|role|integration|provision|system', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: seconds, no Docker), molecule (every Molecule scenario: role, integration, provision, system), role (the roles' own scenarios), integration (the full configure playbook against a Docker container), provision (provision.yml and discover.yml against a fake Proxmox API), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child)")]
 [doc('Lint, then every test: unit and Molecule (the local quality gate)')]
 [group('develop')]
@@ -1248,9 +1248,12 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
       [ "${shard%/*}" -le "${shard#*/}" ] || { echo "error: --shard takes I/N with I no more than N (got: [$shard])" >&2; exit 1; }
       [ -z "$roles" ] || { echo "error: --shard splits the unit tests and --role narrows the role scenarios: one at a time" >&2; exit 1; }
       for part in "$@"; do
-        [ "$part" = unit ] || { echo "error: --shard splits the unit tests, which $part is not: just test unit --shard $shard" >&2; exit 1; }
+        case "$part" in
+        unit | engine) ;;
+        *) echo "error: --shard splits the unit tests, which $part is not: just test unit --shard $shard" >&2; exit 1 ;;
+        esac
       done
-      set -- unit
+      [ "$#" -gt 0 ] || set -- unit
     fi
     if [ -n "$roles" ]; then
       case ",$roles," in *,,*) echo "error: --role names roles separated by single commas (got: [$roles])" >&2; exit 1 ;; esac
@@ -1330,7 +1333,7 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
     fi
     # The new engine's tests alone: those conftest.py marks engine, every test of tests/unit/test_aw_*.py.
     if runs engine; then
-      part engine --read pytest -- "$bin/pytest" -p live_pytest tests/unit -m engine -n auto --dist loadgroup
+      part engine --read pytest -- "$bin/pytest" -p live_pytest tests/unit -m engine -n auto --dist loadgroup ${shard:+--shard "$shard"}
     fi
     # The short set, after lint: the new engine's tests and today's that read the tree (conftest.py's TREE), one run.
     if runs short; then
