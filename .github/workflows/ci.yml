@@ -183,8 +183,8 @@ jobs:
           # psutil is not installed, and physical cores once it is - two here.
           PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
 
-  # Every other job runs on the setup action's Python, the checkout's own
-  # environment's (the justfile's managed_python); this one runs a shard of the
+  # Every other job but engine runs on the setup action's Python, the checkout's
+  # own environment's (the justfile's managed_python); this one runs a shard of the
   # unit suite again on the oldest the project takes, pyproject.toml's
   # requires-python, so that what only a newer Python has fails here
   # (tests/unit/test_ci.py holds the version to the floor).

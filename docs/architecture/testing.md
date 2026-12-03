@@ -50,10 +50,10 @@ on the way in stays ignored, so a suite under nohup still survives its terminal 
 
 `just test engine` runs the new engine's tests alone ([§16](engine.md)): every test of a file
 `tests/unit/test_aw_*.py`, which `conftest.py`'s hook marks `engine` before xdist's hook and pytest's `-m` see the
-tests, selected with `-m engine` on the same workers and groups as the unit part. They run no playbook of their own and
-take seconds; `just test unit` still runs them with the rest. `just test engine --shard <i>/<n>` runs one of n shards
-of them: the shard is chosen over every unit test first, as the unit part's is, and the engine's are kept of it. Their
-kit is `tests/unit/aw_kit.py`, which `conftest.py` registers.
+tests, selected with `-m engine` on the same workers and groups as the unit part. They run no playbook of their own
+and take about a quarter of an hour; `just test unit` still runs them with the rest.
+`just test engine --shard <i>/<n>` runs one of n shards of them: the shard is chosen over every unit test first, as the
+unit part's is, and the engine's are kept of it. Their kit is `tests/unit/aw_kit.py`, which `conftest.py` registers.
 
 CI's `engine` job runs them on macOS too, and where macOS does otherwise than Linux the test says so by name. A socket
 bound and never listening is refused at once on Linux and dropped in silence on macOS, so the transport's test of a port
