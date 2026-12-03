@@ -339,7 +339,7 @@ async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job
     reading, writing = os.pipe()
     try:
         try:
-            job = await _started(server, tool, argv, ctx, writing)
+            job = await _started(server, tool, argv, ctx, pass_fds=(writing,))
         finally:
             os.close(writing)
     except BaseException:
@@ -350,14 +350,14 @@ async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job
     return job
 
 
-async def _started(server: Any, tool: str, argv: list[str], ctx: Any, handed: int) -> jobs.Job:
+async def _started(server: Any, tool: str, argv: list[str], ctx: Any, *, pass_fds: tuple[int, ...]) -> jobs.Job:
     import asyncio
     import subprocess
 
     from mcp.server.mcpserver.exceptions import ToolError
 
-    given = {**server.env(), SERVER: server.backend.server_id, CODE: str(handed)}
-    process = _child(server, argv, given, subprocess.PIPE, pass_fds=(handed,))
+    given = {**server.env(), SERVER: server.backend.server_id, CODE: str(pass_fds[0])}
+    process = _child(server, argv, given, subprocess.PIPE, pass_fds=pass_fds)
     held = threading.Lock()
     kept: dict[str, Any] = {}
 

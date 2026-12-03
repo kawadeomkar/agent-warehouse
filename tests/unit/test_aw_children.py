@@ -13,7 +13,7 @@ way Python starts one, the standard library's own in platform among them; close_
 forked without an exec (a forked child keeps every lock the run holds, since a descriptor that is not inheritable is
 closed only at an exec); pass_fds and set_inheritable(..., True), and every other way to make a descriptor inheritable,
 appear only in children.start and where HANDING names the agents' server's descriptor for a sign-in's code and layer
-1's events pipe, each function there taking pass_fds by its name alone; and every
+1's events pipe, each function there that takes one taking it as pass_fds by its name alone; and every
 module of runs/ that takes a kernel lock is one children.HOLDERS reads, so that its locks are refused too.
 """
 
@@ -1512,10 +1512,9 @@ def _hands_over(text: str) -> list[tuple[int, str]]:
             and not (node.args and isinstance(node.args[-1], ast.Constant) and node.args[-1].value is False)
         ):
             found.append((node.lineno, "set_inheritable"))
-        elif isinstance(node, ast.Dict) and any(
-            isinstance(key, ast.Constant) and key.value == "pass_fds" for key in node.keys
-        ):
-            found.append((node.lineno, "pass_fds in a mapping"))
+        elif isinstance(node, ast.Constant) and node.value == "pass_fds":
+            # A mapping's key, a subscript's, setdefault's or getattr's: a pass_fds spread into a starter with **.
+            found.append((node.lineno, "'pass_fds'"))
         elif (
             isinstance(node, ast.Call)
             and getattr(node.func, "attr", getattr(node.func, "id", "")) == "dup2"
@@ -1539,14 +1538,16 @@ def _hands_over(text: str) -> list[tuple[int, str]]:
 
 
 # Where a descriptor is handed to a child on purpose, by module and function: children.start's pass_fds; and the
-# descriptor the agents' server hands the run it starts for the line with a sign-in's code (card I8), by the server's
-# _started through _child to its starter, and by the starter's detach through start_detached's pass_fds to
-# _in_a_session, which refuses a lock's (card I8a). Each takes it as pass_fds, by its name alone (card I8b), so that a
-# pass_fds given by outlive or start_guard, or by a new caller of start_detached or _child, is one this scan finds.
+# descriptor the agents' server hands the run it starts for the line with a sign-in's code (card I8), from the pipe the
+# server's started makes, through _started and _child to its starter, and by the starter's detach through
+# start_detached's pass_fds to _in_a_session, which refuses a lock's (card I8a). Each that takes a descriptor to hand on
+# takes it as pass_fds, by its name alone (card I8b), so that a pass_fds given by outlive or start_guard, or by a new
+# caller of start_detached, _started or _child, is one this scan finds; detach takes none, but hands on what handing
+# finds in its env, a pipe's write end, which _in_a_session refuses were it a lock's.
 HANDING = {
     "lib/claude_vm/runs/children.py": ("start", "_in_a_session", "start_detached"),
     "lib/claude_vm/runs/detached.py": ("detach",),
-    "lib/claude_vm/cli/mcp_runs.py": ("_child", "_started"),
+    "lib/claude_vm/cli/mcp_runs.py": ("_child", "_started", "started"),
     "lib/claude_vm/guest/layer1.py": ("_child",),
 }
 
@@ -1782,7 +1783,7 @@ def test_the_scan_sees_close_fds_turned_off(source, found) -> None:
         ("os.set_inheritable(fd, True)", [(1, "set_inheritable")]),
         ("os.set_inheritable(fd, flag)", [(1, "set_inheritable")]),
         ("sock.set_inheritable(True)", [(1, "set_inheritable")]),
-        ("subprocess.Popen(['x'], **{'pass_fds': (3,)})", [(1, "pass_fds in a mapping")]),
+        ("subprocess.Popen(['x'], **{'pass_fds': (3,)})", [(1, "'pass_fds'")]),
         ("os.dup2(lock, 9)", [(1, "dup2")]),
         ("os.dup2(lock, 9, inheritable=True)", [(1, "dup2")]),
         ("os.dup2(null, fd, inheritable=os.get_inheritable(lock))", [(1, "dup2")]),
