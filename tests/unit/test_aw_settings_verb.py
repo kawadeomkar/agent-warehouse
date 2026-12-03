@@ -37,7 +37,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from aw_kit import run_aw
+from aw_kit import ctrl_c_as_the_read_begins, run_aw
 from fleet_fixture import pinned
 from harness import REPO
 from test_aw_fleet_registry_today import EXAMPLE, NO_ROW
@@ -793,6 +793,12 @@ def test_a_secret_in_the_document_is_refused_by_its_line_and_no_writes_nothing(c
     err = _refused(capsys, where, "nothing was written", name="edit")
     assert "error: line 1: that value is a secret the vault holds" in err
     assert made == []
+
+
+def test_a_ctrl_c_due_as_the_again_question_s_read_begins_ends_it_at_once() -> None:
+    """Review 247's medium: settings edit's [Y/n] after the editor was read by readline, so a Ctrl-C whose handler was
+    due as the read began waited for an Enter. It is read by tui/typed.py's read, and raises at once."""
+    assert ctrl_c_as_the_read_begins(lambda _stdin: settings_verb._again()) == (KeyboardInterrupt, False)
 
 
 CHANGED = 'path.write_text(path.read_text(encoding="utf-8").replace("\\nvm_cores: 4\\n", "\\nvm_cores: 6\\n"))\n'

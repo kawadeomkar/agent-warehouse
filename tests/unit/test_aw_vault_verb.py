@@ -43,6 +43,7 @@ from claude_vm.cli import mcp_backend
 from claude_vm.fleet import editor, hosts, overrides, paths, record, sealed, vault_verb, vaultkey
 from claude_vm.schema.words import EXITS, NO_TOOL_VAULT, VERBS
 from claude_vm.secret import Secret
+from claude_vm.tui import typed
 
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 HOSTS = {"lab": "192.0.2.20", "lab2": "192.0.2.21"}
@@ -810,7 +811,7 @@ def test_ctrl_backslash_s_handler_is_put_back_as_it_was_found_and_after_a_ctrl_c
 
 def test_a_ctrl_backslash_due_as_the_answer_s_read_begins_ends_it_at_once() -> None:
     """A Ctrl-\\ whose handler is due as the answer's read begins ends the read at once, never once a line is typed
-    (_line's wait wakes on the signals' wakeup). Here the signal reaches another thread once the wait is called, as at
+    (tui/typed.py's line waits STEP at a time). Here the signal reaches another thread once the wait is called, as at
     [Y/n] one reached aw between Python's last look for a signal and its read (C53: 2 in 600 under load, aw then
     sleeping in the terminal's read with SIGQUIT caught, unblocked and not pending, till a typed Enter ended it 130)."""
     read, written = os.pipe()
@@ -835,7 +836,7 @@ def test_a_ctrl_backslash_due_as_the_answer_s_read_begins_ends_it_at_once() -> N
         with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
             sys.setprofile(hook)
             try:
-                vault_verb._line(read)
+                typed.line(read)
             finally:
                 sys.setprofile(None)
     finally:

@@ -18,6 +18,7 @@ import shlex
 from collections.abc import Iterator
 
 import pytest
+from aw_kit import ctrl_c_as_the_read_begins
 from fleet_fixture import pinned
 from harness import REPO
 
@@ -177,6 +178,15 @@ def _a_run(where: paths.Home) -> Iterator[jobs.Job]:
         locks._let_go(jobs._key(made.folder))
         if made._held_here() is not None:
             jobs.drop(made)
+
+
+def test_a_ctrl_c_due_as_the_name_s_read_begins_cancels_the_removal_at_once(capsys) -> None:
+    """Review 247's medium: the name typed to delete a host's folder was read by readline, so a Ctrl-C whose handler
+    was due as the read began waited for an Enter. It is read by tui/typed.py's read, and cancels at once."""
+    where = _fleet()
+    asked = ctrl_c_as_the_read_begins(lambda _stdin: host_verb.asked(hosts.Layout(where), "lab2"))
+    assert asked == (EXITS["cancelled"], False)
+    assert (paths.fleet_dir(where) / "hosts" / "lab2").is_dir()
 
 
 @pytest.mark.parametrize("remove", [False, True], ids=["a switch", "a removal"])

@@ -31,6 +31,7 @@ back; and end_under ends what is under a process, never the process, nor what it
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -41,6 +42,7 @@ import signal
 import subprocess
 import sys
 import time
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -2049,6 +2051,34 @@ def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, ended, 
     job = jobs.find(jobs_dir, said["job"])
     assert job is not None and jobs.state(job) == ended[0]
     assert (_ended_as(jobs_dir, said), process.returncode) == (ended, ended[1]), (tmp_path / "err").read_text()
+
+
+def test_a_watch_whose_look_failed_still_wakes_the_loop_every_poll(monkeypatch) -> None:
+    """Review 247's low 5: a run's question hears a Ctrl-C due as the loop's wait begins at the loop's next wake, the
+    watch's every ASKING_POLL; a look that failed ended the watch, and with it that bound. It is said once and not
+    made again, and the watch goes on waking the loop till the run ends it."""
+    looks: list[object] = []
+
+    def failing(job: object) -> list:
+        looks.append(job)
+        raise OSError("no process table")
+
+    monkeypatch.setattr(attached.children, "asking", failing)
+    monkeypatch.setattr(attached, "ASKING_POLL", 0.01)
+    ladder = types.SimpleNamespace(job="the job", asked=set(), blind=[])
+
+    async def watched() -> bool:
+        watching = asyncio.ensure_future(attached._Ladder.watch(ladder))
+        await asyncio.sleep(0.1)
+        ended = watching.done()
+        watching.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watching
+        return ended
+
+    assert asyncio.run(watched()) is False
+    assert looks == ["the job"]
+    assert ladder.blind == ["a child stopped at the terminal could not be looked for: no process table"]
 
 
 def test_a_loop_left_marked_running_at_the_close_is_still_closed(home, jobs_dir, tmp_path) -> None:

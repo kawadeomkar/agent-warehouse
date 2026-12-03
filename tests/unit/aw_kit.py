@@ -43,6 +43,9 @@ syntax tree for one):
 - `owned_as_recorded(config)`: the Owned of a VM whose configuration a test read, as though its notes held its own
   record, for the tests of what a write sends: the one place outside pve/ownership.py's Member.read that marks a
   Member read (tests/unit/test_aw_ownership.py's scan names it); every other test owns through a read.
+- `ctrl_c_as_the_read_begins(read)`: read(stdin) called in the test's own thread, its standard input a pseudo-terminal
+  of its own, with a Ctrl-C due once its wait is called that nothing interrupts the wait for: what it came to, and
+  whether a typed Enter was needed to end it, for each question of a verb that is no run (runs/ask.py's answer).
 
 docs/architecture/testing.md §11.1 says how the suite holds them.
 """
@@ -61,8 +64,9 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO
 
@@ -833,3 +837,52 @@ def owned_as_recorded(config):
     )
     object.__setattr__(member, "_read", True)
     return ownership.owned(member)
+
+
+def ctrl_c_as_the_read_begins(read: Callable[[IO[str]], object]) -> tuple[object, bool]:
+    """read(stdin) with stdin (sys.stdin too) a pseudo-terminal's, a SIGINT at Python's own handler sent to another
+    thread once read's wait is called, so that it is due and nothing interrupts the wait, as where a person's Ctrl-C
+    came between Python's last look for a signal and the read: what read returned, or KeyboardInterrupt where it raised
+    one, and whether it waited for a line, an Enter typed after 5 s (review/code/C53.md 1, card C55)."""
+    import select
+
+    called, ended = threading.Event(), threading.Event()
+    typed: list[bool] = []
+    master, slave = os.openpty()
+
+    def hook(_frame: object, event: str, arg: object) -> None:
+        if event == "c_call" and (arg in (select.select, os.read) or getattr(arg, "__name__", "") == "readline"):
+            called.set()
+
+    def interrupt_once_called() -> None:
+        if not called.wait(10) or ended.is_set():
+            return
+        time.sleep(0.05)
+        signal.pthread_kill(threading.get_ident(), signal.SIGINT)
+        if not ended.wait(5):
+            typed.append(True)
+            os.write(master, b"\n")
+
+    got: object = None
+    try:
+        with open(slave, encoding="utf-8") as stdin:
+            found, given = signal.signal(signal.SIGINT, signal.default_int_handler), sys.stdin
+            helper = threading.Thread(target=interrupt_once_called)
+            helper.start()
+            try:
+                sys.stdin = stdin
+                sys.setprofile(hook)
+                try:
+                    got = read(stdin)
+                finally:
+                    sys.setprofile(None)
+            except KeyboardInterrupt:
+                got = KeyboardInterrupt
+            finally:
+                ended.set()
+                helper.join()
+                sys.stdin = given
+                signal.signal(signal.SIGINT, found)
+    finally:
+        os.close(master)
+    return got, typed == [True]

@@ -1004,9 +1004,7 @@ def edit(run: Any, *, host: str | None = None) -> int:
                     break
                 for each in refusals:
                     print(f"error: {each}", file=sys.stderr)
-                print(AGAIN, end="", file=sys.stderr, flush=True)
-                answer = sys.stdin.readline()
-                if not answer or answer.strip().lower() in ("n", "no"):
+                if not _again():
                     raise _Refused("nothing was written")
         if not changes:
             _print([[screen.seg(UNCHANGED, "d")]])
@@ -1017,6 +1015,15 @@ def edit(run: Any, *, host: str | None = None) -> int:
     except REFUSALS as refused:
         return _refusal(refused)
     return _apply(read, layers, changes)
+
+
+def _again() -> bool:
+    """Whether the document is to be opened again: AGAIN asked at the terminal, Enter or anything but no."""
+    from claude_vm.tui import typed
+
+    print(AGAIN, end="", file=sys.stderr, flush=True)
+    answer = typed.read(sys.stdin)
+    return bool(answer) and answer.strip().lower() not in ("n", "no")
 
 
 def settings(run: Any, **given: Any) -> int:
