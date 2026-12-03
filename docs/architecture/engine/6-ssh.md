@@ -15,7 +15,9 @@ person's own, which the editor's alias names too, or a scratch file; the one sha
 characters, where a machine whose socket's path would pass 86 bytes (a long home: 103, the most macOS binds a socket's
 path to, less the 17 `ssh` adds while it binds one) takes no shared connection (`shared`: each of its connections logs
 in alone, `ControlPath=none`); an identity file or
-none (this computer's `claude_ssh_identity_file`); the hop through the Proxmox host or none (`Hop`, the route settles
+none (this computer's `claude_ssh_identity_file`, which `Route.targets` gives each machine's `Target`, so that a person
+with no agent logs in with the key file it names, where none named leaves `ssh` to offer what the agent and the default
+files hold); the hop through the Proxmox host or none (`Hop`, the route settles
 it: route.py's `ProxyCommand` to the machine's own address, and its connection's name); the person's own options for the
 machine (the setting `vm_ssh_options`); whether this is a first use; the `ssh` program; and the route's mark
 (`routed_as`, one of `ROUTED_AS`: `direct`, `hop` or `own`), which `connections.target_for` alone gives and
@@ -171,6 +173,18 @@ run ends its child's group too.
   that failed, but not the other way: a connection lost after the line was printed and before it arrived reads as one
   never made, so a second try would be no safer, while every command line would grow a word of the login shell's and
   `Silent` would bound the login alone; so there is none.
+- **A key the machine took none of fails at once; a machine that does not answer is waited for.** `ssh` says
+  `Permission denied (<ways>)` only once the machine's `sshd` has answered, its host key checked, and refused every key
+  offered it: no agent, an agent whose socket is gone, a key locked with no agent to ask, or one the account does not
+  list, none of which a wait changes. `runner.key_refused(said)` reads that, and the three waits for a machine's
+  `sshd` - configure's reach, create's first use (step 8) and destroy's reach before its save - end at the first one
+  with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the person's `ssh-agent`, or
+  `claude_ssh_identity_file` set to its file. A refused connection and a time-out are a machine still booting, and are
+  waited for as before. Through the hop the first try's words never decide it: the forward's verdict does, and the try
+  made after it. Every login has a bound, so that one waiting on the agent for a touch or a confirmation nobody gives
+  ends with a sentence: each runner call's by its `Limits`, a master's open by `connections.OPEN`, and layer 1's child
+  by `layer1.QUIET` ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which ends it
+  once its play has said nothing for as long as the runner bounds layer 2's longest calls.
 - **The local `ssh` is ended, never the command on the machine; its own limit ends it there.** A breach, a cancel and a
   held child's `end()` end the `ssh` here: with no terminal on the session, `sshd` sends the command no signal, so one
   that neither reads its input nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, and after every end of
@@ -293,7 +307,9 @@ and nothing dials a machine. `ensure(job,
 target)` makes sure of a machine's master before anything rides it, and refuses the Proxmox host's own `Target`: `-O
 check`; where nothing answers, a socket file nothing listens at removed (never one whose check ran out its time), and
 the master opened once, the runner's options with `ControlMaster=yes` and `ControlPersist` in place of
-`ControlMaster=no`, and `-N`, ended where `ssh` says the socket exists already; then checked once more. Each answers a
+`ControlMaster=no`, and `-N`, ended where `ssh` says the socket exists already, else at `connections.OPEN` (45 s: past
+`ssh`'s own 30 s to connect, since the open is the run's one login to the machine and may wait on the person's agent
+for a touch or a confirmation); then checked once more. Each answers a
 `Master(ok, opened, said)`, `ok` where a master answers at the socket, or `None` where no master is used, and none is
 made sure of: a machine that takes no shared connection, and the hop where the route is direct. Never for a first use:
 a master opened before the key is filed would carry later runs with no key checked. `first_use(job, target)`

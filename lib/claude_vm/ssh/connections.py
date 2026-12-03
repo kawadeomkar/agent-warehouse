@@ -79,6 +79,7 @@ ALREADY = "already exists, disabling multiplexing"
 # What -O check says of a socket file that nothing listens at: removed before the open, never one whose check ran out
 # its time.
 DEAD = "Connection refused"
+OPEN = 45.0  # §16.6
 # How often a child that has not ended is looked at, in seconds, and the most of its output that is kept.
 POLL = 0.05
 MOST = 64 * 1024
@@ -546,14 +547,12 @@ class Connections:
         options = runner.options(target)
         at = options.index("ControlMaster=no")
         options[at : at + 1] = ["ControlMaster=yes", "-o", f"ControlPersist={PERSIST}"]
-        opened = await self._child(
-            job, [target.ssh, *options, "-N", *place], route.LIMITS["open"], master=True, until=ALREADY
-        )
+        opened = await self._child(job, [target.ssh, *options, "-N", *place], OPEN, master=True, until=ALREADY)
         if (await self._child(job, check, route.LIMITS["check"])).status == 0:
             return Master(True, opened.status == 0, "")
         said = (
             opened.said
-            or (f"no answer within {route.LIMITS['open']} s" if opened.killed else "")
+            or (f"no answer within {OPEN:g} s" if opened.killed else "")
             or f"no connection answered at {socket} after ssh made one there (it exited {opened.status})"
         )
         return Master(False, False, said)

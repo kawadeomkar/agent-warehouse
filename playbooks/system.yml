@@ -74,6 +74,10 @@
       - ansible_sudo_pass
       - ansible_sudo_user
       - ansible_user
+    # The engine waited for the machine before it started this play, and its shared connection carries every login
+    # of it: the opening tasks never run wait_for_connection, whose reset would stop that connection
+    # (docs/architecture/engine.md §16.10).
+    configure_wait_for_connection: false
 
   pre_tasks:
     # Today's check of the options in effect (playbooks/tasks/host_keys.yml's), made whole: each variable of the
@@ -113,13 +117,27 @@
       tags: [always]
 
     # Waited for in a block, so that a VM that cannot run Ansible at all, for
-    # want of Python, is said by name below rather than as a timeout.
+    # want of Python, is said by name below rather than as a timeout. Asked
+    # first by raw, which ends no connection: wait_for_connection begins each
+    # try by stopping the shared connection it rides (ssh -O stop), so it is
+    # run only for a VM that did not answer, one still booting, and never by
+    # the new engine, which has waited for the VM already and whose shared
+    # connection carries every later login (docs/architecture/engine.md §16.10).
     - name: Wait for the VM to accept connections
       tags: [always]
       block:
+        - name: Ask whether the VM answers already
+          ansible.builtin.raw: "true"
+          become: false
+          changed_when: false
+          check_mode: false
+          ignore_unreachable: true
+          register: configure_answered
+
         - name: Wait until Ansible can run on the VM
           ansible.builtin.wait_for_connection:
             timeout: 300
+          when: configure_answered is unreachable and configure_wait_for_connection | default(true) | bool
       rescue:
         - name: Keep why Ansible could not run on the VM
           ansible.builtin.set_fact:

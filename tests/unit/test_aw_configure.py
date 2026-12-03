@@ -48,7 +48,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import LOOPBACK, SSH_FOLDER, Machine, hop, hop_modes, layer1_host
+from aw_machine import LOOPBACK, SSH_FOLDER, Machine, hop, hop_modes, layer1_host, ssh_stand_in
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
 from live_kit import ESCAPES
@@ -71,6 +71,7 @@ from claude_vm.runs import locks, model, rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import MARK, Secret
+from claude_vm.ssh import runner
 
 CONFIGURE_PY = REPO / "lib" / "claude_vm" / "engine" / "configure.py"
 # The UUID of a VM no stand-in is: a record that names it is a copy of another VM's notes.
@@ -607,6 +608,37 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert outcome == "failed" and "cloud-init's first boot ended in an error" in why, why
     assert "aw destroy delta, then aw deploy delta --only provision and aw deploy delta --only configure" in why
     assert "--set configure_wait_for_cloud_init=false" in why and "just" not in why and "ANSIBLE_ARGS" not in why
+
+
+def test_a_vm_whose_sshd_took_no_key_offered_it_fails_at_once_saying_what_to_do(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    """Card B38: a refusal no wait changes is never waited for, with SSHD long enough to tell."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    made.machines[:] = [dataclasses.replace(each, account="another") for each in made.machines]
+    ssh_stand_in(made.root, made.machines)
+    monkeypatch.setattr(configure, "SSHD", 30.0)
+    started = time.monotonic()
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert time.monotonic() - started < 15
+    [(_, why, outcome)] = _ends(heard)
+    said = runner.KEY_NOT_TAKEN.format(name="delta", address=machine.address)
+    assert done.outcome == "failed" and said in why and swapped.calls == [], why
+    assert [call["outcome"] for call in machine.calls()].count("refused: another account") <= 2
+
+
+def test_a_layer_1_child_that_says_nothing_for_its_bound_is_ended_with_a_sentence(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([{"name": "Hang", "ansible.builtin.command": "sleep 60", "tags": ["common"]}])
+    monkeypatch.setattr(layer1, "QUIET", 2.0)
+    started = time.monotonic()
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert time.monotonic() - started < 30
+    [(_, why, outcome)] = _ends(heard)
+    assert done.outcome == "failed" and layer1.QUIET_SAID.format(name="delta", seconds=2.0) in why, why
 
 
 def test_a_run_whose_events_no_callback_of_the_product_s_wrote_is_refused(made, job, heard, swapped) -> None:
