@@ -1123,7 +1123,7 @@ def run(given: Any, **values: object) -> int:
     async def body(ctx: Context) -> int:
         import asyncio
 
-        live.Live(
+        view = live.Live(
             ctx.job,
             DECLARED,
             verbosity=verbosity if isinstance(verbosity, int) else 0,
@@ -1132,7 +1132,7 @@ def run(given: Any, **values: object) -> int:
             host=host_name,
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ)
+            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:

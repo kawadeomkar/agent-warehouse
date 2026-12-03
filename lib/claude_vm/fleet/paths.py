@@ -286,6 +286,22 @@ def another_home(path: str | os.PathLike[str], where: Home, environ: Mapping[str
     return None if own else folder
 
 
+def shared_key(where: Home, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether where's key file is the installed program's own key file too, by the file system's identity, where
+    where is not the installed program's home: two fleets that open their vaults with one key."""
+    config, _, data = installed(os.environ if environ is None else environ)
+    return not _same(where.root, config) and _identical(where.key_file, data / KEY)
+
+
+def own_key(where: Home, path: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> bool:
+    """Whether path is where's own key file and no other home's, by the file system's identity, never its text: the
+    file key_file(where) names, neither through a link, and not another home's too (shared_key)."""
+    given = Path(path)
+    if os.path.islink(given) or os.path.islink(where.key_file):
+        return False
+    return _identical(given, where.key_file) and not shared_key(where, environ)
+
+
 def _derived(
     root: Path, how: str, environ: Mapping[str, str], named: str, program: Path, pointer: Path | None = None
 ) -> Home:

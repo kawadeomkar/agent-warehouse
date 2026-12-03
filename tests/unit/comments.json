@@ -44,7 +44,7 @@
   "lib/claude_vm/fleet/sealed.py": 7,
   "lib/claude_vm/fleet/secrets.py": 12,
   "lib/claude_vm/fleet/settings_verb.py": 31,
-  "lib/claude_vm/fleet/vaultkey.py": 12,
+  "lib/claude_vm/fleet/vaultkey.py": 11,
   "lib/claude_vm/guest/__init__.py": 1,
   "lib/claude_vm/guest/ansible/callback_plugins/aw_events.py": 12,
   "lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py": 3,
