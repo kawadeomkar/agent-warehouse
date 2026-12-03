@@ -177,7 +177,8 @@ minutes from its record's stamp, or gives itself up, deletes its build VM and sa
 two to three minutes on the homelab ([§4.14](../lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone)),
 so 25 leaves room for a slow archive many times over, and the last 5 cover the give-up's own stop (2 minutes) and
 deletion; another run that takes a build VM past 30 minutes for left over, and stops it, never cuts a bake short. Then
-the base is cloned in full, under the host's `template` section, shared, into the pool,
+the base is cloned in full, under the host's `template` section, shared, where the base's configuration has the digest
+its key was made of and no other run builds the key, both read again there (else none is built, and the line says which), into the pool,
 named `<label>-build-<key>`, its notes one line naming
 the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; every reader of the pool leaves it out (16.5's `image_vm`) from its first record to its golden's, and in the moments
 before and after, when one may name it, still no command reaches it, since the fleet gives an address only to a VM it owns; its first write is the build's record

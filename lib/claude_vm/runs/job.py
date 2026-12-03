@@ -414,7 +414,7 @@ class Job:
         if not isinstance(text, str):
             raise TypeError(f"an event's text is a str, not a {type(text).__name__}")
         if machine in self._apart:
-            machine, data = None, {key: value for key, value in data.items() if key != "name"}
+            machine = None
         carried = self._struck(_plain(self._struck(data)))
         assert isinstance(carried, dict)
         about = plain_text(machine) if machine is not None else None

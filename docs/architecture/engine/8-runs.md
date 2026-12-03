@@ -552,7 +552,7 @@ end, which a blocking call in a thread is handed to stop on (the Proxmox client'
 shield is not; `shield(reason)`, for a phase that cannot be cancelled, such as a deletion already sent; `typed(fd)`, a
 question's read; `emit`; `done(status)`, after which a Ctrl-C, once or twice, a SIGHUP or a detached run's limit stops what the
 body still does and the record says what that status does, the process still dying of the SIGHUP, while a SIGTERM or a
-SIGQUIT is recorded as the table says (a deploy's golden template, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb); an
+SIGQUIT is recorded as the table says, but for one after a SIGHUP, since the first signal from outside is the one the run takes (a deploy's golden template, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb); an
 install's switch, [§16.3](3-cli.md#163-cli--the-aw-program)); `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
 SIGTERM, SIGHUP and SIGQUIT (a `Ctrl-\`), but one ignored on the way in, as `nohup` or a shell's `&` leaves one, which
 stays ignored. The ladder:

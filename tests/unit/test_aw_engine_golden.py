@@ -289,6 +289,46 @@ def test_a_build_of_the_key_another_run_has_under_way_leaves_the_vm_on_the_base(
     assert lab.writes() == []
 
 
+def test_a_base_changed_or_a_build_begun_while_a_build_waits_for_the_template_section_leaves_none_built(
+    lab, monkeypatch
+) -> None:
+    """Review 272, 1: two deploys of one key wait there for another run's rebuild of the base, and a third for a build
+    of its key: a golden of either would be one no VM selects, or a second of its key."""
+    choice, section, entered = _select(lab), locks.section, []
+    want = golden.wanted([choice])
+    assert want is not None
+
+    @contextlib.asynccontextmanager
+    async def rebuilt(ctx, name, *, shared=False):
+        entered.append(name)
+        while len(entered) < 2:
+            await asyncio.sleep(0.01)
+        _pve(lab.base, "PUT", "nodes/pve/qemu/9000/config", cpu="x86-64-v3")
+        async with section(ctx, name, shared=shared):
+            yield
+
+    async def both() -> list[golden.Built]:
+        return await asyncio.gather(*(golden.build(_Run(), lab.host, None, want, at=lambda: NOW) for _ in range(2)))
+
+    monkeypatch.setattr(locks, "section", rebuilt)
+    for built in asyncio.run(both()):
+        assert built.made is None and "the base template changed after alpha-two cloned it" in built.said[-1], built
+    again = _select(lab)
+    assert again.wanted and again.key != choice.key
+
+    @contextlib.asynccontextmanager
+    async def begun(ctx, name, *, shared=False):
+        theirs = {"kind": "build", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": again.key, "built": JUST_NOW}
+        lab.plant(9200, BUILD_PREFIX + again.key[:12], theirs, tags="agent-warehouse-build")
+        async with section(ctx, name, shared=shared):
+            yield
+
+    monkeypatch.setattr(locks, "section", begun)
+    built = _build(lab, monkeypatch, again)
+    assert built.made is None and "Another run is building" in built.said[-1], built
+    assert lab.writes() == []
+
+
 def test_a_build_vm_a_run_cut_short_left_is_deleted_and_nothing_else(lab, monkeypatch) -> None:
     left = {"kind": "build", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "0" * 64, "built": LONG_AGO}
     lab.plant(9201, BUILD_PREFIX + "0" * 12, left, tags="agent-warehouse-build")
@@ -833,9 +873,9 @@ class _Chain(ChainRun):
 
 
 def _deploy(lab: Lab, monkeypatch, name: str, bake=None, configures=None) -> tuple[int, _Chain, list[int]]:
-    """A bare deploy of name over the fake, each link a stand-in but the template its clone takes (create.py's) and the
-    last, its golden's bake a stand-in, its configure ending as configures says: the exit status, the run, and the
-    VMIDs cloned."""
+    """A bare deploy of name, and of each VM configures names, over the fake, each link a stand-in but the template its
+    clone takes (create.py's) and the last, its golden's bake a stand-in, each configure ending as configures says: the
+    exit status, the run, and the VMIDs cloned."""
     link, run, cloned = deploy._golden, _Chain(), []
     source = judging.Compared("same", "ubuntu-template", 9000, "pve", ENGINE_POOL)
 
@@ -854,7 +894,8 @@ def _deploy(lab: Lab, monkeypatch, name: str, bake=None, configures=None) -> tup
     monkeypatch.setattr(deploy, "_golden", link)
     monkeypatch.setattr(create, "provisioned", provisioned)
     monkeypatch.setattr(golden, "bake", baked)
-    asked = deploy.Asked(None, (name,), create.Plan(), configure.Plan())
+    names = tuple(dict.fromkeys((name, *(configures or {}))))
+    asked = deploy.Asked(None, names, create.Plan(), configure.Plan())
     return asyncio.run(deploy.walk(run, lab.host, asked)), run, cloned
 
 
@@ -966,16 +1007,23 @@ def _cut(run) -> None:
 
 
 @pytest.mark.parametrize(
-    ("bake", "said"),
-    [(_fails, "its install did not go well"), (_stopped, golden.STOPPED), (_cut, golden.STOPPED)],
+    ("bake", "said", "failed"),
+    [
+        (_fails, "its install did not go well", False),
+        (_stopped, golden.STOPPED, False),
+        (_cut, golden.STOPPED, True),
+    ],
 )
 def test_a_build_that_fails_or_is_stopped_is_one_line_and_never_the_deploy_s_status(
-    bake, said, lab, monkeypatch
+    bake, said, failed, lab, monkeypatch
 ) -> None:
-    status, run, _ = _deploy(lab, monkeypatch, "alpha-two", bake)
+    """With a VM of the deploy that failed, no line says that its VMs are done (review 272, 3)."""
+    configures = {"beta-two": _ended("beta-two", "failed")} if failed else None
+    status, run, _ = _deploy(lab, monkeypatch, "alpha-two", bake, configures)
     lines = [text for kind, _, text, _ in run.events if kind == "report"]
-    assert (status, run.status) == (0, 0) and len([line for line in lines if "golden" in line.lower()]) == 1, lines
-    assert said in lines[-1] and lab.named(PREFIX, BUILD_PREFIX) == [], lines
+    assert (status, run.status) == ((2, 2) if failed else (0, 0))
+    assert len([line for line in lines if "golden" in line.lower()]) == 1, lines
+    assert said in lines[-1] and "done" not in lines[-1] and lab.named(PREFIX, BUILD_PREFIX) == [], lines
     stages = [data.get("outcome") for kind, _, text, data in run.events if (kind, text) == ("stage", deploy.GOLDEN)]
     assert stages == [None, "skipped"]
 
