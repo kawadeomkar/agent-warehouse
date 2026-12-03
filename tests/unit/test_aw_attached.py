@@ -911,6 +911,7 @@ async def body(ctx):
         return 0
     if way == "done":
         ctx.done(0)
+        (folder / "said-done").write_text("the work is done")
         await ctx.cancelled.wait()
         return 2
     if way == "stuck":
@@ -1216,6 +1217,9 @@ def test_every_way_out_of_a_run_but_sigkill_writes_its_exit_record_and_leaves_no
         if given.sent:
             # A body that waits holds all of it until the signals come; one that returns or raises may have ended.
             assert all(not _ended(pid) for pid in _tree(said)), said
+        if given.body == "done":
+            # A signal before the body's ctx.done(0) cancels the run, as it should: send it once the work is done.
+            _until((tmp_path / "said-done").is_file, "the body's ctx.done(0)")
         _send(process, given.sent, tmp_path / "err")
         process.wait(timeout=90)
     assert process.returncode == given.status, (tmp_path / "err").read_text()
@@ -1976,6 +1980,8 @@ def test_at_a_terminal_the_echo_is_back_after_each_end(way, home, jobs_dir, tmp_
             state["said"] = json.loads(found.group(0))
         if state["sent"] == len(given.sent) or (state["sent"] and STOPPING not in output):
             return
+        if given.body == "done" and not state["sent"]:
+            _until((tmp_path / "said-done").is_file, "the body's ctx.done(0)")
         signum = given.sent[state["sent"]]
         state["sent"] += 1
         if signum == signal.SIGINT:
