@@ -202,7 +202,7 @@ class Route:
     lock: asyncio.Lock
     logged_in: bool = False
     forwarded: bool = False
-    # The sentence of a forward's verdict that stopped the run: every later targets raises it again.
+    # The sentence of a forward's verdict, or a hop login's, that stopped the run: every later targets raises it again.
     stopped: str = ""
     said: list[str] = dataclasses.field(default_factory=list)
     again: Mapping[str, object] | None = None
@@ -243,16 +243,20 @@ class Route:
     async def login(self) -> None:
         """The hop's login, made once a run where the route goes through the host: its shared connection made sure of
         (connections.ensure_hop, route.hop_held as it stands). Unusable, with route.login_said's sentence in this
-        engine's names, where it cannot be made."""
+        engine's names, where it cannot be made: kept as the run's stop (`stopped`), which no later machine tries
+        again."""
         if not self.through:
             return
         async with self.lock:
             if self.logged_in:
                 return
+            if self.stopped:
+                raise Unusable(self.stopped)
             try:
                 await self.connections.ensure_hop(self.settled)
             except connections.Unusable as unusable:
-                raise Unusable(one_line(str(unusable), None)) from None
+                self.stopped = one_line(str(unusable), None)
+                raise Unusable(self.stopped) from None
             self.logged_in = True
 
     async def _forward(self, name: str, target: runner.Target) -> None:

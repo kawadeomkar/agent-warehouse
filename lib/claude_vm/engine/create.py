@@ -390,6 +390,10 @@ class Making:
         """The run's own line on this VM (claims.rerun), --only provision's where the run's options are not known."""
         return claims.rerun("deploy", self.plan.asked or {"only": STAGE}, self.host.host_flag, names=[self.name])
 
+    def again(self, sentence: str, fields: Mapping[str, object]) -> str:
+        """sentence filled, which names line(), with the --set values that line leaves out (claims.given_again)."""
+        return claims.given_again(said(sentence, fields), self.plan.asked or {})
+
     def takes_over(self) -> Line:
         return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
 
@@ -439,6 +443,8 @@ class Making:
                 await self._give_back()
 
     async def _made(self) -> None:
+        if self.route.stopped:
+            raise Failed(f"{self.name}: {self.route.stopped}")
         try:
             if self.target is None:
                 await self._clone()
@@ -448,9 +454,6 @@ class Making:
             elif self.target.record is not None and self.target.record.stage == "cloning":
                 await self._adopt()
             await self._converge()
-        except routes.Unusable:
-            # The route cannot be used: the run's stop, never one VM's.
-            raise
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
         except (ProxmoxError, TransportError, fleet.Refused, record.Unreadable, record.TooLong) as error:
@@ -480,7 +483,7 @@ class Making:
                     await shared.enter_async_context(locks.section(self.ctx, held, shared=True, machine=self.key))
                     changed = await self.call(judged_again, self.host, source)
                     if changed is not None:
-                        raise Failed(said(CHANGED, {"name": self.name, "why": changed, "line": self.line()}))
+                        raise Failed(self.again(CHANGED, {"name": self.name, "why": changed, "line": self.line()}))
                     newid = await self.call(client.next_id)
                     # Sent, a clone cannot be undone: a stop waits for its task's end and its record's write, or it
                     # would land in its first form, which no later run may own. Entered once both sections are held,
@@ -605,7 +608,7 @@ class Making:
             )
         target = found[0]
         if not target.identity:
-            raise Failed(said(NO_UUID, {"vm": target.said, "line": self.line()}))
+            raise Failed(self.again(NO_UUID, {"vm": target.said, "line": self.line()}))
         owned = fleet.owned(target, job=self.ctx.job.id, clone=task)
         await self._recorded(owned)
         self.ctx.emit("join", owned.identity, self.key)
@@ -630,7 +633,7 @@ class Making:
         owned = target.owned if target is not None else None
         assert target is not None and owned is not None
         if not target.identity:
-            raise Failed(said(NO_UUID, {"vm": target.said, "line": self.line()}))
+            raise Failed(self.again(NO_UUID, {"vm": target.said, "line": self.line()}))
         report.say(self.ctx, self.key, "vm", f"{target.said} was left in its first form by a run that was lost", "")
         await self._recorded(owned)
         self.owned, self.created = owned, True

@@ -46,7 +46,8 @@ never written, until F28.
 8. The record written where it changes (record_joined's record.write, under its Owned), else nothing is sent; then
    the alias, where claude_ssh_config is on.
 
-A step that fails fails its VM alone, and the others go on; a route that cannot be used stops the run (routes.Unusable).
+A step that fails fails its VM alone, and the others go on, a route that cannot be used (routes.Unusable) among them:
+the others fail with it where the route kept a forward's stop (Route.stopped), which every later targets raises again.
 Before the machines are reached side by side, the hop's shared connection is made sure of again (Route.ready). The
 interpreter and sudo are named by their paths in what layer 1 generates and in what layer 2 runs (`SUDO`); nothing here
 passes an option that could change them, nor a test's connection.
@@ -134,7 +135,10 @@ CLOUD_INIT_FAILED = (
     " it says why. Building it again is the sure way past a failure that will not repeat (a mirror, a corrupted"
     " download): {destroy}, then "
 )
-CLOUD_INIT_REPAIR = ". Or repair it by hand, then run {line} with --set {wait}=false."
+CLOUD_INIT_REPAIR = (
+    ". Or repair it by hand, then run {line}. Give that run --set {wait}=false, which leaves out the wait for"
+    " cloud-init."
+)
 CLOUD_INIT = CLOUD_INIT_FAILED + "{provision} and {line}" + CLOUD_INIT_REPAIR
 CLOUD_INIT_AGAIN = CLOUD_INIT_FAILED + "{line}" + CLOUD_INIT_REPAIR
 LEFT = "left stopped"
@@ -350,6 +354,7 @@ class Configuring:
     home: str = ""
     workspace: str = ""
     late: str = ""
+    key_removed: bool = False
     sudo_password: remote.Password | None = None
 
     @property
@@ -388,8 +393,16 @@ class Configuring:
         return {**settings_of(self.host, self.target), **dict.fromkeys(FOLLOWS, self.plan.follows)}
 
     def line(self) -> Line:
-        """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known."""
-        return claims.rerun("deploy", self.plan.asked or {"only": STAGE}, self.host.host_flag, names=[self.name])
+        """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known, and
+        with no --remove-key once that key was taken off (key_removed): step 4 refuses a key no line holds."""
+        asked = {**(self.plan.asked or {"only": STAGE})}
+        if self.key_removed:
+            asked.pop("remove_key", None)
+        return claims.rerun("deploy", asked, self.host.host_flag, names=[self.name])
+
+    def again(self, sentence: str, fields: Mapping[str, object]) -> str:
+        """sentence filled, which names line(), with the --set values that line leaves out (claims.given_again)."""
+        return claims.given_again(said(sentence, fields), self.plan.asked or {})
 
     @property
     def provisions(self) -> bool:
@@ -443,9 +456,6 @@ class Configuring:
     async def _run(self) -> None:
         try:
             await self._configure()
-        except routes.Unusable:
-            # The route cannot be used: the run's stop, never one VM's.
-            raise
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
         except (layer1.Refused, keys.Refused) as refused:
@@ -466,14 +476,14 @@ class Configuring:
         self.stage = found.stage if found is not None else ""
         if found is None or not found.provisioned or found.stage == "cloning":
             filled = {"name": self.name, "provision": self.provision_line(), "line": self.line()}
-            raise Failed(said(NOT_PROVISIONED, filled))
+            raise Failed(self.again(NOT_PROVISIONED, filled))
         if target.runs_unread:
-            raise Failed(said(RUNS_UNREAD, {"name": self.name, "why": target.runs_unread, "line": self.line()}))
+            raise Failed(self.again(RUNS_UNREAD, {"name": self.name, "why": target.runs_unread, "line": self.line()}))
         if not target.running and not self.plan.start:
             start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
             filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
             left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
-            report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
+            report.say(self.ctx, self.key, "vm", self.again(LEFT_STOPPED, filled), left)
             self.ended_as = LEFT
             return
         # Before anything connects to it: its key filed under its identity, which the route's Target is checked
@@ -618,6 +628,7 @@ class Configuring:
         )
         noun = "line" if removed.lines == 1 else "lines"
         filled = {"name": self.name, "fingerprint": removed.fingerprint, "lines": removed.lines, "noun": noun}
+        self.key_removed = True
         report.say(self.ctx, self.key, "configure", KEY_TAKEN_OFF.format(**filled), "")
         self.step("key", "done")
 
@@ -673,7 +684,7 @@ class Configuring:
         if counts.unreachable:
             return UNREACHABLE.format(name=self.name, message=message or _last(ended.said))
         if task == CLOUD_INIT_TASK:
-            return said(
+            return self.again(
                 CLOUD_INIT_AGAIN if self.provisions else CLOUD_INIT,
                 {
                     "name": self.name,
@@ -688,7 +699,7 @@ class Configuring:
         if ended.status != 0:
             return ENDED.format(name=self.name, status=ended.status, said=_last(ended.said))
         if not counts.recap:
-            return said(NO_RECAP, {"name": self.name, "line": self.line()})
+            return self.again(NO_RECAP, {"name": self.name, "line": self.line()})
         return ""
 
     # ------------------------------------------------------------ step 6: layer 2 ----

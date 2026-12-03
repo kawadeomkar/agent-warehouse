@@ -607,7 +607,8 @@ after `targets` but in a first use's known-hosts file (`connections.first_use`),
 another takes it again from `targets`. Only
 a Proxmox VM takes the hop. Before anything connects, each machine's own `ssh` is asked with its whole line and no
 configuration file which proxy it takes, and any other than the route's is refused (`held`): every machine first, then
-the hop's login, then the forward. Where any takes the hop, its login is made, once a run, then one forward of its own
+the hop's login, then the forward. Where any takes the hop, its login is made, once a run (one that fails is kept as the run's stop, as a forward's
+verdict is), then one forward of its own
 to the first of them by name (`Connections.forward`): a host that refuses to forward there, or an `ssh` that cannot use
 it as a hop, stops the run, its sentence naming the account `host.yml`'s `jump` gives, and every later `targets` of the
 run raises it again, as does one that waited on that forward, so a step that caught it for one machine, or reaches its
@@ -649,7 +650,8 @@ see is the runner's to refuse.
 **A VM made: `create.py`, and `deploy`'s handler: `deploy.py`.** `aw deploy --only provision` makes or resumes each VM
 named, the default VM where none is (`vm_default_name`), side by side, under each VM's lock (C7's `machines`), each VM
 the body of a run over several machines (`runs/fleet_run.py`'s `each`, 16.8), at most `run_forks` at once
-(`fleet.forks`): a VM that fails fails alone, the others go on, and the run exits 2 while any failed; `aw
+(`fleet.forks`): a VM that fails fails alone, the others go on, and the run exits 2 while any failed; one that
+begins once the route kept a stop (`Route.stopped`) fails at once, before its clone; `aw
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
 it names no machine; `--only configure` is `configure.py`'s (below), `--only ssh-config` `aliases.py`'s (below: under
 the fleet's lock where it names no VM, each VM's where it does), and a bare `deploy` the whole chain (below); `--check`
@@ -807,7 +809,8 @@ VM cut in a later link gets an end that agrees with the run's. A refusal of anot
 `machine_claims: refuse` at provision or configure offers the run's own line with `--take-over` (`claims.again` over
 the run's values), a bare deploy for a bare deploy, and a failure's line to run again is the run's own too, with no
 `--take-over` (`claims.rerun`: `NO_UUID`, `CHANGED`, `NO_RECAP`, `RUNS_UNREAD`, and `CLOUD_INIT`, whose bare deploy
-needs no provision line before it, `CLOUD_INIT_AGAIN`); the window is `code`'s, which reads another computer's line only on
+needs no provision line before it, `CLOUD_INIT_AGAIN`), with no `--remove-key` once that key was taken off, and a
+sentence after it naming the `--set` values it leaves out (`claims.given_again`); the window is `code`'s, which reads another computer's line only on
 a VM that runs, so a VM left stopped is said with `aw deploy <name> --start`, never `aw code <name> --take-over`, which
 cannot open it. A stop ends the chain at the link it reached, exiting 130; a VM failed at any link exits 2;
 a refusal before anything was sent exits 1. `tests/unit/test_aw_deploy.py` holds it: each `--only` form running its
@@ -1051,7 +1054,8 @@ of that machine's work:
   sent. **The alias** then, where `claude_ssh_config` is on (`aliases.one`, under `Rules.of` for the names given): a VM
   it was not written for fails, naming why.
 
-A step that fails fails its VM alone, and the run exits 2; a route that cannot be used stops it. The interpreter and
+A step that fails fails its VM alone, and the run exits 2, a route that cannot be used (`routes.Unusable`) among
+them: the others fail with it where the route kept a forward's or the hop login's stop (`Route.stopped`). The interpreter and
 `sudo` are named by their paths in what layer 1 generates, and nothing here passes an option that could change them,
 nor a test's connection. `tests/unit/test_aw_configure.py` holds it against the fake and the stand-in machines, each VM
 made first by `--only provision`: a stopped VM left and never reached, a VM with no key filed refused before any

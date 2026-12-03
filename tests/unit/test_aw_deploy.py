@@ -288,6 +288,33 @@ def test_the_finish_ends_a_vm_again_with_what_its_taken_back_end_said(monkeypatc
     assert status == EXITS["done"] and ends[-1] == ("id-delta", "left stopped", {"outcome": "succeeded"}), ends
 
 
+def test_the_finish_says_a_vm_s_last_end_where_two_links_ended_it_before_a_later_one_began_it(monkeypatch) -> None:
+    """Review 259's finding 4: provision ends a VM, configure ends it again, the window takes that end back, and the
+    finish says the last end, never the first."""
+    Links(monkeypatch)
+
+    async def provisioned(ctx, host, names, plan, *, route=None):
+        ctx.emit("stage", "id-delta", create.STAGE, name="delta")
+        ctx.emit("end", "id-delta", create.PROVISIONED, outcome="succeeded")
+        return {"delta": create.PROVISIONED}
+
+    async def configured(ctx, host, names, plan, *, route=None):
+        ctx.emit("stage", "id-delta", configure.STAGE)
+        ctx.emit("end", "id-delta", "configured, finished", outcome="succeeded")
+        return (_ended("delta"),)
+
+    async def window(ctx, host, asked, *, in_deploy, route):
+        ctx.emit("stage", "id-delta", code.STAGE)
+        return True
+
+    monkeypatch.setattr(create, "provisioned", provisioned)
+    monkeypatch.setattr(configure, "configure", configured)
+    monkeypatch.setattr(code, "window", window)
+    status, run = _walk(None, ("delta",))
+    ends = [(machine, text) for kind, machine, text, _ in run.events if kind == "end"]
+    assert status == EXITS["done"] and ends[-1] == ("id-delta", "configured, finished"), ends
+
+
 def test_a_vm_whose_configure_failed_after_tailscale_s_late_failure_keeps_its_own_end(monkeypatch) -> None:
     """Review 251's finding 8: Tailscale's late sentence is raised at the finish only for a VM whose configure went
     well; one that failed after it keeps the end that says why."""
@@ -322,6 +349,36 @@ def test_a_line_that_says_to_run_again_is_the_run_s_own(asked, provisions, confi
     for found, want in ((making.line(), provisions), (configuring.line(), configures)):
         assert printer.line(found.verb, found.values, refused=False, host_flag=found.host_flag) == want
     assert configuring.provisions is (provisions == "aw deploy delta")
+    # Review 259's finding 8: the --set values the line leaves out are named after it.
+    sentence = configuring.again(configure.NO_RECAP, {"name": "delta", "line": configuring.line()})
+    assert sentence.endswith("give them again (vm_cores).") is ("set" in asked), sentence
+
+
+# A key's fingerprint as --remove-key takes it.
+FINGERPRINT = "SHA256:" + "A" * 43
+
+
+def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove_key(monkeypatch) -> None:
+    """Review 259's finding 1: before step 4 the line keeps --remove-key; once that key is off, a line that names it
+    again is refused at step 4, so the no-recap and cloud-init sentences name the line without it."""
+    asked = {"names": ["delta"], "only": "configure", "remove_key": FINGERPRINT}
+    host = _host()
+    host.environ, host.tokens, host.password = {}, {}, None
+    target = SimpleNamespace(name="delta", identity="id-delta")
+    plan = configure.Plan(remove_key=FINGERPRINT, asked=asked)
+    configuring = configure.Configuring(Run(), host, None, plan, target, configure.Failures())  # type: ignore[arg-type]
+    before = configuring.line()
+    words = printer.argv(before.verb, before.values, refused=False, host_flag="")
+    assert words[-4:] == ["--only", "configure", "--remove-key", FINGERPRINT], words
+
+    async def remove(*_, **__):
+        return SimpleNamespace(lines=1, fingerprint=FINGERPRINT)
+
+    monkeypatch.setattr(configure.keys, "remove", remove)
+    asyncio.run(configuring._remove_key(None))  # type: ignore[arg-type]
+    ended = SimpleNamespace(counts=SimpleNamespace(unreachable=0, failed=0, recap=0), status=0, said="")
+    said = configuring._failed(ended)  # type: ignore[arg-type]
+    assert "run aw deploy delta --only configure again." in said and "--remove-key" not in said, said
 
 
 def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:
@@ -332,7 +389,9 @@ def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again
     configuring = configure.Configuring(Run(), _host(), None, plan, target, failures)  # type: ignore[arg-type]
     ended = SimpleNamespace(counts=SimpleNamespace(unreachable=0, failed=1, recap=1), status=2, said="")
     said = configuring._failed(ended)  # type: ignore[arg-type]
-    assert "aw destroy delta, then aw deploy delta. Or repair it by hand, then run aw deploy delta with" in said, said
+    # Review 259's finding 7: the setting in a sentence of its own, after the printer's line whole.
+    repair = "Or repair it by hand, then run aw deploy delta. Give that run --set configure_wait_for_cloud_init=false,"
+    assert f"aw destroy delta, then aw deploy delta. {repair}" in said, said
 
 
 def test_the_names_are_read_before_the_template_and_a_refusal_exits_1_with_no_link_run(monkeypatch, capsys) -> None:
