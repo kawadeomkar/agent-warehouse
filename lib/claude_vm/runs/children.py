@@ -34,7 +34,10 @@ error the one pipe its starter reads, the agents' server's descriptor where the 
 and in no registry. A guard, which ends at the end of the pipe
 whose write end its starter alone holds, so that it outlives the starter however that ends (fleet/vault_verb.py's), is
 `start_guard`'s: unmarked, in a session of its own, its standard input that pipe's read end, never a lock, and in no
-registry. Nothing here reads the process table, and nothing is written to a file.
+registry. A read that no run starts, `aw install --newer`'s (cli/newer.py), is `start_read`'s: unmarked, in a session
+of its own, so that a question it asks at the terminal fails at once, its standard input /dev/null, its standard output
+and error each a pipe its caller reads, never a lock, and in no registry; its caller waits for it and ends its tree.
+Nothing here reads the process table, and nothing is written to a file.
 
 Standard library only; asyncio and subprocess are imported inside the functions that start a child.
 """
@@ -489,20 +492,39 @@ def start_guard(argv: Sequence[str], env: Mapping[str, str], end: int) -> subpro
     return _in_a_session(_argv(argv), env, subprocess.DEVNULL, end)
 
 
-def _in_a_session(
-    words: list[str], env: Mapping[str, str], out: int, given: int | None = None, *, pass_fds: tuple[int, ...] = ()
-) -> subprocess.Popen[bytes]:
-    """words started unmarked in a session of their own, standard input given (/dev/null where it is None) and standard
-    output and error out, every signal at its default and no other descriptor open but pass_fds, never a lock's, refused
-    by the lock's name before anything starts: a child meant to outlive its run, a detached run, or a guard."""
+def start_read(argv: Sequence[str], env: Mapping[str, str], cwd: str | os.PathLike[str]) -> subprocess.Popen[bytes]:
+    """argv started in cwd as a read that no run starts (cli/newer.py's), and its process: unmarked, in a session of
+    its own, so that no terminal stops it, hangs it up or reaches it with a Ctrl-C and a question it asks there fails at
+    once, its standard input /dev/null, its standard output and error each a pipe of its own, the signals at their
+    defaults and no other descriptor open, never a lock's; in no registry. Its caller waits for it and ends its tree."""
     import subprocess
 
-    _refuse_locks([*(each for each in (given, out) if each is not None and each >= 0), *pass_fds])
+    return _in_a_session(_argv(argv), env, subprocess.PIPE, err=subprocess.PIPE, cwd=cwd)
+
+
+def _in_a_session(
+    words: list[str],
+    env: Mapping[str, str],
+    out: int,
+    given: int | None = None,
+    *,
+    pass_fds: tuple[int, ...] = (),
+    err: int | None = None,
+    cwd: str | os.PathLike[str] | None = None,
+) -> subprocess.Popen[bytes]:
+    """words started unmarked in cwd in a session of their own, standard input given (/dev/null where it is None),
+    standard output out and standard error err (out where it is None), every signal at its default and no other
+    descriptor open but pass_fds, never a lock's, refused by the lock's name before anything starts: a child meant to
+    outlive its run, a detached run, a guard, or a read."""
+    import subprocess
+
+    _refuse_locks([*(each for each in (given, out, err) if each is not None and each >= 0), *pass_fds])
     return subprocess.Popen(
         words,
+        cwd=cwd,
         stdin=subprocess.DEVNULL if given is None else given,
         stdout=out,
-        stderr=out,
+        stderr=out if err is None else err,
         env=unmarked(env),
         close_fds=True,
         pass_fds=pass_fds,

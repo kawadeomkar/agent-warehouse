@@ -97,6 +97,13 @@ UNSYNCED = (
     " sync it"
 )
 BEFORE_KEPT = "The release before, in {folder}, is kept: {line} goes back to it."
+BEFORE_KEPT_BY = (
+    "The release before, in {folder}, is kept: the installed program, {launcher}, goes back to it with {line}."
+)
+CUT_SHORT = (
+    "The Ctrl-C came after the switch, which stands: uv python upgrade {python} was stopped, and the interpreter stays"
+    " as it was."
+)
 NOTHING_BEFORE = "error: {releases} keeps no whole release older than {named}: there is none to go back to"
 RAISED = "error: this fleet keeps {kept}: going back to {tag} is refused, and {named} stays installed"
 UNREAD = (
@@ -198,7 +205,10 @@ def installed(run: Any, found: str, **values: object) -> int:
     newest release kept older than the one installed. The exit status."""
     first = found == "checkout"
     newer, rollback = _given(values, "newer"), _given(values, "rollback")
+    away = getattr(run, "detached_run", False) is True
     flags = [typed for field, typed in INSTALLED.items() if _given(values, field)]
+    if away and newer:
+        flags.append("--detach")
     if not first and (newer or rollback) and len(flags) > 1:
         return _refused(said(TOGETHER, {"flags": _listed(flags)[0]}))
     again = Line("install", {"from_": "."} if first else {})
@@ -238,7 +248,6 @@ def installed(run: Any, found: str, **values: object) -> int:
         signers = (PROGRAM_ROOT / SIGNERS).read_bytes()
     except OSError as error:
         return _refused(said(NO_SIGNERS, {"file": PROGRAM_ROOT / SIGNERS, "why": error.strerror or error}))
-    away = getattr(run, "detached_run", False) is True
     wanted = str(values.get("version") or "")
     groups = [] if values.get("without") == OPTIONAL else ["--group", OPTIONAL]
 
@@ -249,7 +258,12 @@ def installed(run: Any, found: str, **values: object) -> int:
         status = await _chosen(step)
         if status != EXITS["done"] or rollback:
             return status
-        return await step.upgraded(data)
+        status = await step.upgraded(data)
+        if status != EXITS["cancelled"] or not step.made:
+            return status
+        with contextlib.suppress(OSError):
+            step.say(CUT_SHORT.format(python=MANAGED_PYTHON))
+        return EXITS["done"]
 
     async def _chosen(step: _Steps) -> int:
         from claude_vm.cli import release
@@ -307,7 +321,11 @@ def installed(run: Any, found: str, **values: object) -> int:
         with contextlib.suppress(OSError):
             step.say(f"aw is now {tag}, in {folder}{', kept from before: nothing fetched' if kept_before else ''}.")
             if before is not None and os.path.realpath(data / before) != os.path.realpath(folder):
-                if left is not None and patterns.full("release", left):
+                if left is not None and patterns.full("release", left) and first:
+                    back = as_aw(Line("install", {"version": left}))
+                    shown = {"folder": data / before, "launcher": user.joinpath(*LAUNCHER), "line": back}
+                    step.say(said(BEFORE_KEPT_BY, shown))
+                elif left is not None and patterns.full("release", left):
                     step.say(said(BEFORE_KEPT, {"folder": data / before, "line": Line("install", {"version": left})}))
                 else:
                     step.say(f"The release before, in {data / before}, is kept.")
@@ -364,6 +382,7 @@ def installed(run: Any, found: str, **values: object) -> int:
             return EXITS["cancelled"]
         step.launcher(user, data)
         _switched(data, tag)
+        step.switched()
         return folder, kept, before, named
 
     async def _repaired(step: _Steps, tag: str, folder: Path, groups: list[str]) -> int:
@@ -645,6 +664,12 @@ class _Steps:
 
     def __init__(self, ctx: Context, away: bool, environ: Mapping[str, str]) -> None:
         self.ctx, self.away, self.environ = ctx, away, environ
+        self.made = False
+
+    def switched(self) -> None:
+        """The release is switched to: the run's work is done (Context.done), whatever cuts step 6 short."""
+        self.made = True
+        self.ctx.done(EXITS["done"])
 
     def say(self, text: str, err: bool = False) -> None:
         _said(self.ctx, text.encode(), None if self.away else (sys.stderr if err else sys.stdout))

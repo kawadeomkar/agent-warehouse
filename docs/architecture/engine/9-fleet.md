@@ -527,8 +527,8 @@ confirmation is the verb's own, not `engine/confirm.py`'s. `tests/unit/test_aw_h
 
 **The person's editor: `editor.py`.** `command()` is the editor's words, `VISUAL`'s, else `EDITOR`'s, split as a shell
 splits them, else `vi`; `edited(path, words)` runs it on one file in the foreground at the person's terminal and reads
-the file back once it ends with exit 0, as UTF-8 text. It is the one child a verb that is no run starts (`settings edit`
-and `vault`), started while no lock is held, every descriptor but its standard streams closed (`STARTERS` in
+the file back once it ends with exit 0, as UTF-8 text. It is a child a verb that is no run starts (`settings edit`
+and `vault`), as `aw mcp`'s and `aw install --newer`'s are, the one in the foreground at the person's terminal, started while no lock is held, every descriptor but its standard streams closed (`STARTERS` in
 `tests/unit/test_aw_children.py`). While it runs, a Ctrl-C and a Ctrl-\ are the editor's alone (`vi` takes Ctrl-C as a
 key), so the program ignores them from before it starts the editor until the editor has ended: ignored only once the
 start had returned, a Ctrl-C in the editor's first instant would be the program's own. Since an ignored signal stays

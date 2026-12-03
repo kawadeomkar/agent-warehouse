@@ -238,9 +238,12 @@ launcher or a dangling link among them, is left and said), and last `current` is
 beside it, so that a run killed at any step before leaves the release before running, and a run cancelled at any step
 before (a Ctrl-C during a kept release's check, or while an older release is asked what it reads, among them: the
 cancel is read again just before the launcher and the switch) ends `cancelled`, nothing switched; a sentence that
-cannot be printed after the switch fails nothing. The release before is kept, and the run names it with the line that
-goes back to it, `aw install --version` of its tag, the printer's; nothing removes a release's folder yet, which the
-run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
+cannot be printed after the switch fails nothing. The switch is what the run is for (`Context.done`, 16.8): a Ctrl-C
+after it, during step 6 below among them, stops what is left and the run ends `done`, the release installed, saying in
+one sentence that `uv python upgrade` was stopped and the interpreter is as it was. The release before is kept, and the
+run names it with the line that goes back to it, `aw install --version` of its tag, the printer's; after a first
+install, `--from`'s, the line is the installed program's (`aw` its first word) and the sentence names that program's
+launcher, since the clone's refuses `--version`; nothing removes a release's folder yet, which the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
 `PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a release brought. The
 trust in a release tree's `.git/config` rests on git having written it: this run's own `git clone`, and for a first
 install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
@@ -264,11 +267,14 @@ nothing synced again (X20a). It waits for no run, since an upgrade changes no ru
 removes a patch (`uv python uninstall`), now or as a later pruning: a run reads its patch's standard library for its
 life (16.8), and every checkout and the installed program of the account stand on uv's one folder, which no fleet's lock
 covers; the person removes an old patch with `uv python uninstall 3.14.<n>` when nothing runs. **`--newer`** changes
-nothing and takes no other option of the installed program's. It is answered before any run (`cli/newer.py`): no lock,
-no job and no log, so it answers while a run holds the fleet; its three children (`git ls-remote`, `uv python find` and
-`uv python list`) are started there, as `aw mcp`'s are, with no job's marker, each in a process group of its own on
-`/dev/null`, waited for within `release.py`'s 60 s and ended with their group at a Ctrl-C, which exits 130 (`STARTERS`
-in `tests/unit/test_aw_children.py`). It says one line of the newest release among the repository's
+nothing and takes no other option of the installed program's, nor `--detach`: a read has nothing to detach, and the
+pair is refused as the others are. It is answered before any run (`cli/newer.py`): no lock, no job and no log, so it
+answers while a run holds the fleet; its three children (`git ls-remote`, `uv python find` and `uv python list`) are
+started by `children.start_read` (16.8), unmarked, each in a session of its own on `/dev/null` with the signals at their
+defaults, so that a question one asks at the terminal fails at once in its own words; each is waited for within
+`release.py`'s 60 s, and its tree ended where it does not end in time, at a Ctrl-C, which exits 130, and at a SIGTERM, a
+SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, as a run does
+(`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
 tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
 there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
 which need no network: the installed version is the listed CPython 3.14 entry whose `path` (read from the working
