@@ -1418,6 +1418,30 @@ CUT = [
 ]
 
 
+class _Typed:
+    """A terminal's reads in turn, then an OSError: a read the end of the run cuts short."""
+
+    def __init__(self, reads: list[bytes]) -> None:
+        self.reads = iter(reads)
+
+    async def typed(self, fd: int) -> bytes:
+        for read in self.reads:
+            return read
+        raise OSError("the terminal has gone")
+
+
+def test_what_was_typed_before_a_raise_is_what_the_questions_end_reads() -> None:
+    """_typed adds each read to the line _line's finally reads, so a raise before it returns leaves that end what was
+    typed, as when the loop was _line's own (review 263)."""
+    got = bytearray()
+    asyncio.run(asking._typed(_Typed([b"ab", b"c\n", b"left"]), 0, got))
+    assert got == b"abc\n"
+    got = bytearray()
+    with pytest.raises(OSError, match="gone"):
+        asyncio.run(asking._typed(_Typed([b"ab", b"c"]), 0, got))
+    assert got == b"abc"
+
+
 @pytest.mark.parametrize(("typed", "keys", "left"), CUT)
 def test_the_menus_keys_are_cut_from_a_read_as_choose_reads_them_one_at_a_time(typed, keys, left) -> None:
     assert choose.split(typed) == (keys, left)

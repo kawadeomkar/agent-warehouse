@@ -33,10 +33,12 @@ from claude_vm.status import engine, hosts, reach
 from claude_vm.status import settings as status_settings
 
 LIB = REPO / "lib" / "claude_vm"
-# The Pythons the lists below were read on, by major and minor, each a column of their counts: another is held to the
-# last. On any Python a place more fails, a place fewer is said (_held_to).
-READ_ON = ((3, 13), (3, 14))
-COLUMN = READ_ON.index(sys.version_info[:2]) if sys.version_info[:2] in READ_ON else len(READ_ON) - 1
+# The Pythons the lists below were read on, to the patch release, each a column of their counts, which a Python of the
+# same major and minor takes and another the last's. On any Python a place more fails; a place fewer fails on the patch
+# release its column was read on and is said on any other (_held_to).
+READ_ON = ((3, 13, 17), (3, 14, 9))
+MINORS = [each[:2] for each in READ_ON]
+COLUMN = MINORS.index(sys.version_info[:2]) if sys.version_info[:2] in MINORS else len(READ_ON) - 1
 HELD = {int(each) for each in proc.HELD}
 JUMP = dis.opmap["JUMP_BACKWARD"]
 
@@ -63,9 +65,9 @@ HARMLESS = {
     ("fleet/vault_verb.py", "_from_file"): (1, 0, CLOSES),
     ("fleet/vaultkey.py", "_read"): (1, 0, CLOSES),
     ("fleet/vaultkey.py", "make_key"): (1, 0, CLOSES + ", a key written in part left as an OSError leaves it"),
-    ("guest/ansible/lookup_plugins/aw_secret.py", "ask"): (1, 0, "its with closes a socket, in a worker a Ctrl-C ends"),
+    ("guest/ansible/lookup_plugins/aw_secret.py", "ask"): (1, 0, "a client socket, closed by the end a Ctrl-C makes"),
     ("guest/export.py", "_made"): (1, 1, "its try catches OSError alone"),
-    ("guest/export.py", "_write"): (1, 0, "a thread of its own (asyncio.to_thread), where no signal's handler runs"),
+    ("guest/export.py", "_write"): (1, 0, "the file object closes with its frame; a failed save keeps what arrived"),
     ("guest/helper/export.py", "summarize"): (2, 2, "the machine's helper, where no handler raises; its file closes"),
     ("guest/states.py", "document"): (1, 1, "its try catches OSError alone"),
     ("mcp/cancels.py", "tee_stdin.<locals>.pump"): (2, 1, "a thread of its own, where no signal's handler runs"),
@@ -151,17 +153,18 @@ def _differs(found: dict, expected: dict) -> str:
     more = {key: found[key] for key in found if found[key] > expected.get(key, 0)}
     fewer = {key: expected[key] for key in expected if found.get(key, 0) < expected[key]}
     held = ".".join(map(str, READ_ON[COLUMN]))
-    read = f"read on {held}" if sys.version_info[:2] in READ_ON else f"held to {held}'s"
+    read = f"read on {held}" if sys.version_info[:3] == READ_ON[COLUMN] else f"held to {held}'s"
     said = f"leaves out {more or 'nothing more'} and covers {fewer or 'all'}"
     return f"Python {sys.version.split()[0]}'s bytecode ({read}) {said}"
 
 
 def _held_to(found: dict, expected: dict) -> None:
     """A place more than expected fails, on any Python: a hole a Python of CI's has that the list does not name. A place
-    fewer is a skip that says so: a Python that covers an edge the lanes' leaves out (a later 3.14) needs no entry,
-    while the lanes' still do."""
+    fewer fails on the patch release its column was read on, where the list is stale (review 263), and is a skip that
+    says so on another: a later patch that covers an edge the lanes' leaves out needs no entry, while the lanes' do."""
     assert all(found[key] <= expected.get(key, 0) for key in found), _differs(found, expected)
     if found != expected:
+        assert sys.version_info[:3] != READ_ON[COLUMN], _differs(found, expected)
         pytest.skip(_differs(found, expected))
 
 
@@ -177,7 +180,7 @@ def test_no_back_edge_out_of_the_exception_table_skips_a_cleanup() -> None:
     """Every place in lib/claude_vm/ where a raise at a loop's back edge would pass a try's handlers or a with's exit by
     is one HARMLESS names, as often as it says: a loop that a cleanup holds is a function of its own (status/reach.py's
     _killed, status/hosts.py's _ran, engine/init.py's _ran_of and the others C56 made). A place gone is taken off the
-    list. A place more fails on any Python; a place fewer is said (_held_to)."""
+    list. A place more fails on any Python; a place fewer fails on the patch release read on (_held_to)."""
     found: Counter[tuple[str, str]] = Counter()
     for path in sorted(LIB.rglob("*.py")):
         name = path.relative_to(LIB).as_posix()
@@ -385,24 +388,88 @@ THREADS = {
 }
 
 
-class _Starts(ast.NodeVisitor):
-    """Each call of Thread, Timer or ThreadPoolExecutor, by the qualified name of the code it is in, and how each code
-    keeps the interrupts off: a call of _held_off given a thread's start, a pool given proc.held as its initializer."""
+class _Read(ast.NodeVisitor):
+    """One walk of a module of lib/claude_vm/. Each call of Thread, Timer or ThreadPoolExecutor, by the qualified name
+    of the code it is in, and how each code keeps the interrupts off: a call of _held_off given a thread's start, a pool
+    given proc.held as its initializer. And each read of a name in wanted, as (module, name, code, how): its module and
+    name through the imports of its code and the codes around it - an alias of a module, a name taken from one - or
+    self's class, the module "" where its prefix is something else; how, "call" where it is called, else the name of
+    the call it is handed to (through functools.partial), else ""."""
 
-    def __init__(self) -> None:
-        self.names: list[str] = []
+    def __init__(self, module: str, wanted: set[str], modules: set[str]) -> None:
+        self.module, self.wanted, self.modules = module, wanted, modules
+        self.scopes: list[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef] = []
         self.found: Counter[str] = Counter()
         self.ways: dict[str, set[str]] = {}
+        self.reads: list[tuple[str, str, str, str]] = []
+        self.taken: list[dict[str, tuple[str, str]]] = [{}]
+        self.handed: dict[int, str] = {}
 
     def _named(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> None:
-        self.names.append(node.name)
+        self.scopes.append(node)
+        self.taken.append({})
         self.generic_visit(node)
-        self.names.pop()
+        self.taken.pop()
+        self.scopes.pop()
 
     visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _named
 
+    def _path(self, parts: list[str]) -> str:
+        """The module of lib/claude_vm/ parts name, a file or a package, or ""."""
+        found = ["/".join(parts) + ".py", "/".join([*parts, "__init__.py"])]
+        return next((each for each in found if each in self.modules), "")
+
+    def _from(self, level: int, dotted: str) -> list[str] | None:
+        """The parts of the package an import names, by level and dotted name, None where it is not lib/claude_vm/'s."""
+        package = self.module.split("/")[:-1]
+        named = dotted.split(".") if dotted else []
+        if level:
+            return None if level - 1 > len(package) else package[: len(package) - level + 1] + named
+        return named[1:] if named[:1] == ["claude_vm"] else None
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        parts = self._from(node.level, node.module or "")
+        if parts is None:
+            return
+        for alias in node.names:
+            module = self._path([*parts, alias.name])
+            self.taken[-1][alias.asname or alias.name] = (module, "") if module else (self._path(parts), alias.name)
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            parts = self._from(0, alias.name)
+            if alias.asname and parts is not None:
+                self.taken[-1][alias.asname] = (self._path(parts), "")
+
+    def _taken(self, name: str) -> tuple[str, str] | None:
+        """What an import of the code or of a code around it binds name to: (a module, "") or (a module, a name)."""
+        return next((each[name] for each in reversed(self.taken) if name in each), None)
+
+    def _read(self, module: str, name: str, node: ast.AST) -> None:
+        code = ".".join(each.name for each in self.scopes)
+        self.reads.append((module, name, code, self.handed.get(id(node), "")))
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if node.id in self.wanted and isinstance(node.ctx, ast.Load):
+            module, name = self._taken(node.id) or (self.module, node.id)
+            if name:
+                self._read(module, name, node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if node.attr in self.wanted:
+            prefix = node.value.id if isinstance(node.value, ast.Name) else ""
+            module, name = self._taken(prefix) or ("", "-")
+            classes = [each.name for each in self.scopes if isinstance(each, ast.ClassDef)]
+            if module and not name:
+                self._read(module, node.attr, node)
+            elif prefix in ("self", "cls") and classes:
+                self._read(self.module, f"{classes[-1]}.{node.attr}", node)
+            else:
+                self._read("", node.attr, node)
+        self.generic_visit(node)
+
     def visit_Call(self, node: ast.Call) -> None:
-        code = ".".join(self.names)
+        code = ".".join(each.name for each in self.scopes)
         called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
         if called in ("Thread", "Timer", "ThreadPoolExecutor"):
             self.found[code] += 1
@@ -411,12 +478,19 @@ class _Starts(ast.NodeVisitor):
             self.ways.setdefault(code, set()).add("hold")
         if any(each.arg == "initializer" and ast.unparse(each.value) == "proc.held" for each in node.keywords):
             self.ways.setdefault(code, set()).add("pool")
+        self.handed[id(node.func)] = "call"
+        handed = self.handed.get(id(node), "") if called == "partial" else called
+        for each in [*node.args, *(keyword.value for keyword in node.keywords)]:
+            self.handed[id(each)] = handed
         self.generic_visit(node)
 
 
-# How each "maker" row of THREADS is reached, by file and code, as often as said: every road ends on a thread that
-# holds the interrupts off from its start - a pool's (its submit, _off_main) or one inside _held_off - or on the new
-# engine's own (route.py's lookup from ssh/connections.py, on asyncio.to_thread). A new road is named here once so.
+# How each "maker" row of THREADS is reached, by file and code, as often as said (reviews 261 and 263): a road is a read
+# of its name however spelt - through the module's own imports, or a method's by any prefix in its own module and in
+# each that names its class - and is a call from code this table names, whose roads go on, or ends handed to a thread
+# that holds the interrupts off from its start (ENDS): a pool's (its submit, _off_main), one inside _held_off, or the
+# new engine's own (asyncio.to_thread: its ladder holds whatever thread a signal is handed to). A new road is named
+# here.
 MADE_ON = {
     ("status/reach.py", "_attempt"): {("status/reach.py", "read"): 3},
     ("status/reach.py", "read"): {("status/engine.py", "Run.probe"): 1},
@@ -437,59 +511,44 @@ MADE_ON = {
         ("status/engine.py", "Run.settle_route"): 1,
     },
     ("status/engine.py", "Run.settle_route"): {("status/engine.py", "Run.reach_each"): 1},
+    ("ssh/connections.py", "Connections._settle"): {("ssh/connections.py", "Connections.route"): 1},
 }
-# What another module calls a module by, beside its own name.
-ALIASES = {"route.py": ("route", "routes")}
-
-
-def _references(tree: ast.AST, spellings: set[str]) -> Counter[str]:
-    """Each read of a name spelt as one of spellings, by the qualified name of the code it is in."""
-    found: Counter[str] = Counter()
-
-    def walk(node: ast.AST, names: tuple[str, ...]) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-                walk(child, (*names, child.name))
-                continue
-            if isinstance(child, ast.Name | ast.Attribute) and ast.unparse(child) in spellings:
-                found[".".join(names)] += 1
-            walk(child, names)
-
-    walk(tree, ())
-    return found
+ENDS = ("submit", "_off_main", "_held_off", "to_thread")
 
 
 def test_every_thread_the_product_starts_is_named_with_how_it_keeps_the_interrupts_off() -> None:
     """A thread started where proc's hold is taken blocks the interrupts from its start, or a Ctrl-C it is handed runs
     its handler inside the hold (proc.py): a new one is named here with how, once that is so; one started inside the
     hold is started through _held_off, a pool's has proc.held for its initializer, and one made on its maker's mask is
-    reached by the roads MADE_ON names alone (review 261)."""
+    reached by the roads MADE_ON names alone, each ending on a thread that holds them off (reviews 261 and 263). Each
+    module is walked once."""
     found: Counter[tuple[str, str]] = Counter()
     ways: dict[tuple[str, str], set[str]] = {}
-    trees = {
-        path.relative_to(LIB).as_posix(): ast.parse(path.read_text(encoding="utf-8")) for path in LIB.rglob("*.py")
-    }
-    for name, tree in sorted(trees.items()):
-        starts = _Starts()
-        starts.visit(tree)
-        found.update({(name, code): count for code, count in starts.found.items()})
-        ways.update({(name, code): way for code, way in starts.ways.items()})
+    reads: list[tuple[str, str, str, str, str]] = []
+    trees = {path.relative_to(LIB).as_posix(): path for path in LIB.rglob("*.py")}
+    wanted, modules = {part for _, code in MADE_ON for part in code.split(".")}, set(trees)
+    for name, path in sorted(trees.items()):
+        read = _Read(name, wanted, modules)
+        read.visit(ast.parse(path.read_text(encoding="utf-8")))
+        found.update({(name, code): count for code, count in read.found.items()})
+        ways.update({(name, code): way for code, way in read.ways.items()})
+        reads += [(name, *each) for each in read.reads]
     assert dict(found) == {key: count for key, (count, _, _) in THREADS.items()}
     unkept = [key for key, (_, how, _) in THREADS.items() if how in ("hold", "pool") and how not in ways.get(key, ())]
     assert unkept == [], unkept
     assert {key for key, (_, how, _) in THREADS.items() if how == "maker"} <= set(MADE_ON)
-    for (where, code), expected in MADE_ON.items():
-        named = code.rsplit(".", 1)[-1]
-        reached: Counter[tuple[str, str]] = Counter()
-        for name, tree in trees.items():
-            if name == where:
-                spellings = {f"self.{named}"} if "." in code else {named}
-            elif "." in code:
-                continue
-            else:
-                spellings = {f"{alias}.{named}" for alias in ALIASES.get(where, (where.rsplit("/", 1)[-1][:-3],))}
-            reached.update({(name, by): count for by, count in _references(tree, spellings).items()})
-        assert dict(reached) == expected, (where, code)
+    reached: dict[tuple[str, str], Counter[tuple[str, str]]] = {key: Counter() for key in MADE_ON}
+    unended = []
+    for (where, code), counted in reached.items():
+        owner, _, method = code.rpartition(".")
+        naming = {where} | {by for by, module, name, _, _ in reads if (module, name) == (where, owner)}
+        for by, module, name, at, how in reads:
+            if (module, name) == (where, code) or (owner and not module and name == method and by in naming):
+                counted[by, at] += 1
+                if not (how == "call" and (by, at) in MADE_ON or how in ENDS):
+                    unended.append((where, code, by, at, how))
+    assert {key: dict(counted) for key, counted in reached.items()} == MADE_ON
+    assert unended == [], unended
 
 
 def test_what_a_child_runs_before_its_exec_for_status_is_one_call_of_signal_s() -> None:
