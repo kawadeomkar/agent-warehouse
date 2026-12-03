@@ -14,7 +14,8 @@ modules REVEALS names read its value. No module of the engine imports a package 
 control/, and the packages a verb needs are the product's own dependencies but those two. And every pytest a test of
 the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its
 own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
-Every HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name.
+An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its class or
+maker is named or imported by name.
 """
 
 from __future__ import annotations
@@ -22,7 +23,10 @@ from __future__ import annotations
 import ast
 import copy
 import dataclasses
+import functools
 import http.server
+import importlib
+import inspect
 import io
 import json
 import logging
@@ -1303,27 +1307,98 @@ def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path
 
 # ---------------------------------------------------------------- a test's HTTP servers ----
 
-# The modules whose classes named ...Server make a server; servers.py makes every one a unit test needs.
-SERVING = ("http.server", "socketserver")
 ONE_WAY = UNIT / "servers.py"
 
 
+def _reached(dotted: str) -> object:
+    """What a dotted name of the standard library stands for; None for any other, which the scan never imports: a
+    module first imported here would keep this test's home and environment for the worker's later tests."""
+    module, _, name = dotted.rpartition(".")
+    if module.split(".")[0] not in sys.stdlib_module_names:
+        return None
+    try:
+        return getattr(importlib.import_module(module), name, None)
+    except ImportError:
+        return None
+
+
+def _looks_up(found: object) -> bool:
+    """Whether it is a server http.server's bind binds, which asks socket.getfqdn, or a function that makes one by
+    default."""
+    if isinstance(found, type):
+        return issubclass(found, http.server.HTTPServer)
+    try:
+        defaults = [parameter.default for parameter in inspect.signature(found).parameters.values()]
+    except (TypeError, ValueError):
+        return False
+    return any(isinstance(default, type) and _looks_up(default) for default in defaults)
+
+
+@functools.cache
+def _serves(dotted: str) -> bool:
+    return _looks_up(_reached(dotted))
+
+
+def _named(node: ast.AST, names: dict[str, str]) -> str | None:
+    """The dotted name a name or attribute stands for, its head an import or importlib.import_module of a constant."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name) and node.id in names:
+        head = names[node.id]
+    elif (
+        isinstance(node, ast.Call)
+        and _dotted(node.func, names) == "importlib.import_module"
+        and [type(arg) for arg in node.args] == [ast.Constant]
+        and isinstance(node.args[0].value, str)
+    ):
+        head = node.args[0].value
+    else:
+        return None
+    return ".".join([head, *reversed(parts)])
+
+
+def _mentions(tree: ast.AST, names: dict[str, str]) -> set[int]:
+    """The nodes of an annotation and of isinstance's or issubclass's classes, which make no server."""
+    roots: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation:
+            roots.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns:
+            roots.append(node.returns)
+        elif isinstance(node, ast.AnnAssign):
+            roots.append(node.annotation)
+        elif isinstance(node, ast.Call) and _dotted(node.func, names) in {"isinstance", "issubclass"}:
+            roots.extend(node.args[1:])
+    return {id(inner) for root in roots for inner in ast.walk(root)}
+
+
 def _servers(source: str) -> list[int]:
-    """The lines where source names a server class of SERVING's, read through its imports."""
+    """The lines where source names, or imports by name, what _looks_up holds."""
     tree = ast.parse(source)
     names = _names(tree)
+    mentions = _mentions(tree, names)
     found = set()
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Name, ast.Attribute)):
-            module, _, name = (_dotted(node, names) or "").rpartition(".")
-            if module in SERVING and name.endswith("Server"):
-                found.add(node.lineno)
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            dotted = [f"{node.module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, (ast.Name, ast.Attribute)) and id(node) not in mentions:
+            dotted = [_named(node, names) or ""]
+        else:
+            continue
+        if any(name and _serves(name) for name in dotted):
+            found.add(node.lineno)
     return sorted(found)
 
 
 def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
     """http.server's own bind asks socket.getfqdn for its address's name, a reverse lookup of 127.0.0.1 that took
-    about 17.5 s a server on macOS's runner (card F46). The fakes a unit test starts as scripts, tests/molecule's, keep
+    about 17.5 s a server on macOS's runner (card F46). The scan refuses the standard library's classes that bind so
+    (http.server.HTTPServer and its subclasses) and its functions that make one by default (wsgiref's make_server),
+    where a module names one or imports one by name, so a class a helper hands on is seen at the helper's import. An
+    annotation and isinstance make no server, and socketserver's own servers look nothing up. No scan sees a name built
+    at run time: getattr or import_module of a variable. The fakes a unit test starts as scripts, tests/molecule's, keep
     their own servers: harness.FAKE_START starts them with getfqdn answering at once, and the Molecule scenarios run
     them in Linux containers."""
     files = [path for path in repo_files("tests/unit", untracked=True) if path.suffix == ".py"]
@@ -1341,7 +1416,15 @@ def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
     [
         ('from http.server import ThreadingHTTPServer\nThreadingHTTPServer(("127.0.0.1", 0), H)', True),
         ("import http.server\nclass S(http.server.HTTPServer):\n    pass", True),
-        ('import socketserver as ss\nss.TCPServer(("127.0.0.1", 0), H)', True),
+        ('from wsgiref.simple_server import WSGIServer\nWSGIServer(("127.0.0.1", 0), H)', True),
+        ('import wsgiref.simple_server as simple\nsimple.make_server("127.0.0.1", 0, app)', True),
+        ("from http.server import ThreadingHTTPServer as ThreadingHTTPServer", True),
+        ('import importlib\nimportlib.import_module("http.server").HTTPServer(("127.0.0.1", 0), H)', True),
+        ('import socketserver as ss\nss.TCPServer(("127.0.0.1", 0), H)', False),
+        ("import http.server\ndef serve(server: http.server.HTTPServer) -> None:\n    pass", False),
+        ("import http.server\ndef serve() -> http.server.HTTPServer:\n    pass", False),
+        ("import http.server\nserver: http.server.HTTPServer", False),
+        ("import http.server\nisinstance(server, http.server.HTTPServer)", False),
         ("from http.server import BaseHTTPRequestHandler\nclass H(BaseHTTPRequestHandler):\n    pass", False),
         ('from servers import ThreadingServer\nThreadingServer(("127.0.0.1", 0), H)', False),
         ('NAME = "http.server.HTTPServer"', False),
