@@ -25,8 +25,9 @@ REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "lib"
 AW = REPO / "tools" / "aw"
 
-# The new engine's subpackages of lib/claude_vm/, and secret.py beside them.
+# The new engine's subpackages of lib/claude_vm/, and secret.py beside them; tui/typed.py is its own in today's tui.
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
+NEW_FILES = ("secret.py", "tui/typed.py")
 NEW_MODULES = (*NEW, "secret")
 
 # What the new engine imports of today's lib/claude_vm/: a module by its dotted name under claude_vm, or a package
@@ -116,7 +117,7 @@ NAMES_NEW = re.compile(
 def _is_new(path: Path) -> bool:
     rel = path.relative_to(REPO)
     if rel.parts[:2] == ("lib", "claude_vm") and len(rel.parts) > 2:
-        return rel.parts[2] in NEW or rel.parts[2] == "secret.py"
+        return rel.parts[2] in NEW or "/".join(rel.parts[2:]) in NEW_FILES
     # tools/comments, the comment rule's check, is the new engine's too: it names the new engine's files.
     return str(rel).startswith("tools/aw") or str(rel) == "tools/comments"
 

@@ -2056,20 +2056,28 @@ def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, ended, 
 def test_a_watch_whose_look_failed_still_wakes_the_loop_every_poll(monkeypatch) -> None:
     """Review 247's low 5: a run's question hears a Ctrl-C due as the loop's wait begins at the loop's next wake, the
     watch's every ASKING_POLL; a look that failed ended the watch, and with it that bound. It is said once and not
-    made again, and the watch goes on waking the loop till the run ends it."""
+    made again, and the watch goes on sleeping ASKING_POLL at a time, each wake counted (review 253's 2)."""
     looks: list[object] = []
+    polls: list[float] = []
+    real_sleep = asyncio.sleep
 
     def failing(job: object) -> list:
         looks.append(job)
         raise OSError("no process table")
 
+    async def sleeping(delay: float, *args: object) -> object:
+        if delay == attached.ASKING_POLL:
+            polls.append(delay)
+        return await real_sleep(delay, *args)
+
     monkeypatch.setattr(attached.children, "asking", failing)
     monkeypatch.setattr(attached, "ASKING_POLL", 0.01)
+    monkeypatch.setattr(asyncio, "sleep", sleeping)
     ladder = types.SimpleNamespace(job="the job", asked=set(), blind=[])
 
     async def watched() -> bool:
         watching = asyncio.ensure_future(attached._Ladder.watch(ladder))
-        await asyncio.sleep(0.1)
+        await real_sleep(0.1)
         ended = watching.done()
         watching.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -2077,7 +2085,7 @@ def test_a_watch_whose_look_failed_still_wakes_the_loop_every_poll(monkeypatch) 
         return ended
 
     assert asyncio.run(watched()) is False
-    assert looks == ["the job"]
+    assert looks == ["the job"] and len(polls) >= 4, polls
     assert ladder.blind == ["a child stopped at the terminal could not be looked for: no process table"]
 
 
