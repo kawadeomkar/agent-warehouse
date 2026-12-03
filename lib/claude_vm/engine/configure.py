@@ -150,11 +150,6 @@ LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
 ENDED = "{name}: layer 1 ended with exit status {status} before any task failed: {said}"
-LEFT_ENDED = "What its child had started and left running on this computer was ended."
-LEFT_RUNNING = (
-    "Something its child started may still run on this computer: it held layer 1's events once the child had ended,"
-    " and this system shows no process's environment, where the child's mark is, so it was not found to be ended."
-)
 NO_RECAP = (
     "{name}: layer 1 ended well but no event of the product's own callback was heard, so what it did is not known: a"
     " callback plugin named aw_events beside the play or in a role was loaded in its place. Remove it, then run {line}"
@@ -689,16 +684,7 @@ class Configuring:
         return bool(counts.unreachable or counts.failed or self.key in self.failures.found)
 
     def _failed(self, ended: layer1.Ended) -> str:
-        """Why layer 1's run failed the VM, in this engine's words, or "" where it went well; with what its child left
-        behind: ended (layer1.Ended's left), or something that may still run on this computer (its running)."""
-        why = self._why(ended)
-        if why and ended.running:
-            return f"{why} {LEFT_RUNNING}"
-        if why and ended.left:
-            return f"{why} {LEFT_ENDED}"
-        return why
-
-    def _why(self, ended: layer1.Ended) -> str:
+        """Why layer 1's run failed the VM, in this engine's words, or "" where it went well."""
         counts = ended.counts
         task, message = self.failures.found.get(self.key, ("", ""))
         message = one_line(message.replace(self.key, self.name), 600) if message else ""

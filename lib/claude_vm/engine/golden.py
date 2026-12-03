@@ -661,7 +661,7 @@ async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, 
     if route is None:
         raise Failed("no route reaches the build VM")
     [reached] = await route.targets([machine])
-    first = route.first_use(reached)
+    first = await route.first_use(reached)
     env = dict(host.environ)
     end = time.monotonic() + SSHD
     while True:
