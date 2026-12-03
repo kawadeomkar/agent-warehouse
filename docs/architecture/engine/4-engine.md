@@ -177,11 +177,14 @@ minutes from its record's stamp, or gives itself up, deletes its build VM and sa
 two to three minutes on the homelab ([§4.14](../lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone)),
 so 25 leaves room for a slow archive many times over, and the last 5 cover the give-up's own stop (2 minutes) and
 deletion; another run that takes a build VM past 30 minutes for left over, and stops it, never cuts a bake short. Then
-the base is cloned in full into the pool, named `<label>-build-<key>`, its notes one line naming
-the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it, and every reader of the pool leaves it out (16.5's `image_vm`); its first write is the build's record
+the base is cloned in full, under the host's `template` section, shared, into the pool,
+named `<label>-build-<key>`, its notes one line naming
+the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; every reader of the pool leaves it out (16.5's `image_vm`) from its first record to its golden's, and in the moments
+before and after, when one may name it, still no command reaches it, since the fleet gives an address only to a VM it owns; its first write is the build's record
 (`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
 golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
-generalise play on it over the run's route, its host key taken into the run's scratch file alone; then it is shut down,
+generalise play on it over the run's route, its host key taken into the run's scratch file alone, and each event
+that names it the run's own, of no machine (`Job.apart`), so that the deploy's summary counts its own VMs; then it is shut down,
 what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
 read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
@@ -664,7 +667,7 @@ with no key in `vm_ssh_public_keys` and no console password in the vault (`vm_pa
 (`template.compare`): only one it may clone from is cloned from, any other said with why, and none with no cloud-init
 drive, which a VM's user and keys reach it by (its configuration read once, as today's custom template check reads it;
 the comparison does not hold it). With golden images on, each clone asks `golden.select` under the shared template
-section for a golden of its key (`Making._chosen`), which passes the same cloud-init check; the base is judged again
+section for a golden of its key (`Making._chosen`), which passes the same cloud-init check (one that does not is left, and another built in its place); the base is judged again
 all the same, and is what is cloned where no golden is of the key, its disk is too small for one, an image option
 holds a secret or the goldens cannot be read, each said. A VM cloned from a golden is configured in full, as any new
 VM: its options are the image's, since its key and its configure are made from the same settings. Then for each VM, each step an event of the run and each safe to run again:
@@ -812,7 +815,8 @@ listener of the job's: `left stopped`, `configured, finished`). Last, once every
 golden template (`_golden`, once a run): the one the run's configured new VMs want built (`golden.wanted`, `golden.build`), or,
 where none is wanted, what a cut build left deleted (`golden.leftovers`), and the goldens past their age collected
 (`golden.collect`), whether golden images are on or off. The run's exit status is given before it (`ctx.done`, 16.8), so a
-Ctrl-C there stops the link alone and its failure is a line, never the run's outcome. Its stage is declared only where
+Ctrl-C, a closed window or a detached run's limit there stops the link alone, and its failure is a line, never the run's
+outcome. Its stage is declared only where
 golden images are on (`declared`), and a build that makes no golden ends its stage skipped. No `--only` form runs it. The sign-ins are `login.queue`'s own queue, one VM at a
 time, which emits no end: the finish ends them. A VM's end is taken back when its next stage begins (`runs/job.py`, 16.8), so a
 VM cut in a later link gets an end that agrees with the run's. A refusal of another computer's line under
@@ -849,7 +853,8 @@ with three parts replaced, so every refusal of a configure is the configure's ow
 (`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
 is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
 steps; a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
-counts none. It files no host key itself: a VM whose key was never filed is said as one whose provision is not finished,
+counts none. It files no VM's host key: the host's own, over the hop's login and the template's root SSH, is taken at first use
+into the person's `known_hosts`, as a real run takes it (`ssh/runner.py`). A VM whose key was never filed is said as one whose provision is not finished,
 or refused as a configure refuses it. `tests/unit/test_aw_dry_run.py` holds it: a new name said and no link run, a
 refusal of the whole run, each refusal of one VM, layer 2's differences on a stand-in with no Claude login, and, against
 the fake, a drifted file said with its diff and with no declared secret, the machine, the fake, the fleet folder and

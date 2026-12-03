@@ -21,6 +21,7 @@ import ast
 import asyncio
 import contextlib
 import dataclasses
+import json
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -28,9 +29,10 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
+from aw_machine import machine, target
 from harness import ENGINE_POOL, REPO, _pve, _pve_requests, engine_grant, engine_token, fake_fleet
 from pki import proxmox_pki
-from test_aw_deploy import Links
+from test_aw_deploy import Links, _ended
 from test_aw_deploy import Run as ChainRun
 
 from claude_vm import proxmox
@@ -38,12 +40,15 @@ from claude_vm.engine import configure, create, deploy, fleet, golden
 from claude_vm.engine import record as engine_record
 from claude_vm.fleet import overrides, paths
 from claude_vm.fleet.overrides import Value
-from claude_vm.guest import image, system, wiring
+from claude_vm.guest import events, image, layer1, system, wiring
 from claude_vm.pve import ownership, pin, privileges
 from claude_vm.pve import record as block
 from claude_vm.pve import template as judging
 from claude_vm.pve.client import FILE, Changed, Locked, Proxmox, TaskFailed, TaskTimedOut, Token
+from claude_vm.runs import job as jobs
+from claude_vm.runs import locks, model, rundir, stages
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 EACH_WORKER = {"pki"}
 JOB = "2026112812000001"
@@ -70,6 +75,7 @@ class Lab:
     base: str
     directory: Path
     host: SimpleNamespace
+    sections: list[tuple[str, bool, int, int]] = dataclasses.field(default_factory=list)
 
     def asked(self) -> list[dict]:
         return [entry for entry in _pve_requests(self.directory) if entry["agent"] == pin.USER_AGENT]
@@ -89,6 +95,15 @@ class Lab:
 
     def named(self, *prefixes: str) -> list[dict]:
         return [vm for vm in self.vms().values() if str(vm.get("name", "")).startswith(prefixes)]
+
+    @contextlib.asynccontextmanager
+    async def section(self, ctx, name: str, *, shared: bool = False):
+        def cloned() -> int:
+            return len([path for _, path in self.writes() if path.endswith("/clone")])
+
+        before = cloned()
+        yield
+        self.sections.append((name, shared, before, cloned()))
 
     def plant(self, vmid: int, name: str, notes: str | dict = "", *, template: bool = False, **config: str) -> str:
         """A clone of the template at vmid, a member of the pool, its notes notes or the record of notes' fields (its
@@ -112,8 +127,9 @@ def where(home) -> paths.Home:
 
 
 @pytest.fixture
-def lab(tmp_path, pki, where):
-    """The fake, the template and alpha the pool's members, with what init grants beside the role on the pool."""
+def lab(tmp_path, pki, where, monkeypatch):
+    """The fake, the template and alpha the pool's members, with what init grants beside the role on the pool; each
+    section a build takes kept in the Lab's sections: its name, whether shared, and the clones sent before and after."""
     for base in fake_fleet(tmp_path, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
         _pve(base, "PUT", "pools", poolid=ENGINE_POOL, vms="9000,9010")
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
@@ -136,7 +152,9 @@ def lab(tmp_path, pki, where):
                 environ={},
                 host_flag="",
             )
-            yield Lab(base, tmp_path, host)
+            made = Lab(base, tmp_path, host)
+            monkeypatch.setattr(locks, "section", made.section)
+            yield made
 
 
 class _Run:
@@ -232,6 +250,8 @@ def test_the_build_vm_never_carries_the_label_and_no_password_reaches_it(lab, mo
     assert block.parse(ownership.build_notes(JOB)) is None
     noted = [block.parse(call["params"].get("description", "")) for call in lab.asked() if call["method"] == "PUT"]
     assert [fields["kind"] for fields in noted if fields] == ["build", "golden"]
+    # A rebuild of the base, which holds the host's template section alone, waits for the build VM's clone.
+    assert lab.sections == [("template-lab", True, 0, 1)]
 
 
 def test_a_second_vm_of_the_key_clones_the_golden_and_nothing_is_built(lab, monkeypatch) -> None:
@@ -812,9 +832,10 @@ class _Chain(ChainRun):
     shield = _Run.shield
 
 
-def _deploy(lab: Lab, monkeypatch, name: str, bake=None) -> tuple[int, _Chain, list[int]]:
+def _deploy(lab: Lab, monkeypatch, name: str, bake=None, configures=None) -> tuple[int, _Chain, list[int]]:
     """A bare deploy of name over the fake, each link a stand-in but the template its clone takes (create.py's) and the
-    last, its golden's bake a stand-in: the exit status, the run, and the VMIDs cloned."""
+    last, its golden's bake a stand-in, its configure ending as configures says: the exit status, the run, and the
+    VMIDs cloned."""
     link, run, cloned = deploy._golden, _Chain(), []
     source = judging.Compared("same", "ubuntu-template", 9000, "pve", ENGINE_POOL)
 
@@ -822,14 +843,14 @@ def _deploy(lab: Lab, monkeypatch, name: str, bake=None) -> tuple[int, _Chain, l
         for each in names:
             making = create.Making(ctx, host, route, plan, source, each, each, image=DIGEST)
             cloned.append(await making._chosen(source))
-            choices.append(making.choice)
+            choices.extend([making.choice] if making.choice is not None else [])
         return dict.fromkeys(names, create.PROVISIONED)
 
     async def baked(ctx, host, route, machine, key):
         if bake is not None:
             bake(run)
 
-    Links(monkeypatch)
+    Links(monkeypatch, configures=configures)
     monkeypatch.setattr(deploy, "_golden", link)
     monkeypatch.setattr(create, "provisioned", provisioned)
     monkeypatch.setattr(golden, "bake", baked)
@@ -845,6 +866,89 @@ def test_a_second_deploy_clones_the_image_the_first_built(lab, monkeypatch) -> N
     assert (status, cloned) == (0, [image_made["vmid"]]) and len(lab.named(PREFIX)) == 1, run.events
 
 
+def test_a_golden_with_no_cloud_init_drive_is_passed_over_and_another_built_in_its_place(lab, monkeypatch) -> None:
+    """Review 66: a clone takes its user and keys from that drive, so a golden passes the base's own guard."""
+    _deploy(lab, monkeypatch, "alpha-two")
+    [bare] = lab.named(PREFIX)
+    _pve(lab.base, "PUT", f"nodes/pve/qemu/{bare['vmid']}/config", delete="ide2")
+    status, run, cloned = _deploy(lab, monkeypatch, "alpha-three")
+    assert (status, cloned) == (0, [9000]), run.events
+    said = create.NO_DRIVE.format(name=bare["name"])
+    assert any(said in text for kind, _, text, _ in run.events if kind == "report"), run.events
+    [another] = [each for each in lab.named(PREFIX) if each["vmid"] != bare["vmid"]]
+    assert "ide2" in lab.config(another["vmid"])
+
+
+def test_no_golden_is_built_for_a_vm_whose_configure_failed_or_where_the_goldens_cannot_be_read(
+    lab, monkeypatch
+) -> None:
+    failed = {"alpha-two": _ended("alpha-two", "failed")}
+    status, _, cloned = _deploy(lab, monkeypatch, "alpha-two", configures=failed)
+    assert (status, cloned, lab.named(PREFIX)) == (2, [9000], [])
+
+    def unread(*given, **more):
+        raise fleet.Refused("the pool could not be read")
+
+    monkeypatch.setattr(golden, "select", unread)
+    status, run, cloned = _deploy(lab, monkeypatch, "alpha-two")
+    assert (status, cloned, lab.named(PREFIX)) == (0, [9000], []), run.events
+    said = create.UNCHOSEN.format(name="alpha-two", why="the pool could not be read")
+    assert [text for kind, _, text, _ in run.events if kind == "report" and text == said], run.events
+
+
+def test_a_bake_s_events_are_the_run_s_and_add_no_machine_to_the_deploy_s_summary(where, tmp_path, monkeypatch) -> None:
+    """Review 271, 2: the real bake, its connection, its plays and Claude Code's install stand-ins, heard by the live
+    view's model, which refuses a step its stage does not declare. A failing task of the scrub is still why it fails."""
+    build = target(machine(tmp_path / "machines", "build"))
+    job = jobs.create(paths.jobs_dir(where), "deploy", "deploy alpha", "pve", [], {"kind": "terminal"}, True)
+    rundir.make(job)
+    seen = model.Run(stages.DEPLOY, 0.0)
+    job.listen(lambda event: seen.feed(event, event.time))
+
+    class Install:
+        name, part = "claude-install", "claude_code"
+
+        async def probe(self, ctx):
+            return None
+
+        async def apply(self, ctx, state):
+            return True
+
+    class Route:
+        async def targets(self, found):
+            return [build]
+
+        async def first_use(self, reached):
+            return reached
+
+    async def reached(*given, **more):
+        return runner.Done(0, (), "")
+
+    async def played(job, at, play, variables_file=None, *, name, **more):
+        scrubs = play == image.GENERALIZE
+        task = {"event": "failed" if scrubs else "task", "task": "Scrub", "msg": "a login is left"}
+        events.Heard(job, at.identity, name).hand(json.dumps(task))
+        return layer1.Ended(2 if scrubs else 0, "", events.Counts(int(scrubs), 0, 1, True))
+
+    monkeypatch.setattr(runner, "run", reached)
+    monkeypatch.setattr(layer1, "run", played)
+    steps = SimpleNamespace(play=system.PLAY, tags=("image",), layer2=(Install(),))
+    monkeypatch.setattr(image, "build_steps", lambda: steps)
+    values = overrides.resolve(where, None, overrides.run_values((), secrets=()))
+    host = SimpleNamespace(values=dict(values), secrets={}, tokens={}, password=None, environ={}, host_flag="")
+    ctx = SimpleNamespace(job=job, cancelled=threading.Event())
+    vm = SimpleNamespace(name="agent-warehouse-build-dddddddddddd", identity=build.identity)
+    try:
+        job.emit("stage", "agent-warehouse-00000000-0000-4000-8000-00000000000a", "provision", name="alpha")
+        job.emit("stage", None, deploy.GOLDEN)
+        with pytest.raises(golden.Failed, match="Scrub: a login is left"):
+            asyncio.run(golden.bake(ctx, host, Route(), vm, DIGEST))  # type: ignore[arg-type]
+    finally:
+        rundir.remove(job)
+        jobs.drop(job)
+    assert [seen.name(each) for each in seen.machines] == ["alpha"] and not seen.failures
+
+
 def _fails(run) -> None:
     raise golden.Failed("its install did not go well")
 
@@ -854,7 +958,17 @@ def _stopped(run) -> None:
     raise asyncio.CancelledError
 
 
-@pytest.mark.parametrize(("bake", "said"), [(_fails, "its install did not go well"), (_stopped, deploy.STOPPED)])
+def _cut(run) -> None:
+    """A Ctrl-C that ends layer 1's child: the bake fails of it, and nothing is cancelled (review 271, 6)."""
+    run.cancelled.set()
+    run.stopping.set()
+    raise golden.Failed("its system layer did not run whole")
+
+
+@pytest.mark.parametrize(
+    ("bake", "said"),
+    [(_fails, "its install did not go well"), (_stopped, golden.STOPPED), (_cut, golden.STOPPED)],
+)
 def test_a_build_that_fails_or_is_stopped_is_one_line_and_never_the_deploy_s_status(
     bake, said, lab, monkeypatch
 ) -> None:
