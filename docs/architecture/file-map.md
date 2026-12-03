@@ -342,8 +342,9 @@ lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, th
                                   mark.py, the pool's mark and the one rule a changing run reads it by;
                                   secrets.py, the vault's closed list of named secrets, each with its scope and kind;
                                   sealed.py, vault.age: the named secrets in one age file, encrypted whole;
-                                  vaultkey.py, the vault's key: made once in a file of this computer's own, found
-                                  in one order; opened.py, a host opened from these files, its client among them, the
+                                  vaultkey.py, the vault's key: made once in a file of this computer's own, or
+                                  printed by the person's command, found in one order, and changed by --rotate;
+                                  opened.py, a host opened from these files, its client among them, the
                                   one way every workflow and status open one
 lib/claude_vm/guest/              inside a machine: the helper, the system layer's inputs, layer 2; layer1.py,
                                   one ansible-playbook for one machine, its configuration, inventory and
