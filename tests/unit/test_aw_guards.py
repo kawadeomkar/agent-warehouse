@@ -79,7 +79,8 @@ REVEALS: dict[str, str] = {
     " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
     " machine said (card F33): never sent on, written or said",
     "lib/claude_vm/guest/signin/github.py": "the one-time code of GitHub's device flow (card F18), read in attend"
-    " alone for the one line that shows it, given to the caller's show or, only where the job is attached and its"
+    " alone for the one line that shows it, given to the caller's show (in a run the agents' server started, written"
+    " on the descriptor it handed, runs/detached.py's handed, card I8) or, only where the job is attached and its"
     " standard input and error are a terminal, written on its standard error, and in _copy alone, written to a"
     " clipboard program's standard input under login_desktop: never in an event, a file, a detached run's text log or"
     " a command's words",

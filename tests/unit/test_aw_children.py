@@ -12,8 +12,8 @@ new engine's code a child process is started only through children.py, the SSH r
 way Python starts one, the standard library's own in platform among them; close_fds is never turned off; no process is
 forked without an exec (a forked child keeps every lock the run holds, since a descriptor that is not inheritable is
 closed only at an exec); pass_fds and set_inheritable(..., True), and every other way to make a descriptor inheritable,
-appear only in children.start; and every module of runs/ that takes a kernel lock is one children.HOLDERS reads, so that
-its locks are refused too.
+appear only in children.start and where HANDING names the agents' server's descriptor for a sign-in's code; and every
+module of runs/ that takes a kernel lock is one children.HOLDERS reads, so that its locks are refused too.
 """
 
 from __future__ import annotations
@@ -1532,15 +1532,24 @@ def _hands_over(text: str) -> list[tuple[int, str]]:
     return found
 
 
-def _in_start(text: str) -> range:
-    """The lines of children.py's own start."""
-    [start] = [
+# Where a descriptor is handed to a child on purpose, by module and function: children.start's pass_fds; and the
+# descriptor the agents' server hands the run it starts for the line with a sign-in's code (card I8), by the server's
+# _child to its starter and by _in_a_session, start_detached's, to the detached run, refused where it is a lock's.
+HANDING = {
+    "lib/claude_vm/runs/children.py": ("start", "_in_a_session"),
+    "lib/claude_vm/cli/mcp_runs.py": ("_child",),
+}
+
+
+def _in_start(text: str, names: tuple[str, ...] = ("start",)) -> set[int]:
+    """The lines of the module-level functions of text named names, each found once."""
+    found = [
         node
         for node in ast.parse(text).body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "start"
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in names
     ]
-    assert start.end_lineno is not None
-    return range(start.lineno, start.end_lineno + 1)
+    assert sorted(node.name for node in found) == sorted(names), names
+    return {line for node in found for line in range(node.lineno, (node.end_lineno or node.lineno) + 1)}
 
 
 def _rel(path: Path) -> str:
@@ -1568,17 +1577,19 @@ def test_no_process_is_forked_without_an_exec() -> None:
     assert found == {}, "a process is forked only to exec at once, as children.start's does"
 
 
-def test_pass_fds_and_set_inheritable_appear_only_in_children_start() -> None:
+def test_pass_fds_and_set_inheritable_appear_only_where_handing_names() -> None:
     found: dict[str, list] = {}
     for path in _code():
         text = path.read_text()
-        allowed = _in_start(text) if _rel(path) == "lib/claude_vm/runs/children.py" else range(0)
+        allowed = _in_start(text, HANDING[_rel(path)]) if _rel(path) in HANDING else set()
         if outside := [where for where in _hands_over(text) if where[0] not in allowed]:
             found[_rel(path)] = outside
-    assert found == {}, "a descriptor is handed to a child on purpose only through children.start's pass_fds"
-    # And there, it is: the scan sees start's own.
-    children_py = REPO / "lib" / "claude_vm" / "runs" / "children.py"
-    assert _hands_over(children_py.read_text())
+    assert found == {}, "a descriptor is handed to a child on purpose only where HANDING names"
+    # And there, it is: the scan sees each function's own.
+    for name, functions in HANDING.items():
+        text = (REPO / name).read_text()
+        for function in functions:
+            assert any(where[0] in _in_start(text, (function,)) for where in _hands_over(text)), (name, function)
 
 
 def test_what_a_forked_child_runs_before_its_exec_is_two_calls_of_signal_s_and_nothing_else() -> None:
