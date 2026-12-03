@@ -312,26 +312,32 @@ def ask(menu, stdin, stdout, color=True):
     termios.tcflush(stdin_fd, termios.TCIFLUSH)
     termios.tcsetattr(stdin_fd, termios.TCSANOW, raw(settings))
     try:
-        chosen = menu["chosen"]
-        shown.draw(chosen)
-        while True:
-            sequence = _keys(stdin_fd)
-            if sequence is None:
-                shown.resized(chosen)
-                continue
-            if sequence == b"":
-                return ""
-            if sequence == interrupt:
-                raise Interrupted
-            what, then = step(menu, chosen, key_of(sequence))
-            if what == "move" and then != chosen:
-                chosen = then
-                shown.draw(chosen)
-            elif what in ("choose", "later"):
-                return then
+        return _answered(menu, stdin_fd, shown, interrupt)
     finally:
         shown.erase()
         termios.tcsetattr(stdin_fd, termios.TCSADRAIN, settings)
+
+
+def _answered(menu, stdin_fd, shown, interrupt):
+    """ask's answer, the menu drawn and its keys read from stdin_fd. A loop of its own, never in ask's try, whose back
+    edge CPython 3.14 can leave outside the try's exception table (tests/unit/test_aw_back_edges.py)."""
+    chosen = menu["chosen"]
+    shown.draw(chosen)
+    while True:
+        sequence = _keys(stdin_fd)
+        if sequence is None:
+            shown.resized(chosen)
+            continue
+        if sequence == b"":
+            return ""
+        if sequence == interrupt:
+            raise Interrupted
+        what, then = step(menu, chosen, key_of(sequence))
+        if what == "move" and then != chosen:
+            chosen = then
+            shown.draw(chosen)
+        elif what in ("choose", "later"):
+            return then
 
 
 async def asked(menu, read, stdin, stdout, color=True, above=""):
@@ -357,33 +363,39 @@ async def asked(menu, read, stdin, stdout, color=True, above=""):
         if above:
             stdout.write(above)
             stdout.flush()
-        chosen = menu["chosen"]
-        shown.draw(chosen)
-        left = b""  # the start of a sequence a read has not yet ended
-        while True:
-            got = await read(SEQUENCE_SECONDS if left else IDLE_SECONDS)
-            if got is None and not left:
-                shown.resized(chosen)
-                continue
-            if got is None:
-                # Nothing ended it in time: Esc alone, or a sequence the menu has no use for.
-                keys, left = [left], b""
-            elif got == b"":
-                return ""
-            else:
-                keys, left = split(left + got)
-            for sequence in keys:
-                if sequence == interrupt:
-                    raise Interrupted
-                what, then = step(menu, chosen, key_of(sequence))
-                if what == "move" and then != chosen:
-                    chosen = then
-                    shown.draw(chosen)
-                elif what in ("choose", "later"):
-                    return then
+        return await _answered_by(menu, read, shown, interrupt)
     finally:
         with uninterrupted():
             try:
                 shown.erase()
             finally:
                 put_back(stdin_fd, termios.TCSAFLUSH, settings)
+
+
+async def _answered_by(menu, read, shown, interrupt):
+    """asked's answer, the menu drawn and its keys read through read. A loop of its own, never in asked's try, whose
+    back edge CPython 3.14 can leave outside the try's exception table (tests/unit/test_aw_back_edges.py)."""
+    chosen = menu["chosen"]
+    shown.draw(chosen)
+    left = b""  # the start of a sequence a read has not yet ended
+    while True:
+        got = await read(SEQUENCE_SECONDS if left else IDLE_SECONDS)
+        if got is None and not left:
+            shown.resized(chosen)
+            continue
+        if got is None:
+            # Nothing ended it in time: Esc alone, or a sequence the menu has no use for.
+            keys, left = [left], b""
+        elif got == b"":
+            return ""
+        else:
+            keys, left = split(left + got)
+        for sequence in keys:
+            if sequence == interrupt:
+                raise Interrupted
+            what, then = step(menu, chosen, key_of(sequence))
+            if what == "move" and then != chosen:
+                chosen = then
+                shown.draw(chosen)
+            elif what in ("choose", "later"):
+                return then

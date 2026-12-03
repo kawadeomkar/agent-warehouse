@@ -210,6 +210,13 @@ def _text(record: FleetRecord) -> str:
     return json.dumps({"format": record.format, "fleet": record.fleet, "stores": dict(record.stores)}, indent=2) + "\n"
 
 
+def _lowered(there: FleetRecord, record: FleetRecord) -> list[str]:
+    """Each store there numbers that record would lower or drop, as write's refusal names it."""
+    return [
+        f"its {name} in format {number}" for name, number in there.stores.items() if record.stores.get(name, 0) < number
+    ]
+
+
 def write(where: paths.Home, record: FleetRecord) -> None:
     """record written as fleet.json, under its short lock, read there first: refused where what is there names
     another fleet, cannot be read or is newer, or numbers a store that record would lower or drop. The folder is made
@@ -228,11 +235,8 @@ def write(where: paths.Home, record: FleetRecord) -> None:
                     f"error: {plain_text(str(found))} is the record of the fleet {there.fleet}, and a fleet's ID never"
                     f" changes: the record of {record.fleet} is not written over it"
                 )
-            lowered = [
-                f"its {name} in format {number}"
-                for name, number in there.stores.items()
-                if record.stores.get(name, 0) < number
-            ]
+            # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+            lowered = _lowered(there, record)
             if lowered:
                 raise Refused(
                     f"error: {plain_text(str(found))} keeps {_joined(lowered)}, which the record to be written would"

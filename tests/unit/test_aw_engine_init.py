@@ -95,6 +95,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import raises
 from aw_kit import aw_at_a_terminal, run_aw, searched_for
 from aw_machine import Machine, filed, machine, ssh_stand_in, target, unbounded, unrouted
 from fleet_fixture import Template, mark_pool, refusing_ssh, whole_fleet, with_port
@@ -2650,6 +2651,90 @@ def test_a_run_ended_while_the_script_runs_said_the_token_s_delete_line_in_its_s
     vault = sealed.path(_home())
     assert not vault.exists() or "token@pve" not in _opened()
     _nothing_of(fake.secret, tmp_path, person, pve_host)
+
+
+# The script's run after a y, as root SSH hands it back, each with a line every filter of _ran_of leaves out: one that
+# finished, the token made and its secret printed; and one that stopped after the token's line, which the script says
+# it made, and its add's line last (the token then deleted again).
+ADDS = shlex.join(["pveum", "user", "token", "add", ENGINE_USER, ENGINE_TOKEN, "--privsep", "1"])
+RUNS = {
+    "finished": (0, (PASTED_SECRET,), f"+ pveum pool add aw-fleet\nthe script's own line\n+ {ADDS}\n+ echo done\n"),
+    "stopped": (1, (), f"+ pveum pool add aw-fleet\nerror: made the token and printed no secret\n+ {ADDS}\n"),
+}
+
+
+@pytest.mark.parametrize("run", RUNS)
+def test_a_raise_anywhere_in_the_y_s_phase_says_the_token_s_delete_line(run, monkeypatch) -> None:
+    """An end at once (a handler's raise: a second Ctrl-C, the grace's end) at any point of _offer where Python runs a
+    handler (tests/unit/raises.py), from the script's run till the token is held or deleted, says the delete line of
+    the token the run may have made (_said_if_ended): no loop of that phase ends on a back edge 3.14 leaves out of the
+    async with's exception table (_ran_of, card C56). The offer runs in process, its script, vault and record stand-ins.
+    """
+    fleet = "8c3b1f9e-1d2a-4c5b-9e7f-0a1b2c3d4e5f"
+    inside: list[bool] = []
+    held: list[list[bool]] = []
+
+    async def shell(words, _script, _seconds):
+        if list(words) == [*engine_init.SH, "--dry-run"]:
+            return runner.Done(0, ("pveum pool add aw-fleet", ADDS), "")
+        if list(words) == list(engine_init.SH):
+            inside.append(True)
+            return runner.Done(*RUNS[run])
+        return runner.Done(1, (), "")
+
+    said_if_ended = engine_init._said_if_ended
+
+    def watched(asking, sentence, secured):
+        held.append(secured)
+        return said_if_ended(asking, sentence, secured)
+
+    monkeypatch.setattr(engine_init, "_said_if_ended", watched)
+    monkeypatch.setattr(engine_init, "_script", lambda *_args, **_kwargs: (_engine_s(fleet), "the script"))
+    monkeypatch.setattr(engine_init, "_keep", lambda *_args: [])
+    monkeypatch.setattr(engine_init, "_record", lambda *_args: [])
+    own = types.SimpleNamespace(settings={"proxmox_node": "pve"})
+    found = types.SimpleNamespace(name="pve", layers=types.SimpleNamespace(host=own), fleet=record.first(fleet))
+    typed = engine_init.Given(address="127.0.0.1", storage="local-lvm", bridge="vmbr0")
+    people: list[_Person] = []
+
+    def offered() -> None:
+        inside.clear()
+        held.clear()
+        people.append(_Person({SET_UP: engine_init.YES}))
+        offer = engine_init._offer(
+            people[-1],
+            found,
+            typed,
+            None,
+            home=_home(),
+            environ={},
+            shell=shell,
+            token_user=ENGINE_USER,
+            token_id=ENGINE_TOKEN,
+            pool=ENGINE_POOL,
+            fleet_id=fleet,
+        )
+        try:
+            offer.send(None)
+        except StopIteration:
+            return
+        except engine_init.Refused:
+            assert run == "stopped"
+            return
+        offer.close()
+        raise AssertionError("the offer waited, which none of its stand-ins does")
+
+    due: list[bool] = []
+
+    def raise_() -> None:
+        due.append(bool(inside) and not held[-1][0])
+        raise raises.Raised()
+
+    unsaid = []
+    for call in raises.raising(offered, raises.codes(engine_init._offer, engine_init._ran_of), raise_):
+        if call.where is not None and due[-1] and "may be there with its secret held nowhere" not in people[-1].said():
+            unsaid.append(call.where)
+    assert held[-1][0] and sum(due) > 1 and unsaid == [], unsaid
 
 
 def test_with_the_secret_held_the_offer_runs_with_no_token_and_makes_only_what_is_missing(fake, pve_host, job) -> None:

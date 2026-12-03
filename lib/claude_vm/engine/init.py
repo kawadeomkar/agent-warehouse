@@ -1601,6 +1601,39 @@ def _but_token(made: Sequence[tuple[str, str, bool]], full_id: str) -> list[tupl
     return [named for named in made if named[0] != "token" and not named[1].endswith(f" {full_id}")]
 
 
+def _ran_of(
+    result: runner.Result, full_id: str
+) -> tuple[list[str], bool, list[tuple[str, str, bool]], bool, bool, bool]:
+    """What the access script's run said: the commands it ran, whether it finished, what it made (_object_of's, its
+    last command left out where it did not finish), whether full_id's line was said, whether the run made that token,
+    and whether its line made the secret of a token there before again (card E8)."""
+    ran = [each[2:] for each in _said_lines(result) if each.startswith("+ ")]
+    words = []
+    for each in ran:
+        try:
+            words.append(shlex.split(each))
+        except ValueError:
+            words.append([])
+    finished = isinstance(result, runner.Done) and result.status == 0
+    # Of a run that did not finish, the last command said may not have run, or not to its end.
+    completed = words if finished else words[:-1]
+    made_now = [named for each in completed if (named := _object_of(each)) is not None and named[2]]
+    # The token's line said, and whether the run made it (review 72, 2): the dry run found no token of that ID,
+    # so one the run made is its own, its secret held nowhere unless the vault takes it. The line is said before
+    # the add runs: made where a later command was said after it, the run finished, or the script says it made
+    # it; last in a run that ended by itself, none of that said, Proxmox refused the add, and nothing is its own.
+    # Card E8: the take-over's line, which makes the token's secret again, is read as the add is.
+    said_at = [number for number, each in enumerate(words) if _token_line(each, full_id)]
+    token_said = bool(said_at)
+    # The script's own refusals alone (review 72b, 7): a `+` line may quote a pool's comment a take keeps.
+    told = "\n".join(each for each in _said_lines(result) if each.startswith("error: "))
+    later = token_said and said_at[-1] < len(words) - 1
+    token_made = token_said and (finished or later or any(part in told for part in TOKEN_MADE))
+    # The run's own token line: token modify made the secret again of a token there before (card E8).
+    remade = token_said and (_object_of(words[said_at[-1]]) or ("", "", True))[2] is False
+    return ran, finished, made_now, token_said, token_made, remade
+
+
 @contextlib.asynccontextmanager
 async def _said_if_ended(asking: _Asking, sentence: str, held: Sequence[bool]) -> AsyncIterator[None]:
     """The y's phase, whose end by a second Ctrl-C, the grace's end, SIGHUP or SIGTERM says sentence (the token's
@@ -1850,30 +1883,8 @@ async def _offer(
         )
     async with asking.running.shield(f"setting up the API access on {address}"), _said_if_ended(asking, ended, secured):
         result = await shell([*SH, *extra, *again, *no_token], script, RUN_SECONDS)
-        ran = [each[2:] for each in _said_lines(result) if each.startswith("+ ")]
-        words = []
-        for each in ran:
-            try:
-                words.append(shlex.split(each))
-            except ValueError:
-                words.append([])
-        finished = isinstance(result, runner.Done) and result.status == 0
-        # Of a run that did not finish, the last command said may not have run, or not to its end.
-        completed = words if finished else words[:-1]
-        made_now = [named for each in completed if (named := _object_of(each)) is not None and named[2]]
-        # The token's line said, and whether the run made it (review 72, 2): the dry run found no token of that ID,
-        # so one the run made is its own, its secret held nowhere unless the vault takes it. The line is said before
-        # the add runs: made where a later command was said after it, the run finished, or the script says it made
-        # it; last in a run that ended by itself, none of that said, Proxmox refused the add, and nothing is its own.
-        # Card E8: the take-over's line, which makes the token's secret again, is read as the add is.
-        said_at = [number for number, each in enumerate(words) if _token_line(each, full_id)]
-        token_said = bool(said_at)
-        # The script's own refusals alone (review 72b, 7): a `+` line may quote a pool's comment a take keeps.
-        told = "\n".join(each for each in _said_lines(result) if each.startswith("error: "))
-        later = token_said and said_at[-1] < len(words) - 1
-        token_made = token_said and (finished or later or any(part in told for part in TOKEN_MADE))
-        # The run's own token line: token modify made the secret again of a token there before (card E8).
-        remade = token_said and (_object_of(words[said_at[-1]]) or ("", "", True))[2] is False
+        # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+        ran, finished, made_now, token_said, token_made, remade = _ran_of(result, full_id)
         if isinstance(result, runner.Done) and not token_made:
             secured[0] = True
         secret: Secret | None = None

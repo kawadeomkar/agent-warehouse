@@ -707,7 +707,17 @@ marked running, its close skipped: the drive's next `run_until_complete` was ref
 running"), then the loop's close, and the run exited 1 with no summary and no end in its record, a Ctrl-Z there
 followed by `kill %1` or a `Ctrl-\` there among the ways in (C45). So the drive (`_drive`) closes a loop a raise left
 marked running as `run_forever` would have (`_run_forever_cleanup`) before it runs it again;
-`tests/unit/test_aw_attached.py`'s ways out of a run hold it with a `run_forever` whose close a raise skips.
+`tests/unit/test_aw_attached.py`'s ways out of a run hold it with a `run_forever` whose close a raise skips. The
+product's own cleanups are kept off such an edge (C56): a loop whose frame a `try`'s `except` or `finally` or a `with`'s
+exit holds, where a raise there would leave something behind (a lock held, a child running, the token's delete line
+unsaid, a terminal raw), is a function of its own that the `try` calls, so that a raise in it comes out at the call,
+which the table covers (`engine/init.py`'s `_ran_of` in the y's phase, `ssh/runner.py`'s `_read_out`, and the others).
+`tests/unit/test_aw_back_edges.py` scans every code object of `lib/claude_vm/` for a backward jump the table leaves out
+whose loop such a handler covers, a comprehension's own handler handing on to it included, and names each place that
+leaves nothing behind with why (a handler that catches no `KeyboardInterrupt`, a thread of its own, the machine's
+helper, `runs.run`'s hold of `TAKEN`); on a Python but 3.14 a list that differs is said, never failed on. The sweep of
+`tests/unit/raises.py` holds the three places where a raise left most behind: `status/reach.py`'s `end_all`, now
+inside `proc.py`'s hold, `status/hosts.py`'s reads of every host, and the y's phase of init.
 
 **An end at once in the run's thread.** The ladder raises its `Abandoned` wherever the run's thread is when its handler
 runs, and on 3.14 a `with` calls its `__enter__` at a point where Python runs one, before the `with`'s exit is armed
