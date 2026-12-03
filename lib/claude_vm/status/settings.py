@@ -23,12 +23,15 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from typing import Protocol
 
 from .. import vault, wiring
 from ..hosts.kinds import KINDS
 from ..vpn.tailscale import tailscale_label
 from . import model
+from .model import Json, Part, Record
 
 REPO = Path(__file__).resolve().parents[3]
 # The name a VM's settings are rendered under: replaced in what comes back. Unlike any DNS label, so that the label made
@@ -256,6 +259,36 @@ REACH_INVENTORY = {
 BECOME = "{{ ansible_become_password | default('') }}"
 
 
+class Opts(Protocol):
+    """The run's words, as status reads them: tools/status's options, or aw status's (cli/status_inputs.py's Opts),
+    which give today's options it has no word for as tools/status has them given none."""
+
+    @property
+    def names(self) -> str: ...
+    @property
+    def only(self) -> str: ...
+    @property
+    def json(self) -> bool: ...
+    @property
+    def emit(self) -> bool: ...
+    @property
+    def cache(self) -> str: ...
+    @property
+    def vault_file(self) -> str | Sequence[str]: ...
+    @property
+    def vault_password_file(self) -> str: ...
+    @property
+    def extra(self) -> Sequence[str]: ...
+    @property
+    def private_key(self) -> str: ...
+    @property
+    def inventory(self) -> Sequence[str]: ...
+
+
+# Where what Ansible warns of is said: its Display's display, which Ansible calls with its own keywords.
+type Say = Callable[..., None]
+
+
 class Stale(Exception):
     """A snapshot that cannot be used: the run asks Ansible instead."""
 
@@ -273,7 +306,7 @@ def _vault_open(data: bytes, password: bytes) -> bytes:
         raise Stale(str(error)) from error
 
 
-def _password_files(opts) -> list[str]:
+def _password_files(opts: Opts) -> list[str]:
     """The vault's password files, in the order Ansible tries them: the recipe's (.vault_pass), then the one
     ANSIBLE_VAULT_PASSWORD_FILE names. One that ansible.cfg names is Ansible's to read: no snapshot is kept then."""
     return list(vault.password_files(opts.vault_password_file, os.environ))
@@ -289,7 +322,7 @@ def _named_by_ansible_cfg() -> list[str]:
     return [str(config.parent / os.path.expanduser(found.group(1)))] if found else []
 
 
-def may_ask(opts) -> bool:
+def may_ask(opts: Opts) -> bool:
     """Whether a password script may ask at the terminal. Nothing is drawn until it has answered, or it would ask under
     the live region; a run with a plain password file, the usual one, draws at once."""
     return any(vault.is_script(path) for path in [*_password_files(opts), *_named_by_ansible_cfg()])
@@ -304,13 +337,13 @@ def _password(path: str) -> bytes:
     return said
 
 
-def _vault_files(opts) -> list[str]:
+def _vault_files(opts: Opts) -> list[str]:
     """The vault files the run loads, in their order: the shared one, then a host's own in hosts/ (tools/check host)."""
     given = opts.vault_file
     return [given] if isinstance(given, str) and given else [one for one in given or [] if one]
 
 
-def _vault_values(opts) -> dict:
+def _vault_values(opts: Opts) -> dict[str, object]:
     """What the vaults hold, merged as Ansible merges them: a later file's value of a name over an earlier one's."""
     try:
         return vault.values(_vault_files(opts), _password_files(opts))
@@ -324,7 +357,9 @@ def _vault_values(opts) -> dict:
 class Ansible:
     """The settings as a play sees them, without a play: the inventory, the vault, the roles' defaults and vars."""
 
-    def __init__(self, opts, say=None):
+    def __init__(self, opts: Opts, say: Say | None = None) -> None:
+        # Its DEFAULT_ settings are made at its import, from the configuration's definitions: no stub declares them, so
+        # each read of one below names its ignore.
         from ansible import constants as C
         from ansible import context
         from ansible.cli import CLI
@@ -340,11 +375,11 @@ class Ansible:
 
         if say:
             # What Ansible warns of while it reads goes through the live region, or it would land inside the frame.
-            Display().display = say
+            Display().display = say  # pyrefly: ignore[method-assign]
         init_plugin_loader([])
         extra = list(opts.extra)
-        if getattr(opts, "host_extra", ""):
-            extra.append(opts.host_extra)
+        if host_extra := getattr(opts, "host_extra", ""):
+            extra.append(host_extra)
         if opts.names:
             extra.append(json.dumps({"vm_name": opts.names}))
         if opts.only:
@@ -355,17 +390,22 @@ class Ansible:
         self.loader.set_basedir(str(REPO / "playbooks"))
         # What a password script already said is given to Ansible, which would run it again and have it ask again.
         scripts = [path for path in _password_files(opts) if vault.is_script(path) and not vault.is_client(path)]
-        said = [(C.DEFAULT_VAULT_IDENTITY, VaultSecret(_password(path))) for path in scripts]
-        named = C.DEFAULT_VAULT_PASSWORD_FILE
+        said = [
+            (C.DEFAULT_VAULT_IDENTITY, VaultSecret(_password(path)))  # pyrefly: ignore[missing-attribute]
+            for path in scripts
+        ]
+        named = C.DEFAULT_VAULT_PASSWORD_FILE  # pyrefly: ignore[missing-attribute]
         if named and os.path.abspath(named) in map(os.path.abspath, scripts):
-            C.DEFAULT_VAULT_PASSWORD_FILE = None
+            C.DEFAULT_VAULT_PASSWORD_FILE = None  # pyrefly: ignore[missing-attribute]
         # The other password files ansible-playbook would take: the recipe's, then ANSIBLE_VAULT_PASSWORD_FILE's or
-        # ansible.cfg's, and the vault IDs configured. Never a prompt of Ansible's own.
+        # ansible.cfg's, and the vault IDs configured. Never a prompt of Ansible's own. ansible-core types the list as
+        # of PromptVaultSecret alone, where it reads any VaultSecret, as ansible-playbook gives it from a file.
         self.loader.set_vault_secrets(
+            # pyrefly: ignore[bad-argument-type]
             said
             + CLI.setup_vault_secrets(
                 self.loader,
-                vault_ids=list(C.DEFAULT_VAULT_IDENTITY_LIST),
+                vault_ids=list(C.DEFAULT_VAULT_IDENTITY_LIST),  # pyrefly: ignore[missing-attribute]
                 vault_password_files=[opts.vault_password_file]
                 if opts.vault_password_file and opts.vault_password_file not in scripts
                 else [],
@@ -373,7 +413,8 @@ class Ansible:
             )
         )
         self.private_key = opts.private_key
-        self.inventory = InventoryManager(loader=self.loader, sources=opts.inventory or C.DEFAULT_HOST_LIST)
+        sources = list(opts.inventory) or C.DEFAULT_HOST_LIST  # pyrefly: ignore[missing-attribute]
+        self.inventory = InventoryManager(loader=self.loader, sources=sources)
         # The extra vars come from the global context, set above, as VariableManager reads them.
         self.variables = VariableManager(loader=self.loader, inventory=self.inventory)
         # Each host as a play sees it, its group_vars and host_vars too: made, it hands itself to the VariableManager.
@@ -381,14 +422,14 @@ class Ansible:
         self.host_names = {host.name for host in self.inventory.get_hosts("all")}
         self.inventory.add_group("status_vms")
 
-    def _play(self, hosts, roles):
+    def _play(self, hosts: str, roles: Iterable[str]):
         return self.Play.load(
             {"name": "status", "hosts": hosts, "gather_facts": False, "roles": list(roles)},
             variable_manager=self.variables,
             loader=self.loader,
         )
 
-    def trusted(self, value):
+    def trusted(self, value: Json) -> Json:
         """A value this engine supplies, trusted as a template as a playbook's own text is."""
         if isinstance(value, str):
             return self.trust(value)
@@ -398,7 +439,7 @@ class Ansible:
             return [self.trusted(one) for one in value]
         return value
 
-    def render(self, value, variables):
+    def render(self, value: Json, variables: Record) -> Json:
         return self.Templar(loader=self.loader, variables=variables).template(self.trusted(value))
 
     def local(self):
@@ -407,7 +448,7 @@ class Ansible:
         host = self.inventory.get_host("localhost") or self.inventory.localhost
         return self.variables.get_vars(play=play, host=host)
 
-    def on_host(self, name, inventory_host=False):
+    def on_host(self, name: str, inventory_host: bool = False) -> Record:
         """Every variable a task of a VM sees, the roles' own included. The placeholder and a VM of the listing are
         put in status's own group; a host of the inventory is taken as the inventory has it."""
         if not inventory_host:
@@ -457,7 +498,7 @@ def _collections():
             yield from Path(os.path.expanduser(folder)).glob("ansible_collections/*/*/MANIFEST.json")
 
 
-def _digest(opts) -> str:
+def _digest(opts: Opts) -> str:
     """Every file the settings are made from, by name, size and time, and what else they read - the filters and the
     package they are rendered through, ansible-core itself and the collections: a change to any gives another key, and
     the settings are asked of Ansible again."""
@@ -494,7 +535,7 @@ def _digest(opts) -> str:
     return digest.hexdigest()
 
 
-def write_json(path, value) -> None:
+def write_json(path: Path, value: Json) -> None:
     """Replaced whole, only this machine's user may read it. A file that cannot be written is left unwritten."""
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -506,19 +547,19 @@ def write_json(path, value) -> None:
         pass
 
 
-def read_json(path):
+def read_json(path: Path) -> Json:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
 
-def _usable(opts):
+def _usable(opts: Opts) -> bool:
     """Whether this run may read or write a snapshot: no -e, and a folder to keep it in."""
     return bool(opts.cache and _vault_files(opts) and not opts.extra)
 
 
-def _from_snapshot(opts) -> dict:
+def _from_snapshot(opts: Opts) -> Record:
     kept = read_json(Path(opts.cache) / "settings.json")
     if not isinstance(kept, dict) or kept.get("key") != _digest(opts):
         raise Stale("no snapshot for these files")
@@ -535,7 +576,7 @@ def _from_snapshot(opts) -> dict:
     return config
 
 
-def _keep(opts, config, secret, password, say=None) -> None:
+def _keep(opts: Opts, config: Part, secret: str, password: str, say: Say | None = None) -> None:
     """The settings, without the token, unless anything else the vault holds would be written: the run's log says
     which of the vault's names held them back, never what it holds."""
     try:
@@ -594,7 +635,7 @@ def _collections_pinned() -> None:
         raise RuntimeError(said or "the Galaxy collections could not be checked. Run: just install")
 
 
-def _from_ansible(opts, say=None) -> dict:
+def _from_ansible(opts: Opts, say: Say | None = None) -> Record:
     """The settings, as Ansible gives them, once the collections are the ones pinned."""
     _collections_pinned()
     ansible = Ansible(opts, say)
@@ -606,7 +647,7 @@ def _from_ansible(opts, say=None) -> dict:
         fleet["validate"], fleet["timeout"] = bool(fleet["validate"]), float(fleet["timeout"])
         secret = str(ansible.render("{{ proxmox_api_token_secret }}", local))
     run = ansible.render(ASKED, local)
-    config = {"fleet": fleet, "run": run}
+    config: Record = {"fleet": fleet, "run": run}
     placeholder = ansible.on_host(PLACEHOLDER)
     config["vm"] = ansible.render(VM, placeholder)
     config["reach"] = ansible.render(REACH, placeholder)
@@ -619,10 +660,11 @@ def _from_ansible(opts, say=None) -> dict:
     )
     password = str(ansible.render(BECOME, placeholder))
     # The VMs whose sudo password is not every VM's. Never kept: a run with one asks Ansible.
-    own = {}
+    own: dict[str, str] = {}
     config["password"] = lambda name="": own.get(name, password)
     # A VM with a host_vars file of its own: rendered as itself, and reached as it says.
-    config["per_vm"] = {}
+    per_vm: dict[str, Record] = {}
+    config["per_vm"] = per_vm
     host_vars = _host_vars_folder(opts)
     if host_vars is not None:
         for path in sorted(host_vars.iterdir()):
@@ -634,7 +676,8 @@ def _from_ansible(opts, say=None) -> dict:
                 if str(ansible.render(BECOME, variables)) != password:
                     own[name] = str(ansible.render(BECOME, variables))
     # With discovery off, the inventory's claude_vms, each reached as the inventory says.
-    config["inventory"] = {}
+    inventory: dict[str, Record] = {}
+    config["inventory"] = inventory
     if not fleet["settings"]["discovery"]:
         for name in sorted(ansible.inventory.get_groups_dict().get("claude_vms", [])):
             variables = ansible.on_host(name, inventory_host=True)
@@ -656,7 +699,7 @@ def _from_ansible(opts, say=None) -> dict:
     return config
 
 
-def _host_vars_folder(opts):
+def _host_vars_folder(opts: Opts) -> Path | None:
     for source in opts.inventory or [str(REPO / "inventory")]:
         folder = Path(source)
         folder = folder if folder.is_dir() else folder.parent
@@ -665,7 +708,7 @@ def _host_vars_folder(opts):
     return None
 
 
-def load(opts, say=None) -> dict:
+def load(opts: Opts, say: Say | None = None) -> Record:
     """{"fleet", "vm", "reach", "per_vm", "inventory", "run", "password"}: a snapshot, where one holds, or Ansible."""
     if _usable(opts):
         try:
@@ -680,7 +723,7 @@ def dns_label(name: str) -> str:
     return tailscale_label(name)
 
 
-def _named(value, name: str, label: str):
+def _named(value: Json, name: str, label: str) -> Json:
     if isinstance(value, str):
         return value.replace(PLACEHOLDER, name).replace(dns_label(PLACEHOLDER), label)
     if isinstance(value, dict):
@@ -690,19 +733,19 @@ def _named(value, name: str, label: str):
     return value
 
 
-def for_vm(config: dict, name: str) -> dict:
+def for_vm(config: Part, name: str) -> Record:
     """What is known of the VM called ``name``."""
     if name in config["per_vm"]:
         return config["per_vm"][name]["vm"]
     return _named(config["vm"], name, dns_label(name))
 
 
-def reach_for(config: dict, name: str) -> dict:
+def reach_for(config: Part, name: str) -> Record:
     """How the VM called ``name`` is reached, but for its address."""
     if name in config["per_vm"]:
         return config["per_vm"][name]["reach"]
     return config["reach"]
 
 
-def sections(only) -> list[str]:
+def sections(only: str | Sequence[str] | None) -> list[str]:
     return model.status_sections(only or None)

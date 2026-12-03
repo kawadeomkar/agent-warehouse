@@ -123,7 +123,7 @@ class Opts:
     """The run's words, as today's engine reads its options: the VMs named, comma-joined; the sections; --json; and the
     folder apt's answers are kept in, "" for none. set is the run's --set words as typed, which load types. The rest are
     today's options that aw status has no word for, each as tools/status has it given none: no child per host (emit), no
-    vault password file, no -e, no --private-key and no -i."""
+    vault file nor its password file, no -e, no --private-key and no -i."""
 
     names: str = ""
     only: str = ""
@@ -131,6 +131,7 @@ class Opts:
     set: tuple[str, ...] = ()
     cache: str = ""
     emit: bool = False
+    vault_file: tuple[str, ...] = ()
     vault_password_file: str = ""
     extra: tuple[str, ...] = ()
     private_key: str = ""
