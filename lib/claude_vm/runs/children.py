@@ -472,12 +472,10 @@ def start_detached(
     end of the pipe its starter reads its first words from, and handed, the agents' server's descriptor, at its number:
     no other descriptor open, and never a lock's, refused by the lock's name before anything starts. Started by
     subprocess itself, as `outlive`'s child is, and entered in no registry: it is no child of a run's."""
-    kept = [] if handed is None else [handed]
+    kept = () if handed is None else (handed,)
     if any(isinstance(each, bool) or not isinstance(each, int) or each < 0 for each in (answer, *kept)):
         raise TypeError("a detached run's answer and its handed descriptor are descriptors, by their numbers")
-    words = _argv(argv)
-    _refuse_locks([answer, *kept])
-    return _in_a_session(words, env, answer, kept=tuple(kept))
+    return _in_a_session(_argv(argv), env, answer, pass_fds=kept)
 
 
 def start_guard(argv: Sequence[str], env: Mapping[str, str], end: int) -> subprocess.Popen[bytes]:
@@ -488,19 +486,18 @@ def start_guard(argv: Sequence[str], env: Mapping[str, str], end: int) -> subpro
 
     if isinstance(end, bool) or not isinstance(end, int) or end < 0:
         raise TypeError("a guard's end is the descriptor of its pipe's read end, by its number")
-    words = _argv(argv)
-    _refuse_locks([end])
-    return _in_a_session(words, env, subprocess.DEVNULL, end)
+    return _in_a_session(_argv(argv), env, subprocess.DEVNULL, end)
 
 
 def _in_a_session(
-    words: list[str], env: Mapping[str, str], out: int, given: int | None = None, *, kept: tuple[int, ...] = ()
+    words: list[str], env: Mapping[str, str], out: int, given: int | None = None, *, pass_fds: tuple[int, ...] = ()
 ) -> subprocess.Popen[bytes]:
     """words started unmarked in a session of their own, standard input given (/dev/null where it is None) and standard
-    output and error out, every signal at its default and no other descriptor open but kept: a child meant to outlive
-    its run, a detached run, or a guard."""
+    output and error out, every signal at its default and no other descriptor open but pass_fds, never a lock's, refused
+    by the lock's name before anything starts: a child meant to outlive its run, a detached run, or a guard."""
     import subprocess
 
+    _refuse_locks([*(each for each in (given, out) if each is not None and each >= 0), *pass_fds])
     return subprocess.Popen(
         words,
         stdin=subprocess.DEVNULL if given is None else given,
@@ -508,7 +505,7 @@ def _in_a_session(
         stderr=out,
         env=unmarked(env),
         close_fds=True,
-        pass_fds=kept,
+        pass_fds=pass_fds,
         start_new_session=True,
         preexec_fn=_default_signals,
     )

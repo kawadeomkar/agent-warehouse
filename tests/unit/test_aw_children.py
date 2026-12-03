@@ -646,6 +646,11 @@ def test_a_guard_is_never_handed_a_lock_nor_anything_but_a_descriptor(tmp_path) 
         [held] = [fd for fd, name in jobs.locks_held().items() if made.id in name]
         with pytest.raises(children.LockRefused, match="never handed a lock"):
             children.start_guard([sys.executable, "-I", "-c", "pass"], dict(os.environ), held)
+        # Review 254, 1: a lock in pass_fds, which outlive or start_guard could give, refused where each starts.
+        with pytest.raises(children.LockRefused, match="never handed a lock"):
+            children._in_a_session(
+                [sys.executable, "-I", "-c", "pass"], dict(os.environ), subprocess.DEVNULL, pass_fds=(held,)
+            )
         for wrong in (True, -1, "3"):
             with pytest.raises(TypeError, match="read end"):
                 children.start_guard(
@@ -1534,9 +1539,10 @@ def _hands_over(text: str) -> list[tuple[int, str]]:
 
 # Where a descriptor is handed to a child on purpose, by module and function: children.start's pass_fds; and the
 # descriptor the agents' server hands the run it starts for the line with a sign-in's code (card I8), by the server's
-# _child to its starter and by _in_a_session, start_detached's, to the detached run, refused where it is a lock's.
+# _child to its starter and by start_detached's pass_fds to _in_a_session, which refuses a lock's (card I8a), so that
+# a pass_fds given to _in_a_session by outlive or start_guard is one this scan finds.
 HANDING = {
-    "lib/claude_vm/runs/children.py": ("start", "_in_a_session"),
+    "lib/claude_vm/runs/children.py": ("start", "_in_a_session", "start_detached"),
     "lib/claude_vm/cli/mcp_runs.py": ("_child",),
 }
 

@@ -1345,7 +1345,8 @@ one possible login, whatever it runs, keyed `<host>'s machines` and named in the
 (`UNLISTED`); read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
 `providers` gives it `runs/detached.py`'s `handed()`: none at a terminal, and in a run the agents' server started, the
 writer of that line to the descriptor the server handed it (card I8, 16.3 and 16.8), so that the agent is given the
-code in its tool's result. A line that descriptor does not take (the server gone) fails the sign-in, said with its
+code in its tool's result, the wait that follows saying `handed` in the record so that the server shows that line at
+that wait alone (card I8a). A line that descriptor does not take (the server gone) fails the sign-in, said with its
 line. Its `after` runs configure's `github_projects` steps, gh's step and the clones
 (`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
 arrive in the same run with the token gh stored at the login; a failure is said with the
