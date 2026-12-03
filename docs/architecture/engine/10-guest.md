@@ -278,11 +278,13 @@ engine writes, which runs today's three system roles, `common`, `vscode_server` 
 today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
 arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
 the wait, the base's check by `raw`, the facts, cloud-init's wait and root's temporary directory - copied as they stand.
-The wait asks first by a `raw` `true` that ends no connection (`configure_answered`), and runs `wait_for_connection`
-only for a VM that did not answer, which today's guest play waits for as it boots: `wait_for_connection` begins each
-try with its connection's reset, `ssh -O stop` on the control path, which would end the machine's master the engine
-opened and every later login rides, so that the next asked the person's agent to sign again. The system play never runs
-it (its play's `configure_wait_for_connection: false`): the engine has waited for the machine before the child starts.
+The wait runs `wait_for_connection` only where `configure_wait_for_connection` is true, as it is by default for today's
+guest play, which waits so for a VM still booting: `wait_for_connection` begins each try with its connection's reset,
+`ssh -O stop` on the control path, which would end the machine's master the engine opened and every later login rides,
+so that the next asked the person's agent to sign again. The system play never runs it (its play's
+`configure_wait_for_connection: false`): the engine has waited for the machine before the child starts. Nothing else the
+play reaches ends that master: no `wait_for_connection` but that one, gated so, no `reboot` and no
+`meta: reset_connection`, which the ratchet (below) holds, with the play's switch false.
 Its first task is today's check of the options in effect (`playbooks/tasks/host_keys.yml`'s), made whole: each variable
 of the connection - every variable of Ansible's ssh connection and of `sudo`, the connection's name, the interpreter and
 become's own, held to ansible-core's own documentation - is the inventory's the engine wrote, as written, or set
@@ -411,7 +413,7 @@ whatever it lists, where a variable is none of `names`, the names the play takes
 out. An extra variable outranks a play's vars, a task's vars, a `set_fact` and a `register` too, so a name of the play's
 own logic would turn it off for every task: the system play's check that the connection is the engine's
 (`system_not_written`, `system_connection_variables`, `configure_wait_for_connection`), a register of its opening
-tasks (`configure_base`, `configure_answered`), a role's
+tasks (`configure_base`), a role's
 internal or register (`common_names_1x`, a list of files moved as root; `common_sshd_hardening`;
 `common_user_password_salt`), a loop's `item`. For the system play the names are `guest/wiring.py`'s `NAMES`, the one
 list, made from its `PLAY`, `TABLE` and `INTERNALS` and written once, which `guest/system.py` names beside the play

@@ -763,7 +763,8 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
 - **The host key.** The VM's `Target` comes from `Route.targets`; for a VM the run created, or one resumed before its
   first configure, with no key filed under its identity, `Route.first_use` gives the connection of its own that takes
   the key into a fresh scratch file in the run's directory, tried again with the same `Target` while its `sshd` comes
-  up; the key is read back (`hostkeys.taken`) and filed under the identity (`hostkeys.file`, which refuses a second
+  up, and for `GRACE` (60 s) from the first refusal of every key offered it
+  ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)); the key is read back (`hostkeys.taken`) and filed under the identity (`hostkeys.file`, which refuses a second
   one), the record then made `keyed`, and only then is the machine's master made sure of (`Route.ensure`). A `keyed`
   VM with no key filed is never taken at first use again: whatever answers at its address would be trusted, so the step
   fails with `layer1.REKEY`, which says how to file its key knowingly from the VM's own console (and so does a
