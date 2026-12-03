@@ -952,7 +952,8 @@ is drawn as one run, its parts in turn:
   Ctrl-C ends everything the child started and reads no more of it: its group, and every process the part found
   under the child before the first Ctrl-C went out (`lib/claude_vm/proc.py`, which reads the table `ps`
   prints, each process with its start, so a pid another process has by then is left alone, and leaves out the `ps`
-  itself, which has ended by then), since one in a
+  itself, which has ended by then, with the interrupts held off around one call by `_signal`'s own call, the block
+  inside the `try` that puts the mask back, so that a handler raising in the hold leaves none blocked), since one in a
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
   from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the new engine's

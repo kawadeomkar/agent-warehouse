@@ -6,6 +6,7 @@ fleet's paths and record, the printer of a command and text; it takes no lock.
 
 from __future__ import annotations
 
+import _signal  # pyrefly: ignore[missing-import]
 import os
 import signal
 import sys
@@ -170,8 +171,9 @@ def _send(job: jobs.Job, pid: int, signum: int) -> None:
 def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
     from claude_vm import proc
 
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
+    held = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
+        _signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
         try:
             os.kill(pid, signal.SIGSTOP)
         except (ProcessLookupError, PermissionError):
@@ -181,7 +183,7 @@ def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
         finally:
             _send(job, pid, signal.SIGKILL)
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+        _signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
 
 def _freed(job: jobs.Job, within: float) -> bool:

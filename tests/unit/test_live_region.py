@@ -419,7 +419,9 @@ class _Raised(BaseException):
 def _hold_raised_at(point: int) -> bool | None:
     """live._unstopped run with a raise at its point-th place where Python runs a handler due - a Python frame's start
     or resumption ("call") and a C function's return ("c_return"), as sys.setprofile sees them - counted from its own
-    start: whether SIGTTOU was blocked as the raise came out, still in flight; None where it ran through."""
+    start: whether SIGTTOU was blocked as the raise came out, still in flight; None where it ran through. A loop's
+    backward jump, where Python takes a signal too, is no event here: this hold has none, and test_aw_signal_holds.py
+    sweeps it with those (tests/unit/raises.py)."""
     seen = 0
     inside = False
 

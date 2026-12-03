@@ -229,7 +229,10 @@ tree meanwhile is ended too (`proc.end_under`, which spares the run's group and 
 every group in the tree, a shell's too, and `proc.end_left` never signals a tree's root), and last the run by the
 SIGINT's rule, its group where it leads one and its process alone where it does not, sent whatever came before it; the
 cancel's own SIGINT, SIGTERM and SIGHUP (`proc.HELD`) are held from before the SIGSTOP until after that SIGKILL, so that
-no end of the cancel leaves the run stopped for good, holding its locks; the lock still held says the pid is the run's.
+no end of the cancel leaves the run stopped for good, holding its locks (blocked and put back by `_signal`'s own call,
+the block inside the `try` that puts the mask back and no loop in that `try`'s own frame, whose backward jump Python
+3.14's exception table can leave out, as `proc.py`'s own holds are, so that a handler raising anywhere in the hold
+leaves none of them blocked; `tests/unit/test_aw_signal_holds.py`); the lock still held says the pid is the run's.
 Then it waits `SETTLE` more for the lock: a SIGKILL from outside the run cannot know what it meant to outlive it, so it
 is kept for a run whose handler cannot run. A run that ignores SIGINT ends so, and so does a run a person stopped
 (SIGSTOP, a Ctrl-Z), which takes no signal but SIGKILL until it is continued: each then reads `lost`. A Ctrl-C of the
@@ -526,7 +529,7 @@ gives the verb (`lock_sets.locks_for` over the draft's `values`, which are alway
 whose directory cannot be made, drops its job, as a run that never began, and where the drop leaves the record the refusal's sentence, or the
 error's note, says where. From before the job is made until the ladder's handlers are set, the signals the ladder takes
 are held off and then given to it, so that a Ctrl-C, a hangup or a kill in that window ends the run as the ladder says,
-never leaving a job that reads `lost`; a ladder that cannot be built (its loop not made) drops its job and removes its
+never leaving a job that reads `lost` (held as the cancel's hold is, above, so that a raise in it leaves none blocked); a ladder that cannot be built (its loop not made) drops its job and removes its
 directory the same way. `attached.run` runs the body, a coroutine function, in the command's own process on one
 `asyncio` loop, and gives it a `Context`: the job, for the SSH runner and `children.start`; `cancelled`, an event a
 workflow checks between its steps or waits on; `stopping`, a `threading.Event` set with it and whenever the run is to
