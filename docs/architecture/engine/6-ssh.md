@@ -173,18 +173,24 @@ run ends its child's group too.
   that failed, but not the other way: a connection lost after the line was printed and before it arrived reads as one
   never made, so a second try would be no safer, while every command line would grow a word of the login shell's and
   `Silent` would bound the login alone; so there is none.
-- **A key the machine took none of fails at once; a machine that does not answer is waited for.** `ssh` says
+- **A key the machine took none of fails at once, at a first boot after a grace; a machine that does not answer is
+  waited for.** `ssh` says
   `Permission denied (<ways>)` only once the machine's `sshd` has answered, its host key checked, and refused every key
   offered it: no agent, an agent whose socket is gone, a key locked with no agent to ask, or one the account does not
-  list, none of which a wait changes. `runner.key_refused(said)` reads that, and the three waits for a machine's
-  `sshd` - configure's reach, create's first use (step 8) and destroy's reach before its save - end at the first one
-  with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the person's `ssh-agent`, or
-  `claude_ssh_identity_file` set to its file. A refused connection and a time-out are a machine still booting, and are
-  waited for as before. Through the hop the first try's words never decide it: the forward's verdict does, and the try
-  made after it. Every login has a bound, so that one waiting on the agent for a touch or a confirmation nobody gives
-  ends with a sentence: each runner call's by its `Limits`, a master's open by `connections.OPEN`, and layer 1's child
-  by `layer1.QUIET` ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which ends it
-  once its play has said nothing for as long as the runner bounds layer 2's longest calls.
+  list, none of which a wait changes. `runner.key_refused(said)` reads that, and two waits for a machine's `sshd` -
+  configure's reach and destroy's reach before its save, which meet a machine whose keys are on its disk already - end
+  at the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the person's
+  `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first use (step 8) meets a first boot, where a
+  base whose `sshd` answers before cloud-init has written the account's keys refuses a key it takes seconds later: it
+  tries again for `GRACE` (60 s) from the first refusal, then says the same sentence. A refused connection and a
+  time-out are a machine still booting, and are waited for as before. Through the hop, configure's reach and create's
+  first use read the machine's own refusal as they do directly: configure's at the first, create's after its grace.
+  Destroy's reach through the hop is decided by the forward's verdict and the try made after it, never by the first
+  try's words, which may be the hop's. Every login has a bound, so that one waiting on the agent for a touch or a
+  confirmation nobody gives ends with a sentence: each runner call's by its `Limits`, a master's open by
+  `connections.OPEN`, and layer 1's child by `layer1.QUIET`
+  ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which ends it once its play has said
+  nothing for as long as the runner bounds layer 2's longest calls, counted again from each line it says.
 - **The local `ssh` is ended, never the command on the machine; its own limit ends it there.** A breach, a cancel and a
   held child's `end()` end the `ssh` here: with no terminal on the session, `sshd` sends the command no signal, so one
   that neither reads its input nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, and after every end of

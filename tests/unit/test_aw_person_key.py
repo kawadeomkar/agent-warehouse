@@ -5,7 +5,8 @@ that an ssh of the test's own (-F, a configuration of the test's alone) sends to
 ~/.ssh is read, no default key of it offered, and no ssh stands in where a signature is counted.
 
 Layer 1 logs in once: the shared connection's open asks the agent for the one signature, and the system play's wait,
-which never ends that connection, rides it with every later task. A refused key fails in under 2 s, each way it comes;
+which never ends that connection, rides it with every later task. A refused key fails in under 2 s, each way it comes,
+and ends configure's reach at the master's open;
 a login that waits on an agent that answered once and never again ends at layer 1's bound with a sentence; and a key
 named as the Target's identity file logs in with no agent at all.
 """
@@ -28,6 +29,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -292,6 +294,45 @@ def test_a_key_the_machine_took_none_of_fails_in_under_two_seconds_each_way_it_c
     # A refused connection is a machine still booting, waited for: never read as a key refused.
     closed = asyncio.run(runner.run(rig.job, rig.target(port=_free_port()), TRUE, None, LIMITS, rig.env()))
     assert isinstance(closed, runner.Unreachable) and not runner.key_refused(closed.said), closed
+
+
+class _Reach:
+    """A route of the test's own for configure's reach: the rig's Target, reached directly, its master made sure of by
+    the real Connections."""
+
+    def __init__(self, rig: Rig, env: dict[str, str]) -> None:
+        self.target, self.job = rig.target(), rig.job
+        self.connections = connections.Connections(rig.short / "cp", env)
+
+    async def targets(self, machines: list) -> list[runner.Target]:
+        return [self.target]
+
+    async def ensure(self, target: runner.Target) -> connections.Master | None:
+        return await self.connections.ensure(self.job, target)
+
+
+def test_configure_s_reach_fails_at_once_on_a_master_s_open_the_machine_refused(rig, monkeypatch) -> None:
+    """Review 275's finding 6: configure makes sure of the master first, so a refused key reaches its reach through the
+    master's words, never `true`'s run, which is not started past a master that did not open."""
+    from claude_vm.engine import configure
+
+    monkeypatch.setattr(configure, "SSHD", 4.0)
+    monkeypatch.setattr(configure, "PAUSE", 0.1)
+
+    async def never(*_: object) -> runner.Result:
+        raise AssertionError("true was run past a master that did not open")
+
+    monkeypatch.setattr(runner, "run", never)
+    env = rig.env()
+    ctx = SimpleNamespace(job=rig.job, emit=lambda *_, **__: None)
+    machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
+    route, host = _Reach(rig, env), SimpleNamespace(environ=env)
+    reaching = configure.Configuring(ctx, host, route, configure.Plan(), machine, configure.Failures())  # type: ignore[arg-type]
+    started = time.monotonic()
+    with pytest.raises(configure.Failed) as failed:
+        asyncio.run(reaching._reach())
+    assert time.monotonic() - started < QUICK
+    assert failed.value.sentence == runner.KEY_NOT_TAKEN.format(name="delta", address=ADDRESS) + "."
 
 
 def test_a_login_waiting_on_an_agent_that_answered_once_ends_at_layer_1_s_bound_with_a_sentence(
