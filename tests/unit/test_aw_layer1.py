@@ -56,8 +56,8 @@ from claude_vm.text import plain_text
 
 LAYER1 = REPO / "lib" / "claude_vm" / "guest" / "layer1.py"
 # What the generated configuration sets, as ansible-config reads it back: every setting it changes but those whose
-# values are paths of the run's own (CONFIG_FILE, DEFAULT_LOCAL_TMP, and the plugin folders and the collections' path
-# that name its empty folder, IN_THE_EMPTY_FOLDER), which the test reads apart.
+# values are paths of the run's own (CONFIG_FILE, ANSIBLE_HOME, DEFAULT_LOCAL_TMP, and the plugin folders and the
+# collections' path that name its empty folder, IN_THE_EMPTY_FOLDER), which the test reads apart.
 EXPECTED = {
     "ANSIBLE_PIPELINING": True,
     "COLLECTIONS_SCAN_SYS_PATH": False,
@@ -228,6 +228,8 @@ def test_the_generated_configuration_read_back_is_the_fixed_expectation(made) ->
     )
     settings = {entry["name"]: entry for entry in json.loads(shown.stdout) if "name" in entry}
     assert settings.pop("CONFIG_FILE")["value"] == str(config)
+    ansible_home = settings.pop("ANSIBLE_HOME")
+    assert (ansible_home["value"], ansible_home["origin"]) == (str(directory / layer1.ANSIBLE_HOME), str(config))
     local_tmp = settings.pop("DEFAULT_LOCAL_TMP")
     # Ansible makes a folder of its own for each process under the configured one.
     assert Path(local_tmp["value"]).parent == directory / layer1.LOCAL_TMP, local_tmp
@@ -343,7 +345,10 @@ def test_the_run_s_configuration_names_no_folder_of_collections_but_a_test_s_own
     assert _keys((directory / layer1.CONFIG).read_text())["collections_path"] == [str(given)]
 
 
-def test_a_vars_plugin_under_the_caller_s_home_is_never_run(made, root, tmp_path) -> None:
+def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_folder_as_it_was(
+    made, root, tmp_path
+) -> None:
+    """ansible-core makes its home, and a folder in it, at every play: the run's own, never the person's ~/.ansible."""
     # Ansible runs a vars plugin it finds in its default folders without its being enabled: one in the caller's
     # ~/.ansible/plugins/vars would loosen the key's checking (review 22, F3.md 1). The configuration names its folders.
     home = Path(os.environ["HOME"])
@@ -357,10 +362,14 @@ def test_a_vars_plugin_under_the_caller_s_home_is_never_run(made, root, tmp_path
         f"        open({str(mark)!r}, 'w').write('ran')\n"
         "        return {'ansible_host_key_checking': False}\n"
     )
+    before = sorted((home / ".ansible").rglob("*"))
     alpha = _alpha(root)
     ended = _run(made, target(alpha), _play(tmp_path, PING), test_connection=layer1_host(alpha))
     assert ended.status == 0, ended.said
     assert not mark.exists()
+    assert sorted((home / ".ansible").rglob("*")) == before
+    directory = rundir.made(made)
+    assert directory is not None and list((directory / layer1.ANSIBLE_HOME).iterdir()) != []
 
 
 # Filters of today's filter_plugins/ the child must not know: one that opens a connection from here, and two others.
@@ -465,6 +474,7 @@ def test_a_play_of_one_ping_runs_through_layer1_on_a_stand_in_its_child_in_the_r
     assert (directory / layer1.CONFIG).read_text() == layer1.configuration_text(directory)
     inventory = f"{layer1.INVENTORY_PREFIX}{alpha.identity}{layer1.INVENTORY_SUFFIX}"
     assert [name for name in _written(made) if not name.startswith(layer1.LOCAL_TMP)] == [
+        layer1.ANSIBLE_HOME,
         layer1.NONE,
         inventory,
         layer1.CONFIG,

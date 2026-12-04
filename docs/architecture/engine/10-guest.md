@@ -178,8 +178,9 @@ read end the run reads while the child runs; what it prints goes to a file of it
 64 KiB come back, plain, with its exit status. Two files go into the run's directory: `layer1.cfg`, one for the run, and
 an inventory of one host for each machine, `inventory-<identity>.yml`. The configuration names one stdout callback and
 no other, one fork, facts kept under `ansible_facts`, pipelining, the `yaml` inventory plugin alone, this checkout's
-`roles/`, Ansible's local temporary files in the run's directory, and every folder Ansible searches for a plugin or a
-collection: the product's own (the callback's, and the engine's filter folder,
+`roles/`, Ansible's home and its local temporary files in the run's directory (ansible-core makes its home, and a folder
+`debug` in it, at every play, so one at its default would be made in the person's `~/.ansible`), and every folder Ansible
+searches for a plugin or a collection: the product's own (the callback's, and the engine's filter folder,
 `lib/claude_vm/guest/ansible/filter_plugins/`, whose one adapter, `aw_filters.py`, gives `plain_text` and
 `sshd_match_spec`, the two the roles call, each the core's function of its name - never today's `filter_plugins/`, whose
 filters run on this computer as a play calls them, `proxmox_trust_holds` opening a connection to the address it is
@@ -490,7 +491,9 @@ mapping or a list as one, never as JSON text inside a string, whose escaping wou
 backslash, a line break or a character outside ASCII from the strike by its exact text. Every string Ansible handed
 over, a mapping's keys among them, passes through one function, `masked`: ansible-core's `mask_secrets()`, which puts `$REDACTED$` for each
 secret Ansible itself registered, as a substring with no word's boundary, wherever it is (a play's or a task's name, a
-message, an exception), before the pipe and beside the run's own strike by value. Ansible registers a value given
+message, an exception), before the pipe and beside the run's own strike by value. `mask_secrets()` knows a secret as it
+is and as JSON escapes it, not as `repr` does, which is how an exception's text quotes a message that is a list: so a
+line that holds one in `repr`'s form is written as `$REDACTED$` whole. Ansible registers a value given
 `register_secret` (a lookup that marks its value secret calls it) and each value a module's `no_log` argument
 received, and not a become password it is given as a variable alone; layer 1's child is given no vault password, so no
 value of a vaulted file, a secret or not, is registered there. The callback's own words (an event's kind, the
@@ -545,7 +548,8 @@ absent from every event, the log and the record; a secret holding a quote, a bac
 outside ASCII in a `debug` and a `fail` whose message is a mapping or a list and in a loop over mappings, absent in every
 form, raw and escaped; a value Ansible holds secret (given `register_secret`, a module's `no_log` argument, a become
 password a lookup marked secret), in no redaction list, in a play's and a task's name, a message and an exception,
-masked on the pipe as the child wrote it, in `emit`'s events and in the run's own text log, and a failed `no_log` task
+masked on the pipe as the child wrote it, in `emit`'s events and in the run's own text log, one with a quote and a
+backslash in a failure whose message is a list among them, and a failed `no_log` task
 quoting it with no exception written; `masked` the locked ansible-core's `mask_secrets()`; a masking that fails
 writing the mask, said once, the kinds and the recap whole; a value as short as `e` registered, every event heard and
 the recap's counts read right; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
