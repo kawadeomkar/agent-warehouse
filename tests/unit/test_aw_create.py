@@ -81,7 +81,7 @@ from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.secret import Secret
-from claude_vm.ssh import runner
+from claude_vm.ssh import connections, runner
 from claude_vm.vendors.transport import Unknown
 
 CREATE = REPO / "lib" / "claude_vm" / "engine" / "create.py"
@@ -625,14 +625,14 @@ class _FirstUse:
     """A route of the test's own for step 8: the VM's one Target, a first use of it, and no master; and the answers its
     first use's runs are given, in turn, the last again and again, with the time each was asked."""
 
-    def __init__(self, monkeypatch, answers: list[runner.Result]) -> None:
+    def __init__(self, answers: list[runner.Result]) -> None:
         self.asked: list[float] = []
+        self.answers = answers
 
-        async def run(*_: object) -> runner.Result:
-            self.asked.append(time.monotonic())
-            return answers[min(len(self.asked), len(answers)) - 1]
-
-        monkeypatch.setattr(runner, "run", run)
+    async def take(self, first: object) -> connections.Master:
+        self.asked.append(time.monotonic())
+        answer = self.answers[min(len(self.asked), len(self.answers)) - 1]
+        return connections.Master(isinstance(answer, runner.Done), False, getattr(answer, "said", ""))
 
     async def targets(self, machines: list) -> list:
         return [SimpleNamespace(known_hosts=Path("/nonexistent/known_hosts"))]
@@ -665,10 +665,10 @@ def test_a_first_use_refused_while_the_vm_writes_its_keys_is_tried_again_for_its
     monkeypatch.setattr(create.hostkeys, "taken", lambda *_: None)
     monkeypatch.setattr(create.hostkeys, "file", lambda *_: None)
     monkeypatch.setattr(create.Making, "_keyed", _nothing)
-    taken = _FirstUse(monkeypatch, [REFUSED, REFUSED, runner.Done(0, (), "")])
+    taken = _FirstUse([REFUSED, REFUSED, runner.Done(0, (), "")])
     asyncio.run(_first_use(taken)._key("192.0.2.38"))
     assert len(taken.asked) == 3
-    never = _FirstUse(monkeypatch, [runner.TimedOut((), ""), REFUSED])
+    never = _FirstUse([runner.TimedOut((), ""), REFUSED])
     with pytest.raises(create.Failed) as failed:
         asyncio.run(_first_use(never)._key("192.0.2.38"))
     assert failed.value.sentence == runner.KEY_NOT_TAKEN.format(name="delta", address="192.0.2.38") + "."

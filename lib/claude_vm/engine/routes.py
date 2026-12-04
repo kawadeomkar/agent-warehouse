@@ -54,7 +54,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol
 
-from .. import route
+from .. import checks, route
 from ..fleet import overrides, paths
 from ..schema.printer import said
 from ..schema.words import Line
@@ -355,11 +355,32 @@ class Route:
             await self.ready()
         return connections.first_use(self.run.job, target)
 
-    async def ensure(self, target: runner.Target) -> connections.Master | None:
+    async def take(self, target: runner.Target) -> connections.Master:
+        """The one login of a first use, or of a machine ensure answered None for (Connections.take)."""
+        return await self.connections.take(self.run.job, target)
+
+    def checked(self, first: runner.Target) -> runner.Target:
+        """A golden's build VM past its first use, its key checked in the run's scratch file (connections.checked)."""
+        return connections.checked(first)
+
+    def riding(self, target: runner.Target) -> runner.Target:
+        """A golden's build VM reached over its shared connection alone, never by a login (connections.riding)."""
+        return connections.riding(target)
+
+    async def ensure(self, target: runner.Target, persist: str = connections.PERSIST) -> connections.Master | None:
         """target's master made sure of before anything rides it (Connections.ensure), never for a first use: once its
         key is filed. None where it takes no shared connection; a Master, its `ok` false and `said` why, where none
         answers."""
-        return await self.connections.ensure(self.run.job, target)
+        return await self.connections.ensure(self.run.job, target, persist)
+
+    async def let_go(self, target: runner.Target) -> None:
+        """The master of a golden's build VM ended, its socket removed (Connections.let_go)."""
+        await self.connections.let_go(self.run.job, target)
+
+    def shares(self, account: str) -> bool:
+        """Whether a machine reached as account, at ssh's own port, can take a shared connection here: its socket's path
+        fits (runner.Target.shared), asked before there is a machine."""
+        return route.socket_fits(f"{self.connections.control_dir}/{checks.vm_control_name('', '')}-{account}-22")
 
     # ------------------------------------------------------------ a machine's SSH arguments ----
 

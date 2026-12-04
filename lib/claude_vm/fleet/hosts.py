@@ -817,6 +817,17 @@ def _target(
     return after, pem, meant
 
 
+def record_held(home: paths.Home) -> None:
+    """Refused, in fleet.json's sentence, where a newer program raised the hosts since the dispatch's check
+    (record.held): each writer of a host's folder calls it under host.yml's short lock (§16.9)."""
+    from claude_vm.fleet import record
+
+    try:
+        record.held(home, "hosts")
+    except record.Refused as refused:
+        raise Refused(str(refused).removeprefix("error: ")) from None
+
+
 def write(
     layout: Layout,
     name: str,
@@ -829,7 +840,8 @@ def write(
     in place (any field but trust_kind and fingerprint, which are the anchor's); anchor is the Anchor to keep, None to
     keep none, or UNCHANGED. Compare-and-swap on expect, the digest of the host's files as the caller read them
     (Layout.state's, MISSING for a host not set up yet, whose folders it makes through fleet/files.py's folder, which
-    refuses a link where one goes, as it does for a host that is there); under host.yml's short lock;
+    refuses a link where one goes, as it does for a host that is there); under host.yml's short lock, the
+    record's hosts looked at again (record_held);
     host.yml written whole, with every field held to what the reader takes before anything is written, and the anchor
     with its kind and fingerprint in an order no stop after any step leaves the one without the other (_commit); then
     read back through fields and anchor. Never through a link. Refused, with nothing written, where the files changed
@@ -848,9 +860,11 @@ def write(
             raise Refused(changed)
         # A host not set up: what it would hold is held first, so that a refusal makes no folder.
         _target({}, change, held, None, path, name)
+    record_held(layout.home)
     _folders(layout, folder)
     _unlinked(folder)
     with locks.short(paths.state(layout.home), path):
+        record_held(layout.home)
         before = layout._state(name)
         if before.digest != expect:
             raise Refused(changed)

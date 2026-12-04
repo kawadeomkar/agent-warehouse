@@ -71,12 +71,12 @@ REVEALS: dict[str, str] = {
     " its host, so that init never writes over it; and a hidden answer typed at init's question, held to its kind in"
     " _kind_of alone and wrapped again at once (card E5): never sent on, written or said",
     "lib/claude_vm/cli/status_inputs.py": "aw status's settings, handed to today's status engine as its own were: the"
-    " token's secret in the API's one header (_fleet), the VM user's sudo password, read when the"
+    " VM user's sudo password, read when the"
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
-    " a write looks for none shorter than four characters in a value, as today's tools/settings does: never sent on,"
-    " written or said",
+    " a write looks for none shorter than four characters in a value, as today's tools/settings does, and the key that"
+    " opened it, read there for its data, which no value may hold: never sent on, written or said",
     "lib/claude_vm/fleet/vault_verb.py": "the vault's values, read in _plain alone: written into the editor's document,"
     " the one file that holds them in the clear, at 0600 in a folder of its own and deleted once the editor ends, and"
     " compared with what the editor left (card D11): never sent on, in a command's words or said",

@@ -46,6 +46,7 @@ import pytest
 from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
+from test_aw_install_checkout import compile_error, uncompiled
 
 from claude_vm import proc
 from claude_vm.cli import help as helps
@@ -60,7 +61,7 @@ from claude_vm.schema.words import EXITS
 PRINCIPAL = "releases@agent-warehouse"
 # The words a release's sync gives uv: its lock, a uv-managed CPython 3.14, the mcp group alone of the groups.
 SYNC = ["sync", "--locked", "--managed-python", "--python", "3.14", "--no-default-groups"]
-TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py")
+TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py", "bytecode.py")
 QUIET_SOURCE = (("receive.autogc", "false"), ("maintenance.auto", "false"), ("gc.auto", "0"))
 # What the stand-in uv lists of CPython 3.14 (X20a's JSON): 3.14.9 known by its download, and 3.14.7 installed, whose
 # path _uv fills in; a free-threaded build, which is no patch of the default variant.
@@ -136,13 +137,21 @@ def _release(world: World, tag: str, key: Path, signers: Path, news: str = "") -
 def _uv(where: Path) -> Path:
     """A uv that records its words, the variables it is given and where it ran, and its PATH and GIT_DIR apart; makes
     the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
-    the words it was started with in python.started; with UV_STAND_IN_SLEEP set,
-    writes its pid and sleeps first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
+    the words it was started with in python.started, and passes over the compile of lib/claude_vm, its path kept in
+    compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
+    first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
     stand-in of uv's folder (find, UV_STAND_IN_FIND; list, the file UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
     says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
     folder = where / "uv-bin"
     folder.mkdir()
-    wrapper = f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\nexec "{sys.executable}" "$@"\n'
+    wrapper = (
+        f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\n'
+        "for last; do :; done\n"
+        'case "${last:-}" in\n'
+        f'*/lib/claude_vm) echo "$0" >> "{folder}/compiled.by"; [ -e "{folder}/compiles" ] || exit 0 ;;\n'
+        "esac\n"
+        f'exec "{sys.executable}" "$@"\n'
+    )
     (folder / "python").write_text(wrapper)
     patch = folder / "uv-python" / "cpython-3.14.7-linux-x86_64-gnu"
     (patch / "bin").mkdir(parents=True)
@@ -171,6 +180,7 @@ def _uv(where: Path) -> Path:
         f'echo "UV_PROJECT_ENVIRONMENT=${{UV_PROJECT_ENVIRONMENT:-}}" >> "{folder}/uv.env"\n'
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{folder}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{folder}/uv.env"\n'
+        f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" >> "{folder}/uv.env"\n'
         f'echo "PATH=$PATH" >> "{folder}/uv.more"\n'
         f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{folder}/uv.more"\n'
         'if [ -n "${UV_STAND_IN_FAIL:-}" ]; then exit 2; fi\n'
@@ -206,7 +216,7 @@ def _uv_python(world: World) -> list[list[str]]:
 def _uv_env(world: World) -> list[list[str]]:
     record = world.uv / "uv.env"
     lines = record.read_text().splitlines() if record.exists() else []
-    return [lines[at : at + 3] for at in range(0, len(lines), 3)]
+    return [lines[at : at + 4] for at in range(0, len(lines), 4)]
 
 
 @pytest.fixture
@@ -347,7 +357,8 @@ def _installed_first(world: World) -> None:
     assert len(launcher.read_text().splitlines()) == 3
     assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\n"
     assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
-    assert _uv_env(world) == [[f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]]
+    given = [f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]
+    assert _uv_env(world) == [[*given, "UV_COMPILE_BYTECODE=1"]]
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
     # Step 6, once the release is switched: uv's newest patch of 3.14, and what changed said.
     assert _uv_python(world) == [["python", "upgrade", "3.14"]]
@@ -357,7 +368,12 @@ def _installed_first(world: World) -> None:
 def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment_the_launcher_and_the_link(
     world,
 ) -> None:
+    (world.uv / "compiles").touch()
     _installed_first(world)
+    # X69's finding 2 (card H45).
+    real = Path(os.path.realpath(world.data / "releases" / "v1.0.0"))
+    assert uncompiled(real / "lib" / "claude_vm") == []
+    assert (world.uv / "compiled.by").read_text() == f"{real}/.venv/bin/python\n"
     # The person's clone is left a checkout, with no release.json: the release is a fresh clone under releases/.
     assert not (world.top / "clone" / "release.json").exists()
     assert paths.kind(world.top / "clone") == "checkout"
@@ -628,6 +644,25 @@ def test_a_kept_release_is_never_fetched_again_and_a_failed_sync_leaves_nothing(
     assert _current(world) == "releases/v1.0.0"
     for version in ("v1.0.0", "v1.1.0"):
         assert json.loads((world.data / "releases" / version / "release.json").read_text())["version"] == version
+
+
+def test_a_release_whose_code_does_not_compile_is_not_installed_naming_the_module(world) -> None:
+    """The release's own tools/bytecode.py, which would say otherwise, is never run."""
+    _installed_first(world)
+    (world.uv / "compiles").touch()
+    broken = world.work / "lib" / "claude_vm" / "broken.py"
+    broken.write_text("def broken(:\n")
+    (world.work / "tools" / "bytecode.py").write_text("raise SystemExit('the fetched file ran')\n")
+    _release(world, "v1.2.0", world.owner, world.owner)
+    failed = _installed(world, "install")
+    assert failed.returncode == EXITS["failed"], failed.stderr
+    real = Path(os.path.realpath(world.data)) / "releases" / "v1.2.0"
+    assert failed.stderr.splitlines()[-2:] == [
+        f"error: {real}/lib/claude_vm/broken.py does not compile: {compile_error(broken)}",
+        f"error: {real}'s bytecode was not written: its Python ended with exit 1.",
+    ], failed.stderr
+    assert not (world.data / "releases" / "v1.2.0").exists() and _staged(world, "v1.2.0") == []
+    assert _current(world) == "releases/v1.0.0"
 
 
 def test_with_no_version_only_a_release_newer_than_the_running_one_is_installed(world) -> None:
@@ -1270,12 +1305,14 @@ def _fleet_record(vault: int) -> None:
     where.write_text(json.dumps({"format": record.FORMAT, "fleet": str(uuid.uuid4()), "stores": stores}) + "\n")
 
 
-def _raised_kept(world: World) -> None:
-    """v1.2.0 published, whose fleet/record.py reads the vault up to format 2, where v1.0.0's and v1.1.0's read 1."""
+def _raised_kept(world: World, *, jobs: bool = False) -> None:
+    """v1.2.0 published, whose fleet/record.py reads the vault up to format 2, where v1.0.0's and v1.1.0's read 1; with
+    jobs, it writes its jobs in format 2 as well."""
     found = world.work / "lib" / "claude_vm" / "fleet" / "record.py"
     text = found.read_text()
-    assert text.count('MappingProxyType({"vault": 1,') == 1
-    found.write_text(text.replace('MappingProxyType({"vault": 1,', 'MappingProxyType({"vault": 2,'))
+    assert text.count('MappingProxyType({"vault": 1,') == 1 and text.count('"jobs": 1})') == 1
+    text = text.replace('MappingProxyType({"vault": 1,', 'MappingProxyType({"vault": 2,')
+    found.write_text(text.replace('"jobs": 1})', '"jobs": 2})') if jobs else text)
     _release(world, "v1.2.0", world.owner, world.owner)
 
 
@@ -1334,6 +1371,25 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert f"The release before, in {left}, is kept: aw install --version v1.2.0 goes back to it." in said, back.stdout
     assert _current(world) == "releases/v1.0.0"
     assert len(_uv_runs(world)) == syncs and _uv_python(world)[asked:] == []
+
+
+def test_a_newer_release_s_first_command_goes_back_and_leaves_a_lower_record_as_it_was(world) -> None:
+    """install neither checks nor raises the fleet's record (§16.9): with a fleet in format 1, v1.2.0 installed over
+    it, whose record.py reads the vault and writes its jobs in format 2, goes back to v1.0.0 with --rollback as its
+    first command, and fleet.json is byte for byte as it was. Review 282, 1: v1.2.0 writes no job into the jobs the
+    record numbers 1, which v1.0.0 would read as its own."""
+    _installed_first(world)
+    _fleet_record(1)
+    kept = record.path(paths.home(REPO)).read_bytes()
+    _raised_kept(world, jobs=True)
+    assert _installed(world, "install").returncode == EXITS["done"] and _current(world) == "releases/v1.2.0"
+    made = sorted(each.id for each in _jobs())
+    back = _installed(world, "install", "--rollback")
+    assert back.returncode == EXITS["done"], back.stderr
+    assert _current(world) == "releases/v1.0.0"
+    assert record.path(paths.home(REPO)).read_bytes() == kept
+    assert sorted(each.id for each in _jobs()) == made
+    assert "this fleet keeps its jobs in format 1, where this program writes 2" in back.stderr, back.stderr
 
 
 def test_a_run_cancelled_while_the_older_release_says_what_it_reads_switches_nothing(world) -> None:

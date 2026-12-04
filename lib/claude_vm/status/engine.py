@@ -239,9 +239,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Proxmox:
-    """GETs, a few at a time, each result in the shape of a registered uri task: item, status, json, msg."""
+    """GETs, a few at a time, each result in the shape of a registered uri task: item, status, json, msg. sends, where
+    the reader gives it (Reader.sends), sends each in this class's place: given a path, what the result says of it."""
 
-    def __init__(self, fleet: Part) -> None:
+    def __init__(self, fleet: Part, sends: Callable[[str], Record] | None = None) -> None:
+        self.pool = _pool(GET_WORKERS)
+        self.sends = sends
+        if sends is not None:
+            return
         self.base = fleet["url"].rstrip("/")
         self.headers = fleet["headers"]
         self.timeout = fleet["timeout"]
@@ -250,13 +255,14 @@ class Proxmox:
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
         self.opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=context))
-        self.pool = _pool(GET_WORKERS)
 
     def get(self, item: Json) -> Record:
         if isinstance(item, dict) and item.get("skip"):
             return {"item": item, "skipped": True}
         path = item["path"] if isinstance(item, dict) else item
         one: Record = {"item": item, "status": -1, "msg": "", "json": None}
+        if self.sends is not None:
+            return {**one, **self.sends(path)}
         body = b""
         try:
             request = urllib.request.Request(f"{self.base}/{path.lstrip('/')}", headers=self.headers, method="GET")
@@ -400,6 +406,12 @@ def _hop_words(name: str, hop: Record, address: str, verdict: Part | None) -> tu
     return f"it answered a forward through {label}, but not the read", ""
 
 
+def _unfiled(said: object) -> str:
+    """The address ssh wanted a host key of and has none filed under, in its own words; "" for any other failure."""
+    found = re.search(r"No \S+ host key is known for (\S+) and you have requested strict checking", str(said or ""))
+    return found[1] if found else ""
+
+
 def _login_hint(hop: Record, said: object) -> str:
     """Where to look when the hop's login failed, by what ssh said: the host's key, which status never takes, or the
     login itself, tried by hand with the hop's own port and key."""
@@ -437,6 +449,8 @@ class Reader(Protocol):
     """Which of the listing's VMs are the fleet's, and each place where its reader and today's part: Tagged's, below,
     whose methods say what each does, or aw status's (cli/status_pool.py's Pool)."""
 
+    def sends(self) -> Callable[[str], Record] | None: ...
+
     def members(
         self, run: Run, api: Proxmox, data: Json, waited: Callable[[Future[Record]], Record]
     ) -> list[Record] | None: ...
@@ -461,6 +475,11 @@ class Reader(Protocol):
 class Tagged:
     """Today's reader of the fleet, the default of run's: the listing's VMs whose tags hold the project's, each read as
     today's engine reads one. Every method takes the run and changes nothing of what it was given."""
+
+    def sends(self) -> Callable[[str], Record] | None:
+        """What sends each GET on a connection of the reader's own, its answer's unread and way saying why nothing of
+        Proxmox can be read and the key of the way on: none, so this module's Proxmox sends them."""
+        return None
 
     def members(
         self, run: Run, api: Proxmox, data: Json, waited: Callable[[Future[Record]], Record]
@@ -699,9 +718,15 @@ class Run:
         held = routes.hop_held(hop, "yes", preexec_fn=proc.unheld)
         if held["ok"]:
             return True
+        wanted = _unfiled(held["said"]) if hop.get("pinned") else ""
         self.settings.update(
-            hop_said=f"ssh could not log in to {hop['label']}, the VMs' hop: {routes.ssh_said(held['said'], 80)}",
-            hop_hint=_login_hint(hop, held["said"]),
+            hop_said=f"no SSH host key is filed under {wanted}, where ssh looks for the VMs' hop's, {hop['label']}"
+            if wanted
+            else f"ssh could not log in to {hop['label']}, the VMs' hop: {routes.ssh_said(held['said'], 80)}",
+            hop_hint=f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint, as does"
+            " any run that configures: status files none"
+            if wanted
+            else _login_hint(hop, held["said"]),
         )
         return False
 
@@ -751,14 +776,19 @@ class Run:
         return model.status_clean(value, commands=self.commands)
 
     # --- the fleet ------------------------------------------------------------------------------------------------
-    def unread(self, unread: str, hint: str) -> None:
+    def unread(self, unread: str, hint: str, way: str = "") -> None:
+        """Proxmox not read, for the reason unread; hint is what to do of it, and way the key of what the settings say
+        in its place, where they do (model.py's printed_line)."""
         fleet = model.status_fleet(
-            None, settings={**self.settings, "proxmox_hint": hint}, unread=unread, hosts=self.fleet["hosts"]
+            None,
+            settings={**self.settings, "proxmox_hint": hint, "proxmox_way": way},
+            unread=unread,
+            hosts=self.fleet["hosts"],
         )
         self.screen.land("localhost", {"fleet": self.clean(fleet)})
 
     def from_listing(self):
-        api = Proxmox(self.fleet)
+        api = Proxmox(self.fleet, self.reader.sends())
         try:
             self.read_fleet(api)
         finally:
@@ -770,11 +800,14 @@ class Run:
         listing = _waited(first[0])
         if listing["status"] != 200 or not isinstance(_data(listing), list):
             status = listing["status"]
-            if status in (401, 403):
+            if listing.get("unread"):
+                self.unread(listing["unread"], "", listing["way"])
+            elif status in (401, 403):
                 self.unread(
                     f"Proxmox refused the token: {listing['msg']}",
                     "check proxmox_api_user, proxmox_api_token_id and vault_proxmox_api_token_secret"
                     " (docs/getting-started/proxmox-access.md)",
+                    "proxmox_token",
                 )
             elif untrusted := proxmox_reads.proxmox_untrusted_hint(listing["msg"], self.fleet.get("trust_file", "")):
                 self.unread(f"Proxmox's certificate did not verify: {listing['msg']}", untrusted)
@@ -782,6 +815,7 @@ class Run:
                 self.unread(
                     f"Proxmox did not answer: {listing['msg'] or 'no response'}",
                     "check proxmox_api_host in inventory/hosts.yml, and that the Proxmox host is up",
+                    "proxmox_address",
                 )
             return
         data = _data(listing)
@@ -820,7 +854,11 @@ class Run:
             denied = denied or _denied(results)
             if denied:
                 reach.end_all()
-                self.unread(denied, "check the privileges of the token's role (docs/getting-started/proxmox-access.md)")
+                self.unread(
+                    denied,
+                    "check the privileges of the token's role (docs/getting-started/proxmox-access.md)",
+                    "proxmox_privileges",
+                )
                 return
             whole = self.fill(data, tagged, requested, lists, results, vms)
             for job in jobs:

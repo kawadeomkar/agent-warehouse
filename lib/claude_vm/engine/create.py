@@ -109,8 +109,6 @@ ATTEMPTS = 5
 SSHD = 180.0
 PAUSE = 2.0
 GRACE = 60.0  # §16.6
-# One connection that runs nothing but `true`, which says nothing: no limit on its silence but its whole time.
-FIRST = runner.Limits(seconds=30.0, silent=None)
 # How long a clone whose answer was lost is read for before its lock is gone, and the pause between reads.
 SETTLING = 600.0
 # How long VMID newid is looked for in the cluster's listing before nothing is taken to be there: the listing lags what
@@ -826,9 +824,6 @@ class Making:
         (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY), and so does one
         whose sshd took no key offered it for GRACE seconds from its first refusal (runner.key_refused). Then its master
         made sure of."""
-        import asyncio
-        import time
-
         from ..guest import layer1
 
         target = self.target
@@ -844,19 +839,8 @@ class Making:
         else:
             first = await self.route.first_use(base)
             if first.first_use:
-                end, refused = time.monotonic() + SSHD, None
-                while True:
-                    result = await runner.run(self.ctx.job, first, ["true"], None, FIRST, dict(self.host.environ))
-                    if isinstance(result, runner.Done) and result.status == 0:
-                        break
-                    why, now = getattr(result, "said", "") or "it did not answer", time.monotonic()
-                    if runner.key_refused(why):
-                        refused = now if refused is None else refused
-                        if now > min(refused + GRACE, end):
-                            raise Failed(runner.KEY_NOT_TAKEN.format(name=self.name, address=address) + ".")
-                    elif now > end:
-                        raise Failed(f"{self.name} did not let this run take its SSH host key: {one_line(why, 300)}")
-                    await asyncio.sleep(PAUSE)
+                if why := await let_in(self.route, first, self.name, address):
+                    raise Failed(why)
                 assert first.known_hosts is not None and base.known_hosts is not None
                 try:
                     key = hostkeys.taken(first.known_hosts, target.identity)
@@ -866,7 +850,8 @@ class Making:
             await self._keyed()
         master = await self.route.ensure(base)
         if master is not None and not master.ok:
-            raise Failed(f"{self.name} at {address} could not be reached: {master.said}")
+            told = runner.ended_at_once(self.name, address, master.said)
+            raise Failed(told + "." if told else f"{self.name} at {address} could not be reached: {master.said}")
         self.step("key", "done")
 
     async def _keyed(self) -> None:
@@ -908,6 +893,28 @@ class Making:
         except (ProxmoxError, TransportError, record.Unreadable, record.TooLong, ValueError) as error:
             text = f"{self.name}: this run's line was left in its record: {fleet.sentence(error)}"
             report.say(self.ctx, self.key, "vm", text, "")
+
+
+async def let_in(route: routes.Route, first: runner.Target, name: str, address: str) -> str:
+    """A first use's one login made, its scratch file then holding the machine's key: "", or why none was within SSHD
+    seconds, GRACE from the first refusal where the machine's sshd took no key offered it."""
+    import asyncio
+    import time
+
+    end, refused = time.monotonic() + SSHD, None
+    while True:
+        taken = await route.take(first)
+        if taken.ok:
+            return ""
+        why, now = taken.said, time.monotonic()
+        told = runner.ended_at_once(name, address, why)
+        if told:
+            refused = now if refused is None else refused
+            if not runner.key_refused(why) or now > min(refused + GRACE, end):
+                return told + "."
+        elif now > end:
+            return f"{name} did not let this run take its SSH host key: {one_line(why, 300)}"
+        await asyncio.sleep(PAUSE)
 
 
 def _with_repos(now: record.Record | None, repos: Sequence[str]) -> record.Record | None:

@@ -184,7 +184,8 @@ the text and again in the value YAML's escapes make of it; a value in a file is 
 YAML's block (`name: |`, then its lines indented) and where it holds line breaks, no other control character and no
 expression. `run_values(texts, secrets=...)` types the words of `--set`: a name that is no row's is refused unsaid, a row that may
 hold a secret is never given for one run, and a value that holds one of the vault's secrets (every caller names them,
-each a `Secret`, struck and never revealed) is refused in the text and in the value; the result is what a run records as
+each a `Secret`, struck and never revealed) or a whole age key (`secrets.typed_in`, whatever the vault) is refused in the
+text and in the value; the result is what a run records as
 its inputs and `resolve`'s top layer. `set` and `unset` write one value into the file of its home, under its short lock,
 only while the file's digest is the one its caller read (`expect`), whole and in UTF-8 whatever the locale's
 encoding, read back as meant before `store.replace` puts it in place, a new file at `paths.FILE_MODE` in folders made
@@ -337,6 +338,42 @@ reads what is there under `fleet.json`'s short lock first: it never writes over 
 never changes, over one it cannot read or a newer one, or a record that would lower or drop a store's number, since no
 program undoes the format a newer one wrote; so of two writers neither undoes the other.
 
+**Who holds a fleet's record, and who raises it.** The dispatch does both, for every verb but `help`, which reads the
+table alone, and `--version`, which `main` answers before any verb (16.3), once the home is worked out and before a
+handler reads a fleet's file or makes a job or a lock. It reads `fleet.json` where there is one and refuses with
+`refuse_newer(record, KNOWN)`'s one sentence where any store is above what this program reads, and with `read`'s where
+the record cannot be read, a file this user may not read among them, which says the way back, the record restored from
+the person's copy of the fleet's folder; so an older program, a kept older release run by its path among them, starts no
+verb against a newer one's stores, the settings, the hosts, a run's job and the fleet's lock as much as the vault. Then,
+where no store is above, it raises a lower record to this program's numbers, `raised(where)`: `KNOWN` written over every
+lower store and `FORMAT` over the file's own, read again under `fleet.json`'s short lock, a store a later release adds
+kept. So a newer program's first run against a fleet, a read among them, raises its record, and from then every older
+form is refused for the whole fleet in one sentence: no store is ever raised by its writer alone, and a fleet an older
+release made is held from the newer's first run. The raise converts nothing: the record's number is the most a store
+may be in, and a newer program reads every older format, so a vault an older release wrote keeps its own number,
+below the record's, and is read as it is until its next write puts it at the record's (the vault, below). A raise that cannot be written (a fleet's folder, or the state folder's
+`locks/`, this user cannot write) refuses the verb, a read among them, in one sentence naming `fleet.json`, why, and the
+folder that failed, or else the release that wrote the record; it never goes on without the raise, since what it wrote
+would sit under the older numbers, which an older program reads as its own. A run already under way when a newer program
+raises the record ends as it started, but for the settings and the hosts: each of their writers (`overrides.py`'s
+`_write`, `hosts.py`'s `write`, the host's removal) reads the record again under its own short lock (`held`), and once
+before it makes a folder, and refuses in the one sentence where the store it writes is above what it reads, so a file
+the newer program wrote in its own format is never written whole by an older one, nor a host's folder made in it. The
+raise takes `fleet.json`'s lock, not theirs: the look leaves the moment between itself and the write. A run's own job,
+the jobs store, is written by that run alone, so it ends as it began. `install` alone neither checks nor raises: it is
+the way to the newer program, and back from a bad upgrade, so `aw install --rollback` works as the first command after
+one; going back (`--rollback`, `--version` to an older release) is refused only by `_Steps.formats` against the record
+as it stands (16.3), never by a raise the going back itself made, and where the jobs store is in another format than it
+writes, lower or higher, it holds the fleet's lock and writes no job of its own (16.3), so no job of one format is kept
+under another's number. A run the dispatch refuses raises nothing, and a computer with no `fleet.json` gets none (`init`
+writes the first, `first(fleet)`). The vault's own check (`sealed.py`'s `_number`) and the list of jobs'
+(`runs/listing.py`) stay, for a caller outside the dispatch, and `vault --rotate` reads each other fleet's record before
+that fleet's settings, refusing, naming that home, which of them is newer, its settings or `fleet.json` itself, and the
+way out below (`vaultkey.py`'s `_theirs`). The refusal says the way out of the program that runs (`paths.kind`): in a
+checkout, pull it (`git pull`) to the commit that wrote the store, or a later one; in the installed program, `aw
+install` for the newest release, or `aw install --version <version>` for the one that wrote it; else the release that
+wrote it. `tests/unit/test_aw_record_held.py` holds it.
+
 **The pool's mark: `mark.py`.** The pool's comment carries one mark, `agent-warehouse fleet=<id> controller=none`: the
 fleet's ID and whether the fleet has a control VM, `none` or its ID. It names the fleet and its mode, never a computer,
 so a second computer that holds the fleet's folder is not refused; only an administrator of the host writes the comment,
@@ -377,12 +414,15 @@ reads one back); a name outside the list is refused, by its name only where it h
 a value. Each value is held to its row's kind (`KINDS`): a token's secret a UUID as Proxmox prints one, a password one
 line with no control character, a vendor's token one word, and Tailscale's auth key as today's `init` holds one, never
 an API token. `fleet.json`'s number for the vault is the one
-`record.refuse_newer` reads, before anything is decrypted, and the vault's own `format` must equal it: a vault whose
-number differs is refused by name. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
+`record.refuse_newer` reads, before anything is decrypted, and the most the vault may be in: the vault's own `format`
+at or below it is read, as after a newer program raised the record over a vault an older one wrote, and one above it
+is refused by name (`Newer`), with the way out of the program that runs (`record.way_out`, above), so no program
+reads or writes a vault above its record, as a copied or restored file can be. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
 map, only while the vault still holds `expect`, the map its caller read, compared under the lock, so a caller that read
 before another's put is refused (`Changed`) and the put kept, as the overrides' writer is; `put` and `remove` change one
 entry of the map they read under the lock. Each holds `fleet.json`'s short lock, the one its writer holds, across reading `fleet.json`, opening the vault with the key and replacing it through `files.write`, and
-writes it at `fleet.json`'s number, so the two numbers are read and written under one lock; a key that no longer opens
+writes it at `fleet.json`'s number, so the two numbers are read and written under one lock and the first write after
+a raise lifts the file to the record's number; a key that no longer opens
 the vault reads nothing and writes nothing, two writers lose neither change, and a writer killed part way leaves the old
 file, and its scratch file beside it, `.vault.age.<random>.tmp`, which the next write takes out under the lock
 (`files.sweep`), since it is a whole vault sealed to the key of its day. `reseal(where, key, new_key, then=...)` opens
@@ -478,7 +518,26 @@ its bech32 alphabet, 160 bits of its data (a command traced with `sh -x` writes 
 an item named `age-key` or a 16-digit key ID among them, are said; it said nothing and exited non-zero,
 said as a keyring's command does for an item it does not hold or a keyring locked with nobody to unlock it
 (`secret-tool lookup`'s exit 1); it printed nothing, or more than a key is. Nothing after it is tried. The key, the
-command's words and its output are in no sentence, argument or log.
+command's words and its output are in no sentence, argument or log. The sentence at the limit, the one for a command
+that said nothing and the one for a command that failed at a terminal, anything it said above, carry one clause of
+where its question may have gone (`WHERE_ASKED`, the same on every system and naming no vendor): a dialog on the
+screen, which outlives the command, and, in a session with no screen of its own (over SSH), a keychain locked for that
+session.
+
+**A Mac's login keychain** (experiment X44a, on macOS 27). `security find-generic-password -w` reads an item with no
+question only where the item's access list names `security`, which `security add-generic-password` gives the item it
+makes: any process of the account that runs `security` can then read the key, the same as after "Always Allow"
+(below), so such an item keeps the key from other accounts and out of files, never from this account's own programs.
+Then a run with a terminal, with none, detached or the agents' server's, gets the key at once, the screen locked or
+the Mac woken from sleep too. Otherwise, or with the keychain locked, the question is `SecurityAgent`'s dialog on the
+screen, never at the terminal: the terminal shows nothing until the limit ends the command, and the dialog stays
+there, behind a lock screen too, after the command and all it started are ended. A dialog still there after a run
+ended at its limit is denied: "Always Allow" on it puts `security` on the item's list for good, for an item that was
+made to ask. Over SSH the login keychain is locked for that session, whatever the screen's state: `security` exits 36
+at once with nothing on standard error, so the sentence carries `exit 36` and the clause; there, `security
+unlock-keychain` in that session first, or the key in `vault_key_file`. The guide that shows a keychain's command,
+[the first deploy's](../../getting-started/first-deploy.md) as card K15 writes it for the new engine, will say this
+too.
 
 **`rotate`: the vault sealed to a new key.** `vault --rotate` calls it holding the fleet's lock exclusively
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)'s `exclusive`), so that it is refused
@@ -499,11 +558,14 @@ went (`_opens_not`). Otherwise `rotate` opens the vault with the key file's key 
 short, below), keeps it in `vault-key.old` (`_kept`: a hard link of the key file's real path, else the bytes `_read`
 gives written `O_EXCL` at 0600, so the key's value is never read there; what it wrote taken out on any raise of its
 own, and a Ctrl-C held till it has kept it whole), makes a new key in `vault-key.new` beside the key
-file (beside the file a link there names; `O_EXCL`, 0600, one a rotation killed before its vault was replaced left
-taken out first), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
+file (beside the file a link there names; `O_EXCL`, 0600; one found there refuses the rotation, in one sentence that says
+to move it away and keep it, since it may be all that opens the vault of a fleet that shares the key file unseen), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
 new file over the old and then, under the same lock, `vault-key.new` over the key file. A raise before the vault is
-replaced takes `vault-key.new` and the `vault-key.old` it made out (never one it found there), the key file and the
-vault as they were; one after it (a
+replaced takes `vault-key.new` and the `vault-key.old` it made out (never one it found there, of either), the key file and the
+vault as they were: a refusal of `reseal`'s among them, as where a newer program raised the record after `rotate` opened
+the vault, which is said in the record's sentence with its way out, that nothing was sealed and the key file is as it was.
+The vault was sealed to the new key where that key decrypts it (`sealed.opens`, whatever the record and the vault's
+contents say by then) or was renamed over the key file. One after it (a
 Ctrl-C between the renames, a rename that fails) keeps both and is `Resealed`, whose sentence says the vault is under
 the new key and where it is, in `vault-key.new` for the next run to finish or in the key file, and where the old is,
 and `vault --rotate` exits 130 for a Ctrl-C and 2 otherwise, never saying nothing was written; the look at which it is
@@ -518,7 +580,8 @@ and their files are in the key file's folder and nowhere else.
 question at a pseudo-terminal answered, with a live view up too, a Ctrl-C there its alone, a Ctrl-Z ending it, the
 terminal's settings given back, and a SIGTERM, SIGHUP or SIGQUIT to the process ending it, with a terminal and without),
 a run's end that gives the terminal back while the opening thread is held, `aw init`'s view stepping aside at a
-pseudo-terminal, the server's check with no terminal, a rotation killed between its renames and finished, one cut short
+pseudo-terminal, the server's check with no terminal, a rotation killed between its renames and finished, one a newer
+program's raise of the record overtook before it sealed, one cut short
 after the vault was resealed, a second Ctrl-C then, the old key kept by a link and by its bytes and a Ctrl-C while it
 is kept, a key file another fleet is seen to share refused, a fleet that shared it unseen told where its key went,
 what was typed at a question the limit ended thrown away, with a run and without, the scan that no test names `security` or `secret-tool` but as a refusing stand-in, every mode of a key file's group and others in turn, every public half a case makes looked for in its
@@ -531,8 +594,8 @@ it holds, and one client (`pve/client.py`) pinned as the host keeps its anchor (
 proxy `network_proxy` gives; it sends nothing, and its `Host`, a context manager, closes the client. Beside them a
 `Host` keeps what the route to its machines is settled from (`engine/routes.py`, 16.4): the fleet's home, `host.yml`
 as it was read (`fields`: its address, `ssh_user`, `ssh_port` and `jump`) and every setting's value for the run
-(`values`, read-only). `client_for` makes another host's client the same way, for a run that asks the fleet's other
-hosts. Where a host's files say no client that can be made - its address, its anchor or fingerprint, a file of
+(`values`, read-only). `client_for` makes a host's client the same way: `status`'s, and another host's for a run that
+asks the fleet's other hosts. Where a host's files say no client that can be made - its address, its anchor or fingerprint, a file of
 certificates `tls_ca_file` names that is not there, cannot be read or holds none (`vendors/trust.py`'s `Unusable`), its
 proxy - it is `Refused`, one sentence, never a traceback, and asking another host says it and goes on. A `Host`'s repr
 holds neither the environment its settings were read from nor the hosts' layout that keeps it, nor the run's values (a
@@ -563,23 +626,40 @@ agents' server asks before its dialog ([§16.3](3-cli.md#163-cli--the-aw-program
 takes the name and its row, or the row `passthrough.row` reads an option passed through by, is marked `agent`; where it
 may, `file`, the file a write changes, and `values`, the row's rule as `pattern` and `said`; where it may not, `why`, the
 sentence the agent is told: `settable`'s refusal as a write says it, or else `AGENT_REFUSED`, one sentence that names
-the line that changes it at a terminal. No list of names is kept beside the table's column.
+the line that changes it at a terminal. Where a line changes a host's own setting or secret and the fleet has several
+hosts, it names the host read (`_host_flag`), as the row's own `change` does. No list of names is kept beside the table's column.
 
 The writes change one setting in the file that is its home, through `overrides.set` and `overrides.unset`,
 compare-and-swap on the digest `overrides.read` gave at the start, under the file's short lock those take and no lock of
 a run, as today's `just settings` takes none; `--host` names the host whose file a host's row is written in, and a
 fleet's row says that it is the fleet's. What a name can be written as is one function, `settable`: a name the vault
-holds (its closed list, or today's `vault_` names), the host's address and the other fields of its `host.yml` (today's
-`ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a secret, set through a
-row, made from each machine's name, set by a run), an internal value of today's defaults, a row that may hold a secret,
-one given for one run alone (`--set`) and one that is each machine's own are refused with today's sentence, which names
-`aw vault` where today's named `just vault`, and says a name back only where it is one the program knows. A value is
-typed by `overrides.typed`; before that and after it, a value that holds a secret the vault holds is refused, said to
+holds (its closed list, or today's `vault_` names: a `vault_` name is looked up in the table first, so the table's two
+rows of the vault's key, `vault_key_file`, a path, and `vault_key_command`, a list of words, are this computer's
+settings in `client.yml`, set and reset there under the rules below, while an agent is still refused them,
+`AGENT_REFUSED`; every other `vault_` name is the vault's), the host's address and the other fields of its
+`host.yml` (today's `ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a
+secret, set through a row, made from each machine's name, set by a run), an internal value of today's defaults, a row
+that may hold a secret, one given for one run alone (`--set`) and one that is each machine's own are refused with
+today's sentence, which names `aw vault` where today's named `just vault`, and says a name back only where it is one
+the program knows. A value is typed by `overrides.typed`; before that and after it, a value that holds a secret the
+vault holds is refused, said to
 be one where it is one and to hold one otherwise, and with `--value`, which the shell's history keeps whatever is
 refused, the sentence says so and names `aw vault <name>` as the way to put a secret; looked for
 by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
 with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
-identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No refusal says the value back. A file the overrides' reader
+identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No row takes an
+age key, which would put the fleet's own in a file in the clear: whatever the vault, a value that holds a key's start
+with some of its data after it (`secrets.typed_in`, in any case, so that a file or a keychain item named like one is
+taken), and wherever the vault is opened, one that holds the data of the key that opened it, with or without its start,
+each looked for in the text and in what it parses to. The vault's key's own two rows (`KEY_ROWS`) are held against the
+vault where its key comes from a file that opens it, or where `edit` has opened it for another line (their lines are
+read last); where the key comes from a command, which is never run for them, or the vault does not open, that alone is
+skipped, since a person sets the key's place exactly when it is wrong (`_Hunt`). `vault_key_file` takes no file in a
+folder the key is never kept in (`vaultkey.place`). `edit` opens the vault after the editor, once, at the first changed
+line that needs it; a vault it cannot open refuses that line, and is tried again each time the document is offered. A
+SIGTERM or SIGHUP meanwhile, at the key's command or at the question, ends the edit with its document deleted and
+nothing written (`editor.held`), and a Ctrl-\ ends it as a Ctrl-C does, its document deleted too
+(`editor.quit_as_ctrl_c`). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
 configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json` today's `wrote`/`reset`, `now` and
@@ -677,7 +757,7 @@ makes a missing folder on save (vim's `:w ++p`, Emacs's offer to create the dire
 secret, back into a folder of that name at the person's umask (0775 in experiment 46), and the next `aw vault` deletes
 that one too, and says so. The
 document as left is held in memory meanwhile, where a Ctrl-\ at the verb's own questions (`[Y/n]` and the hidden read)
-is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. The
+is a Ctrl-C (`editor.quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. The
 answer's read is `tui/typed.py`'s `line`
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), so a Ctrl-C or a Ctrl-\ that
 comes as the read begins, whose handler Python would otherwise run only once the read returned, ends it within 0.05 s.

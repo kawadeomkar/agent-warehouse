@@ -14,8 +14,7 @@ No context logs its session's keys under SSLKEYLOGFILE, or opens the file it nam
 two first calls at once each within their own deadline, and a host below 9 is refused before any other. A redirect is an
 answer; a 401 or a 403 is Denied by its status alone; a node that is down fails its own reads alone; an answer nested
 deeper than any of Proxmox's is Malformed. The rules at the end hold the token to one class: PVEAPIToken is written in
-one module of the new engine (and, while today's status engine sends aw status's GETs, in the settings it is handed:
-HEADER_FOR_TODAY), no method returns the token, and no error says it.
+one module of the new engine, no method returns the token, and no error says it.
 """
 
 from __future__ import annotations
@@ -660,6 +659,26 @@ class _SlowVersion:
         raise TimedOut("no answer within the call's deadline")
 
 
+class _SilentReads:
+    """A transport that answers /version, and every other request only once its call's deadline has passed."""
+
+    def request(self, method, path, deadline=None, **kwargs) -> Answer:
+        if path == "version":
+            return VERSION
+        time.sleep(deadline if deadline is not None else 5.0)
+        raise TimedOut("no answer within the call's deadline")
+
+
+def test_a_read_given_a_deadline_ends_within_it(pki) -> None:
+    """status's reads (cli/status_pool.py's GET_SECONDS): a host that never answers holds a report no longer."""
+    client = Proxmox("https://127.0.0.1:9", pin.kept(pki["ca"]), Token(f"{ENGINE_USER}!{ENGINE_TOKEN}", Secret(CANARY)))
+    client._transport = _SilentReads()
+    start = time.monotonic()
+    with pytest.raises(TimedOut):
+        client.read("nodes/pve/qemu/9010/pending", deadline=1.0)
+    assert time.monotonic() - start < 1.5
+
+
 def test_two_first_calls_at_once_each_ask_the_version_within_their_own_deadline(pki) -> None:
     """review/code/B22.md 6: a new client's first two calls at once, two VMs' first polls, each held to a second. Each
     ends within its own second, never waiting for the other's request first, and each asks the version itself."""
@@ -844,19 +863,9 @@ def test_proxmox_s_loose_json_is_read_as_it_comes() -> None:
 # ------------------------------------------------------------------------------------------- the token ----
 
 
-# Each module of the new engine beside the client that writes the header, with why. Card G15's aw status runs today's
-# status engine, whose own reader (status/engine.py's Api) sends GETs alone, each with the header its settings give it.
-HEADER_FOR_TODAY = {
-    "lib/claude_vm/cli/status_inputs.py": "aw status's settings for today's status engine: the header made once a run,"
-    " in _fleet, of the vault's secret: aw status reads through today's engine's GET-only reader (card G16 kept its"
-    " reads there, its reader of the pool beside them), until a card moves them to the client and the row goes",
-}
-
-
 def test_pveapitoken_is_written_in_one_module_of_the_new_engine() -> None:
     writing = [_rel(path) for path in _new_engine() if "PVEAPIToken" in path.read_text()]
-    assert sorted(writing) == sorted([_rel(CLIENT), *HEADER_FOR_TODAY])
-    assert all(why.strip() for why in HEADER_FOR_TODAY.values())
+    assert writing == [_rel(CLIENT)]
 
 
 def _returns_the_token(tree: ast.AST) -> list[int]:

@@ -65,6 +65,7 @@ from claude_vm import store
 from claude_vm.fleet import files as fleet_files
 from claude_vm.fleet import passthrough, paths, registry
 from claude_vm.fleet.registry import Row
+from claude_vm.fleet.secrets import typed_in
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 
@@ -453,6 +454,16 @@ def strings(value: object) -> list[str]:
     return found
 
 
+def _never_kept(name: str, texts: Sequence[str], secrets: Iterable[Secret]) -> None:
+    """Refused, never saying them, where texts of name's value for one run hold an age key or one of secrets."""
+    if typed_in(texts):
+        raise Refused(
+            f"that value of {name} holds an age key, as the vault's own is, which the run's record would keep: not used"
+        )
+    if holds_a_secret(texts, secrets):
+        raise Refused(f"that value of {name} is a secret the vault holds, which the run's record would keep: not used")
+
+
 def run_values(
     texts: Iterable[str], *, secrets: Iterable[Secret], environ: Mapping[str, str] | None = None
 ) -> dict[str, object]:
@@ -460,8 +471,8 @@ def run_values(
     `assignment`), its name a row's, its value typed by `typed`. These are what the run records as its resolved inputs
     and what `resolve` puts on top. Refused, with no value in the sentence: a name that is no setting's, never said back
     either; a row that may hold a secret, which the run's record would keep; a value that holds a secret the vault holds
-    (`secrets`, which every caller names: the vault's, or none where it holds none), looked for in the text and again
-    in the value it parses to; an expression; and a value its row does not take. A name given twice is refused too."""
+    (`secrets`, which every caller names: the vault's, or none where it holds none) or an age key, looked for in the
+    text and again in the value it parses to; an expression; a value its row does not take; and a name given twice."""
     secrets = tuple(secrets)
     if not all(isinstance(secret, Secret) for secret in secrets):
         raise TypeError("the vault's secrets are each a Secret")
@@ -473,15 +484,9 @@ def run_values(
         row = _row(name)
         if row.secret:
             raise Refused(f"{name} may hold a secret, which the run's record would keep: it is never given for one run")
-        if holds_a_secret([raw], secrets):
-            raise Refused(
-                f"that value of {name} is a secret the vault holds, which the run's record would keep: not used"
-            )
+        _never_kept(name, [raw], secrets)
         value = typed(row, raw, environ=environ)
-        if holds_a_secret(strings(value), secrets):
-            raise Refused(
-                f"that value of {name} is a secret the vault holds, which the run's record would keep: not used"
-            )
+        _never_kept(name, strings(value), secrets)
         if name in found:
             raise Refused(f"--set gives {name} more than once: give it once")
         found[name] = value
@@ -1045,6 +1050,17 @@ def _folders(home: paths.Home, place: _Place) -> None:
             raise Refused(f"{folder} cannot be made ({error.strerror or error}): nothing was written") from None
 
 
+def _record_held(home: paths.Home) -> None:
+    """Refused, in fleet.json's sentence, where a newer program raised the settings since the dispatch's check
+    (record.held): a file of the fleet's, the fleet's own or a host's, is then written by none older (§16.9)."""
+    from claude_vm.fleet import record
+
+    try:
+        record.held(home, "settings")
+    except record.Refused as refused:
+        raise Refused(str(refused).removeprefix("error: ")) from None
+
+
 def _write(
     home: paths.Home,
     place: _Place,
@@ -1053,11 +1069,11 @@ def _write(
     environ: Mapping[str, str],
     own: Mapping[str, object] = MappingProxyType({}),
 ) -> str:
-    """The one writer of a file of overrides: under its short lock, only while the file is still as the caller read it
-    (its digest is expect), changed by change, written whole, read back the same - client.yml's keys that are no
-    setting read back as they were but for what own says they become, fleet_home read the same by fleet/paths.py too -
-    and replaced atomically. Returns the digest of what the file holds after. A change that writes nothing into a file
-    whose folder is not there makes no folder."""
+    """The one writer of a file of overrides: under its short lock, only while the file is as the caller read it (its
+    digest is expect) and a fleet's file's settings are held (_record_held), changed by change, written whole, read
+    back the same - client.yml's keys that are no setting read back as they were but for what own says they become,
+    fleet_home read the same by fleet/paths.py too - and replaced atomically. Returns the digest after. A change that
+    writes nothing into a file whose folder is not there makes no folder."""
     from claude_vm.runs import locks
 
     if not place.path.parent.is_dir():
@@ -1067,8 +1083,12 @@ def _write(
             if expect != MISSING:
                 raise Refused(f"{place.path} changed since it was read: nothing was written, so read it again")
             return MISSING
+    if place.kind != CLIENT:
+        _record_held(home)
     _folders(home, place)
     with locks.short(paths.state(home), place.path):
+        if place.kind != CLIENT:
+            _record_held(home)
         # A scratch file a write killed part way left beside the file, which no later write would take: gone first.
         fleet_files.sweep(place.path)
         data = _bytes(place.path)

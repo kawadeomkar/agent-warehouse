@@ -53,6 +53,7 @@ from claude_vm.guest import events, layer1
 from claude_vm.runs import children, rundir, textlog
 from claude_vm.runs import job as jobs
 from claude_vm.secret import MARK, Secret, struck_all
+from claude_vm.ssh import runner
 
 CALLBACK_FILE = layer1.CALLBACKS / f"{layer1.CALLBACK}.py"
 # The canned values of these tests: one of the run's redaction list, one a no_log task fails with, and one a task
@@ -1309,6 +1310,26 @@ def test_layer_1_s_quiet_bound_is_counted_again_from_each_line_its_play_says(mad
         return ended - last
 
     assert asyncio.run(heeded()) >= 0.25
+
+
+def test_a_task_that_runs_past_the_open_limit_with_a_quiet_log_is_never_ended_for_its_login(
+    made, tmp_path, monkeypatch
+) -> None:
+    """Review 290's finding 5: only a login still waiting on the agent is ended at runner.OPEN, never a task whose ssh
+    has long been let in and says nothing more."""
+    monkeypatch.setattr(layer1, "LOOK", 0.01)
+    monkeypatch.setattr(runner, "OPEN", 0.1)
+    log = tmp_path / "ssh.log"
+
+    async def heeded(last: str) -> str:
+        log.write_text(f"debug1: Server accepts key: one\n{last}")
+        loop = asyncio.get_running_loop()
+        heeding, waiting = loop.create_future(), loop.create_future()
+        loop.call_later(0.5, waiting.set_result, 0)
+        return await layer1._heeded(events.Heard(made, IDENTITY, "alpha"), heeding, waiting, layer1._Login(log))
+
+    assert asyncio.run(heeded("debug1: Sending command: sleep\n")) == ""
+    assert asyncio.run(heeded("")) == runner.NOT_SIGNED
 
 
 def test_a_line_that_is_no_event_is_said_as_one_that_could_not_be_read(made) -> None:

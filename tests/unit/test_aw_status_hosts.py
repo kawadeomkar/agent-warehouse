@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 from aw_kit import run_launcher
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, _pve_requests, _pve_vm, fake_fleet
+from harness import ENGINE_POOL, REPO, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 
@@ -66,21 +66,28 @@ def two(home, tmp_path, pki, engine_guard, worker_fleet):
             yield pve, nuc, first_dir, second_dir
 
 
+def _read_by(config: dict, two) -> str:
+    """The host whose API took the token of config's client, and the other's was sent nothing."""
+    _, _, first_dir, second_dir = two
+    before = len(_pve_requests(first_dir)), len(_pve_requests(second_dir))
+    with config["pool"]["client"] as client:
+        client.version()
+    sent = len(_pve_requests(first_dir)) - before[0], len(_pve_requests(second_dir)) - before[1]
+    return {(1, 0): HOST, (0, 1): OTHER}[sent]
+
+
 def _current(name: str) -> None:
     where = paths.home(REPO)
     hosts.make_current(hosts.Layout(where), name, overrides.read(where, None).client.digest)
 
 
 def test_each_host_is_read_with_its_own_api_token_and_settings_and_says_its_name(two) -> None:
-    pve, nuc, _, _ = two
     where = paths.home(REPO)
     overrides.set(where, "vm_searchdomain", "nuc.internal", OTHER, overrides.read(where, OTHER).host.digest)
-    for name, fleet, domain in ((HOST, pve, ""), (OTHER, nuc, "nuc.internal")):
+    for name, domain in ((HOST, ""), (OTHER, "nuc.internal")):
         config = status_inputs.load(where, name, status_inputs.Opts(), environ=os.environ)
         other = OTHER if name == HOST else HOST
-        assert config["fleet"]["url"] == f"https://127.0.0.1:{fleet.port}/api2/json"
-        header = f"PVEAPIToken={ENGINE_USER}!{ENGINE_TOKEN}={fleet.secret}"
-        assert config["fleet"]["headers"] == {"Authorization": header}
+        assert _read_by(config, two) == name
         assert config["fleet"]["settings"]["host_flag"] == f" --host {name}"
         assert config["fleet"]["hosts"] == ["localhost", name, other]
         assert config["hop"]["name"] == name
@@ -89,13 +96,12 @@ def test_each_host_is_read_with_its_own_api_token_and_settings_and_says_its_name
 
 
 def test_a_run_without_host_reads_the_current_one(two) -> None:
-    _, nuc, _, _ = two
     where = paths.home(REPO)
     for name in (OTHER, HOST, OTHER):
         _current(name)
         assert status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["hop"]["name"] == name
     current = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
-    assert nuc.secret in current["fleet"]["headers"]["Authorization"]
+    assert _read_by(current, two) == OTHER
 
 
 def test_a_host_that_is_none_of_the_fleet_s_is_refused_before_anything_is_read(two) -> None:
@@ -182,4 +188,5 @@ def test_aw_s_printed_lines_and_commands_are_kept_whole_and_today_s_commands_cut
     config = {"fleet": {"settings": {}}, "run": {"names": []}}
     assert engine.Run(opts, screen, config, program="aw").clean(vm) == {"configure_command": long, "name": cut}
     assert engine.Run(opts, screen, config).clean(vm) == {"configure_command": cut, "name": cut}
-    assert status_clean({"lines": {"reconfigure": long}}) == {"lines": {"reconfigure": long}}
+    for key in ("lines", "ways"):
+        assert status_clean({key: {"reconfigure": long}}) == {key: {"reconfigure": long}}

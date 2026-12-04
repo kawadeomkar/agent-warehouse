@@ -1189,6 +1189,43 @@ def test_a_forward_whose_login_never_finished_is_said_as_the_login_s_never_the_v
 
 # The hop's login fails only after a while, as a real ssh's does: a refused key takes a round trip or two, a host that
 # drops packets its ConnectTimeout. The stand-in is put behind a wrapper that waits before an open.
+@pytest.mark.parametrize("pinned", [True, False])
+def test_a_hop_whose_key_is_not_filed_is_said_by_the_address_in_aw_status_and_as_before_in_just_status(
+    monkeypatch, pinned
+):
+    """Card B19's G (experiment 67): aw status's hop is the pinned one. Neither files a key (policy yes)."""
+    from types import SimpleNamespace
+
+    from claude_vm import route
+    from claude_vm.status import engine
+
+    hop = route.hop_settings(user="root", host=HOP_ADDRESS, name="pve", pinned=pinned)
+    said = f"No ED25519 host key is known for {HOP_ADDRESS} and you have requested strict checking."
+    asked = []
+
+    def held(hop, policy, **_):
+        asked.append(policy)
+        return {"ok": False, "opened": False, "said": f"{said}\nHost key verification failed."}
+
+    monkeypatch.setattr(route, "hop_held", held)
+    run = SimpleNamespace(route={"hop": hop, "label": hop["label"]}, settings={})
+    assert engine.Run._hop_login(run) is False and asked == ["yes"]
+    line = f"ssh root@{HOP_ADDRESS} by hand"
+    if pinned:
+        assert run.settings == {
+            "hop_said": f"no SSH host key is filed under {HOP_ADDRESS}, where ssh looks for the VMs' hop's, pve"
+            f" (root@{HOP_ADDRESS})",
+            "hop_hint": f"{line} files it, once you have checked its fingerprint, as does any run that configures:"
+            " status files none",
+        }
+    else:
+        assert run.settings == {
+            "hop_said": f"ssh could not log in to pve (root@{HOP_ADDRESS}), the VMs' hop: Host key verification"
+            " failed.",
+            "hop_hint": f"{line}, or any run that configures, takes the host's key: status takes none",
+        }
+
+
 SLOW_OPEN = """#!/bin/sh
 here=$(dirname "$0")
 case " $* " in *" -N "*) sleep {delay} ;; esac

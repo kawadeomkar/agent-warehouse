@@ -24,6 +24,7 @@ from . import fleet, record
 
 if TYPE_CHECKING:
     from ..pve.template import Compared
+    from ..ssh import runner
     from .routes import Route
 
 __all__ = [
@@ -56,9 +57,17 @@ BOOT_DISK = "scsi0"
 SHOWN = 12
 ATTEMPTS = 5
 SHUTDOWN = 300
-SSHD = 180.0
-PAUSE = 2.0
 STOPPED = "The golden template's build was stopped, which changes none of this deploy's VMs: a later deploy builds one."
+LEFT = "The build VM, {name}, may be left."
+CUT = "The build VM, {name}, is being deleted, and may be left where this run ends before it says so."
+UNSHARED = (
+    "its build VM can take no shared connection, which its keys' deletion needs: this computer's home has too long a"
+    " path"
+)
+ANOTHER = "the machine at the build VM's address is not the build VM, so nothing was done to it"
+UNSHOWN = "the machine at the build VM's address did not show it is the build VM, so nothing more was done to it"
+PRODUCT_UUID = "/sys/class/dmi/id/product_uuid"
+SUDO = "/usr/bin/sudo"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 GIB = 1024**3
 LANDING = 120.0
@@ -449,7 +458,10 @@ class _Building:
         if not found.busy:
             return ""
         key, vms = self.want.key[:SHOWN], ", ".join(self.want.vms)
-        return f"Another run is building a golden template of key {key}: {vms} cloned the base template."
+        return (
+            f"Another run is building a golden template of key {key}, or one was cut short in the last {FRESH // 60}"
+            f" minutes: {vms} cloned the base template."
+        )
 
     async def _clone(self) -> str:
         """The build VM cloned under the host's template section, shared, which a rebuild of the base holds alone: "",
@@ -537,10 +549,14 @@ class _Building:
             task = await self.call(self.client.resize, owned, BOOT_DISK, self.want.disk, self.ctx.stopping)
             await self.call(self.client.follow, task, None, self.ctx.stopping)
         await self.call(self.client.follow, await self.call(self.client.start, owned, self.ctx.stopping))
-        address = await agent.wait_for_address(
-            self.client, owned.node, owned.vmid, config.mac, agent.DEADLINE, self.ctx.cancelled
-        )
-        return dataclasses.replace(await self._target(), address=address)
+        for _ in range(ATTEMPTS):
+            await agent.wait_for_address(
+                self.client, owned.node, owned.vmid, config.mac, agent.DEADLINE, self.ctx.cancelled
+            )
+            target = await self._target()
+            if address := await self.call(fleet.address, self.host, target):
+                return dataclasses.replace(target, address=address)
+        raise Failed("the build VM's guest agent no longer reports an address")
 
     async def _baked(self) -> str:
         """The build after its clone, given up past BAKING seconds from its record's stamp (§16.4): the golden's
@@ -631,26 +647,48 @@ class _Building:
             return f"The build VM (VMID {vmid}) was not deleted: {one_line(fleet.sentence(error), 300)}"
         return f"The build VM (VMID {vmid}) is deleted."
 
-    async def run(self) -> Built:
+    def _say(self, text: str) -> None:
+        """text, of the build VM, said at once where a clone of it was asked for."""
+        from . import report
+
+        if text and self.task is not None:
+            report.say(self.ctx, None, "vm", text, "")
+
+    def _ended(self, error: BaseException) -> str:
+        """The line of a build that error ended: stopped, or why it failed."""
+        if self.ctx.stopping.is_set() or not isinstance(error, Exception):
+            return STOPPED
+        said = fleet.sentence(error) if isinstance(error, (ProxmoxError, TransportError)) else str(error)
+        why, vms = one_line(said, 600).rstrip("."), ", ".join(self.want.vms)
         key = self.want.key[:SHOWN]
-        vms = ", ".join(self.want.vms)
+        return f"A golden template of key {key} could not be built: {why}. {vms} cloned the base template."
+
+    async def run(self) -> Built:
+        import asyncio
+
+        key, name = self.want.key[:SHOWN], build_name(self.host, self.want.key)
         try:
             unbuilt = await self._taken()
             if not unbuilt:
-                room = await self.call(_room, self.host, self.want.node)
+                alone = self.route is not None and not self.route.shares(str(_value(self.host, "vm_user")))
+                room = UNSHARED if alone else await self.call(_room, self.host, self.want.node)
                 unbuilt = f"No golden template of key {key} is built: {room}." if room else await self._clone()
             if unbuilt:
                 return Built(None, "", (*self.said, unbuilt))
             name = await self._baked()
         except BaseException as error:
-            discarded = await self._discard()
-            if not isinstance(error, Exception):
+            line, cut = self._ended(error), not isinstance(error, Exception)
+            if cut:
+                self._say(CUT.format(name=name))
+            try:
+                discarded = await self._discard()
+            except asyncio.CancelledError:
+                if cut:
+                    raise
+                discarded = "" if self.task is None else LEFT.format(name=name)
+            if cut:
+                self._say(discarded)
                 raise
-            said = fleet.sentence(error) if isinstance(error, (ProxmoxError, TransportError)) else str(error)
-            why = one_line(said, 600)
-            line = f"A golden template of key {key} could not be built: {why}. {vms} cloned the base template."
-            if self.ctx.stopping.is_set():
-                line = STOPPED
             return Built(None, "", (*self.said, line, *((discarded,) if discarded else ())))
         line = f"The golden template {name} is made: the next VMs of its key clone it, the toolchain already on it."
         return Built(self.task.vmid if self.task else None, name, (*self.said, line))
@@ -679,49 +717,77 @@ async def build(ctx: Any, host: Any, route: Route | None, want: Wanted, *, at: C
 
 async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, key: str) -> None:
     """The image baked on the started build VM machine and made a machine of no one: guest/image.py's build steps, layer
-    1's under the tag image and layer 2's, then its generalise play, over route, its host key taken into the run's own
-    scratch file alone, each of its events the run's own (Job.apart). Failed where a step did not go well."""
-    import asyncio
-    import time
-
-    from ..guest import image, layer1
-    from ..guest.layer2 import step as layer
-    from ..runs import rundir
-    from ..ssh import runner
+    1's under the tag image and layer 2's, then its generalise play, each over one shared connection of route's alone,
+    proved to be the build VM's (_proved) and ended with it, its host key in the run's own scratch file alone, each of
+    its events the run's own (Job.apart). Failed, and nothing done, on any other machine, and where a step failed."""
+    from . import create
 
     if route is None:
         raise Failed("no route reaches the build VM")
     [reached] = await route.targets([machine])
     first = await route.first_use(reached)
     ctx.job.apart(str(first.identity))
+    if why := await create.let_in(route, first, machine.name, reached.address):
+        raise Failed(why.rstrip("."))
+    strict = route.checked(first)
+    try:
+        for part in (_steps, _scrub):
+            master = await route.ensure(strict, f"{BAKING}s")
+            if master is None or not master.ok:
+                raise Failed(UNSHARED if master is None else f"the build VM could not be reached: {master.said}")
+            rides = route.riding(strict)
+            await _proved(ctx, host, rides, machine)
+            await part(ctx, host, rides, machine.name, key)
+    finally:
+        await route.let_go(strict)
+
+
+async def _proved(ctx: Any, host: Any, reached: runner.Target, machine: fleet.Target) -> None:
+    """Failed unless the machine at reached shows, as root there, the SMBIOS UUID that Proxmox gives machine (§16.4)."""
+    from ..guest import remote
+    from ..ssh import runner
+
+    limits, env = runner.Limits(seconds=30.0, silent=None), dict(host.environ)
+    command = ["cat", PRODUCT_UUID]
+    read = await remote.run_as_root(ctx.job, reached, command, None, limits, env, password=None, become_exe=SUDO)
+    shown = read.lines[-1].strip().lower() if isinstance(read, runner.Done) and not read.status and read.lines else ""
+    if not shown or machine.identity != f"{fleet.IDENTITY}{shown}":
+        raise Failed(ANOTHER if shown else UNSHOWN)
+
+
+async def _steps(ctx: Any, host: Any, reached: runner.Target, name: str, key: str) -> None:
+    """The image's steps run on the build VM name at reached, its shared connection open."""
+    from ..guest import image, layer1
+    from ..guest.layer2 import step as layer
+    from ..runs import rundir
+
     env = dict(host.environ)
-    end = time.monotonic() + SSHD
-    while True:
-        result = await runner.run(ctx.job, first, ["true"], None, runner.Limits(seconds=30.0, silent=None), env)
-        if isinstance(result, runner.Done) and result.status == 0:
-            break
-        if time.monotonic() > end:
-            raise Failed(f"the build VM did not answer over SSH: {one_line(getattr(result, 'said', '') or '', 300)}")
-        await asyncio.sleep(PAUSE)
     steps = image.build_steps()
     path = rundir.path_for(ctx.job, f"image-{key[:SHOWN]}.json")
     written = image.variables(path, host.values, secrets=_secrets(host))
     ended = await layer1.run(
-        ctx.job, first, steps.play, written, name=machine.name, host_flag=host.host_flag, env=env, tags=steps.tags
+        ctx.job, reached, steps.play, written, name=name, host_flag=host.host_flag, env=env, tags=steps.tags
     )
     if ended.status != 0 or ended.counts.failed or ended.counts.unreachable or not ended.counts.recap:
-        raise Failed(f"its system layer did not run whole: {_last(ended.said)}")
-    values = {name: value.value for name, value in host.values.items()}
-    context = layer.Context(ctx.job, first, first.identity or machine.name, values, env, ctx.cancelled)
+        why = _last(ended.said) or ("the build VM stopped answering" if ended.counts.unreachable else "it said nothing")
+        raise Failed(f"its system layer did not run whole: {why}")
+    values = {each: value.value for each, value in host.values.items()}
+    context = layer.Context(ctx.job, reached, reached.identity or name, values, env, ctx.cancelled)
     done = await layer.run_steps(context, steps.layer2)
     if done.outcome != "succeeded":
         raise Failed(f"its install did not go well: {one_line(getattr(done, 'why', '') or done.outcome, 300)}")
+
+
+async def _scrub(ctx: Any, host: Any, reached: runner.Target, name: str, key: str) -> None:
+    """The generalise play run on the build VM name at reached, which deletes its logins and its keys."""
+    from ..guest import image
+
     try:
-        await image.generalize(ctx.job, first, name=machine.name, host_flag=host.host_flag, env=env)
+        await image.generalize(ctx.job, reached, name=name, host_flag=host.host_flag, env=dict(host.environ))
     except image.Failed as failed:
         raise Failed(str(failed)) from None
 
 
 def _last(text: str) -> str:
     lines = [line for line in str(text or "").splitlines() if line.strip()]
-    return one_line(lines[-1], 300) if lines else "it said nothing"
+    return one_line(lines[-1], 300) if lines else ""

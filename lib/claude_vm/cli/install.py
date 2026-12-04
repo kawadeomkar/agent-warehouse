@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from asyncio.subprocess import Process
 
     from claude_vm.fleet.record import FleetRecord
-    from claude_vm.runs.attached import Context
+    from claude_vm.runs.attached import Body, Context
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 SHELL = "/bin/sh"
@@ -123,6 +123,13 @@ READS = (
     "import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.fleet import record\n"
     "print(json.dumps({'format': record.FORMAT, 'stores': dict(record.KNOWN)}))"
 )
+UNRECORDED = (
+    "{line} writes no job of its own: this fleet keeps {kept}, so it holds the fleet's lock alone and keeps no log"
+)
+UNRECORDED_AWAY = (
+    "error: this fleet keeps {kept}, so {line} writes no job of its own, and a detached run is followed by its job:"
+    " run {line} at a terminal"
+)
 WITH_USER = (
     "{tree}'s origin names a user or a password, which release.json would keep and a run's log would show: set it to"
     " the repository's address alone, and clone the tag again."
@@ -181,8 +188,6 @@ def install(run: Any, **values: object) -> int:
     except paths.Refused as error:
         return _refused(f"error: {error}")
 
-    from claude_vm import runs
-
     lock = values.get("lock") is True
     away = getattr(run, "detached_run", False) is True
     argv = [SHELL, str(PROGRAM_ROOT / "aw"), INSTALL_ENV, *(["--lock"] if lock else [])]
@@ -195,7 +200,7 @@ def install(run: Any, **values: object) -> int:
             return EXITS["cancelled"]
         return EXITS["done"] if status == 0 else EXITS["failed"]
 
-    return runs.run(_draft(run, home, values, away), body)
+    return _ran(_draft(run, home, values, away), body, home, away)
 
 
 def installed(run: Any, found: str, **values: object) -> int:
@@ -251,8 +256,6 @@ def installed(run: Any, found: str, **values: object) -> int:
         return _refused(said(NO_SIGNERS, {"file": PROGRAM_ROOT / SIGNERS, "why": error.strerror or error}))
     wanted = str(values.get("version") or "")
     groups = [] if values.get("without") == OPTIONAL else ["--group", OPTIONAL]
-
-    from claude_vm import runs
 
     async def body(ctx: Context) -> int:
         step = _Steps(ctx, away, environ)
@@ -393,7 +396,49 @@ def installed(run: Any, found: str, **values: object) -> int:
         step.say(f"{tag} is the release installed now, in {folder}: its environment is synced again.")
         return EXITS["done"]
 
-    return runs.run(_draft(run, home, values, away), body)
+    return _ran(_draft(run, home, values, away), body, home, away)
+
+
+def _unrecorded(home: paths.Home) -> str | None:
+    """What fleet.json keeps other than this program writes of the jobs, the store a run's job goes in: its jobs in
+    another format, lower or higher, or fleet.json itself newer; None where it keeps neither, there is none, or it
+    cannot be read (§16.9)."""
+    from claude_vm.fleet import record
+
+    try:
+        found = record.read(home)
+    except record.Newer:
+        return f"its record ({record.FILE}) in a format newer than this program reads"
+    except record.Refused:
+        return None
+    if found is None or found.stores["jobs"] == record.KNOWN["jobs"]:
+        return None
+    return f"its jobs in format {found.stores['jobs']}, where this program writes {record.KNOWN['jobs']}"
+
+
+def _ran(draft: Any, body: Body, home: paths.Home, away: bool) -> int:
+    """draft's run (runs.run); where the fleet's jobs are in another format than this program writes (_unrecorded),
+    its body under the fleet's lock alone (locks.exclusive), said in one line, its job in a folder of its own outside
+    the fleet, which the run removes at its end (runs.Draft's own_dir), and no log; a detached one refused, since a
+    detached run is followed by its job (§16.9)."""
+    from claude_vm import runs
+
+    kept = _unrecorded(home)
+    if kept is None:
+        return runs.run(draft, body)
+    if away:
+        return _refused(said(UNRECORDED_AWAY, {"kept": kept, "line": Line("install", dict(draft.values))}))
+    print(said(UNRECORDED, {"kept": kept, "line": AGAIN}), file=sys.stderr)
+    from dataclasses import replace
+
+    from claude_vm.runs import locks
+
+    own = Path(tempfile.mkdtemp(prefix="aw-install-"))
+    try:
+        with locks.exclusive(paths.state(home), draft.command):
+            return runs.run(replace(draft, jobs_dir=own / paths.JOBS, logs=None, own_dir=own), body)
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
 
 
 def _record(path: Path) -> dict[str, object]:
@@ -816,8 +861,9 @@ class _Steps:
         return isinstance(ran, tuple) and ran[0] == 0
 
     async def synced(self, folder: Path, groups: list[str]) -> int | None:
-        """The release's own environment, synced from its lock by its real path, its STAMP taken away first and
-        written once the sync has finished; None where it is, else the status."""
+        """The release's own environment, synced from its lock by its real path with its bytecode, and the release's
+        lib/claude_vm compiled by its own Python, given the text of the running program's tools/bytecode.py; its STAMP
+        taken away first and written once both have finished. None where it is, else the status."""
         from claude_vm.cli import release
 
         real = Path(os.path.realpath(folder))
@@ -825,6 +871,7 @@ class _Steps:
         stamp.unlink(missing_ok=True)
         env = {
             **release.cleaned(self.environ),
+            "UV_COMPILE_BYTECODE": "1",
             "UV_PROJECT_ENVIRONMENT": str(real / ENVIRONMENT),
             "UV_PYTHON_DOWNLOADS": "automatic",
         }
@@ -835,6 +882,14 @@ class _Steps:
             return EXITS["cancelled"]
         if status != 0:
             self.refuse(f"uv sync of {real} ended with exit {status}.")
+            return EXITS["failed"]
+        compiles = (PROGRAM_ROOT / "tools" / "bytecode.py").read_text(encoding="utf-8")
+        argv = [str(real / ENVIRONMENT / "bin" / "python"), "-I", "-c", compiles, str(real / "lib" / "claude_vm")]
+        status = await _relayed(self.ctx, argv, real, release.cleaned(self.environ), self.away)
+        if status is None:
+            return EXITS["cancelled"]
+        if status != 0:
+            self.refuse(f"{real}'s bytecode was not written: its Python ended with exit {status}.")
             return EXITS["failed"]
         stamp.write_text(f"{folder.name}\n")
         return None

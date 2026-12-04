@@ -31,9 +31,10 @@ sets for itself, a value given for one run alone, the host's address and its oth
 each refused with today's sentence, which names aw vault where today's named just vault. A value is typed by
 overrides.typed, which refuses an expression and a control character in the text and in the value it parses to; before
 that and after it, a value that holds a secret the vault holds is refused, the vault opened for it with its key, and
-never said back. A file the overrides' reader refuses (an inline !vault among what it refuses) is never written over.
-After a write it says what applies it, as today. `edit` writes every setting it can write, each under its
-description, to a file of the editor's own, and on return applies each changed line as the same typed write, all or
+never said back; KEY_ROWS are written with the vault shut too (_Hunt), and an age key is never one's value. A
+file the overrides' reader refuses (an inline !vault among what it refuses) is never written over. After a write it
+says what applies it, as today. `edit` writes every setting it can write, each under its description, to a file of the
+editor's own, and on return applies each changed line as the same typed write, all or
 none: a line refused is said by its number and the file is offered again. It refuses with no terminal.
 
 The line builders are today's tools/settings' (`shown`, `source`, `table`, `tail`, `one`), less everything that asked
@@ -50,7 +51,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from claude_vm import text, wiring
 from claude_vm.fleet import editor, hosts, overrides, passthrough, paths, registry, secrets
@@ -126,12 +127,20 @@ AGENT_REFUSED = (
 # What a write says: a value that would put a secret in the clear, a vault it cannot hold the value against, the
 # shell's history, a value already written, and how the file is written.
 IN_THE_CLEAR = "that value {is_or_holds} a secret the vault holds, so {name} would hold it in the clear: not written"
-IN_HISTORY = (
-    ". It was not printed, but your shell's history may keep it: take it out there. A secret is put in the vault with"
-    " {vault}, which never takes it on the command line"
+TAKE_IT_OUT = ". It was not printed, but your shell's history may keep it: take it out there"
+IN_HISTORY = TAKE_IT_OUT + ". A secret is put in the vault with {vault}, which never takes it on the command line"
+KEY_IN_THE_CLEAR = (
+    "that value holds an age key, as the vault's own is, so {name} would hold it in the clear: not written"
+)
+KEY_ROWS_TAKE = (
+    "; vault_key_command takes a command that prints the key, and vault_key_file the path of a file that holds it"
+)
+KEY_PLACE = (
+    "that file is in a folder the vault's key is never kept in (the fleet's, the state folder or the installed"
+    " program's config folder), so {name} is not written: name a file outside it"
 )
 VAULT_SHUT = "the vault cannot be opened, so the value cannot be held against the secrets it holds: nothing was written"
-HISTORY = ". The value given was not used or printed, but your shell's history keeps it"
+HISTORY = "The value given was not used or printed, but your shell's history keeps it"
 ALREADY = "{file} sets it already: nothing was written"
 AT_DEFAULT = "{file} does not set {name}, so it is at its default already: nothing was written"
 WHOLE = "the file is written whole, so no comment in it is kept"
@@ -171,6 +180,10 @@ class _Refused(Exception):
 
 class _InTheClear(_Refused):
     """A value that holds a secret the vault holds: IN_THE_CLEAR."""
+
+
+class _HoldsAKey(_Refused):
+    """A value that holds an age key: KEY_IN_THE_CLEAR."""
 
 
 def _relative(home: paths.Home, path: Path) -> str:
@@ -304,7 +317,7 @@ class Read:
         found["section"] = "Secrets"
         found["secret"] = None if self.opened is None else ("set" if self._held(each) else "not set")
         found["changed"] = found["secret"] == "set"
-        flag = self.host if each.scope == "host" and self.host and self.many else ""
+        flag = _host_flag(self.host, self.many, "vault", each.scope)
         found["change"] = printer.line("vault", {"name": each.name}, refused=False, host_flag=flag)
         return found
 
@@ -358,7 +371,9 @@ class Read:
             return {"may": True, "why": None, "file": self.where[row.home], "values": rule}
         if row is None:
             return {"may": False, "why": _why_not(self, name, why, where), "file": None, "values": None}
-        refused = said(AGENT_REFUSED, {"name": name, "set": Line("settings", {"name": name, "value": PLACEHOLDER})})
+        flag = _host_flag(self.host, self.many, row.home, row.scope)
+        line = Line("settings", {"name": name, "value": PLACEHOLDER}, host_flag=flag)
+        refused = said(AGENT_REFUSED, {"name": name, "set": line})
         return {"may": False, "why": refused, "file": None, "values": None}
 
     def one(self, name: str) -> dict[str, Any] | None:
@@ -636,6 +651,8 @@ VAULT, HOST_YML, FILE = "vault", "host.yml", "file"
 # one that short is in every other value.
 IDENTIFIERS = ("tailscale_oauth_client_id",)
 LEAST = 4
+# §16.9
+KEY_ROWS = ("vault_key_file", "vault_key_command")
 
 
 def settable(name: str) -> tuple[registry.Row | None, str, str]:
@@ -649,10 +666,10 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
         return None, ADDRESS if HOST_NAMES[name] == "address" else JUMP, HOST_YML
     if secrets.row(name) is not None:
         return None, f"{name} {IN_THE_VAULT}", VAULT
-    if name.startswith(passthrough.VAULT_NAME):
+    row = _row_named(name)
+    if row is None and name.startswith(passthrough.VAULT_NAME):
         known = secrets.row(name.removeprefix(passthrough.VAULT_NAME)) is not None
         return None, f"{name} {IN_THE_VAULT}" if known else VAULT_NAMED, VAULT
-    row = _row_named(name)
     if row is None:
         try:
             row = passthrough.row(name)
@@ -674,54 +691,123 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
     return row, "", ""
 
 
-def _why_not(read: Read, name: str, why: str, where: str) -> str:
-    """A refusal of settable's, with where the setting changes instead."""
+def _why_not(read: Read, name: str, why: str, where: str, typed: str = "") -> str:
+    """A refusal of settable's, with where the setting changes instead, then typed where that is the vault or a file."""
     if where == VAULT:
         listed = secrets.row(name) or secrets.row(name.removeprefix(passthrough.VAULT_NAME))
-        vault = Line("vault", {"name": listed.name}) if listed is not None else Line("vault")
-        return said("{why}: change it with {vault}", {"why": why, "vault": vault})
+        vault = Line("vault")
+        if listed is not None:
+            flag = _host_flag(read.host, read.many, "vault", listed.scope)
+            vault = Line("vault", {"name": listed.name}, host_flag=flag)
+        filled = {"why": why, "vault": vault, "typed": typed}
+        if typed:
+            return said("{why}: change it with {vault}. {typed}", filled)
+        return said("{why}: change it with {vault}", filled)
     if where == HOST_YML:
         layout = hosts.Layout(read.home, read.environ)
         file = _relative(read.home, layout.hosts_dir / (read.host or "<name>") / hosts.HOST_FILE)
         return f"{why}: change it in {file}"
     if where == FILE:
-        return f"{why}: change it in {read.where[overrides.FLEET]}"
+        changed = f"{why}: change it in {read.where[overrides.FLEET]}"
+        return f"{changed}. {typed}" if typed else changed
     return why
 
 
-def _hunted(read: Read) -> tuple[Secret, ...]:
-    """Every secret the vault holds that a value is held against, the vault opened with its key; none where there is
-    no vault. A vault that cannot be opened refuses the write: what it holds cannot be told from what is typed."""
+class _Hunted(NamedTuple):
+    """What a value is held against: secrets the vault holds, and the data of the key that opened it."""
+
+    secrets: tuple[Secret, ...] = ()
+    key: tuple[Secret, ...] = ()
+
+
+def _hunted(read: Read) -> _Hunted:
+    """Every secret the vault holds that a value is held against, and its key less KEY_START, the vault opened with it;
+    none where there is no vault. A vault that cannot be opened refuses the write: what it holds cannot be told from
+    what is typed."""
     from claude_vm.fleet import sealed, vaultkey
 
     if not os.path.lexists(sealed.path(read.home)):
-        return ()
+        return _Hunted()
     key_file, key_command = overrides.vault_key(read.values)
     try:
         key = vaultkey.open(read.home, key_file=key_file, key_command=key_command, environ=read.environ)
         opened = sealed.read(read.home, key) or {}
     except (vaultkey.Refused, sealed.Refused) as error:
         raise _Refused(f"{VAULT_SHUT} ({str(error).removeprefix('error: ')})") from None
-    return tuple(
+    held = tuple(
         value
         for entry, value in opened.items()
         if secrets.parsed(entry)[0].name not in IDENTIFIERS and len(value.reveal().strip()) >= LEAST
     )
+    return _Hunted(held, (Secret(key.reveal()[len(secrets.KEY_START) :]),))
 
 
-def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: Sequence[Secret]) -> None:
-    """_InTheClear where texts hold a secret the vault holds, saying "is" where one of whole is one, else "holds"."""
-    if overrides.holds_a_secret(texts, held):
-        equal = any(each.struck(text) == MARK != text for each in held for text in whole)
+def _by_command(read: Read) -> bool:
+    """Whether the vault's key comes from a command, by vaultkey's one order; nothing is run or read."""
+    from claude_vm.fleet import vaultkey
+
+    key_file, key_command = overrides.vault_key(read.values)
+    try:
+        found = vaultkey.source(read.home, key_file=key_file, key_command=key_command, environ=read.environ)
+    except vaultkey.Refused:
+        return False
+    return found is not None and found.place == vaultkey.COMMAND
+
+
+class _Hunt:
+    """What a value of each row is held against (_hunted), the vault opened once, at the first value that needs it, and
+    a refusal kept till `again`. A value of KEY_ROWS is held against nothing where the vault does not open, or is not
+    open yet and its key comes from a command, which is never run for one."""
+
+    def __init__(self, read: Read) -> None:
+        self.read = read
+        self.found: _Hunted | None = None
+        self.refusal = ""
+
+    def again(self) -> None:
+        """A refusal forgotten, so that the next value that needs the vault opens it anew."""
+        self.refusal = ""
+
+    def held(self, row: registry.Row) -> _Hunted:
+        """What a value of row is held against; _Refused where the vault cannot be opened for it."""
+        of_the_key = row.name in KEY_ROWS
+        if self.found is None and not self.refusal and not (of_the_key and _by_command(self.read)):
+            try:
+                self.found = _hunted(self.read)
+            except _Refused as refused:
+                self.refusal = str(refused)
+        if self.found is not None:
+            return self.found
+        if of_the_key:
+            return _Hunted()
+        raise _Refused(self.refusal)
+
+
+def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: _Hunted) -> None:
+    """_InTheClear where texts hold a secret the vault holds, saying "is" where one of whole is one, else "holds";
+    _HoldsAKey where they hold an age key (secrets.typed_in) or the data of the vault's own."""
+    if secrets.typed_in(texts) or overrides.holds_a_secret(texts, held.key):
+        takes = KEY_ROWS_TAKE if row.name in KEY_ROWS else ""
+        raise _HoldsAKey(KEY_IN_THE_CLEAR.format(name=row.name) + takes)
+    if overrides.holds_a_secret(texts, held.secrets):
+        equal = any(each.struck(text) == MARK != text for each in held.secrets for text in whole)
         raise _InTheClear(IN_THE_CLEAR.format(is_or_holds="is" if equal else "holds", name=row.name))
 
 
-def _typed(read: Read, row: registry.Row, given: str, held: Sequence[Secret]) -> object:
+def _typed(read: Read, row: registry.Row, given: str, held: _Hunted) -> object:
     """given as row's value (overrides.typed), refused where it holds a secret the vault holds: looked for in the text
-    first and again in the value it parses to, which YAML's escapes could spell another way. Never says it back."""
+    first and again in the value it parses to, which YAML's escapes could spell another way; and vault_key_file's where
+    vaultkey.place refuses it. Never says it back."""
+    from claude_vm.fleet import vaultkey
+
     _in_the_clear(row, [given], [given], held)
     value = overrides.typed(row, given, environ=read.environ)
     _in_the_clear(row, overrides.strings(value), [value] if isinstance(value, str) else [], held)
+    if row.name == "vault_key_file" and isinstance(value, str):
+        try:
+            vaultkey.place(read.home, value, environ=read.environ)
+        except vaultkey.Refused:
+            raise _Refused(KEY_PLACE.format(name=row.name)) from None
     return value
 
 
@@ -791,13 +877,14 @@ def write(run: Any, *, name: str, value: str, host: str | None = None, json: boo
         read, layers = _start(host)
         row, why, where = settable(name)
         if row is None:
-            history = HISTORY if where in (VAULT, FILE) else ""
-            raise _Refused(_why_not(read, name, why, where) + history)
+            raise _Refused(_why_not(read, name, why, where, HISTORY))
         file, digest = _file(read, layers, row)
         try:
-            typed = _typed(read, row, value, _hunted(read))
+            typed = _typed(read, row, value, _Hunt(read).held(row))
         except _InTheClear as refused:
             raise _Refused(str(refused) + said(IN_HISTORY, {"vault": Line("vault", {"name": PLACEHOLDER})})) from None
+        except _HoldsAKey as refused:
+            raise _Refused(str(refused) + TAKE_IT_OUT) from None
         after = overrides.set(read.home, name, typed, read.host, digest, environ=read.environ)
     except REFUSALS as refused:
         return _refusal(refused)
@@ -885,15 +972,20 @@ def _document(read: Read, entries: Sequence[tuple[registry.Row, str | None, str]
 
 
 def _changes(
-    document: str, entries: Sequence[tuple[registry.Row, str | None, str]], read: Read, held: Sequence[Secret]
+    document: str,
+    entries: Sequence[tuple[registry.Row, str | None, str]],
+    read: Read,
+    hunt: _Hunt,
 ) -> tuple[list[tuple[registry.Row, object]], list[str]]:
     """What the document changes: each line whose value differs from the one the file set, typed, and each setting set
-    before whose line is gone, as None; and each line refused, by its number, never saying the value back."""
+    before whose line is gone, as None; and each line refused, by its number, never saying the value back. The lines
+    of KEY_ROWS are read last, held against the vault where another line opened it."""
     listed = {row.name: (row, set_to) for row, set_to, _value in entries}
     seen: dict[str, int] = {}
     changes: list[tuple[registry.Row, object]] = []
     refusals: list[str] = []
-    for number, line in enumerate(document.splitlines(), 1):
+    numbered = enumerate(document.splitlines(), 1)
+    for number, line in sorted(numbered, key=lambda each: each[1].strip().startswith(KEY_ROWS)):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -920,7 +1012,7 @@ def _changes(
             refusals.append(f"line {number}: {said_why}")
             continue
         try:
-            changes.append((row, _typed(read, row, given, held)))
+            changes.append((row, _typed(read, row, given, hunt.held(row))))
         except (overrides.Refused, _Refused) as refused:
             refusals.append(f"line {number}: {refused}")
     changes += [(row, None) for row, set_to in listed.values() if set_to is not None and row.name not in seen]
@@ -988,12 +1080,15 @@ def edit(run: Any, *, host: str | None = None) -> int:
         command = editor.command()
         read, layers = _start(host)
         entries = _entries(read)
-        held = _hunted(read)
-        with tempfile.TemporaryDirectory(prefix="aw-settings-") as folder:
+        with (
+            editor.held() as hold,
+            editor.quit_as_ctrl_c(),
+            tempfile.TemporaryDirectory(prefix="aw-settings-") as folder,
+        ):
             path = Path(folder) / "settings.yml"
             path.write_text(_document(read, entries), encoding="utf-8")
             # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
-            changes, layers = _edited(path, command, entries, read, held, layers)
+            changes, layers = _edited(path, command, entries, read, hold, layers)
         if not changes:
             _print([[screen.seg(UNCHANGED, "d")]])
             return EXITS["done"]
@@ -1010,13 +1105,15 @@ def _edited(
     command: Sequence[str],
     entries: Sequence[tuple[registry.Row, str | None, str]],
     read: Read,
-    held: Sequence[Secret],
+    hold: editor.Held,
     layers: overrides.Layers,
 ) -> tuple[list[tuple[registry.Row, object]], overrides.Layers]:
     """The document at path edited with command till none of its lines is refused, and no file it writes changed since
     layers were read: its changes and the layers read last. _Refused where the person opens it no more."""
+    hunt = _Hunt(read)
     while True:
-        changes, refusals = _changes(editor.edited(path, command), entries, read, held)
+        hunt.again()
+        changes, refusals = _changes(editor.edited(path, command, hold), entries, read, hunt)
         if not refusals:
             # Read again: where another write changed a file meanwhile, nothing is written. The document is
             # offered again, its changes still those the person made to what was first read.
@@ -1025,6 +1122,13 @@ def _edited(
             layers = now
         if not refusals:
             return changes, layers
+        _offered(refusals, hold)
+
+
+def _offered(refusals: Sequence[str], hold: editor.Held) -> None:
+    """Each refusal said, and the document offered again: _Refused where it is not taken, editor.Stopped at once where
+    a stop came or comes meanwhile."""
+    with hold.at_once():
         for each in refusals:
             print(f"error: {each}", file=sys.stderr)
         if not _again():

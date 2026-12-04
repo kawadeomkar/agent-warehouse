@@ -786,7 +786,7 @@ def test_a_ctrl_backslash_at_the_hidden_question_writes_nothing_and_ends_as_a_ct
 
 
 def test_ctrl_backslash_s_handler_is_put_back_as_it_was_found_and_after_a_ctrl_c() -> None:
-    """_quit_as_ctrl_c's block takes SIGQUIT as a Ctrl-C and, once it ends, by its end or by the KeyboardInterrupt a
+    """quit_as_ctrl_c's block takes SIGQUIT as a Ctrl-C and, once it ends, by its end or by the KeyboardInterrupt a
     Ctrl-\\ raised in it, gives SIGQUIT back the handler it found: a function of the program's, or the default."""
 
     def own(_signal: int, _frame: object) -> None:
@@ -794,14 +794,14 @@ def test_ctrl_backslash_s_handler_is_put_back_as_it_was_found_and_after_a_ctrl_c
 
     found = signal.signal(signal.SIGQUIT, own)
     try:
-        with vault_verb._quit_as_ctrl_c():
-            assert signal.getsignal(signal.SIGQUIT) is vault_verb._quitting
+        with editor.quit_as_ctrl_c():
+            assert signal.getsignal(signal.SIGQUIT) is editor._quitting
         assert signal.getsignal(signal.SIGQUIT) is own
-        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+        with pytest.raises(KeyboardInterrupt), editor.quit_as_ctrl_c():
             signal.raise_signal(signal.SIGQUIT)
         assert signal.getsignal(signal.SIGQUIT) is own
         signal.signal(signal.SIGQUIT, signal.SIG_DFL)
-        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+        with pytest.raises(KeyboardInterrupt), editor.quit_as_ctrl_c():
             signal.raise_signal(signal.SIGQUIT)
         assert signal.getsignal(signal.SIGQUIT) == signal.SIG_DFL
     finally:
@@ -832,7 +832,7 @@ def test_a_ctrl_backslash_due_as_the_answer_s_read_begins_ends_it_at_once() -> N
     helper = threading.Thread(target=quit_once_called)
     helper.start()
     try:
-        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+        with pytest.raises(KeyboardInterrupt), editor.quit_as_ctrl_c():
             sys.setprofile(hook)
             try:
                 typed.line(read)

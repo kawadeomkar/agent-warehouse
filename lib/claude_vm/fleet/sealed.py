@@ -19,13 +19,15 @@ scan, with every public half a case makes looked for in its files and its output
 The key is the caller's to find (fleet/vaultkey.py) and is handed in as a `Secret` that holds an age identity
 (`AGE-SECRET-KEY-1...`): this module never looks for one, keeps one or says one.
 
-**One number for the vault's format.** `fleet.json` numbers the vault (record.py's `stores["vault"]`), and that is the
-number `record.refuse_newer` reads: a vault newer than this program reads is refused by name before anything is
-decrypted. The vault's own `format` must equal it, and a vault whose number differs is refused by name. A write holds
-the lock record.write holds for `fleet.json`, `fleet.json`'s short lock, across reading `fleet.json`, opening
-the vault there and replacing it, so the two numbers are read and written under one lock; it writes the vault at
-`fleet.json`'s number, which is this program's (`FORMAT`, the vault's in record.py's `KNOWN`) from the record's first
-write, so at format 1 no write of the vault changes `fleet.json`. A vault is always beside its fleet's record: with no
+**The record's number is the most the vault may be in.** `fleet.json` numbers the vault (record.py's
+`stores["vault"]`), and that is the number `record.refuse_newer` reads against what this program reads (record.py's
+`KNOWN`): a vault newer than this program reads is refused by name before anything is decrypted. The vault's own
+`format` may sit at or below it and is read, since a newer program reads every older format: a newer program's first
+run raises the record over a vault an older one wrote and converts nothing (record.py's `raised`). One above it is
+refused by name, with the way out of the program that runs (record.py's `way_out`). A write holds the lock record.write
+holds for `fleet.json`, `fleet.json`'s short lock, across reading `fleet.json`, opening the vault there and replacing
+it, and writes the vault at `fleet.json`'s number: the first write after a raise lifts the file to the record's
+number, and no write of the vault changes `fleet.json`. A vault is always beside its fleet's record: with no
 `fleet.json` there is no vault to read, make or write.
 
 **A write needs the key that opens what is there.** `create(where, key)` writes an empty map where there is no vault
@@ -59,8 +61,6 @@ from claude_vm.text import plain_text
 
 # The vault's file, in the fleet's folder, which a person copies to a second computer.
 FILE = "vault.age"
-# The vault's format that this program reads and writes: one number with fleet.json's for the vault.
-FORMAT = record.KNOWN["vault"]
 # The most of vault.age that is read, and that a write makes: a vault is a few kilobytes.
 MOST = 1 << 20
 # How an armored age file begins.
@@ -118,7 +118,8 @@ class Unreadable(Refused):
 
 
 class Newer(Unreadable):
-    """The vault, or its fleet's record, is in a format newer than this program reads."""
+    """The vault, or its fleet's record, is in a format newer than this program reads, or the vault in one above the
+    record's."""
 
 
 class NotOpened(Unreadable):
@@ -189,14 +190,15 @@ def _number(where: paths.Home) -> int:
             f"error: {_said(record.path(where))} is not there: a vault is kept beside its fleet's record, so there is"
             " no vault to read or write"
         )
-    refusal = record.refuse_newer(found, {"vault": FORMAT})
+    refusal = record.refuse_newer(found, {"vault": record.KNOWN["vault"]})
     if refusal is not None:
         raise Newer(refusal)
     return found.stores["vault"]
 
 
 def _contents(found: Path, text: bytes, number: int) -> dict[str, Secret]:
-    """The vault's plaintext as its map, held to format number and the closed list; Unreadable where it is not."""
+    """The vault's plaintext as its map, in a format at or below number, fleet.json's, and held to the closed list;
+    Newer where its format is above number, Unreadable where it is no vault's."""
     said = _said(found)
     try:
         data = json.loads(text.decode("utf-8"))
@@ -207,14 +209,14 @@ def _contents(found: Path, text: bytes, number: int) -> dict[str, Secret]:
     given = data.get("format")
     if not isinstance(given, int) or isinstance(given, bool) or given < 1:
         raise Unreadable(f"error: {said} opens, and what it holds is no vault's: it has no format number")
-    if given != number:
-        raise Unreadable(
-            f"error: {said} holds the vault in format {given}, where {record.FILE} numbers it {number}: the two are"
-            " one number, so nothing is read or written"
+    if given > number:
+        raise Newer(
+            f"error: {said} holds the vault in format {given}, where {record.FILE} numbers it {number} at most, so"
+            f" nothing is read or written: {record.way_out('it')}"
         )
     if set(data) != {"format", "secrets"} or not isinstance(data["secrets"], dict):
         raise Unreadable(
-            f"error: {said} opens, and what it holds is no vault of format {number}: it is the format number and the"
+            f"error: {said} opens, and what it holds is no vault of format {given}: it is the format number and the"
             " map of secrets, and nothing else"
         )
     found_map = {}
@@ -230,32 +232,44 @@ def _contents(found: Path, text: bytes, number: int) -> dict[str, Secret]:
     return found_map
 
 
-def _opened(where: paths.Home, identity: Identity, number: int | None = None) -> dict[str, Secret] | None:
-    """The map in the vault at where, opened with identity; None where there is no vault. Where number is not given,
-    the file is looked for before fleet.json's number is read: with no vault there is nothing to refuse."""
-    found = path(where)
+def _data(found: Path) -> bytes | None:
+    """What found holds, read no further than a byte past MOST; None where there is no vault."""
     try:
         with open(found, "rb") as stream:
-            data = stream.read(MOST + 1)
+            return stream.read(MOST + 1)
     except FileNotFoundError:
         return None
     except IsADirectoryError:
         raise Unreadable(f"error: {_said(found)} is not a vault: it is a folder") from None
-    if number is None:
-        number = _number(where)
+
+
+def _decrypted(found: Path, data: bytes, identity: Identity) -> bytes:
+    """The plaintext of data, found's; NotOpened where identity does not decrypt it, Unreadable where it is no age
+    file a vault would be."""
     if len(data) > MOST:
         raise Unreadable(f"error: {_said(found)} is not a vault: it is larger than one is")
     if not data.startswith(ARMOR):
         raise Unreadable(f"error: {_said(found)} is not a vault: it is not an armored age file")
     pyrage = age()
     try:
-        text = pyrage.decrypt(data, [identity])
+        return pyrage.decrypt(data, [identity])
     except pyrage.DecryptError:
         raise NotOpened(
             f"error: {_said(found)} does not open with this key: it is sealed to another key, or it was changed after"
             " it was written, so nothing is read or written"
         ) from None
-    return _contents(found, text, number)
+
+
+def _opened(where: paths.Home, identity: Identity, number: int | None = None) -> dict[str, Secret] | None:
+    """The map in the vault at where, opened with identity; None where there is no vault. Where number is not given,
+    the file is looked for before fleet.json's number is read: with no vault there is nothing to refuse."""
+    found = path(where)
+    data = _data(found)
+    if data is None:
+        return None
+    if number is None:
+        number = _number(where)
+    return _contents(found, _decrypted(found, data, identity), number)
 
 
 def _plaintext(map_: Mapping[str, Secret], number: int) -> bytes:
@@ -328,6 +342,20 @@ def read(where: paths.Home, key: Secret) -> dict[str, Secret] | None:
     """The vault's map, each entry's value a Secret, opened with key; None where there is no vault. Takes no lock: a
     write replaces the file whole, so a reader finds the old vault or the new one."""
     return _opened(where, _identity(key))
+
+
+def opens(where: paths.Home, key: Secret) -> bool:
+    """Whether key decrypts the vault at where, whatever it holds and whatever fleet.json numbers it, which a newer
+    program may have changed since it was read; False where there is none."""
+    found = path(where)
+    try:
+        data = _data(found)
+        if data is None:
+            return False
+        _decrypted(found, data, _identity(key))
+    except Refused:
+        return False
+    return True
 
 
 def _same(found: Mapping[str, Secret], expect: Mapping[str, Secret]) -> bool:

@@ -54,7 +54,7 @@ SSH_SECTIONS = frozenset({"access", "sign-ins", "system", "work"})
 # settings have not got), each the printer's whole line with its --host, which would lose their end to a field's limit.
 FIELD_LIMIT = 120
 LINE_LIMIT = 400
-LINE_KEYS = frozenset({"line", "grant", "lines"})
+LINE_KEYS = frozenset({"line", "grant", "lines", "ways"})
 # The keys that carry a command beside those ending _command: an attention item's, and the way on of a VM not read
 # for the hop's sake or with no host key filed (the engine's unread_through), which the report makes an item's.
 COMMAND_KEYS = frozenset({"command", "hop_hint"})
@@ -92,12 +92,17 @@ LINE_NAME = "status_placeholder.vm"
 
 def printed_line(settings: Part, key: str, today: str, name: object = "") -> str:
     """The line key names: the one the settings give under "lines", printed whole with its host's flag by aw's printer
-    (cli/status_inputs.py's LINES), the VM called name put in for LINE_NAME; else today, today's line, as just status
-    says it. A name a shell would read otherwise is quoted."""
-    printed = (settings.get("lines") or {}).get(key)
+    (cli/status_inputs.py's LINES), or the sentence they give under "ways" (its ways), the VM called name put in for
+    LINE_NAME; else today, today's line, as just status says it. A name a shell would read otherwise is quoted."""
+    printed = (settings.get("lines") or {}).get(key) or (settings.get("ways") or {}).get(key)
     if printed is None:
         return today
     return printed.replace(LINE_NAME, shlex.quote(str(name))) if name else printed
+
+
+def _proxmox_way(settings: Part) -> str:
+    """What to do where Proxmox was not read: the settings' own way, by the key the engine gave, else its hint."""
+    return printed_line(settings, str(settings.get("proxmox_way") or ""), str(settings.get("proxmox_hint") or ""))
 
 
 def _host_flag(settings: Part) -> str:
@@ -758,7 +763,7 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
                 level,
                 f"its root disk is {fill:.0%} full ({fmt_gib(root['used'])} of {fmt_gib(root['total'])} GiB):"
                 " Claude, Docker and apt fail on a full one",
-                f"free space on {name}, or grow vm_disk_size in local.yml",
+                printed_line(settings, "disk", f"free space on {name}, or grow vm_disk_size in local.yml", name),
             )
     aliases = settings.get("aliases_enabled")
     if aliases and vm.get("address") and vm.get("alias") is False and status == "running":
@@ -868,11 +873,15 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
             f"find out which first. If {name} was renamed, its host keys are new: {forget}, then {configure}",
         )
     if kind == "unknown":
+        # aw's road, which the settings' lines are, has no key of before 2.6 to carry over.
+        carried = (
+            ""
+            if settings.get("lines")
+            else ". Nothing here has connected to it since its key was filed under its identity:"
+            f" just deploy {name} --only ssh-config{on} carries over one this machine kept by its address before 2.6"
+        )
         return (
-            f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none. Nothing here"
-            " has connected to it since its key was filed under its identity: "
-            + printed_line(settings, "ssh_config_one", f"just deploy {name} --only ssh-config{on}", name)
-            + " carries over one this machine kept by its address before 2.6",
+            f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none{carried}",
             f"{configure} takes a new VM's key, as every run does",
         )
     # By a jump it is given, ssh's words are the jump's as much as the VM's, and the route is none of the project's:
@@ -881,9 +890,13 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     if jump:
         return (
             f"not read: SSH to {address} by a jump of its own, {one_line(jump, 80)}, failed: {one_line(said, 120)}",
-            "a jump in ansible_ssh_common_args or ansible_ssh_extra_args - the inventory's, ansible.cfg's or the"
-            " environment's (ANSIBLE_SSH_COMMON_ARGS, ANSIBLE_SSH_EXTRA_ARGS) - is its route, never the hop through the"
-            " Proxmox host: check that jump, or take it out",
+            printed_line(
+                settings,
+                "jump",
+                "a jump in ansible_ssh_common_args or ansible_ssh_extra_args - the inventory's, ansible.cfg's or the"
+                " environment's (ANSIBLE_SSH_COMMON_ARGS, ANSIBLE_SSH_EXTRA_ARGS) - is its route, never the hop through"
+                " the Proxmox host: check that jump, or take it out",
+            ),
         )
     console = f"check {name} in Proxmox's console"
     # Through the hop, a time-out is the VM's answer coming too late - status's own limit or ssh's - over a link that
@@ -908,7 +921,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     if kind == "denied":
         return (
             f"not read: it refused this machine's SSH key as {user}",
-            "check vm_ssh_public_keys in local.yml against the key this machine offers",
+            printed_line(settings, "keys", "check vm_ssh_public_keys in local.yml against the key this machine offers"),
         )
     return (
         f"not read: SSH to {address} failed: {one_line(said, 160)}",
@@ -1066,7 +1079,9 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         elif case == "would-join":
             add(
                 "todo",
-                "Tailscale is not signed in; vault_tailscale_auth_key joins it",
+                printed_line(
+                    settings, "tailscale_key", "Tailscale is not signed in; vault_tailscale_auth_key joins it"
+                ),
                 tailscale_line,
             )
         elif tailscale.get("left") and tailscale.get("line"):
@@ -1259,7 +1274,7 @@ def status_report(
         )
     items: list[Record] = []
     if proxmox.get("unread"):
-        _add(items, "proxmox", "unread", proxmox["unread"], settings.get("proxmox_hint", ""))
+        _add(items, "proxmox", "unread", proxmox["unread"], _proxmox_way(settings))
     elif not proxmox.get("off") and settings.get("api_checked") is False:
         # Every recipe warns of it for the host its files name; a host of several that is read here, with its token,
         # is said here too.

@@ -8,7 +8,6 @@ import contextlib
 import fcntl
 import os
 import stat
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -37,6 +36,8 @@ def replace(path: Path | str, text: str, mode_if_new: int | None = None, *, enco
         if mode_if_new is None:
             raise
         mode = mode_if_new
+    import tempfile
+
     handle, scratch = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(handle, "w", encoding=encoding) as stream:

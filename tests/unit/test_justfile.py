@@ -1616,6 +1616,46 @@ def test_install_syncs_the_lock_into_python_s_own_environment(tmp_path: Path) ->
     ]
 
 
+def test_install_has_uv_write_the_bytecode_and_fails_naming_a_module_of_lib_that_does_not_compile(
+    tmp_path: Path,
+) -> None:
+    # X69's finding 2 (card H45): no read after an install compiles. In a checkout of the test's own whose
+    # lib/claude_vm holds a module that does not compile, uv is given UV_COMPILE_BYTECODE, and the install then fails on
+    # that module, named in tools/bytecode.py's one line, before the collections.
+    checkout = tmp_path / "checkout"
+    (checkout / "tools").mkdir(parents=True)
+    shutil.copy2(JUSTFILE, checkout / "justfile")
+    for tool in ("check", "env-run", "stale_scripts.py", "bytecode.py"):
+        shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
+    shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
+    broken = checkout / "lib" / "claude_vm" / "broken.py"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("def broken(:\n")
+    seen = tmp_path / "uv-env"
+    uv = _stand_in(tmp_path / "uv-bin", "uv", f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" > "{seen}"')
+    galaxy = _stand_in(tmp_path / "bin", "ansible-galaxy", NOT_THE_PINS)
+    settings = [f"PYTHON={sys.executable}", f"UV={uv.parent / 'uv-bin' / 'uv'}", f"BIN={tmp_path / 'bin'}"]
+    result = _just(f"--justfile={checkout / 'justfile'}", "install", settings=settings, cwd=checkout)
+    assert result.returncode == 1, _output(result)
+    with pytest.raises(SyntaxError) as raised:
+        compile(broken.read_bytes(), str(broken), "exec", dont_inherit=True)
+    said = f"error: lib/claude_vm/broken.py does not compile: SyntaxError: {raised.value}"
+    assert result.stderr.splitlines()[-1] == said, _output(result)
+    assert seen.read_text() == "UV_COMPILE_BYTECODE=1\n" and not galaxy.exists()
+
+
+def test_install_has_uv_write_the_bytecode_of_the_checkout_s_own_environment_too(tmp_path: Path) -> None:
+    # The recipe's other sync, on the road with no virtualenv (card H45, review 286): the stand-in uv keeps the variable
+    # and fails, which ends the recipe there.
+    seen = tmp_path / "uv-env"
+    body = f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" > "{seen}"'
+    _stand_in(tmp_path / "uv-bin", "uv", body, rc=2)
+    result = _just("install", settings=[f"UV={tmp_path / 'uv-bin' / 'uv'}"], env=_no_virtualenv(tmp_path))
+    assert result.returncode != 0, _output(result)
+    assert "--managed-python" in (tmp_path / "uv.args").read_text().split()
+    assert seen.read_text() == "UV_COMPILE_BYTECODE=1\n"
+
+
 def test_install_says_collections_already_at_their_pins_without_ansible_galaxy_s_advice(tmp_path: Path) -> None:
     # ansible-galaxy's "Nothing to do" for them advises its own --force, which just install refuses as an option it
     # does not have: the offline check says so instead, and ansible-galaxy never installs.

@@ -1,6 +1,7 @@
 """The person's editor on one file, in the foreground at their terminal: VISUAL's command, else EDITOR's, else vi,
 waited for, and the file read back once it ends (docs/architecture/engine/9-fleet.md §16.9). While it runs a Ctrl-C or
-a Ctrl-\\ is the editor's alone, and a SIGTERM or a SIGHUP is passed on to it and raised as Stopped once it has ended.
+a Ctrl-\\ is the editor's alone, and a SIGTERM or a SIGHUP is passed on to it and raised as Stopped once it has ended,
+or at once around a question of the program's own (Held.at_once).
 Every refusal is a Refused, one sentence, with nothing written. Standard library only."""
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ KILLED = "error: the editor was ended by signal {number}: nothing was written"
 NOT_TEXT = "error: what the editor left is not UTF-8 text: nothing was written"
 NO_DOCUMENT = "error: the editor left no document to read ({why}): nothing was written"
 NOT_A_COMMAND = "error: {variable} cannot be read as a command ({why}): nothing was opened"
-STOPPED = "The command was stopped while the editor was open: nothing was written."
+STOPPED = "The command was stopped while its document was open: nothing was written."
 LEFT_TO_IT = (signal.SIGINT, signal.SIGQUIT)
 PASSED_ON = (signal.SIGTERM, signal.SIGHUP)
 AT_DEFAULT = (*LEFT_TO_IT, signal.SIGPIPE, signal.SIGXFSZ)
@@ -34,7 +35,8 @@ class Refused(Exception):
 
 
 class Stopped(KeyboardInterrupt):
-    """The command was ended by a signal, `number`, while the editor ran: raised once the editor has ended."""
+    """The command was ended by a signal, `number`, while its document was open: raised once the editor has ended, or
+    at once at a question (Held.at_once)."""
 
     def __init__(self, number: int) -> None:
         super().__init__(number)
@@ -84,12 +86,26 @@ class Held:
     def __init__(self) -> None:
         self.stops: list[int] = []
         self.child: int | None = None
+        self.raising = False
 
     def note(self, number: int, _frame: object) -> None:
         self.stops.append(number)
         if self.child is not None:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(self.child, number)
+        if self.raising:
+            raise Stopped(number)
+
+    @contextlib.contextmanager
+    def at_once(self) -> Iterator[None]:
+        """Stopped raised in the block for a stop noted already, or as one comes: around a question to the person."""
+        self.raising = True
+        try:
+            if self.stops:
+                raise Stopped(self.stops[0])
+            yield
+        finally:
+            self.raising = False
 
 
 @contextlib.contextmanager
@@ -110,6 +126,24 @@ def held() -> Iterator[Held]:
             signal.signal(each, signal.SIG_DFL if handler is None else handler)
     if hold.stops:
         raise Stopped(hold.stops[0])
+
+
+def _quitting(_number: int, _frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def quit_as_ctrl_c() -> Iterator[None]:
+    """SIGQUIT, a Ctrl-\\, raised as a KeyboardInterrupt for the block, as a Ctrl-C is, the handler found put back at
+    its end; in the main thread alone."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGQUIT, _quitting)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGQUIT, signal.SIG_DFL if previous is None else previous)
 
 
 @contextlib.contextmanager

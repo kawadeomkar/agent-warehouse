@@ -76,7 +76,10 @@ it. So does, once and before its handler, a run of a verb that is no job but wri
 nothing, and a write or a job in the checkout's own fleet or the installed program's nothing either, however it was
 reached: `AGENT_WAREHOUSE_HOME` naming the program's own home, as the agents' server sets it for every child, is no
 other fleet (`fleet/paths.py`'s `own`, by the file system's identity), so an agent's `settings_set` carries no
-warning of it. A refusal is one line on standard error and exit status 1.
+warning of it. Then every verb but `help` is refused where the fleet's record numbers a store above what this program
+reads, or cannot be read; and where no store is above, a lower record is raised to this program's numbers
+(`fleet/record.py`'s `raised`, 16.9). `install` neither checks nor raises (16.9). A refusal is one line on standard
+error and exit status 1.
 
 **Help: `help.py`, and the command reference: `reference.py`.** `help` is a verb of the table whose handler is
 `help.py`'s `main`, so `aw help` runs as any verb does, and `aw` alone is `aw help`. It prints two levels, as
@@ -133,14 +136,30 @@ as every other caller of `tools/env-run` does: nothing of the folder it is run f
 choice of `python3` there nor a module there that the question's Python would import. A Python of the person's own is
 asked in the checkout's folder which interpreter it is, so that the one run is the one found there, a bare name, a
 relative `PYTHON` (the checkout's, as for `just`) or a version manager's shim alike, and `tools/aw` runs with it by its
-absolute path under `-I`. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
+absolute path under `-I`. Where a virtualenv's files say the answer the launcher tells it with no Python started (`told`), since each
+of the two questions costs a Python's start on every command: the `python3` the shell finds in the checkout's folder, or
+`PYTHON`, is an absolute path to a link, as a virtualenv's is; the folder above the link's own holds a `pyvenv.cfg`,
+where Python itself looks for one, which names its base Python's folder (`home`), and that folder is there; what the
+link leads to is a program and no script; and none of `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE` and
+`__PYVENV_LAUNCHER__` is set. Everything else is asked: a relative name, a version manager's shim that is a script, a
+virtualenv's link to one, a link from outside a virtualenv, a Python copied into one. Two virtualenvs are told that a
+question would pass over for the checkout's own environment, since only starting the Python shows it: one whose base
+Python is there but does not start, where `aw` ends with Python's own words, and one made by hand whose link leads to a
+program that is no Python, which is run in its place. `tools/env-run --which` stays the one answer: a test holds the
+launcher to it for each other kind of Python. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
 checkout's too, never the working folder's. A Python that cannot be run is the launcher's own sentence, never the
 shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which finds none of its tools:
 link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
 environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
 `tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
-names, which the `justfile`'s holds equal; then git's pre-commit hook, as `just init` puts it, but nowhere where
-`core.hooksPath` is set. It installs no Galaxy collection and moves nothing of 1.x. A virtualenv of the person's own
+names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; in each sync uv
+writes the bytecode of every package in the environment, the person's own packages too, and removes nothing for it
+(`UV_COMPILE_BYTECODE`); then git's pre-commit hook, as `just init` puts it, but nowhere where `core.hooksPath` is set;
+and last the checkout's `lib/claude_vm` compiled by the environment's Python (`tools/bytecode.py`, which `just install`
+runs too), a module that does not compile failing it, named on one line, so that no read after an install pays for
+compiling (X69's quick commands, cold with no bytecode, were over their bar). Last, since a first use that fails there
+has made the environment and is not made again: the hook is in place by then. It installs no Galaxy collection and moves
+nothing of 1.x. A virtualenv of the person's own
 below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
 `just install`'s sentence, before `tools/env-run --bin` refuses it in the words of `just install`, and `tools/aw` refuses
 an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
@@ -178,7 +197,13 @@ a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--ne
 they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
 `aw install`; a checkout given `--from`, and an installed program, are the next paragraph's. It installs no Galaxy
 collection, writes nothing but what the child writes (the environment and the checkout's hook) and the run's job, and
-imports `runs/` and `asyncio` inside the handler alone.
+imports `runs/` and `asyncio` inside the handler alone. Where the fleet's record numbers the jobs in another format
+than this program writes, lower or higher, or is itself newer (16.9), `install`, here and in the installed program
+alike, writes no job of its own: it says so in one line, holds the fleet's lock exclusively (`runs/locks.py`'s
+`exclusive`), and runs with its job in a folder of its own outside the fleet and no text log. The run removes that
+folder at its end as it removes its own directory (`runs.Draft`'s `own_dir`, after the record's end), a SIGTERM's, a
+SIGHUP's and a `Ctrl-\`'s end included; a SIGKILL, which no process answers, leaves it in the temporary directory.
+A detached one is refused, since a detached run is followed by its job.
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
 
@@ -229,7 +254,11 @@ else the person's git config runs on a tree's files runs on a checked one alone,
 The environment: `uv sync --locked --managed-python --python 3.14 --no-default-groups --group mcp --project <its real
 path>` (no `--group` with `--without mcp`; never `dev` or `docs`; `--project`, so that a `UV_PROJECT` of the person's
 names no other project), in the release's tree by its real path, into its own `.venv` by its real path
-(`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, its stamp written once the sync has finished. Then
+(`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, with the bytecode of every package
+in it (`UV_COMPILE_BYTECODE`), and then the release's `lib/claude_vm` compiled by the release's Python, to which
+the running program gives the text of its own `tools/bytecode.py` (`-c`), so that it runs no script of the release it
+fetched; a module that does not compile fails the install as a failed sync does; its stamp written once both have
+finished. Then
 `release.json` (the tag and the repository) is written under a scratch name and renamed into the tree, last of its
 steps: it marks the release whole. On a refusal, or any step that fails, the staging folder or the unwhole
 `releases/<tag>/` is removed, and a write that fails (`OSError`) before the switch ends the run in a sentence, nothing
@@ -380,8 +409,9 @@ verb has a handler and skipped by name until then, run through the launcher of a
 the test's own, load none of pydantic, Ansible, Jinja2, the MCP SDK or `engine/`, and nothing beyond the standard
 library and `claude_vm` but a YAML reader, for the reads of the fleet's files, and `pyrage`, for the two that open the
 vault, `settings --all` and `status`. What a run loaded is `sys.modules` at its exit, written by a hook of the test's
-own in the virtualenv it gives the launcher as `PYTHON`, since `-X importtime` lists no module the dispatch loads by
-`importlib`.
+own in the virtualenv it activates for the launcher, since `-X importtime` lists no module the dispatch loads by
+`importlib`. `help deploy` and `logs` are held to a list of every public module they load, which only gets shorter, and
+the parser's formatter asks for no colour, whose module `argparse` would load for text `aw` never prints.
 
 `aw status` runs today's status engine, `lib/claude_vm/status/engine.py`, in the command's own process, with settings
 worked out from the fleet's files in place of the ones `status/settings.py` asks Ansible for or keeps.
@@ -390,15 +420,14 @@ defaults under the fleet's `settings.yml`, the host's own file and `client.yml`,
 of them all, and the host's `host.yml`, its anchor and the vault's secrets. What `--set` gives is typed by
 `fleet/overrides.py`'s `run_values` before any file is read, so a name that is no setting's, a secret's row and a value
 of the wrong type are each refused first, never said back, and once the vault is open a value that is one of its
-secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks; its token's secret is read from the vault
-at each run and goes into the API's one header, and its certificate is always checked: against the anchor the host
-keeps, else this computer's certificates. That header is the one the new engine writes outside the Proxmox client,
-for today's engine's reader, whose GETs alone, with no redirect followed, are every read aw status makes. Status's own
-ssh options open no shared
-connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
+secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks, and its API is read by the client every other verb opens it with
+(`fleet/opened.py`'s `client_for`, 16.5): the token goes on no connection whose certificate was not held to what the
+host keeps, and a host held to its own certificate is read at an address that certificate does not name. Its `read`
+alone is called, so every request aw status makes is a GET, and one that takes longer than 10 seconds is no answer.
+Status's own ssh options open no shared connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
 of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
 (`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
-a refusal is said before the engine starts, and the run then ends as a read that failed (3). The engine's `run` takes
+a refusal is said before the engine starts, and exits 1, as the parser's does (16.2). The engine's `run` takes
 the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
 of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
 one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
@@ -409,7 +438,11 @@ The engine takes the reader of the fleet as a parameter beside the loader, today
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
 status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
 name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
-`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand. The fleet is the pool's
+`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand; and where today's words
+name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
+was not read, the way on is the one whose key came with the reason (`engine.py`'s `Run.unread`): the reader's own, of
+the client's error, or the engine's, never one told by the reason's words. A disk smaller than `vm_disk_size` is no
+difference to apply: no run resizes a VM's disk, which `engine/create.py` sizes at its making alone. The fleet is the pool's
 members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
 (`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
 `ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never
@@ -433,7 +466,7 @@ the node's other VMs are shown empty and one line says so. Every line a report s
 JSON document gains `known_at`, the run's own time.
 `tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as `tools/status` on the same VMs, one
 fleet by its tags and the other by its pool and records, but for the commands, `known_at` and `unapplied`; GETs alone;
-each new line; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
+each new line; each way on by its key; a host held to its kept certificate; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
 JSON or the log.
 
 `tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
@@ -579,14 +612,19 @@ of the calling project answers, and run only for Claude Code 2.1.309 or later; a
 line that runs it at a terminal. `destroy` and `settings_set` then ask in a dialog, a resolved first answer (`Resolve`)
 that shows what is at stake and wants a code with the names, since a project's `Elicitation` hook can answer a dialog;
 the body that starts the change runs only with that answer in hand, and a decline, a cancel or other words change
-nothing, said with the line for a terminal. `destroy`'s dialog names the VMs, hyphenated, with what each holds (`aw
-status --json --only vms,work`) and, with more than one host, the host `aw host --json --for` says the run reaches, which
-its code holds; the body starts `aw destroy <names> --confirm=<names> --detach` against that host and follows its job
-as every run tool does. A machine another run holds is the run's own refusal, said at once (16.8): no lock is read before
-the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
+nothing, said with the line for a terminal (`destroy_line`, `setting_line`, with `--reset` where the call asked for
+one), which names a host only where the call gave one or, for `destroy` with more than one host, the run was placed on
+one, never an empty `--host=`. `init`'s refusal of another client and `deploy`'s of a call that names no VM repeat the
+call's host too. Where the hosts' read after the answer places `destroy`'s VMs on another host than its dialog showed,
+nothing is deleted and the refusal says the host changed (`moved`), never that the code was wrong. `destroy`'s dialog
+names the VMs, hyphenated, with what each holds (`aw status --json --only vms,work`) and, with more than one host, the
+host `aw host --json --for` says the run reaches, which its code holds; the body starts `aw destroy <names>
+--confirm=<names> --detach` against that host and follows its job as every run tool does. A machine another run holds is the
+run's own refusal, said at once (16.8): no lock is read before the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
 (16.9): the read's `agent` says whether an agent may ask for it, the table's column `agent`, today's `ALLOWED`, and
 nothing else, so a name outside it is refused before any dialog with the program's own sentence, which names `aw
-settings <name> --value <value>` at a terminal; a value outside the row's `values` (`claude_code_version`: a channel or
+settings <name> --value <value>` at a terminal, with the host's `--host` for a host's own setting and more than one
+host; a value outside the row's `values` (`claude_code_version`: a channel or
 a release) is refused, never said back. The dialog says the file the read names and the value now; the body runs `aw
 settings <name> --value <value> --json` (or `--reset`). The server keeps no list of settings of its own, and loads
 nothing of `fleet/`: the program it runs answers for the table it holds. `init` asks nothing and makes nothing on

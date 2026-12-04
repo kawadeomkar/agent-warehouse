@@ -3,11 +3,18 @@
 Everything is pinned in `pyproject.toml`, locked with every package it pulls in (version and hash) in
 `uv.lock`, and lives in the project's environment, which `tools/env-run` decides: a virtualenv of yours when
 you bring one (`PYTHON=`, or `python3` as the shell finds it in the checkout when that is a virtualenv), and
-otherwise the checkout's own. `just install` runs `uv sync --locked`, which refuses a lock that no longer
+otherwise the checkout's own. The launcher `aw` tells the same answer itself for an activated virtualenv, starting no
+Python for it ([16.3](engine/3-cli.md#163-cli--the-aw-program)). `just install` runs `uv sync --locked`, which refuses a lock that no longer
 matches `pyproject.toml`: into one of yours `--inexact`, with Python downloads off, so the versions the lock
 pins go in and nothing else of the environment is removed; into the checkout's own, which the first run
 makes, `--managed-python --python 3.14` (`managed_python`, which the launcher `aw` and CI's setup action name too,
-held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly the lock's. The floor is
+held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly the lock's. Either sync has uv
+write the bytecode of every package in the environment, the person's own packages too, and removes nothing for it
+(`UV_COMPILE_BYTECODE`), and `tools/bytecode.py`, run by the environment's Python, compiles the checkout's
+`lib/claude_vm`, which the environment's packages do not hold, failing the install on a module that does not compile,
+named on one line: so no command after an install pays for compiling (experiment X69: with no bytecode, four of `aw`'s
+quick reads were over their tenth of a second). After a pull, the first run compiles the modules the pull changed,
+unless an install is run first. The floor is
 `pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` and ansible-core 2.22 need: `just install`
 refuses a virtualenv of yours below it before uv starts, in one sentence that names the floor and the two ways out -
 a virtualenv of 3.13 or later, or none, so that the checkout's own is made - and `tools/env-run --bin` and a tool's run

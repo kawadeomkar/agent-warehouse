@@ -7,8 +7,10 @@ another key refused with one sentence, and a file changed by one byte, at any by
 name refused, by its name only where it has a name's shape, the value never in the message; a value outside its kind
 refused; two writers under the lock lose neither change; a write of the whole map from what its caller read is refused
 where another call's put or removal came between, and that change kept; a writer killed before its rename leaves the old
-file; a newer format refused by the vault's name, and a vault whose own number differs from `fleet.json`'s refused by
-name. A key that no longer opens the file reads nothing and writes nothing.
+file; a newer format refused by the vault's name. `fleet.json`'s number is the most the vault may be in (D26, from
+X48b's second run: a newer program's first run raises the record over a vault an older one wrote, and converts nothing):
+a vault at or below it is read and its next write puts it at that number, and one above it is refused by name with the
+way out of the program that runs. A key that no longer opens the file reads nothing and writes nothing.
 
 The invariant with its own test: the plaintext is never on disk. After each case every file under the test's own
 directory, its home among them, is read for every fake secret and every key the case used, and none is in anything the
@@ -34,6 +36,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import MappingProxyType
 
 import pyrage
 import pytest
@@ -643,10 +646,14 @@ def test_a_put_holds_its_name_and_its_value_and_writes_nothing_it_refuses(
     assert sealed.path(fleet).read_bytes() == before
 
 
-# ---------------------------------------------------------------- the format's one number ----
+# ---------------------------------------------------------------- the record's number and the vault's own ----
 
 
-def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(fleet, key: Secret, seen) -> None:
+def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(
+    fleet, key: Secret, seen, monkeypatch, tmp_path
+) -> None:
+    # A program that is neither a checkout nor a release says the release's way out (test_aw_record_held.py's own).
+    monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
     sealed.create(fleet, key)
     before = sealed.path(fleet).read_bytes()
     record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 2}))
@@ -680,18 +687,92 @@ def test_a_newer_fleet_record_is_refused_as_newer(fleet, key: Secret, seen) -> N
     assert "is not a fleet's record" in _refused(refused, seen)
 
 
-def test_a_vault_whose_own_number_differs_from_fleet_json_s_is_refused_by_name(fleet, key: Secret, seen) -> None:
-    _seal_by_hand(fleet, key, json.dumps({"format": 2, "secrets": {"github_token": WORD}}).encode())
+# Each row: fleet.json's number for the vault, the most this program reads of it (record.KNOWN), and the vault's own
+# format; a vault at or below the record's number is read and written at it, one above it refused, with the way out of
+# the program that runs: WAYS' by whether it is a checkout.
+NUMBERS = [
+    pytest.param(1, 1, 1, False, id="at-the-record"),
+    pytest.param(2, 2, 1, False, id="below-a-raised-record"),
+    pytest.param(3, 3, 1, False, id="two-below"),
+    pytest.param(1, 1, 2, False, id="above-the-record"),
+    pytest.param(2, 3, 3, True, id="above-the-record-not-what-it-reads"),
+]
+WAYS = {
+    False: "run the release of agent-warehouse that wrote it, or a newer one",
+    True: "pull this checkout (git pull) to the commit that wrote it, or a later one",
+}
+
+
+@pytest.mark.parametrize(("number", "most", "own", "checkout"), NUMBERS)
+def test_a_vault_at_or_below_fleet_json_s_number_is_read_and_written_at_it_and_one_above_is_refused(
+    fleet, key: Secret, seen, monkeypatch, tmp_path, number: int, most: int, own: int, checkout: bool
+) -> None:
+    program = tmp_path / "program"
+    program.mkdir()
+    if checkout:
+        (program / ".git").mkdir()
+        (program / "justfile").write_text("")
+    monkeypatch.setattr(record, "PROGRAM_ROOT", program)
+    monkeypatch.setattr(record, "KNOWN", MappingProxyType({**record.KNOWN, "vault": most}))
+    stores = {**record.KNOWN, "vault": number}
+    record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    kept = record.path(fleet).read_bytes()
+    document = json.dumps({"format": own, "secrets": {"github_token": WORD}}).encode()
+    _seal_by_hand(fleet, key, document)
     before = sealed.path(fleet).read_bytes()
+    if own <= number:
+        assert _revealed(sealed.read(fleet, key)) == {"github_token": WORD}
+        assert sealed.path(fleet).read_bytes() == before
+        was, other, new = {"github_token": WORD}, {"anthropic_api_key": OTHER_WORD}, _key(seen)
+        secret = {entry: Secret(value) for entry, value in (was | other).items()}
+        mine = {"github_token": secret["github_token"]}
+        for named, write, holds, opener in (
+            ("put", lambda: sealed.put(fleet, key, *other, secret["anthropic_api_key"]), was | other, key),
+            ("write", lambda: sealed.write(fleet, key, secret, expect=mine), was | other, key),
+            ("remove", lambda: sealed.remove(fleet, key, "github_token"), {}, key),
+            ("reseal", lambda: sealed.reseal(fleet, key, new, then=lambda: None), was, new),
+        ):
+            _seal_by_hand(fleet, key, document)
+            write()
+            assert _plaintext(fleet, opener) == {"format": number, "secrets": holds}, named
+        assert record.path(fleet).read_bytes() == kept
+        return
     sentence = (
-        f"error: {sealed.path(fleet)} holds the vault in format 2, where fleet.json numbers it 1: the two are one"
-        " number, so nothing is read or written"
+        f"error: {sealed.path(fleet)} holds the vault in format {own}, where fleet.json numbers it {number} at most, so"
+        f" nothing is read or written: {WAYS[checkout]}"
     )
-    for attempt in (lambda: sealed.read(fleet, key), lambda: sealed.put(fleet, key, "github_token", Secret(WORD))):
-        with pytest.raises(sealed.Unreadable) as refused:
+    for attempt in (
+        lambda: sealed.read(fleet, key),
+        lambda: sealed.put(fleet, key, "github_token", Secret(WORD)),
+        lambda: sealed.write(fleet, key, {}, expect={"github_token": Secret(WORD)}),
+        lambda: sealed.remove(fleet, key, "github_token"),
+    ):
+        with pytest.raises(sealed.Newer) as refused:
             attempt()
         assert _refused(refused, seen) == sentence
     assert sealed.path(fleet).read_bytes() == before
+    assert record.path(fleet).read_bytes() == kept
+
+
+@pytest.mark.parametrize(
+    ("document", "opens"),
+    [
+        pytest.param({"format": 1, "secrets": {}}, True, id="a-vault"),
+        pytest.param({"format": 2, "secrets": {}}, True, id="rewritten-by-a-newer-program"),
+        pytest.param({"format": 1, "secrets": {"nonesuch": "x"}}, True, id="an-entry-this-program-does-not-know"),
+        pytest.param(None, False, id="no-age-file"),
+    ],
+)
+def test_a_key_opens_whatever_vault_it_decrypts_whatever_the_record_says(fleet, key, seen, document, opens) -> None:
+    """A rotation deletes its new key's file on a no: one for a vault that key decrypts would be the vault lost."""
+    assert not sealed.opens(fleet, key)
+    if document is None:
+        sealed.path(fleet).write_text("no age file")
+    else:
+        _seal_by_hand(fleet, key, json.dumps(document).encode())
+    record.path(fleet).write_text("no record")
+    assert sealed.opens(fleet, key) is opens
+    assert not sealed.opens(fleet, _key(seen))
 
 
 def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fleet, key: Secret) -> None:
@@ -699,7 +780,7 @@ def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fl
     sealed.create(fleet, key)
     sealed.put(fleet, key, "github_token", Secret(WORD))
     sealed.remove(fleet, key, "github_token")
-    assert sealed.FORMAT == record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 1
+    assert record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 1
     assert _plaintext(fleet, key)["format"] == 1
     assert record.path(fleet).read_bytes() == written
 

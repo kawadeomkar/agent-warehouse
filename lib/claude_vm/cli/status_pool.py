@@ -3,9 +3,9 @@
 
 aw status's entry (cli/status.py) hands `Pool` to today's engine (lib/claude_vm/status/engine.py's run) as the reader of
 the fleet, beside status_inputs' loader, as that engine's `Tagged` is today's: so tools/status keeps reading its
-tag-discovered fleet, and prints what it prints today. The engine's GET-only client makes every read (GETs, no redirect
-followed), and the model's functions make the report as they stand; what this reader says beyond them is a function of
-its own, added beside the old output, never a change to an old function's text.
+tag-discovered fleet, and prints what it prints today. Every read is a GET of the host's own client (`ask`,
+pve/client.py), and the model's functions make the report as they stand; what this reader says beyond them is a
+function of its own, added beside the old output, never a change to an old function's text.
 
 **What is the fleet's.** The pool's members (GET /pools?poolid=, type qemu), each one's configuration read once, before
 the VMs are drawn, and judged by pve/ownership.py's one rule (`Member.read`, `refusal`), with the other members that
@@ -41,21 +41,23 @@ for, and of it only each disk's storage and size are kept, made an entry of that
 counts the storage's figure as it does today. The figure is then a floor: an unused disk names no size, and a volume no
 configuration names (a deleted VM's, a snapshot's state) is never seen. Under pool they are not read at all.
 
-It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, runs/job.py,
-runs/computer.py's read, schema/, ssh/hostkeys.py and today's text.py: none of claude_vm.engine, today's status,
-pydantic, Ansible or the MCP SDK (card G15's boundary, tests/unit/test_aw_cli_imports.py).
+It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the transport's
+error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and today's text.py: none of claude_vm.engine,
+today's status, pydantic, Ansible or the MCP SDK (card G15's boundary, tests/unit/test_aw_cli_imports.py).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+import urllib.parse
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
 from claude_vm.pve import answers, ownership, template
+from claude_vm.pve import client as pve
 from claude_vm.pve import record as block
 from claude_vm.runs import computer
 from claude_vm.runs import job as jobs
@@ -63,11 +65,19 @@ from claude_vm.schema import printer
 from claude_vm.schema.words import Line
 from claude_vm.ssh import hostkeys
 from claude_vm.text import one_line
+from claude_vm.vendors.transport import TransportError
 
 # The levels of an item, worst first, and the exit each gives, as today's model ranks them (status/model.py's LEVELS and
 # status_report's exit): held equal by tests/unit/test_aw_status_pool.py.
 LEVELS: Final = ("unread", "problem", "todo")
 EXIT_OF: Final = {"unread": 2, "problem": 1}
+GET_SECONDS: Final = 10.0
+# §16.3
+CERTIFICATE_WAYS: Final = {
+    **dict.fromkeys(pve.MISNAMED, "proxmox_misnamed"),
+    pve.EXPIRED: "proxmox_expired",
+    pve.NOT_YET_VALID: "proxmox_clock",
+}
 # A VM's disks in its configuration: each bus's numbered slots, and the EFI and TPM disks.
 DISK_KEY: Final = re.compile(r"(?:scsi|virtio|sata|ide)[0-9]+|efidisk0|tpmstate0")
 # A disk's storage and size in its configuration's value (local-lvm:vm-9013-disk-0,size=32G): its volume's storage, the
@@ -105,6 +115,13 @@ def _item(level: str, vm: str, text: str, command: str = "") -> dict[str, str]:
     return {"level": level, "vm": vm, "source": "status", "subject": vm, "text": text, "command": command}
 
 
+def _json(value: Any) -> Any:
+    """A read's frozen data as JSON gives it, which the engine and the model read: dicts and lists."""
+    if isinstance(value, Mapping):
+        return {key: _json(one) for key, one in value.items()}
+    return [_json(one) for one in value] if isinstance(value, tuple) else value
+
+
 def _data(result: Mapping[str, Any]) -> Any:
     body = result.get("json") if isinstance(result, Mapping) else None
     return body.get("data") if isinstance(body, Mapping) else None
@@ -133,6 +150,7 @@ class Pool:
     cli/status_inputs.py's load gives under "pool"."""
 
     def __init__(self, given: Mapping[str, Any]) -> None:
+        self.client: pve.Proxmox = given["client"]
         self.pool = str(given["pool"])
         self.scope = str(given["scope"])
         self.base: template.Base = given["base"]
@@ -148,6 +166,29 @@ class Pool:
         self.members_of: set[int] = set()
         self.said: list[dict[str, str]] = []
         self.counted_outside = False
+
+    def sends(self) -> Callable[[str], dict[str, Any]]:
+        return self.ask
+
+    def ask(self, path: str) -> dict[str, Any]:
+        """GET path, its query with it, by the host's client: the result's status and JSON, or why there is none (msg);
+        and where nothing of the host can be read for it, that reason whole (unread) and its way's key (way)."""
+        where, _, query = path.partition("?")
+        try:
+            found = self.client.read(where, dict(urllib.parse.parse_qsl(query)), deadline=GET_SECONDS)
+        except pve.Denied as error:
+            return {"status": error.status, "msg": f"HTTP Error {error.status}"}
+        except pve.Refused as error:
+            return {"status": error.status, "msg": f"HTTP Error {error.status}: {error.reason}"}
+        except pve.Unverified as error:
+            way = CERTIFICATE_WAYS.get(error.code, "proxmox_certificate")
+            why = f"Proxmox's certificate did not verify: {error.reason}"
+            return {"msg": error.reason, "unread": why, "way": way}
+        except pve.TooOld as error:
+            return {"msg": str(error), "unread": str(error), "way": ""}
+        except (pve.ProxmoxError, TransportError, ValueError) as error:
+            return {"msg": _plain(error, 400)}
+        return {"status": 200, "json": {"data": _json(found.data)}}
 
     # --- which VMs are the fleet's -------------------------------------------------------------------------------
     def members(self, run: Any, api: Any, data: Sequence[Any], waited: Any) -> list[dict[str, Any]] | None:
@@ -344,10 +385,11 @@ class Pool:
         )
 
     def wanted(self, run: Any, vm_settings: Mapping[str, Any], entry: Mapping[str, Any], config: Any) -> dict[str, Any]:
-        """What the settings ask of the VM, its size its own where its record says it was made with one."""
+        """What the settings ask of the VM, its size its own where its record says it was made with one; never its disk,
+        which no repair resizes (engine/create.py)."""
         fields = self._fields(entry)
         sized = any(fields.get(part) for part in ("cores", "memory", "disk"))
-        return {**vm_settings["drift"], "sized": sized}
+        return {**{key: one for key, one in vm_settings["drift"].items() if key != "disk"}, "sized": sized}
 
     # --- the fleet and the report --------------------------------------------------------------------------------
     def fleet(self, run: Any, fleet: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

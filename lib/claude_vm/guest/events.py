@@ -50,7 +50,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
 from claude_vm import checks
@@ -147,7 +147,7 @@ def _count(value: object) -> int | None:
 class Heard:
     """What one layer-1 child writes on its events pipe, handed to job's emit as `step` events of machine, its
     identity, with name, the name a person chose for it, beside it, every secret of redacted struck from each; `at`,
-    the monotonic time it was made or last read a whole line."""
+    the monotonic time it was made or last read a whole line; `ssh_said`, what ssh said of a machine not reached."""
 
     def __init__(self, job: jobs.Job, machine: str, name: str, redacted: Sequence[Secret] = ()) -> None:
         if not isinstance(job, jobs.Job):
@@ -168,6 +168,7 @@ class Heard:
         self._recap: dict[str, int] | None = None
         self._tasks: list[_Task] = []
         self.at = time.monotonic()
+        self.ssh_said: Callable[[], str] = str
 
     # ---------------------------------------------------------------- what a string becomes ----
 
@@ -250,6 +251,11 @@ class Heard:
             self._step(task, **data)
             return
         self._result(kind, event, data)
+        if kind == "unreachable" and (words := self.clean(self.ssh_said())):
+            for field in ("message", "exception"):
+                said, ssh, _ = str(data.get(field, "")).partition(" ssh: ")
+                if ssh or field == "message":
+                    data[field] = f"{said}{ssh or ' '}{words}".strip()
         self._tally(kind, task, data, unrun=kind == "skipped" and event.get("condition") is not True)
         self._step(task, **data)
 

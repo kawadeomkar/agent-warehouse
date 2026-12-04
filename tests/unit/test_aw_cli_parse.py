@@ -14,7 +14,8 @@ virtualenv's is refused for every verb, naming PYTHON. A refusal imports no Ansi
 The launcher, run as a person runs it, through the kit: through a link in another folder, through a relative link in a
 folder that is itself a link, and from inside another checkout it runs its own checkout's tools/aw; the Python is the
 one the checkout's folder picks, never the working folder's - not a version manager's choice there, not another
-project's virtualenv, not a module planted there; with no environment yet it makes the checkout's own, with the
+project's virtualenv, not a module planted there - and, of every kind of Python, the one tools/env-run --which names,
+asked only where the launcher cannot tell it; with no environment yet it makes the checkout's own, with the
 stand-in uv given today's just install's words, once, puts the git hook in place and then runs the program; aw install
 --lock is uv lock alone; core.hooksPath set, no hook; --install-env only from a job; a virtualenv of the person's own is
 never installed into unasked; a Python that cannot be run, no uv and a uv that made no Python are its own sentences;
@@ -857,7 +858,7 @@ def _checkout(where: Path, name: str, *, program: str = "stand-in") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py"):
+    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -1023,6 +1024,108 @@ def test_the_python_is_the_one_the_checkout_s_folder_picks_and_never_the_working
     assert Path(_ran(result)["prefix"]).resolve() == (checkout / "venv").resolve()
     assert (result.stderr, _uv_runs(tmp_path)) == ("", [])
     assert not (checkout / ".git" / "hooks" / "pre-commit").exists()
+
+
+# A tools/aw that says the Python it runs on, and a tools/env-run that notes it was asked and is today's.
+SAYS_PYTHON = "import sys\n\nprint(sys.executable)\n"
+NOTED = '#!/bin/sh\necho "$*" >> "$(dirname "$0")/asked"\nexec "$(dirname "$0")/env-run.today" "$@"\n'
+
+
+def _made_by_uv(where: Path, *, home: str | None = None, links_to: Path | None = None) -> Path:
+    """A virtualenv as uv lays one out, its pyvenv.cfg's home and what its python links to as given: its python3."""
+    base = Path(sys.base_prefix) / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    (where / "bin").mkdir(parents=True)
+    (where / "pyvenv.cfg").write_text(
+        (f"home = {base.parent}\n" if home is None else home)
+        + f"implementation = CPython\nuv = 0.13.5\nversion_info = {sys.version_info.major}.{sys.version_info.minor}\n"
+    )
+    (where / "bin" / "python").symlink_to(links_to or base)
+    (where / "bin" / "python3").symlink_to("python")
+    return where / "bin" / "python3"
+
+
+# Each kind of Python, and whether the launcher tells it, asking nothing; None where its sh decides: bash's
+# POSIX mode finds by an absolute path what dash finds by a relative one. The comment is what only that case holds, of
+# told or of the question after it.
+KINDS = {
+    "an activated virtualenv": True,
+    "one made by uv": True,
+    "PYTHON absolute": True,
+    "PYTHON relative": False,  # the checkout's, by the question
+    "a shim": False,  # the pyvenv.cfg
+    "a virtualenv's link to a shim": False,  # the script
+    "a link into a virtualenv": False,  # the pyvenv.cfg's folder, the link's and not its target's
+    "a Python that is none": False,  # the answer the checkout's own environment
+    "a virtualenv whose base is gone": False,  # the home that is a folder
+    "a Python copied into a virtualenv": False,  # the link
+    "two homes in its pyvenv.cfg": True,  # the first, which Python takes
+    "a relative folder on PATH": None,  # the checkout's folder, where python3 is looked for
+    # The variables, each by its own case.
+    "PYTHONHOME set": False,
+    "PYTHONPATH set": False,
+    "PYTHONEXECUTABLE set": False,
+    "__PYVENV_LAUNCHER__ set": False,
+}
+
+
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_the_python_the_launcher_runs_is_the_one_env_run_names(home, tmp_path, monkeypatch, kind) -> None:
+    checkout = _checkout(tmp_path, "agrees")
+    (checkout / "tools" / "aw").write_text(SAYS_PYTHON)
+    (checkout / "tools" / "env-run").rename(checkout / "tools" / "env-run.today")
+    (checkout / "tools" / "env-run").write_text(NOTED)
+    (checkout / "tools" / "env-run").chmod(0o755)
+    bin_dir = tmp_path / "first"
+    bin_dir.mkdir()
+    env = {"PYTHON": ""}
+    match kind:
+        case "an activated virtualenv":
+            bin_dir = _virtualenv(tmp_path / "venv").parent
+        case "one made by uv":
+            bin_dir = _made_by_uv(tmp_path / "venv").parent
+        case "PYTHON absolute" | "PYTHON relative":
+            python = _made_by_uv(checkout / "venv")
+            env["PYTHON"] = str(python if kind == "PYTHON absolute" else python.relative_to(checkout))
+        case "a shim":
+            (checkout / ".python-version").write_text(f"{_made_by_uv(tmp_path / 'venv')}\n")
+            bin_dir = _picks_by_folder(tmp_path)
+        case "a virtualenv's link to a shim":
+            bin_dir = _made_by_uv(tmp_path / "venv", links_to=_picks_by_folder(tmp_path) / "python3").parent
+        case "a link into a virtualenv":
+            (bin_dir / "python3").symlink_to(_made_by_uv(tmp_path / "venv"))
+        case "a Python that is none":
+            (bin_dir / "python3").symlink_to(Path(sys.base_prefix) / "bin" / "python3")
+        case "a virtualenv whose base is gone":
+            bin_dir = _made_by_uv(tmp_path / "venv", home=f"home = {tmp_path}/gone/bin\n").parent
+        case "a Python copied into a virtualenv":
+            bin_dir = _made_by_uv(tmp_path / "venv").parent
+            (bin_dir / "python3").unlink()
+            shutil.copy2(bin_dir / "python", bin_dir / "python3")
+        case "a relative folder on PATH":
+            _made_by_uv(checkout / "venv")
+            later = _made_by_uv(tmp_path / "venv").parent
+            monkeypatch.setenv("PATH", f"venv/bin{os.pathsep}{later}{os.pathsep}{os.environ['PATH']}")
+        case "two homes in its pyvenv.cfg":
+            homes = f"home = {sys.base_prefix}/bin\nhome = {tmp_path}/gone/bin\n"
+            bin_dir = _made_by_uv(tmp_path / "venv", home=homes).parent
+        case _:
+            python = _made_by_uv(tmp_path / "venv")
+            bin_dir = python.parent
+            # Values that leave the answer as it is, on macOS too, where the last two name the Python that runs.
+            values = {"PYTHONHOME": sys.base_prefix, "PYTHONPATH": str(tmp_path / "no-modules")}
+            name = kind.removesuffix(" set")
+            env[name] = values.get(name, str(python))
+    given = environment(home, env, (bin_dir,))
+    # The checkout's own environment is there, so that a run that comes to it makes none.
+    data = subprocess.check_output([checkout / "tools" / "env-run.today", "--data"], env=given, text=True).strip()
+    _made_by_uv(Path(data) / "venv")
+    which = subprocess.check_output(["tools/env-run.today", "--which"], cwd=checkout, env=given, text=True)
+    answer = which.strip().partition(" ")[2]
+    says = [answer, "-I", "-c", "import sys; print(sys.executable)"]
+    expected = checkout.resolve() / subprocess.check_output(says, cwd=checkout, env=given, text=True).strip()
+    result = run_launcher("status", home=home, launcher=checkout / "aw", env=env, first_on_path=(bin_dir,))
+    assert (result.returncode, result.stdout, result.stderr) == (0, f"{expected}\n", "")
+    assert KINDS[kind] in (None, not (checkout / "tools" / "asked").exists())
 
 
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])
@@ -1287,8 +1390,8 @@ def test_every_line_the_launcher_says_holds_a_path_and_the_program_as_they_are(h
         f"error: no {checkout / 'uv'}: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it"
         " with UV=",
     ]
-    # A uv that makes no environment: the second sentence, the environment by its path, the hook, the line that puts aw
-    # on PATH and the third sentence.
+    # A uv that makes no environment: the second sentence, the environment by its path, and the third sentence, at
+    # once: nothing is compiled and no hook put in place.
     makes_nothing = tmp_path / "makes-nothing" / "uv"
     makes_nothing.parent.mkdir()
     makes_nothing.write_text("#!/bin/sh\nexit 0\n")
@@ -1298,14 +1401,12 @@ def test_every_line_the_launcher_says_holds_a_path_and_the_program_as_they_are(h
     assert nothing.stderr.splitlines() == [
         made_first,
         installing,
-        "Installed git's pre-commit hook.",
-        on_path_hint,
         f"error: uv made no Python at {venv}/bin/python: run {program} install again, and read what it says",
     ]
-    # The stand-in uv makes it: the same lines but the hook's, now in place, and then the program runs.
+    # The stand-in uv makes it: the same lines, the hook and the line that puts aw on PATH, and then the program runs.
     made = run_launcher("status", home=home, launcher=checkout / "aw", **_managed(tmp_path))
     assert made.returncode == 0, made.stderr
-    assert made.stderr.splitlines() == [made_first, installing, on_path_hint]
+    assert made.stderr.splitlines() == [made_first, installing, "Installed git's pre-commit hook.", on_path_hint]
     assert _ran(made)["argv"][1:] == ["status"]
     # A Python named by a path in that folder that cannot be run.
     python = str(checkout / "no-python")

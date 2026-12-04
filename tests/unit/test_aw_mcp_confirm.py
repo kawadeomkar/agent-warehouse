@@ -18,15 +18,17 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
 import pytest
 from harness import REPO
 from test_aw_mcp_jobs import CLAUDE_CODE, SERVER, STANDIN, World, made_world
+from test_aw_settings_verb import _fleet
 
-from claude_vm.cli import mcp_runs
-from claude_vm.fleet import overrides, passthrough, paths, registry, settings_verb
+from claude_vm.cli import mcp_runs, parse
+from claude_vm.fleet import overrides, passthrough, paths, registry, secrets, settings_verb
 from claude_vm.mcp import confirm
 from claude_vm.schema import printer
 from claude_vm.schema.words import PLACEHOLDER, Line
@@ -94,7 +96,7 @@ def world(home: Path, tmp_path: Path):
         yield made
 
 
-async def _session(world: World, steps, answer, client: tuple[str, str]):
+async def _session(world: World, steps, answer, client: tuple[str, str], mode: str):
     """One client, its dialogs answered by answer(message) -> (action, content), or none where answer is None: the
     tools listed, what each dialog said, and each call's result."""
     from mcp import Client, StdioServerParameters
@@ -110,14 +112,14 @@ async def _session(world: World, steps, answer, client: tuple[str, str]):
     params = StdioServerParameters(command=sys.executable, args=["-I", str(SERVER), *world.args()], env=world.env())
     info = Implementation(name=client[0], version=client[1])
     callback = elicit if answer is not None else None
-    async with Client(params, client_info=info, elicitation_callback=callback) as session:
+    async with Client(params, client_info=info, elicitation_callback=callback, mode=mode) as session:
         listed = await session.list_tools()
         results = [await asyncio.wait_for(session.call_tool(name, arguments), 60) for name, arguments in steps]
     return {tool.name: tool for tool in listed.tools}, asked, results
 
 
-def _talk(world: World, steps, answer=None, client: tuple[str, str] = CLAUDE_CODE):
-    return asyncio.run(asyncio.wait_for(_session(world, steps, answer, client), 170))
+def _talk(world: World, steps, answer=None, client: tuple[str, str] = CLAUDE_CODE, mode: str = "auto"):
+    return asyncio.run(asyncio.wait_for(_session(world, steps, answer, client, mode), 170))
 
 
 def _typed(message: str) -> str:
@@ -143,6 +145,12 @@ def _started(world: World, verb: str) -> list[list[str]]:
 
 def _settings_file() -> Path:
     return overrides.files(paths.home(REPO), None)[0]
+
+
+def _host_named(refusal: str) -> str | None:
+    """The host the line a refusal ends with reaches, as aw's own parser reads it back."""
+    line = refusal[refusal.rindex("aw ") :].replace("<value>", "x")
+    return parse.read(shlex.split(line)[1:]).values.get("host")
 
 
 def _read() -> settings_verb.Read:
@@ -185,24 +193,53 @@ def test_destroy_runs_with_confirm_only_once_the_person_typed_the_code_and_the_n
 
 def test_with_two_hosts_the_dialog_names_the_host_its_code_carries_it_and_the_run_reaches_it(world) -> None:
     """aw host --json --for alpha puts alpha on attic, where no host is given: the same names on another host are
-    another question, with another code, and a run where no host was given is given the one its dialog named."""
+    another question, with another code, and a run where no host was given is given the one its dialog named. A
+    refusal's line for a terminal names the host given, or placed where none was (X66's fault 2)."""
     placed = {"hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}]}
     (world.control / "host.json").write_text(json.dumps(placed | {"where": {"host": "attic"}}))
     said = "This deletes alpha and their disks on the Proxmox host {}. It cannot be undone."
+    seen: list[str] = []
 
     def answer(message: str) -> tuple[str, dict | None]:
-        return ("decline", None) if message.startswith(said.format("lab")) else _accept(message)
+        seen.append(message)
+        return _accept(message) if len(seen) == 3 else ("decline", None)
 
-    steps = [("destroy", {"names": ["alpha"], "host": "lab"}), ("destroy", {"names": ["alpha"]})]
-    _, asked, (declined, result) = _talk(world, steps, answer)
-    lab, attic = asked
-    assert lab.startswith(said.format("lab")) and attic.startswith(said.format("attic")), asked
-    assert declined.is_error and "Nothing was deleted" in _text(declined), _text(declined)
+    steps = [("destroy", {"names": ["alpha"], "host": "lab"}), *[("destroy", {"names": ["alpha"]})] * 2]
+    _, asked, (declined, placed_declined, result) = _talk(world, steps, answer)
+    lab, attic, again = asked
+    assert lab.startswith(said.format("lab")) and attic.startswith(said.format("attic")) and again == attic, asked
+    for refused, host in ((declined, "lab"), (placed_declined, "attic")):
+        line = _said(Line("destroy", {"names": ["alpha"]}, host_flag=host))
+        text = _text(refused)
+        assert refused.is_error and text.endswith(f"the user's answer was decline. At a terminal: {line}"), text
     assert _typed(attic) != _typed(lab) and _typed(attic).endswith(" alpha"), asked
     assert not result.is_error and ": succeeded" in _text(result), _text(result)
     (started,) = _started(world, "destroy")
     assert started[started.index("--host") + 1] == "attic" and started[started.index("--confirm") + 1] == "alpha"
     assert [each["verb"] for each in world.notes("run")] == ["destroy"]
+
+
+def test_a_host_that_changed_after_the_dialog_was_shown_is_said_and_nothing_is_deleted(world) -> None:
+    """Review 288, low 4: the refusal said the code was wrong, and its line named a host the dialog never showed. The
+    handshake's protocol asks in the middle of the call, so the placement is read again only after the answer: a
+    decline's line names the host the dialog showed."""
+    placed = {"hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}]}
+
+    def put(host: str) -> None:
+        (world.control / "host.json").write_text(json.dumps(placed | {"where": {"host": host}}))
+
+    def answer(message: str) -> tuple[str, dict | None]:
+        moving = "lab" if " host attic." in message else "attic"
+        put(moving)
+        return _accept(message) if moving == "attic" else ("decline", None)
+
+    put("lab")
+    _, asked, (accepted, declined) = _talk(world, [("destroy", {"names": ["alpha"]})] * 2, answer, mode="legacy")
+    assert [" host lab." in asked[0], " host attic." in asked[1], len(asked)] == [True, True, 2], asked
+    line = _said(Line("destroy", {"names": ["alpha"]}, host_flag="attic"))
+    for result, why in ((accepted, mcp_runs.moved("lab", "attic")), (declined, "the user's answer was decline")):
+        assert result.is_error and _text(result).endswith(f"Nothing was deleted: {why}. At a terminal: {line}")
+    assert not _started(world, "destroy") and world.notes("run") == []
 
 
 @pytest.mark.parametrize(
@@ -221,7 +258,7 @@ def test_nothing_is_deleted_without_exactly_what_the_dialog_asked(world, answer)
     _, asked, (result,) = _talk(world, [("destroy", {"names": ["alpha"]})], answer)
     text = _text(result)
     assert asked and result.is_error and "Nothing was deleted" in text, text
-    assert _said(Line("destroy", {"names": ["alpha"]}, host_flag="")) in text, text
+    assert text.endswith(f". At a terminal: {_said(Line('destroy', {'names': ['alpha']}, host_flag=''))}"), text
     assert not _started(world, "destroy")
     assert world.notes("run") == []
 
@@ -230,13 +267,17 @@ def test_nothing_is_deleted_without_exactly_what_the_dialog_asked(world, answer)
     "client", [("claude-ai", "1.0"), ("claude-code", "2.1.308")], ids=["another client", "an older Claude Code"]
 )
 def test_no_other_client_is_asked_anything_and_nothing_runs(world, client) -> None:
-    steps = [("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "4"})]
+    steps = [("destroy", {"names": ["alpha"], "host": "lab"})]
+    steps.append(("settings_set", {"name": "vm_cores", "value": "4", "host": "lab"}))
     _, asked, results = _talk(world, steps, _accept, client)
-    lines = (Line("destroy", {"names": ["alpha"]}, host_flag=""), Line("settings", {"name": "vm_cores", "value": "4"}))
+    lines = (
+        Line("destroy", {"names": ["alpha"]}, host_flag="lab"),
+        Line("settings", {"name": "vm_cores", "value": "4"}, host_flag="lab"),
+    )
     for result, line in zip(results, lines, strict=True):
         text = _text(result)
         assert result.is_error and f"this client is {client[0]} {client[1]}" in text, text
-        assert f"Ask the user to run it at a terminal: {_said(line)}" in text, text
+        assert text.endswith(f"Ask the user to run it at a terminal: {_said(line)}"), text
     assert asked == [] and world.notes("program") == []
 
 
@@ -306,6 +347,34 @@ def test_a_setting_outside_the_column_is_refused_naming_aw_settings_and_nothing_
     assert _said(Line("vault", {"name": "github_token"})) in vault, vault
 
 
+def test_a_refused_host_s_setting_or_secret_names_at_a_terminal_the_host_the_call_gave(world) -> None:
+    """Review 288, medium 1, through the server: the host of the call reaches the child whose sentence it says. The line
+    named no host, so a person who ran it changed the current one's."""
+    _fleet(vault=False)
+    steps = [("settings_set", {"name": name, "value": "x", "host": "lab2"}) for name in ("proxmox_storage", "token")]
+    _, asked, results = _talk(world, steps, _accept)
+    assert asked == []
+    assert [_host_named(_text(result)) for result in results] == ["lab2", "lab2"], [_text(each) for each in results]
+
+
+def test_every_refused_name_s_line_for_a_terminal_names_the_host_where_the_name_is_a_host_s(home) -> None:
+    """Review 288, medium 1: each row an agent may not change and each secret of the vault's, its line read by aw's own
+    parser. A host's own (13 rows, and its token) names the host asked about, with more than one; any other names
+    none."""
+    paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
+    for many in (True, False):
+        read = settings_verb.Read(paths.home(REPO), "attic", many, dict(os.environ))
+        said, held = {}, {}
+        for each in (*registry.rows(), *secrets.ROWS):
+            found = read.agent(each.name)
+            if found["may"] or "aw " not in found["why"]:
+                continue
+            said[each.name] = _host_named(found["why"])
+            held[each.name] = "attic" if many and "host" in (each.scope, getattr(each, "home", "")) else None
+        assert said == held
+        assert len([name for name, host in said.items() if host]) == (14 if many else 0), said
+
+
 def test_claude_code_s_version_is_a_version_and_never_another_package(world) -> None:
     values = ("npm:other-package", "github:someone/pkg", "https://example.com/pkg.tgz", "2.1.319 || x")
     steps = [("settings_set", {"name": "claude_code_version", "value": value}) for value in values]
@@ -329,6 +398,17 @@ def test_the_rows_an_agent_may_ask_for_are_today_s_allowed_and_no_other_name(hom
     assert all(read.agent(name)["file"] for name in allowed)
 
 
+@pytest.mark.parametrize("name", ["vault_key_file", "vault_key_command"])
+def test_the_vault_s_key_settings_are_the_person_s_at_a_terminal_and_never_an_agent_s(home, name: str) -> None:
+    """settable takes both (D25), and an agent is told AGENT_REFUSED, naming the line a person runs at a terminal: the
+    command that gives the vault's key runs on this computer, which stays the person's."""
+    paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
+    assert settings_verb.settable(name)[0] is not None
+    line = Line("settings", {"name": name, "value": PLACEHOLDER})
+    refused = printer.said(settings_verb.AGENT_REFUSED, {"name": name, "set": line})
+    assert _read().agent(name) == {"may": False, "why": refused, "file": None, "values": None}
+
+
 def test_a_role_s_option_passed_through_by_its_name_is_never_an_agent_s(home) -> None:
     """D17's options are marked no agent's, and settings_set reads the mark through the settings verb's own lookup,
     which finds an option where the table has no row."""
@@ -339,3 +419,20 @@ def test_a_role_s_option_passed_through_by_its_name_is_never_an_agent_s(home) ->
     for name in options:
         found = read.agent(name)
         assert found["may"] is False and "is not a setting an agent may change" in found["why"], name
+
+
+@pytest.mark.parametrize(
+    ("line", "said"),
+    [
+        (mcp_runs.destroy_line(["ag2"], ""), "aw destroy ag2"),
+        (mcp_runs.destroy_line(["ag2", "ag3"], "attic"), "aw destroy ag2 ag3 --host attic"),
+        (mcp_runs.setting_line("vm_cores", False, ""), "aw settings vm_cores --value <value>"),
+        (mcp_runs.setting_line("vm_cores", False, "lab"), "aw settings vm_cores --host lab --value <value>"),
+        (mcp_runs.setting_line("vm_cores", True, "lab"), "aw settings vm_cores --reset --host lab"),
+    ],
+    ids=["destroy, one host", "destroy, a host", "settings_set, none given", "settings_set, given", "a reset"],
+)
+def test_a_gated_tool_s_line_for_a_terminal_names_a_host_only_where_one_was_given_or_placed(line, said) -> None:
+    """X66's fault 2: destroy's refusal ended aw destroy ag2 --host= where no host was given, which a person would not
+    type; settings_set's line repeats the host the call gave, and a reset's says --reset, as the call asked."""
+    assert _said(line) == said

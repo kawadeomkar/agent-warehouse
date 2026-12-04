@@ -413,7 +413,9 @@ given `StrictHostKeyChecking=yes`, `UpdateHostKeys=no`, `BatchMode=yes` and `Log
 taken; with more than one host each host's child makes its own. A hop that cannot be used is one line under PROXMOX,
 the reason first, with where to look by what ssh said - the host's key, which any run that configures or `ssh` to it by
 hand takes, or the login, tried with the hop's own port and key - and the VMs that take it are each not read for its
-sake, never with a VM's own words. Each VM's options are status's own, `vm_ssh_args`, the hop, then what the VM is
+sake, never with a VM's own words. Where ssh found no key of the host under the address it looks up, `aw status` says
+that address in place of ssh's words, with the same two ways to file the key.
+Each VM's options are status's own, `vm_ssh_args`, the hop, then what the VM is
 given, as a run has them, its socket named with the hop; one whose own options hold another proxy is not read, and
 before each probe its ssh is asked (`ssh -G -F /dev/null` and the probe's whole line) whether it takes the hop's
 command word for word, or, for a VM given a jump, some proxy: one it would not, or a line ssh refuses, is not read,

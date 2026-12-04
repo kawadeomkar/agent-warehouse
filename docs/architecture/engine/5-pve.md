@@ -94,8 +94,8 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   now), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
   `task_status(node, upid)` and `task_log(node, upid)`, `clones_running(node, source)` (this token's own running
   clones of source, which need no privilege), `storages(node)` and `bridges(node)` (as `init` asks them
-  today), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query)` for the reads `status`
-  adds. A listing's status is the one the cluster last polled, up to ten seconds old, and is never read for what the
+  today), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query, deadline)` for `status`,
+  whose every read goes by it. A listing's status is the one the cluster last polled, up to ten seconds old, and is never read for what the
   same run changed: `resources`' docstring says so and names `current`.
 - **Proxmox's loose JSON.** 0 and 1 for booleans, numbers sent as strings and keys that come and go by version are read
   as they come; what a record does not name is kept as it was sent, frozen, a mapping read-only and a list a tuple. An
@@ -457,7 +457,7 @@ nothing of the engine, pydantic, Ansible, Jinja2 or the MCP SDK, so that `status
 
 **The base template judged: `template.py`.** What was read of the base template is judged here, in plain code with no
 client, so that `deploy`, through `engine/template.py`'s `compare` (16.4), and `status`, which may not import the
-engine and reads through a client of its own, judge it by the same functions and say the same lines. It imports nothing
+engine, judge it by the same functions and say the same lines. It imports nothing
 of `engine/` and not the client.
 
 - `wanted(settings)` is what a build makes, in the fields today's `lib/claude_vm/proxmox.py` compares a template on

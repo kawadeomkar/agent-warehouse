@@ -81,6 +81,7 @@ import dataclasses
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import time
@@ -89,7 +90,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Protocol
 
-from claude_vm import checks
+from claude_vm import checks, route
 from claude_vm.guest import events, image, keys, system
 from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
@@ -195,9 +196,11 @@ CHILD_MARKER = "AGENT_WAREHOUSE_LAYER1"
 ENDS = 20
 QUIET = 3600.0
 QUIET_SAID = (
-    "{name}: layer 1 heard nothing of its play for {seconds:g} s, so its child was ended: a login waiting on your"
-    " ssh-agent for a touch or a confirmation nobody gave waits that long, as does a task that hangs on the machine."
+    "{name}: layer 1 heard nothing of its play for {seconds:g} s, so its child was ended, as a task that hangs on the"
+    " machine is."
 )
+SSH_LOG = "layer1-ssh-{identity}.log"
+LOOK = 0.5
 LEFT_ENDED = (
     "{name}: layer 1's child left processes running on this computer once it had ended: those that carried its mark"
     " were ended."
@@ -254,7 +257,8 @@ class Ended:
     """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes it printed, from a
     line's start, secrets struck and made plain (said: Ansible's words, a machine's data, said line by line, one_line);
     and the counts its events gave (guest/events.py's Counts); quiet, where it was ended for saying nothing of its play
-    for QUIET seconds, said then ending in QUIET_SAID."""
+    for QUIET seconds, said then ending in QUIET_SAID, or for a login of its play's that waited on the person's agent
+    for runner.OPEN seconds, said then ending in runner.NOT_SIGNED's sentence."""
 
     status: int
     said: str
@@ -465,13 +469,19 @@ def configuration_text(directory: Path, collections: Path | None = None) -> str:
 
 
 def host_variables(
-    target: runner.Target, name: str, test_connection: Mapping[str, object] | None = None, asked: bool = False
+    target: runner.Target,
+    name: str,
+    test_connection: Mapping[str, object] | None = None,
+    asked: bool = False,
+    log: Path | None = None,
 ) -> dict[str, object]:
     """The one host's variables: the connection as the SSH runner makes it, over Ansible's own ssh connection, which no
     setting changes (its default, and no variable of the caller's reaches the child), the machine's interpreter and sudo
-    by their paths, and the name a person chose; a test's own connection over them, where a test gives one."""
+    by their paths, and the name a person chose; a test's own connection over them, where a test gives one. With log,
+    its ssh alone (never sftp or scp) writes its own words there at route.SIGNS (§16.10)."""
     variables: dict[str, object] = {
         **runner.ansible_vars(target),
+        **({"ansible_ssh_extra_args": shlex.join(["-v", "-E", str(log)])} if log is not None else {}),
         "ansible_python_interpreter": PYTHON,
         "ansible_become_exe": SUDO,
         NAME_VARIABLE: name,
@@ -484,11 +494,15 @@ def host_variables(
 
 
 def inventory_document(
-    target: runner.Target, name: str, test_connection: Mapping[str, object] | None = None, asked: bool = False
+    target: runner.Target,
+    name: str,
+    test_connection: Mapping[str, object] | None = None,
+    asked: bool = False,
+    log: Path | None = None,
 ) -> dict[str, object]:
     """The inventory of one host, named by target's identity; where asked, the become password and the role's copy of
-    it are each the run's lookup (ASKED), never a value."""
-    return {"all": {"hosts": {str(target.identity): host_variables(target, name, test_connection, asked)}}}
+    it are each the run's lookup (ASKED), never a value; log, host_variables'."""
+    return {"all": {"hosts": {str(target.identity): host_variables(target, name, test_connection, asked, log)}}}
 
 
 def environment(
@@ -651,18 +665,54 @@ async def _left(heeding: asyncio.Future[events.Counts], mark: str) -> tuple[tupl
     return ended, running
 
 
-async def _heeded(heard: events.Heard, heeding: asyncio.Future[events.Counts], waiting: asyncio.Future[int]) -> bool:
-    """Whether the child said nothing of its play for QUIET seconds, counted again from each line heard: waited for
-    until the events pipe ends, the child ends, or that."""
+class _Login:
+    """The log of the ssh the child's play runs, one at a time (§16.10)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path, self._said, self._since = path, "", 0.0
+
+    def read(self) -> str:
+        """The log's last MOST bytes; "" before the first ssh."""
+        try:
+            with open(self.path, "rb") as log:
+                log.seek(max(os.fstat(log.fileno()).st_size - MOST, 0))
+                return log.read().decode("utf-8", "replace")
+        except FileNotFoundError:
+            return ""
+
+    def words(self) -> str:
+        """What its last ssh said of a machine it did not reach."""
+        return route.login_words(self.read(), False, 0)
+
+    def unsigned(self) -> bool:
+        """Whether its last login has waited on the person's agent alone for runner.OPEN seconds."""
+        said, now = self.read(), time.monotonic()
+        if said != self._said or not route.signing(said):
+            self._said, self._since = said, now
+        return now - self._since >= runner.OPEN
+
+
+async def _heeded(
+    heard: events.Heard,
+    heeding: asyncio.Future[events.Counts],
+    waiting: asyncio.Future[int],
+    login: _Login | None = None,
+) -> str:
+    """Why the child is ended: QUIET_SAID where it said nothing of its play for QUIET seconds, counted again from each
+    line heard; runner.NOT_SIGNED where a login of its waited on the agent (_Login.unsigned); "" where it ended."""
     import asyncio
 
     while True:
         left = heard.at + QUIET - time.monotonic()
         if left <= 0:
-            return True
+            return QUIET_SAID
+        if login is not None:
+            if login.unsigned():
+                return runner.NOT_SIGNED
+            left = min(left, LOOK)
         done, _ = await asyncio.wait((heeding, waiting), timeout=left, return_when=asyncio.FIRST_COMPLETED)
         if done:
-            return False
+            return ""
 
 
 def _report(job: Job, machine: runner.Target, name: str, text: str) -> None:
@@ -822,9 +872,11 @@ async def _child(
     if become is not None:
         job.redact(become)
     heard = events.Heard(job, str(machine.identity), name, job.redacted)
-    document = inventory_document(machine, name, test_connection, become is not None)
     collections = _collections(test_collections, test_connection)
     directory = _directory(job)
+    login = _Login(directory / SSH_LOG.format(identity=machine.identity))
+    heard.ssh_said = login.words
+    document = inventory_document(machine, name, test_connection, become is not None, login.path)
     config = directory / CONFIG
     configuration = configuration_text(directory, collections)
     program()
@@ -834,6 +886,8 @@ async def _child(
     _write(config, configuration)
     inventory = directory / f"{INVENTORY_PREFIX}{machine.identity}{INVENTORY_SUFFIX}"
     _write(inventory, json.dumps(document, indent=2, sort_keys=True) + "\n")
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(login.path)
     words = argv(inventory, play, variables, tags, check, diff)
 
     loop = asyncio.get_running_loop()
@@ -874,7 +928,8 @@ async def _child(
             tasks += [heeding, waiting]
             if started is not None:
                 started(process)
-            quiet = await _heeded(heard, heeding, waiting)
+            why = await _heeded(heard, heeding, waiting, login)
+            quiet = bool(why)
             if quiet:
                 proc.end(process.pid)
             elif heeding.done() and not waiting.done():
@@ -898,7 +953,10 @@ async def _child(
                 _report(job, machine, name, LEFT_RUNNING if running else LEFT_ENDED)
             returned = True
             said = _said(printed, heard)
-            if quiet:
+            if why == runner.NOT_SIGNED:
+                unsigned = route.UNSIGNED.format(seconds=runner.OPEN)
+                said = f"{said}\n{runner.ended_at_once(name, machine.address, unsigned)}.".strip()
+            elif quiet:
                 said = f"{said}\n{QUIET_SAID.format(name=name, seconds=QUIET)}".strip()
             return Ended(status, said, heard.counts, quiet), heard
     finally:
