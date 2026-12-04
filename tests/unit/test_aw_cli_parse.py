@@ -1044,8 +1044,9 @@ def _made_by_uv(where: Path, *, home: str | None = None, links_to: Path | None =
     return where / "bin" / "python3"
 
 
-# Each kind of Python, and whether the launcher tells it, asking nothing. Where it asks, the comment is what only that
-# case holds, of told or of the question after it.
+# Each kind of Python, and whether the launcher tells it, asking nothing; None where its sh decides: bash's
+# POSIX mode finds by an absolute path what dash finds by a relative one. The comment is what only that case holds, of
+# told or of the question after it.
 KINDS = {
     "an activated virtualenv": True,
     "one made by uv": True,
@@ -1057,8 +1058,13 @@ KINDS = {
     "a Python that is none": False,  # the answer the checkout's own environment
     "a virtualenv whose base is gone": False,  # the home that is a folder
     "a Python copied into a virtualenv": False,  # the link
-    "a relative folder on PATH": False,  # the checkout's folder, where python3 is looked for
-    "PYTHONHOME set": False,  # the variables
+    "two homes in its pyvenv.cfg": True,  # the first, which Python takes
+    "a relative folder on PATH": None,  # the checkout's folder, where python3 is looked for
+    # The variables, each by its own case.
+    "PYTHONHOME set": False,
+    "PYTHONPATH set": False,
+    "PYTHONEXECUTABLE set": False,
+    "__PYVENV_LAUNCHER__ set": False,
 }
 
 
@@ -1099,9 +1105,16 @@ def test_the_python_the_launcher_runs_is_the_one_env_run_names(home, tmp_path, m
             _made_by_uv(checkout / "venv")
             later = _made_by_uv(tmp_path / "venv").parent
             monkeypatch.setenv("PATH", f"venv/bin{os.pathsep}{later}{os.pathsep}{os.environ['PATH']}")
-        case "PYTHONHOME set":
-            bin_dir = _made_by_uv(tmp_path / "venv").parent
-            env["PYTHONHOME"] = sys.base_prefix
+        case "two homes in its pyvenv.cfg":
+            homes = f"home = {sys.base_prefix}/bin\nhome = {tmp_path}/gone/bin\n"
+            bin_dir = _made_by_uv(tmp_path / "venv", home=homes).parent
+        case _:
+            python = _made_by_uv(tmp_path / "venv")
+            bin_dir = python.parent
+            # Values that leave the answer as it is, on macOS too, where the last two name the Python that runs.
+            values = {"PYTHONHOME": sys.base_prefix, "PYTHONPATH": str(tmp_path / "no-modules")}
+            name = kind.removesuffix(" set")
+            env[name] = values.get(name, str(python))
     given = environment(home, env, (bin_dir,))
     # The checkout's own environment is there, so that a run that comes to it makes none.
     data = subprocess.check_output([checkout / "tools" / "env-run.today", "--data"], env=given, text=True).strip()
@@ -1112,7 +1125,7 @@ def test_the_python_the_launcher_runs_is_the_one_env_run_names(home, tmp_path, m
     expected = checkout.resolve() / subprocess.check_output(says, cwd=checkout, env=given, text=True).strip()
     result = run_launcher("status", home=home, launcher=checkout / "aw", env=env, first_on_path=(bin_dir,))
     assert (result.returncode, result.stdout, result.stderr) == (0, f"{expected}\n", "")
-    assert (checkout / "tools" / "asked").exists() is not KINDS[kind]
+    assert KINDS[kind] in (None, not (checkout / "tools" / "asked").exists())
 
 
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])
