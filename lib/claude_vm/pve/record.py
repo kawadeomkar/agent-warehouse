@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import socket
 import unicodedata
 from collections.abc import Mapping, Sequence
 
@@ -130,6 +131,7 @@ PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,99}")
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 # §16.4
 COMPUTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+UNNAMED = "unnamed"
 JOB = re.compile(
     rf"(?P<job>{PATTERNS['job_id'].text})"
     rf"(?: from (?P<computer>{COMPUTER.pattern}) \(computer (?P<id>[0-9a-f]{{16}})\),"
@@ -213,9 +215,17 @@ class Claim:
         return f"{self.job} from {self.computer} (computer {self.computer_id}), pid {self.pid}, since {self.since}"
 
     def said(self) -> str:
+        """The run another computer's line names, as a sentence does: said so where its name is this computer's too."""
         if not self.computer:
             return f"a run of job {self.job}"
-        return f"a run from {self.computer} since {self.since}"
+        other = "another computer named " if self.computer == here() else ""
+        return f"a run from {other}{self.computer} since {self.since}"
+
+
+def here() -> str:
+    """This computer's name as a run's line gives it."""
+    name = socket.gethostname()
+    return name if COMPUTER.fullmatch(name) else UNNAMED
 
 
 def claim(value: str | tuple[str, ...] | None) -> Claim | None:

@@ -72,7 +72,7 @@ from ..guest import system
 from ..pve import agent
 from ..pve import record as block
 from ..pve.answers import Task, VmConfig
-from ..pve.client import DEADLINES, Denied, Exists, ProxmoxError, Stopped, TaskFailed, TaskTimedOut
+from ..pve.client import DEADLINES, Denied, DigestMismatch, Exists, ProxmoxError, Stopped, TaskFailed, TaskTimedOut
 from ..pve.client import Locked as SourceLocked
 from ..pve.client import Refused as Answered
 from ..runs import lock_sets
@@ -459,6 +459,9 @@ class Making:
             await self._converge()
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
+        except DigestMismatch as error:
+            filled = {"name": self.name, "why": fleet.sentence(error), "line": self.line()}
+            raise Failed(self.again(claims.CONTESTED, filled)) from None
         except (ProxmoxError, TransportError, fleet.Refused, record.Unreadable, record.TooLong) as error:
             raise Failed(f"{self.name}: {fleet.sentence(error)}") from None
         except ValueError as error:

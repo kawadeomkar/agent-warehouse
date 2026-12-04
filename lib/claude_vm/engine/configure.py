@@ -60,6 +60,7 @@ the VPNs' where they are used.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
@@ -67,7 +68,7 @@ from typing import TYPE_CHECKING
 from .. import sessions
 from ..fleet import overrides, registry
 from ..guest import keys, layer1, remote, system, wiring
-from ..pve.client import ProxmoxError
+from ..pve.client import DigestMismatch, ProxmoxError
 from ..runs.stages import Declared, Stage, Step
 from ..schema import printer
 from ..schema.printer import said
@@ -80,6 +81,8 @@ from ..vendors.transport import TransportError
 from . import aliases, claims, fleet, record, report, routes
 
 if TYPE_CHECKING:
+    import asyncio
+
     from ..guest.layer2 import step as steps
     from ..pve.client import Proxmox
     from ..pve.ownership import Owned
@@ -473,6 +476,9 @@ class Configuring:
             raise Failed(f"{self.name}: {one_line(str(refused), None)}") from None
         except keys.Failed as failed:
             raise Failed(f"{self.name}: {one_line(str(failed), None)}", own=True) from None
+        except DigestMismatch as error:
+            filled = {"name": self.name, "why": fleet.sentence(error), "line": self.line()}
+            raise Failed(self.again(claims.CONTESTED, filled)) from None
         except (ProxmoxError, TransportError, fleet.Refused, record.Unreadable, record.TooLong) as error:
             raise Failed(f"{self.name}: {fleet.sentence(error)}") from None
         except (wiring.Refused, ValueError) as error:
@@ -503,14 +509,18 @@ class Configuring:
         # against (runner.KNOWN_HOSTS), or the line that files it.
         layer1.key_filed(runner.KNOWN_HOSTS, target.identity, self.name, self.host.host_flag, keyed=found.keyed)
         await self._claim()
-        cut = False
+        ended, cut = asyncio.Event(), False
+        later = asyncio.create_task(self._claim_later(ended))
         try:
             await self._change(found)
         except asyncio.CancelledError:
             cut = True
+            later.cancel()
             raise
         finally:
+            ended.set()
             if not cut:
+                await later
                 await self._give_back()
 
     async def _change(self, found: record.Record) -> None:
@@ -554,6 +564,20 @@ class Configuring:
         self.claimed = met is None or over
         if met is not None:
             report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.takes_over()), "")
+
+    async def _claim_later(self, ended: asyncio.Event) -> None:
+        """Where another computer's line was left in place (inform), this run's written once that one is gone, looked
+        for every claims.AGAIN seconds until ended; a look that fails is left to the next."""
+        import asyncio
+
+        owned, mine = self.target.owned, self.mine
+        while not self.claimed and owned is not None and mine is not None:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(ended.wait(), claims.AGAIN)
+            if ended.is_set() or self.ctx.cancelled.is_set():
+                return
+            with contextlib.suppress(ProxmoxError, TransportError, record.Unreadable, record.TooLong, ValueError):
+                self.claimed = await self.call(claims.take, self.host.client, owned, mine, claims.INFORM, False) is None
 
     async def _give_back(self) -> None:
         """The run's line cleared from the VM (claims.give_back), but after a stop, which sends nothing more."""

@@ -1169,11 +1169,13 @@ start), so a provision that changes nothing writes nothing, while a configure, w
 leaves the line for the next run. A line of this computer's own is replaced, since the kernel's locks keep this
 computer's runs apart. Another computer's is met by the setting `machine_claims`: `inform`, the default, goes on, says
 so, and leaves that line in place, so that `status` on any computer shows the other run (`a run from <computer> since
-<time>`); `refuse` stands back, the VM failed with nothing sent and the line that takes it over, which is the run's own
-line, every option it was given (`--start`, `--repos`, the size, `--tags`, `--remove-key`) with `--take-over` added
-(`again`), but `--set`, whose values the printer never prints, so the refusal names each setting it leaves out, by name
-alone, for the line to be given again (`given`), but `machine_claims`, which `--take-over` goes on past under either
-rule; and `--take-over` on that one command puts this run's line in its place, said, which is how a line a computer left
+<time>`, `another computer named <computer>` where the two have one name), and a configure writes its own once that one
+is gone, looked for every `AGAIN` seconds; `refuse` stands back, the VM failed with nothing sent and the line that takes
+it over, which is the run's own line, every option it was given (`--start`, `--repos`, the size, `--tags`,
+`--remove-key`) with `--take-over` added (`again`), but `--set`, whose values the printer never prints, so the refusal
+names each setting it leaves out, by name alone, for the line to be given again (`given`), but `machine_claims`, which
+`--take-over` goes on past under either rule; and `--take-over` on that one command puts this run's line in its place,
+said, which is how a line a computer left
 behind is cleared. Under refuse the check and the write are one write under the digest, so of two computers that begin
 at once the second reads the first's line and stands back; under inform it leaves the first's line in place. `give_back`
 clears only a line that still names this run's job, so a run whose line another computer took over leaves that

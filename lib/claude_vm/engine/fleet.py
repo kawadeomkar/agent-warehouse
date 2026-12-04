@@ -963,10 +963,7 @@ def requested(
     try:
         pool = _pool(host)
         if change:
-            try:
-                rule = mark.may_change(mark.parse(pool.comment), host.fleet)
-            except mark.Refused as error:
-                rule = str(error)
+            rule = mark.refusal(pool.comment, host.fleet)
             if rule is not None:
                 raise Refused(sentence(rule))
         everyone = _members(host, pool)
