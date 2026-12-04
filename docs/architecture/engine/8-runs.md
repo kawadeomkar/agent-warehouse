@@ -1147,7 +1147,8 @@ the run's end takes back each terminal a thread of the run lent a child and has 
 (`attached.lent`, the
 vault key's command of [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)),
 its foreground and settings as the lender found them, so that a run ended while that thread is still in its call never
-leaves the terminal to the ended child's group. A Ctrl-Z at a question (SIGTSTP,
+leaves the terminal to the ended child's group; the settings a stopped run then puts back discard what was typed at the
+child, as the lender's own give-back does. A Ctrl-Z at a question (SIGTSTP,
 at its default) is taken by the terminal's hold as the region's is: the settings put back as found and what was typed
 and not read thrown away with them (`TCSAFLUSH`), and then the stop, so that nothing typed reaches the shell's line or
 its history; once the run goes on in the foreground (`fg`) the question's mode is made again and its words written again

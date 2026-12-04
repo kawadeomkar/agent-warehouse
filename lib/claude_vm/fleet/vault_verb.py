@@ -43,6 +43,9 @@ ROTATED = (
     "The vault is sealed to a new key, in {file}: the old key opens it no more, so keep a copy of this one where you"
     " kept the old. The old key is kept in {old}: delete it once no other vault opens with it."
 )
+ROTATED_NAMED = (
+    " Anything else that read the old key from {file}, which vault_key_file names, finds the new one there now."
+)
 NO_TERMINAL = "error: {vault} opens your editor, at a terminal: none is here, so nothing was opened"
 NO_VALUE = (
     "error: {put} reads the value hidden at a terminal, and none is here: give it in a file, {from_file};"
@@ -566,24 +569,32 @@ def rotation(host: str | None) -> int:
     that no run lives while it rotates and none starts. Held, raised, where a run holds the fleet. Cut short once the
     vault is sealed to the new key, where that key is is said, exit 130 for a Ctrl-C and 2 for any other raise."""
     keyed = _keyed(host)
-    vaultkey.rotatable(keyed.home, key_file=keyed.key_file, key_command=keyed.key_command, environ=os.environ)
+    named = {"key_file": keyed.key_file, "key_command": keyed.key_command, "environ": os.environ}
+    vaultkey.rotatable(keyed.home, **named, program_root=PROGRAM_ROOT)
     typed = printer.line("vault", {"rotate": True}, refused=False)
     rotated = None
     try:
         with locks.exclusive(paths.state(keyed.home), typed):
-            rotated = vaultkey.rotate(
-                keyed.home, key_file=keyed.key_file, key_command=keyed.key_command, environ=os.environ
-            )
-        print(ROTATED.format(file=plain_text(str(rotated[0])), old=plain_text(str(rotated[1]))))
+            rotated = vaultkey.rotate(keyed.home, **named, program_root=PROGRAM_ROOT)
+        print(_rotated(keyed, rotated))
     except vaultkey.Resealed as cut:
         print(str(cut), file=sys.stderr)
         return EXITS["cancelled"] if cut.interrupted else EXITS["failed"]
     except KeyboardInterrupt:
         if rotated is None:
             raise
-        print(ROTATED.format(file=plain_text(str(rotated[0])), old=plain_text(str(rotated[1]))))
+        print(_rotated(keyed, rotated))
         return EXITS["cancelled"]
     return EXITS["done"]
+
+
+def _rotated(keyed: _Keyed, rotated: tuple[Path, Path]) -> str:
+    """ROTATED for the key file and the old key's file rotated gives, with ROTATED_NAMED where vault_key_file names
+    the key file, which something else may read too."""
+    file = plain_text(str(rotated[0]))
+    said_ = ROTATED.format(file=file, old=plain_text(str(rotated[1])))
+    named = vaultkey.place(keyed.home, keyed.key_file, environ=os.environ) != paths.key_file(keyed.home)
+    return said_ + ROTATED_NAMED.format(file=file) if named else said_
 
 
 def vault(run: Any, **given: Any) -> int:
