@@ -142,7 +142,11 @@ shell's words for a failed `exec`, and so is a copy of the launcher outside its 
 link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
 environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
 `tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
-names, which the `justfile`'s holds equal; then git's pre-commit hook, as `just init` puts it, but nowhere where
+names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; each sync with the bytecode
+of what it installs (`UV_COMPILE_BYTECODE`), and then the checkout's `lib/claude_vm` compiled by the environment's
+Python (`tools/bytecode.py`, which `just install` runs too), a module that does not compile failing it, named on one
+line, so that no read after an install pays for compiling (X69's quick commands, cold with no bytecode, were over
+their bar); then git's pre-commit hook, as `just init` puts it, but nowhere where
 `core.hooksPath` is set. It installs no Galaxy collection and moves nothing of 1.x. A virtualenv of the person's own
 below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
 `just install`'s sentence, before `tools/env-run --bin` refuses it in the words of `just install`, and `tools/aw` refuses
@@ -238,7 +242,9 @@ else the person's git config runs on a tree's files runs on a checked one alone,
 The environment: `uv sync --locked --managed-python --python 3.14 --no-default-groups --group mcp --project <its real
 path>` (no `--group` with `--without mcp`; never `dev` or `docs`; `--project`, so that a `UV_PROJECT` of the person's
 names no other project), in the release's tree by its real path, into its own `.venv` by its real path
-(`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, its stamp written once the sync has finished. Then
+(`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, with the bytecode of what it installs
+(`UV_COMPILE_BYTECODE`), and then the release's `lib/claude_vm` compiled by its own `tools/bytecode.py` and Python, a
+module that does not compile failing the install as a failed sync does; its stamp written once both have finished. Then
 `release.json` (the tag and the repository) is written under a scratch name and renamed into the tree, last of its
 steps: it marks the release whole. On a refusal, or any step that fails, the staging folder or the unwhole
 `releases/<tag>/` is removed, and a write that fails (`OSError`) before the switch ends the run in a sentence, nothing

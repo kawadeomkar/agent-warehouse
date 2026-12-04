@@ -429,8 +429,12 @@ init ADDRESS='' ON='' TOKEN_USER='' TOKEN_ID='' TOKEN_SECRET_FILE='' GITHUB_USER
 # writes the path the environment was synced by into every command, so a sync
 # through a link into it (the .venv make venv once made) left them naming the
 # link, and a sync that installs nothing rewrites none - and the sync
-# reinstalls those, then checks that none is left. ansible-galaxy installs the
-# collections requirements.yml pins, into this checkout's own folder for them,
+# reinstalls those, then checks that none is left. Each sync writes the bytecode
+# of what it installs, and tools/bytecode.py then compiles the checkout's
+# lib/claude_vm by the environment's Python, so that no read after an install
+# compiles, and a module that does not compile fails it, named on one line.
+# ansible-galaxy installs the collections requirements.yml pins, into this
+# checkout's own folder for them,
 # with --no-cache: its response cache writes an empty entry before each request,
 # and the retry after one that failed (a 502, a timeout) reads that entry and
 # stops with "Missing expected 'results' in ansible-galaxy cache" (ansible-core
@@ -475,17 +479,21 @@ install LOCK='':
       python=$("$named" -c 'import sys; print(sys.executable)')
       prefix=$("$python" -c 'import sys; print(sys.prefix)')
       reinstall=$("$python" -I tools/stale_scripts.py)
-      UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" {{ quote(UV) }} sync --locked --inexact --python "$python" $reinstall
+      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" {{ quote(UV) }} sync --locked --inexact --python "$python" $reinstall
       [ -z "$reinstall" ] || "$python" -I tools/stale_scripts.py --check
       ;;
     *)
       venv=${which#managed }
       venv=${venv%/bin/python}
       echo "Installing into this checkout's own environment, $venv: PYTHON is unset and python3 is no virtualenv."
-      UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" {{ quote(UV) }} sync --locked --managed-python --python {{ managed_python }}
+      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" {{ quote(UV) }} sync --locked --managed-python --python {{ managed_python }}
+      python=$venv/bin/python
       {{ find_bin }}
       ;;
     esac
+    # The checkout's own code, which the environment's packages do not hold, compiled by the Python that reads it, as
+    # aw install does it (tools/bytecode.py).
+    "$python" -I tools/bytecode.py lib/claude_vm
     # Collections already at their pins are said here: ansible-galaxy's own "Nothing to do" for them advises --force,
     # an option of its own that just install does not take. tools/check collections asks it offline, as every recipe
     # that runs Ansible does, and it installs only when one is not.

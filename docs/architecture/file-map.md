@@ -50,6 +50,8 @@ tools/aw-mcp                      the agents' server over the program: today's M
 tools/comments                    just lint comments and the commit hook: each comment of a kind a check reads, the new
                                   engine's prose held to tests/unit/comments.json (docs/development/comments.md)
 tools/stale_scripts.py            just install: the locked packages whose commands start another Python, to reinstall
+tools/bytecode.py                 just install, aw install: lib/claude_vm compiled by the environment's Python, a module
+                                  that does not compile named on one line
 tools/unit_durations.py           tests/unit/durations.json from a run's JUnit report: what the unit tests' shards balance by
 tools/molecule-lanes              just test molecule --jobs 4: the scenarios that many at a time, each in a log of its own
 tools/proxmox-access.sh           on the Proxmox host, as root: the API role, user, grants and token, what is missing of them
