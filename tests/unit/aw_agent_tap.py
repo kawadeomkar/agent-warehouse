@@ -1,8 +1,9 @@
 """A stand-in agent between ssh and a real ssh-agent (X41's agent_tap.py): it answers as the agent behind it does, and
 writes one line to its log for each request it is sent. Each signature request (message 13) is one touch of a key that
 needs a touch. The file <log>.mode says what one gets: pass (the default), never (no answer at all, as a key nobody
-touches), wait N (N seconds, then the agent's answer), or after N never (N answered, then none). Standard library only;
-run as a program, never imported:
+touches), wait N (N seconds, then the agent's answer), after N never (N answered, then none), or refuse N (the first N
+refused, as an agent that does not sign, then the agent's answer). Standard library only; run as a program, never
+imported:
 
 python3 -I aw_agent_tap.py <listen socket> <real agent's socket> <log>
 """
@@ -69,6 +70,9 @@ def main(listen: str, real: str, log: str) -> None:
                             pass
                         note("sign-abandoned")
                         return
+                    if how[0] == "refuse" and signed() <= int(how[1]):
+                        client.sendall(b"\0\0\0\1\5")
+                        continue
                     if how[0] == "wait":
                         time.sleep(float(how[1]))
                 else:

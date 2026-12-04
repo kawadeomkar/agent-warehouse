@@ -772,7 +772,14 @@ _SIGNING = (
 )
 _COUNTED = (_DEBUG, "Authenticated to ", "Transferred: ", "Bytes per second: ")
 UNSIGNED = "your ssh-agent gave no signature for its key within {seconds:g} s"
-_UNSIGNED = re.compile(re.escape(UNSIGNED).replace(re.escape("{seconds:g}"), r"[0-9.e+]+"))
+DECLINED = "your {signer} did not sign with its key: {why}"
+_UNSIGNED = re.compile(
+    re.escape(UNSIGNED).replace(re.escape("{seconds:g}"), r"[0-9.e+]+")
+    + "|"
+    + re.escape(DECLINED).replace(re.escape("{signer}"), "ssh(?:-agent)?").replace(re.escape("{why}"), ".+")
+)
+_SIGNING_FAILED = re.compile(r'sign_and_send_pubkey: signing failed for .*"( from agent)?: (.+)')
+_LOGIN_BEGUN = (f"{_DEBUG}Connecting to ", f"{_DEBUG}Executing proxy")
 
 
 def signing(said: str) -> bool:
@@ -781,12 +788,28 @@ def signing(said: str) -> bool:
     return bool(did) and did[-1].startswith(_SIGNING)
 
 
+def _declined(lines: Sequence[str]) -> str:
+    """DECLINED where the last login of lines was let in by no key and a signing of its failed; "" for any other."""
+    from .text import one_line
+
+    words = ""
+    for line in lines:
+        if line.startswith((*_LOGIN_BEGUN, "Authenticated to ")):
+            words = ""
+        elif failed := _SIGNING_FAILED.match(line):
+            signer = "ssh-agent" if failed[1] else "ssh"
+            words = DECLINED.format(signer=signer, why=one_line(failed[2], 200).rstrip("."))
+    return words
+
+
 def login_words(said: str, killed: bool, seconds: float) -> str:
-    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, else the words after ssh's
-    last debug line, else those said once it was let in; never a machine's banner, which comes before."""
+    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, DECLINED where a signing
+    failed, else the words after ssh's last debug line, else those said once it was let in; never a machine's banner."""
     if killed and signing(said):
         return UNSIGNED.format(seconds=seconds)
     lines = said.splitlines()
+    if words := _declined(lines):
+        return words
     for mark in (_DEBUG, "Authenticated to "):
         last = max((at for at, line in enumerate(lines) if line.startswith(mark)), default=None)
         if last is None and mark != _DEBUG:
@@ -798,7 +821,7 @@ def login_words(said: str, killed: bool, seconds: float) -> str:
 
 
 def unsigned(said: object) -> bool:
-    """Whether said is UNSIGNED's: a login that answered and waited on the person's agent alone."""
+    """Whether said is UNSIGNED's or DECLINED's: a login that answered, its key taken, and that nothing here signed."""
     return isinstance(said, str) and _UNSIGNED.fullmatch(said) is not None
 
 
@@ -838,7 +861,7 @@ def hop_held(
     lives out its clients, a second is opened, and no session is started. An open that ended by itself, its master
     made, with no connection found at the path after it, had its path removed by such a caller: made sure of once
     more, ``again`` false that time. A failure always says why. ``process_group`` and ``preexec_fn`` are _run's, for
-    every ssh it runs. With ``signs``, the new engine's, an open that waited on the agent says so (UNSIGNED)."""
+    every ssh it runs. With ``signs``, the new engine's, an open that nothing here signed says so (unsigned)."""
     within: dict[str, float] = {**LIMITS, **(limits or {})}
     directory = os.path.dirname(hop["socket"])
     try:

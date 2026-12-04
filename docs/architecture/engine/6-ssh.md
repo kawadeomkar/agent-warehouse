@@ -181,15 +181,17 @@ run ends its child's group too.
   touch or a confirmation, and `ssh` says nothing of that wait at `ERROR` or `VERBOSE`. So every login of the engine's
   own (a master's open, create's first use and the hop's open) runs at `route.SIGNS` (`DEBUG1`). There, its last line
   while it waits is the key accepted or the agent asked (`route.signing`), and one ended at its limit there says
-  `route.UNSIGNED`'s words, `route.unsigned`'s to read. Any other failure says `ssh`'s own words after its last debug
-  line, the machine's banner left out (`route.login_words`). `runner.ended_at_once(name, address, why)` is the sentence
-  for either: `NOT_SIGNED`'s for no signature, which names the agent, never the machine, and `KEY_NOT_TAKEN`'s for a
-  refused key; `aw login` says the same. No signature ends configure's reach and create's first use at once, and keeps a
-  VM that destroy was reaching ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)).
-  For a refused key, two waits for a machine's `sshd` - configure's reach and destroy's reach before its save, which
-  meet a
-  machine whose keys are on its disk already - end at the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says
-  what to do: the key added to the person's `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first
+  `route.UNSIGNED`'s words. `ssh` asks for a signature only once the `sshd` takes the key, so a signing that failed
+  (`signing failed for`, whatever its reason: an agent that refuses, one that is gone) is the person's side too, and
+  says `route.DECLINED`'s words, where no other key let the login in. `route.unsigned` reads both. Any other failure
+  says `ssh`'s own words after its last debug line, the machine's banner left out (`route.login_words`).
+  `runner.ended_at_once(name, address, why)` is the sentence for either: `NOT_SIGNED`'s for no signature, given or
+  refused, which names the agent, never the machine, and `KEY_NOT_TAKEN`'s for a refused key; `aw login` says the same.
+  No signature ends configure's reach and create's first use at once, and keeps a VM that destroy was reaching
+  ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). For a refused key, two waits for a machine's
+  `sshd` - configure's reach and destroy's reach before its save, which meet a machine whose keys are on its disk
+  already - end at the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the
+  person's `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first
   use (step 8) meets a first boot, where a base whose `sshd` answers before cloud-init has written the account's keys
   refuses a key it takes seconds later: it tries again for `GRACE` (60 s) from the first refusal, then says the same
   sentence. A refused connection and a time-out before the `sshd` answered are a machine still booting, and are waited
@@ -197,10 +199,9 @@ run ends its child's group too.
   directly: configure's at the first, create's after its grace. Destroy's reach through the hop is decided by the
   forward's verdict and the try made after it, never by the first try's words, which may be the hop's, but for no
   signature. Every login has a bound, so that one waiting on the agent for a touch or a confirmation nobody gives ends
-  with a sentence. Each runner
-  call's is its `Limits`. One touch has one limit, `runner.OPEN` (45 s): a master's open, create's first use
-  (`connections.take`) and the hop's open (`route.LIMITS["open"]` given as `OPEN`). A login of layer 1's child has the
-  same `OPEN`, apart from a task's silence, which `layer1.QUIET` bounds
+  with a sentence. Each runner call's is its `Limits`. One touch has one limit, `runner.OPEN` (45 s): a master's open,
+  create's first use (`connections.take`) and the hop's open (`route.LIMITS["open"]` given as `OPEN`). A login of layer
+  1's child has the same `OPEN`, apart from a task's silence, which `layer1.QUIET` bounds
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 - **Which agent a run uses.** A run's logins ask the agent its environment's `SSH_AUTH_SOCK` names, or the one the
   person's `IdentityAgent` names. A detached run is started with the environment of the session that started it
