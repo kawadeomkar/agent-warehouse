@@ -340,6 +340,17 @@ def test_the_rows_an_agent_may_ask_for_are_today_s_allowed_and_no_other_name(hom
     assert all(read.agent(name)["file"] for name in allowed)
 
 
+@pytest.mark.parametrize("name", ["vault_key_file", "vault_key_command"])
+def test_the_vault_s_key_settings_are_the_person_s_at_a_terminal_and_never_an_agent_s(home, name: str) -> None:
+    """settable takes both (D25), and an agent is told AGENT_REFUSED, naming the line a person runs at a terminal: the
+    command that gives the vault's key runs on this computer, which stays the person's."""
+    paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
+    assert settings_verb.settable(name)[0] is not None
+    line = Line("settings", {"name": name, "value": PLACEHOLDER})
+    refused = printer.said(settings_verb.AGENT_REFUSED, {"name": name, "set": line})
+    assert _read().agent(name) == {"may": False, "why": refused, "file": None, "values": None}
+
+
 def test_a_role_s_option_passed_through_by_its_name_is_never_an_agent_s(home) -> None:
     """D17's options are marked no agent's, and settings_set reads the mark through the settings verb's own lookup,
     which finds an option where the table has no row."""

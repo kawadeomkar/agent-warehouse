@@ -28,6 +28,7 @@ from __future__ import annotations
 import functools
 import io
 import json
+import os
 import shlex
 import signal
 import sys
@@ -568,6 +569,70 @@ def test_a_value_set_and_then_reset_leaves_the_file_as_it_was(capsys, name, valu
     assert "so it is at its default already: nothing was written" in " ".join(out.split())
 
 
+KEY_ROWS = ("vault_key_file", "vault_key_command")
+
+
+@pytest.mark.parametrize(
+    ("name", "home", "why"),
+    [
+        ("vault_key_file", overrides.CLIENT, ""),
+        ("vault_key_command", overrides.CLIENT, ""),
+        ("github_token", None, "github_token is held in the vault"),
+        ("vault_github_token", None, "vault_github_token is held in the vault"),
+        ("vault_key", None, settings_verb.VAULT_NAMED),
+        ("vault_key_files", None, settings_verb.VAULT_NAMED),
+        ("vault_anything_at_all", None, settings_verb.VAULT_NAMED),
+    ],
+)
+def test_the_vault_s_key_rows_are_settings_and_every_other_vault_name_is_the_vault_s(name, home, why) -> None:
+    """settable reads the table before the vault_ prefix's rule (X69, finding 1): the vault's key, a path or a list of
+    words, is no secret and is this computer's to set; every other vault_ name stays refused as the vault's, a name the
+    vault holds first."""
+    row, said, where = settings_verb.settable(name)
+    assert (None if row is None else row.home, said, where) == (home, why, "" if home else settings_verb.VAULT)
+
+
+def test_the_table_s_rows_that_start_vault_are_the_key_s_two() -> None:
+    # A row named vault_ is written as any other once settable reads the table first: one more is a choice to hold here.
+    assert {each.name for each in registry.rows() if each.name.startswith("vault_")} == set(KEY_ROWS)
+
+
+@pytest.mark.parametrize(
+    ("name", "given", "kept"),
+    [
+        ("vault_key_command", '["printkey", "--item", "aw vault"]', ["printkey", "--item", "aw vault"]),
+        ("vault_key_file", "/srv/keys/aw-vault-key", "/srv/keys/aw-vault-key"),
+    ],
+)
+def test_the_vault_s_key_settings_are_written_in_client_yml_and_read_by_the_key_s_opener(
+    capsys, name, given, kept
+) -> None:
+    where = _fleet()
+    before = _files(where)
+    status, out, err = _settings(capsys, name=name, value=given, json=True)
+    assert status == EXITS["done"], err
+    assert json.loads(out)["wrote"]["file"].endswith("client.yml")
+    assert _literals(paths.client_file(where))[name] == kept
+    key_file, key_command = overrides.vault_key(settings_verb.Read(where, "lab", True, dict(os.environ)).values)
+    assert {"vault_key_file": key_file, "vault_key_command": list(key_command)}[name] == kept
+    status, _out, err = _settings(capsys, name=name, reset=True)
+    assert status == EXITS["done"], err
+    assert _files(where) == before
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "says"),
+    [
+        ("vault_key_command", "[printkey, [x]]", "vault_key_command takes a list of strings"),
+        ("vault_key_file", "keys/aw-vault-key", "vault_key_file takes a path that starts with / or ~"),
+    ],
+)
+def test_the_vault_s_key_settings_are_held_to_their_types(capsys, name, value, says) -> None:
+    # Neither is a secret, so a refusal of either says nothing of the shell's history.
+    err = _refused(capsys, _fleet(), says, name=name, value=value)
+    assert "history" not in err
+
+
 @pytest.mark.parametrize(
     ("name", "says"),
     [
@@ -1004,3 +1069,18 @@ def test_a_run_of_aw_settings_writes_and_edit_with_no_terminal_refuses(home) -> 
     result = run_aw("settings", "edit", home=home)
     assert result.returncode == EXITS["refused"] and "at a terminal" in result.stderr
     assert result.stderr.splitlines()[0] == drives and result.stderr.count(drives) == 1, result.stderr
+
+
+def test_a_run_of_aw_settings_sets_and_resets_the_vault_s_key_command_and_refuses_a_name_of_the_vault_s(home) -> None:
+    where = _fleet()
+    before = _files(where)
+    result = run_aw("settings", "vault_key_command", '--value=["printkey"]', home=home)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert _literals(paths.client_file(where))["vault_key_command"] == ["printkey"]
+    result = run_aw("settings", "vault_key_command", "--reset", home=home)
+    assert result.returncode == EXITS["done"] and _files(where) == before, result.stderr
+    result = run_aw("settings", "vault_github_token", f"--value={TYPED}", home=home)
+    assert result.returncode == EXITS["refused"] and _files(where) == before, result.stderr
+    said = " ".join(result.stderr.split())
+    assert "error: vault_github_token is held in the vault: change it with " in said and TYPED not in said, said
+    assert said.endswith("but your shell's history keeps it"), said
