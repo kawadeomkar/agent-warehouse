@@ -55,7 +55,10 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
 .ansible-lint, .yamllint          the linters' settings: ansible-lint's production profile, and yamllint, which skips
                                   what git ignores
 .pre-commit-config.yaml           the hooks run on commit (tools/git-hook) and by just lint, outside ones pinned by commit
-.gitleaks.toml                    what CI's secret scans of the tree and of the commits leave out
+.gitleaks.toml                    what CI's secret scans of the tree and of the commits leave out, and the rules that
+                                  refuse a Claude Code session named
+.claude/settings.json             Claude Code's settings for every session in the checkout: no Read of a vault, an ask
+                                  before a push, a pull request or a release (§10)
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
                                   files end their lines
 
@@ -339,8 +342,10 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   JSON file, every string marked unsafe; events.py, its events read from the pipe
                                   and handed to the run's emit, every secret the run opened struck from them;
                                   ansible/callback_plugins/aw_events.py, its stdout callback, each event of the
-                                  play a line of JSON on that pipe; system.py, the system play (playbooks/system.yml),
-                                  its parts, and its variables' writer, which refuses what the engine cannot serve yet;
+                                  play a line of JSON on that pipe; ansible/lookup_plugins/aw_secret.py, the one
+                                  lookup of its own, the become password asked of the run over a socket of the run's
+                                  directory; system.py, the system play (playbooks/system.yml),
+                                  its parts, and its variables' writer, which refuses what the run cannot serve;
                                   wiring.py, the play's variables for one machine, a pure function of the settings;
                                   keys.py, one key taken off a machine's account by its fingerprint, through a
                                   one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
@@ -412,6 +417,7 @@ tests/
                                   interrupts.py, SIGTERM and SIGHUP taken as a Ctrl-C in every pytest process) -
                                   and the wiki (test_docs.py); the new engine's tests, test_aw_*.py, marked engine,
                                   with their kit, aw_kit.py, and their guards, test_aw_guards.py (§11.1);
+                                  pve_schema.py, which holds the client's requests to Proxmox VE 9.2's schema (§11.4);
                                   comments.json, the count of prose tools/comments holds each new-engine file to
   molecule/                       shared fakes (§11.4): fake_pve_api.py, the PVE API and its guest agent;
                                   fake_qm.sh, fake_virt_customize.sh and fake_virt_cat.sh, the template's tools; fake_pve_cli.py,

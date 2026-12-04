@@ -148,9 +148,13 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   no `digest` of the form Proxmox gives one (`DIGEST`) before anything is sent - an empty one among them, which
   Proxmox reads as none - and every test of the new engine that runs the fake
   (`harness.fake_fleet(engine=True)`) ends by reading the fake's request log, failing where a `PUT` or a `POST` of the
-  client's user agent to a configuration's path carried none. Both read a path as Proxmox reads it, its `%`-escapes
-  decoded, so that `.../confi%67` is a configuration's path too, and an escaped `/` counts as one; the path is still
-  sent as it was given, never decoded or escaped again, so a `%` is no refusal of its own.
+  client's user agent to a configuration's path carried none. Before either, `_request` refuses any path that holds a
+  `%`, a `?` or a `#`, whatever its method, naming the character and no value, with nothing sent: Proxmox ends a path
+  at its first `?` or `#`, decodes the rest whole and drops one last newline, so `.../config%0A`, `.../config?x=1` and
+  `.../config#x` would each reach a configuration's write, and no path the client builds needs one. A path is sent as
+  written, never escaped. Both lines read a path by one function, `_config_path`, as Proxmox reads it (ended at its
+  first `?` or `#`, decoded whole, one last newline dropped, then its trailing `/`s), which the fleet's end and the
+  syntax-tree scan call too.
 - **Proxmox's refusals of a write, typed.** Proxmox answers each with a 500, so its words tell them apart, each held
   equal to the fake's constant, which experiment 6 corrects: `DigestMismatch`; `Locked` (a clone, a deletion or a backup
   holds the VM, with Proxmox's word for the lock, or another task held its configuration's file longer than a write
@@ -227,8 +231,8 @@ but `lib/` on its path, enforces it when a test turns that on, and keeps no tabl
 token can and cannot do from the table `init` grants. The table is held by the checks the fake makes, not only by the
 routes the client sends: the fake records each row it decides a request by - held on the path the request names, read
 by its listing for its entries, or needing nothing - and places a `GET` row that neither the request's path nor its
-parameters name only where its route lists entries of that kind (its `LISTINGS`), refusing one it cannot place as a
-call no row names is refused, since nothing would check it. So a row added on a route the client already sends, which
+parameters name only where its route lists entries of that kind (its `LISTINGS`), and refuses one it cannot place, as
+it refuses a call no row names, since nothing would check it. So a row added on a route the client already sends, which
 would widen `init`'s role, fails a test unless the fake checks it. `tests/unit/test_aw_pve_privileges.py` holds every
 privilege to a list of Proxmox VE 9's, the module to the standard library, the rows' shape, `needed` to each row's
 first privilege on its first kind and to a literal set for every kind (a row that widens `init`'s role, which the fake
@@ -454,9 +458,10 @@ its record was written `Changed`, and neither it nor a clone of it made a templa
 part of its own
 `Malformed`. Its
 rules: a `PUT` or a `POST` to a configuration's path with no `digest`, or an empty one, is refused before it is sent,
-`%`-escaped spellings of the path among them, while a path with a `%` is sent as it was given, `harness.fake_fleet`'s
-end fails a test where the fake was sent one, the path read decoded there too, and every method that sends one sends
-`digest` (a syntax-tree test of the module); a configuration's write sends only
+`config//` among them, and a path with a `%`, a `?` or a `#` is refused by name whatever its method, nothing sent;
+`harness.fake_fleet`'s end fails a test where the fake was sent one, the spellings Proxmox routes to a configuration's
+write each read as one (a trailing `%0A`, a `?`, a `#`), and every method that sends one sends `digest` (a syntax-tree
+test of the module); the three read a path by the client's one function, a reading changed there changed in all three; a configuration's write sends only
 the keys the table covers for it; both ways, every row of the table is one the fake decided a request of the client's
 by (its `decided.log`, which `tests/unit/test_aw_fake_pve.py` holds whole, request by request, so that a row the fake
 logged and did not decide fails), a configuration's row by a write that sent one of its keys, and every call it makes

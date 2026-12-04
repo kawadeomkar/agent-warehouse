@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import hashlib
 import json
 import os
 import re
@@ -57,7 +58,7 @@ from test_aw_routes import _set
 
 from claude_vm.engine import configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
-from claude_vm.fleet import hosts, paths
+from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.guest import layer1, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
@@ -65,11 +66,13 @@ from claude_vm.runs import job as jobs
 from claude_vm.runs import locks, model, rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
-from claude_vm.secret import MARK
+from claude_vm.secret import MARK, Secret
 
 CONFIGURE_PY = REPO / "lib" / "claude_vm" / "engine" / "configure.py"
 # The UUID of a VM no stand-in is: a record that names it is a copy of another VM's notes.
 OTHER_UUID = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
+# A made-up VMs' password, for the one test that puts one in the vault.
+BECOME = "f24 configure's made-up password"
 
 
 # ---------------------------------------------------------------- without the fake ----
@@ -422,6 +425,39 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert ("delta" in fed.name(machine.identity)) and _ends(heard) == [
         (machine.identity, "configured, finished", "succeeded")
     ]
+
+
+def test_the_vms_password_reaches_layer_1_as_become_and_the_play_by_its_lookup_never_in_a_file(
+    made, job, heard, swapped
+) -> None:
+    # Card F24: the vault's vm_password, handed layer1.run as become, reaches the tasks as common_user_password.
+    where = paths.home(REPO)
+    values = overrides.resolve(where, "pve")
+    key = vaultkey.open(
+        where,
+        key_file=values["vault_key_file"].value,
+        key_command=values["vault_key_command"].value,
+        environ=os.environ,
+    )
+    before = dict(sealed.read(where, key) or {})
+    sealed.write(where, key, {**before, secrets.entry("vm_password"): Secret(BECOME)}, expect=before)
+    [(_, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    tasks = _tasks()
+    [common] = [task for task in tasks if task["tags"] == ["common"]]
+    del common["ansible.builtin.file"]
+    common["ansible.builtin.copy"] = {
+        "dest": str(machine.home / TOUCHED.format(part="common")),
+        "content": "{{ common_user_password | hash('sha256') }}",
+    }
+    swapped.write(tasks)
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert done.outcome == "succeeded", _ends(heard)
+    [call] = swapped.calls
+    assert call["become"].reveal() == BECOME
+    assert (machine.home / TOUCHED.format(part="common")).read_text() == hashlib.sha256(BECOME.encode()).hexdigest()
+    assert BECOME not in call["variables"].read_text()
+    assert BECOME not in json.dumps([[event.text, dict(event.data)] for event in heard])
 
 
 def test_tags_common_runs_that_part_alone_and_tags_with_no_names_finds_every_vm(made, job, heard, swapped) -> None:

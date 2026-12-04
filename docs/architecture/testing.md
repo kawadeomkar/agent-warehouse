@@ -95,6 +95,11 @@ refused for those of `main`'s: where its own change, against the branch below it
 runs without the check, `just lint` and then
 `tools/env-run pytest tests/unit -m "engine or tree" -n auto --dist loadgroup`.
 
+The trials of the runs layer, `tests/unit/test_aw_trials.py`, are marked `trial`, and `conftest.py`'s hook leaves
+each out of every run, before any `-m` or shard reads them, unless `--trials` names a folder for their findings: they
+are experiments run on the built code, with real children ([Testing](../development/testing.md#the-trials-of-the-runs-layer)),
+and no shard, no `-m engine` and no gate runs one (`tests/unit/test_aw_guards.py` holds it).
+
 Most of the new engine's code runs in the test's own process, so that process is guarded as a run is.
 `engine_guard`, a fixture of the kit's that no test asks for, holds every test the `engine` marker selects, and no
 other, from setup to teardown: `HOME` and the XDG folders in the test's own home, the directory `aw_home` names
@@ -1061,7 +1066,7 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   (`vms`, `storage`, `delete`, `allow-move`, every one checked before any is written), `DELETE /pools?poolid=` of an
   empty pool, and the deprecated `/pools/<poolid>` forms; a refusal is a 500 with Proxmox's sentence after its label.
   A pool a guest is a member of exists made or not, as before; the fake refuses a VMID it holds no guest for, which
-  Proxmox would take, since it keeps a guest's pool on the guest.
+  Proxmox's source would take (experiment 6 put no such VMID in a pool), since it keeps a guest's pool on the guest.
 - Users, roles, ACL entries and tokens are made as pve-access-control's API answers: `POST /access/users`,
   `POST /access/roles`, `PUT /access/acl` (no groups), and `POST /access/users/<userid>/token/<tokenid>`, with
   `privsep` 1 unless given, answering `info`, `value` and `full-tokenid`; `PUT` on the same path changes it, and with
@@ -1093,25 +1098,51 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   bare `Permission check failed`, as the `or` of two declared checks raises it. A configuration's write is held key by
   key: each key it sends or deletes to the privilege of the row that covers it, a key sent with an empty value too, as
   Proxmox checks every key of the form, so a token holding `VM.Config.Options` writes the record's keys and no other,
-  and a key no row covers is refused. A task's owner reads it with no privilege; a listing (the cluster's, a node's
-  storages and bridges, the pools: the fake's `LISTINGS`) shows each entry only where the token holds what its row
-  names on it, a node's figures only so, and a guest's pool only where its pool's row is held. A call no row names, a
+  and a key no row covers is refused; before any key, and before `no options specified`, the write is held to its
+  declared check, any of the eight `VM.Config.*` on the VM (`CONFIG_ANY`), as the host made it. A clone that names no
+  storage, or a linked one, is held on every storage its source's disks are on, a CD-ROM's aside; a resize's storage
+  is checked in its task, which fails with the 403's status and words, as Proxmox's worker checks it. A task's owner
+  reads it with no privilege; a listing (the cluster's, a node's storages and bridges, the pools: the fake's
+  `LISTINGS`) shows each entry only where the token holds what each of its rows names on it, a node's figures only so,
+  and a guest's pool only where its pool's row is held. A call no row names, a
   key, or a `GET` row that neither the request's path nor its parameters place and whose route lists no entry of its
   kind, which nothing would check, is refused the same way and recorded in the state directory's `unmatched.log`, and
   `fake_fleet(enforce=True)` fails the test at its end on one: so a call the client adds without its row fails its own
   test. Each row a request was decided by - held on a path, read by a listing for its entries, or needing nothing - is
   recorded in `decided.log`, by its index in the table, which the client's both-ways test holds every row to;
   `tests/unit/test_aw_fake_pve.py` holds the log itself, whole, request by request, so a row logged and not decided fails.
-  Enforcement answers before a call's own checks, which leaves one difference from Proxmox: a request whose parameter
-  Proxmox's schema refuses (a 400) is a 403 first where the token lacks the privilege; the client refuses a malformed
-  name before sending it. A request for an object that does not exist is answered as Proxmox answers it, the privilege
-  checked first there too (`Pool.pm` checks `Pool.Audit` on the pool before it says the pool does not exist). A request
-  to a node that is down still gets its 595, as pveproxy answers it before that node's own check.
+  A declared check is answered as Proxmox answers it, 403 first, before the parameters are verified and before the
+  request goes to its node, so a request to a node that is down gets its 595 only past its declared check (the
+  source's reading: experiment 6's host had one node). What Proxmox checks in a method's code instead (a configuration
+  write's keys, a clone's and a resize's storage, a pool by its `poolid`, another's task) is a 403 here where
+  Proxmox's schema would answer a 400 first; the client refuses a malformed name before sending it. A request for an object that does not exist is answered as Proxmox answers it,
+  the privilege checked first there too (`Pool.pm` checks `Pool.Audit` on the pool before it says the pool does not
+  exist); a request to a node the cluster does not have is the 403 on that node's path, to a token without
+  `Sys.Audit` there. The path is read as Proxmox's router reads one, decoded whole, then split, an empty part dropped,
+  and a form, a body's or a query's, as `decode_urlencoded` reads one: its fields split on `&` or `;`, each value cut
+  at its next `=`; `delete=0` deletes nothing, as `update_vm_api` reads it. A linked clone that names a storage is
+  `clone_vm`'s 500, `parameter 'storage' not allowed for linked clones` (`LINKED_STORAGE`), the source's reading.
 - Whatever enforcement says, a made token is answered two refusals of Proxmox's own that today's tokens are not:
   `/cluster/resources` asked for a type its schema does not hold - `pool`, which an answer names but a request may not
   ask for - is a 400 with the schema's words under the parameter's name (`ENUM_REFUSED`), and a configuration's `PUT`
   or `POST` that sends no key and deletes none, `digest` aside, is `update_vm_api`'s 500, `no options specified`
-  (`NO_OPTIONS`). Today's `just status` asks for `?type=pool`, and is answered the pools as before.
+  (`NO_OPTIONS`). Today's `just status` asks for `?type=pool`, and is answered the pools as before; `?type=sdn` is `[]`
+  to every token.
+- What experiment 6 found on a Proxmox VE 9.2 host (card A21) the fake answers a made token:
+  `401 Authentication failed!`, its body empty, for a wrong secret, a token past its `expire` or its user's, and a user
+  disabled (`PUT /access/users/<userid>` with `expire` or `enable`), and `401 No ticket` with no token; a made token's
+  every call on tokens is the bare 403, and its `GET /access/permissions` for another `userid`, its own user's too, the
+  403 on `/access`. A role takes the 47 privileges VE 9.2 defines, as `fake_pve_cli.py` lists them; `NoAccess` and
+  `Administrator` are there and never made again, and a role ID starting `PVE` in any case is a 400. An ACL path Proxmox
+  does not know, a token ID its pattern refuses, a pool ID with a space or a `:`, and `GET /pools` with `type` and no
+  `poolid` are the schema's 400, each under its parameter; a nested pool under no parent is `create_pool`'s 500; the
+  deprecated `POST /pools/<pool>` is 501; `GET /pools?poolid=` is answered to any token with every member; an empty
+  `comment` removes the key. A deleted VM's ACL entries go with it. Every refusal's body says its words again as its
+  `message`, a 400's `Parameter verification failed.`. A deletion of a running VM is refused at the call; a start of a
+  running VM fails in its task, and a start, a stop, a shutdown and a resize of a locked VM fail in theirs; a resize
+  sent a stale digest fails in its task. A VM with no `agent` key is `No QEMU guest agent configured` to every agent
+  call; one whose agent is off is the stopped VM's words, or, running, `QEMU guest agent is not running`.
+  `PUT /api2/json/fake/rrd-missing?vmid=` has a VM's `rrddata` answer the 500 a new VM's does.
 - `GET /nodes/<node>/status` answers a node's CPU threads, memory and uptime as Proxmox VE 9 does, to a token
   `PUT /api2/json/fake/privileges` granted `Sys.Audit` on the node (under enforcement, a made token holding it there),
   and 403 to any other.
@@ -1119,40 +1150,51 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   once: a client that followed it would carry the token to another address.
 - A VM's configuration is written as qemu-server's `PVE/API2/Qemu.pm` writes it. A `PUT` or `POST` of it that sends
   `digest` is refused, nothing written, unless that is the digest its `GET` gives now; one that sends none is taken, as
-  before, and `digest` is never kept. Before anything else, as Proxmox's schema does, one whose `sshkeys` is not still
-  percent-encoded whole once the form is decoded - unreserved characters and `%XX` alone, what today's `proxmox_kvm`
-  sends (`quote(keys, safe="")`) - is refused, nothing written. A `POST`'s task checks the digest and the lock again
-  when it ends, as Proxmox's worker does under the VM's lock, and fails, writing nothing, where a write made since
-  changed the one or set the other: the `PUT` made in between stands. A description is read back without its trailing
-  white space, as Proxmox reads one. A clone takes `description` over its source's, `pool`, which it joins when its task
-  ends, `storage` (one its node has) and `target` (another node, where the disk's storage is shared there:
+  before, and `digest` is never kept. Before anything else, as Proxmox's schema does, one whose `sshkeys` is not of
+  Proxmox's urlencoded format once the form is decoded (`URLENCODED`: a bare `%` taken, a `+` or a space refused; what
+  today's `proxmox_kvm` sends, `quote(keys, safe="")`, passes), whose description is past 8192 characters, or whose
+  `digest` is past 40, is refused, nothing written. A `POST`'s task checks the digest and the lock again when it ends,
+  as Proxmox's worker does under the VM's lock, and fails, writing nothing, where a write made since changed the one or
+  set the other: the `PUT` made in between stands. A description is read back without its trailing white space, as
+  Proxmox reads one. A clone takes `description` over its source's, `pool`, which it joins when its task ends, `storage`
+  (one its node has) and `target` (another node, where the disk's storage is shared there:
   `PUT /api2/json/fake/storages` marks one with `:shared`). It is refused, its 500 now with Proxmox's words, onto a VMID
-  this node's VM holds; onto one a container or another node's VM holds it passes the call, whose check reads this
-  node's files alone, and fails in its task. While a clone or a deletion runs, the VM's configuration holds `lock`
-  (`clone`, `destroyed`) and a write to it is refused as locked. `PUT /api2/json/fake/notes-limit?bytes=` bounds the
-  description a configuration write sends (a clone's has no limit), and
-  `PUT /api2/json/fake/clone-inherits?tags=&description=` stops a clone taking its source's tags and description. Each
-  refusal's status and words are constants at the top of the fake, read from Proxmox's source, for experiment 6 to
-  correct.
+  this node's VM holds, whether or not the token sees that VM; onto one a container or another node's VM holds it passes
+  the call, whose check reads this node's files alone, and fails in its task. A clone's description has no limit. Until
+  its task is first polled, or ends, a clone's new VM holds Proxmox's placeholder alone (`CLONE_PLACEHOLDER`, under
+  `lock: clone`), then the configuration sent, still locked; sent no description, a clone takes its source's notes and
+  tags, as the host's did, and `PUT /api2/json/fake/clone-inherits?tags=&description=` stops it taking either. While a
+  clone or a deletion runs, the VM's configuration holds `lock` (`clone`, `destroyed`), and a configuration write to it,
+  `PUT` or `POST`, is refused as locked (update_vm_api's check_lock): for a clone's new VM the source's reading, as no
+  case of experiment 6 wrote to one while it was cloned (`locks/new-vm-during-clone` met only 403s, `locks/during-clone`
+  wrote to it once the clone had ended). A configuration write to a clone's source waits for the clone to end, on the
+  file lock its worker holds, and is then taken, the host's (`locks/during-clone`: the source's `PUT`, 200 once the
+  clone ended, 1.2 s after it was sent; a `POST`'s the source's reading): the fake ends the clone's task first. A start
+  or resize of a cloning VM fails in its task as locked, as `locked/backup`'s did (the source's reading: experiment 6
+  started and resized no VM under a clone). Each refusal's status and words are constants at the top of the fake, each
+  with the case of experiment 6 it holds or the reason the host did not settle it.
 - Where Proxmox takes two calls and fails the loser in its worker, the fake can too: `PUT /api2/json/fake/clone-race`
   has the next clone onto a VMID this node's VM holds, and the next configuration `POST` with a stale digest, pass the
   call as a race's loser did, answer a UPID and fail in the task, changing nothing - the clone with the lock's timeout
-  while the winner's clone runs, else that the file exists; the `POST` with the digest's refusal. Each is armed unless
+  while the winner's clone runs, its log saying `trying to acquire lock...` first, else that the file exists; the
+  `POST` with the digest's refusal, after `trying to acquire lock...` and ` OK`. Each is armed unless
   given 0 (`clone=0`, `config=0`, which also disarms one armed before), and spent once it has changed an outcome. The
   fake answers one request at a time, which is what makes each check and the write after it atomic; a test whose first
   request stalls half sent while a second waits holds that.
-- Every call that answers a UPID makes a task of it, recorded in the state directory's `tasks.json` with its type, the
-  token that made it and its VM, and what the call changes is changed when the task ends, but for a clone's VM, there
-  from the call and locked until then. A task ends at once, so today's callers see it stopped at their first poll,
-  until `PUT /api2/json/fake/task-polls?polls=N` has those made after it answer running to N polls first;
-  `PUT /api2/json/fake/task-end?upid=` ends a running task nobody polls, or with no `upid` every one, as its worker
-  ends on the host whether or not anyone asks, so a run killed during a clone can be shown;
+- Every call that answers a UPID makes a task of it, its UPID as Proxmox makes one (its type, its VM, a clone's source,
+  the token's full ID) and its status every field Proxmox gives, recorded in the state directory's `tasks.json` with its
+  type, the token that made it and its VM, and what the call changes is changed when the task ends, but for a clone's
+  VM, there from the call and locked until then. A task ends at once, so today's callers see it stopped at their first
+  poll, until `PUT /api2/json/fake/task-polls?polls=N` has those made after it answer running to N polls first;
+  `PUT /api2/json/fake/task-end?upid=` ends a running task nobody polls, or with no `upid` every one, as its worker ends
+  on the host whether or not anyone asks, so a run killed during a clone can be shown;
   `PUT /api2/json/fake/task-fail?error=&type=` has the next task end with that error, changing nothing (a failed clone
   leaves no VM), and its log, which `tasks/<upid>/log` gives as Proxmox numbers its lines, end `TASK ERROR:` and the
   error; `PUT /api2/json/fake/task-warn?warning=&type=` has the next task log those warnings, one a line, and end a
   success, as Proxmox counts it, its change made: its exit status `WARNINGS: <n>`, its log each as `WARN:` and then
-  `TASK WARNINGS: <n>` (`TASK_WARNINGS_STATUS`, `TASK_WARN`, `TASK_WARNINGS`, from Proxmox's source, for experiment 6 to
-  confirm). Today's own tests of the fake and the scenarios that run it hold it for today's product.
+  `TASK WARNINGS: <n>` (`TASK_WARNINGS_STATUS`, `TASK_WARN`, `TASK_WARNINGS`, from Proxmox's source: no task of
+  experiment 6 ended so). A log's `limit=0` gives it whole, and each answer its `total`. Today's own tests of the fake
+  and the scenarios that run it hold it for today's product.
 - A call whose answer is outstanding, as a slow host's is: `PUT /api2/json/fake/hold?suffix=&methods=&param=` has the
   next request of those methods (`PUT` by default) to a path ending with `suffix`, carrying `param` where one is given,
   done as any other and its answer held back: the fake writes `held` in its state directory once the request is done,
@@ -1172,6 +1214,22 @@ started where its entry says. A config write of a fixture's carries no `name`, a
 does, which is how both verifies tell the two apart. `tests/molecule/prepare_pve.yml` and
 `tests/molecule/prepare_github.yml` start the fake APIs in a scenario's container, once `tests/molecule/boot_wait.yml`
 has waited for its boot (§11.2).
+
+The fake answers what the new engine's Proxmox client asks; whether a real host would take it is Proxmox's own
+schema's to say. `tests/unit/pve_schema.py` holds every request the client sends in a test of its own files
+(`tests/unit/test_aw_pve_*.py`) to Proxmox VE 9.2's schema, whatever transport the test gave it, a stand-in's included:
+it records at `Proxmox._deliver`, past the client's own refusals and before anything is sent. It fails the test that
+sent one the schema does not define: its path (a `{name}` of the schema standing for one segment that is not empty, a
+literal one first), its method, each parameter (a name and a number with no leading zero, such as `ipconfig7`, read as
+the schema lists it, `ipconfig[n]`, and held to the most `n` where the schema's description says "(n is 0 to N)": where
+it says none, as for `ipconfig[n]`, any index passes), and each value to its parameter's `maxLength` (`digest` is 40
+characters; a configuration write's `description` 8192, a clone's unbounded). The schema is an extract of the API
+viewer's file, apidoc.js in the `pve-docs` package, version 9.2.21 (4,736,596 bytes, 481 paths), which a host also
+serves under its pve-docs/api-viewer/ to a request that carries no token: `tools/env-run python tests/unit/pve_schema.py
+<apidoc.js>` writes it beside the script as pve_schema.json, fetching nothing, and `.gitignore` keeps it out of git, as
+`tests/check_no_local_files.sh` does past a `git add -f`, since Proxmox's schema is not committed here. Where the
+extract is absent the recorder holds nothing, and its own tests (`tests/unit/test_aw_pve_schema.py`) that read it are
+skipped by its mark, `NEEDS_EXTRACT`, whose reason names the extract and the script.
 
 Beside these, the `proxmox_template` scenario serves a "cloud image" locally, with a real `SHA256SUMS`
 file, and a fake `/etc/pve/.vmlist` that places a VMID on a second node. The `tailscale` role scenario

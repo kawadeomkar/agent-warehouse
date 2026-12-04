@@ -12,7 +12,14 @@ name: CI
   # changes. (The Galaxy collections are pinned to exact versions and cannot.)
   schedule:
     - cron: "17 6 * * 1"
+  # A manual run runs every job; with trials set (gh workflow run ci.yml --ref
+  # <branch> -f trials=true) the runs layer's trials too, the job trials below.
   workflow_dispatch:
+    inputs:
+      trials:
+        description: Run the runs layer's trials on Ubuntu and macOS too
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -118,10 +125,10 @@ jobs:
           # force push "before" can be reachable from no ref, so it was never
           # fetched. With nothing to compare against, scan all of head's history.
           if git cat-file -e "$base^{commit}" 2>/dev/null; then
-            range=$base..$head
+            range=$base..$head messages=$base..$head
           else
             echo "::notice::Base commit '$base' is not in the clone; scanning all history behind $head"
-            range=$head
+            range=$head messages=
           fi
           # gitleaks logs a git error but still exits 0, having scanned nothing.
           # Make the image's own git read the range first, so that fails loudly.
@@ -130,6 +137,17 @@ jobs:
             rev-list --count "$range"
           docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
             git . --log-opts="$range" --config .gitleaks.toml --redact --no-banner --exit-code 1
+          # gitleaks reads a commit's patch, never its message: the messages of the commits the push or pull
+          # request brings go to its stdin, under the two rules that refuse a Claude Code session named
+          # (.gitleaks.toml). Never all of head's history: main's own, before the rule, names sessions.
+          if [ -z "$messages" ]; then
+            echo "::notice::No base in the clone: no commit message is scanned for a Claude Code session"
+            exit 0
+          fi
+          set -o pipefail
+          git log --format='%H%n%B' "$messages" | docker run -i --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            stdin --config .gitleaks.toml --enable-rule claude-code-session-link \
+            --enable-rule claude-session-trailer --redact --no-banner --exit-code 1
 
   # The unit suite runs real playbooks: 44 minutes on a hosted runner one test
   # at a time, 16-22 on one runner's four vCPUs (two cores, two threads each)
@@ -368,11 +386,47 @@ jobs:
         env:
           MOLECULE_PROVISION_VERIFY: ${{ matrix.verify }}
 
+  # Not part of the gate: started by hand alone, a manual run with trials set.
+  # The trials of the runs layer as built, with real children - an
+  # ansible-playbook mid-task, an sshd of the test's own on loopback with a real
+  # ssh, a held child and a forward against it, and the kernel's locks taken by
+  # several processes - on Ubuntu and on macOS, each writing what it found into
+  # a folder kept as the job's artifact (tests/unit/test_aw_trials.py,
+  # docs/development/testing.md). Their findings are experiments 37, 39 and
+  # 40's; a trial that fails still writes them, and fails nothing else.
+  trials:
+    name: Trials of the runs layer (${{ matrix.os }})
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.event.inputs.trials == 'true'
+      && !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Trials
+        run: tools/env-run pytest tests/unit/test_aw_trials.py --trials "$RUNNER_TEMP/trials" -n auto --dist loadgroup
+      - name: Keep the findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trials-${{ matrix.os }}
+          path: ${{ runner.temp }}/trials
+          if-no-files-found: warn
+
   # The one check branch protection is to require: every job of the gate passed
   # or was skipped (dependency review is, on a push). Required alone, in place of
   # each job by name, it holds every job to the gate - a matrix entry added later
   # included - and lets jobs be split or renamed without a settings change. Not
-  # the canary, which may fail on purpose. A cancelled or failed job fails it.
+  # the canary, which may fail on purpose, nor the trials, which run by hand
+  # alone. A cancelled or failed job fails it.
   # always() runs it whatever its jobs did; the gate alone skips it, on a pull
   # request of the repository's own from stack/ onto stack/, where no job runs.
   result:

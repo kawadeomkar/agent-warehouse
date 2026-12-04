@@ -228,8 +228,8 @@ the values, a refused run's or a question's, the two values of free text a perso
 and `settings --value`'s, are printed as their placeholders; the table holds no option whose value is a secret.
 
 It imports the standard library and `schema/` alone. No module of the new engine's subpackages builds a string that
-names a command outside it: a syntax-tree scan reads the whole text of every string, constants and f-strings alike,
-for `aw`, as a word of its own and from `./` too, followed by a verb of the table, a recipe of the repository's own, a
+names a command outside it: a syntax-tree scan reads the whole text of every string, constants and f-strings alike, for
+`aw`, as a word of its own and from `./` too, followed by a verb of the table, a recipe of the repository's own, a
 formatted value, a field of `str.format` or of a `%` template, a `Template`'s `$`, an option or a space that ends the
 string; and for today's `just` where it reads as a command, not as prose (`just deploy it`): before a value, a field or
 an option, after `run`, a backtick or a quote, or with no word of prose before it and a recipe that ends the string or
@@ -237,36 +237,55 @@ that a value, an option or a closing mark follows. Its one exception is `cli/dis
 `just <verb>` is today's program, which the flip takes out. Only the printer names the program, as started or as its
 constant (`program`, `_program`, `PROGRAM`), by any name a module binds to the printer or imports from it; only the
 printer and the check name a sentence's field `program`; the check's `command`, the program and a verb, is used only by
-the modules that refuse (the check, the printer, `cli/parse.py` and `cli/dispatch.py`) and by help, for its usage
-lines and the program its closing paragraph names, each named with why (`COMMAND_USERS`), by any name a module binds to
-the check, its package or the function; every use of `line` or `argv`, through any name or a `functools.partial`, says
-`refused`; and a printer's line is never extended: a call of `line` or `argv`, of `said` whose sentence is one field
-(`"{line}"`) or ends, but for spaces, in a field a `Line` fills (`"run {line}"`: one of `LINES`', or one given at the
-call in a mapping written there), of a function of the module's own that returns one, a name bound to one in the same
-function, an f-string that ends in one, what hands one on (`str` of it, a subscript or a slice of it, its `strip`,
-`lstrip`, `rstrip`, `ljust`, `rjust` or `center`, any function of `textwrap` given it first, by any name), and lines
-joined by a newline, which end in their last, is never an operand of `+` or `%`, an element of what a `%` template
-takes, added to, anywhere in what `join`, `format` or `format_map` takes, or an argument of `print` but the last
-(`print` joins its arguments with a space), is never edited by its `replace`, and in an f-string is followed by the
-string's end, punctuation or a word of prose (letters alone, no verb of the table's, no word that starts with `-` before
-the next punctuation), never by a field; an f-string that holds one anywhere is never an operand of `+` or `%` or an
-argument of `print` but the last, and a sentence that ends in one is a line, words before it or not. Lines each on a
-line of its own are whole: a `join` whose separator is a newline alone, of a list or tuple written there whose every
-item is a line, or of a comprehension of lines, and a line with a newline added, the one argument of a `write`
-(`out.write(line + "\n")`). And a sentence `said` says is never built at its call (by `+`, `%`, an f-string, `join` or
-`format`), and in a literal one, or a constant of its module's, each field a `Line` fills (given at the call, from
-`LINES`, or each field, where the call gives its values otherwise than as a mapping written there) is followed as a
-line in an f-string must be; the rules' and the table's sentences are held so through the Lines they are said with.
-The check's own `command` and `help_of`, which name the command a refusal is about with the option it refuses after
-it, are no line in its own module: the guard of the check's `command` holds them. What the scans cannot see is a
-command joined at run time from pieces that name none (`'aw' + ' cancel '`, a list joined), a path to the program
-other than `./aw` (`../aw deploy`), another case, a name reached through `getattr`, `vars` or `importlib`, and a
-printer's line carried where the scan of a line extended does not follow it (a parameter of a function of the
-module's own it is handed to, which then extends it; an attribute; a container, such as a list a value is appended to
-and then joined, or a mapping given to `said` otherwise than written at its call; another module's function; a word
-of prose that is a value, as after a form, which a person who copies the word too hands the command as a value): a
-line to run is the printer's line, whole, and a sentence names its command as a `Line`, which is how such a line is
-made.
+the modules that refuse (the check, the printer, `cli/parse.py` and `cli/dispatch.py`) and by help, for its usage lines
+and the program its closing paragraph names, each named with why (`COMMAND_USERS`), by any name a module binds to the
+check, its package or the function; every use of `line` or `argv`, through any name or a `functools.partial`, says
+`refused`; and a printer's line is never extended, cut or edited. A line is a call of `line` or `argv`, of `said` whose
+sentence is one field (`"{line}"`) or ends, but for spaces, in a field a `Line` fills (one of `LINES`', or one given in
+a mapping written at the call, `dict(...)` among them, or bound to a name of the function's own, by its keys or a key
+set after), of a function of the module's own that returns one, what hands one on (`str` of it, its `strip`, `lstrip`,
+`rstrip`, `ljust`, `rjust` or `center`, `textwrap`'s `indent` or `dedent` given it first, by any name), an f-string that
+ends in one, a sum that ends in one after spaces or a newline (`' ' + line`), lines joined by a newline whose last item
+is one, and a list or tuple written with one starred last (`[sudo, *argv]`; `list(argv)`, `tuple(argv)` and
+`argv.copy()` are `argv` too); and it is followed into every name bound to it in the same function (by `=`, `:=`,
+unpacking or a `for` over lines, and from such a name), every parameter of a function of the module's own it is given to
+(by place or by name, or as `self`'s or `cls`'s method), and every list of the function's own it is put in (written
+there, appended, extended, inserted or added), which a join by anything but a newline or a `print` with no newline
+between its arguments extends. It is extended where it is an operand of `%`, or of `+` but before a newline alone (after
+which only another line or a blank is added) or after what ends in one or is spaces; an element of what a `%` template
+takes; added to, appended to or extended, or what a list is extended by (`cmd += argv`, `cmd.extend(argv)`), or starred
+in a list or tuple with an item after it (`[*argv, job]`); anywhere in what `join`, `format` or `format_map` takes, but
+as an item of a join whose separator starts with a newline (`'\n'`, `'\n\n'`, `os.linesep`), which ends each item's line
+where the next begins; an argument of `print` but the last (`print` joins its arguments with a space), unless its `sep`
+starts with a newline, a starred argument looked into, and last where `end` does not start with one, so that the next
+`print` goes on with its line; the one argument of a `write`, which a later `write` would go on with, unless a newline
+follows it there (`out.write(line + "\n")`); and in an f-string where what follows it is a field (but another line after
+a newline alone), a word that starts with `-` or anything but the string's end, punctuation or a word of prose (letters
+alone, no verb of the table's). It is cut where it is sliced, subscripted or unpacked (but `argv`'s words after the
+program, `[1:]` or the name starred second of two (`program, *rest = argv`), starred last in a list or tuple whose first
+item is no line, `[program, *words[1:]]`, a line then with the caller's program first, or bound to a name, which is
+followed as they are; anywhere else they are found, added to by `+=` among them), or given to `textwrap`'s `fill`,
+`wrap` or `shorten`, or is a join's one argument itself, whose first part a shell would run alone, and edited by its
+`replace`. An f-string that holds one is never an operand of `%`, nor of `+` but where a newline alone follows its last
+line and another line or a blank is added, or after what ends in a newline or is spaces, nor an argument of `print` but
+the last. A join by a newline, and a `print` whose `sep` is one, keep each item a line of its own, so what it joins
+stands, a job's ID, a heading or a value among the lines (`'\n'.join([f"job {job}", line])`, `'\n'.join([line, job])`);
+a newline added by `+` or in an f-string ends a line only before another line or the end, so `a + "\n" + b` and
+`f"{a}\n{b}"` stand and `line + "\n" + job` is found (the coordinator's ruling on H38, 2026-11-29); a comment after a
+line (`f"{line} # {why}"`) stands as prose. And a sentence `said` says is never built at its call (by `+`, `%`, an
+f-string, `join` or `format`), and in a literal one, or a constant of its module's, each field a `Line` fills (as above,
+or each field, where the call gives its values as a mapping the scan does not follow) is followed as a line in an
+f-string must be; the rules' and the table's sentences are held so through the Lines they are said with. The check's own
+`command` and `help_of`, which name the command a refusal is about with the option it refuses after it, are no line in
+its own module: the guard of the check's `command` holds them. What the scans cannot see is a command joined at run time
+from pieces that name none (`'aw' + ' cancel '`, a list joined), a path to the program other than `./aw`
+(`../aw deploy`), another case, a name reached through `getattr`, `vars` or `importlib`, and a printer's line carried
+where the scan of a line extended does not follow it (an attribute; another module's function; a function defined inside
+another, and a closure's name of the function around it; a list or a mapping handed to a function, or a mapping given to
+`said` that is no name of the function's own; a method reached otherwise than through `self` or `cls`; a line starred in
+a call other than `print` (`f(*argv, job)`); a word of prose that is a value, as after a form, which a person who copies
+the word too hands the command as a value): a line to run is the printer's line, whole, and a sentence names its command
+as a `Line`, which is how such a line is made.
 `tests/unit/test_aw_cli_printer.py` holds the printer: for every verb, its words, each option alone and beside them and
 each pair of options the rules allow come back from the line through the parser and the one check, and no verb or
 option lacks such a case; every example line the test gives, of every verb, comes back from its line, before the habits
@@ -286,7 +305,7 @@ one; the host's flag; a
 value of free text is never said back from values no run took, and every call says `refused`; a value the check
 refuses is never printed; the program as it was started, quoted, in this process, from a path a shell would split and
 through the launcher, the check's sentences and help's among them; by scans of their syntax, the five guards above,
-which a module planted with the roads the reviews found fails, but for the roads the scans cannot see, while lines
-joined by a newline and a line written with its end pass; that no sentence of the rules or the table holds a command
-as text; and that each module of `schema/` imports alone and first and nothing outside `schema/`, and `pve/` and
-`vendors/` import the printer when they are imported, none of them inside a function.
+which a module planted with the roads the reviews found fails, but for the roads the scans cannot see, while whole
+lines each ended by a newline, spelled each way the reviews found, pass; that no sentence of the rules or the table
+holds a command as text; and that each module of `schema/` imports alone and first and nothing outside `schema/`,
+and `pve/` and `vendors/` import the printer when they are imported, none of them inside a function.

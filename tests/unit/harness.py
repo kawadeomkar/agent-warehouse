@@ -1306,7 +1306,10 @@ def fake_fleet(
         yield base
     if enforce:
         unmatched = _json_lines(directory / "pve" / "unmatched.log")
-        assert unmatched == [], f"requests of the engine's token that no row of privileges.CALLS names: {unmatched}"
+        assert unmatched == [], (
+            "requests of the engine's token the table does not cover - a call no row names, a key no row covers, or a"
+            f" row (by its index) nothing places: {unmatched}"
+        )
     if engine:
         assert digestless(directory) == [], (
             f"writes of a VM's configuration the engine's client sent with no digest: {digestless(directory)}"
@@ -1315,25 +1318,26 @@ def fake_fleet(
 
 def digestless(directory: Path) -> list[dict]:
     """Every PUT or POST to a VM's configuration that the new engine's client (its user agent, pve/pin.py's) sent the
-    fake in directory with no digest: none may be (card B22). The fake's log keeps each path as it was sent, so it is
-    read here with its %-escapes decoded, as the fake's routing reads it and Proxmox does: .../confi%67 is a
-    configuration's path too (card B28)."""
-    from claude_vm.pve import pin
+    fake in directory with no digest: none may be (card B22). The fake's log keeps each path as it was sent, its query
+    and fragment cut off, and it is read here by the client's own rule, client._config_path, as Proxmox reads a path
+    (cards B28 and B32)."""
+    from claude_vm.pve import client, pin
 
     return [
         entry
         for entry in _pve_requests(directory)
         if entry["agent"] == pin.USER_AGENT
         and entry["method"] in ("PUT", "POST")
-        and urllib.parse.unquote(entry["path"]).rstrip("/").endswith("/config")
+        and client._config_path(entry["path"])
         and "digest" not in entry["params"]
     ]
 
 
 def _pve_engine(base: str, directory: Path) -> None:
     """The new engine's objects in the fake at base, made as an administrator makes them, the role holding what the
-    engine's table needs on its pool (privileges.needed); the token's ID and secret, which Proxmox says once, kept in
-    directory/pve/engine-token.json for engine_token."""
+    engine's table needs on its pool (privileges.needed), not init's other grants (engine/access.py's objects), which
+    a test makes with engine_grant where it needs one, so that a grant's absence is a test's to choose; the token's
+    ID and secret, which Proxmox says once, kept in directory/pve/engine-token.json for engine_token."""
     from claude_vm.pve import privileges
 
     full_id = f"{ENGINE_USER}!{ENGINE_TOKEN}"

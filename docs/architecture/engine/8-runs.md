@@ -78,7 +78,13 @@ the list), and every string of an event, its text, its data and their keys, is s
 child is struck of the same list ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). `tests/unit/test_aw_job.py` holds it. What an agent and
 `logs` read is also kept in the record: a `waiting` (empty text: nothing), a `next` with its `matter` (an empty line
 removes it), a machine's `end` with its outcome and the stage its last `stage` event named, and the run's `end` (no
-machine) with its outcome and exit status. Only the process that made a job emits its events, listens to them or drops
+machine) with its outcome and exit status, each kept once every listener has heard it, whatever one raised: a reader
+that finds a wait in the record finds its line in the text log already, so an offset read after it is past the wait's
+own line. The run remembers an event (a machine's end among them, which an end at once reads to end each machine left
+unended) only once the record has kept it, so an end at once that cuts the record's write leaves the machine to that
+end; and a machine whose end the record holds is given no second by it, so the record loses no machine's end
+and never has one replaced. A listener's error is raised over the record's own where both fail, the write's its
+cause. Only the process that made a job emits its events, listens to them or drops
 it.
 
 **A machine not yet made.** A machine is named by its identity, which a VM the run is making has not until its clone
@@ -477,7 +483,8 @@ a second Ctrl-C during an open ends that open, and the master it was making. A c
 (`children.outliving`, the editor, a page's opener) is left out of both, of what is remembered and of what is ended,
 with what is under it: no end of the run reaches it. No child subreaper and no systemd scope are adopted, since under a
 subreaper one run's end would cut another run's connection through the host. The ladder is built against stand-ins;
-experiment 37 tries it with real children, and if a foreground run cannot end its tree by itself, `runs.run` is where a
+experiment 37 tries it with real children, through the trials of `tests/unit/test_aw_trials.py` (which try the locks
+with several processes too, for experiment 40), and if a foreground run cannot end its tree by itself, `runs.run` is where a
 small watcher would go.
 
 **A child the terminal stopped.** While the run lives it looks, every 0.2 seconds, for a child the terminal has stopped

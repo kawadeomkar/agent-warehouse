@@ -34,8 +34,8 @@ checkout (`tools/env-run --collections`), and every recipe and `tools/env-run <t
 just install                         # sync the environment (yours, or this checkout's own, made with uv) to uv.lock + the Galaxy collections; --lock after editing a pin
 just init                            # once: just install + the git hook + the local config, asking for what a first deploy needs (--address pve.lan; --host nuc --address ... sets up another host)
 just vault                           # encrypt the vault while it is plaintext, edit it once it is encrypted
-just lint                            # uv lock --check, yamllint --strict, ansible-lint (production), ruff, tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
-just lint syntax                     # some of them: lock, yaml, ansible, python, comments, just, syntax, hooks
+just lint                            # uv lock --check, yamllint --strict, ansible-lint (production), ruff, pyrefly (types), tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
+just lint syntax                     # some of them: lock, yaml, ansible, python, types, comments, just, syntax, hooks
 just test                            # lint, then every test: unit and every Molecule scenario — the CI gate
 just test unit                       # pytest over tests/unit/, a worker per CPU (pytest-xdist loadgroup)
 just test unit --shard 2/6           # one of the six shards CI runs (tests/unit/durations.json balances them)
@@ -137,10 +137,14 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **No addresses in git.** The Proxmox host's address is the only one anyone supplies, and it lives
   in git-ignored `inventory/hosts.yml`. VM addresses are always DHCP, read back from the QEMU guest
   agent. Never add a VM to a committed inventory, and never hardcode a VM address in a default.
-- **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs
-  gitleaks plus `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`,
-  `.vault_pass`, `host_vars/`, the new engine's `.aw/` and friends. `tests/unit/test_tracked_files.py` tests that
-  guard both ways — extend it when you change the patterns.
+- **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs gitleaks plus
+  `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`, `.vault_pass`, `host_vars/`,
+  `.aw/`, `.claude/settings.local.json`, `.claude/worktrees/` and friends; `tests/unit/test_tracked_files.py` tests that
+  guard both ways — extend it when you change the patterns. `.claude/settings.json` denies a session Read of the
+  vaults and keys anywhere (`//**/`: a bare name misses the main checkout's from a worktree) and asks before `git push`,
+  `gh pr create` and `gh release`; two rules of `.gitleaks.toml` refuse a Claude Code session's link and a
+  `Claude-Session:` trailer in a file or a commit message
+  ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_tracked_files.py`, `test_ci.py`).
 - **The ownership tag is the safety interlock.** Every VM this project creates carries
   `agent-warehouse` (`claude_vm_tag`). Discovery finds VMs by it, and both deletion and
   provisioning *refuse* an existing VM without it — provisioning also refuses a template. It is
@@ -951,10 +955,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [§16.2](docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
   [§16.3](docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.
     - A line is `lib/claude_vm/schema/printer.py`'s `line` or `argv`, from the one table; a sentence names a command as
-      a `Line`, through `said`, never as text. A printer's line is never extended (by `+`, `%`, `join`, `format`, or an
-      f-string's field with more after it); a line with a placeholder (`<name>`) is a form, never offered as the command
-      to run; every caller says `refused`. `tests/unit/test_aw_cli_printer.py` holds it by scans; what no scan sees (a
-      line handed to a helper, an attribute, a container, `getattr`) a reviewer looks for.
+      a `Line`, through `said`, never as text. A printer's line is never extended, cut or edited (`+`, `%`, `join`,
+      `print`, a `write` it does not end, a field after it, a slice, `textwrap`'s `fill`); `'\n'.join` keeps it. A form
+      (`<name>`) is never the command to run; every caller says `refused`. `tests/unit/test_aw_cli_printer.py` holds it;
+      no scan sees an attribute, another module's function, a list or a mapping handed on or `getattr`: a reviewer does.
 - **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and
   takes a proxy only as an argument.** Read
   [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads) first.
@@ -1283,7 +1287,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **`gitleaks --staged` scans the index**, which equals HEAD in a CI checkout — i.e. nothing. CI
   scans the tree *and* the commits a push or pull request brings in, both scoped by `.gitleaks.toml`:
   the tree alone misses a secret committed and then deleted, which stays in the published history.
-  gitleaks exits 0 when git fails to read a range, so the workflow checks the range with `git` first.
+  gitleaks exits 0 when git fails to read a range, so the workflow checks the range with `git` first. Its `git`
+  mode reads no commit message, so the messages go to its `stdin` under the session rules alone.
 
 ## Conventions
 

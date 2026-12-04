@@ -19,7 +19,18 @@ because `present.yml` is included per batch of hosts and `throttle` only counts 
 same task object. A VMID taken by something outside the run between play 1 and the clone still fails
 that clone: `proxmox_kvm` checks, and the role asserts the clone changed something. A token that
 cannot see every guest could be handed a VMID in use by one it cannot see; that clone fails too,
-and provisioning one VM at a time avoids it.
+and provisioning one VM at a time avoids it. On a Proxmox VE 9.2 host (experiment 6), a clone onto a VMID this
+node's VM already holds is refused at the call, `config file already exists`, whether the token sees that VM or not;
+of two clones onto one VMID that both passed the call, the loser's task fails on the new VM's file lock after a
+second, `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, never `already exists`.
+
+## A power task sent seconds after a start
+
+A task on a VM waits for the VM's file lock while another holds it: on a Proxmox VE 9.2 host (experiment 6) a power
+task sent seconds after a start waits up to ten seconds on it, and where the lock is still held then fails in its
+task with `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, the call itself taken. The engine sends
+such a task once more ([§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)); the fake does not
+hold a lock across requests, so a test plants that failure with `PUT /api2/json/fake/task-fail`.
 
 ## A VMID collision reports success
 

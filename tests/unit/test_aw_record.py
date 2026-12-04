@@ -745,7 +745,6 @@ def test_over_a_record_of_another_kind_read_since_the_vm_was_owned_nothing_is_wr
 
 
 def test_notes_past_8192_characters_are_refused_before_anything_is_sent(fleet) -> None:
-    _pve(fleet.base, "PUT", "fake/notes-limit", bytes=block.MOST)
     fleet.plant(description="x" * (block.MOST - 20))
     with fleet.client() as client, pytest.raises(TooLong) as refused:
         record.write(client, fleet.owned(), lambda current: _made(fleet.identity()))
@@ -754,7 +753,6 @@ def test_notes_past_8192_characters_are_refused_before_anything_is_sent(fleet) -
 
 
 def test_a_write_of_the_most_notes_proxmox_takes_lands(fleet) -> None:
-    _pve(fleet.base, "PUT", "fake/notes-limit", bytes=block.MOST)
     made = _made(fleet.identity())
     fleet.plant(description="x" * (block.MOST - len(block.render("", made.fields())) - 2))
     with fleet.client() as client:

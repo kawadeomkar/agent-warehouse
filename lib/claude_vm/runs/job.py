@@ -285,9 +285,11 @@ class Job:
 
     def unended(self) -> list[str]:
         """The machines this run's events gave a stage that no end of its has named, by the key their events name them
-        by now (a stand-in joined, by its identity), in the order of their first stage: what the run's end at once
-        leaves without an end of its own (runs/attached.py)."""
-        return [machine for machine in self._stages if machine not in self._ended]
+        by now (a stand-in joined, by its identity), and whose end the record does not hold, in the order of their first
+        stage: what the run's end at once leaves without an end of its own (runs/attached.py)."""
+        outcomes = self.read().get("machine_outcomes")
+        kept = outcomes if isinstance(outcomes, dict) else {}
+        return [machine for machine in self._stages if machine not in self._ended and machine not in kept]
 
     def listen(self, listener: Listener) -> None:
         """listener is handed every event this job's run emits from now on, after those registered before it."""
@@ -322,10 +324,11 @@ class Job:
         return value
 
     def emit(self, kind: str, machine: str | None, text: str, **data: object) -> Event:
-        """One event of this run: checked, made plain, kept in the record where its kind is one an agent or `logs`
-        reads (`waiting`, `next`, an `end`, a `join`, and the first event of a machine not yet made), then handed to
-        each listener in order, every secret of the run's redaction list struck from its text and its data, each
-        listener hearing it whatever one before it raised, and the first error raised after the last. Refused
+        """One event of this run: checked, made plain, handed to each listener in order, then kept in the record
+        where its kind is one an agent or `logs` reads (`waiting`, `next`, an `end`, a `join`, and the first event of a
+        machine not yet made) whatever a listener raised, every secret of the run's redaction list struck from its text
+        and its data, and the first error of a listener raised once the record keeps it (from the write's own, where
+        that fails). Refused
         before anything is written or heard: a kind not in KINDS, a Secret anywhere in
         it, an end with no outcome, a machine not yet made first named with no name, an event that names a stand-in
         joined already, and a join the module refuses."""
@@ -347,34 +350,46 @@ class Job:
         assert isinstance(said, str)
         event = Event(time.time(), kind, about, said, carried)
         change = self._recorded(event)
-        if change is not None:
-            self._change(change)
-        if kind == "join":
-            assert event.machine is not None
-            del self._making[event.text]
-            self._joined[event.text] = event.machine
-            if event.text in self._stages:
-                self._stages[event.machine] = self._stages.pop(event.text)
-        elif is_stand_in(event.machine) and event.machine not in self._making:
-            assert event.machine is not None
-            self._making[event.machine] = str(event.data["name"])
-        if event.machine is not None:
-            self._named.add(event.machine)
-        if kind == "stage" and event.machine is not None:
-            self._stages[event.machine] = event.text
-        if kind == "end" and event.machine is not None:
-            self._ended.add(event.machine)
         # Every listener hears it, whatever one before it raised: the first error is raised once the last has heard.
         failed: BaseException | None = None
-        for listener in self._listeners:
-            try:
-                listener(event)
-            except BaseException as error:
-                if failed is None:
-                    failed = error
+        try:
+            for listener in self._listeners:
+                try:
+                    listener(event)
+                except BaseException as error:
+                    if failed is None:
+                        failed = error
+        finally:
+            if change is not None:
+                try:
+                    self._change(change)  # §16.8
+                except BaseException as error:
+                    if failed is None:
+                        raise
+                    raise failed from error
+            self._noted(event)
         if failed is not None:
             raise failed
         return event
+
+    def _noted(self, event: Event) -> None:
+        """What this run remembers of event, once the record keeps what it keeps of it."""
+        machine = event.machine
+        if event.kind == "join":
+            assert machine is not None
+            del self._making[event.text]
+            self._joined[event.text] = machine
+            if event.text in self._stages:
+                self._stages[machine] = self._stages.pop(event.text)
+        elif is_stand_in(machine) and machine not in self._making:
+            assert machine is not None
+            self._making[machine] = str(event.data["name"])
+        if machine is not None:
+            self._named.add(machine)
+        if event.kind == "stage" and machine is not None:
+            self._stages[machine] = event.text
+        if event.kind == "end" and machine is not None:
+            self._ended.add(machine)
 
     def _recorded(self, event: Event) -> Callable[[dict], dict] | None:
         """How event changes the record, checked before anything is written; None where the record keeps nothing of

@@ -32,8 +32,9 @@ REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
 JOBS = WORKFLOW["jobs"]
 RESULT = JOBS["result"]
-# Not part of the gate: it runs on the weekly schedule against the unpinned image and may fail on purpose.
-OUTSIDE = {"canary"}
+# Not part of the gate: the canary runs on the weekly schedule against the unpinned image and may fail on purpose; the
+# trials of the runs layer run by hand alone, on a manual run with trials set, and keep their findings.
+OUTSIDE = {"canary", "trials"}
 NEEDS_JQ = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed (GitHub's runners have it)")
 
 
@@ -95,6 +96,7 @@ STACK_GATE = (
 OWN_CONDITION = {
     "dependency-review": "github.event_name == 'pull_request'",
     "canary": "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
+    "trials": "github.event_name == 'workflow_dispatch' && github.event.inputs.trials == 'true'",
     "result": "always()",
 }
 # Each kind of run that starts ci.yml, by the contexts GitHub hands its jobs' conditions.
@@ -105,6 +107,7 @@ STACK_PULL = {
     "github.ref": "refs/pull/322/merge",
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
+    "github.event.inputs.trials": None,
 }
 BASE_FIRST_PULL = {
     "github.event_name": "pull_request",
@@ -113,6 +116,7 @@ BASE_FIRST_PULL = {
     "github.ref": "refs/pull/310/merge",
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
+    "github.event.inputs.trials": None,
 }
 # A pull request from a branch of another name onto base-first.
 OTHER_PULL = BASE_FIRST_PULL | {"github.head_ref": "ci/a35-stack-gate", "github.base_ref": "base-first"}
@@ -129,9 +133,12 @@ PUSH = {
     "github.ref": "refs/heads/main",
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": None,
+    "github.event.inputs.trials": None,
 }
 SCHEDULE = PUSH | {"github.event_name": "schedule"}
-DISPATCH = PUSH | {"github.event_name": "workflow_dispatch"}
+# A manual run's inputs are strings in github.event.inputs: a boolean left at its default reads 'false'.
+DISPATCH = PUSH | {"github.event_name": "workflow_dispatch", "github.event.inputs.trials": "false"}
+TRIALS = DISPATCH | {"github.event.inputs.trials": "true"}
 
 # The words of GitHub's expressions that ci.yml's conditions use; any other character is a token of its own, refused.
 EXPRESSION_TOKENS = re.compile(
@@ -245,8 +252,9 @@ def test_every_job_runs_under_the_area_stack_s_gate_joined_after_its_own_conditi
         (OTHER_HEAD_ON_STACK, set(JOBS) - OUTSIDE),
         (FORK_STACK_ON_STACK, set(JOBS) - OUTSIDE),
         (PUSH, set(JOBS) - OUTSIDE - {"dependency-review"}),
-        (SCHEDULE, set(JOBS) - {"dependency-review"}),
-        (DISPATCH, set(JOBS) - {"dependency-review"}),
+        (SCHEDULE, set(JOBS) - {"dependency-review", "trials"}),
+        (DISPATCH, set(JOBS) - {"dependency-review", "trials"}),
+        (TRIALS, set(JOBS) - {"dependency-review"}),
     ],
     ids=[
         "stack/ onto stack/",
@@ -258,6 +266,7 @@ def test_every_job_runs_under_the_area_stack_s_gate_joined_after_its_own_conditi
         "a push",
         "the schedule",
         "a manual run",
+        "a manual run with the trials",
     ],
 )
 def test_a_pull_request_of_the_area_stack_runs_no_job_and_every_other_run_the_jobs_it_ran(context, running):
@@ -265,7 +274,8 @@ def test_a_pull_request_of_the_area_stack_runs_no_job_and_every_other_run_the_jo
     # repository's own from stack/ onto stack/ no job takes a runner, CI result included; on any other pull request, a
     # stack/ head on main, another head on a stack/ base and a fork's stack/ onto stack/ among them, every job of the
     # gate, dependency review included; on a push the same but
-    # dependency review; on the schedule and a manual run those and the canary.
+    # dependency review; on the schedule and a manual run those and the canary; on a manual run with trials set, the
+    # trials too.
     ran = {name for name, job in JOBS.items() if _runs(job.get("if", "success()"), context)}
     assert ran == running, (sorted(ran - running), sorted(running - ran))
 
@@ -441,6 +451,29 @@ def _helper_floor_image() -> str:
     return image
 
 
+# The trials' artifact: the folder their --trials names, under the runner's own temporary folder.
+TRIALS_FOLDER = "$RUNNER_TEMP/trials"
+PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
+
+
+def test_the_trials_run_by_hand_alone_on_linux_and_on_macos_outside_the_gate_and_keep_their_findings():
+    # A manual run with trials set starts them (the reading above holds when); no other run does, and CI result never
+    # waits on them. They run where the engine's tests run, each system's whatever the other's does, and the folder
+    # they write their findings into is kept as an artifact, also where a trial failed.
+    trials = JOBS["trials"]
+    assert "trials" not in RESULT["needs"]
+    asked = WORKFLOW["on"]["workflow_dispatch"]["inputs"]["trials"]
+    assert (asked["type"], asked["default"]) == ("boolean", False), asked
+    assert trials["runs-on"] == "${{ matrix.os }}"
+    assert trials["strategy"] == {"fail-fast": False, "matrix": {"os": JOBS["engine"]["strategy"]["matrix"]["os"]}}
+    checkout, setup, run, kept = trials["steps"]
+    assert checkout["with"] == {"persist-credentials": False} and setup["uses"] == "./.github/actions/setup"
+    assert run["run"].split()[:4] == ["tools/env-run", "pytest", "tests/unit/test_aw_trials.py", "--trials"]
+    assert run["run"].split()[4] == f'"{TRIALS_FOLDER}"', run["run"]
+    assert PINNED.fullmatch(kept["uses"]) and kept["uses"].startswith("actions/upload-artifact@"), kept
+    assert kept["if"] == "always()" and kept["with"]["path"] == "${{ runner.temp }}/trials", kept
+
+
 def test_nothing_at_the_workflow_s_level_narrows_or_skips_the_jobs_it_runs():
     # Above every job's keys, the workflow's own: its env: reaches each job (a PYTEST_ADDOPTS there would narrow the
     # engine's suite and the unit shards with every test green), its defaults: would run each step under another
@@ -449,6 +482,81 @@ def test_nothing_at_the_workflow_s_level_narrows_or_skips_the_jobs_it_runs():
     assert "defaults" not in WORKFLOW, WORKFLOW["defaults"]
     assert "pull_request" in WORKFLOW["on"], WORKFLOW["on"]
     assert WORKFLOW["on"]["pull_request"] is None, WORKFLOW["on"]["pull_request"]
+
+
+ZEROS = "0" * 40
+
+
+def _commit_scan(tmp_path: Path, back: int | None, fail_git_log: bool = False):
+    """The lint job's commit scan, run as GitHub runs a step (bash -e) for a pull request onto a scratch repository's
+    HEAD~back (a base never fetched where back is None), with a docker that records each call: the run, the range the
+    pull request brings, and each call's argv with what was piped to it, or None."""
+    repo, bin_dir, calls = tmp_path / "repo", tmp_path / "bin", tmp_path / "calls"
+    for folder in (repo, bin_dir, calls):
+        folder.mkdir()
+    _git(repo, "init", "-q")
+    for word in ("init", "first", "second", "third"):
+        _git(repo, "commit", "--allow-empty", "-q", "-m", word, "-m", f"the body of {word}")
+    (bin_dir / "docker").write_text(
+        '#!/bin/bash\nn=$(ls "$CALLS" | grep -c argv)\nprintf "%s\\n" "$@" > "$CALLS/$n.argv"\n'
+        'case " $* " in *" stdin "*) cat > "$CALLS/$n.stdin";; esac\n'
+    )
+    (bin_dir / "git").write_text(
+        f'#!/bin/bash\n[ "$1" = log ] && [ -n "$FAIL_LOG" ] && exit 3\nexec {shutil.which("git")} "$@"\n'
+    )
+    for tool in ("docker", "git"):
+        (bin_dir / tool).chmod(0o755)
+    base = ZEROS if back is None else _git(repo, "rev-parse", f"HEAD~{back}").strip()
+    (step,) = [step for step in JOBS["lint"]["steps"] if step.get("name") == "Secret scan (new commits)"]
+    env = {**GIT_ENV, "PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "CALLS": str(calls)}
+    env |= {"EVENT_NAME": "pull_request", "PR_BASE": base, "PR_HEAD": _git(repo, "rev-parse", "HEAD").strip()}
+    env |= {"GITLEAKS_IMAGE": "gitleaks-image", "FAIL_LOG": "1" if fail_git_log else ""}
+    run = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    made = []
+    for argv in sorted(calls.glob("*.argv"), key=lambda path: int(path.stem)):
+        piped = argv.with_suffix(".stdin")
+        made.append((argv.read_text().splitlines(), piped.read_text() if piped.exists() else None))
+    return run, _git(repo, "log", "--format=%H%n%B", f"{base}..HEAD") if back is not None else None, made
+
+
+def test_the_commit_scan_reads_the_messages_the_pull_request_brings_under_the_session_rules(tmp_path):
+    """gitleaks' git scan reads a commit's patch and never its message, so a Claude-Session trailer or a session's
+    link in a message passed it (2026-11-29, v8.30.0 on a lane). The step pipes the messages of the commits a pull
+    request or a push brings, each after its hash, to the pinned image's stdin, under every rule .gitleaks.toml holds
+    of its own (test_tracked_files.py)."""
+    run, brought, calls = _commit_scan(tmp_path, back=2)
+    assert run.returncode == 0, run.stdout + run.stderr
+    rules = sorted(rule["id"] for rule in tomllib.loads((REPO / ".gitleaks.toml").read_text())["rules"])
+    expected = ["gitleaks-image", "stdin", "--config", ".gitleaks.toml"]
+    expected += [word for rule in rules for word in ("--enable-rule", rule)]
+    expected += ["--redact", "--no-banner", "--exit-code", "1"]
+    assert [(argv[argv.index("gitleaks-image") :], stdin) for argv, stdin in calls if stdin is not None] == [
+        (expected, brought)
+    ]
+    assert "the body of second" in brought and "the body of first" not in brought
+
+
+def test_the_commit_scan_reads_no_message_where_it_reads_all_of_head_s_history(tmp_path):
+    """Where the base was never fetched, the patches are read over all of head's history, and main's own history
+    from before the session rules names sessions in 56 messages (review 155): no message is read then, and a notice
+    says so."""
+    run, _, calls = _commit_scan(tmp_path, back=None)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert [argv for argv, stdin in calls if stdin is not None or "stdin" in argv] == []
+    assert [argv[argv.index("gitleaks-image") + 1] for argv, _ in calls] == ["rev-list", "git"]
+    assert "::notice::No base in the clone: no commit message is scanned" in run.stdout
+
+
+def test_the_commit_scan_fails_when_git_cannot_read_the_messages(tmp_path):
+    run, _, _ = _commit_scan(tmp_path, back=2, fail_git_log=True)
+    assert run.returncode != 0, run.stdout
 
 
 @pytest.mark.parametrize("runs_on", ["macos-latest", "macos-latest-large", "macos-26-xlarge", "macos-26\n", "macos"])

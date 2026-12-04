@@ -523,6 +523,133 @@ def test_a_listener_hears_each_event_in_order_and_the_record_keeps_what_an_agent
     assert heard[-1][1].time <= record["ended"] <= time.time()
 
 
+def test_each_listener_hears_an_event_before_the_record_keeps_it_even_one_that_raises(made) -> None:
+    """The record keeps an event once every listener has heard it, a listener that raised among them: a reader that
+    finds a wait in the record finds its line in the text log already, so the offset an agent's call returns at a
+    deploy's wait is past the wait's own line, and the next `job(id, since)` never says the wait again (I3a: macOS's
+    runner read the record between its write and the log's)."""
+    seen: list[object] = []
+
+    def reading(event: jobs.Event) -> None:
+        seen.append(made.read()["waiting"])
+
+    def raising(event: jobs.Event) -> None:
+        raise RuntimeError("a view whose terminal has gone")
+
+    made.listen(reading)
+    made.listen(raising)
+    with pytest.raises(RuntimeError, match="terminal has gone"):
+        made.emit("waiting", "alpha", "Approve this machine", page="tailscale")
+    waiting = made.read()["waiting"]
+    assert seen == [None] and waiting == {
+        "page": "tailscale",
+        "machine": "alpha",
+        "text": "Approve this machine",
+        "since": waiting["since"],
+    }
+    with pytest.raises(RuntimeError, match="terminal has gone"):
+        made.emit("waiting", "alpha", "")
+    assert seen == [None, waiting] and made.read()["waiting"] is None
+
+
+class _CutAfterTheLast(list):
+    """The job's listeners, iterated as a list is, then a KeyboardInterrupt where the loop over them turns past the
+    last: the ladder's Abandoned, which a second Ctrl-C raises from its handler wherever the run's thread is."""
+
+    def __iter__(self) -> Iterator[jobs.Listener]:
+        yield from super().__iter__()
+        raise KeyboardInterrupt
+
+
+def test_an_end_at_once_between_the_listeners_and_the_record_still_leaves_the_event_in_the_record(
+    made, monkeypatch
+) -> None:
+    """An end at once raised once every listener has heard an event, before the record keeps it, still lets the record
+    keep it, and the run remembers the end it keeps: the end the listeners heard is the record's own, and the run's end
+    at once gives the machine no second (I3a: CI's ubuntu 3.14 lost a VM's end from the record under a second Ctrl-C,
+    test_aw_create.py's test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped)."""
+    heard: list[str] = []
+    made.emit("stage", "alpha", "provision")
+    monkeypatch.setattr(made, "_listeners", _CutAfterTheLast([lambda event: heard.append(event.text)]))
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert heard == ["stopped"]
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "provision", "why": "stopped"}
+    }
+    assert made.unended() == []
+
+
+def test_an_end_at_once_inside_the_record_s_write_leaves_the_machine_unended_for_the_run_s_end(
+    made, monkeypatch
+) -> None:
+    """An end at once raised while the record is written, which then keeps nothing of the event, leaves the run
+    remembering nothing of it either: the machine is still unended, so the run's end at once ends it in the record
+    (runs/attached.py's `_end`), and the record loses no machine's end (I3a)."""
+    made.emit("stage", "alpha", "provision")
+    written = jobs.store.replace
+
+    def cut(*args, **kwargs) -> None:
+        monkeypatch.setattr(jobs.store, "replace", written)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(jobs.store, "replace", cut)
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {}
+    assert made.unended() == ["alpha"]
+    made.emit("end", "alpha", "stopped at once", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "provision", "why": "stopped at once"}
+    }
+    assert made.unended() == []
+
+
+@pytest.mark.parametrize("raised", [RuntimeError("a view's error"), KeyboardInterrupt()], ids=["error", "Abandoned"])
+def test_a_listener_s_error_is_raised_from_the_record_s_own_where_the_record_s_write_fails_too(
+    made, monkeypatch, raised
+) -> None:
+    """A listener's error, the view's held second Ctrl-C (the ladder's Abandoned) among them, is the one emit raises
+    where the record's write then fails as well, the write's error its cause: neither is lost (I3a, review 144's
+    finding 1)."""
+
+    def raising(event: jobs.Event) -> None:
+        raise raised
+
+    def full(*args, **kwargs) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    made.emit("stage", "alpha", "provision")
+    made.listen(raising)
+    monkeypatch.setattr(jobs.store, "replace", full)
+    with pytest.raises(type(raised)) as caught:
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert caught.value is raised
+    assert isinstance(caught.value.__cause__, OSError) and caught.value.__cause__.errno == errno.ENOSPC
+
+
+def test_an_end_at_once_just_after_the_record_s_write_gives_the_machine_no_second_end(made, monkeypatch) -> None:
+    """An end at once raised once the record has kept a machine's end, before the run remembers it, leaves the machine
+    out of what the run's end at once ends: the record already holds its end, which a second (runs/attached.py's
+    UNENDED) would replace, so `aw job`, `logs` and an agent would read `cancelled` for a machine whose own end said
+    otherwise (I3a, review 144's finding 2)."""
+    made.emit("stage", "alpha", "provision")
+    written = jobs.store.replace
+
+    def cut(*args, **kwargs) -> None:
+        written(*args, **kwargs)
+        monkeypatch.setattr(jobs.store, "replace", written)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(jobs.store, "replace", cut)
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "deleted", outcome="succeeded")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "succeeded", "stage": "provision", "why": "deleted"}
+    }
+    assert made.unended() == []
+
+
 def test_a_string_with_escape_sequences_is_plain_in_the_record_and_to_a_listener(jobs_dir) -> None:
     job = _made(jobs_dir, command="aw deploy \x1b[31malpha\x1b[0m")
     try:

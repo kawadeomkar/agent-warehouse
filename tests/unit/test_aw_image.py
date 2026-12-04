@@ -30,6 +30,7 @@ from pathlib import Path
 import pytest
 import test_golden
 import yaml
+from aw_kit import searched_for
 from aw_machine import machine, target
 from harness import REPO
 
@@ -237,10 +238,18 @@ def test_the_image_s_variables_hold_no_machine_s_name(where, made) -> None:
     assert not set(document) & {name for role in ("vscode_server", "tailscale") for name in wiring.TABLE[role]}
 
 
-def test_a_setting_the_engine_cannot_serve_is_refused_for_an_image_too(where, made) -> None:
-    settings = _settings(where, "common_user_passwordless_sudo=false")
-    with pytest.raises(system.Refused, match="common_user_passwordless_sudo"):
-        image.variables(rundir.path_for(made, "image.json"), settings, secrets=())
+def test_an_image_builds_with_passwordless_sudo_off_and_holds_nothing_of_the_password(where, made) -> None:
+    """No image step reads common_user_passwordless_sudo (roles/common/tasks/image.yml leaves sudo to configure), so an
+    image is built with it false, whatever the vault holds, and each VM's configure serves it from vm_password; refusing
+    it kept nothing out of an image (review 137, F24.md 2, the coordinator's ruling of 2026-11-30)."""
+    password = Secret("f24-made-up-vm-password")
+    off, on = _settings(where, "common_user_passwordless_sudo=false"), _settings(where)
+    written = image.variables(rundir.path_for(made, "image.json"), off, secrets=(password,))
+    document = json.loads(written.read_text())
+    assert not {system.PASSWORDLESS, "common_user_password", "ansible_become_password"} & set(document)
+    assert searched_for([password], written) == []
+    assert image.key(off, secrets=(password,)) == image.key(on, secrets=(password,))
+    assert "sudo.yml" not in {path.name for path in image.files()}
 
 
 def test_two_builds_of_the_same_settings_give_the_same_key(where) -> None:

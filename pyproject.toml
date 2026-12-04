@@ -39,6 +39,9 @@ dev = [
     # (tests/unit/conftest.py).
     "pytest-xdist==3.8.0",
     "ruff==0.17.2",
+    # just lint types: the one type checker, over the new engine's code ([tool.pyrefly] below). Pinned exactly, since it
+    # releases often and a new release may find what the last did not.
+    "pyrefly==1.4.1",
     # The uv CI runs: .github/actions/setup installs the version uv.lock pins, so Dependabot
     # bumps it with everything else.
     "uv==0.13.5",
@@ -81,6 +84,118 @@ markers = [
   "xdist_group(name): run every test of the group on one xdist worker",
   "engine: a test of the new engine, every test of a file tests/unit/test_aw_*.py, which just test engine runs alone",
   "tree: a test of today's suite that reads the tree (tests/unit/conftest.py's TREE), which just test --short runs",
+]
+
+[tool.pyrefly]
+# just lint types: Pyrefly's strict preset over the new engine's code, at the floor's Python, a new file held from its
+# first commit (docs/architecture/toolchain.md).
+preset = "strict"
+python-version = "3.13"
+search-path = ["lib"]
+enabled-ignores = ["pyrefly"]
+use-ignore-files = false
+project-includes = [
+    "lib/claude_vm/schema",
+    "lib/claude_vm/cli",
+    "lib/claude_vm/engine",
+    "lib/claude_vm/pve",
+    "lib/claude_vm/ssh",
+    "lib/claude_vm/vendors",
+    "lib/claude_vm/runs",
+    "lib/claude_vm/fleet",
+    "lib/claude_vm/guest",
+    "lib/claude_vm/control",
+    "lib/claude_vm/secret.py",
+    "tools/aw",
+    "tools/aw-mcp",
+    "tools/comments",
+    # The modules the new engine reuses in place that pass the preset: a list that only grows.
+    "lib/claude_vm/store.py",
+]
+# The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
+# that makes it pass. tests/unit/test_aw_types.py holds it.
+project-excludes = [
+    "lib/claude_vm/cli/mcp_backend.py",
+    "lib/claude_vm/cli/mcp_runs.py",
+    "lib/claude_vm/cli/mcp_serve.py",
+    "lib/claude_vm/cli/parse.py",
+    "lib/claude_vm/cli/reference.py",
+    "lib/claude_vm/cli/status_inputs.py",
+    "lib/claude_vm/cli/status_pool.py",
+    "lib/claude_vm/engine/access.py",
+    "lib/claude_vm/engine/aliases.py",
+    "lib/claude_vm/engine/certificate.py",
+    "lib/claude_vm/engine/code.py",
+    "lib/claude_vm/engine/configure.py",
+    "lib/claude_vm/engine/create.py",
+    "lib/claude_vm/engine/deploy.py",
+    "lib/claude_vm/engine/destroy.py",
+    "lib/claude_vm/engine/fleet.py",
+    "lib/claude_vm/engine/golden.py",
+    "lib/claude_vm/engine/init.py",
+    "lib/claude_vm/engine/init_checks.py",
+    "lib/claude_vm/engine/release.py",
+    "lib/claude_vm/engine/routes.py",
+    "lib/claude_vm/engine/template.py",
+    "lib/claude_vm/fleet/files.py",
+    "lib/claude_vm/fleet/host_verb.py",
+    "lib/claude_vm/fleet/hosts.py",
+    "lib/claude_vm/fleet/opened.py",
+    "lib/claude_vm/fleet/overrides.py",
+    "lib/claude_vm/fleet/passthrough.py",
+    "lib/claude_vm/fleet/paths.py",
+    "lib/claude_vm/fleet/registry.py",
+    "lib/claude_vm/fleet/sealed.py",
+    "lib/claude_vm/fleet/settings_verb.py",
+    "lib/claude_vm/fleet/vault_verb.py",
+    "lib/claude_vm/fleet/vaultkey.py",
+    "lib/claude_vm/guest/ansible/callback_plugins/aw_events.py",
+    "lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py",
+    "lib/claude_vm/guest/events.py",
+    "lib/claude_vm/guest/export.py",
+    "lib/claude_vm/guest/helper/basic.py",
+    "lib/claude_vm/guest/helper/clones.py",
+    "lib/claude_vm/guest/helper/export.py",
+    "lib/claude_vm/guest/helper/main.py",
+    "lib/claude_vm/guest/image.py",
+    "lib/claude_vm/guest/keys.py",
+    "lib/claude_vm/guest/layer1.py",
+    "lib/claude_vm/guest/layer2/claude_install.py",
+    "lib/claude_vm/guest/layer2/claude_settings.py",
+    "lib/claude_vm/guest/layer2/clones.py",
+    "lib/claude_vm/guest/layer2/remote_control.py",
+    "lib/claude_vm/guest/layer2/tailscale.py",
+    "lib/claude_vm/guest/remote.py",
+    "lib/claude_vm/guest/signin/tailscale.py",
+    "lib/claude_vm/guest/states.py",
+    "lib/claude_vm/guest/system.py",
+    "lib/claude_vm/guest/variables.py",
+    "lib/claude_vm/guest/wiring.py",
+    "lib/claude_vm/pve/answers.py",
+    "lib/claude_vm/pve/client.py",
+    "lib/claude_vm/pve/commands.py",
+    "lib/claude_vm/pve/pin.py",
+    "lib/claude_vm/pve/record.py",
+    "lib/claude_vm/pve/template.py",
+    "lib/claude_vm/runs/__init__.py",
+    "lib/claude_vm/runs/ask.py",
+    "lib/claude_vm/runs/attached.py",
+    "lib/claude_vm/runs/children.py",
+    "lib/claude_vm/runs/detached.py",
+    "lib/claude_vm/runs/job.py",
+    "lib/claude_vm/runs/live.py",
+    "lib/claude_vm/runs/locks.py",
+    "lib/claude_vm/runs/model.py",
+    "lib/claude_vm/runs/prune.py",
+    "lib/claude_vm/runs/stop.py",
+    "lib/claude_vm/runs/view.py",
+    "lib/claude_vm/schema/check.py",
+    "lib/claude_vm/schema/printer.py",
+    "lib/claude_vm/secret.py",
+    "lib/claude_vm/ssh/connections.py",
+    "lib/claude_vm/ssh/runner.py",
+    "lib/claude_vm/vendors/proxy.py",
+    "lib/claude_vm/vendors/transport.py",
 ]
 
 [tool.ruff]

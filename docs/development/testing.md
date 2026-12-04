@@ -5,8 +5,8 @@ What the suite runs, and how to run it. How it is built - the harness, each scen
 [CONTRIBUTING.md](https://github.com/kawadeomkar/agent-warehouse/blob/main/CONTRIBUTING.md).
 
 ```bash
-just lint                     # every linter: the lock, yamllint, ansible-lint (production), ruff, tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
-just lint syntax              # one of them: lock, yaml, ansible, python, comments, just, syntax or hooks
+just lint                     # every linter: the lock, yamllint, ansible-lint (production), ruff, pyrefly, tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
+just lint syntax              # one of them: lock, yaml, ansible, python, types, comments, just, syntax or hooks
 just test                     # just lint, then everything below but the last two: the local quality gate
 just test unit                # pytest over tests/unit/, a worker per CPU (plain pytest: one test at a time), no network
 just test unit --shard 2/6    # one of six shards of those, as CI splits them: the tests that share a run together
@@ -91,6 +91,33 @@ Not covered by Molecule: the npm install method for Claude Code, reinstalling on
 and `common_user_passwordless_sudo: false`. `just vagrant` exercises `configure.yml` on a real VM
 including the Docker service; qemu-guest-agent stays stopped there, since VirtualBox gives the VM no
 port for it.
+
+## The trials of the runs layer
+
+`tests/unit/test_aw_trials.py` tries the new engine's runs layer as it is built, with real children, and writes what
+it saw: it is how experiments 37, 39 and 40 are run on the code, not a check of it. Each test is marked `trial`, and
+`tests/unit/conftest.py` leaves every one out of a run unless `--trials` names a folder for their findings, so
+`just test unit`, `just test engine` and CI's gate never run one. Run them on a test machine, never on your own:
+
+    tools/env-run pytest tests/unit/test_aw_trials.py --trials <folder> -n auto --dist loadgroup
+
+Each trial starts a run as a verb does (`runs.run`), in a child process, with real children under it: an
+`ansible-playbook` started by layer 1 in a session of its own, its events on a pipe, its play a task that sleeps over
+the test-only local connection; and, against an `sshd` the test starts as your account on a free loopback port, with
+keys and a configuration in the test's own folder, a real `ssh` command, a held child and a forward. The trials of how
+a run ends (T-1) stop it with Ctrl-C once and twice, a closed pseudo-terminal, SIGTERM and SIGKILL, and read the
+process table 1, 30 and 36 seconds after; the trials of an Ansible child whose run is gone (T-3) kill the run under
+its play and watch what the play and its task's worker do; the trials of the locks (T-8) take C6's kernel locks from
+several processes at once. Each writes one JSON file into the folder, named after the test, before it asserts
+anything, so that a trial that fails still says what it found. The sshd's sessions run your login shell, but with the
+sshd's folder for their home (`SetEnv HOME`), so that the rc files the shell reads are that folder's, never yours,
+and each command starts with a `cd` there; the ssh that reaches it is given the options the product gives a
+machine's (`tests/unit/test_aw_ssh_runner.py` holds that in the gate). A remote command whose `ssh` has ended goes on,
+handed to init and out of the sshd's tree: the trials find each such far end by its session's environment, whose
+`SSH_CONNECTION` names the sshd's port and whose `HOME` is its folder, write what they found, and end it after the
+test, then fail where anything is still working in that folder. They need `ssh`, `ssh-keygen` and `sshd` in the system's folders, and skip where those are missing;
+they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the job `trials`
+([§12](../architecture/ci.md)), and keeps the folder as an artifact.
 
 ## Continuous integration
 

@@ -210,9 +210,14 @@ def _vault(asked: Asked, root: Path, environ: Mapping[str, str]) -> None:
     try:
         home = paths.home(root, env)
         values = overrides.resolve(home, None, environ=env)
-        vaultkey.open(
-            home, key_file=values["vault_key_file"].value, key_command=values["vault_key_command"].value, environ=env
-        )
+        key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
+        if (
+            not isinstance(key_file, str)
+            or not isinstance(key_command, (list, tuple))
+            or not all(isinstance(word, str) for word in key_command)
+        ):
+            raise overrides.Refused("vault_key_file takes a path and vault_key_command a list of words")
+        vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
     except (sealed.Refused, overrides.Refused, paths.Refused) as refused:
         why = str(refused).removeprefix("error: ")
         named = ""

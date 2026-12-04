@@ -69,10 +69,11 @@ def build_steps() -> Steps:
 
 
 def _document(settings: Mapping[str, Value]) -> dict[str, object]:
-    """The image mode's play variables: role_variables of PARTS, less every one made from a machine's name."""
+    """The image mode's play variables: role_variables of PARTS, less every one made from a machine's name and
+    passwordless sudo, which no image step reads and each machine's configure serves."""
     made = wiring.role_variables(settings, UNNAMED, PARTS)
     named = {name for part in PARTS for name, source in wiring.TABLE[part].items() if source.kind == wiring.MACHINE}
-    return {name: value for name, value in made.items() if name not in named}
+    return {name: value for name, value in made.items() if name not in named | {system.PASSWORDLESS}}
 
 
 def option_names(role: str, repo: Path = REPO) -> tuple[str, ...]:

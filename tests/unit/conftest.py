@@ -25,8 +25,9 @@ from ansible.module_utils.testing import patch_module_args
 from claude_vm.fleet import paths
 
 ROOT = Path(__file__).resolve().parents[2]
-# The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py).
-pytest_plugins = ("aw_kit",)
+# The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py), and the oracle that
+# holds the Proxmox client's requests to Proxmox VE 9.2's schema where its extract is made (tests/unit/pve_schema.py).
+pytest_plugins = ("aw_kit", "pve_schema")
 # The new engine's tests: every test of a file named so, which `just test engine` runs alone (-m engine).
 ENGINE_FILES = "test_aw_"
 # The tests of today's suite that read the tree, whose result a new file or a changed page can change, marked `tree`:
@@ -201,6 +202,7 @@ def watch_the_developers_folders(config, environ, root: Path = ROOT) -> None:
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "trial: a trial of the runs layer with real children, run only with --trials")
     # A kill or a hangup ends this process as Ctrl-C would, in the controller and in every worker: the test running
     # gets a KeyboardInterrupt, its run and everything under it ended by the harness on the way out, where the default
     # ended the process at once and left them (tests/unit/interrupts.py).
@@ -371,6 +373,9 @@ def pytest_addoption(parser):
     # Registered only when this conftest is an initial one: `pytest tests/unit`, as just test unit runs it.
     # A bare `pytest --shard` is refused as an unknown option, never run as the whole suite.
     parser.addoption("--shard", metavar="I/N", help="run only the I-th of N shards, each group of tests whole")
+    # The trials of the runs layer, marked `trial`, are left out of every run but one given a folder for their findings
+    # (tests/unit/test_aw_trials.py; docs/development/testing.md).
+    parser.addoption("--trials", metavar="FOLDER", help="run the tests marked trial too, their findings written here")
 
 
 @functools.cache
@@ -423,8 +428,14 @@ def pytest_collection_modifyitems(config, items):
     join nothing. Only this project's fixtures count: pytest's own tmp_path rests on a session-scoped one, made per
     worker anyway. First, so that xdist's own hook, which turns the marks into groups, sees them, and pytest's own,
     which selects by -m, sees the new engine's tests marked `engine` (every test of a file ENGINE_FILES names) and the
-    tests of today's that read the tree marked `tree` (TREE).
+    tests of today's that read the tree marked `tree` (TREE). Before all of it, the tests marked `trial` are left out
+    (deselected), but where --trials names a folder for their findings: no shard, no -m and no gate runs one.
     """
+    if not config.getoption("--trials", None):
+        trials = [item for item in items if item.get_closest_marker("trial") is not None]
+        if trials:
+            config.hook.pytest_deselected(items=trials)
+            items[:] = [item for item in items if item.get_closest_marker("trial") is None]
     for item in items:
         if item.path.name.startswith(ENGINE_FILES):
             item.add_marker(pytest.mark.engine)

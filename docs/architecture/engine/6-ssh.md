@@ -125,6 +125,33 @@ plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, 
 MiB, 45 s, 20 s to say anything, 64 KiB of standard error, and four of the longest lines in all. A call cancelled by its
 run ends its child's group too.
 
+- **A group is signalled again at its `ssh`'s end.** On macOS a child forked while its group's signal goes out may miss
+  it (Linux's `fork` checks for such a signal on its way to the parent and starts over), so a call cancelled while `ssh`
+  forks its `ProxyCommand` could leave that child running, as the test's stand-in seemed to leave its own now and then
+  on CI's macOS runner. Wherever the runner ends an `ssh` - a breach, a cancel, a held child's deadline, its cut or its
+  `end()` - and a signal ended it, it sends its group `SIGKILL` once more, once for each `ssh` (a held child's ends
+  share one wait, `Held._ending`): by the `ssh`'s exit every child it forked is in the group. An `ssh` that ended by
+  itself, or one reaped earlier than the runner waits, is not signalled again; the cases named `..._signal_missed_...`
+  in `test_aw_ssh_runner.py` hold each end. The second signal never goes to an id that may be another group's. Where the
+  runner has just sent `SIGKILL`, it goes before the reap: the runner looks for the `ssh`'s exit before asyncio reaps it
+  (`_caught`: `os.waitid` with `WNOHANG | WNOWAIT`, every millisecond for `UNREAPED_GRACE`, 0.2 s) and signals the group
+  then, since an exited `ssh` not yet reaped keeps its pid, and so the group's id, from any new process. It holds the
+  loop meanwhile, since asyncio reaps in a callback of the loop's that an `await` would let run first. It looks only
+  where asyncio reaps on the loop's own thread, as its pidfd watcher does (Linux) and 3.14's threaded one (macOS: it
+  waits with `WNOWAIT` and reaps in the loop): there the look and the signal run in one step of the loop, the only
+  reaper, so there is no gap between them in which the `ssh` could be reaped. Python 3.13's threaded watcher (macOS)
+  reaps with a blocking `waitpid` on a thread of its own once that thread is scheduled after the exit, so a look there
+  could find the `ssh` either way, and where it found it exited the thread could reap between the look and the signal:
+  there `_caught` does not look, and the second signal always goes after the reap, under the two checks below. Elsewhere
+  (`end()`'s `SIGTERM`, which an `ssh` need not end on at once, an `ssh` not seen to exit within the grace or reaped
+  first, a Python with no `os.waitid`) it goes after the reap, and only where no process has its pid (`os.kill(pid, 0)`)
+  and the group still has a member (`os.killpg(pid, 0)`), a child of the call's that keeps the id from any new process.
+  What is left there: the group empties between the check and the signal and a new group takes the id in those
+  microseconds, or a new group took the id after the reap and its leader has already died. The first signal looks too
+  (`_kill`): Python 3.13 sets the return code a turn of the loop after the reap, later on macOS, so the group is
+  signalled only while the return code is unset and `os.waitid`'s look does not find the `ssh` reaped. On Linux, where
+  the loop reaps, that is exact; on macOS under 3.13 the watcher's thread may reap between the look and the signal, in
+  microseconds.
 - **255 is `ssh`'s or the command's own, and cannot tell which.** `ssh` exits 255 where it could not reach the machine
   or lost it, and also where the command on the machine exited 255 or was ended by a signal, which `ssh` has no status
   to pass on for. `Unreachable` keeps the lines the command printed, and no more: a command that ran and printed nothing

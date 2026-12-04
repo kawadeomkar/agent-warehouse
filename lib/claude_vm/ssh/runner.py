@@ -73,6 +73,8 @@ import os
 import re
 import shlex
 import signal
+import sys
+import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -797,6 +799,7 @@ CHUNK = 64 * 1024
 END_GRACE = 2.0
 # How long what a child said on its standard error is waited for once it has ended.
 SAID_GRACE = 1.0
+UNREAPED_GRACE = 0.2  # §16.6
 
 
 Input = bytes | str | Secret | Sequence[bytes | str | Secret] | None
@@ -827,12 +830,70 @@ def _bytes(given: Input) -> bytes:
 
 
 def _kill(process: Process, signum: int = signal.SIGKILL) -> None:
-    """process's group signalled, while process has not been reaped: the group is its own (children.GROUP), and its pid
-    is no other process's until it is."""
+    """process's group signalled, while process has not been reaped (its returncode unset, and os.waitid's look not
+    finding it reaped where there is one): the group is its own (children.GROUP), and its pid is no other process's
+    until it is (§16.6)."""
     if process.returncode is not None:
         return
+    try:
+        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return
+    except AttributeError:
+        pass
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signum)
+
+
+def _caught(process: Process) -> bool:
+    """Whether process exits within UNREAPED_GRACE and is found not yet reaped, its pid and so its group's id no new
+    process's: its group then sent SIGKILL once more where a signal ended it. Never on macOS under Python 3.13, whose
+    child watcher reaps on a thread of its own (§16.6)."""
+    if sys.platform == "darwin" and sys.version_info < (3, 14):
+        return False
+    try:
+        waitid = os.waitid
+    except AttributeError:
+        return False
+    until = time.monotonic() + UNREAPED_GRACE
+    while process.returncode is None:
+        try:
+            exited = waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:
+            return False
+        if exited is not None:
+            if exited.si_code != os.CLD_EXITED:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            return True
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.001)
+    return False
+
+
+async def _reaped(process: Process, caught: bool | None = None) -> None:
+    """process waited for, its group sent SIGKILL once more where a signal ended it: before its reap where _caught
+    finds it so (caught, or looked for now where None), else once it is reaped, only where no process has its pid and
+    the group still has a member, a child that missed the group's signal (§16.6)."""
+    if process.returncode is None:
+        if caught is None:
+            caught = _caught(process)
+        await process.wait()
+        if not caught and process.returncode < 0 and not _alive(process.pid) and _alive(process.pid, group=True):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+def _alive(pid: int, *, group: bool = False) -> bool:
+    """Whether a process has pid, or with group a process is in the group pid: one of another account's counts."""
+    try:
+        (os.killpg if group else os.kill)(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 async def _within(awaitable, seconds: float):
@@ -1026,13 +1087,13 @@ async def _ran(
             except TimeoutError:
                 timed_out = True
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         said = await _collected(saying)
         return _result(process, output, said, timed_out=timed_out, silent=silent)
     finally:
         # However the call ends - a breach, its caller cancelled, started raising - nothing of it is left running.
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         pending = [task for task in (sending, saying) if task is not None and not task.done()]
         for task in pending:
             task.cancel()
@@ -1056,12 +1117,23 @@ class Held:
         self._output = _Output(process.stdout, limits)
         self._saying = asyncio.ensure_future(_said(process.stderr, limits.said))
         self._timed_out = False
+        self._reaping = None
         self._timer = None if deadline is None else loop.call_later(deadline, self._expire)
 
     def _expire(self) -> None:
         if self.process.returncode is None:
             self._timed_out = True
             _kill(self.process)
+            self._ending()
+
+    def _ending(self, killed: bool = True):
+        """The one task that waits for the child's reap and sends its group the second signal (_reaped), made at the
+        first end that asks for it; killed, the child sent SIGKILL just now, is looked for before its reap (_caught)."""
+        import asyncio
+
+        if self._reaping is None:
+            self._reaping = asyncio.ensure_future(_reaped(self.process, killed and _caught(self.process)))
+        return self._reaping
 
     async def send(self, line: str | Secret) -> None:
         """One line written to the child's standard input, a Secret's value revealed only there; Ended where the child
@@ -1113,6 +1185,7 @@ class Held:
             yield line
         if self._output.cut is not None:
             _kill(self.process)
+            await self._ending()
 
     async def close(self) -> None:
         """The child's standard input closed: it reads its end."""
@@ -1129,18 +1202,21 @@ class Held:
 
         if self._timer is not None:
             self._timer.cancel()
-        if self.process.returncode is None:
+        if self.process.returncode is None and self._reaping is None:
             _kill(self.process, signal.SIGTERM)
             try:
-                await asyncio.wait_for(self.process.wait(), END_GRACE)
+                await asyncio.wait_for(asyncio.shield(self._ending(killed=False)), END_GRACE)
             except TimeoutError:
                 _kill(self.process)
-                await self.process.wait()
+        if self._reaping is not None:
+            await self._reaping
 
     async def result(self) -> Result:
         """How the child ended, once it has: what is left of its output read under the same limits, then its status."""
         async for _ in self.lines():
             pass
+        if self._reaping is not None:
+            await self._reaping
         await self.process.wait()
         if self._timer is not None:
             self._timer.cancel()
@@ -1171,7 +1247,7 @@ async def _held(
         return Held(process, limits, deadline)
     except BaseException:
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         raise
 
 

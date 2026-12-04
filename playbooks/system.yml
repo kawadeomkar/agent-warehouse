@@ -82,7 +82,8 @@
     # and its roles' are not among them: tests/unit/test_aw_layer1_ratchet.py holds every file the play reaches to
     # setting none. Before anything connects: the check runs here, and reads the inventory back from its own source,
     # ansible_inventory_sources (layer 1 gives one), which no source of a host's variables outranks, never by
-    # inventory_file, a host's variable that a file beside the play could point at a forged copy.
+    # inventory_file, a host's variable that a file beside the play could point at a forged copy. A variable the
+    # inventory names as the run's lookup of the become password (layer1.py's ASKED) is held to the lookup's answer.
     - name: Refuse a connection that is not the one the engine wrote
       vars:
         system_inventory: >-
@@ -90,11 +91,17 @@
         system_written: >-
           {{ system_inventory[inventory_hostname] | dict2items | selectattr('key', 'in', system_connection_variables)
              | list }}
+        system_asked: "{% raw %}{{ lookup('aw_secret', 'become') }}{% endraw %}"
+        system_asked_by: "{{ system_written | selectattr('value', 'equalto', system_asked) | map(attribute='key') | list }}"
+        system_answered: "{{ lookup('aw_secret', 'become') if system_asked_by else '' }}"
+        system_expected: >-
+          {{ system_written | rejectattr('key', 'in', system_asked_by) | list
+          + (dict(system_asked_by | zip([system_answered] * system_asked_by | length)) | dict2items) }}
         system_set: "{{ system_connection_variables | select('in', hostvars[inventory_hostname]) | list }}"
         system_in_effect: >-
           {{ dict(system_set | zip(system_set | map('extract', hostvars[inventory_hostname]))) | dict2items }}
         system_not_written: >-
-          {{ system_in_effect | symmetric_difference(system_written) | map(attribute='key') | unique | sort | list }}
+          {{ system_in_effect | symmetric_difference(system_expected) | map(attribute='key') | unique | sort | list }}
       ansible.builtin.assert:
         that: system_not_written | length == 0
         fail_msg: >-

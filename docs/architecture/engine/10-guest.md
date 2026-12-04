@@ -176,7 +176,9 @@ collection: the product's own (the callback's, and the engine's filter folder,
 `lib/claude_vm/guest/ansible/filter_plugins/`, whose one adapter, `aw_filters.py`, gives `plain_text` and
 `sshd_match_spec`, the two the roles call, each the core's function of its name - never today's `filter_plugins/`, whose
 filters run on this computer as a play calls them, `proxmox_trust_holds` opening a connection to the address it is
-given; a role that calls another filter adds it to the adapter) and, for every other kind and for the collections, an
+given; a role that calls another filter adds it to the adapter, and the engine's lookup folder,
+`lib/claude_vm/guest/ansible/lookup_plugins/`, whose one lookup, `aw_secret`, asks the run for a secret, below) and, for
+every other kind and for the collections, an
 empty folder of the run's directory, Python's path not scanned for collections, so that nothing under the caller's home
 or `/usr/share/ansible` is searched (a vars plugin in `~/.ansible/plugins/vars` runs without being enabled): every
 module the system play's roles call is `ansible.builtin`'s (the ratchet, below), so the play needs no Galaxy
@@ -221,6 +223,26 @@ Ansible's own ssh connection gave the stand-in `ssh` held by this computer's `ss
 them, a key alone among them, and scans that the argument list never holds `key=value` after `-e` and that no product
 code passes the test-only connection or its folder of collections.
 
+**The one secret that can reach a play** is the become password of a machine whose `sudo` asks: the VMs' password,
+D7's `vm_password`, which configure hands `layer1.run` as `become` wherever the vault holds one, as today's
+`group_vars/all` sets `ansible_become_password` whatever `common_user_passwordless_sudo` says. It is one line, not
+empty, or refused before anything is written, and joins the run's redaction list before the child starts. The child is
+given no value of it: its inventory names `ansible_become_password` and `common_user_password` each as the lookup
+`{{ lookup('aw_secret', 'become') }}` (`layer1.ASKED`), never in the variables file, which takes neither name. While
+the child runs, the run listens on a Unix socket of its own directory, `aw-secrets-<random>.sock` (0600, in the
+directory's 0700), named to the child by `AGENT_WAREHOUSE_SECRETS`; the lookup sends the name, one line of JSON, and the
+run answers one line of JSON, the value of the name it declared for that child, `become`, and of no other, and only to
+a peer of its own user (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS); the lookup returns it unsafe, so that it is
+never a template. The socket is gone however the call ends. So today's `roles/common/tasks/sudo.yml` meets the two
+variables it compares and hashes as they stand. A task that prints it says the run's mark, or `$REDACTED$`, which
+ansible-core 2.22 puts for a become password it was handed. Ansible's own `--become-password-file` was tried first and
+fails on 2.22.0: its path is resolved, `/dev/fd/<n>` of a pipe becomes `/proc/<pid>/fd/pipe:[...]`, which is not found,
+and it hands no task the password as a variable. `tests/unit/test_aw_layer1_become.py` holds it: on a stand-in whose
+`sudo` asks, root reached by the password read once, the tasks given it under both names, and it in no file of the run,
+event, the run's own text log, word or variable of the child, in any form the run strikes (plain, JSON's, `repr`'s);
+a task's print of it struck; the system play's check passing the lookup and refusing a password set over it; the
+socket's answers, its mode and its peer's user; and each refusal.
+
 **The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
 today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
@@ -230,14 +252,15 @@ Its first task is today's check of the options in effect (`playbooks/tasks/host_
 of the connection - every variable of Ansible's ssh connection and of `sudo`, the connection's name, the interpreter and
 become's own, held to ansible-core's own documentation - is the inventory's the engine wrote, as written, or set
 nowhere, the inventory read back by its own source, `ansible_inventory_sources`, which no source of a host's variables
-outranks, never by `inventory_file`, a host's variable that a file beside the play could point at a forged copy. It is
+outranks, never by `inventory_file`, a host's variable that a file beside the play could point at a forged copy; one the
+inventory names as the run's lookup is held to the lookup's answer. It is
 read as the host's own variables are, so that an extra variable, a variables file beside the play or a
 vars plugin that would loosen the host key's checking or replace the program fails it by name before anything
 connects; the play's own vars and its roles' are none of those, and the ratchet holds every file the play reaches to
 setting no `ansible_` variable. `system.variables(path, document, secrets=...)` writes the play's variables through
 `variables.write` alone, given `system.NAMES` (guest/wiring.py's `NAMES`) as the names the play takes, after refusing by
-its name a setting the engine cannot serve yet: `common_user_passwordless_sudo` other than true, which needs a become
-password that no play is handed before F24.
+its name a setting the run cannot serve: `common_user_passwordless_sudo` other than a boolean, or false where the run
+holds no password to become root with (`become=`, the vault's `vm_password`).
 
 Layer 1 is held to state modules, and reaches nothing of this computer: `tests/unit/test_aw_layer1_ratchet.py` holds
 what the play reaches through a walk of its own that reads what Ansible reads. It follows the play's pre-tasks, tasks,
@@ -388,13 +411,14 @@ and `dev_tools_user` are `vm_user`'s value, `common_user_ssh_public_keys` `vm_ss
 name those rows'); the machine's name (`common_hostname`, whose role default reads `inventory_hostname`, the identity in
 layer 1's inventory); or the role's own option of the same name, passed through (`passthrough.py`), handed only where
 the settings hold it, so that set nowhere the role's own default applies, those worked out from the machine's facts
-among them. `INTERNALS` gives `common_user_password` the empty string, with its reason: it matters only with
-passwordless sudo off, which `system.variables` refuses until F24 hands the password to Ansible's own become-password
-file on a pipe, so no secret is ever in the file. A name of the settings that is a variable made here and no row of its
+among them. `INTERNALS` names `common_user_password`, with its reason: it is the VMs' password, which layer 1 hands the
+play by the run's lookup in the inventory (above), so it is never in the file, and the role's default, empty, stands
+where the vault holds none. A name of the settings that is a variable made here and no row of its
 own name - `common_user`, `common_hostname`, `common_user_password` - is refused by name, as `--set` and the fleet's
 file refuse `common_user_password` as the vault's; so are a part that is none of the play's, a target that is no VM name
 and a profile's name that is no setting or option of the table. Every value is a copy. `NAMES` is every name of `PLAY`,
-`TABLE` and `INTERNALS`, the names the play's variables may hold, and with every option set the function makes each of
+and `TABLE`, never an internal, the names the play's variables may hold, and with every option set the
+function makes each of
 them. `tests/unit/test_aw_guest_wiring.py` holds the table to the roles' specs, every variable in it or among the
 internals once; each setting to the row today's wiring reaches the variable from, both ways; each option to
 `passthrough.py`'s, both ways; `NAMES` to the table, every name the function makes among them and taken by the writer
@@ -420,10 +444,18 @@ given `--diff`, never for a task's own `diff: true` alone and never for a censor
 an event of its own (`fault`, the hook and the error's type), never Ansible's warning alone, under which a result would
 vanish in a run that exits 0. A result's message, its item and its output are written as the values they are, a
 mapping or a list as one, never as JSON text inside a string, whose escaping would hide a secret holding a quote, a
-backslash, a line break or a character outside ASCII from the strike by its exact text. Every string, a mapping's keys
-among them, passes through one function, `masked`, the identity until ansible-core 2.22's `mask_secrets()` goes there
-(F5a); a string past 256 KiB keeps its end from a line break, never a part of a line. A pipe whose reader has gone ends
-the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
+backslash, a line break or a character outside ASCII from the strike by its exact text. Every string Ansible handed
+over, a mapping's keys among them, passes through one function, `masked`: ansible-core's `mask_secrets()`, which puts `$REDACTED$` for each
+secret Ansible itself registered, as a substring with no word's boundary, wherever it is (a play's or a task's name, a
+message, an exception), before the pipe and beside the run's own strike by value. Ansible registers a value given
+`register_secret` (a lookup that marks its value secret calls it) and each value a module's `no_log` argument
+received, and not a become password it is given as a variable alone; layer 1's child is given no vault password, so no
+value of a vaulted file, a secret or not, is registered there. The callback's own words (an event's kind, the
+recap's count names, a fault's fields) are never masked, so a registered value as short as a letter leaves every event
+readable and the recap's counts whole. Where the masking fails, the string is written as `$REDACTED$` alone, and the
+failure is said once, a `fault` of the hook `mask_secrets` the reader says as its own sentence, never as a run with no
+recap. A string past 256 KiB keeps its end from a line break, after the masking, never a part of a line. A
+pipe whose reader has gone ends the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
 run's process, a line at most 4 MiB, and hands each event, as it comes, to the job's `emit` ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) as a `step` event of
 the machine, keyed by its identity, the one key of a machine in every event of a run, as `job.json`'s `machines` and a
 machine's `end` have it, with the name a person chose beside it (`name`) for what is drawn: its text the task's or the
@@ -451,7 +483,12 @@ loop's item, absent from the pipe, from `emit` and from the log, where the same 
 secret of the redaction list printed by tasks, in a task's name, an output, an item and split by an escape sequence,
 absent from every event, the log and the record; a secret holding a quote, a backslash, a line break and characters
 outside ASCII in a `debug` and a `fail` whose message is a mapping or a list and in a loop over mappings, absent in every
-form, raw and escaped; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
+form, raw and escaped; a value Ansible holds secret (given `register_secret`, a module's `no_log` argument, a become
+password a lookup marked secret), in no redaction list, in a play's and a task's name, a message and an exception,
+masked on the pipe as the child wrote it, in `emit`'s events and in the run's own text log, and a failed `no_log` task
+quoting it with no exception written; `masked` the locked ansible-core's `mask_secrets()`; a masking that fails
+writing the mask, said once, the kinds and the recap whole; a value as short as `e` registered, every event heard and
+the recap's counts read right; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
 and its end keyed by the one identity the record names; a control sequence reaching the log as plain text; the diff's
 two rules; the pipe closed by its reader before and in the play; a listener's failure; and the reader's own rules on
 lines of its own.
@@ -704,8 +741,12 @@ one way Claude Code is installed. Nothing else is in an image: not the VPN (Tail
 editors' needs (`vscode_server`'s role runs under its own), not a login, a `ciuser` or anything read from one machine.
 Its play variables are written by `image.variables(path, settings, secrets=...)`: `wiring.role_variables` of the two
 roles, made with a fixed name in place of a machine's and every variable made from that name left out, so the variables
-file holds no machine's name, through `system.variables`, whose refusals hold. `generalize(job, target, ...)` makes the
-machine one of no one by today's scrub, `playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
+file holds no machine's name, through `system.variables`, whose refusals hold. It holds no
+`common_user_passwordless_sudo` either: no image step reads it (`roles/common/tasks/image.yml` leaves sudo to
+configure) and it is no image option, so an image is built with it false as with it true, to the same key and with
+nothing of the password, and each clone's configure serves it with the vault's `vm_password`.
+`generalize(job, target, ...)` makes the machine one of no one by today's scrub,
+`playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
 temporary directory by a play of its own, `playbooks/generalize.yml`, run through `layer1.run` once the steps have run,
 so that the image play's handlers have run before the host keys go: its variables are the account whose home it scrubs
 (`vm_user`, the route's account) and, where the caller says the machine is a container (`container=True`, the system

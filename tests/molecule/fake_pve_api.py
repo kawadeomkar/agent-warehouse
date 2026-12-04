@@ -41,9 +41,10 @@ exercised; a fixture that is not about that wait answers from the first with
 PUT /api2/json/fake/agent-ready-after?polls=0. What a VM's agent reports of its
 network cards is the VM's to choose: PUT /api2/json/fake/agent-answer?vmid=
 &result=<JSON> plants it, in place of the usual lo, docker0 and eth0. A VM whose
-configuration turns no guest agent on (no agent, or agent=0) has every agent
-call refused first with NO_AGENT, as Proxmox refuses it before it asks whether
-the VM runs; every VM the fake makes takes the template's.
+configuration has no agent key has every agent call refused first with NO_AGENT,
+as Proxmox refuses it before it asks whether the VM runs; one whose agent is
+off (agent=0) is refused as stopped, or running as an agent that does not answer
+(AGENT_NOT_RUNNING); every VM the fake makes takes the template's.
 
 GET /access/permissions answers each token's privileges by path, as Proxmox
 does - the privilege's name as the key, 1 or 0 its propagate flag - from a
@@ -79,7 +80,8 @@ the same way. A pool a guest is a member of exists too, made or not, as it did
 before these routes. A refusal is a 500 with Proxmox's sentence, after the
 label Proxmox gives it ("update pools failed: VM 9010 is already a pool
 member"). One difference, on purpose: the fake keeps a guest's pool on the
-guest, so it refuses a VMID it holds no guest for, which Proxmox would take.
+guest, so it refuses a VMID it holds no guest for, which Proxmox's source would
+take (experiment 6 put no such VMID in a pool).
 
 Users, roles, ACL entries and tokens are made as pve-access-control's API2
 modules make them: POST /access/users (userid, expire), POST /access/roles
@@ -105,10 +107,14 @@ leaves it NoAccess alone; a token with privsep=0 holds its user's privileges,
 one with privsep=1 its own entries' cut to what its user holds, propagating
 where both do. The roles Proxmox has from the start are there: NoAccess, with
 no privileges, and those of the stand-in pveum beside this file
-(fake_pve_cli.py: PVEAuditor), none of which can be made again; a role takes
-only the privileges Proxmox VE 9 defines, as that stand-in knows them. A clone
-a made token sends into a pool that does not exist is refused, as
-check_pool_exist refuses it.
+(fake_pve_cli.py: PVEAuditor) and Administrator, none of which can be made
+again, nor one whose ID starts with PVE; a role takes only the privileges
+Proxmox VE 9.2 defines, the 47 that stand-in knows. A clone a made token sends
+into a pool that does not exist is refused, with the bare 403 the host said
+before check_pool_exist; a made token is refused every call on tokens, its own
+included; and its GET /access/permissions for another userid, its own user's
+included, is the 403 on /access. A deleted VM's ACL entries go with it, and an
+ACL entry's path Proxmox does not know is the schema's 400.
 
 Everything else a made token asks is answered as a today's token's is, nothing
 refused for lack of a privilege, until a fixture turns enforcement on with PUT
@@ -127,30 +133,46 @@ SDN.Audit; a clone's VM.Allocate, on the pool it names or on its new VM's path),
 any of them held lets it through. A configuration's write is held key by key:
 each key it sends or deletes to the privilege of the row that covers it, a key
 sent with an empty value too, as Proxmox checks every key of the form, and a
-key no row covers is refused. A task's owner needs nothing to read it; a listing
-(/cluster/resources, a node's storages and bridges, the pools: LISTINGS) shows
-each entry only where the token holds what its row names on it, and a node's
+key no row covers is refused; before any key, the write is held to its declared
+check, any of CONFIG_ANY on its VM, as Proxmox makes it before NO_OPTIONS. A
+clone that names no storage, or a linked one, is held on every storage its
+source's disks are on; a resize's storage is checked in its task, which fails
+with the 403's status and words. A task's owner needs nothing to read it; a
+listing (/cluster/resources, a node's storages and bridges, the pools: LISTINGS)
+shows each entry only where the token holds what each of its rows names on it,
+and a node's
 figures only so, and a guest's pool only where its pool's row is held; and a
 call no row names, a key, or a GET row that neither the request's path nor its
 parameters place and that its route lists no entry of, which nothing would
 check, is refused the same way and recorded in <state_dir>/unmatched.log. Each
 row a request was decided by - held on a path, read by a listing for its
 entries, or needing nothing - is recorded in <state_dir>/decided.log, by its
-index in the table: a row in no line of it was checked by nothing. Enforcement
-answers before a call's own checks, so one difference from Proxmox stays: a
-request whose parameter Proxmox's schema refuses (a 400) is answered 403 first
-where the token lacks the privilege. A request for an object that does not
-exist is answered as Proxmox answers it, the privilege checked first there too.
-A request to a node that is down still gets its 595, as pveproxy answers it
-before the node's own check. Today's tokens are answered as now, enforcement
-or not.
+index in the table: a row in no line of it was checked by nothing. A declared
+check is answered as Proxmox answers it, 403 first, before the parameters are
+verified and before the request goes to its node, one that is down included,
+which then answers 595; a privilege Proxmox checks in the method's code (the keys
+of a configuration's write, a clone's and a resize's storage, a pool by its
+poolid, a task of another's) is answered 403 here where Proxmox's schema would
+answer 400 first. A request for an object that does not exist is answered as
+Proxmox answers it, the privilege checked first there too; one to a node the
+cluster does not have is the 403 on that node's path, to a made token without
+Sys.Audit there. Today's tokens are answered as now, enforcement or not.
 
 Whatever enforcement says, a token made through /access is answered two
 refusals of Proxmox's own that today's tokens are not: /cluster/resources asked
 for a type its schema does not hold - pool, which an answer names but a request
 may not ask for - is a 400 with the schema's words (ENUM_REFUSED); and a
 configuration's PUT or POST that sends no key and deletes none, digest aside, is
-update_vm_api's 500 (NO_OPTIONS).
+update_vm_api's 500 (NO_OPTIONS). ?type=sdn is [] to every token, as the host
+answered it.
+
+A token made through /access is refused (401, AUTH_FAILED, the body empty) for a
+wrong secret, past its own expire or its user's, or while its user is disabled
+(PUT /access/users/<userid> with expire or enable); a request with no token is
+401 NO_TICKET. A 400 names each parameter it refuses in its errors, and every
+refusal's body says its words again as its message. The path is read as Proxmox
+reads one: decoded, then split, an empty part dropped; a form's fields are
+split on & or ;.
 
 A second token id, "noagent", stands for a token created without the
 guest-agent privilege (VM.Monitor on PVE 8, VM.GuestAgent.Audit on 9): every
@@ -163,7 +185,9 @@ grants Sys.Audit on (PUT /api2/json/fake/privileges?token=&path=/nodes/<node>
 &privs=Sys.Audit), listed with NODE_STATS. A running VM is listed
 with its CPU, memory and uptime, and /nodes/<node>/qemu/<id>/status/current,
 rrddata (a day of points), pending, and the agent's get-osinfo and get-fsinfo
-answer as Proxmox VE does. memhost and the pressure figures are VE 9's: the fake
+answer as Proxmox VE does; PUT /api2/json/fake/rrd-missing?vmid= has a VM's
+rrddata answer RRD_MISSING, as a new VM's does until pvestatd has seen it.
+memhost and the pressure figures are VE 9's: the fake
 reports them only once /version says 9 or later, and a day of rrddata is 1440
 points then, 70 on 8. /nodes/<node>/storage/<id>/content lists the disks on a
 storage (a made token's, only the disks of the VMs it holds VM.Config.Disk on, as
@@ -177,36 +201,47 @@ has another, as Proxmox gives them: what the runs file a VM's SSH host key under
 
 A VM's configuration is written as qemu-server's PVE/API2/Qemu.pm writes it. A PUT or POST of it that sends digest is
 refused, nothing written, unless that is the digest its GET gives now; one that sends none is taken, and digest is never
-kept in the configuration. Before anything else, as Proxmox's schema does, a PUT or POST whose sshkeys is not still
-percent-encoded whole once the form is decoded - unreserved characters and %XX alone, what today's proxmox_kvm sends
-(quote(keys, safe="")) - is refused, nothing written. A POST's task checks the digest and the lock again when it ends,
-as Proxmox's worker does under the VM's lock, and fails, writing nothing, where a write made since changed the one or
-set the other. While a clone or a deletion runs, the VM's configuration holds lock ("clone", "destroyed"), and a write
-to it is refused as locked; a deletion of a VM whose configuration holds one starts a task that fails so. A
-description is kept as sent, but for its trailing white space, which Proxmox drops when it reads one back, and given
-back by GET; a configuration write's is refused past a limit a fixture sets with PUT
-/api2/json/fake/notes-limit?bytes=N, in bytes (none until then).
-A clone takes description, over its source's and held to no limit, pool, which it joins when its task ends, target -
-another node, where the source's disk is on a storage shared there - and storage, its disk's storage, one the node has;
-it never lands on a VMID that is taken. One onto a VMID this node's VM holds is refused at the call; one onto a VMID a
-container or another node's VM holds passes it, as Proxmox's check reads this node's files alone, and fails in its
-task. Whether a clone takes its source's tags and description is PUT /api2/json/fake/clone-inherits?tags=&description=
-(1, as the fake always had it, until then); a storage a fixture lists as <name>:<type>:shared is shared. A clone's
-SMBIOS UUID is a new one, or the next PUT /api2/json/fake/clone-uuid?uuid= queued, each spent by one clone that passes
-its call, so that a test knows the identity a VM it has not made yet will have. PUT /api2/json/fake/nextid-taken?vmid=
-has the next GET of /cluster/nextid answer vmid, as Proxmox answers a VMID that another run's clone takes before this
-one's lands, once. Each
-refusal's status and words are the constants below the imports, for experiment 6 to correct (card A21).
+kept in the configuration. Before anything else, as Proxmox's schema does, a PUT or POST whose sshkeys is not of
+Proxmox's urlencoded format once the form is decoded (URLENCODED: a bare % taken, a + refused), whose description is
+past NOTES_MOST characters, or whose digest is past DIGEST_MOST, is refused, nothing written. A POST's task checks the
+digest and the lock again when it ends, as Proxmox's worker does under the VM's lock, and fails, writing nothing, where
+a write made since changed the one or set the other; a resize's task checks the VM's lock and a digest it was sent so,
+and a start's, stop's or shutdown's the lock, a start's then that the VM is not running already. A deletion of a running
+VM is refused at the call. While a clone or a deletion runs, the VM's configuration holds lock ("clone", "destroyed"),
+and a configuration write to it, a PUT or a POST, is refused as locked (update_vm_api's check_lock): for a clone's new
+VM, the source's reading, as no case of experiment 6 wrote to one while it was cloned (locks/new-vm-during-clone met
+only the 403 of a token with nothing on it, and locks/during-clone wrote to it once its clone had ended). A
+configuration write to a clone's source waits on the file lock the clone's worker holds until the clone ends, and is
+then taken: the host's (locks/during-clone: the source's PUT, 200 once the clone ended, 1.2 s after it was sent), a
+POST's the source's reading, update_vm_api taking the same lock; the fake ends the clone's task first, and a clone past
+lock_config's ten seconds is not modelled. A deletion of a VM whose configuration holds a lock starts a task that fails
+so. A description is kept as sent, but for its trailing white space, which Proxmox drops when it reads one back, and
+given back by GET. A clone takes description, over its source's and held to no limit, pool, which it joins when its
+task ends, target - another node,
+where the source's disk is on a storage shared there - and storage, its disk's storage, one the node has; it never lands
+on a VMID that is taken. One onto a VMID this node's VM holds is refused at the call; one onto a VMID a container or
+another node's VM holds passes it, as Proxmox's check reads this node's files alone, and fails in its task. Until its
+task's status is first polled, or it ends, a clone's new VM holds Proxmox's placeholder alone (CLONE_PLACEHOLDER, under
+lock: clone), then the configuration sent. Sent no description, a clone takes its source's notes and tags, as the host's
+did; PUT /api2/json/fake/clone-inherits?tags=&description= (1, the host's, until then) stops a clone taking either; a
+storage a fixture lists as <name>:<type>:shared is shared. A clone's SMBIOS UUID is a new one, or the next PUT
+/api2/json/fake/clone-uuid?uuid= queued, each spent by one clone that passes its call, so that a test knows the identity
+a VM it has not made yet will have. PUT /api2/json/fake/nextid-taken?vmid= has the next GET of /cluster/nextid answer
+vmid, as Proxmox answers a VMID that another run's clone takes before this one's lands, once. Each refusal's status and
+words are the constants below the imports, each with the case of experiment 6 it holds, or the reason the host did not
+settle it (card A21).
 
 Where Proxmox takes two calls and fails the loser in its worker, PUT /api2/json/fake/clone-race has the next clone onto
 a VMID this node's VM holds, and the next configuration POST with a stale digest, each pass the call as the loser of a
 race did, answer a UPID and fail in its task, changing nothing: the clone with the words its worker finds, the lock's
-timeout while the winner's clone runs, else that the file exists; the POST with the digest's refusal. Each is armed
+timeout while the winner's clone runs, its log saying LOCK_WAIT first, else that the file exists; the POST with the
+digest's refusal, after LOCK_WAIT and LOCK_GOT. Each is armed
 unless the fixture gives it 0 (clone=0, config=0, which also disarms one armed before), and each is spent once it has
 changed an outcome.
 
-Every call that answers a UPID makes a task of it, recorded by its UPID in <state_dir>/tasks.json - its type, the
-token that made it, its VM - and what the call changes is changed when its task ends, but for a clone's VM, there
+Every call that answers a UPID makes a task of it, its UPID as Proxmox makes one - its type, its VM, a clone's source,
+and the token's full ID - recorded by it in <state_dir>/tasks.json, and its status every field Proxmox gives - and what
+the call changes is changed when its task ends, but for a clone's VM, there
 from the call and locked until then, and a deletion's, locked until it goes. A task ends at once, until a fixture has
 those made after it run with PUT /api2/json/fake/task-polls?polls=N: then its status says running to its first N
 polls and ends at the next, or when PUT /api2/json/fake/task-end?upid= ends it, or with no upid every running task,
@@ -215,8 +250,9 @@ as its worker ends whether or not anyone asks. It ends OK, its log "TASK OK"; or
 - a failed clone leaves no VM - its log "TASK ERROR: <error>"; or with the warnings PUT
 /api2/json/fake/task-warn?warning=&type= planted for the next task (of that type, where one is given), one a line of
 warning: a success, as Proxmox counts it, its change made, its exit status "WARNINGS: <n>" and its log each warning as
-"WARN: <warning>", then "TASK WARNINGS: <n>", as Proxmox's worker logs them (TASK_WARNINGS). A UPID the fake never made
-is answered as stopped and OK, with an empty log, as before.
+"WARN: <warning>", then "TASK WARNINGS: <n>", as Proxmox's worker logs them (TASK_WARNINGS). Its log gives its lines
+from start, at most limit, every one for limit=0, with their total. A UPID the fake never made is answered as stopped
+and OK, with an empty log, as before.
 
 PUT /api2/json/fake/hold?suffix=&methods=&param= has the next request of methods (PUT by default) to a path ending with
 suffix, and carrying param where one is given, done as any other is and its answer held back: the fake writes
@@ -249,63 +285,98 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import unquote, unquote_plus
 
-# What Proxmox VE 9 answers where it refuses what the fake refuses as it does, read from its source - qemu-server's
-# PVE/API2/Qemu.pm, pve-guest-common's PVE/AbstractConfig.pm, pve-storage's PVE/Storage.pm - and not yet from a real
-# host: each its own line, for experiment 6 to correct (card A21).
-# A configuration write whose digest is not the configuration's: refused before anything is written.
+# What Proxmox VE 9.2 answered in experiment 6 (VE 9.2.21, 2026-11-22), each constant with the case of the result it
+# came from (card A21); where the host did not settle one, it is the reading of Proxmox's source - qemu-server's
+# PVE/API2/Qemu.pm, pve-guest-common's PVE/AbstractConfig.pm, pve-storage's PVE/Storage.pm - marked so, with why.
+# A configuration write whose digest is not the configuration's, at the call for a PUT or a POST stale when it is sent,
+# and in the task of a POST stale by its end and of a resize sent one (notes/digest, locks/two-posts, locked/backup).
+# A digest in capitals, of 40 zeros or not hex is the same mismatch (notes/digest).
 DIGEST_REFUSED_STATUS = 500
 DIGEST_REFUSED = "checksum mismatch (file change by other user?)"
-# A configuration write to a VM whose configuration holds a lock, and the error of a deletion's task that finds one.
+# The schema's bound on digest (maxLength 40, the host's API schema), past which it is a 400 under its name, in the
+# words notes/size gave for a description: not sent to the host.
+DIGEST_MOST = 40
+DIGEST_TOO_LONG = "value may only be {most} characters long"
+# A configuration write to a VM whose configuration holds a lock, at the call; a start's and a resize's, in their task
+# (locked/backup). A deletion of a stopped VM that holds one fails in its task: the source's reading, as the host's
+# locked VM was running by then (vzdump starts it), and its deletion met DESTROY_RUNNING.
 LOCKED_STATUS = 500
 LOCKED = "VM is locked ({lock})"
-# The lock a running clone leaves in its VM's configuration, and the one a running deletion does.
+# The lock a running clone leaves in its new VM's configuration (create/full, t9/killed-run); the one a running
+# deletion leaves is the source's reading: no deletion's reader saw a lock at 50 ms polls (small/delete-reader), and
+# none was made to fail part way.
 CLONE_LOCK = "clone"
 DELETION_LOCK = "destroyed"
-# A clone onto a VMID that is taken: a 500, as the fake always answered it. The call's check reads this node's
-# qemu-server/ files alone, and its task reads them again under the new VM's lock, which says the same.
+# A clone onto a VMID this node's VM holds, at the call, whether or not the token may see that VM
+# (refuse/exists-visible, refuse/exists-unseen).
 CLONE_EXISTS = "unable to create VM {newid}: config file already exists"
 # Whether a clone onto a VMID that a container or another node's VM holds passes the call, which reads this node's
-# qemu-server/ files alone, and fails in its task, where create_and_lock_config makes the VM's configuration; off, the
-# call refuses it as one onto this node's VM.
+# qemu-server/ files alone, and fails in its task with CLONE_TAKEN: the source's reading (PVE::Cluster's
+# check_vmid_unused), as the host had one node and no container.
 CLONE_TAKEN_IN_TASK = True
-# The task of a clone that lost a race for its VMID to one whose task still runs: it waits a second for the new VM's
-# lock, which the winner's task holds until it ends (PVE::Tools::lock_file_full).
-CLONE_LOCK_TIMEOUT = "can't lock file '/var/lock/qemu-server/lock-{newid}.conf' - got timeout"
-# The task of a clone onto a VMID that a container (CT) or another node's VM holds: create_and_lock_config's words, from
-# PVE::Cluster::check_vmid_unused. A draft: read from the source alone.
 CLONE_TAKEN = "{kind} {newid} already exists on node '{node}'"
-# What Proxmox takes off the end of a description when it reads one back (qemu-server's parse_vm_config,
-# $descr =~ s/\s+$//), "" for nothing.
+# The task of a clone that lost the race for its VMID: it waits a second for the new VM's file lock, which the winner's
+# task holds, logging LOCK_WAIT first, and fails so, never with "already exists" (refuse/race, small/task-status). A
+# power task waits ten seconds for the same lock (create/full's shutdown sent just after a start).
+CLONE_LOCK_TIMEOUT = "can't lock file '/var/lock/qemu-server/lock-{newid}.conf' - got timeout"
+LOCK_WAIT = "trying to acquire lock..."
+# A configuration POST's worker that got the lock it waited for (locks/two-posts: its log's second line).
+LOCK_GOT = " OK"
+# The description a clone's new VM holds while its task runs, before its worker writes the configuration sent
+# (t9/killed-run, create/full's reader: no configuration, then this under lock: clone, then the whole).
+CLONE_PLACEHOLDER = " qmclone temporary file"
+# A start of a running VM, in its task; a deletion of one, at the call (power/start-then-shutdown).
+ALREADY_RUNNING = "VM {vmid} already running"
+DESTROY_RUNNING_STATUS = 500
+DESTROY_RUNNING = "VM {vmid} is running - destroy failed"
+# What Proxmox takes off the end of a description when it reads one back: trailing spaces and newlines, and nothing
+# else, leading spaces, \r\n, tabs, % and non-ASCII kept (notes/trailing, notes/chars).
 NOTES_TRAILING = r"\s+\Z"
-# A description longer than the notes limit (PUT /api2/json/fake/notes-limit): a parameter the schema refuses, the
-# words in the answer's errors under the parameter's name.
+# A configuration write's description past 8192 characters, counted as characters, not bytes: 8192 taken, 8193
+# refused, 8192 two-byte characters taken; a clone's is held to no bound, 65536 taken (notes/size,
+# notes/clone-description). A parameter the schema refuses, the words in the answer's errors under its name.
+NOTES_MOST = 8192
 NOTES_REFUSED_STATUS = 400
 NOTES_REFUSED = "value may only be {limit} characters long"
-# A configuration write whose sshkeys, once the form is decoded, is not percent-encoded whole: a parameter the schema
-# refuses (its format urlencoded, pve-common's pve_verify_urlencoded), its words in the answer's errors under the
-# parameter's name, the value said. The fake takes what today's proxmox_kvm sends (quote(keys, safe="")), unreserved
-# characters and %XX alone: stricter than Proxmox's format, which also takes !*'() and a bare %.
+# A configuration write whose sshkeys, once the form is decoded, is not of Proxmox's urlencoded format: the key plain
+# and one with a + refused, a bare % and %zz taken (notes/sshkeys). The value said, in the answer's errors.
 SSHKEYS_REFUSED_STATUS = 400
 SSHKEYS_REFUSED = "invalid format - invalid urlencoded string: {value}"
-URLENCODED = r"(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*"
-# A clone's target or storage that will not do: each a 500.
+URLENCODED = r"[-%a-zA-Z0-9_.!~*'()]*"
+# A clone's target or storage that will not do: each a 500, the source's reading, as the host had one node and the
+# trial named its own storages alone.
 NO_SUCH_NODE = "no such cluster node '{node}'"
 NO_SUCH_STORAGE = "storage '{storage}' does not exist"
 STORAGE_NOT_ON_NODE = "storage '{storage}' is not available on node '{node}'"
 STORAGE_NOT_SHARED = "can't clone to non-shared storage '{storage}'"
 DISK_NOT_SHARED = "can't clone VM to node '{node}' (VM uses local storage)"
-# Under enforcement (PUT /api2/json/fake/enforce?on=1), a request of a token made through /access that lacks the
-# privilege a row of the engine's table names on its path: raise_perm_exc's words (PVE/RPCEnvironment.pm), the path and
-# the privilege.
+# A linked clone that names a storage, which clone_vm dies on before it checks a storage: a 500, the source's reading,
+# as experiment 6 sent a linked clone no storage (outside/two-storages), and the words a VE 8 host said to today's
+# proxmox_vm_full_clone: false before present.yml left the storage out.
+LINKED_STORAGE = "parameter 'storage' not allowed for linked clones"
+# A request of a token made through /access that lacks a privilege, under enforcement (PUT /api2/json/fake/enforce):
+# the path and the privilege, or each of two that would do joined by "|" (reads/full's content of local); and for the
+# or of two paths, a clone's VM.Allocate on its pool's or on its new VM's, and for a token's call on tokens, the words
+# alone (refuse/no-pool, refuse/no-such-pool, auth/token-api). A clone into a pool that does not exist is refused so
+# too: the token's missing VM.Allocate on that pool's path is said before check_pool_exist.
 PERMISSION_REFUSED_STATUS = 403
 PERMISSION_REFUSED = "Permission check failed ({path}, {privilege})"
-# Where either of two privileges would do, the privilege is each of them, "|" between them (check_any's words); where
-# either of two paths would, as a clone's VM.Allocate on its pool's path or its new VM's, the words are these alone, as
-# the or of two declared checks raises them.
 PRIVILEGES_JOINED = "|"
 PERMISSION_REFUSED_ANY = "Permission check failed"
+# A configuration write's declared check, made before each key's and before NO_OPTIONS: any of these on the VM
+# (least/ro, locks/new-vm-during-clone, in the host's order).
+CONFIG_ANY = (
+    "VM.Config.Disk|VM.Config.CDROM|VM.Config.CPU|VM.Config.Memory|VM.Config.Network|VM.Config.HWType"
+    "|VM.Config.Options|VM.Config.Cloudinit"
+)
+# The declared check of GET /access/permissions for another userid, on /access (auth/permissions), and of a request
+# to a node the cluster does not have, on that node's path (auth/400).
+DECLARED_AUDIT = "Sys.Audit"
+# A privilege a task's worker checks, a resize's on the storage of the disk it grows: the call is taken, and the task
+# fails with the refusal's status and words (least/d-Datastore.AllocateSpace).
+IN_TASK = "{status} {why}"
 # A call no row of the engine's table names, refused the same way: the fake's own words, since Proxmox keeps no table;
 # and a configuration's key that no row of its call covers.
 NO_ROW = "Permission check failed (no row of the engine's table names {method} {path})"
@@ -313,31 +384,58 @@ NO_KEY = "Permission check failed (no row of the engine's table covers the key {
 # A GET row that neither its request's path nor its parameters place, on a route that lists no entry of its kind
 # (LISTINGS): checked by nothing, so refused the same way, in the fake's own words.
 NO_PLACE = "Permission check failed (nothing {method} {path} names or lists places the row of {privilege} on a {kind})"
-# A clone a token made through /access sends into a pool that does not exist: check_pool_exist's words, a 403.
-NO_SUCH_POOL = "Permission check failed (pool '{pool}' does not exist)"
-# A value a parameter's enumeration does not hold, refused by Proxmox's schema before anything else (pve-common's
-# PVE/JSONSchema.pm, check_prop): a 400, the words in the answer's errors under the parameter's name. The cluster's
-# listing takes these types alone (pve-manager's PVE/API2/Cluster.pm): pool is a type the answer names, never one a
-# request may ask for. Answered so to a token made through /access; today's tokens keep today's answer.
+# A value a parameter's enumeration does not hold, as pve-common's JSONSchema refuses it: a 400, the words under the
+# parameter's name; the cluster's listing takes these types alone, pool among none. The source's reading: the trial
+# asked for none outside them. type=sdn answers [] to every token (reads/*).
 ENUM_REFUSED_STATUS = 400
 ENUM_REFUSED = "value '{value}' does not have a value in the enumeration '{values}'"
 RESOURCE_TYPES = ("vm", "storage", "node", "sdn")
-# A configuration's write that sends no key and deletes none, digest aside: update_vm_api's words, a 500, before the
-# digest is read. Answered so to a token made through /access; today's tokens keep today's answer.
+# A configuration's write that sends no key and deletes none, digest aside, after its declared check (least/*,
+# w:nothing). Answered so to a token made through /access; today's tokens keep today's answer.
 NO_OPTIONS_STATUS = 500
 NO_OPTIONS = "no options specified"
-# A role made with a privilege Proxmox VE 9 does not define: add_role_privs' words, after create_role's label.
-INVALID_PRIVILEGE = "invalid privilege '{privilege}'"
+# What Proxmox's schema says of a parameter it refuses, a 400: the answer's message, and the errors by parameter
+# (auth/400, notes/size).
+PARAMETERS_REFUSED = "Parameter verification failed."
+# A role made with a privilege Proxmox VE 9 does not define, and one whose ID starts with PVE in any case: each the
+# schema's 400 under its parameter (the host's roottests, (i) and (h)). A role that exists, NoAccess among them, is
+# create_role's "already exists".
+INVALID_PRIVILEGE = "invalid format - invalid privilege '{privilege}'\n"
+ROLE_NAMESPACE = "cannot use role ID starting with the (case-insensitive) 'PVE' namespace"
+# An ACL entry's path Proxmox does not know, for root (the host's roottests, (l)): the schema's 400 under path.
+ACL_PATH_REFUSED = "invalid ACL path '{path}'"
+# A pool ID the format refuses, a space or a : in it, a 400 under poolid; a nested ID whose parent does not exist,
+# create_pool's 500 (the host's roottests, (l); auth/pool-writes). GET /pools with type and no poolid: a 400 under
+# poolid.
+POOL_ID = r"[A-Za-z0-9.\-_]+(?:/[A-Za-z0-9.\-_]+){0,2}"
+POOL_ID_REFUSED = "invalid format - pool name '{pool}' contains invalid characters\n"
+POOL_NO_PARENT = "parent '{parent}' of pool '{pool}' does not exist"
+POOL_TYPE_ALONE = "missing property required by 'type'"
+# A method a path does not have, POST /pools/<poolid> among them (auth/pool-writes, auth/400).
+NOT_IMPLEMENTED = "Method '{method} {path}' not implemented"
+# A token's ID, two characters at least (the host's pveum, (l)), and what the schema says of another.
+TOKEN_ID = r"[A-Za-z][A-Za-z0-9.\-_]+"
+TOKEN_ID_REFUSED = "value does not match the regex pattern"
+# A request whose token is refused - a wrong secret, one that is no UUID, a token past its expire, a user past its own
+# or disabled, a secret replaced by regenerate - and one with no token: a 401 with these words alone in the status line,
+# the body empty (auth/secrets, auth/expiry).
+AUTH_FAILED = "Authentication failed!"
+NO_TICKET = "No ticket"
 # A guest agent's call, refused with a 500 before the agent is asked, as qemu-server's assert_agent_available refuses
-# it: the VM is not running; its agent does not answer yet.
+# it: no agent key in the configuration, running or stopped, before anything else; the VM stopped; its agent not
+# answering, after three seconds for agent 1 and at once for agent 0 (create/full, power/start-then-shutdown).
 AGENT_REFUSED_STATUS = 500
+NO_AGENT = "No QEMU guest agent configured"
 VM_NOT_RUNNING = "VM {vmid} is not running"
 AGENT_NOT_RUNNING = "QEMU guest agent is not running"
-# A guest agent's call to a VM whose configuration turns no agent on, refused before the VM's state is read.
-NO_AGENT = "No QEMU guest agent configured"
+# A VM's rrddata before pvestatd has made its file, a new VM's (least/full): PUT /api2/json/fake/rrd-missing?vmid=.
+RRD_MISSING = (
+    "RRD error: rrdcached@unix:/var/run/rrdcached.sock: rrd_fetch_r failed: opening"
+    " '/var/lib/rrdcached/db/pve-vm-9.0/{vmid}': No such file or directory"
+)
 # The exit status of a task whose worker logged warnings and went on, which Proxmox counts a success, and the last line
 # of its log (PVE::RESTEnvironment's worker; PVE::Tools::upid_read_status reads the one from the other); each warning
-# is a line of its own before it. Read from the source, for experiment 6 to confirm (card A21).
+# is a line of its own before it. The source's reading: no task of the trial ended with warnings (tasks/kinds).
 TASK_WARNINGS_STATUS = "WARNINGS: {count}"
 TASK_WARNINGS = "TASK WARNINGS: {count}"
 TASK_WARN = "WARN: {warning}"
@@ -452,6 +550,8 @@ TASKS = 0
 TASK_RECORDS = {}
 TASK_ENDS = {}
 TASK_CHECKS = {}
+# With a running task, what its worker does by the first poll of its status: a clone's, the configuration it was sent.
+TASK_POLLED = {}
 # How many polls of its status a task made from now on answers running to: PUT /api2/json/fake/task-polls?polls=N.
 TASK_POLLS = {"polls": 0}
 # Errors planted for tasks to come, each ending the next task made - of its type, where it names one - once:
@@ -470,8 +570,8 @@ NEXTID_TAKEN = []
 # lost a race: its call's checks passed before the winner's change landed, and its task fails.
 # PUT /api2/json/fake/clone-race?clone=&config=, each 1 unless given 0
 RACE = {"clone": 0, "config": 0}
-# The most bytes a VM's description may hold, 0 for no limit: PUT /api2/json/fake/notes-limit?bytes=N.
-NOTES_LIMIT = {"bytes": 0}
+# VMs whose rrddata answers RRD_MISSING, as a VM pvestatd has not yet seen: PUT /api2/json/fake/rrd-missing?vmid=
+RRD_MISSING_VMS = set()
 # The guest agent is not up the moment a VM starts. Fail this many polls first
 # so the role's wait loop is actually exercised. Counted per VM: with a single
 # global counter the first VM absorbed every refusal and the second one's very
@@ -539,9 +639,14 @@ def stand_in():
 CLI = stand_in()
 # The privileges Proxmox VE 9 defines, as the stand-in knows them: a role takes these alone.
 DEFINED = frozenset({*CLI.COMMON, *CLI.BY_MAJOR[9]}) if CLI else frozenset()
-# The roles Proxmox has from the start, which no POST /access/roles makes again: NoAccess, with no privileges, and the
-# stand-in's own (PVEAuditor). With them, each role /access made.
-ROLES = {"NoAccess": set(), **{name: set(privs) for name, privs in (CLI.DEFAULT["roles"] if CLI else {}).items()}}
+# The roles Proxmox has from the start, which no POST /access/roles makes again: NoAccess, with no privileges,
+# Administrator, with every one (the host's look), and the stand-in's own (PVEAuditor). With them, each role /access
+# made.
+ROLES = {
+    "NoAccess": set(),
+    "Administrator": set(DEFINED),
+    **{name: set(privs) for name, privs in (CLI.DEFAULT["roles"] if CLI else {}).items()},
+}
 # Whether a made token's requests are held to the engine's table (PUT /api2/json/fake/enforce?on=1), and the table:
 # lib/claude_vm/pve/privileges.py, read from the checkout's lib/ beside this file when enforcement is first turned on.
 ENFORCE = {"on": 0}
@@ -623,6 +728,22 @@ def privileges(token_id, path):
 def split_list(raw):
     """A list parameter as Proxmox splits one (PVE::Tools::split_list): on commas, semicolons and white space."""
     return [item for item in re.split(r"[,;\s]+", raw or "") if item]
+
+
+def decode_urlencoded(data):
+    """A form as pve-http-server's decode_urlencoded reads a body or a query (review 12, A28.md): its fields split on
+    & or ;, each value cut at its next =, then decoded; a key sent twice, its first value."""
+    form = {}
+    for field in filter(None, re.split(r"[&;]", data)):
+        key, _, value = field.partition("=")
+        form.setdefault(unquote_plus(key), unquote_plus(value.partition("=")[0]))
+    return form
+
+
+def deleted_keys(raw):
+    """The keys a configuration write's delete names, none where Perl reads it false, "0" too (update_vm_api's
+    !$delete_str: review 12, A28.md)."""
+    return [] if raw == "0" else split_list(raw)
 
 
 def truthy(raw):
@@ -864,8 +985,8 @@ def storage_resource(node, entry):
 
 
 def node_status():
-    """GET /nodes/<node>/status, as Proxmox VE 9 answers it (the shape read from the API's schema, a draft until a real
-    host corrects it): NODE_STATS's threads, memory and uptime, the rest of its keys made up."""
+    """GET /nodes/<node>/status, as Proxmox VE 9 answers it (the shape read from the API's schema, the source's
+    reading: experiment 6 read its status alone, reads/*): NODE_STATS's threads, memory and uptime, the rest made up."""
     total, used = NODE_STATS["maxmem"], NODE_STATS["mem"]
     return {
         "uptime": NODE_STATS["uptime"],
@@ -899,13 +1020,14 @@ def save_tasks():
     STATE_DIR.joinpath("tasks.json").write_text(json.dumps(TASK_RECORDS, indent=2, sort_keys=True))
 
 
-def new_task(kind, vmid, owner, end=None, error=None, check=None):
-    """A task of kind for VM vmid, made by the token owner, its UPID as the fake always made them: it runs for the polls
-    TASK_POLLS says, then ends with error, or the one planted for it, or what check() finds when it ends, or OK; end(ok)
-    is what it does when it ends."""
+def new_task(kind, vmid, owner, end=None, error=None, check=None, said=(), polled=None):
+    """A task of kind for VM vmid, made by the token owner, its UPID as Proxmox makes one (create/full: its type, its
+    VM, a clone's source, and the token's full ID): it runs for the polls TASK_POLLS says, then ends with error, or the
+    one planted for it, or what check() finds when it ends, or OK; end(ok) is what it does when it ends; said, what its
+    worker logs before its last line; polled(), what it does by the first poll of its status."""
     global TASKS
     TASKS += 1
-    upid = f"UPID:{NODE}:0000{TASKS:04X}:00000000:00000000:qmtask:{TASKS}:root@pam!ansible:"
+    upid = f"UPID:{NODE}:{0x1000 + TASKS:08X}:{0x2000:08X}:{int(time.time()):08X}:{kind}:{vmid}:{owner}:"
     if error is None:
         planted = next((i for i, (only, _) in enumerate(TASK_FAIL) if only in ("", kind)), None)
         error = "" if planted is None else TASK_FAIL.pop(planted)[1]
@@ -920,9 +1042,12 @@ def new_task(kind, vmid, owner, end=None, error=None, check=None):
         "error": error,
         # Only where some were planted, so that a record is what it always was otherwise.
         **({"warnings": warnings} if warnings else {}),
+        **({"said": list(said)} if said else {}),
     }
     TASK_ENDS[upid] = end
     TASK_CHECKS[upid] = check
+    if polled:
+        TASK_POLLED[upid] = polled
     if not TASK_POLLS["polls"]:
         end_task(upid)
     save_tasks()
@@ -934,6 +1059,9 @@ def end_task(upid):
     ends."""
     record = TASK_RECORDS[upid]
     record["status"] = "stopped"
+    polled = TASK_POLLED.pop(upid, None)
+    if polled:
+        polled()
     check = TASK_CHECKS.pop(upid, None)
     if check and not record["error"]:
         record["error"] = check()
@@ -944,15 +1072,35 @@ def end_task(upid):
 
 
 def task_lines(record):
-    """A task's log, as Proxmox's ends one: nothing yet while it runs, then each warning its worker logged, and TASK
-    OK, or TASK ERROR and its error, or TASK WARNINGS and how many where there were some."""
+    """A task's log, as Proxmox's ends one: nothing yet while it runs, then what its worker logged and each warning,
+    and TASK OK, or TASK ERROR and its error, or TASK WARNINGS and how many where there were some."""
     if record["status"] == "running":
         return []
     warnings = record.get("warnings", [])
-    said = [TASK_WARN.format(warning=warning) for warning in warnings]
+    said = [*record.get("said", []), *(TASK_WARN.format(warning=warning) for warning in warnings)]
     if record["error"]:
         return [*said, f"TASK ERROR: {record['error']}"]
     return [*said, TASK_WARNINGS.format(count=len(warnings)) if warnings else "TASK OK"]
+
+
+def task_status(upid, record):
+    """A task's status, as Proxmox gives it (small/task-status): its UPID's fields, the user and the token's ID apart,
+    and a stopped one's exitstatus."""
+    _, node, pid, pstart, starttime, kind, vmid, owner, _ = upid.split(":")
+    user, _, tokenid = owner.partition("!")
+    status = {
+        "id": vmid,
+        "node": node,
+        "pid": int(pid, 16),
+        "pstart": int(pstart, 16),
+        "starttime": int(starttime, 16),
+        "status": record["status"],
+        "tokenid": tokenid,
+        "type": kind,
+        "upid": upid,
+        "user": user,
+    }
+    return status | ({"exitstatus": task_exitstatus(record)} if record["status"] == "stopped" else {})
 
 
 def task_exitstatus(record):
@@ -961,6 +1109,16 @@ def task_exitstatus(record):
         return record["error"]
     warnings = record.get("warnings", [])
     return TASK_WARNINGS_STATUS.format(count=len(warnings)) if warnings else "OK"
+
+
+def agent_refusal(vm):
+    """Why Proxmox refuses a guest agent's call to vm before it asks the agent (qemu-server's assert_agent_available):
+    no agent key, then the VM stopped, then an agent turned off, which never answers; "" where the agent is asked."""
+    if "agent" not in vm["config"]:
+        return NO_AGENT
+    if vm["status"] != "running":
+        return VM_NOT_RUNNING.format(vmid=vm["vmid"])
+    return "" if agent_on(vm["config"]) else AGENT_NOT_RUNNING
 
 
 def agent_on(config):
@@ -979,12 +1137,28 @@ def config_digest(config):
 
 
 def notes_refusal(params):
-    """NOTES_REFUSED, where a description sent to a VM's configuration is longer than the limit a fixture set; else "".
-    A clone's description is not held to it: clone_vm's own parameter has no limit."""
-    limit = NOTES_LIMIT["bytes"]
-    if limit and len(params.get("description", "").encode()) > limit:
-        return NOTES_REFUSED.format(limit=limit)
+    """NOTES_REFUSED, where a description sent to a VM's configuration is longer than NOTES_MOST characters; else "".
+    A clone's description is not held to it: clone_vm's own parameter has no bound."""
+    if len(params.get("description", "")) > NOTES_MOST:
+        return NOTES_REFUSED.format(limit=NOTES_MOST)
     return ""
+
+
+# A configuration's keys that hold a volume on a storage, as qemu-server's foreach_volume finds them, and the storage
+# a VM's state is saved on.
+VOLUME_KEY = r"(?:scsi|ide|sata|virtio|unused)\d+|efidisk0|tpmstate0"
+
+
+def volume_storages(config):
+    """Every storage config's disks are on, a CD-ROM's and a cloud-init drive's aside, and its vmstatestorage, sorted:
+    what a clone that names no storage, or a linked one, is checked on (outside/two-storages; qemu-server's
+    check_storage_access_clone)."""
+    held = {
+        str(value).split(":", 1)[0]
+        for key, value in config.items()
+        if re.fullmatch(VOLUME_KEY, key) and ":" in str(value) and "media=cdrom" not in str(value)
+    }
+    return sorted(held | ({config["vmstatestorage"]} if config.get("vmstatestorage") else set()))
 
 
 def notes_kept(description):
@@ -1030,14 +1204,13 @@ def on_storage(volume, storage):
 class Handler(BaseHTTPRequestHandler):
     def _params(self):
         length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length).decode() if length else ""
-        query = urlparse(self.path).query
-        params = {k: v[0] for k, v in parse_qs(body).items()}
-        params.update({k: v[0] for k, v in parse_qs(query).items()})
+        body = decode_urlencoded(self.rfile.read(length).decode() if length else "")
+        query = decode_urlencoded(self.path.partition("#")[0].partition("?")[2])
+        params = {k: v for k, v in body.items() if v}
+        params.update({k: v for k, v in query.items() if v})
         # The form as Proxmox reads it, a key sent with an empty value kept: what a made token's write is held by
         # (_keys, NO_OPTIONS). Every other answer reads params, whose blank values are dropped, as it always did.
-        self.form = {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items()}
-        self.form.update({k: v[0] for k, v in parse_qs(query, keep_blank_values=True).items()})
+        self.form = body | query
         return params
 
     def _held(self):
@@ -1060,13 +1233,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _reply(self, status, data=None, reason=None, errors=None):
+    def _reply(self, status, data=None, reason=None, errors=None, total=None):
         # PVE puts the reason for a failure in the HTTP reason phrase, and
         # proxmoxer copies it into the error message ("500 Internal Server
         # Error: VM 4013 is not running"). Callers pattern-match that message,
         # so the fake has to say what Proxmox says. A parameter it refuses is
-        # named in the answer's errors, with why.
-        payload = json.dumps({"data": data, **({"errors": errors} if errors else {})}).encode()
+        # named in the answer's errors, with why; and a refusal's body says it
+        # again as its message, with a newline but for a 501's (experiment 6).
+        said = {"message": reason + ("" if status == 501 else "\n")} if status >= 400 and reason else {}
+        counted = {"total": total} if total is not None else {}
+        payload = json.dumps({"data": data, **({"errors": errors} if errors else {}), **said, **counted}).encode()
         self._held()
         self.send_response(status, reason)
         self.send_header("Content-Type", "application/json")
@@ -1078,32 +1254,43 @@ class Handler(BaseHTTPRequestHandler):
         """Proxmox's refusal of a write: a 500, its sentence after the label the API gives it."""
         return self._reply(500, None, f"{label}: {why}")
 
+    def _parameters_refused(self, errors):
+        """Parameters Proxmox's schema refuses, a 400 with why by each one's name."""
+        return self._reply(400, None, PARAMETERS_REFUSED, errors)
+
     def _notes_refused(self, why):
-        """A description past the notes limit, refused as Proxmox's schema refuses a parameter."""
-        return self._reply(NOTES_REFUSED_STATUS, None, "Parameter verification failed.", {"description": why})
+        """A description past NOTES_MOST, refused as Proxmox's schema refuses a parameter."""
+        return self._reply(NOTES_REFUSED_STATUS, None, PARAMETERS_REFUSED, {"description": why})
 
     def _sshkeys_refused(self, value):
-        """An sshkeys that is not percent-encoded whole, refused as Proxmox's schema refuses a parameter."""
+        """An sshkeys that is not of Proxmox's urlencoded format, refused as Proxmox's schema refuses a parameter."""
         why = SSHKEYS_REFUSED.format(value=value)
-        return self._reply(SSHKEYS_REFUSED_STATUS, None, "Parameter verification failed.", {"sshkeys": why})
+        return self._reply(SSHKEYS_REFUSED_STATUS, None, PARAMETERS_REFUSED, {"sshkeys": why})
 
-    def _task(self, kind, vmid, change, check=None):
+    def _task(self, kind, vmid, change, check=None, said=()):
         """A task of kind for vmid, made by the token of this request, that makes change when it ends OK: when check()
-        finds nothing to fail it, where there is one."""
-        return new_task(kind, vmid, self.owner, lambda ok: ok and change(), check=check)
+        finds nothing to fail it, where there is one; said, what its worker logs first."""
+        error = self.in_task or None
+        return new_task(kind, vmid, self.owner, lambda ok: ok and change(), error=error, check=check, said=said)
 
     def _refusal(self, method, parts, params):
-        """Under enforcement, why the engine's table refuses this request of a made token; "" where it may go on. Each
-        row of its call is held on the ACL paths its path names, or its parameters, by acl_privileges, which answers GET
-        /access/permissions too: any of its privileges held on any of its paths lets it through. A GET row of neither is
-        a listing's, where its route lists that kind (LISTINGS), whose entries are each shown only where it is held
-        (self.entries, _sees); one whose route lists no such kind is checked by nothing, and refused. A row with keys,
-        of a configuration's write, is held only where the request sends or deletes one of them, a key sent with an
-        empty value among them, and a key no row of the call covers is refused. A task's owner needs nothing to read it.
-        A call no row names, a key, or a row nothing places, is refused, and recorded in unmatched.log for
-        harness.fake_fleet(enforce=True) to fail on. Each row the request is decided by - held on a path, read by a
-        listing (_sees), or needing nothing - is recorded in decided.log (_decided)."""
+        """Under enforcement, why the engine's table refuses this request of a made token; "" where it may go on. A
+        configuration's write is first held to its declared check, any of CONFIG_ANY on its VM. Each row of its call is
+        held on the ACL paths its path names, or its parameters, by acl_privileges, which answers GET
+        /access/permissions too: any of its privileges held on every path of one of its kinds lets it through. A GET row
+        of neither is a listing's, where its route lists that kind (LISTINGS), whose entries are each shown only where
+        every such row is held (self.entries, _sees); one whose route lists no such kind is checked by nothing, and
+        refused. A row with keys, of a configuration's write, is held only where the request sends or deletes one of
+        them, a key sent with an empty value among them, and a key no row of the call covers is refused. A resize's
+        storage is checked in its task (self.in_task). A task's owner needs nothing to read it. A call no row names, a
+        key, or a row nothing places, is refused, and recorded in unmatched.log for harness.fake_fleet(enforce=True) to
+        fail on. Each row the request is decided by - held on a path, read by a listing (_sees), or needing nothing -
+        is recorded in decided.log (_decided)."""
         path = "/" + "/".join(parts)
+        vmid = parts[3] if len(parts) > 3 and parts[:1] == ["nodes"] and parts[2] == "qemu" else None
+        if vmid and parts[4:] == ["config"] and method in ("PUT", "POST"):
+            if not set(CONFIG_ANY.split(PRIVILEGES_JOINED)) & set(acl_privileges(self.owner, f"/vms/{vmid}")):
+                return PERMISSION_REFUSED.format(path=f"/vms/{vmid}", privilege=CONFIG_ANY)
         rows = table().for_request(method, path)
         if not rows:
             self._unmatched({"method": method, "path": path})
@@ -1123,22 +1310,32 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if call.keys and not sent & set(call.keys):
                 continue
-            named = [one or self._named(kind, parts, params) for kind, one in zip(call.kinds, at, strict=True)]
-            named = [one for one in named if one]
+            named = [
+                [one] if one else self._named(kind, parts, params) for kind, one in zip(call.kinds, at, strict=True)
+            ]
+            named = [paths for paths in named if paths]
             said = PRIVILEGES_JOINED.join(call.privileges)
             if not named and method == "GET":
                 if call.kinds[0] in LISTINGS.get(call.route, ()):
-                    self.entries[call.kinds[0]] = (row, call.privileges)
+                    self.entries.setdefault(call.kinds[0], []).append((row, call.privileges))
                     continue
                 self._unmatched({"method": method, "path": path, "row": row})
                 return NO_PLACE.format(method=method, path=path, privilege=said, kind=call.kinds[0])
             if not named:
                 return PERMISSION_REFUSED.format(path=call.kinds[0], privilege=said)
             self._decided(row, "path")
-            if not any(set(call.privileges) & set(acl_privileges(self.owner, one)) for one in named):
+            lacking = [
+                [one for one in paths if not set(call.privileges) & set(acl_privileges(self.owner, one))]
+                for paths in named
+            ]
+            if all(lacking):
                 if len(call.kinds) > 1:
                     return PERMISSION_REFUSED_ANY
-                return PERMISSION_REFUSED.format(path=named[0], privilege=said)
+                refused = PERMISSION_REFUSED.format(path=lacking[0][0], privilege=said)
+                if parts[4:] == ["resize"] and call.kinds[0] == "storage":
+                    self.in_task = self.in_task or IN_TASK.format(status=PERMISSION_REFUSED_STATUS, why=refused)
+                    continue
+                return refused
         return ""
 
     @staticmethod
@@ -1164,45 +1361,50 @@ class Handler(BaseHTTPRequestHandler):
         """The configuration's keys a write sends or deletes, as Proxmox checks them: every key of the form but digest
         and delete, one sent with an empty value too, and each key delete names (qemu-server's update_vm_api, which
         checks every key of %$param)."""
-        return {key for key in form if key not in ("digest", "delete")} | set(split_list(form.get("delete")))
+        return {key for key in form if key not in ("digest", "delete")} | set(deleted_keys(form.get("delete")))
 
     def _no_options(self):
         """Whether a configuration's write of a made token sends no key and deletes none, digest aside, which
-        update_vm_api refuses (NO_OPTIONS) whatever the token holds: an empty delete is none."""
-        return self.made and not set(self.form) - {"digest", "delete"} and not self.form.get("delete")
+        update_vm_api refuses (NO_OPTIONS) whatever the token holds: an empty delete is none, and delete=0."""
+        return self.made and not set(self.form) - {"digest", "delete"} and not deleted_keys(self.form.get("delete"))
 
     @staticmethod
     def _named(kind, parts, params):
-        """The ACL path a call names in its parameters, or its VM's configuration does, for a row of kind that its path
-        does not name: a pool by pool or poolid, a clone's new VM by newid, a storage by storage, and with no storage a
-        clone's on its source's disk's (qemu-server's clone_vm, check_storage_access_clone) and a resize's on the
-        storage of the disk it grows (resize_vm). None for a listing, and for a pool a clone does not name: the new VM's
-        path is then the clone's one way through the or of its declared check."""
+        """The ACL paths a call names in its parameters, or its VM's configuration does, for a row of kind that its
+        path does not name: a pool by pool or poolid, a clone's new VM by newid, a storage by storage - a full clone's
+        alone - and a clone's with none, or a linked clone's, every storage its source's disks are on (qemu-server's
+        check_storage_access_clone; outside/two-storages), a resize's the storage of the disk it grows (resize_vm). []
+        for a listing, and for a pool a clone does not name: the new VM's path is then the clone's one way through the
+        or of its declared check."""
         vmid = int(parts[3]) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
         clone = vmid is not None and parts[4:] == ["clone"]
         resize = vmid is not None and parts[4:] == ["resize"]
         if kind == "pool" and (params.get("pool") or params.get("poolid")):
-            return f"/pool/{params.get('pool') or params.get('poolid')}"
+            return [f"/pool/{params.get('pool') or params.get('poolid')}"]
         if kind == "new" and clone and params.get("newid"):
-            return f"/vms/{params['newid']}"
-        if kind == "storage" and params.get("storage"):
-            return f"/storage/{params['storage']}"
-        if kind == "storage" and (clone or resize) and vmid in VMS:
-            disk = "scsi0" if clone else params.get("disk", "")
-            return "/storage/" + str(VMS[vmid]["config"].get(disk, "")).split(":", 1)[0]
-        return None
+            return [f"/vms/{params['newid']}"]
+        linked = clone and str(params.get("full", "")) == "0"
+        if kind == "storage" and params.get("storage") and not linked:
+            return [f"/storage/{params['storage']}"]
+        if kind == "storage" and clone and vmid in VMS:
+            return [f"/storage/{storage}" for storage in volume_storages(VMS[vmid]["config"])]
+        if kind == "storage" and resize and vmid in VMS:
+            return ["/storage/" + str(VMS[vmid]["config"].get(params.get("disk", ""), "")).split(":", 1)[0]]
+        return []
 
     def _sees(self, kind, path, today):
         """Whether this request's token sees the entry of kind at path in a listing: under enforcement, a made token
-        where it holds any of the privileges its call's row names on that kind, the row recorded as one the request was
-        decided by, and nowhere where no row of its call names that kind; any other, today's answer, today."""
+        where it holds, for each row of its call that names that kind, any of the privileges the row names, each row
+        recorded as one the request was decided by, and nowhere where no row of its call names that kind; any other,
+        today's answer, today."""
         if not self.enforced:
             return today
         if kind not in self.entries:
             return False
-        row, held = self.entries[kind]
-        self._decided(row, "listing")
-        return bool(set(held) & set(acl_privileges(self.owner, path)))
+        granted = set(acl_privileges(self.owner, path))
+        for row, _ in self.entries[kind]:
+            self._decided(row, "listing")
+        return all(set(held) & granted for _, held in self.entries[kind])
 
     def _pooled(self, vm, token_id):
         """Whether the cluster's listing names vm's pool to this request's token: where it may audit that pool."""
@@ -1213,6 +1415,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _pools(self, method, poolid, params, token, deprecated):
         """/pools, and the deprecated /pools/<poolid>, as pve-manager's PVE/API2/Pool.pm answers them."""
+        if method == "POST" and deprecated:
+            return self._reply(501, None, NOT_IMPLEMENTED.format(method=method, path=self.routed))
+        if poolid and not re.fullmatch(POOL_ID, poolid):
+            return self._parameters_refused({"poolid": POOL_ID_REFUSED.format(pool=poolid)})
+        if method == "GET" and not poolid and params.get("type"):
+            return self._parameters_refused({"poolid": POOL_TYPE_ALONE})
         if method == "GET" and not poolid:
             # The pools the token may read, each with its comment.
             audited = [
@@ -1235,6 +1443,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._refused("create pool failed", f"pool '{poolid}' already exists")
             if not re.match(r"[A-Za-z]", poolid):
                 return self._refused("create pool failed", "pool name must start with a letter")
+            parent = poolid.rpartition("/")[0]
+            if parent and parent not in pool_names():
+                return self._refused("create pool failed", POOL_NO_PARENT.format(parent=parent, pool=poolid))
             POOLS[poolid] = {"info": {"comment": params["comment"]} if params.get("comment") else {}, "storage": set()}
             return self._reply(200, None)
         if method == "PUT":
@@ -1286,8 +1497,11 @@ class Handler(BaseHTTPRequestHandler):
             if not delete and storage in storages:
                 return self._refused(label, f"Storage '{storage}' is already a pool member")
             (storages.discard if delete else storages.add)(storage)
-        if "comment" in params:
-            pool["info"]["comment"] = params["comment"]
+        # An empty comment removes it, its key gone from the answer (the host's roottests).
+        if self.form.get("comment"):
+            pool["info"]["comment"] = self.form["comment"]
+        elif "comment" in self.form:
+            pool["info"].pop("comment", None)
         pool["storage"] = storages
         for vmid, member in moved.items():
             if member:
@@ -1310,25 +1524,41 @@ class Handler(BaseHTTPRequestHandler):
             if groups:
                 # The fake has no groups.
                 return self._refused("create user failed", f"no such group '{groups[0]}'")
-            USERS[userid] = {"expire": int(params.get("expire", "0"))}
+            USERS[userid] = {"expire": int(params.get("expire", "0")), "enable": int(truthy(params.get("enable", "1")))}
+            return self._reply(200, None)
+        if len(rest) == 2 and rest[0] == "users" and method == "PUT":
+            # A user's expire and enable changed, as update_user changes them: its tokens are refused once either says.
+            if rest[1] not in USERS:
+                return self._refused("update user failed", f"no such user ('{rest[1]}')")
+            if "expire" in params:
+                USERS[rest[1]]["expire"] = int(params["expire"])
+            if "enable" in params:
+                USERS[rest[1]]["enable"] = int(truthy(params["enable"]))
             return self._reply(200, None)
         if rest == ["roles"] and method == "POST":
             roleid = params.get("roleid", "")
             if not roleid:
-                return self._reply(400, None, "Parameter verification failed.")
-            if roleid in ROLES:
-                return self._refused("create role failed", f"role '{roleid}' already exists")
+                return self._reply(400, None, PARAMETERS_REFUSED)
             if not DEFINED:
                 return self._reply(501, None, "no list of Proxmox VE's privileges beside this copy of the fake")
-            privs = set(split_list(params.get("privs")))
-            unknown = sorted(privs - DEFINED)
-            if unknown:
-                return self._refused("create role failed", INVALID_PRIVILEGE.format(privilege=unknown[0]))
+            privs = split_list(params.get("privs"))
+            unknown = [privilege for privilege in privs if privilege not in DEFINED]
+            refused = {"roleid": ROLE_NAMESPACE} if roleid.lower().startswith("pve") else {}
+            refused |= {"privs": INVALID_PRIVILEGE.format(privilege=unknown[0])} if unknown else {}
+            if refused:
+                return self._parameters_refused(refused)
+            if roleid in ROLES:
+                return self._refused("create role failed", f"role '{roleid}' already exists")
+            privs = set(privs)
             ROLES[roleid] = privs
             return self._reply(200, None)
         if rest == ["acl"] and method == "PUT":
             return self._acl(params)
         if len(rest) == 4 and rest[0] == "users" and rest[2] == "token" and method in ("POST", "PUT"):
+            if self.made:
+                # A token manages no token, its own included: the userid-param self rule takes no token
+                # (auth/token-api).
+                return self._reply(PERMISSION_REFUSED_STATUS, None, PERMISSION_REFUSED_ANY)
             return self._token(method, rest[1], rest[3], params)
         return self._reply(404, None)
 
@@ -1338,6 +1568,8 @@ class Handler(BaseHTTPRequestHandler):
         users, tokens, groups = (split_list(params.get(kind)) for kind in ("users", "tokens", "groups"))
         if "path" not in params or "roles" not in params or not (users or tokens or groups):
             return self._reply(400, None, "Parameter verification failed.")
+        if CLI and CLI._acl_path(params["path"]) is None:
+            return self._parameters_refused({"path": ACL_PATH_REFUSED.format(path=params["path"])})
         roles = split_list(params["roles"])
         for role in roles:
             if role not in ROLES:
@@ -1363,9 +1595,11 @@ class Handler(BaseHTTPRequestHandler):
     def _token(self, method, userid, tokenid, params):
         """A user's token: made (POST), or changed and its secret made again (PUT)."""
         full_id = f"{userid}!{tokenid}"
+        if not re.fullmatch(TOKEN_ID, tokenid):
+            return self._parameters_refused({"tokenid": TOKEN_ID_REFUSED})
         if method == "POST":
             if full_id in TOKENS:
-                return self._reply(400, None, "Parameter verification failed.")
+                return self._reply(400, None, PARAMETERS_REFUSED)
             if userid not in USERS:
                 return self._refused("generating token failed", f"no such user ('{userid}')")
             TOKENS[full_id] = {
@@ -1398,7 +1632,7 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, method):
         # A handler answers every request of its connection: a hold is one request's (HOLD_NEXT).
         self.holding = False
-        path = urlparse(self.path).path
+        path = self.path.partition("#")[0].partition("?")[0]
         params = self._params()
         token = TOKEN_RE.match(self.headers.get("Authorization", ""))
         with STATE_DIR.joinpath("calls.log").open("a") as log:
@@ -1419,16 +1653,20 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if method == "HEAD":
             return self._reply_empty(501, "method 'HEAD' not available")
-        # A token made through /access is held to its own secret, until its expire; any other, to the fake's.
+        # A token made through /access is held to its own secret, until its expire and its user's, while its user is
+        # enabled; any other, to the fake's.
         made = token and TOKENS.get(f"{token.group(1)}!{token.group(2)}")
-        if made and (token.group(3) != made["value"] or 0 < made["expire"] <= time.time()):
-            return self._reply_empty(401, "authentication failure")
-        if not token or (not made and token.group(3) != TOKEN_SECRET):
+        user = USERS.get(token.group(1), {}) if made else {}
+        now = time.time()
+        expired = made and (0 < made["expire"] <= now or 0 < user.get("expire", 0) <= now or not user.get("enable", 1))
+        if not token:
+            return self._reply_empty(401, NO_TICKET)
+        if expired or (made and token.group(3) != made["value"]) or (not made and token.group(3) != TOKEN_SECRET):
             # Real pveproxy sends 401 with an *empty* body, deliberately
             # withholding the reason; the detail survives only in the HTTP
             # reason phrase. A well-formed {"data": null} here would let the
             # role look better-informed than it can be in production.
-            return self._reply_empty(401, "authentication failure")
+            return self._reply_empty(401, AUTH_FAILED)
         # The token a task this request makes is recorded as made by.
         self.owner = f"{token.group(1)}!{token.group(2)}"
         # Under enforcement a made token is held to the engine's table; what a listing shows it of each kind of entry is
@@ -1437,9 +1675,13 @@ class Handler(BaseHTTPRequestHandler):
         self.enforced = self.made and bool(ENFORCE["on"])
         self.entries = {}
         self.decided = set()
+        # A refusal a task of this request's ends with, its worker's check (_refusal).
+        self.in_task = ""
 
-        parts = [unquote(p) for p in path.removeprefix("/api2/json").strip("/").split("/")]
-        # The path below the API as the fake routes it, its %-escapes decoded.
+        # The path below the API as Proxmox routes it: decoded whole, then split, an empty part dropped, and a newline
+        # at its end let through, as Perl's $ lets it (card B28's spellings).
+        decoded = re.sub(r"\n\Z", "", unquote(path)).removeprefix("/api2/json")
+        parts = [part for part in decoded.split("/") if part] or [""]
         self.routed = "/" + "/".join(parts)
         if token.group(2) == NOAGENT_TOKEN_ID and "agent" in parts:
             vmid = parts[parts.index("agent") - 1]
@@ -1467,9 +1709,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._reply(501, None, f"no table of the engine's privileges under {LIB}")
             ENFORCE["on"] = int(truthy(params.get("on", "1")))
             return self._reply(200, dict(ENFORCE))
-        # A node that is down answers nothing: pveproxy says 595 before that node could check a privilege.
-        down = parts[:2] == ["nodes", DOWN_NODE] and not NODES_ONLINE[DOWN_NODE]
-        if self.enforced and parts[:1] != ["fake"] and not down:
+        # The first node makes a call's declared check before it sends the request on, to a node that is down too,
+        # which then answers 595 (review 12, A28.md 1): the source's reading, as experiment 6's host had one node.
+        if self.enforced and parts[:1] != ["fake"]:
             refused = self._refusal(method, parts, params)
             if refused:
                 return self._reply(PERMISSION_REFUSED_STATUS, None, refused)
@@ -1484,8 +1726,11 @@ class Handler(BaseHTTPRequestHandler):
             # Not a PVE endpoint: a fixture's privileges for one token at one path.
             PRIVILEGES[(params["token"], params["path"])] = [p for p in params.get("privs", "").split(",") if p]
             return self._reply(200, PRIVILEGES[(params["token"], params["path"])])
+        if parts == ["access", "permissions"] and made and params.get("userid", self.owner) != self.owner:
+            # Another's, its own user's among them.
+            return self._reply(403, None, PERMISSION_REFUSED.format(path="/access", privilege=DECLARED_AUDIT))
         if parts == ["access", "permissions"] and made:
-            return self._reply(200, acl_permissions(f"{token.group(1)}!{token.group(2)}", params.get("path")))
+            return self._reply(200, acl_permissions(self.owner, params.get("path")))
         if parts == ["access", "permissions"]:
             fixed = [path for token_id, path in PRIVILEGES if token_id == token.group(2)]
             paths = [params["path"]] if "path" in params else ["/vms", *fixed]
@@ -1595,10 +1840,13 @@ class Handler(BaseHTTPRequestHandler):
             # Not a PVE endpoint: the SMBIOS UUID the next clone that passes its call takes, queued after any before.
             CLONE_UUIDS.append(str(uuid.UUID(params["uuid"])))
             return self._reply(200, list(CLONE_UUIDS))
-        if parts[:2] == ["fake", "notes-limit"] and method == "PUT":
-            # Not a PVE endpoint: the most bytes a description may hold, 0 for no limit.
-            NOTES_LIMIT["bytes"] = int(params.get("bytes", "0"))
-            return self._reply(200, dict(NOTES_LIMIT))
+        if parts[:2] == ["fake", "rrd-missing"] and method == "PUT":
+            # Not a PVE endpoint: a VM pvestatd has not yet seen, whose rrddata is RRD_MISSING.
+            RRD_MISSING_VMS.add(int(params["vmid"]))
+            return self._reply(200, sorted(RRD_MISSING_VMS))
+        if parts == ["cluster", "resources"] and params.get("type") == "sdn":
+            # The trial's host had no SDN zone a token could list (reads/*).
+            return self._reply(200, [])
         if parts == ["cluster", "resources"] and self.made and params.get("type") not in (None, *RESOURCE_TYPES):
             # As Proxmox's schema, to a token made through /access: a type its enumeration does not hold, pool among
             # them, is a 400. Today's tokens keep today's answer, which lists the pools.
@@ -1754,6 +2002,12 @@ class Handler(BaseHTTPRequestHandler):
                 )
             ]
             return self._reply(200, seen)
+        known = parts[1:2] and parts[1] in {NODE, DOWN_NODE, *NODES_ONLINE}
+        if self.made and parts[:1] == ["nodes"] and len(parts) > 2 and not known:
+            # A node the cluster does not have: the 403 on its path, to a token without its declared check there.
+            at = f"/nodes/{parts[1]}"
+            if DECLARED_AUDIT not in acl_privileges(self.owner, at):
+                return self._reply(403, None, PERMISSION_REFUSED.format(path=at, privilege=DECLARED_AUDIT))
         # Either node, once up: a VM is served on the node it is on.
         if parts[:1] != ["nodes"] or len(parts) < 2 or parts[1] not in (NODE, DOWN_NODE):
             return self._reply(404, None)
@@ -1770,19 +2024,24 @@ class Handler(BaseHTTPRequestHandler):
             # Running to as many polls as it was made to run for, then stopped: it ends at the first poll after them.
             record = TASK_RECORDS.get(rest[1])
             if record and record["status"] == "running":
+                polled = TASK_POLLED.pop(rest[1], None)
+                if polled:
+                    polled()
                 if record["polls"] > 0:
                     record["polls"] -= 1
                     save_tasks()
-                    return self._reply(200, {"status": "running", "upid": rest[1]})
+                    return self._reply(200, task_status(rest[1], record))
                 end_task(rest[1])
-            ended = task_exitstatus(record) if record else "OK"
-            return self._reply(200, {"status": "stopped", "exitstatus": ended, "upid": rest[1]})
+            if not record:
+                return self._reply(200, {"status": "stopped", "exitstatus": "OK", "upid": rest[1]})
+            return self._reply(200, task_status(rest[1], record))
         if rest[:1] == ["tasks"] and rest[2:] == ["log"]:
-            # Its lines from start, at most limit of them, each with its number, as Proxmox gives them.
+            # Its lines from start, at most limit of them, every one for a limit of 0, each with its number, and how
+            # many there are, as Proxmox gives them (create/full).
             lines = task_lines(TASK_RECORDS[rest[1]]) if rest[1] in TASK_RECORDS else []
-            start = int(params.get("start", "0"))
-            shown = lines[start : start + int(params.get("limit", "50"))]
-            return self._reply(200, [{"n": start + i + 1, "t": line} for i, line in enumerate(shown)])
+            start, limit = int(params.get("start", "0")), int(params.get("limit", "50"))
+            shown = lines[start : start + limit] if limit else lines[start:]
+            return self._reply(200, [{"n": start + i + 1, "t": line} for i, line in enumerate(shown)], total=len(lines))
         if rest[:1] != ["qemu"] or len(rest) < 2 or not rest[1].isdigit():
             return self._reply(404, None)
         vmid, sub = int(rest[1]), rest[2:]
@@ -1795,6 +2054,8 @@ class Handler(BaseHTTPRequestHandler):
             # simplest way for one deletion of a fleet to fail.
             if str(vm["config"].get("protection", "0")) == "1":
                 return self._reply(500, None, f"can't remove VM {vmid} - protection mode enabled")
+            if vm["status"] == "running":
+                return self._reply(DESTROY_RUNNING_STATUS, None, DESTROY_RUNNING.format(vmid=vmid))
             held = vm["config"].get("lock")
             if held:
                 # As Proxmox: the deletion's task finds the lock, and fails with it, the VM as it was.
@@ -1803,10 +2064,13 @@ class Handler(BaseHTTPRequestHandler):
             vm["config"]["lock"] = DELETION_LOCK
 
             def deleted(ok):
+                # As Proxmox: the VM's own ACL entries go with it (outside/noaccess, (k)).
                 if not ok:
                     vm["config"].pop("lock", None)
                 elif VMS.get(vmid) is vm:
                     del VMS[vmid]
+                    for entry in [entry for entry in ACL if entry[0] == f"/vms/{vmid}"]:
+                        del ACL[entry]
                 save_state()
 
             save_state()
@@ -1815,12 +2079,22 @@ class Handler(BaseHTTPRequestHandler):
             # As Proxmox: the config's digest, which changes with any change to it.
             return self._reply(200, {**vm["config"], "digest": config_digest(vm["config"])})
         if sub == ["config"] and method in ("PUT", "POST"):
-            # As Proxmox's schema, before anything else: sshkeys still percent-encoded once the form is decoded.
+            # As Proxmox's schema, before anything else: sshkeys of its urlencoded format once the form is decoded, a
+            # description of NOTES_MOST characters at most, a digest of DIGEST_MOST.
             if "sshkeys" in params and not re.fullmatch(URLENCODED, params["sshkeys"]):
                 return self._sshkeys_refused(params["sshkeys"])
+            if refused := notes_refusal(params):
+                return self._notes_refused(refused)
+            if len(params.get("digest", "")) > DIGEST_MOST:
+                return self._parameters_refused({"digest": DIGEST_TOO_LONG.format(most=DIGEST_MOST)})
             # As update_vm_api, before the digest is read, to a token made through /access: a write of no key.
             if self._no_options():
                 return self._reply(NO_OPTIONS_STATUS, None, NO_OPTIONS)
+            # As Proxmox: a write to a clone's source waits on the file lock the clone's worker holds until the
+            # clone ends, and is then taken (locks/during-clone), as the module's docstring says.
+            for upid, record in list(TASK_RECORDS.items()):
+                if record["type"] == "qmclone" and record["vmid"] == vmid and record["status"] == "running":
+                    end_task(upid)
             # As Proxmox: a digest sent is the one a GET gives now, or nothing is written; it is never kept. A POST
             # that lost a race (RACE) passed this check before the winner's write, and its task fails instead.
             digest = params.pop("digest", None)
@@ -1830,12 +2104,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(DIGEST_REFUSED_STATUS, None, DIGEST_REFUSED)
             if vm["config"].get("lock"):
                 return self._reply(LOCKED_STATUS, None, LOCKED.format(lock=vm["config"]["lock"]))
-            if refused := notes_refusal(params):
-                return self._notes_refused(refused)
 
             def written():
                 # PVE removes a setting through `delete`, a comma-separated list of
-                # keys - not by sending it blank. parse_qs drops blank values, so a
+                # keys - not by sending it blank. params drops blank values, so a
                 # fixture that sent `net0=` used to leave the NIC in place and pass
                 # as if it had removed it.
                 for key in filter(None, (k.strip() for k in params.pop("delete", "").split(","))):
@@ -1864,13 +2136,15 @@ class Handler(BaseHTTPRequestHandler):
 
             if method == "POST":
                 RACE["config"] -= int(raced)
-                return self._reply(200, self._task("qmconfig", vmid, written, found))
+                said = (LOCK_WAIT, LOCK_GOT) if raced else ()
+                return self._reply(200, self._task("qmconfig", vmid, written, found, said))
             written()
             return self._reply(200, None)
         if sub == ["clone"] and method == "POST":
             if self.made and params.get("pool") and params["pool"] not in pool_names():
-                # As Proxmox's check_pool_exist, for the tokens made through /access: today's keep today's answer.
-                return self._reply(PERMISSION_REFUSED_STATUS, None, NO_SUCH_POOL.format(pool=params["pool"]))
+                # For the tokens made through /access, as the host said it: the token's VM.Allocate on the pool's path
+                # is refused before check_pool_exist is reached (refuse/no-such-pool). Today's keep today's answer.
+                return self._reply(PERMISSION_REFUSED_STATUS, None, PERMISSION_REFUSED_ANY)
             newid = int(params["newid"])
             # As Proxmox: the call refuses a VMID whose configuration file this node holds; one a container or
             # another node's VM holds, and one a race's winner took after the loser's call was checked (RACE), pass it,
@@ -1882,7 +2156,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(500, None, CLONE_EXISTS.format(newid=newid))
             # As Proxmox: a linked clone shares its template's storage, and names none.
             if str(params.get("full", "")) == "0" and "storage" in params:
-                return self._reply(400, None, "Parameter verification failed")
+                return self._reply(500, None, LINKED_STORAGE)
             if refused := clone_refusal(vm, node, params):
                 return self._reply(500, None, refused)
             if held is not None:
@@ -1896,37 +2170,47 @@ class Handler(BaseHTTPRequestHandler):
                     error = CLONE_LOCK_TIMEOUT.format(newid=newid)
                 else:
                     error = CLONE_EXISTS.format(newid=newid)
-                return self._reply(200, new_task("qmclone", vmid, self.owner, error=error))
+                said = (LOCK_WAIT,) if error == CLONE_LOCK_TIMEOUT.format(newid=newid) else ()
+                return self._reply(200, new_task("qmclone", vmid, self.owner, error=error, said=said))
             # Its source's whole config, as Proxmox copies it, but the tags and description where a fixture says not.
             taken = {k: v for k, v in vm["config"].items() if k != "template" and CLONE_INHERITS.get(k, 1)}
             disk = on_storage(vm["config"]["scsi0"].replace(f"base-{vmid}", f"vm-{newid}"), params.get("storage"))
+            whole = {
+                **taken,
+                "name": params.get("name"),
+                "scsi0": disk,
+                "net0": f"virtio={mac_for(newid)},bridge=vmbr0",
+                # As Proxmox: every clone a SMBIOS UUID of its own, a VM made again at the same ID another; or the one
+                # a fixture queued (fake/clone-uuid).
+                "smbios1": f"uuid={CLONE_UUIDS.pop(0) if CLONE_UUIDS else uuid.uuid4()}",
+                # As Proxmox: the description given, in place of its source's.
+                **({"description": notes_kept(params["description"])} if "description" in params else {}),
+                # Locked until its task ends.
+                "lock": CLONE_LOCK,
+            }
             made = VMS[newid] = {
                 "vmid": newid,
                 "name": params.get("name", f"Copy-of-VM-{vmid}"),
                 "node": clone_node(node, params),
                 "status": "stopped",
                 "template": 0,
-                "config": {
-                    **taken,
-                    "name": params.get("name"),
-                    "scsi0": disk,
-                    "net0": f"virtio={mac_for(newid)},bridge=vmbr0",
-                    # As Proxmox: every clone a SMBIOS UUID of its own, a VM made again at the same ID another; or the
-                    # one a fixture queued (fake/clone-uuid).
-                    "smbios1": f"uuid={CLONE_UUIDS.pop(0) if CLONE_UUIDS else uuid.uuid4()}",
-                    # As Proxmox: the description given, in place of its source's.
-                    **({"description": notes_kept(params["description"])} if "description" in params else {}),
-                    # Locked until its task ends.
-                    "lock": CLONE_LOCK,
-                },
+                # Until its worker writes the configuration sent, which it has by the first poll of its task's status:
+                # Proxmox's placeholder alone, locked (t9/killed-run).
+                "config": (placeholder := {"description": CLONE_PLACEHOLDER, "lock": CLONE_LOCK}),
                 # Its config keeps the template's meta; its disk is made now.
                 "disk_ctime": int(time.time()),
             }
+
+            def configured():
+                if VMS.get(newid) is made and made["config"] is placeholder:
+                    made["config"] = dict(whole)
+                    save_state()
 
             def cloned(ok):
                 # As Proxmox: its lock taken off when it ends, then pool= makes it a member of that pool, a pool the
                 # token may allocate in; a clone that fails leaves no VM.
                 if ok:
+                    configured()
                     made["config"].pop("lock", None)
                     if params.get("pool"):
                         made["pool"] = params["pool"]
@@ -1935,7 +2219,8 @@ class Handler(BaseHTTPRequestHandler):
                 save_state()
 
             save_state()
-            return self._reply(200, new_task("qmclone", vmid, self.owner, cloned))
+            upid = new_task("qmclone", vmid, self.owner, cloned, polled=configured)
+            return self._reply(200, upid)
         if sub == ["template"] and method == "POST":
             # Only the tests' fixtures call this, to build a template that
             # carries this project's tag. PVE refuses to convert a running VM.
@@ -1956,17 +2241,26 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 return self._reply(500, None, "shrinking disks is not supported")
 
+            digest = params.get("digest")
+            if digest is not None and len(digest) > DIGEST_MOST:
+                return self._parameters_refused({"digest": DIGEST_TOO_LONG.format(most=DIGEST_MOST)})
+
             def resized():
                 opts = vm["config"][disk].split(",")
                 vm["config"][disk] = ",".join(o if not o.startswith("size=") else f"size={size}" for o in opts)
                 save_state()
 
-            return self._reply(200, self._task("resize", vmid, resized))
+            def found():
+                # As Proxmox's worker, under the VM's lock: its lock, and the digest where one was sent; none sent
+                # checks none (locked/backup).
+                if vm["config"].get("lock"):
+                    return LOCKED.format(lock=vm["config"]["lock"])
+                return DIGEST_REFUSED if digest is not None and digest != config_digest(vm["config"]) else ""
+
+            return self._reply(200, self._task("resize", vmid, resized, found))
         if sub == ["agent", "network-get-interfaces"] and method == "GET":
-            if not agent_on(vm["config"]):
-                return self._reply(AGENT_REFUSED_STATUS, None, NO_AGENT)
-            if vm["status"] != "running":
-                return self._reply(AGENT_REFUSED_STATUS, None, VM_NOT_RUNNING.format(vmid=vmid))
+            if refused := agent_refusal(vm):
+                return self._reply(AGENT_REFUSED_STATUS, None, refused)
             AGENT_CALLS[vmid] = AGENT_CALLS.get(vmid, 0) + 1
             if AGENT_CALLS[vmid] <= AGENT_READY["after"]:
                 return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
@@ -1989,6 +2283,8 @@ class Handler(BaseHTTPRequestHandler):
                     {k: 0 for k in ("pressurecpusome", "pressurecpufull", "pressureiosome", "pressureiofull")}
                 )
             return self._reply(200, current)
+        if sub == ["rrddata"] and method == "GET" and vmid in RRD_MISSING_VMS:
+            return self._reply(500, None, RRD_MISSING.format(vmid=vmid))
         if sub == ["rrddata"] and method == "GET":
             # A day: one point a minute on VE 9, one every twenty minutes on 8, the VM's CPU rising and falling by
             # two hours. The same day whenever it is read: its points end at the second asked, and each one's CPU is by
@@ -2010,10 +2306,8 @@ class Handler(BaseHTTPRequestHandler):
         if sub == ["pending"] and method == "GET":
             return self._reply(200, [{"key": k, "value": v} for k, v in sorted(vm["config"].items())])
         if sub[:1] == ["agent"] and sub[1:] in (["get-osinfo"], ["get-fsinfo"]) and method == "GET":
-            if not agent_on(vm["config"]):
-                return self._reply(AGENT_REFUSED_STATUS, None, NO_AGENT)
-            if vm["status"] != "running":
-                return self._reply(AGENT_REFUSED_STATUS, None, VM_NOT_RUNNING.format(vmid=vmid))
+            if refused := agent_refusal(vm):
+                return self._reply(AGENT_REFUSED_STATUS, None, refused)
             if AGENT_CALLS.get(vmid, 0) <= AGENT_READY["after"]:
                 return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
             if sub[1] == "get-osinfo":
@@ -2062,8 +2356,15 @@ class Handler(BaseHTTPRequestHandler):
                 vm["status"] = "running" if action in ("start", "reboot", "reset", "resume") else "stopped"
                 save_state()
 
-            return self._reply(200, self._task(f"qm{action}", vmid, done))
-        return self._reply(501, None)
+            def found():
+                # As Proxmox's worker, under the VM's lock: its lock (locked/backup; a stop's and a shutdown's the
+                # source's reading, not tried), then a start of a running VM (power/start-then-shutdown).
+                if vm["config"].get("lock"):
+                    return LOCKED.format(lock=vm["config"]["lock"])
+                return ALREADY_RUNNING.format(vmid=vmid) if action == "start" and vm["status"] == "running" else ""
+
+            return self._reply(200, self._task(f"qm{action}", vmid, done, found))
+        return self._reply(501, None, NOT_IMPLEMENTED.format(method=method, path=self.routed))
 
     def do_GET(self):
         self._handle("GET")

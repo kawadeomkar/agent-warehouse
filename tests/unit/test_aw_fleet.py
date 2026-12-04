@@ -680,10 +680,12 @@ def test_an_entry_listed_with_no_name_is_read_by_its_configuration_before_a_crea
 def test_a_clone_in_flight_listed_with_no_name_is_refused_though_its_name_cannot_be_read(fake) -> None:
     engine_grant(fake.base, "/vms", "VM.Audit")
     _pve(fake.base, "PUT", "fake/task-polls", polls=1000)
-    _pve(fake.base, "POST", "nodes/pve/qemu/9000/clone", newid=9020, name="delta", pool=ENGINE_POOL)
+    upid = _pve(fake.base, "POST", "nodes/pve/qemu/9000/clone", newid=9020, name="delta", pool=ENGINE_POOL)["data"]
     _pve(fake.base, "PUT", "fake/unnamed", vmid=9020)
     try:
-        # Its configuration names it, as the fake's clone does: said as the clone in flight of that name.
+        # By its task's first poll its worker has written the configuration sent over Proxmox's placeholder
+        # (experiment 6), which names it: said as the clone in flight of that name.
+        _pve(fake.base, "GET", f"nodes/pve/tasks/{upid}/status")
         assert _refused("delta", create=True).startswith('A VM named "delta" (VMID 9020) is being cloned')
         # Proxmox's own holds its lock and no name yet, until the worker writes the rest: it may be any name's.
         _pve(fake.base, "PUT", "fake/unnamed", vmid=9020, configuration=1)

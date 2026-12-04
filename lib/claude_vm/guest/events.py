@@ -84,6 +84,10 @@ RECAP = ("ok", "changed", "unreachable", "failures", "skipped", "rescued", "igno
 NOT_READ = "an event of the play could not be read, and is left out"
 TOO_LONG = "an event of the play was longer than {most} bytes, and is left out"
 NOT_WRITTEN = "an event of the play could not be written by its callback ({error} in {hook})"
+NOT_MASKED = (
+    "a string of the play could not be masked by ansible-core's {hook}() ({error}), and was written as $REDACTED$"
+)
+MASKING = "mask_secrets"
 # The strings each kind of result may carry: field, bound, whether its end is kept, and whether the callback writes it
 # as the value it is, a structure among them (a result's own), or always a string (Ansible's own words, the diff).
 TEXTS = (
@@ -219,7 +223,8 @@ class Heard:
             return
         if kind == "fault":
             hook, error = self.clean(event.get("hook"), NAME_MOST), self.clean(event.get("error"), NAME_MOST)
-            self._step(NOT_WRITTEN.format(error=error or "an error", hook=hook or "a hook"), status=STATUS[kind])
+            sentence = NOT_MASKED if hook == MASKING else NOT_WRITTEN
+            self._step(sentence.format(error=error or "an error", hook=hook or "a hook"), status=STATUS[kind])
             return
         if kind == "play":
             self._step(self.clean(event.get("name"), NAME_MOST), status=STATUS[kind])
