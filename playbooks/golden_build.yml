@@ -194,6 +194,11 @@
           ansible.builtin.wait_for_connection:
             timeout: 300
 
+        # Before anything changes it: a running VM of the person's may have the
+        # address the build VM reported.
+        - name: Hold the machine to being the build VM
+          ansible.builtin.import_tasks: tasks/golden_identity.yml
+
         - name: Wait for the build VM's first boot to finish
           ansible.builtin.command:
             cmd: cloud-init status --wait
@@ -225,6 +230,11 @@
         # Before the scrub: it deletes the host keys, after which sshd cannot start.
         - name: Restart what the image's changes need
           ansible.builtin.meta: flush_handlers
+
+        # Again, straight before the scrub: the image takes minutes, and a
+        # connection made again since may have reached another machine.
+        - name: Hold the machine to being the build VM again
+          ansible.builtin.import_tasks: tasks/golden_identity.yml
 
         - name: Make the build VM a VM of no one
           ansible.builtin.import_tasks: tasks/golden_generalize.yml

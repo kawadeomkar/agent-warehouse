@@ -1,18 +1,23 @@
 """playbooks/golden.yml and golden_build.yml against the fake Proxmox (docs/architecture/lifecycle.md §4.14): which
 template each new VM clones, the build VM made and never left, the golden made, and the old goldens deleted. What
-reaches the build VM is the image scenario's (molecule/image): claude_vm_golden_image false skips it here."""
+reaches the build VM is the image scenario's (molecule/image): claude_vm_golden_image false skips it here, but for which
+machine it reaches, held against a stand-in one (machine)."""
 
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 
 import pytest
 import yaml
 from harness import (
     PVE_SECRET,
     REPO,
+    _executable,
     _failures,
     _fake_pve,
+    _json_lines,
     _messages,
     _pve,
     _pve_requests,
@@ -46,7 +51,7 @@ def fake(tmp_path):
     yield from _fake_pve(tmp_path)
 
 
-def _golden(tmp_path, fake, *names, on=True, then=(), **extra):
+def _golden(tmp_path, fake, *names, on=True, then=(), env=None, **extra):
     """Run golden.yml and golden_build.yml, as just deploy does around its VMs, for the names against the fake, and then
     the plays given; the report."""
     root = tmp_path / "run"
@@ -61,7 +66,7 @@ def _golden(tmp_path, fake, *names, on=True, then=(), **extra):
         "proxmox_template_build_agent_delay": 0.2,
         **extra,
     }
-    report = _run(root, playbook, {}, "-e", json.dumps(args), timeout=240)
+    report = _run(root, playbook, {}, "-e", json.dumps(args), timeout=240, env=env)
     assert report["rc"] == 0, (_failures(report), report["stderr"][-1500:])
     # A play whose group the run added no host to - golden templates off, nothing built - matches none unwarned.
     assert "Could not match supplied host pattern" not in report["stderr"], report["stderr"][-1500:]
@@ -424,6 +429,137 @@ def test_a_build_vm_through_a_host_this_run_could_not_use_is_never_cloned(tmp_pa
     changes = [f"{one['method']} {one['path']}" for one in _pve_requests(tmp_path) if one["method"] != "GET"]
     assert not [change for change in changes if change.endswith(("/clone", "/status/start", "/status/stop"))], changes
     assert not [vm for vm in _vms(fake) if vm.get("name", "").startswith((PREFIX, BUILD_PREFIX))]
+
+
+# The ssh to the machine at the build VM's address. It runs nothing: each module sent to it is recorded and answered as
+# done, so the scrub itself may arrive. Which machine answers, each time its UUID is read, is the next line of
+# "answers", the last one staying: "build" is the build VM, as the fake Proxmox made it, anything else the UUID given,
+# and "unreadable" a machine that shows none.
+MACHINE = f"""#!{sys.executable}
+import json, re, sys
+from pathlib import Path
+
+here = Path(__file__).parent
+words = sys.argv[-1]
+if "python3" not in words:
+    sys.exit(0 if "-O" in sys.argv else 1)
+# Become's word first: Ansible sends the module only once it has seen it.
+print("".join(re.findall("BECOME-SUCCESS-[a-z]+", words)[:1]), flush=True)
+sent = sys.stdin.read()
+module = re.search(r"module_fqn='ansible\\.modules\\.(\\w+)'", sent).group(1)
+read = "/sys/class/dmi/id/product_uuid" in sent
+with (here / "ran").open("a") as ran:
+    ran.write(json.dumps("the UUID read" if read else module) + "\\n")
+answer = {{"changed": True, "rc": 0, "stdout": "", "stderr": "", "files": [], "ping": "pong"}}
+if module == "getent":
+    answer["ansible_facts"] = {{"getent_passwd": {{"dev": ["x", "1000", "1000", "", "/home/dev", "/bin/bash"]}}}}
+if module == "setup":
+    answer["ansible_facts"] = {{"architecture": "x86_64", "virtualization_type": "kvm"}}
+if read:
+    answers = (here / "answers").read_text().split()
+    (here / "answers").write_text(" ".join(answers[1:] or answers))
+    who = answers[0]
+    if who == "build":
+        vms = json.loads((here.parent / "pve" / "state.json").read_text()).values()
+        (who,) = [vm["config"]["smbios1"][5:] for vm in vms if vm["name"].startswith("{BUILD_PREFIX}")]
+    answer.update({{"rc": 1, "stderr": "No such file"}} if who == "unreadable" else {{"stdout": who}})
+print(json.dumps(answer))
+"""
+ANOTHER = "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50"
+
+
+@pytest.fixture
+def machine(tmp_path):
+    """What reaches the build VM reaches the stand-in (MACHINE) instead: a function of what it answers, which returns
+    the variables and the environment of a run. The roles' image entry points are emptied to a command each."""
+    folder = tmp_path / "machine"
+    roles = folder / "roles"
+    for role in ("common", "dev_tools", "claude_code"):
+        shutil.copytree(REPO / "roles" / role, roles / role, ignore=shutil.ignore_patterns("molecule"))
+        step = {"name": "Put the image on it", "ansible.builtin.command": {"cmd": f"image {role}"}}
+        (roles / role / "tasks" / "image.yml").write_text(yaml.safe_dump([step]))
+    _executable(folder / "ssh", MACHINE)
+
+    def answering(*answers: str) -> dict:
+        (folder / "answers").write_text(" ".join(answers))
+        return {
+            "ansible_ssh_executable": str(folder / "ssh"),
+            "ansible_control_path_dir": str(folder / "cp"),
+            "claude_vm_golden_image": True,
+            "claude_vm_golden_container": True,
+            "env": {"ANSIBLE_PIPELINING": "1", "ANSIBLE_ROLES_PATH": f"{roles}:{REPO / 'roles'}"},
+        }
+
+    return answering
+
+
+def _machine_ran(tmp_path) -> list[str]:
+    """Each module the machine at the build VM's address was sent, in order, after the first ping."""
+    return _json_lines(tmp_path / "machine" / "ran")[1:]
+
+
+def _not_the_build_vm(tmp_path, fake, report) -> None:
+    said = list(_messages(report, "Say the image could not be built").values())
+    assert len(said) == 1 and "The machine at the build VM's address is not the build VM" in said[0], said
+    assert "so nothing was done to it" in said[0] and _added(report)["ansible_host"] not in said[0], said
+    # The build VM went as any failed build's does, and no golden was made of it.
+    assert not [vm for vm in _vms(fake) if vm.get("name", "").startswith((PREFIX, BUILD_PREFIX))]
+
+
+@pytest.mark.parametrize("answer", [ANOTHER, "unreadable"])
+def test_a_machine_that_is_not_the_build_vm_is_only_read_and_the_build_vm_is_deleted(tmp_path, fake, machine, answer):
+    # A running VM of the person's with the address the build VM reports: the image and the scrub were its end.
+    report = _golden(tmp_path, fake, "alpha", **machine(answer))
+    assert _machine_ran(tmp_path) == ["the UUID read"]
+    _not_the_build_vm(tmp_path, fake, report)
+
+
+def test_a_machine_that_is_another_by_the_scrub_keeps_everything(tmp_path, fake, machine):
+    # A connection made again while the image was put on: two VMs of one template may share an address and a host key.
+    report = _golden(tmp_path, fake, "alpha", **machine("build", ANOTHER))
+    ran = _machine_ran(tmp_path)
+    assert ran.count("the UUID read") == 2 and ran[-1] == "the UUID read" and "getent" not in ran, ran
+    _not_the_build_vm(tmp_path, fake, report)
+
+
+def test_the_build_vm_itself_is_set_up_scrubbed_and_made_a_golden(tmp_path, fake, machine):
+    _golden(tmp_path, fake, "alpha", **machine("build"))
+    ran = _machine_ran(tmp_path)
+    # Read before anything else, and again straight before the scrub's first task.
+    assert ran[0] == "the UUID read" and ran[ran.index("getent") - 1] == "the UUID read", ran
+    assert len([vm for vm in _vms(fake) if vm.get("name", "").startswith(PREFIX)]) == 1
+    assert not [vm for vm in _vms(fake) if vm.get("name", "").startswith(BUILD_PREFIX)]
+
+
+@pytest.mark.parametrize(
+    ("recorded", "answer", "held"),
+    [
+        (ANOTHER, ANOTHER.upper(), True),
+        (ANOTHER.upper(), ANOTHER, True),
+        ("", "unreadable", False),
+        ("", ANOTHER, False),
+    ],
+)
+def test_the_uuids_are_compared_without_case_and_none_is_never_equal(tmp_path, machine, recorded, answer, held):
+    given = machine(answer)
+    root = tmp_path / "run"
+    root.mkdir()
+    vm = {"ansible_host": "192.0.2.10", "ansible_python_interpreter": "/usr/bin/python3"}
+    vm |= {name: given[name] for name in ("ansible_ssh_executable", "ansible_control_path_dir")}
+    record = {"ansible.builtin.set_fact": {"proxmox_template_build_vm": {"uuid": recorded}}}
+    check = {"ansible.builtin.import_tasks": str(REPO / "playbooks" / "tasks" / "golden_identity.yml")}
+    playbook = root / "identity.yml"
+    playbook.write_text(
+        yaml.safe_dump(
+            [
+                {"hosts": "localhost", "gather_facts": False, "tasks": [record]},
+                {"hosts": "vm", "gather_facts": False, "become": True, "tasks": [check]},
+            ]
+        )
+    )
+    report = _run(root, playbook, {"vm": vm}, timeout=60, env=given["env"])
+    assert (report["rc"] == 0) is held, _failures(report)
+    assert held or "is not the build VM" in str(_failures(report)), _failures(report)
 
 
 def _now() -> str:

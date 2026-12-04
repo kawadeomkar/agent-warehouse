@@ -154,6 +154,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
     - Its build VM is the one VM this project makes without the ownership tag: it carries `<tag>-build`, so no fleet
       command can reach it or sign it in, with an interlock of its own (named for a build, never a template, read from
       its own config).
+    - Its address is its guest agent's word, which a running VM of the person's may share: `tasks/golden_identity.yml`
+      holds the machine there to the build VM's SMBIOS UUID, read afresh, before the first task that changes it and
+      straight before the scrub. Nothing that changes the build VM goes ahead of it (`tests/unit/test_golden_play.py`).
     - A golden carries only `common`, `dev_tools` and `claude_code`. The VPN's and the editors' roles have no `image`
       entry point and the digest reads none of their files, so they stay independent of it.
     - No `image` entry point reads `inventory_hostname`, a vault name, a `no_log` variable or any lookup but a file of the
