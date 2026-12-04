@@ -10,7 +10,7 @@ import contextlib
 import os
 import re
 import stat
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -99,7 +99,9 @@ ENDED_AT = (
     f"error: {NAMED} was ended with everything it started, at {{signal}} sent to this process: nothing else is tried"
 )
 KEY_START = "AGE-SECRET-KEY-1"
-KEY_RUN = re.compile(r"[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{32}", re.IGNORECASE)
+KEY_DATA = "[qpzry9x8gf2tvdw0s3jn54khce6mua7l]"
+KEY_RUN = re.compile(KEY_DATA + "{32}", re.IGNORECASE)
+KEY_TYPED = re.compile(KEY_START + KEY_DATA + "{16}", re.IGNORECASE)
 EXITED, STOPPED = "exited", "stopped"
 
 type Aside = Callable[[], contextlib.AbstractContextManager[object]]
@@ -334,6 +336,12 @@ def _key(found: Source, data: bytes) -> Secret:
             " alone, one line that starts AGE-SECRET-KEY-1; nothing else is tried"
         )
     return Secret(text)
+
+
+def typed_in(texts: Iterable[str]) -> bool:
+    """Whether one of texts holds an age key, in any case: its start and some of its data, so that a name like one is
+    none."""
+    return any(KEY_TYPED.search(each) is not None for each in texts)
 
 
 def _ended(status: int) -> str:
