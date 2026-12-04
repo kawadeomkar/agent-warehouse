@@ -108,6 +108,7 @@ ATTEMPTS = 5
 # How long the first connection is tried again while the VM's sshd comes up, and the pause between tries.
 SSHD = 180.0
 PAUSE = 2.0
+GRACE = 60.0  # §16.6
 # One connection that runs nothing but `true`, which says nothing: no limit on its silence but its whole time.
 FIRST = runner.Limits(seconds=30.0, silent=None)
 # How long a clone whose answer was lost is read for before its lock is gone, and the pause between reads.
@@ -822,7 +823,8 @@ class Making:
 
     async def _key(self, address: str) -> None:
         """Step 8: the key taken at first use and filed under the identity where the record says none was filed
-        (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY). Then its master
+        (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY), and so does one
+        whose sshd took no key offered it for GRACE seconds from its first refusal (runner.key_refused). Then its master
         made sure of."""
         import asyncio
         import time
@@ -842,13 +844,17 @@ class Making:
         else:
             first = await self.route.first_use(base)
             if first.first_use:
-                end = time.monotonic() + SSHD
+                end, refused = time.monotonic() + SSHD, None
                 while True:
                     result = await runner.run(self.ctx.job, first, ["true"], None, FIRST, dict(self.host.environ))
                     if isinstance(result, runner.Done) and result.status == 0:
                         break
-                    if time.monotonic() > end:
-                        why = getattr(result, "said", "") or "it did not answer"
+                    why, now = getattr(result, "said", "") or "it did not answer", time.monotonic()
+                    if runner.key_refused(why):
+                        refused = now if refused is None else refused
+                        if now > min(refused + GRACE, end):
+                            raise Failed(runner.KEY_NOT_TAKEN.format(name=self.name, address=address) + ".")
+                    elif now > end:
                         raise Failed(f"{self.name} did not let this run take its SSH host key: {one_line(why, 300)}")
                     await asyncio.sleep(PAUSE)
                 assert first.known_hosts is not None and base.known_hosts is not None

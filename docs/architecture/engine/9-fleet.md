@@ -384,7 +384,11 @@ before another's put is refused (`Changed`) and the put kept, as the overrides' 
 entry of the map they read under the lock. Each holds `fleet.json`'s short lock, the one its writer holds, across reading `fleet.json`, opening the vault with the key and replacing it through `files.write`, and
 writes it at `fleet.json`'s number, so the two numbers are read and written under one lock; a key that no longer opens
 the vault reads nothing and writes nothing, two writers lose neither change, and a writer killed part way leaves the old
-file. The plaintext is never on disk, and `_plain` and `_identity` alone read a `Secret`'s value there (`REVEALS`).
+file, and its scratch file beside it, `.vault.age.<random>.tmp`, which the next write takes out under the lock
+(`files.sweep`), since it is a whole vault sealed to the key of its day. `reseal(where, key, new_key, then=...)` opens
+the vault with `key` under the lock, seals the whole map to `new_key` in its place through `_seal`, and calls `then`
+under the same lock: a rotation's rename of its key (below). `held(where)` is the lock alone, for a reader that waits a
+write out. The plaintext is never on disk, and `_plain` and `_identity` alone read a `Secret`'s value there (`REVEALS`).
 `tests/unit/test_aw_fleet_sealed.py` holds it, with every file under a case's own directory read for every fake secret,
 key and public half after the case, and a scan of every module of `lib/claude_vm/` and every program of `tools/` that
 holds the public half to that one call.
@@ -393,14 +397,14 @@ holds the public half to that one call.
 default `paths.key_file`: at the top of a checkout's `.aw/` or of a named home, or in the data folder for the installed
 program. `make_key(path)` makes one with `pyrage` and writes it `O_EXCL`, never through a link, at 0600 whatever the
 umask, its folder made at 0700 through `files.folder` where it is missing, and only where nothing is there: a key is
-never written over, and nothing here removes, moves or rewrites one. A run finds it in one order, from the values its
+never written over, and only a rotation (`rotate`, and `open`'s finish of one cut short, below) replaces one. A run finds it in one order, from the values its
 caller resolved (`vault_key_file` and `vault_key_command`, read out of the values by `overrides.vault_key` alone, which
 refuses a value of another type than its row's: `tests/unit/test_aw_fleet_overrides.py` scans the new engine for any
 other read), so the module reads no file of settings: first
 `AGENT_WAREHOUSE_VAULT_KEY_FILE`, the one override, for a script and the agents' server, the path of a file read and
 never run, even where its mode lets it run, and never waited on (a pipe or a folder there is no file); then
-`vault_key_command`, whose place this is and whose running is not built yet, so a run where it is set refuses rather
-than read the file after it; then the file `vault_key_file` names, `""` the default. `ANSIBLE_VAULT_PASSWORD_FILE` is
+`vault_key_command`, a command of the person's whose output is the key (below); then the file `vault_key_file` names,
+`""` the default. `ANSIBLE_VAULT_PASSWORD_FILE` is
 never read and is no refusal. Whichever place it is, a key file whose mode gives the group or others any right to it,
 to read, write or run (ssh's own 077), is refused before anything of it is read, as `ssh` refuses such a private key,
 in one sentence that names its mode and says `chmod 600 <file>` (`Failed`): the key opens every secret of the fleet,
@@ -431,10 +435,93 @@ never runs it: the kit stands in for it there and records each call (`aw_kit`'s 
 core test's child starts with is the machine's, not one an earlier test left
 ([§11.1](../testing.md#111-unit--just-test-unit)).
 Every refusal is a `sealed.Refused`, so a caller catches the
-vault's and the key's as one, and exits 1, or 3 from `status`; nothing here reads the terminal, so a run with nobody
-there opens the vault as one at a terminal does.
+vault's and the key's as one, and exits 1, or 3 from `status`; only a command reads the terminal (below), so a run with
+nobody there opens the vault from a file as one at a terminal does.
+
+**The key from a command.** `vault_key_command` is a list of words, never a shell line, run as an argument list, so
+that a keychain's reader (`security find-generic-password -w`, `secret-tool lookup`), a password manager's or one that
+asks at each run is the person's to name; the program adds no keyring package and only reads what the command prints.
+At the run's terminal (`runs/ask.py`'s `terminal`: standard input a terminal whose foreground this process is) it runs
+with that terminal as its standard input and its standard error left to it, in a process group of its own made the
+terminal's foreground while it runs (`tcsetpgrp`, `SIGTTOU` blocked in the calling thread meanwhile, which a run's
+thread may be), so that its question is seen and a Ctrl-C there is its alone; the terminal's settings are read before
+it starts, and they and the foreground are given back after, however it ended (`runs/attached.py`'s `lent`), what
+was typed at its question and not read thrown away (`TCIFLUSH`), so that none of it reaches the shell's line or its
+history, by the run's own end where a run ends before the opening thread gives them back (its settings then put back,
+what is unread discarded, as a stopped run's are). In a run the live view steps aside for
+its whole length, as for a question of `runs/ask.py`: the verb hands `fleet.open_for_run` its view's `aside`, and
+`init` its own (`Live.of`), which `open` calls around the command at a terminal, so that no frame is drawn over its
+question and the echo is the terminal's own; `init` hands the key it opened to its checks, so the command runs once a
+run. `aw mcp`'s check of a run the agents' server starts opens the vault with no terminal (`open`'s `terminal`), as
+the server's runs will, never at the terminal that registers it. A Ctrl-Z there stops it, so its exit is waited for with its stops (`WSTOPPED`): a stop ends it with
+everything it started, gives the terminal back, and is said as a stop, never as nobody there. With none it runs in a
+session of its own with standard input `/dev/null`, so that it has no terminal to open and asks nobody, and its
+standard error is read. In it a Ctrl-C's, a hangup's, a stop's and the terminal's own signals are at their defaults,
+`SIGTTOU` among them, and none is blocked. A SIGTERM, SIGHUP or SIGQUIT to this process while the command runs on the
+main thread (`vault`, `status`, `settings`, `init`, the agents' server) is raised there as an exception (`_Outside`),
+so that the same cleanup ends the command with everything it started and gives the terminal back, and the process then
+dies of the signal at the handler it had; in a run, on the opening thread, the run's own end ends it
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run), `proc.end_under`). A word with a
+NUL byte is refused in one sentence before anything runs. Its standard output, one line end taken off (CRLF or LF, as
+a key file's), is the key, held to be an age key and to open the vault (`WrongKey` otherwise, never saying what it
+printed). Experiment 44 found a locked keyring's lookup waiting on a desktop prompt with no end, so the
+command is given `KEY_COMMAND_LIMIT` seconds with no terminal (30) and `KEY_COMMAND_LIMIT_AT_A_TERMINAL` at one (120),
+on the monotonic clock from its start: at the limit, or on any raise, it is ended with everything it started
+(`claude_vm.proc`'s `end`, its group signalled while its exit is still unreaped, so that its pid names the group), its
+output read no further even where a child it left holds that open, and the run refused in one sentence that says a
+command that waits for a person has nobody to answer it here and names `vault_key_file`. Each other end is one
+sentence (`Failed`): it cannot be run, in the system's words; it failed, with its exit or its signal and, with no
+terminal, its standard error's last line, made plain and at most 200 characters, withheld where any line of what was
+kept of it holds an age key, split over lines or by a control character or an escape as it may be, looked for with
+its line breaks and control characters taken out: the key's start, `AGE-SECRET-KEY-1` in any case, or a run of 32 of
+its bech32 alphabet, 160 bits of its data (a command traced with `sh -x` writes its key there); a keyring's own words,
+an item named `age-key` or a 16-digit key ID among them, are said; it said nothing and exited non-zero,
+said as a keyring's command does for an item it does not hold or a keyring locked with nobody to unlock it
+(`secret-tool lookup`'s exit 1); it printed nothing, or more than a key is. Nothing after it is tried. The key, the
+command's words and its output are in no sentence, argument or log.
+
+**`rotate`: the vault sealed to a new key.** `vault --rotate` calls it holding the fleet's lock exclusively
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)'s `exclusive`), so that it is refused
+while any run lives and no run starts while it rotates. `rotatable` refuses first, reading and running nothing, where
+the key comes from the variable's file (a script's or the agents' server's copy) or from a command: that key is the
+person's to change where it is read, and the sentence says how (the command's key put in the key file and the command
+set aside, the rotation run, the new key put where the command reads it). A rotation never leaves another vault
+without its key: it keeps the old key first, in `vault-key.old` beside the key file (`O_EXCL`, 0600), and `ROTATED`
+says where it is and to delete it once no other vault opens with it; one already there refuses the rotation before the
+lock, in one sentence that says to move it away. Where the sharing can be seen it refuses before the lock too: another
+fleet's home that `paths.others` names (the installed program's, one at its data folder, whose key file is the
+installed program's too, and the running checkout's own) whose vault opens with this key file, by its `vault_key_file` or a link there, by the real
+path's one name (a hard link elsewhere is another name, which the rename leaves). Nothing is refused for a sharing that
+cannot be seen: a `vault_key_file` of the fleet's own or a link there rotates, its old key kept, and `ROTATED` says
+that anything else that read the old key from a file `vault_key_file` names finds the new one there now; a fleet that
+shared it unseen is told, where its key file no longer opens its vault and `vault-key.old` beside it does, where its key
+went (`_opens_not`). Otherwise `rotate` opens the vault with the key file's key (`open`, which finishes a rotation cut
+short, below), keeps it in `vault-key.old` (`_kept`: a hard link of the key file's real path, else the bytes `_read`
+gives written `O_EXCL` at 0600, so the key's value is never read there; what it wrote taken out on any raise of its
+own, and a Ctrl-C held till it has kept it whole), makes a new key in `vault-key.new` beside the key
+file (beside the file a link there names; `O_EXCL`, 0600, one a rotation killed before its vault was replaced left
+taken out first), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
+new file over the old and then, under the same lock, `vault-key.new` over the key file. A raise before the vault is
+replaced takes `vault-key.new` and the `vault-key.old` it made out (never one it found there), the key file and the
+vault as they were; one after it (a
+Ctrl-C between the renames, a rename that fails) keeps both and is `Resealed`, whose sentence says the vault is under
+the new key and where it is, in `vault-key.new` for the next run to finish or in the key file, and where the old is,
+and `vault --rotate` exits 130 for a Ctrl-C and 2 otherwise, never saying nothing was written; the look at which it is
+holds a second Ctrl-C till it is made (`live_region.uninterrupted`), so that one then says the same. A rotation killed between the two renames
+leaves a vault that opens with `vault-key.new` alone: `open`, finding that the key file's key does not open the vault,
+takes the vault's short lock (so a rotation under way is waited out), reads the key file again, and else, where
+`vault-key.new` is there under that lock, opens the vault with it and renames it over the key file. A `vault <name>` that read the
+key before a rotation writes nothing, since a write opens the vault with its key under the lock. The new key, the old
+and their files are in the key file's folder and nowhere else.
 `tests/unit/test_aw_fleet_vaultkey.py` holds it, with a vault opened in a child with no terminal and standard input from
-`/dev/null`, every mode of a key file's group and others in turn, every public half a case makes looked for in its
+`/dev/null`, the command's stand-ins first on `PATH` (each way a command ends, its limit with no process of it left, its
+question at a pseudo-terminal answered, with a live view up too, a Ctrl-C there its alone, a Ctrl-Z ending it, the
+terminal's settings given back, and a SIGTERM, SIGHUP or SIGQUIT to the process ending it, with a terminal and without),
+a run's end that gives the terminal back while the opening thread is held, `aw init`'s view stepping aside at a
+pseudo-terminal, the server's check with no terminal, a rotation killed between its renames and finished, one cut short
+after the vault was resealed, a second Ctrl-C then, the old key kept by a link and by its bytes and a Ctrl-C while it
+is kept, a key file another fleet is seen to share refused, a fleet that shared it unseen told where its key went,
+what was typed at a question the limit ended thrown away, with a run and without, the scan that no test names `security` or `secret-tool` but as a refusing stand-in, every mode of a key file's group and others in turn, every public half a case makes looked for in its
 files and its output, and the scan that only `vaultkey.py` names the variable and only `paths.py` and `vaultkey.py` the
 key file.
 
@@ -562,8 +649,11 @@ accounts can read said in a warning, the file never named back, since a secret p
 typed at the terminal with its echo off, through `tui/live_region.py`'s `change` and `put_back` as `runs/ask.py`'s
 hidden answer is, since the verb is no run and `ask` needs one; with neither it is refused. `vault <name> --remove`
 takes one out, and one not there is said.
-`--rotate` is card D13's, and refused as not built. The rules between its options are `vault.2` to `vault.4` (a name for
-`--file` and `--remove`, one of the two, `--list` alone). With no name, and only at a terminal, refused before anything
+`--rotate` seals the vault to a new key through `vaultkey.rotate`, holding the fleet's lock exclusively by
+`locks.exclusive` exactly where `lock_sets.locks_for` says `fleet`, and says where the new key is and that the old one
+opens the vault no more; with the key from a command or the variable's file it is refused before the lock is taken. The
+rules between its options are `vault.2` to `vault.5` (a name for
+`--file` and `--remove`, one of the two, `--list` alone, `--rotate` alone). With no name, and only at a terminal, refused before anything
 is read otherwise, it writes one document, the fleet's secrets (with `--host`, that host's `token` alone), each under
 its description, as `name: value`, a secret not set as `name:`, to `vault.yml` at 0600 in a folder of its own that
 `tempfile.mkdtemp` makes in the first of `_places`: the person's runtime folder, `XDG_RUNTIME_DIR`, where it is an

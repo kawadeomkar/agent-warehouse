@@ -539,6 +539,7 @@ def _ctx() -> SimpleNamespace:
 
 
 TIMED_OUT = "kex_exchange_identification: Connection closed by remote host"
+DISCONNECTED = "Received disconnect from 192.0.2.5 port 22:2: Too many authentication failures"
 
 
 @pytest.mark.parametrize(
@@ -550,7 +551,7 @@ TIMED_OUT = "kex_exchange_identification: Connection closed by remote host"
         ([TIMED_OUT], {"why": "answered"}, {"ok": False, "said": "it is down"}, True, "could not be made again"),
         ([TIMED_OUT, TIMED_OUT], {"why": "answered"}, {"ok": True}, True, "but not this run's connection, made again"),
         ([TIMED_OUT, ""], {"why": "answered"}, {"ok": True}, None, ""),
-        ([TIMED_OUT, "Permission denied (publickey)."], {"why": "answered"}, {"ok": True}, False, "the VM's own"),
+        ([TIMED_OUT, DISCONNECTED], {"why": "answered"}, {"ok": True}, False, "the VM's own"),
         ([TIMED_OUT], {"why": "refused", "said": "connect failed: No route"}, None, False, "it was refused"),
         ([TIMED_OUT], {"why": "silent", "said": ""}, None, False, "it said nothing to the host"),
     ],
@@ -621,6 +622,43 @@ def test_a_changed_host_key_is_never_waited_for_and_is_said_in_this_engine_s_wor
         got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
         assert got.startswith("its SSH host key is not the one filed under agent-warehouse-0a1b"), got
         assert "WARNING" not in got
+    assert road.answers == ["never"]
+
+
+DENIED = "user@192.0.2.5: Permission denied (publickey)."
+
+
+@pytest.mark.parametrize(
+    ("route", "verdict", "answers", "untaken"),
+    [
+        ("direct", None, [DENIED, "never"], True),
+        ("host", {"why": "answered"}, [DENIED, DENIED, "never"], True),
+        ("host", {"why": "refused", "said": "connect failed: No route"}, [DENIED, "never"], False),
+    ],
+    ids=["direct", "the-vm-s-login", "the-host-s-own"],
+)
+def test_a_key_the_vm_took_none_of_is_never_waited_for_and_says_what_to_do(
+    monkeypatch, route, verdict, answers, untaken
+):
+    """Card B38: an sshd that answered and took no key offered it does not take one in 180 s. Through the hop the
+    forward's verdict decides, never the first reach's words."""
+    road = Road(list(answers), verdict, {"ok": True})
+    if route == "direct":
+        road.settled = {"route": "direct", "setting": "direct"}
+
+    async def answer(ctx, host, reach, reached):
+        return reach.answers.pop(0)
+
+    async def targets(machines):
+        return [SimpleNamespace(hop=None if route == "direct" else object())]
+
+    road.targets = targets
+    monkeypatch.setattr(destroy, "_answer", answer)
+    monkeypatch.setattr(destroy, "SSHD", 600.0)
+    got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
+    said = runner.KEY_NOT_TAKEN.format(name="alpha", address="192.0.2.5")
+    assert (got == said) is untaken, got
+    assert untaken or got.startswith("alpha at 192.0.2.5 did not answer"), got
     assert road.answers == ["never"]
 
 

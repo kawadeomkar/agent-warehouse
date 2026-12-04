@@ -286,8 +286,32 @@ def another_home(path: str | os.PathLike[str], where: Home, environ: Mapping[str
     return None if own else folder
 
 
+def others(
+    where: Home, environ: Mapping[str, str] | None = None, program_root: str | os.PathLike[str] | None = None
+) -> list[Home]:
+    """The fleets' homes on this computer other than where that this module names: the installed program's, one at its
+    data folder, whose key file is the installed program's too, and the checkout's own at program_root where that is a
+    checkout; each only where its fleet's folder is there. It only reads."""
+    env = os.environ if environ is None else environ
+    config, _, data = installed(env)
+    found = [_other(config, "installed", where, env), _other(data, "variable", where, env)]
+    if program_root is not None and kind(program_root, env) == "checkout":
+        found.append(_other(Path(os.path.abspath(program_root)) / CHECKOUT_HOME, "checkout", where, env))
+    return [each for each in found if each is not None]
+
+
+def _other(root: Path, how: str, where: Home, environ: Mapping[str, str]) -> Home | None:
+    """The home at root where its fleet's folder is there and it is not where; None otherwise, or where refused."""
+    try:
+        if os.path.isdir(root / FLEET) and not _same(root, where.root):
+            return _derived(root, how, environ, str(root), None)
+    except (Refused, OSError):
+        pass
+    return None
+
+
 def _derived(
-    root: Path, how: str, environ: Mapping[str, str], named: str, program: Path, pointer: Path | None = None
+    root: Path, how: str, environ: Mapping[str, str], named: str, program: Path | None, pointer: Path | None = None
 ) -> Home:
     config, state, data = installed(environ, program)
     if inside(root, state):

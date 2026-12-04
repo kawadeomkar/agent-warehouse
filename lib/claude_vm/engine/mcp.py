@@ -211,7 +211,7 @@ def _vault(asked: Asked, root: Path, environ: Mapping[str, str]) -> None:
         home = paths.home(root, env)
         values = overrides.resolve(home, None, environ=env)
         key_file, key_command = overrides.vault_key(values)
-        vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
+        vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env, terminal=False)
     except (sealed.Refused, overrides.Refused, paths.Refused) as refused:
         why = str(refused).removeprefix("error: ")
         named = ""

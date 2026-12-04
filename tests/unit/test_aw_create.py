@@ -81,6 +81,7 @@ from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 from claude_vm.vendors.transport import Unknown
 
 CREATE = REPO / "lib" / "claude_vm" / "engine" / "create.py"
@@ -614,6 +615,64 @@ def test_a_vm_no_key_and_no_password_would_reach_is_refused_before_anything_is_s
     _ok(ran, 1)
     assert "The VM would be unreachable: set vm_ssh_public_keys" in ran.stderr
     assert made.writes(sent) == []
+
+
+async def _nothing(*_: object) -> None:
+    return None
+
+
+class _FirstUse:
+    """A route of the test's own for step 8: the VM's one Target, a first use of it, and no master; and the answers its
+    first use's runs are given, in turn, the last again and again, with the time each was asked."""
+
+    def __init__(self, monkeypatch, answers: list[runner.Result]) -> None:
+        self.asked: list[float] = []
+
+        async def run(*_: object) -> runner.Result:
+            self.asked.append(time.monotonic())
+            return answers[min(len(self.asked), len(answers)) - 1]
+
+        monkeypatch.setattr(runner, "run", run)
+
+    async def targets(self, machines: list) -> list:
+        return [SimpleNamespace(known_hosts=Path("/nonexistent/known_hosts"))]
+
+    async def first_use(self, base: object) -> SimpleNamespace:
+        return SimpleNamespace(first_use=True, known_hosts=Path("/nonexistent/first"))
+
+    async def ensure(self, base: object) -> None:
+        return None
+
+
+def _first_use(route: _FirstUse) -> create.Making:
+    ctx = SimpleNamespace(job=SimpleNamespace(id=JOB), emit=lambda *_, **__: None)
+    host = SimpleNamespace(environ={}, home=SimpleNamespace(state=Path("/nonexistent")), host_flag="")
+    making = create.Making(ctx, host, route, create.Plan(), None, "delta", "stand-in")  # type: ignore[arg-type]
+    making.target = SimpleNamespace(record=None, identity="agent-warehouse-b38")  # type: ignore[assignment]
+    return making
+
+
+REFUSED = runner.Unreachable("dev@192.0.2.38: Permission denied (publickey).")
+
+
+def test_a_first_use_refused_while_the_vm_writes_its_keys_is_tried_again_for_its_grace_then_said(monkeypatch) -> None:
+    """Review 275's finding 3: a base whose sshd answers before cloud-init has written the account's keys refuses a key
+    it takes seconds later, so step 8 alone tries again for GRACE from the first refusal, then says KEY_NOT_TAKEN, long
+    before SSHD; configure's and destroy's reaches fail at the first."""
+    monkeypatch.setattr(create, "PAUSE", 0.01)
+    monkeypatch.setattr(create, "GRACE", 0.3)
+    monkeypatch.setattr(create, "SSHD", 30.0)
+    monkeypatch.setattr(create.hostkeys, "taken", lambda *_: None)
+    monkeypatch.setattr(create.hostkeys, "file", lambda *_: None)
+    monkeypatch.setattr(create.Making, "_keyed", _nothing)
+    taken = _FirstUse(monkeypatch, [REFUSED, REFUSED, runner.Done(0, (), "")])
+    asyncio.run(_first_use(taken)._key("192.0.2.38"))
+    assert len(taken.asked) == 3
+    never = _FirstUse(monkeypatch, [runner.TimedOut((), ""), REFUSED])
+    with pytest.raises(create.Failed) as failed:
+        asyncio.run(_first_use(never)._key("192.0.2.38"))
+    assert failed.value.sentence == runner.KEY_NOT_TAKEN.format(name="delta", address="192.0.2.38") + "."
+    assert 0.3 <= never.asked[-1] - never.asked[1] < 5, never.asked
 
 
 def test_a_template_with_no_cloud_init_drive_is_never_cloned(made) -> None:

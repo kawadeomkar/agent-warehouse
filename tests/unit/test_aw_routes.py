@@ -163,7 +163,8 @@ def _set(name: str, value: object, host: str = "pve", machine_name: str | None =
     """One setting written into its home's file, as `aw settings --value` writes it."""
     where = paths.home(REPO)
     layers = overrides.read(where, host)
-    row_home = {"vm_ssh_route": layers.client, "vm_ssh_options": layers.client}.get(name, layers.host)
+    client = ("vm_ssh_route", "vm_ssh_options", routes.IDENTITY)
+    row_home = layers.client if name in client else layers.host
     overrides.set(where, name, value, host, row_home.digest, machine=machine_name)
 
 
@@ -226,7 +227,7 @@ def test_direct_settles_without_asking_ssh_and_gives_no_machine_the_hop(made_fle
         found = await _settled(run, short)
         assert (found.settled["route"], found.through, found.label, found.proxy_jump) == ("direct", False, "", "")
         [alpha] = await found.targets([_vm(stand_ins.alpha)])
-        assert alpha.hop is None and alpha.given == (("ServerAliveInterval", "5"),)
+        assert alpha.hop is None and alpha.given == (("ServerAliveInterval", "5"),) and alpha.identity_file is None
         assert alpha.control_dir == short / ".ansible" / "cp"
         assert await found.ready() is None
 
@@ -234,6 +235,20 @@ def test_direct_settles_without_asking_ssh_and_gives_no_machine_the_hop(made_fle
     # No ssh -G, no login, nothing to the host or to a machine: the route is said only where it goes through the host.
     assert unrouted(stand_ins.folder) == [] and stand_ins.pve.calls() == [] and stand_ins.alpha.calls() == []
     assert _reports(heard) == []
+
+
+def test_the_key_claude_ssh_identity_file_names_is_each_machine_s_identity_file(made_fleet, short, run, stand_ins):
+    # Card B38: a person with no agent logs in with the key file the setting names (§16.6).
+    _set(routes.IDENTITY, "/keys/mine")
+
+    async def body() -> runner.Target:
+        found = await _settled(run, short)
+        [alpha] = await found.targets([_vm(stand_ins.alpha)])
+        return alpha
+
+    alpha = asyncio.run(body())
+    assert alpha.identity_file == Path("/keys/mine")
+    assert f"IdentityFile={checks.vm_ssh_word(Path('/keys/mine'))}" in runner.options(alpha)
 
 
 @pytest.mark.parametrize(("dialled", "settled"), [(LAN, "direct"), (TAILNET, "host")])

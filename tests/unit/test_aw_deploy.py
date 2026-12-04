@@ -400,7 +400,7 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     monkeypatch.setattr(configure.keys, "remove", remove)
     asyncio.run(configuring._remove_key(None))  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=0, recap=0)
-    ended = SimpleNamespace(counts=counts, status=0, said="")
+    ended = SimpleNamespace(counts=counts, status=0, said="", quiet=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]
     assert "run aw deploy delta --only configure again." in said and "--remove-key" not in said, said
     assert said.endswith("give them again (vm_cores)."), said
@@ -413,7 +413,7 @@ def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again
     plan = configure.Plan(asked={"names": ["delta"]})
     configuring = configure.Configuring(Run(), _host(), None, plan, target, failures)  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=1, recap=1)
-    ended = SimpleNamespace(counts=counts, status=2, said="")
+    ended = SimpleNamespace(counts=counts, status=2, said="", quiet=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]
     # Review 259's finding 7: the setting in a sentence of its own, after the printer's line whole.
     repair = "Or repair it by hand, then run aw deploy delta. Give that run --set configure_wait_for_cloud_init=false,"
@@ -799,7 +799,7 @@ def test_a_create_clones_the_golden_of_its_key_and_sets_the_vm_up_in_full(made) 
     words = (f"{golden.SETTING}=true",)
     home = paths.home(REPO)
     reached = hosts.reach(hosts.Layout(home), Request())
-    with fleet.open_for_run(home, reached, words, dict(os.environ)) as host:
+    with fleet.open_for_run(home, reached, words, dict(os.environ), aside=contextlib.nullcontext) as host:
         values = {name: found.value for name, found in host.values.items()}
         source = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
         choice = golden.select(host, "delta", "32G", source, key_digest=golden.digest(host))

@@ -15,7 +15,9 @@ that cannot be used stops the run (`Unusable`, a `Refused`), with the sentence t
 dials a machine: there is no fallback either way.
 
 `Route.targets(machines)` is the one function that makes a machine's SSH arguments, a `runner.Target` for each: its
-identity, its one address, the account a run logs in as, this computer's `ssh_executable`, the person's own
+identity, its one address, the account a run logs in as, this computer's `ssh_executable` and the key its
+`claude_ssh_identity_file` names (none where it names none: then ssh offers what the person's agent and files hold),
+the person's own
 `vm_ssh_options` for it (client.yml's for that machine, else for every machine, else the run's), and, where the route
 goes through the host and the machine brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than
 `none` among those options, or in what `ssh -G` resolves for its address from the person's own `~/.ssh/config` - the
@@ -71,6 +73,7 @@ __all__ = ["Refused", "Route", "Unusable", "host_target", "settle"]
 # a machine's connections.
 SETTING = "vm_ssh_route"
 OPTIONS = "vm_ssh_options"
+IDENTITY = "claude_ssh_identity_file"  # §16.6
 # What one forward through the hop says of it: the host refused to forward, or ssh could not use it as a hop, stops
 # the run; a machine that said nothing, or a login for the forward that did not finish, is said and stops nothing.
 STOPS = ("prohibited", "failed")
@@ -291,7 +294,7 @@ class Route:
             tail=TAIL if self.settled.get("setting") == "auto" else "",
         )
 
-    async def verdict(self, target: runner.Target) -> dict[str, object]:
+    async def verdict(self, target: runner.Target) -> route.Verdict:
         """One forward of its own through the hop to target, a machine that takes it and did not answer (§16.4, a
         destroy's save): route.forward_verdict's `{usable, why, said, banner}`, nothing stopped by it."""
         return await self.connections.forward(target, self.settled)
@@ -390,8 +393,8 @@ class Route:
         forward come after every machine is held, so a machine refused there leaves nothing reached."""
         if self.stopped:
             raise Unusable(self.stopped)
-        program = self.values["ssh_executable"].value
-        assert program is None or isinstance(program, str)
+        program, identity = self.values["ssh_executable"].value, self.values[IDENTITY].value
+        assert (program is None or isinstance(program, str)) and (identity is None or isinstance(identity, str))
         made: list[runner.Target] = []
         for machine in machines:
             if not machine.address:
@@ -402,6 +405,7 @@ class Route:
                     machine.address,
                     machine.user,
                     self.connections.control_dir,
+                    identity_file=identity or None,
                     ssh=program or runner.SSH_PROGRAM,
                 )
                 made.append(

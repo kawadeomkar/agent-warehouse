@@ -218,7 +218,11 @@ for no protection more), the events pipe's descriptor
 (`AGENT_WAREHOUSE_LAYER1`) and the job's marker; no other `ANSIBLE_*`,
 `PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
-runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Each child carries
+runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. So does a child
+whose events pipe has said nothing for `QUIET` (3600 s, a task's deadline, as long as the runner bounds layer 2's
+longest calls): it is ended with its tree and its `Ended` is `quiet`, its `said` ending in `QUIET_SAID`'s sentence,
+which names a login waiting on the person's agent for a touch or a confirmation nobody gave, and a task that hangs
+([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)). Each child carries
 a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers inherit through their fork
 and what they start through exec. Where a signal ended the child (killed with its task's worker, it leaves the events
 pipe at its end and the task's programs running), or the pipe is still held once `EVENTS_GRACE` is over, every process
@@ -274,6 +278,13 @@ engine writes, which runs today's three system roles, `common`, `vscode_server` 
 today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
 arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
 the wait, the base's check by `raw`, the facts, cloud-init's wait and root's temporary directory - copied as they stand.
+The wait runs `wait_for_connection` only where `configure_wait_for_connection` is true, as it is by default for today's
+guest play, which waits so for a VM still booting: `wait_for_connection` begins each try with its connection's reset,
+`ssh -O stop` on the control path, which would end the machine's master the engine opened and every later login rides,
+so that the next asked the person's agent to sign again. The system play never runs it (its play's
+`configure_wait_for_connection: false`): the engine has waited for the machine before the child starts. Nothing else the
+play reaches ends that master: no `wait_for_connection` but that one, gated so, no `reboot` and no
+`meta: reset_connection`, which the ratchet (below) holds, with the play's switch false.
 Its first task is today's check of the options in effect (`playbooks/tasks/host_keys.yml`'s), made whole: each variable
 of the connection - every variable of Ansible's ssh connection and of `sudo`, the connection's name, the interpreter and
 become's own, held to ansible-core's own documentation - is the inventory's the engine wrote, as written, or set
@@ -401,7 +412,8 @@ name, a string or the file's text, which the refusal never says back: no secret 
 whatever it lists, where a variable is none of `names`, the names the play takes, which its caller gives and never leaves
 out. An extra variable outranks a play's vars, a task's vars, a `set_fact` and a `register` too, so a name of the play's
 own logic would turn it off for every task: the system play's check that the connection is the engine's
-(`system_not_written`, `system_connection_variables`), a register of its opening tasks (`configure_base`), a role's
+(`system_not_written`, `system_connection_variables`, `configure_wait_for_connection`), a register of its opening
+tasks (`configure_base`), a role's
 internal or register (`common_names_1x`, a list of files moved as root; `common_sshd_hardening`;
 `common_user_password_salt`), a loop's `item`. For the system play the names are `guest/wiring.py`'s `NAMES`, the one
 list, made from its `PLAY`, `TABLE` and `INTERNALS` and written once, which `guest/system.py` names beside the play

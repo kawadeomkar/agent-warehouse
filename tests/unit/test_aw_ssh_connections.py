@@ -884,7 +884,7 @@ def test_a_socket_whose_check_ran_out_its_time_is_kept_and_the_open_beside_it_en
     monkeypatch.setitem(route.LIMITS, "check", 0.5)
     started = time.monotonic()
     master = asyncio.run(conns.ensure(made, target))
-    assert time.monotonic() - started < route.LIMITS["open"]
+    assert time.monotonic() - started < connections.OPEN
     assert master == connections.Master(
         ok=False, opened=False, said=f"ControlSocket {connections.socket_path(target)} {connections.ALREADY}"
     )

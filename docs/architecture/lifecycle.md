@@ -176,7 +176,8 @@ Without names, step 3 keeps every tagged VM, so `just deploy --only configure`, 
 ```yaml
 import_playbook: discover.yml   when: claude_vm_discovery | default(true) | bool
 hosts: claude_vms, become: true, gather_facts: false
-  pre_tasks: wait_for_connection (300s), the base check (raw), setup, cloud-init status --wait (rc 0 or 2)
+  pre_tasks: wait_for_connection (300s) unless configure_wait_for_connection is false, the base check (raw), setup,
+             cloud-init status --wait (rc 0 or 2)
   roles: common → vscode_server → dev_tools → claude_code → github_projects   (each tagged)
   tasks: block (tagged tailscale): import_role tailscale
          rescue: append the failure to claude_vm_configure_failures, say it

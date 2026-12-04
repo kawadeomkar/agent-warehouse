@@ -1,8 +1,8 @@
 """aw vault: each secret of the closed list set or not set, one put, typed hidden at the terminal or from a file, or
-taken out, and with no name every secret in the person's editor (docs/architecture/engine/9-fleet.md §16.9). Each
+taken out, with no name every secret in the person's editor, and --rotate the vault sealed to a new key (§16.9). Each
 write is one write of the whole vault through sealed.py, under its short lock; no value is said, and the editor's
 document, at 0600 in a folder of its own, is deleted once the editor ends, or by its guard once this process is gone.
-Standard library and fleet/ at import; the editor, the guard (runs/children.py) and the terminal when they are used."""
+Standard library, fleet/, the locks and the printer at import; the editor, the guard and the terminal when used."""
 
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ from typing import Any
 
 from claude_vm.fleet import editor, hosts, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.hosts import model
-from claude_vm.schema import patterns
+from claude_vm.runs import lock_sets, locks
+from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 from claude_vm.secret import Secret
@@ -38,7 +39,13 @@ SHM = "/dev/shm"
 GUARD = "import shutil, sys; sys.stdin.buffer.read(); shutil.rmtree(sys.argv[1], ignore_errors=True)"
 
 MISSING = "error: {vault} missing. Run: {init}"
-ROTATE = "error: {rotate} is not built yet (card D13 builds it)"
+ROTATED = (
+    "The vault is sealed to a new key, in {file}: the old key opens it no more, so keep a copy of this one where you"
+    " kept the old. The old key is kept in {old}: delete it once no other vault opens with it."
+)
+ROTATED_NAMED = (
+    " Anything else that read the old key from {file}, which vault_key_file names, finds the new one there now."
+)
 NO_TERMINAL = "error: {vault} opens your editor, at a terminal: none is here, so nothing was opened"
 NO_VALUE = (
     "error: {put} reads the value hidden at a terminal, and none is here: give it in a file, {from_file};"
@@ -129,9 +136,18 @@ def _terminal() -> int | None:
     return ask.terminal()
 
 
-def open_vault(host: str | None) -> Opened:
-    """The vault opened with the key the settings name (vaultkey.open), the host --host names or else the fleet's
-    current one reached as the settings verb reaches it. Refused where the vault's file is missing, said as MISSING."""
+@dataclass(frozen=True)
+class _Keyed:
+    home: paths.Home
+    key_file: str | None
+    key_command: tuple[str, ...]
+    host: str | None
+    missing: str
+
+
+def _keyed(host: str | None) -> _Keyed:
+    """Where the vault's key is found, by the settings of the host --host names or else the fleet's current one,
+    reached as the settings verb reaches it. Refused where the vault's file is missing, said as MISSING."""
     environ = os.environ
     home = paths.home(PROGRAM_ROOT, environ)
     vault = sealed.path(home)
@@ -145,9 +161,16 @@ def open_vault(host: str | None) -> Opened:
         for note in reached.notes:
             print(f"{note.level}: {note.text}", file=sys.stderr)
     name = None if reached is None else reached.host.name
-    values = overrides.resolve(home, name, environ=environ)
-    key_file, key_command = overrides.vault_key(values)
-    key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
+    key_file, key_command = overrides.vault_key(overrides.resolve(home, name, environ=environ))
+    return _Keyed(home, key_file, tuple(key_command), name, missing)
+
+
+def open_vault(host: str | None) -> Opened:
+    """The vault opened with the key the settings name (vaultkey.open), found as _keyed finds it. Refused where the
+    vault's file is missing, said as MISSING."""
+    keyed = _keyed(host)
+    home, name, missing = keyed.home, keyed.host, keyed.missing
+    key = vaultkey.open(home, key_file=keyed.key_file, key_command=keyed.key_command, environ=os.environ)
     opened = sealed.read(home, key)
     if opened is None:
         raise _Refused(missing)
@@ -541,14 +564,47 @@ def edit(host: str | None) -> int:
     return EXITS["done"]
 
 
+def rotation(host: str | None) -> int:
+    """--rotate: the vault sealed to a new key by vaultkey.rotate, the fleet's lock held exclusively meanwhile, so
+    that no run lives while it rotates and none starts. Held, raised, where a run holds the fleet. Cut short once the
+    vault is sealed to the new key, where that key is is said, exit 130 for a Ctrl-C and 2 for any other raise."""
+    keyed = _keyed(host)
+    named = {"key_file": keyed.key_file, "key_command": keyed.key_command, "environ": os.environ}
+    vaultkey.rotatable(keyed.home, **named, program_root=PROGRAM_ROOT)
+    typed = printer.line("vault", {"rotate": True}, refused=False)
+    rotated = None
+    try:
+        with locks.exclusive(paths.state(keyed.home), typed):
+            rotated = vaultkey.rotate(keyed.home, **named, program_root=PROGRAM_ROOT)
+        print(_rotated(keyed, rotated))
+    except vaultkey.Resealed as cut:
+        print(str(cut), file=sys.stderr)
+        return EXITS["cancelled"] if cut.interrupted else EXITS["failed"]
+    except KeyboardInterrupt:
+        if rotated is None:
+            raise
+        print(_rotated(keyed, rotated))
+        return EXITS["cancelled"]
+    return EXITS["done"]
+
+
+def _rotated(keyed: _Keyed, rotated: tuple[Path, Path]) -> str:
+    """ROTATED for the key file and the old key's file rotated gives, with ROTATED_NAMED where vault_key_file names
+    the key file, which something else may read too."""
+    file = plain_text(str(rotated[0]))
+    said_ = ROTATED.format(file=file, old=plain_text(str(rotated[1])))
+    named = vaultkey.place(keyed.home, keyed.key_file, environ=os.environ) != paths.key_file(keyed.home)
+    return said_ + ROTATED_NAMED.format(file=file) if named else said_
+
+
 def vault(run: Any, **given: Any) -> int:
     """aw vault's handler, as words.py's row names it: --list lists, a name puts one or with --remove takes it out, no
-    name opens the editor, and --rotate is D13's. Returns the exit status."""
+    name opens the editor, and --rotate seals the vault to a new key. Returns the exit status."""
     name, host = given.get("name") or None, given.get("host") or None
-    if given.get("rotate") is True:
-        return _refused(said(ROTATE, {"rotate": Line("vault", {"rotate": True})}))
     swept()
     try:
+        if lock_sets.locks_for("vault", {"rotate": given.get("rotate") is True}) == lock_sets.FLEET:
+            return rotation(host)
         if given.get("list") is True:
             return listing(open_vault(host))
         if name is None:

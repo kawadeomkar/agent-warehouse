@@ -25,7 +25,8 @@ never written, until F28.
 3. Before anything connects to it: its identity's host key filed in the product's known-hosts file
    (layer1.key_filed, which for a keyed VM says how to file one knowingly), else the VM fails with the line that files
    it. Its Target is the route's (Route.targets, one VM a call, so that one refused fails that VM alone), its master
-   made sure of (Route.ensure) and `true` run through the runner until it answers, for SSHD seconds at most.
+   made sure of (Route.ensure) and `true` run through the runner until it answers, for SSHD seconds at most; an sshd
+   that answered and took no key offered it fails the VM at once (runner.key_refused), saying what to do.
 4. Where `--remove-key` names a key (`Plan.remove_key`), that key taken off the account by guest/keys.py's `remove`, a
    one-task play of layer 1's, before anything else: a key `vm_ssh_public_keys` lists, one this computer's ssh offers,
    or one on no line of the VM's fails the VM with why, nothing changed; then said, with the lines it took.
@@ -614,6 +615,8 @@ class Configuring:
                 if isinstance(result, runner.Done) and result.status == 0:
                     break
                 why = getattr(result, "said", "") or "it did not answer"
+            if runner.key_refused(why):
+                raise Failed(runner.KEY_NOT_TAKEN.format(name=self.name, address=self.target.address) + ".")
             if time.monotonic() > end:
                 raise Failed(f"{self.name} at {self.target.address} could not be reached: {one_line(why, 300)}")
             await asyncio.sleep(PAUSE)
@@ -703,6 +706,8 @@ class Configuring:
         counts = ended.counts
         task, message = self.failures.found.get(self.key, ("", ""))
         message = one_line(message.replace(self.key, self.name), 600) if message else ""
+        if ended.quiet:
+            return _last(ended.said)
         if counts.unreachable:
             return UNREACHABLE.format(name=self.name, message=message or _last(ended.said))
         if task == CLOUD_INIT_TASK:

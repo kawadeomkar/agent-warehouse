@@ -589,8 +589,9 @@ ROWS: tuple[Row, ...] = (
         "path",
         "",
         "common",
-        "The key each alias names (IdentityFile). Empty lets ssh pick, which finds the default key vm_ssh_public_keys "
-        "reads. ~ at its start is your home; a relative path is refused by name.",
+        "The key each alias names (IdentityFile) and the engine's own connections offer. Empty lets ssh pick, which "
+        "finds the default key vm_ssh_public_keys reads. ~ at its start is your home; a relative path is refused by "
+        "name.",
     ),
     _client(
         "claude_ssh_forward_agent",
