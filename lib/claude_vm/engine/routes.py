@@ -294,7 +294,7 @@ class Route:
             tail=TAIL if self.settled.get("setting") == "auto" else "",
         )
 
-    async def verdict(self, target: runner.Target) -> dict[str, object]:
+    async def verdict(self, target: runner.Target) -> route.Verdict:
         """One forward of its own through the hop to target, a machine that takes it and did not answer (§16.4, a
         destroy's save): route.forward_verdict's `{usable, why, said, banner}`, nothing stopped by it."""
         return await self.connections.forward(target, self.settled)
