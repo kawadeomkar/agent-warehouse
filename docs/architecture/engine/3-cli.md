@@ -136,7 +136,14 @@ as every other caller of `tools/env-run` does: nothing of the folder it is run f
 choice of `python3` there nor a module there that the question's Python would import. A Python of the person's own is
 asked in the checkout's folder which interpreter it is, so that the one run is the one found there, a bare name, a
 relative `PYTHON` (the checkout's, as for `just`) or a version manager's shim alike, and `tools/aw` runs with it by its
-absolute path under `-I`. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
+absolute path under `-I`. Where the answer is certain the launcher tells it with no Python started (`told`), since each
+of the two questions costs a Python's start on every command: the `python3` the shell finds in the checkout's folder, or
+`PYTHON`, is an absolute path to a link, as a virtualenv's is; the folder above the link's own holds a `pyvenv.cfg`,
+where Python itself looks for one, which names its base Python's folder (`home`), and that folder is there; what the
+link leads to is a program and no script; and none of `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE` and
+`__PYVENV_LAUNCHER__` is set. Everything else is asked: a relative name, a version manager's shim, a link to either, a
+link from outside a virtualenv, a Python copied into one. `tools/env-run --which` stays the one answer: a test holds the
+launcher to it for each kind of Python. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
 checkout's too, never the working folder's. A Python that cannot be run is the launcher's own sentence, never the
 shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which finds none of its tools:
 link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
@@ -399,8 +406,9 @@ verb has a handler and skipped by name until then, run through the launcher of a
 the test's own, load none of pydantic, Ansible, Jinja2, the MCP SDK or `engine/`, and nothing beyond the standard
 library and `claude_vm` but a YAML reader, for the reads of the fleet's files, and `pyrage`, for the two that open the
 vault, `settings --all` and `status`. What a run loaded is `sys.modules` at its exit, written by a hook of the test's
-own in the virtualenv it gives the launcher as `PYTHON`, since `-X importtime` lists no module the dispatch loads by
-`importlib`.
+own in the virtualenv it activates for the launcher, since `-X importtime` lists no module the dispatch loads by
+`importlib`. `help deploy` and `logs` are held to a list of every public module they load, which only gets shorter, and
+the parser's formatter asks for no colour, whose module `argparse` would load for text `aw` never prints.
 
 `aw status` runs today's status engine, `lib/claude_vm/status/engine.py`, in the command's own process, with settings
 worked out from the fleet's files in place of the ones `status/settings.py` asks Ansible for or keeps.

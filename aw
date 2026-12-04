@@ -6,8 +6,9 @@
 # from the working directory, so no justfile or checkout found upward ever runs in its place. It asks tools/env-run,
 # from the checkout's own folder as every caller of it does, which Python environment the checkout runs - a virtualenv
 # of your own (PYTHON, or python3 where it is one), else the checkout's own, which uv makes in the checkout's folder
-# outside it - and runs tools/aw with that Python by its absolute path, isolated (-I), with the words as typed. Nothing
-# of the folder you run it from decides which Python runs: not a version manager's choice there, nor a module there.
+# outside it - or, for an activated virtualenv, tells the same answer with no Python started (told) - and runs tools/aw
+# with that Python by its absolute path, isolated (-I), with the words as typed. Nothing of the folder you run it from
+# decides which Python runs: not a version manager's choice there, nor a module there.
 #
 # install_env is install's one home: what just install does to the environment, from uv.lock, and git's pre-commit
 # hook, as just init puts it. It runs in three cases and no other: by itself, once, where the checkout's own
@@ -99,6 +100,28 @@ program() {
   word "$(started_as)"
 }
 
+# A virtualenv of your own, told with no Python started, where it is certain to be what pick's questions answer: the
+# python3 the shell finds in the checkout's folder, or PYTHON, is an absolute path to a link to a program, no script, a
+# pyvenv.cfg is where Python itself looks for one and names a base Python's folder that is there, and no variable is set
+# that moves where Python finds itself. Anything else is asked (§16.3).
+told() {
+  [ -z "${PYTHONHOME:-}${PYTHONPATH:-}${PYTHONEXECUTABLE:-}${__PYVENV_LAUNCHER__:-}" ] || return 1
+  named=${PYTHON:-python3}
+  python=$(cd "$checkout" && command -v "$named") || return 1
+  venv=${python%/*}
+  venv=${venv%/*}
+  case $python in /*) ;; *) return 1 ;; esac
+  [ -L "$python" ] && [ -f "$venv/pyvenv.cfg" ] && [ -r "$venv/pyvenv.cfg" ] || return 1
+  base=
+  while IFS= read -r line; do
+    case $line in "home = /"*) base=${line#home = } && break ;; esac
+  done <"$venv/pyvenv.cfg"
+  [ -d "$base" ] || return 1
+  { IFS= read -r line <"$python"; } 2>/dev/null || return 1
+  case $line in '#!'*) return 1 ;; esac
+  kind=own
+}
+
 # Which environment the checkout runs, asked from the checkout's own folder - a version manager picks python3 by the
 # folder it is run in, and python puts that folder first on sys.path - as tools/env-run --which says it there: $kind,
 # own or managed, $named the Python it names, and $python that Python by its absolute path. A Python of your own is
@@ -106,6 +129,7 @@ program() {
 # aw is run from: a bare name, a relative path (the checkout's, as for just) or a version manager's shim alike. Empty
 # where it cannot be run.
 pick() {
+  ! told || return 0
   which=$(cd "$checkout" && tools/env-run --which)
   kind=${which%% *}
   named=${which#* }
@@ -118,6 +142,8 @@ pick() {
   esac
   if [ "$kind" = own ]; then
     python=$(cd "$checkout" && "$named" -I -c 'import sys; print(sys.executable)' 2>/dev/null) || python=
+    # One found by a relative folder on PATH says so: the checkout's, as a relative PYTHON is.
+    case $python in '' | /*) ;; *) python=$checkout/$python ;; esac
   fi
 }
 
