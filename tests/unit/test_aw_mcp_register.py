@@ -332,9 +332,17 @@ def test_a_project_dir_that_is_not_a_folder_is_refused(home, checkout, fleet):
     assert _calls(home) == []
 
 
-def test_show_prints_the_command_and_an_entry_for_claude_desktop_and_registers_nothing(home, checkout, fleet):
+def test_show_with_no_key_file_prints_the_command_and_an_entry_for_claude_desktop_and_writes_nothing(
+    home, checkout, fleet
+):
+    """X66's fault 1: --show prints what an add would register and opens no store, as --remove opens none, so the
+    vault's key file gone, it is not refused and writes nothing of the fleet's."""
+    key = paths.key_file(fleet)
+    key.rename(home.parent / "moved.key")
+    before = {str(each): each.stat().st_mtime_ns for each in fleet.root.rglob("*")}
     result = _mcp(home, checkout, "--show")
     assert result.returncode == 0, result.stderr
+    assert {str(each): each.stat().st_mtime_ns for each in fleet.root.rglob("*")} == before and not key.exists()
     assert result.stdout.startswith(f"claude mcp add --scope user --transport stdio {NAME} -- ")
     desktop = json.loads(result.stdout[result.stdout.index("{") :])
     entry = desktop["mcpServers"][NAME]
@@ -470,13 +478,14 @@ def test_a_key_setting_of_another_type_than_its_row_s_is_refused_before_the_vaul
 
     monkeypatch.setattr(overrides, "resolve", mistyped)
     monkeypatch.setattr(vaultkey, "open", lambda *args, **kwargs: pytest.fail("the vault was opened"))
-    environ = {"PATH": f"/usr/bin{os.pathsep}/bin", "HOME": str(home), paths.VARIABLE: str(home)}
+    environ = {"PATH": f"{_claude(home)}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(home)}
+    environ[paths.VARIABLE] = str(home)
     sentence = (
         "error: a run the server starts, with no terminal, could not open the fleet's vault: vault_key_file takes a"
         " path and vault_key_command a list of words. Or name the file that holds its key: aw mcp --vault-key-file"
         " <file>"
     )
-    assert _register(checkout, environ, show=True, any_branch=True) == sentence
+    assert _register(checkout, environ, any_branch=True) == sentence
 
 
 def test_the_terminal_s_config_and_state_folders_are_recorded_where_they_are_not_the_defaults(home, checkout, fleet):

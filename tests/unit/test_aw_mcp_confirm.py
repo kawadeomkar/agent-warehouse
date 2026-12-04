@@ -186,19 +186,25 @@ def test_destroy_runs_with_confirm_only_once_the_person_typed_the_code_and_the_n
 
 def test_with_two_hosts_the_dialog_names_the_host_its_code_carries_it_and_the_run_reaches_it(world) -> None:
     """aw host --json --for alpha puts alpha on attic, where no host is given: the same names on another host are
-    another question, with another code, and a run where no host was given is given the one its dialog named."""
+    another question, with another code, and a run where no host was given is given the one its dialog named. A
+    refusal's line for a terminal names the host given, or placed where none was (X66's fault 2)."""
     placed = {"hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}]}
     (world.control / "host.json").write_text(json.dumps(placed | {"where": {"host": "attic"}}))
     said = "This deletes alpha and their disks on the Proxmox host {}. It cannot be undone."
+    seen: list[str] = []
 
     def answer(message: str) -> tuple[str, dict | None]:
-        return ("decline", None) if message.startswith(said.format("lab")) else _accept(message)
+        seen.append(message)
+        return _accept(message) if len(seen) == 3 else ("decline", None)
 
-    steps = [("destroy", {"names": ["alpha"], "host": "lab"}), ("destroy", {"names": ["alpha"]})]
-    _, asked, (declined, result) = _talk(world, steps, answer)
-    lab, attic = asked
-    assert lab.startswith(said.format("lab")) and attic.startswith(said.format("attic")), asked
-    assert declined.is_error and "Nothing was deleted" in _text(declined), _text(declined)
+    steps = [("destroy", {"names": ["alpha"], "host": "lab"}), *[("destroy", {"names": ["alpha"]})] * 2]
+    _, asked, (declined, placed_declined, result) = _talk(world, steps, answer)
+    lab, attic, again = asked
+    assert lab.startswith(said.format("lab")) and attic.startswith(said.format("attic")) and again == attic, asked
+    for refused, host in ((declined, "lab"), (placed_declined, "attic")):
+        line = _said(Line("destroy", {"names": ["alpha"]}, host_flag=host))
+        text = _text(refused)
+        assert refused.is_error and text.endswith(f"the user's answer was decline. At a terminal: {line}"), text
     assert _typed(attic) != _typed(lab) and _typed(attic).endswith(" alpha"), asked
     assert not result.is_error and ": succeeded" in _text(result), _text(result)
     (started,) = _started(world, "destroy")
@@ -222,7 +228,7 @@ def test_nothing_is_deleted_without_exactly_what_the_dialog_asked(world, answer)
     _, asked, (result,) = _talk(world, [("destroy", {"names": ["alpha"]})], answer)
     text = _text(result)
     assert asked and result.is_error and "Nothing was deleted" in text, text
-    assert _said(Line("destroy", {"names": ["alpha"]}, host_flag="")) in text, text
+    assert text.endswith(f". At a terminal: {_said(Line('destroy', {'names': ['alpha']}, host_flag=''))}"), text
     assert not _started(world, "destroy")
     assert world.notes("run") == []
 
@@ -231,13 +237,16 @@ def test_nothing_is_deleted_without_exactly_what_the_dialog_asked(world, answer)
     "client", [("claude-ai", "1.0"), ("claude-code", "2.1.308")], ids=["another client", "an older Claude Code"]
 )
 def test_no_other_client_is_asked_anything_and_nothing_runs(world, client) -> None:
-    steps = [("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "4"})]
+    steps = [("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "4", "host": "lab"})]
     _, asked, results = _talk(world, steps, _accept, client)
-    lines = (Line("destroy", {"names": ["alpha"]}, host_flag=""), Line("settings", {"name": "vm_cores", "value": "4"}))
+    lines = (
+        Line("destroy", {"names": ["alpha"]}, host_flag=""),
+        Line("settings", {"name": "vm_cores", "value": "4"}, host_flag="lab"),
+    )
     for result, line in zip(results, lines, strict=True):
         text = _text(result)
         assert result.is_error and f"this client is {client[0]} {client[1]}" in text, text
-        assert f"Ask the user to run it at a terminal: {_said(line)}" in text, text
+        assert text.endswith(f"Ask the user to run it at a terminal: {_said(line)}"), text
     assert asked == [] and world.notes("program") == []
 
 
@@ -341,3 +350,19 @@ def test_a_role_s_option_passed_through_by_its_name_is_never_an_agent_s(home) ->
     for name in options:
         found = read.agent(name)
         assert found["may"] is False and "is not a setting an agent may change" in found["why"], name
+
+
+@pytest.mark.parametrize(
+    ("line", "said"),
+    [
+        (mcp_runs.destroy_line(["ag2"], ""), "aw destroy ag2"),
+        (mcp_runs.destroy_line(["ag2", "ag3"], "attic"), "aw destroy ag2 ag3 --host attic"),
+        (mcp_runs.setting_line("vm_cores", ""), "aw settings vm_cores --value <value>"),
+        (mcp_runs.setting_line("vm_cores", "lab"), "aw settings vm_cores --host lab --value <value>"),
+    ],
+    ids=["destroy, one host", "destroy, a host", "settings_set, none given", "settings_set, given"],
+)
+def test_a_gated_tool_s_line_for_a_terminal_names_a_host_only_where_one_was_given_or_placed(line, said) -> None:
+    """X66's fault 2: destroy's refusal ended aw destroy ag2 --host= where no host was given, which a person would not
+    type; settings_set's line named no host where one was given, so it changed the current host's."""
+    assert _said(line) == said
