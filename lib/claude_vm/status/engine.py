@@ -787,12 +787,12 @@ class Run:
             name = vm["name"]
             listed = next((one for one in whole["vms"] if one["name"] == name), vm)
             vmid = listed["vmid"]
-            mine = [one for one in results if one["item"].get("kind") == "api" and one["item"]["vmid"] == vmid]
+            mine = [one for one in results if one["item"].get("vmid") == vmid]
+            # Its config as Proxmox answered it: in the fleet's, every value is cut to what the report shows.
+            config = _data((_picked(mine, "config") or [{}])[0]) or {}
             part = {
-                "api": model.status_vm_api(mine, time.time(), listed.get("created")),
-                "drift": proxmox_reads.proxmox_vm_drift(
-                    listed.get("config") or {}, _wanted(settings.for_vm(self.config, name), listed.get("config"))
-                ),
+                "api": model.status_vm_api(_picked(mine, "api"), time.time(), listed.get("created")),
+                "drift": proxmox_reads.proxmox_vm_drift(config, _wanted(settings.for_vm(self.config, name), config)),
             }
             self.screen.land(name, model.status_clean(part), merge=True)
         return {"args": args, "hop_landed": landed}

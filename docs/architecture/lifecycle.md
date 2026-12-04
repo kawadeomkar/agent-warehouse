@@ -477,7 +477,7 @@ are read as they are, each reached as the inventory says (ssh with its own port 
 `configure` scenario's container, a Vagrant box.
 
 **One VM's reads.** Its own GETs, `status/current`, a day of `rrddata`, `pending` and from a running VM's agent
-`get-osinfo` and `get-fsinfo`; its config compared with what `just deploy` would send (`proxmox_vm_drift`,
+`get-osinfo` and `get-fsinfo`; its config, uncut, compared with what `just deploy` would send (`proxmox_vm_drift`,
 [§7.1](custom-code.md#71-filter_pluginsproxmoxpy)), which needs no connection. Over SSH, one run of the probe
 (`playbooks/module_utils/status_probe.py`, sent on stdin and run by the system's Python): as root, for Tailscale's
 state and markers, and in a child that has become the VM user for the system (the OS, the kernels, a reboot waiting,
