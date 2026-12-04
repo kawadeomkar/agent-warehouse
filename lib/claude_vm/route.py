@@ -318,7 +318,7 @@ def _destination(hop: Fact) -> str:
 def _common(hop: Fact, policy: str, level: str = "INFO") -> list[str]:
     if policy not in ("yes", "accept-new"):
         raise ValueError(f"no host key policy {policy!r}")
-    if level not in ("INFO", "VERBOSE"):
+    if level not in ("INFO", "VERBOSE", SIGNS):
         raise ValueError(f"no log level {level!r}")
     return [
         hop["ssh"],
@@ -761,13 +761,44 @@ def hop_stop(
     return _run(argv, limit or LIMITS["stop"], process_group=process_group, preexec_fn=preexec_fn)["rc"] == 0
 
 
-def hop_open_argv(hop: Fact, policy: str) -> list[str]:
+# §16.6
+SIGNS = "DEBUG1"
+_DEBUG = "debug1: "
+_SIGNING = tuple(
+    _DEBUG + words for words in ("Server accepts key", "Next authentication method: publickey", "get_agent_identities")
+)
+UNSIGNED = "your ssh-agent gave no signature for its key within {seconds:g} s"
+_UNSIGNED = re.compile(re.escape(UNSIGNED).replace(re.escape("{seconds:g}"), r"[0-9.e+]+"))
+
+
+def signing(said: str) -> bool:
+    """Whether the last thing ssh said it did, at SIGNS, was to ask the person's agent, which has not answered."""
+    did = [line for line in said.splitlines() if line.startswith(_DEBUG)]
+    return bool(did) and did[-1].startswith(_SIGNING)
+
+
+def login_words(said: str, killed: bool, seconds: float) -> str:
+    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, else ssh's own words, after
+    the last of its debug lines, which leave a machine's banner out."""
+    if killed and signing(said):
+        return UNSIGNED.format(seconds=seconds)
+    lines = said.splitlines()
+    last = max((at for at, line in enumerate(lines) if line.startswith(_DEBUG)), default=-1)
+    return "\n".join(lines[last + 1 :]).strip()
+
+
+def unsigned(said: object) -> bool:
+    """Whether said is UNSIGNED's: a login that answered and waited on the person's agent alone."""
+    return isinstance(said, str) and _UNSIGNED.fullmatch(said) is not None
+
+
+def hop_open_argv(hop: Fact, policy: str, level: str = "INFO") -> list[str]:
     """The open of the hop's shared connection: its master and nothing else (ControlMaster=yes, never a client of a
     connection another run opened meanwhile, which with ``-N`` would ask the host for a session: a shell on a full
     account), with the keepalives that end it once its far side is gone, and none of the user's forwards for that
     host."""
     return [
-        *_common(hop, policy),
+        *_common(hop, policy, level),
         *_shared(hop, master="yes"),
         *_keep(),
         *_place(hop),
@@ -786,6 +817,7 @@ def hop_held(
     *,
     process_group: int | None = None,
     preexec_fn: Signals | None = None,
+    signs: bool = False,
 ) -> Held:
     """Make sure of the hop's shared connection: ``{ok, opened, said}``. ``-O check`` first, never an open beside a
     live connection. Where the check found a socket file that nothing listens at ("Connection refused": a connection
@@ -796,7 +828,7 @@ def hop_held(
     lives out its clients, a second is opened, and no session is started. An open that ended by itself, its master
     made, with no connection found at the path after it, had its path removed by such a caller: made sure of once
     more, ``again`` false that time. A failure always says why. ``process_group`` and ``preexec_fn`` are _run's, for
-    every ssh it runs."""
+    every ssh it runs. With ``signs``, the new engine's, an open that waited on the agent says so (UNSIGNED)."""
     within: dict[str, float] = {**LIMITS, **(limits or {})}
     directory = os.path.dirname(hop["socket"])
     try:
@@ -815,7 +847,7 @@ def hop_held(
         except OSError as error:
             return {"ok": False, "opened": False, "said": f"{hop['socket']}: {error.strerror or error}"}
     opened = _run(
-        hop_open_argv(hop, policy),
+        hop_open_argv(hop, policy, SIGNS if signs else "INFO"),
         within["open"],
         until="already exists, disabling multiplexing",
         process_group=process_group,
@@ -824,10 +856,12 @@ def hop_held(
     if hop_check(hop, policy, within["check"], process_group=process_group, preexec_fn=preexec_fn):
         return {"ok": True, "opened": opened["rc"] == 0, "said": ""}
     if opened["rc"] == 0 and again:
-        return hop_held(hop, policy, within, again=False, process_group=process_group, preexec_fn=preexec_fn)
+        return hop_held(
+            hop, policy, within, again=False, process_group=process_group, preexec_fn=preexec_fn, signs=signs
+        )
     said = (
-        opened["said"]
-        or (f"no answer within {within['open']} s" if opened["killed"] else "")
+        (login_words(opened["said"], opened["killed"], within["open"]) if signs else opened["said"])
+        or (f"no answer within {within['open']:g} s" if opened["killed"] else "")
         # Ended by a signal this module did not send - the new engine's run ends an ssh the terminal stopped as it
         # asked there - it made none.
         or (

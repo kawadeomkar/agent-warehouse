@@ -524,8 +524,13 @@ def _given(given: object) -> tuple[tuple[str, str], ...]:
 
 
 def _control_name(target: Target) -> str:
-    """What a machine's socket is named by: its identity, its address and its hop (checks.vm_control_name)."""
-    return checks.vm_control_name(target.identity, target.address, target.hop.name if target.hop else "")
+    """What a machine's socket is named by: its identity, its address and its road - the hop, or a jump of its own -
+    (checks.vm_control_name), so that a master is used only by the road that made it (§16.6)."""
+    if target.hop is not None:
+        road = target.hop.name
+    else:
+        road = route.ssh_jump(given_words(target)) or ("own" if target.routed_as == "own" else "")
+    return checks.vm_control_name(target.identity, target.address, road)
 
 
 def _host_socket(target: Target) -> str:
@@ -805,6 +810,7 @@ class Unreachable:
 Result = Done | Cut | Silent | TimedOut | Unreachable
 
 # §16.6
+OPEN = 45.0
 _KEY_REFUSED = re.compile(r"Permission denied \([\w@.,-]+\)")
 KEY_NOT_TAKEN = (
     "{name} at {address} answered and took no key this computer's ssh offered it: add your key to your ssh-agent, or"
@@ -817,6 +823,17 @@ def key_refused(said: str) -> bool:
     denied` with the ways the sshd takes): a refusal no wait changes, where a refused connection or a time-out is a
     machine still booting."""
     return isinstance(said, str) and _KEY_REFUSED.search(said) is not None
+
+
+NOT_SIGNED = "{at} answered, but {why}: touch or confirm your key, then run it again"
+
+
+def ended_at_once(name: str, address: str, why: str) -> str:
+    """The sentence for a login to a machine that answered and that no wait changes: its key refused (key_refused), or
+    no signature from the person's agent (route.unsigned); "" for any other."""
+    if route.unsigned(why):
+        return NOT_SIGNED.format(at=f"{name} at {address}", why=why)
+    return KEY_NOT_TAKEN.format(name=name, address=address) if key_refused(why) else ""
 
 
 # How much of a child's output is read at a time, and how long a child ended with SIGTERM has before SIGKILL.

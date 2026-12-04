@@ -320,15 +320,23 @@ def test_every_connection_lives_in_the_run_s_one_control_directory(tmp_path, sho
     assert _calls(stand_in) == []
 
 
-def test_a_machine_s_socket_is_named_by_its_identity_its_address_and_its_hop(tmp_path, short_dir) -> None:
+def test_a_machine_s_socket_is_named_by_its_identity_its_address_and_its_road(tmp_path, short_dir) -> None:
+    """Card B19's F (experiment 67): a jump of its own, the person's own route and none are three roads, each on a
+    socket of its own, so that a master one road opened is never ridden by another; the hop's and direct's are
+    checks.vm_control_name's as before."""
     hop = runner.Hop(" ".join(route.hop_argv(_settle(short_dir, "host")["hop"], ADDRESS, "yes")), "awh-0123456789ab")
     direct, through = _marked(_machine(tmp_path, short_dir)), _marked(_machine(tmp_path, short_dir, hop=hop))
+    given = _machine(tmp_path, short_dir, given=(("ProxyJump", "jump"),))
+    jumped = dataclasses.replace(given, routed_as="own", routed_from=runner.decided_from(given))
+    own = dataclasses.replace(direct, routed_as="own")
     assert connections.socket_path(direct) == short_dir / f"{checks.vm_control_name(IDENTITY, ADDRESS)}-dev-22"
     assert (
         connections.socket_path(through) == short_dir / f"{checks.vm_control_name(IDENTITY, ADDRESS, hop.name)}-dev-22"
     )
+    named = {connections.socket_path(target) for target in (direct, through, jumped, own)}
+    assert len(named) == 4 and all(len(path.name) == len(connections.socket_path(direct).name) for path in named)
     # The socket the runner's children ride: ssh's -%r-%p made of the same account and port.
-    for target in (direct, through):
+    for target in (direct, through, jumped, own):
         [word] = [word for word in runner.options(target) if word.startswith("ControlPath=")]
         assert word.replace("%r", "dev").replace("%p", "22") == f"ControlPath={connections.socket_path(target)}"
 
@@ -831,15 +839,17 @@ def test_ensure_opens_a_master_once_unmarked_and_finds_it_the_second_time(
     assert _kinds(stand_in)[before:] == ["-O check", "open", "-O check", "-O check"]
     assert connections.socket_path(target).read_text() == "live"
     opened = calls[1]
-    # The master: the runner's options, ControlMaster=yes and ControlPersist in place of ControlMaster=no, then -N.
+    # The master: the runner's options at route.SIGNS, ControlMaster=yes and ControlPersist in place of
+    # ControlMaster=no, then -N.
     options = runner.options(target)
-    at = options.index("ControlMaster=no")
+    signs = [f"LogLevel={route.SIGNS}" if word == "LogLevel=ERROR" else word for word in options]
+    at = signs.index("ControlMaster=no")
     assert opened["argv"] == [
-        *options[:at],
+        *signs[:at],
         "ControlMaster=yes",
         "-o",
         f"ControlPersist={connections.PERSIST}",
-        *options[at + 1 :],
+        *signs[at + 1 :],
         "-N",
         "-l",
         "dev",
@@ -884,7 +894,7 @@ def test_a_socket_whose_check_ran_out_its_time_is_kept_and_the_open_beside_it_en
     monkeypatch.setitem(route.LIMITS, "check", 0.5)
     started = time.monotonic()
     master = asyncio.run(conns.ensure(made, target))
-    assert time.monotonic() - started < connections.OPEN
+    assert time.monotonic() - started < runner.OPEN
     assert master == connections.Master(
         ok=False, opened=False, said=f"ControlSocket {connections.socket_path(target)} {connections.ALREADY}"
     )

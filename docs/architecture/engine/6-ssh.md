@@ -173,24 +173,37 @@ run ends its child's group too.
   that failed, but not the other way: a connection lost after the line was printed and before it arrived reads as one
   never made, so a second try would be no safer, while every command line would grow a word of the login shell's and
   `Silent` would bound the login alone; so there is none.
-- **A key the machine took none of fails at once, at a first boot after a grace; a machine that does not answer is
-  waited for.** `ssh` says
-  `Permission denied (<ways>)` only once the machine's `sshd` has answered, its host key checked, and refused every key
-  offered it: no agent, an agent whose socket is gone, a key locked with no agent to ask, or one the account does not
-  list, none of which a wait changes. `runner.key_refused(said)` reads that, and two waits for a machine's `sshd` -
-  configure's reach and destroy's reach before its save, which meet a machine whose keys are on its disk already - end
-  at the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the person's
-  `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first use (step 8) meets a first boot, where a
-  base whose `sshd` answers before cloud-init has written the account's keys refuses a key it takes seconds later: it
-  tries again for `GRACE` (60 s) from the first refusal, then says the same sentence. A refused connection and a
-  time-out are a machine still booting, and are waited for as before. Through the hop, configure's reach and create's
-  first use read the machine's own refusal as they do directly: configure's at the first, create's after its grace.
-  Destroy's reach through the hop is decided by the forward's verdict and the try made after it, never by the first
-  try's words, which may be the hop's. Every login has a bound, so that one waiting on the agent for a touch or a
-  confirmation nobody gives ends with a sentence: each runner call's by its `Limits`, a master's open by
-  `connections.OPEN`, and layer 1's child by `layer1.QUIET`
-  ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which ends it once its play has said
-  nothing for as long as the runner bounds layer 2's longest calls, counted again from each line it says.
+- **A login the machine answered and that no wait changes fails at once, a refused key at a first boot after a grace; a
+  machine that does not answer is waited for.** `ssh` says `Permission denied (<ways>)` only once the machine's `sshd`
+  has answered, its host key checked, and refused every key offered it: no agent, an agent whose socket is gone, a key
+  locked with no agent to ask, or one the account does not list, none of which a wait changes.
+  `runner.key_refused(said)` reads that. A key the machine accepted waits on the person's agent for its signature, a
+  touch or a confirmation, and `ssh` says nothing of that wait at `ERROR` or `VERBOSE`. So every login of the engine's
+  own (a master's open, create's first use and the hop's open) runs at `route.SIGNS` (`DEBUG1`). There, its last line
+  while it waits is the key accepted or the agent asked (`route.signing`), and one ended at its limit there says
+  `route.UNSIGNED`'s words, `route.unsigned`'s to read. Any other failure says `ssh`'s own words after its last debug
+  line, the machine's banner left out (`route.login_words`). `runner.ended_at_once(name, address, why)` is the sentence
+  for either: `NOT_SIGNED`'s for no signature, which names the agent, never the machine, and `KEY_NOT_TAKEN`'s for a
+  refused key; `aw login` says the same. No signature ends configure's reach and create's first use at once. For a
+  refused key, two waits for a machine's `sshd` - configure's reach and destroy's reach before its save, which meet a
+  machine whose keys are on its disk already - end at the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says
+  what to do: the key added to the person's `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first
+  use (step 8) meets a first boot, where a base whose `sshd` answers before cloud-init has written the account's keys
+  refuses a key it takes seconds later: it tries again for `GRACE` (60 s) from the first refusal, then says the same
+  sentence. A refused connection and a time-out before the `sshd` answered are a machine still booting, and are waited
+  for as before. Through the hop, configure's reach and create's first use read the machine's own refusal as they do
+  directly: configure's at the first, create's after its grace. Destroy's reach through the hop is decided by the
+  forward's verdict and the try made after it, never by the first try's words, which may be the hop's. Every login has a
+  bound, so that one waiting on the agent for a touch or a confirmation nobody gives ends with a sentence. Each runner
+  call's is its `Limits`. One touch has one limit, `runner.OPEN` (45 s): a master's open, create's first use
+  (`connections.take`) and the hop's open (`route.LIMITS["open"]` given as `OPEN`). A login of layer 1's child has the
+  same `OPEN`, apart from a task's silence, which `layer1.QUIET` bounds
+  ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
+- **Which agent a run uses.** A run's logins ask the agent its environment's `SSH_AUTH_SOCK` names, or the one the
+  person's `IdentityAgent` names. A detached run is started with the environment of the session that started it
+  ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), so it asks that session's agent,
+  and needs it only until each master is open. A machine that takes no shared connection logs in on every connection,
+  and needs the agent all through.
 - **The local `ssh` is ended, never the command on the machine; its own limit ends it there.** A breach, a cancel and a
   held child's `end()` end the `ssh` here: with no terminal on the session, `sshd` sends the command no signal, so one
   that neither reads its input nor writes goes on after `TimedOut`, `Cut`, `Silent` and `end()`, and after every end of
@@ -244,7 +257,11 @@ target or a hop whose socket is anywhere else. It holds the directory to its own
 of another account's, and one its group or others may write in are refused (`Unsafe`, with the `chmod 700` to run),
 since anyone who may write there could put a socket at a machine's path before its master and be handed what every child
 sends it, secrets included; one not made yet is made 0700 by the first master's open. A machine's socket is
-`checks.vm_control_name` of its identity, its address and its hop; where its path would pass `route.SOCKET_MOST`, the
+`checks.vm_control_name` of its identity, its address and its road (`runner._control_name`): the hop's name, else the
+jump its own options give (`route.ssh_jump`), else `own` where the route is the person's own, else none (`direct`). A
+master is then ridden only by the road that opened it, and the name stays a digest of 15 characters. `aw status`
+names a VM's socket with no road unless it takes the hop, so it may ride a `direct` master and never
+another's. Where its path would pass `route.SOCKET_MOST`, the
 machine takes no shared connection, `ensure` opens nothing for it, and the run says so once (`notes`), as it does for
 the Proxmox host's own `Target` from such a home, whose connections log in alone too (`UNSHARED` names both). Three
 rules hold every master. A machine's master is opened only by `ensure`, which starts it with `children.MASTER`, the one
@@ -313,9 +330,11 @@ and nothing dials a machine. `ensure(job,
 target)` makes sure of a machine's master before anything rides it, and refuses the Proxmox host's own `Target`: `-O
 check`; where nothing answers, a socket file nothing listens at removed (never one whose check ran out its time), and
 the master opened once, the runner's options with `ControlMaster=yes` and `ControlPersist` in place of
-`ControlMaster=no`, and `-N`, ended where `ssh` says the socket exists already, else at `connections.OPEN` (45 s: past
-`ssh`'s own 30 s to connect, since the open is the run's one login to the machine and may wait on the person's agent
-for a touch or a confirmation); then checked once more. Each answers a
+`ControlMaster=no`, `LogLevel` at `route.SIGNS`, and `-N`, ended where `ssh` says the socket exists already, else at
+`runner.OPEN` (45 s: past `ssh`'s own 30 s to connect, since the open is the run's one login to the machine and
+may wait on the person's agent for a touch or a confirmation); then checked once more. `take(job, target)` is a first
+use's one login, `true` run on a connection of its own at `route.SIGNS` within `OPEN`, a `Master` whose `said` says why
+it failed; it opens no master. Each answers a
 `Master(ok, opened, said)`, `ok` where a master answers at the socket, or `None` where no master is used, and none is
 made sure of: a machine that takes no shared connection, and the hop where the route is direct. Never for a first use:
 a master opened before the key is filed would carry later runs with no key checked. `first_use(job, target)`
