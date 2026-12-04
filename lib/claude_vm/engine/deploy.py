@@ -245,7 +245,7 @@ async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: 
             built = await golden.build(ctx, host, route, want)
             lines.append(" ".join(each if each.endswith(".") else f"{each}." for each in built.said))
             outcome = "done" if built.made is not None else "skipped"
-        if not ctx.cancelled.is_set():
+        if not ctx.stopping.is_set():
             lines += (await asyncio.to_thread(golden.collect, host)).said
     except asyncio.CancelledError:
         lines.append(golden.STOPPED)

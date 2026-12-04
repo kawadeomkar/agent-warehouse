@@ -54,7 +54,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol
 
-from .. import route
+from .. import checks, route
 from ..fleet import overrides, paths
 from ..schema.printer import said
 from ..schema.words import Line
@@ -372,6 +372,11 @@ class Route:
     async def let_go(self, target: runner.Target) -> None:
         """The master of a golden's build VM ended, its socket removed (Connections.let_go)."""
         await self.connections.let_go(self.run.job, target)
+
+    def shares(self, account: str) -> bool:
+        """Whether a machine reached as account, at ssh's own port, can take a shared connection here: its socket's path
+        fits (runner.Target.shared), asked before there is a machine."""
+        return route.socket_fits(f"{self.connections.control_dir}/{checks.vm_control_name('', '')}-{account}-22")
 
     # ------------------------------------------------------------ a machine's SSH arguments ----
 
