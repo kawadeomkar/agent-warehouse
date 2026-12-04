@@ -445,8 +445,10 @@ At the run's terminal (`runs/ask.py`'s `terminal`: standard input a terminal who
 with that terminal as its standard input and its standard error left to it, in a process group of its own made the
 terminal's foreground while it runs (`tcsetpgrp`, `SIGTTOU` blocked in the calling thread meanwhile, which a run's
 thread may be), so that its question is seen and a Ctrl-C there is its alone; the terminal's settings are read before
-it starts, and they and the foreground are given back after, however it ended (`runs/attached.py`'s `lent`), by the
-run's own end where a run ends before the opening thread gives them back. In a run the live view steps aside for
+it starts, and they and the foreground are given back after, however it ended (`runs/attached.py`'s `lent`), what
+was typed at its question and not read thrown away (`TCIFLUSH`), so that none of it reaches the shell's line or its
+history, by the run's own end where a run ends before the opening thread gives them back (its settings then put back,
+what is unread discarded, as a stopped run's are). In a run the live view steps aside for
 its whole length, as for a question of `runs/ask.py`: the verb hands `fleet.open_for_run` its view's `aside`, and
 `init` its own (`Live.of`), which `open` calls around the command at a terminal, so that no frame is drawn over its
 question and the echo is the terminal's own; `init` hands the key it opened to its checks, so the command runs once a
@@ -470,9 +472,10 @@ output read no further even where a child it left holds that open, and the run r
 command that waits for a person has nobody to answer it here and names `vault_key_file`. Each other end is one
 sentence (`Failed`): it cannot be run, in the system's words; it failed, with its exit or its signal and, with no
 terminal, its standard error's last line, made plain and at most 200 characters, withheld where any line of what was
-kept of it holds a part of an age key, split over lines or by a control character as it may be: `AGE-` or `SECRET-KEY`
-in any case, or a run of 16 of the key's bech32 alphabet (a command traced with `sh -x` writes its key there); it said
-nothing and exited non-zero,
+kept of it holds an age key, split over lines or by a control character or an escape as it may be, looked for with
+its line breaks and control characters taken out: the key's start, `AGE-SECRET-KEY-1` in any case, or a run of 32 of
+its bech32 alphabet, 160 bits of its data (a command traced with `sh -x` writes its key there); a keyring's own words,
+an item named `age-key` or a 16-digit key ID among them, are said; it said nothing and exited non-zero,
 said as a keyring's command does for an item it does not hold or a keyring locked with nobody to unlock it
 (`secret-tool lookup`'s exit 1); it printed nothing, or more than a key is. Nothing after it is tried. The key, the
 command's words and its output are in no sentence, argument or log.
@@ -486,16 +489,21 @@ set aside, the rotation run, the new key put where the command reads it). A rota
 without its key: it keeps the old key first, in `vault-key.old` beside the key file (`O_EXCL`, 0600), and `ROTATED`
 says where it is and to delete it once no other vault opens with it; one already there refuses the rotation before the
 lock, in one sentence that says to move it away. Where the sharing can be seen it refuses before the lock too: another
-fleet's home that `paths.others` names (the installed program's, and one at its data folder, whose key file is the
-installed program's too) whose vault opens with this key file, by its `vault_key_file` or a link there, by the real
+fleet's home that `paths.others` names (the installed program's, one at its data folder, whose key file is the
+installed program's too, and the running checkout's own) whose vault opens with this key file, by its `vault_key_file` or a link there, by the real
 path's one name (a hard link elsewhere is another name, which the rename leaves). Nothing is refused for a sharing that
-cannot be seen: a `vault_key_file` of the fleet's own or a link there rotates, its old key kept. Otherwise `rotate`
-opens the vault with the key file's key (`open`, which finishes a rotation cut short, below), keeps it in
-`vault-key.old` (`_kept` alone reads its value, `REVEALS`), makes a new key in `vault-key.new` beside the key
+cannot be seen: a `vault_key_file` of the fleet's own or a link there rotates, its old key kept, and `ROTATED` says
+that anything else that read the old key from a file `vault_key_file` names finds the new one there now; a fleet that
+shared it unseen is told, where its key file no longer opens its vault and `vault-key.old` beside it does, where its key
+went (`_opens_not`). Otherwise `rotate` opens the vault with the key file's key (`open`, which finishes a rotation cut
+short, below), keeps it in `vault-key.old` (`_kept`: a hard link of the key file's real path, else the bytes `_read`
+gives written `O_EXCL` at 0600, so the key's value is never read there; what it wrote taken out on any raise of its
+own, and a Ctrl-C held till it has kept it whole), makes a new key in `vault-key.new` beside the key
 file (beside the file a link there names; `O_EXCL`, 0600, one a rotation killed before its vault was replaced left
 taken out first), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
 new file over the old and then, under the same lock, `vault-key.new` over the key file. A raise before the vault is
-replaced takes `vault-key.new` and `vault-key.old` out, the key file and the vault as they were; one after it (a
+replaced takes `vault-key.new` and the `vault-key.old` it made out (never one it found there), the key file and the
+vault as they were; one after it (a
 Ctrl-C between the renames, a rename that fails) keeps both and is `Resealed`, whose sentence says the vault is under
 the new key and where it is, in `vault-key.new` for the next run to finish or in the key file, and where the old is,
 and `vault --rotate` exits 130 for a Ctrl-C and 2 otherwise, never saying nothing was written; the look at which it is
@@ -511,8 +519,9 @@ question at a pseudo-terminal answered, with a live view up too, a Ctrl-C there 
 terminal's settings given back, and a SIGTERM, SIGHUP or SIGQUIT to the process ending it, with a terminal and without),
 a run's end that gives the terminal back while the opening thread is held, `aw init`'s view stepping aside at a
 pseudo-terminal, the server's check with no terminal, a rotation killed between its renames and finished, one cut short
-after the vault was resealed, a second Ctrl-C then, the old key kept, a key file another fleet is seen to share
-refused, the scan that no test names `security` or `secret-tool` but as a refusing stand-in, every mode of a key file's group and others in turn, every public half a case makes looked for in its
+after the vault was resealed, a second Ctrl-C then, the old key kept by a link and by its bytes and a Ctrl-C while it
+is kept, a key file another fleet is seen to share refused, a fleet that shared it unseen told where its key went,
+what was typed at a question the limit ended thrown away, with a run and without, the scan that no test names `security` or `secret-tool` but as a refusing stand-in, every mode of a key file's group and others in turn, every public half a case makes looked for in its
 files and its output, and the scan that only `vaultkey.py` names the variable and only `paths.py` and `vaultkey.py` the
 key file.
 
