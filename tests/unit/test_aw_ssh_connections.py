@@ -1170,8 +1170,18 @@ def _control_commands(source: str) -> list[str]:
 
 
 def test_no_control_command_but_check_and_never_o_exit_in_the_new_subpackages() -> None:
+    """But let_go's -O stop, which ends the master of a golden's build VM, no other run's: golden.py's bake alone asks
+    for it, through the Route (card E18b)."""
     found = {str(path.relative_to(REPO)): where for path in _code() if (where := _control_commands(path.read_text()))}
-    assert found == {}, "the engine sends -O check alone: never -O exit, which cuts another run's sessions, nor -O stop"
+    tree = ast.parse(CONNECTIONS.read_text())
+    [let_go] = [each for each in ast.walk(tree) if isinstance(each, ast.AsyncFunctionDef) and each.name == "let_go"]
+    [stop] = [node for node in ast.walk(let_go) if isinstance(node, ast.Constant) and node.value == "-O"]
+    assert '"-O", "stop"' in ast.unparse(let_go).replace("'", '"')
+    assert found == {str(CONNECTIONS.relative_to(REPO)): [f"line {stop.lineno}: -O, not followed by check"]}, (
+        "the engine sends -O check alone: never -O exit, which cuts another run's sessions, nor -O stop"
+    )
+    calls = {path.name: path.read_text().count(".let_go(") for path in _code() if ".let_go(" in path.read_text()}
+    assert calls == {"routes.py": 1, "golden.py": 1}, calls
 
 
 @pytest.mark.parametrize(

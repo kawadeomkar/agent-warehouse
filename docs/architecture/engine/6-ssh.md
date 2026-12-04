@@ -271,10 +271,11 @@ own environment: a machine's `ProxyCommand`, status's among them, carries `Contr
 master, which would carry its child's marks and be ended with them (`tests/unit/test_route.py`). So `Route.first_use`
 makes sure of the master (`Route.ready`) before a VM's first connection, which may come after a long boot, and a
 configure before it reaches a VM and before each layer-1 child, so that a killed master's socket file, which a
-`ProxyCommand` leaves there and says "Connection refused" of, heads no VM's failure. No run ever ends a master, the hop's or a machine's: it ends by itself, `ControlPersist`
+`ProxyCommand` leaves there and says "Connection refused" of, heads no VM's failure. No run ever ends a master, the hop's or a machine's, but a golden's build VM's, below: it ends by itself, `ControlPersist`
 after its last client (`60s` for a machine, today's), and two runs never ride one machine's master at once, since each
 holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
-`route.hop_stop`, for the hop. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
+`route.hop_stop`, for the hop, and `Connections.let_go`, for a golden's build VM ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), which
+no other run reaches and no later one rides: its master ends once its last session has, its socket gone at once. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
 group of their own (`process_group=0`, which today's callers do not pass), so that a terminal's first Ctrl-C, which the
 run takes as "finish the step", never kills one and has its silence read as an answer, each with every signal at its
 default and none blocked, as `children.start` starts a run's child (`preexec_fn=children._default_signals`, which
@@ -385,6 +386,6 @@ loop lets it go, an `ssh -G` ended by a signal or out of its time settling nothi
 pins first, the route through the host refused from a long home while `direct` settles there, a master's open, a
 machine's and the hop's, left out of what a run remembers, and the forward, `route.hop_forward`'s, in a group of its
 own and only for a machine that takes the hop; and three rules by scans: no control
-command but `-O check` in the new subpackages, never `-O exit`; nothing in `ssh/` tries a connection again; and only
+command but `-O check` in the new subpackages, and `let_go`'s `-O stop`, which `bake` alone calls, never `-O exit`; nothing in `ssh/` tries a connection again; and only
 `ensure` opens a master, with the kind that carries no marker, an f-string's `ControlMaster` and ssh's flags run
 together (`-NM`) read too.

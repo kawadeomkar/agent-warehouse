@@ -169,13 +169,12 @@ record alone, a golden's or a build's naming its own UUID (16.5's `aged`): one w
 or a copy is never selected, collected or deleted, whatever its age; each deletion reads the pool again just before it, and leaves an image that
 changed or left the pool since. `build(ctx, host, route, want)` never raises but
 the run's own cancellation: it returns a `Built` whose lines say how it ended. Another run's build of the key under way
-(started within 30 minutes) leaves the VMs on the base; a node without the build VM's memory free builds none; a
+(started within 30 minutes), or one cut short, which looks the same, leaves the VMs on the base and is said as either; a node without the build VM's memory free builds none; a
 stale build VM is deleted (one stamped by a clock up to those 30 minutes ahead of the run's is fresh, today's
 function left as it is). **A build is bounded so that a build VM past that age is never a live one**: `FRESH` stays
 today's 30 minutes (`proxmox_template_build_fresh`, 1800 s), and a build is made a template within `BAKING`, 25
-minutes from its record's stamp, or gives itself up, deletes its build VM and says so (`_baked`). Today's build takes
-two to three minutes on the homelab ([§4.14](../lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone)),
-so 25 leaves room for a slow archive many times over, and the last 5 cover the give-up's own stop (2 minutes) and
+minutes from its record's stamp, or gives itself up, deletes its build VM and says so (`_baked`). Experiment 64
+measured the link at 2:40 to 3:21 of a deploy, and 1:38 saved by a clone of its golden, so 25 leaves room for a slow archive many times over, and the last 5 cover the give-up's own stop (2 minutes) and
 deletion; another run that takes a build VM past 30 minutes for left over, and stops it, never cuts a bake short. Then
 the base is cloned in full, under the host's `template` section, shared, where the base's configuration has the digest
 its key was made of and no other run builds the key, both read again there (else none is built, and the line says which), into the pool,
@@ -184,19 +183,24 @@ the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, 
 before and after, when one may name it, still no command reaches it, since the fleet gives an address only to a VM it owns; its first write is the build's record
 (`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
 golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
-generalise play on it over the run's route, its host key taken into the run's scratch file alone, and each event
-that names it the run's own, of no machine (`Job.apart`), so that the deploy's summary counts its own VMs; then it is shut down,
+generalise play on it over the run's route, each event
+that names it the run's own, of no machine (`Job.apart`), so that the deploy's summary counts its own VMs. Its host key
+is taken as a new VM's is (`create.let_in`), but into the run's scratch file alone, where every later connection checks it strictly: it is
+never filed in the product's known-hosts file. Then its shared connection is made sure of, which every step rides: the scrub
+deletes the keys a new login would need, so a machine that takes none (a long home) is not baked. It is ended with the bake, however
+that ends (`let_go`, 16.6); then it is shut down,
 what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
 read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
-and says so, a running one stopped first (its stop followed for 2 minutes, sent once more where the file lock refused
+and says so (a second Ctrl-C, which cuts that deletion, names the build VM it may have left), a running one stopped first (its stop followed for 2 minutes, sent once more where the file lock refused
 it) and owned again from a read after the stop, since Proxmox refuses to delete a running VM. A stale build VM that
 runs is stopped the same way on its way to its deletion, as today's `golden_collect` stops it, through its `aged`
 `Owned` (16.5), the one image's that may be stopped, the stop holding the digest its age was judged on, then judged
 again whole from a read of the pool after the stop (`aged`, its UUID, its name and the same record) before it is deleted; a stop
 or a deletion that fails is said, never raised. A clone whose task was lost is followed again for 2 minutes and deleted only once seen to end OK: seen
 to fail, it says so and nothing is deleted at its VMID; never seen to end, its VMID is named for a person to look at and
-nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in.
+nothing is deleted. `tests/unit/test_aw_engine_golden.py` holds it against the fake, the bake a stand-in, and `tests/unit/test_aw_person_key.py`
+the bake itself, against a real sshd that refuses a login once its keys are gone.
 
 **What `init` makes on a host: `access.py`.** One list names every object a first `init` makes on a Proxmox host with
 its administrator's authority, and one check tells what is there of each; the script that makes them is their one

@@ -359,11 +359,19 @@ class Route:
         """The one login of a first use, or of a machine ensure answered None for (Connections.take)."""
         return await self.connections.take(self.run.job, target)
 
+    def checked(self, first: runner.Target) -> runner.Target:
+        """A golden's build VM past its first use, its key checked in the run's scratch file (connections.checked)."""
+        return connections.checked(first)
+
     async def ensure(self, target: runner.Target) -> connections.Master | None:
         """target's master made sure of before anything rides it (Connections.ensure), never for a first use: once its
         key is filed. None where it takes no shared connection; a Master, its `ok` false and `said` why, where none
         answers."""
         return await self.connections.ensure(self.run.job, target)
+
+    async def let_go(self, target: runner.Target) -> None:
+        """The master of a golden's build VM ended, its socket removed (Connections.let_go)."""
+        await self.connections.let_go(self.run.job, target)
 
     # ------------------------------------------------------------ a machine's SSH arguments ----
 
