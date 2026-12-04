@@ -206,7 +206,6 @@ def ways(name: str, host: str) -> dict[str, str]:
     """What status/model.py says to do where its own words name a file or a setting of today's, said of the fleet's, by
     the key its printed_line reads each under: name is the run's host, and host as lines takes it. The VM a sentence
     names is LINES' placeholder."""
-    on = {"host": host} if host else {}
     of_host = {
         "file": f"{hosts.HOSTS_REL}/{name}/{hosts.HOST_FILE}",
         "init": Line("init", {"host": name}),
@@ -216,16 +215,15 @@ def ways(name: str, host: str) -> dict[str, str]:
     return {
         "keys": said(
             "check vm_ssh_public_keys against the key this machine offers: {keys} shows them",
-            {"keys": Line("settings", {"name": "vm_ssh_public_keys", **on})},
+            {"keys": Line("settings", {"name": "vm_ssh_public_keys", **({"host": host} if host else {})})},
         ),
         "disk": said(
-            "free space on {vm}, or grow vm_disk_size: {disk} shows it",
-            {"vm": PLACEHOLDER, "disk": Line("settings", {"name": "vm_disk_size", **on})},
+            "free space on {vm}, or grow its disk in Proxmox (the VM's Hardware) and restart it", {"vm": PLACEHOLDER}
         ),
         "jump": said(
-            "a jump in vm_ssh_options is its route, never the hop through the Proxmox host: check that jump, or take it"
-            " out: {options} shows them",
-            {"options": Line("settings", {"name": "vm_ssh_options", **on})},
+            "a jump in vm_ssh_options is its route, never the hop through the Proxmox host: check that jump in"
+            " {client}, for every VM or under machines for this one, or take it out",
+            {"client": paths.CLIENT},
         ),
         "tailscale_key": "Tailscale is not signed in; tailscale_auth_key joins it",
         "proxmox_address": said(
@@ -238,11 +236,7 @@ def ways(name: str, host: str) -> dict[str, str]:
         "proxmox_privileges": said(
             "{init} at a terminal, with root SSH to the host, offers to add what the token's role lacks", of_host
         ),
-        "proxmox_misnamed": said(
-            "give the host, in {file}, a name or address its certificate holds, or have {init} keep the node's own"
-            " certificate",
-            of_host,
-        ),
+        "proxmox_misnamed": said("give the host, in {file}, a name or address its certificate holds", of_host),
         "proxmox_certificate": said(
             "if Proxmox renewed it, or the host was reinstalled, {init} reads the host's own and asks before it trusts"
             " one in its place; if not, something else may answer at that address",
