@@ -649,10 +649,10 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
         return None, ADDRESS if HOST_NAMES[name] == "address" else JUMP, HOST_YML
     if secrets.row(name) is not None:
         return None, f"{name} {IN_THE_VAULT}", VAULT
-    if name.startswith(passthrough.VAULT_NAME):
+    row = _row_named(name)
+    if row is None and name.startswith(passthrough.VAULT_NAME):
         known = secrets.row(name.removeprefix(passthrough.VAULT_NAME)) is not None
         return None, f"{name} {IN_THE_VAULT}" if known else VAULT_NAMED, VAULT
-    row = _row_named(name)
     if row is None:
         try:
             row = passthrough.row(name)
