@@ -517,10 +517,11 @@ its bech32 alphabet, 160 bits of its data (a command traced with `sh -x` writes 
 an item named `age-key` or a 16-digit key ID among them, are said; it said nothing and exited non-zero,
 said as a keyring's command does for an item it does not hold or a keyring locked with nobody to unlock it
 (`secret-tool lookup`'s exit 1); it printed nothing, or more than a key is. Nothing after it is tried. The key, the
-command's words and its output are in no sentence, argument or log. The sentence at the limit and the one for a
-command that said nothing carry one clause of where its question may have gone (`WHERE_ASKED`, the same on every
-system and naming no vendor): a dialog on the screen, which outlives the command, and, in a session with no screen of
-its own (over SSH), a keychain locked for that session.
+command's words and its output are in no sentence, argument or log. The sentence at the limit, the one for a command
+that said nothing and the one for a command that failed at a terminal, whose words are above, carry one clause of
+where its question may have gone (`WHERE_ASKED`, the same on every system and naming no vendor): a dialog on the
+screen, which outlives the command, and, in a session with no screen of its own (over SSH), a keychain locked for that
+session.
 
 **A Mac's login keychain** (experiment X44a, on macOS 27). `security find-generic-password -w` reads an item with no
 question only where the item's access list names `security`, which `security add-generic-password` gives the item it
@@ -638,7 +639,11 @@ be one where it is one and to hold one otherwise, and with `--value`, which the 
 refused, the sentence says so and names `aw vault <name>` as the way to put a secret; looked for
 by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
 with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
-identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No refusal says the value back. A file the overrides' reader
+identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). The vault's
+key's own two rows (`KEY_ROWS`) are held to their types alone and never open the vault: a path or a command's words
+are no secret, and the vault cannot be opened while the key's place is wrong, which is when a person sets it
+(`_hunter`, which `--value` and `edit` read; `edit` opens the vault at the first changed line of another row alone,
+once, and a vault it cannot open refuses that line). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
 configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json` today's `wrote`/`reset`, `now` and

@@ -31,9 +31,10 @@ sets for itself, a value given for one run alone, the host's address and its oth
 each refused with today's sentence, which names aw vault where today's named just vault. A value is typed by
 overrides.typed, which refuses an expression and a control character in the text and in the value it parses to; before
 that and after it, a value that holds a secret the vault holds is refused, the vault opened for it with its key, and
-never said back. A file the overrides' reader refuses (an inline !vault among what it refuses) is never written over.
-After a write it says what applies it, as today. `edit` writes every setting it can write, each under its
-description, to a file of the editor's own, and on return applies each changed line as the same typed write, all or
+never said back; a value of the vault's key's own two rows (KEY_ROWS) is held to its type alone and opens nothing. A
+file the overrides' reader refuses (an inline !vault among what it refuses) is never written over. After a write it
+says what applies it, as today. `edit` writes every setting it can write, each under its description, to a file of the
+editor's own, and on return applies each changed line as the same typed write, all or
 none: a line refused is said by its number and the file is offered again. It refuses with no terminal.
 
 The line builders are today's tools/settings' (`shown`, `source`, `table`, `tail`, `one`), less everything that asked
@@ -636,6 +637,8 @@ VAULT, HOST_YML, FILE = "vault", "host.yml", "file"
 # one that short is in every other value.
 IDENTIFIERS = ("tailscale_oauth_client_id",)
 LEAST = 4
+# §16.9
+KEY_ROWS = ("vault_key_file", "vault_key_command")
 
 
 def settable(name: str) -> tuple[registry.Row | None, str, str]:
@@ -707,6 +710,26 @@ def _hunted(read: Read) -> tuple[Secret, ...]:
         for entry, value in opened.items()
         if secrets.parsed(entry)[0].name not in IDENTIFIERS and len(value.reveal().strip()) >= LEAST
     )
+
+
+def _hunter(read: Read) -> Callable[[registry.Row], tuple[Secret, ...]]:
+    """What a value of a row is held against: nothing for KEY_ROWS, which never open the vault; else _hunted's
+    secrets, the vault opened at the first such row alone, and its refusal raised again at each after."""
+    found: list[tuple[Secret, ...] | str] = []
+
+    def held(row: registry.Row) -> tuple[Secret, ...]:
+        if row.name in KEY_ROWS:
+            return ()
+        if not found:
+            try:
+                found.append(_hunted(read))
+            except _Refused as refused:
+                found.append(str(refused))
+        if isinstance(found[0], str):
+            raise _Refused(found[0])
+        return found[0]
+
+    return held
 
 
 def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: Sequence[Secret]) -> None:
@@ -795,7 +818,7 @@ def write(run: Any, *, name: str, value: str, host: str | None = None, json: boo
             raise _Refused(_why_not(read, name, why, where) + history)
         file, digest = _file(read, layers, row)
         try:
-            typed = _typed(read, row, value, _hunted(read))
+            typed = _typed(read, row, value, _hunter(read)(row))
         except _InTheClear as refused:
             raise _Refused(str(refused) + said(IN_HISTORY, {"vault": Line("vault", {"name": PLACEHOLDER})})) from None
         after = overrides.set(read.home, name, typed, read.host, digest, environ=read.environ)
@@ -885,7 +908,10 @@ def _document(read: Read, entries: Sequence[tuple[registry.Row, str | None, str]
 
 
 def _changes(
-    document: str, entries: Sequence[tuple[registry.Row, str | None, str]], read: Read, held: Sequence[Secret]
+    document: str,
+    entries: Sequence[tuple[registry.Row, str | None, str]],
+    read: Read,
+    held: Callable[[registry.Row], Sequence[Secret]],
 ) -> tuple[list[tuple[registry.Row, object]], list[str]]:
     """What the document changes: each line whose value differs from the one the file set, typed, and each setting set
     before whose line is gone, as None; and each line refused, by its number, never saying the value back."""
@@ -920,7 +946,7 @@ def _changes(
             refusals.append(f"line {number}: {said_why}")
             continue
         try:
-            changes.append((row, _typed(read, row, given, held)))
+            changes.append((row, _typed(read, row, given, held(row))))
         except (overrides.Refused, _Refused) as refused:
             refusals.append(f"line {number}: {refused}")
     changes += [(row, None) for row, set_to in listed.values() if set_to is not None and row.name not in seen]
@@ -988,7 +1014,7 @@ def edit(run: Any, *, host: str | None = None) -> int:
         command = editor.command()
         read, layers = _start(host)
         entries = _entries(read)
-        held = _hunted(read)
+        held = _hunter(read)
         with tempfile.TemporaryDirectory(prefix="aw-settings-") as folder:
             path = Path(folder) / "settings.yml"
             path.write_text(_document(read, entries), encoding="utf-8")
@@ -1010,7 +1036,7 @@ def _edited(
     command: Sequence[str],
     entries: Sequence[tuple[registry.Row, str | None, str]],
     read: Read,
-    held: Sequence[Secret],
+    held: Callable[[registry.Row], Sequence[Secret]],
     layers: overrides.Layers,
 ) -> tuple[list[tuple[registry.Row, object]], overrides.Layers]:
     """The document at path edited with command till none of its lines is refused, and no file it writes changed since
