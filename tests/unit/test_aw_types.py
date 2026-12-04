@@ -44,6 +44,8 @@ REUSED = (
     "lib/claude_vm/vpn",
     "lib/claude_vm/golden.py",
     "lib/claude_vm/run/next_steps.py",
+    "lib/claude_vm/route.py",
+    "lib/claude_vm/proxmox.py",
 )
 HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
 KEYS = {
@@ -157,6 +159,8 @@ def test_the_reused_modules_that_pass_stay_held():
         "lib/claude_vm/vpn",
         "lib/claude_vm/golden.py",
         "lib/claude_vm/run/next_steps.py",
+        "lib/claude_vm/route.py",
+        "lib/claude_vm/proxmox.py",
     } <= set(REUSED)
 
 

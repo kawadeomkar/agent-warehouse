@@ -68,6 +68,7 @@ from claude_vm.ssh import hostkeys, runner
 if TYPE_CHECKING:
     from asyncio.subprocess import Process
 
+    from claude_vm.route import Verdict
     from claude_vm.runs.job import Job
 
 # How long a machine's master lives past its last client: today's, ansible.cfg's ControlPersist for a VM. The hop's is
@@ -382,7 +383,7 @@ class Connections:
             route.hop_stop, dict(hop), str(settled["policy"]), process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS
         )
 
-    async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> dict[str, object]:
+    async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> Verdict:
         """One forward of its own through the hop to target's address at its port, as route.hop_forward makes it - a
         connection of its own (ControlPath=none), its standard input closed, at LogLevel=VERBOSE, under its hard limit -
         its ssh in a process group of its own and off the loop: what it says of the hop (route.forward_verdict's

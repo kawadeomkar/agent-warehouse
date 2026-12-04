@@ -127,7 +127,7 @@ class Child:
     asyncio's for one `start` started, and subprocess's for route.py's `ssh` (`watched`)."""
 
     kind: str
-    process: Process | subprocess.Popen[bytes]
+    process: Process | subprocess.Popen[bytes] | subprocess.Popen[str]
     program: str
 
     @property
@@ -251,7 +251,7 @@ def opening() -> list[int]:
 
     running = [process for process in _OPENING if process.returncode is None]
     _OPENING[:] = running
-    hop = [process for process in route.leading() if process.returncode is None and HOP_OPEN in process.args]
+    hop = [process for process in route.leading() if process.returncode is None and HOP_OPEN in _argv(process.args)]
     return [process.pid for process in [*running, *hop]]
 
 
@@ -270,7 +270,7 @@ def watched(job: jobs.Job) -> list[Child]:
     children of this process that a question at the terminal can stop, which `asking` looks at."""
     from claude_vm import route
 
-    hop = [Child(SSH, process, _program(process.args)) for process in route.leading()]
+    hop = [Child(SSH, process, _program(_argv(process.args))) for process in route.leading()]
     return [*live(job), *hop]
 
 
