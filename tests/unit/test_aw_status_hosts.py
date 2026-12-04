@@ -182,4 +182,5 @@ def test_aw_s_printed_lines_and_commands_are_kept_whole_and_today_s_commands_cut
     config = {"fleet": {"settings": {}}, "run": {"names": []}}
     assert engine.Run(opts, screen, config, program="aw").clean(vm) == {"configure_command": long, "name": cut}
     assert engine.Run(opts, screen, config).clean(vm) == {"configure_command": cut, "name": cut}
-    assert status_clean({"lines": {"reconfigure": long}}) == {"lines": {"reconfigure": long}}
+    for key in ("lines", "ways"):
+        assert status_clean({key: {"reconfigure": long}}) == {key: {"reconfigure": long}}

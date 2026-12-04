@@ -26,19 +26,21 @@ from pathlib import Path
 
 import pytest
 from aw_kit import run_launcher
-from aw_machine import machine, planted, ssh_stand_in
+from aw_machine import filed, machine, planted, ssh_stand_in
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 from test_status import status_command, status_root
+from test_status_vms import CASES
 
+from claude_vm import proxmox
 from claude_vm.cli import parse, status_inputs, status_pool
-from claude_vm.fleet import overrides, paths
+from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.pve import privileges
 from claude_vm.pve import record as block
-from claude_vm.schema.words import VERBS
-from claude_vm.status import model
+from claude_vm.schema.words import EXITS, VERBS
+from claude_vm.status import engine, model
 
 # The fleet's VMs (harness.fake_fleet's): alpha and beta running, gamma stopped.
 FLEET_VMS = {9010: "alpha", 9011: "beta", 9012: "gamma"}
@@ -495,6 +497,100 @@ def test_a_vm_with_no_host_key_filed_here_is_never_dialled(made, home, tmp_path)
         assert said and said[0]["level"] == "unread", report["attention"]
         assert f"aw deploy {name} --only provision" in said[0]["command"], said
     assert alpha.calls() == []
+
+
+def test_a_machine_s_sign_ins_system_and_work_are_read_by_status_s_own_probe(made, home, tmp_path) -> None:
+    """aw status sends its probe to a VM whose key is filed here, and its sign-ins, its system and its work are read of
+    the machine itself: Claude Code's and gh's logins, the system its own files give, its checkout's commit on no
+    remote. The stand-in ssh refused the probe's sudo, named by its path, so no test read a machine's sections (X65)."""
+    ready = {key: CASES["ready"][key] for key in ("claude", "login", "units", "gh")}
+    alpha = machine(tmp_path / "machines", "alpha", projects=True, **ready)
+    planted(made.base, 9010, alpha)
+    recorded(made.base, (9010,))
+    filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
+    first = ssh_stand_in(tmp_path / "ssh", [alpha])
+    ran = _aw(made, home, tmp_path, "alpha", "--json", "--only", "sign-ins,system,work", first=first)
+    report = _report(ran)
+    assert ran.returncode == report["exit"], ran.stderr[-2000:]
+    [vm] = report["vms"]
+    ssh = vm["ssh"]
+    assert ssh["reached"] and ssh["claude"]["login_stored"] and ssh["claude"]["version"] == ready["claude"], ssh
+    assert ssh["github"]["signed_in"] and ssh["github"]["account"] == "octocat", ssh["github"]
+    assert ssh["system"]["load"] == [0.42, 0.31, 0.2] and ssh["system"]["upgrades"] == 0, ssh["system"]
+    assert ssh["work"]["repositories"][0]["commits_on_no_remote"] == 1, ssh["work"]
+    # Read as the VM user by the machine's own sudo, never this computer's.
+    assert [call["outcome"] for call in alpha.sudo_calls()] == ["ran"], alpha.sudo_calls()
+
+
+# ------------------------------------------------------------------------------------------ the refusals ----
+
+
+def test_every_refusal_of_status_s_exits_as_the_parser_s_does(made, home, tmp_path) -> None:
+    """A refusal of aw status before it reads anything exits 1, EXITS' refused, as today's recipe's checks do: a section
+    it has not got (the parser's) and a host the fleet has not got (the handler's), each a path of its own."""
+    for words in (("--only", "nonsense"), ("--host", "elsewhere")):
+        ran = _aw(made, home, tmp_path, *words)
+        assert (ran.returncode, ran.stdout) == (EXITS["refused"], ""), (words, ran.stderr)
+        assert ran.stderr.startswith("error: "), ran.stderr
+
+
+# ------------------------------------------------------------------------------------------ the ways on ----
+
+# What a person of the new engine's fleet has not got: today's files and settings, and today's program.
+TODAY_S = re.compile(r"local\.yml|hosts\.yml|vault\.yml|ansible|inventory|\bjust\b|vault_|proxmox_api_")
+# What was read of alpha for each way on of a VM's, by its key in status_inputs.ways.
+READ = {
+    "keys": {"ssh": {"unreachable": "Permission denied (publickey).", "refusal": "denied"}},
+    "jump": {"ssh": {"unreachable": "timed out", "refusal": "timeout", "jump": "me@192.0.2.1"}},
+    "disk": {"api": {"state": "running", "root": {"used": 95 * 1024**3, "total": 100 * 1024**3}}},
+    "tailscale_key": {"ssh": {"reached": True, "tailscale": {"enabled": True, "case": "would-join"}}},
+}
+
+
+def _unread() -> list[tuple[str, str]]:
+    """Each reason the engine gives for Proxmox not read, and what it says to do of it: the words its calls of unread
+    open with and the literal beside them, as its source has them, and proxmox.py's two of a certificate."""
+    tree = ast.parse((REPO / "lib/claude_vm/status/engine.py").read_text())
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "self.unread"]
+    denied = engine._denied([{"item": {"kind": "config", "vmid": 9010}, "status": 403}])
+    said = []
+    for why, hint in (call.args for call in calls):
+        if isinstance(hint, ast.Constant):
+            opening = why.values[0].value if isinstance(why, ast.JoinedStr) else denied
+            said.append((f"{opening}its own words", hint.value))
+    certificate = ("certificate verify failed: Hostname mismatch", "certificate verify failed: unable to get issuer")
+    untrusted = "Proxmox's certificate did not verify: not read"
+    return said + [(untrusted, proxmox.proxmox_untrusted_hint(message)) for message in certificate]
+
+
+def _said(settings: dict, parts: dict, **fleet) -> list[str]:
+    """Each thing to do and why of a report of alpha, read as parts, with the settings given."""
+    vm = {"name": "alpha", "read": True, "status": "running", "address": "192.0.2.9"}
+    whole = {"settings": {"editor_name": "VS Code", "aliases": None, **settings}, "vms": [vm], **fleet}
+    report = model.status_report({"localhost": {"fleet": whole}, "alpha": parts}, commands=model.LINE_LIMIT)
+    return [f"{item['text']} {item['command']}" for item in report["attention"]]
+
+
+def test_every_way_on_status_says_names_the_fleet_s_settings_and_today_s_its_own() -> None:
+    """Each way on that named a file or a setting of today's, in the model's words or the engine's, is said of the
+    fleet's on aw's road, and as before on today's. Every way the settings give is reached, and every reason of the
+    engine's has one, so one reworded there fails here."""
+    unread = _unread()
+    assert len(unread) == 5, unread
+    rows = [(key, parts, {}, {}) for key, parts in READ.items()]
+    rows += [("", {}, {"proxmox_hint": hint}, {"proxmox": {"unread": why}}) for why, hint in unread]
+    reached = set()
+    for host in ("", "nuc"):
+        ways = status_inputs.ways("nuc", host)
+        for key, parts, hint, fleet in rows:
+            aw = "\n".join(_said({"lines": status_inputs.lines(host), "ways": ways, **hint}, parts, **fleet))
+            assert not TODAY_S.search(aw), (key or hint, aw)
+            said = {each for each, way in ways.items() if way.replace(model.LINE_NAME, "alpha") in aw}
+            assert len(said) == 1 and (not key or said == {key}), (key or hint, aw)
+            reached |= said
+            today = "\n".join(_said(hint, parts, **fleet))
+            assert hint["proxmox_hint"][:100] in today if hint else TODAY_S.search(today), today
+    assert reached == set(ways)
 
 
 # ------------------------------------------------------------------------------------------ the scopes ----

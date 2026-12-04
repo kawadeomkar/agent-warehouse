@@ -515,6 +515,7 @@ BY_PATH = (
     ["sh", "-c", "/usr/bin/sudo.ws -n true"],
     ["sh", "-c", "command -p sudo -n true"],
     ["sh", "-c", "command -pv sudo"],
+    ["/usr/bin/sudo", "-n", "-H", "/usr/bin/python3", "-I", "-B", "-c", "print('no probe of status s')"],
 )
 
 

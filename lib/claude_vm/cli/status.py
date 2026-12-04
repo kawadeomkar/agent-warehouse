@@ -4,7 +4,7 @@ status/settings.py asks Ansible for or keeps.
 
 `main` is the handler words.py's row of status names: the VMs named, the
 host, the sections and --json, and the run's --set words as the top layer of the settings. A refusal is said before the
-engine starts, so nothing is drawn or sent first, and the run ends as a read that failed (STATUS_EXITS' 3); then the
+engine starts, so nothing is drawn or sent first, and exits 1 as the parser's does (EXITS' refused, as today); then the
 engine reads and draws as tools/status does, and its exit status is the run's. apt's answers for a VM are kept in the
 host's folder of the fleet's state (fleet/paths.py's status_cache), as tools/status keeps them in its --cache; nothing
 else is kept.
@@ -26,7 +26,7 @@ from typing import Any
 
 from claude_vm.cli import status_inputs, status_pool
 from claude_vm.fleet import paths
-from claude_vm.schema.words import STATUS_EXITS
+from claude_vm.schema.words import EXITS
 from claude_vm.status.engine import run as read
 
 # The program's root, where fleet/paths.py works out the fleet's home from: a checkout or an installed release.
@@ -42,9 +42,9 @@ def main(
     only: str | None = None,
     json: bool = False,
 ) -> int:
-    """aw status: the report, on screen or as JSON with --json; its exit status (STATUS_EXITS). names are the VMs named,
-    under the field status's row of words.py gives them (cli/habits.py puts them there); with none it reads every VM
-    the fleet made, which is what default_vm false says for it."""
+    """aw status: the report, on screen or as JSON with --json; its exit status (STATUS_EXITS, or EXITS'
+    refused). names are the VMs named, under the field status's row of words.py gives them (cli/habits.py puts them
+    there); with none it reads every VM the fleet made, which is what default_vm false says for it."""
     environ = os.environ
     opts = status_inputs.Opts(
         names=",".join(names or ()),
@@ -75,4 +75,4 @@ def _noted(note: Any) -> None:
 
 def _refused(sentence: str) -> int:
     print(f"error: {sentence.removeprefix('error: ')}", file=sys.stderr)
-    return STATUS_EXITS["failed"]
+    return EXITS["refused"]
