@@ -152,7 +152,7 @@ def _login_said(settled: Mapping[str, object], said: str) -> str:
     hop = settled["hop"]
     assert isinstance(hop, Mapping)
     if route.unsigned(said):
-        return runner.NOT_SIGNED.format(at=hop["label"], why=said) + "."
+        return runner.unsigned_said(str(hop["label"]), said) + "."
     setting = settled.get("setting", "auto")
     tail = (
         " Where a VPN routes the VMs' network, or a jump of your own reaches them, set vm_ssh_route: direct: under"
@@ -595,15 +595,25 @@ class Connections:
         finally:
             socket_path(target).unlink(missing_ok=True)
 
-    async def take(self, job: Job, target: runner.Target) -> Master:
-        """The one login of a first use, or of a machine that takes no shared connection (ensure's None): `true` run on
-        a connection of its own within runner.OPEN; ok where it ran, else said, why not. No master is opened."""
+    async def jumped(self, job: Job, target: runner.Target) -> bool:
+        """Whether target, which takes no hop, brings a jump of the person's own, whatever the route; True where ssh
+        could not say."""
+        try:
+            return bool(route.ssh_jump(runner.given_words(target)) or await self._configured_jump(job, target))
+        except runner.Refused:
+            return True
+
+    async def take(self, job: Job, target: runner.Target, alone: bool = False) -> Master:
+        """The one login of a first use, or of a machine that takes no shared connection (ensure's None), or of any,
+        alone, to hear its jump's words, which a master's open hides: `true` run on a connection of its own within
+        runner.OPEN; ok where it ran, else said, why not. No master is opened."""
         self._own(target)
-        if target.shared and not target.first_use:
+        if target.shared and not target.first_use and not alone:
             raise runner.Refused("a machine that takes a shared connection logs in by its master's open (ensure)")
         command = shlex.join(runner.bounded(["true"], runner.OPEN))
         place = ["-l", target.account, "-p", str(target.port), "--", target.address]
-        ended = await self._child(job, [target.ssh, *_signs(runner.options(target)), *place, command], runner.OPEN)
+        options = ["-o", "ControlPath=none", *_signs(runner.options(target))]
+        ended = await self._child(job, [target.ssh, *options, *place, command], runner.OPEN)
         if ended.status == 0:
             return Master(True, False, "")
         said = route.login_words(ended.said, ended.killed, runner.OPEN)
