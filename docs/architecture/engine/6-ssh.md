@@ -184,8 +184,10 @@ run ends its child's group too.
   `route.UNSIGNED`'s words, `route.unsigned`'s to read. Any other failure says `ssh`'s own words after its last debug
   line, the machine's banner left out (`route.login_words`). `runner.ended_at_once(name, address, why)` is the sentence
   for either: `NOT_SIGNED`'s for no signature, which names the agent, never the machine, and `KEY_NOT_TAKEN`'s for a
-  refused key; `aw login` says the same. No signature ends configure's reach and create's first use at once. For a
-  refused key, two waits for a machine's `sshd` - configure's reach and destroy's reach before its save, which meet a
+  refused key; `aw login` says the same. No signature ends configure's reach and create's first use at once, and keeps a
+  VM that destroy was reaching ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)).
+  For a refused key, two waits for a machine's `sshd` - configure's reach and destroy's reach before its save, which
+  meet a
   machine whose keys are on its disk already - end at the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says
   what to do: the key added to the person's `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first
   use (step 8) meets a first boot, where a base whose `sshd` answers before cloud-init has written the account's keys
@@ -193,8 +195,9 @@ run ends its child's group too.
   sentence. A refused connection and a time-out before the `sshd` answered are a machine still booting, and are waited
   for as before. Through the hop, configure's reach and create's first use read the machine's own refusal as they do
   directly: configure's at the first, create's after its grace. Destroy's reach through the hop is decided by the
-  forward's verdict and the try made after it, never by the first try's words, which may be the hop's. Every login has a
-  bound, so that one waiting on the agent for a touch or a confirmation nobody gives ends with a sentence. Each runner
+  forward's verdict and the try made after it, never by the first try's words, which may be the hop's, but for no
+  signature. Every login has a bound, so that one waiting on the agent for a touch or a confirmation nobody gives ends
+  with a sentence. Each runner
   call's is its `Limits`. One touch has one limit, `runner.OPEN` (45 s): a master's open, create's first use
   (`connections.take`) and the hop's open (`route.LIMITS["open"]` given as `OPEN`). A login of layer 1's child has the
   same `OPEN`, apart from a task's silence, which `layer1.QUIET` bounds

@@ -19,7 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import LOOPBACK, Machine, filed, hop, hop_modes, interfaces, machine, planted, ssh_stand_in
+from aw_machine import LOOPBACK, Machine, filed, hop, hop_modes, interfaces, machine, planted, ssh_stand_in, unsigned
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _executable, _pve
 from pki import proxmox_pki
@@ -29,6 +29,7 @@ from test_aw_export import CONTINUED, GNU, SAVED, STARTED, VM_FOLDER, _archive, 
 from test_aw_routes import _set
 
 from claude_vm import proxmox
+from claude_vm import route as hop_words
 from claude_vm.engine import destroy, fleet, routes
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import export
@@ -452,6 +453,41 @@ def test_a_vm_whose_connection_this_computer_cannot_make_is_kept_never_deleted_u
     assert f"({refusal}, so nothing was dialled)" in text and "destroy_save_sessions: false" in text, text
 
 
+@pytest.mark.parametrize(
+    ("vmid", "through", "silent", "how"),
+    [
+        (GAMMA, "direct", "vm", {"save": False, "release": True}),
+        (ALPHA, "host", "vm", {"release": True}),
+        (ALPHA, "host", "hop", {"release": True}),
+    ],
+    ids=["a stopped VM, direct", "through the hop", "the hop's own login"],
+)
+def test_a_vm_whose_login_the_agent_never_signs_is_kept_as_it_was_found(
+    fake, stand, job, heard, tmp_path, short, monkeypatch, vmid, through, silent, how
+):
+    """Card G45: its sshd answered and the person's agent gave no signature, so the fault is this computer's. Tried
+    once, never waited for; nothing on it run, paused or released, and its power as it was."""
+    name = "gamma" if vmid == GAMMA else "alpha"
+    made, found = stand.on(vmid, name), _status(fake, vmid)
+    pve = stand.hop() if through == "host" else None
+    _set(ROUTE, through)
+    asked = made if silent == "vm" else pve
+    assert asked is not None
+    unsigned(asked)
+    monkeypatch.setattr(runner, "OPEN", 1.0)
+    written = len(fake.writes())
+    assert _destroyed((name,), job, short, sessions=tmp_path / "saved", **how) == EXITS["failed"]
+    assert vmid in fake.listed() and _status(fake, vmid) == found and not (tmp_path / "saved").exists()
+    sent = [entry["path"].rpartition("/")[2] for entry in fake.writes(written)]
+    assert sent == (["start", "stop"] if found == "stopped" else []), sent
+    [(_, text, outcome)] = _ends(heard)
+    assert outcome == "failed" and text.startswith(KEPT), text
+    assert "answered, but your ssh-agent gave no signature for its key within 1 s: touch or confirm your key" in text
+    assert "destroy_release: false" in text or "destroy_save_sessions: false" in text, text
+    assert [call["outcome"] for call in asked.calls()].count("unsigned") == 1
+    assert "ran" not in [call["outcome"] for call in made.calls()] and _systemctl(made) == []
+
+
 def test_a_route_that_cannot_be_used_keeps_every_vm_and_starts_none(fake, job, heard, tmp_path, monkeypatch):
     """The builder's point 6 (review 109's Later 1): nothing is deleted unsaved for a road fault, and a stopped VM is
     not started only to be stopped again."""
@@ -625,6 +661,7 @@ def test_a_changed_host_key_is_never_waited_for_and_is_said_in_this_engine_s_wor
     assert road.answers == ["never"]
 
 
+UNSIGNED = hop_words.UNSIGNED.format(seconds=45.0)
 DENIED = "user@192.0.2.5: Permission denied (publickey)."
 
 
@@ -660,6 +697,25 @@ def test_a_key_the_vm_took_none_of_is_never_waited_for_and_says_what_to_do(
     assert (got == said) is untaken, got
     assert untaken or got.startswith("alpha at 192.0.2.5 did not answer"), got
     assert road.answers == ["never"]
+
+
+@pytest.mark.parametrize(
+    ("answers", "verdict"),
+    [([UNSIGNED, "never"], None), ([TIMED_OUT, UNSIGNED, "never"], {"why": "answered"})],
+    ids=["first", "made again"],
+)
+def test_a_login_the_agent_did_not_sign_keeps_the_vm_at_each_try_through_the_hop(monkeypatch, answers, verdict):
+    """No verdict of the hop's is asked for past it: the VM's sshd answered, whatever the road."""
+    road = Road(list(answers), verdict, {"ok": True})
+
+    async def answer(ctx, host, reach, reached):
+        return reach.answers.pop(0)
+
+    monkeypatch.setattr(destroy, "_answer", answer)
+    with pytest.raises(destroy.Kept) as found:
+        asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
+    assert found.value.sentence == runner.NOT_SIGNED.format(at="alpha at 192.0.2.5", why=UNSIGNED)
+    assert not found.value.road and road.answers == ["never"]
 
 
 def test_the_folder_and_the_size_are_held_before_anything_is_sent(fake) -> None:

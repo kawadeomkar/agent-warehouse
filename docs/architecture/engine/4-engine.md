@@ -942,8 +942,11 @@ line that answers it, exit 1. In the run, the live view made first:
   memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted, with
   `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer cannot
   make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control directory, an ssh
-  that would not go through the hop), said with that refusal. A VM that does not answer is deleted, said unsaved, with
-  what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is what fails (`route.py`'s
+  that would not go through the hop), said with that refusal; and one whose `sshd` answered, or the hop's, where the
+  person's `ssh-agent` gave no signature (`route.unsigned`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), at the
+  first such login, a VM this run started included, told to touch or confirm the key. A VM that does not answer is
+  deleted, said unsaved, with what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is
+  what fails (`route.py`'s
   `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`) `prohibited`,
   `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once a run
   (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and that is
