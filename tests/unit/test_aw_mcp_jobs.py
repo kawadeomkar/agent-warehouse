@@ -737,17 +737,19 @@ def test_install_code_init_and_a_nameless_configure_each_start_a_detached_run(wo
 )
 def test_install_and_init_ask_in_claude_code_s_own_prompt_and_run_for_no_other_client(world, client, said) -> None:
     # Review 119, 2: today's gate (test_mcp_jobs.py), carried; I4 builds on it.
+    asked = {"install": {}, "init": {"host": "attic"}}
+
     async def script(session):
         listed = {tool.name: tool for tool in (await session.list_tools()).tools}
-        return listed, [await _call(session, tool, {}) for tool in ("install", "init")]
+        return listed, [await _call(session, tool, given) for tool, given in asked.items()]
 
     listed, results = _serve(world, script, client=client)
     for tool, result in zip(("install", "init"), results, strict=True):
         assert (listed[tool].meta or {}).get("anthropic/requiresUserInteraction") is True, tool
         text = _text(result)
-        line = printer.line(tool, {}, refused=True, host_flag="")
+        line = printer.line(tool, {}, refused=True, host_flag=asked[tool].get("host", ""))
         assert result.is_error and f"this client is {said}" in text, text
-        assert f"Ask the user to run it at a terminal: {line}" in text, text
+        assert text.endswith(f"Ask the user to run it at a terminal: {line}"), text
     assert not (listed["deploy"].meta or {}).get("anthropic/requiresUserInteraction")
     assert world.notes("program") == []
 
@@ -771,9 +773,13 @@ def test_code_s_session_is_a_transcript_of_the_calling_project_written_just_now(
 
 def test_deploy_s_refusals_and_the_branch_guard_come_before_anything_runs(world) -> None:
     (world.control / "host.json").write_text(json.dumps(TWO_HOSTS))
-    nameless, unplaced = _calls(world, ("deploy", {}), ("deploy", {"names": ["alpha"]}))
-    assert nameless.is_error and _said(Line("deploy", {}, host_flag="")) in _text(nameless), _text(nameless)
-    assert unplaced.is_error and "more than one Proxmox host" in _text(unplaced), _text(unplaced)
+    calls = [("deploy", {}), ("deploy", {"host": "attic"}), ("deploy", {"names": ["alpha"]})]
+    nameless, hosted, unplaced = _calls(world, *calls)
+    lines = [Line("deploy", {}, host_flag=""), Line("deploy", {}, host_flag="attic")]
+    for result, line in zip((nameless, hosted), lines, strict=True):
+        assert result.is_error and f"at a terminal, {_said(line)} makes it." in _text(result), _text(result)
+    uses = f"at a terminal, {_said(Line('deploy', {'names': ['alpha']}, host_flag=''))} uses it."
+    assert unplaced.is_error and "more than one Proxmox host" in _text(unplaced) and uses in _text(unplaced)
     env = {**os.environ, **GIT_ENV}
     subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=world.checkout, env=env, check=True)
     (branched,) = _calls(world, ("login", {"names": ["alpha"]}))

@@ -164,7 +164,7 @@ def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced
     if check or only not in ("", "provision"):
         return ""
     if not names:
-        made = Line("deploy", {"only": only} if only else {}, host_flag="")
+        made = Line("deploy", {"only": only} if only else {}, host_flag=host)
         return printer.said(
             "deploy creates the VMs named, and none were: name them. The default VM is never implied through this "
             "server: at a terminal, {made} makes it. Without names, only='configure' or 'ssh-config' and check reach "
@@ -186,9 +186,16 @@ def destroy_line(named: list[str], host: str) -> Line:
     return Line("destroy", {"names": named}, host_flag=host)
 
 
-def setting_line(name: str, host: str) -> Line:
-    """The line that sets name at a terminal: host's, where one was given."""
-    return Line("settings", {"name": name, "value": PLACEHOLDER}, host_flag=host)
+def moved(shown: str, where: str) -> str:
+    """Why the right code deletes nothing: the run's host, "" where none is named, is not the one the dialog showed."""
+    then, now = shown or "none named", where or "none named"
+    return f"the Proxmox host changed after the dialog was shown ({then} then, {now} now)"
+
+
+def setting_line(name: str, reset: bool, host: str) -> Line:
+    """The line that sets name at a terminal, or with reset puts its default back: host's, where one was given."""
+    asked = {"reset": True} if reset else {"value": PLACEHOLDER}
+    return Line("settings", {"name": name, **asked}, host_flag=host)
 
 
 def taken(names: list[str]) -> list[str]:
@@ -714,11 +721,13 @@ def tools(server: Any) -> "list[Tool]":
         pool: str = "",
         wait_seconds: int | None = None,
     ) -> str:
-        ready("init", ctx)
+        server.check(vault=False)
         arguments = {"address": address, "host": host, "token_user": token_user, "token_id": token_id}
         arguments |= {"github_user": github_user, "storage": storage, "bridge": bridge, "tailscale": tailscale}
         arguments |= {"certificate": certificate, "check": check, "pool": pool}
-        return await run("init", command("init", arguments), wait_seconds, ctx)
+        argv = command("init", arguments)
+        ready("init", ctx, Line("init", {}, host_flag=host))
+        return await run("init", argv, wait_seconds, ctx)
 
     async def destroyed(ctx: Context, names: list[str] | None, host: str) -> tuple[list[str], str]:
         """The VMs named, hyphenated, and the host the run reaches: once the call's words, the client and the branch
@@ -734,8 +743,10 @@ def tools(server: Any) -> "list[Tool]":
     def destroy_code(named: list[str], where: str) -> str:
         return f"{confirm.code('destroy', *([where] if where else []), *named)} {' '.join(named)}"
 
-    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit[today.Typed]:
-        named, where = await destroyed(ctx, names, host)
+    async def ask_destroy(
+        about: Annotated[tuple[list[str], str], Resolve(destroyed)], host: str = ""
+    ) -> Elicit[today.Typed]:
+        named, where = about
         arguments = {"names": named, "only": "vms,work", "host": where or host}
         report, _ = await server.report("status", arguments, {0, 1, 2})
         return Elicit(confirm.destroy_message(named, report, destroy_code(named, where), where), today.Typed)
@@ -743,14 +754,18 @@ def tools(server: Any) -> "list[Tool]":
     async def destroy(
         ctx: Context,
         answer: Annotated[ElicitationResult[today.Typed], Resolve(ask_destroy)],
+        about: Annotated[tuple[list[str], str], Resolve(destroyed)],
         names: list[str] | None = None,
         host: str = "",
         wait_seconds: int | None = None,
     ) -> str:
         named, where = await destroyed(ctx, names, host)
-        refused = today.answered(answer, destroy_code(named, where))
+        shown = about[1]
+        refused, on = today.answered(answer, destroy_code(named, shown)), shown
+        if not refused and where != shown:
+            refused, on = moved(shown, where), where
         if refused:
-            said = {"why": refused, "line": destroy_line(named, where or host)}
+            said = {"why": refused, "line": destroy_line(named, on or host)}
             raise ToolError(printer.said("Nothing was deleted: {why}. At a terminal: {line}", said))
         argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
         return await run("destroy", argv, wait_seconds, ctx)
@@ -763,7 +778,7 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("settings_set changes the one setting named, and none was: name it")
         if bool(value) == bool(reset):
             raise ToolError("settings_set takes a value, or reset to put the default back: one of the two")
-        terminal = setting_line(name, host)
+        terminal = setting_line(name, reset, host)
         gated("settings_set", ctx, terminal)
         return terminal
 
