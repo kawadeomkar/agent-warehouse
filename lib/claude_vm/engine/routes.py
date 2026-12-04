@@ -363,6 +363,10 @@ class Route:
         """A golden's build VM past its first use, its key checked in the run's scratch file (connections.checked)."""
         return connections.checked(first)
 
+    def riding(self, target: runner.Target) -> runner.Target:
+        """A golden's build VM reached over its shared connection alone, never by a login (connections.riding)."""
+        return connections.riding(target)
+
     async def ensure(self, target: runner.Target) -> connections.Master | None:
         """target's master made sure of before anything rides it (Connections.ensure), never for a first use: once its
         key is filed. None where it takes no shared connection; a Master, its `ok` false and `said` why, where none

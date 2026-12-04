@@ -965,6 +965,9 @@ class _Route:
     def checked(self, first):
         return first
 
+    def riding(self, reached):
+        return reached
+
     async def ensure(self, reached):
         return self.master
 
@@ -983,9 +986,9 @@ def _job(where):
         jobs.drop(job)
 
 
-@pytest.mark.parametrize("shown", ["another's", "unreadable"])
+@pytest.mark.parametrize(("shown", "why"), [("another's", golden.ANOTHER), ("unreadable", golden.UNSHOWN)])
 def test_a_machine_that_is_not_the_build_vm_has_nothing_done_to_it(
-    shown, lab, where, tmp_path, monkeypatch, engine_guard
+    shown, why, lab, where, tmp_path, monkeypatch, engine_guard
 ) -> None:
     """Review 293, 1: the real bake, at an address where a person's machine answers: its UUID is asked, by its own
     stand-in sudo, and nothing else, and the build VM is deleted."""
@@ -1002,6 +1005,7 @@ def test_a_machine_that_is_not_the_build_vm_has_nothing_done_to_it(
         stepped.append(given)
 
     monkeypatch.setattr(golden, "_steps", steps)
+    monkeypatch.setattr(golden, "_scrub", steps)
     before = sorted(path.relative_to(theirs.home) for path in theirs.home.rglob("*"))
     lab.host.environ = dict(os.environ)
     want = golden.wanted([_select(lab)])
@@ -1010,7 +1014,7 @@ def test_a_machine_that_is_not_the_build_vm_has_nothing_done_to_it(
         run, route = _Run(), _Route(target(theirs))
         run.job = job
         built = asyncio.run(golden.build(run, lab.host, route, want, at=lambda: NOW))  # type: ignore[arg-type]
-    assert stepped == [] and built.made is None and golden.ANOTHER in built.said[0], built.said
+    assert stepped == [] and built.made is None and why in built.said[0], built.said
     assert theirs.address not in str(built.said) and "is deleted" in built.said[1]
     assert lab.named(PREFIX, BUILD_PREFIX) == [] and route.gone == [target(theirs)]
     assert len(theirs.calls()) == len(theirs.sudo_calls()) == 1 and "product_uuid" in str(theirs.calls())
@@ -1035,6 +1039,12 @@ def test_a_build_vm_that_reports_a_running_vm_s_address_is_never_reached(lab, mo
     built = _build(lab, monkeypatch, _select(lab), bake)
     assert reached == [] and "report one address" in built.said[0] and ".." not in built.said[0], built.said
     assert lab.named(PREFIX, BUILD_PREFIX) == []
+
+
+def test_a_build_vm_whose_agent_restarts_as_it_is_asked_again_is_waited_for(lab, monkeypatch) -> None:
+    answers, address = [None], fleet.address
+    monkeypatch.setattr(fleet, "address", lambda host, at: answers.pop() if answers else address(host, at))
+    assert _build(lab, monkeypatch, _select(lab)).made is not None and answers == []
 
 
 def test_a_computer_whose_build_vm_could_take_no_shared_connection_clones_none(lab) -> None:
