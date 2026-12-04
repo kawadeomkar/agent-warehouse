@@ -493,7 +493,8 @@ over, a mapping's keys among them, passes through one function, `masked`: ansibl
 secret Ansible itself registered, as a substring with no word's boundary, wherever it is (a play's or a task's name, a
 message, an exception), before the pipe and beside the run's own strike by value. `mask_secrets()` knows a secret as it
 is and as JSON escapes it, not as `repr` does, which is how an exception's text quotes a message that is a list: so a
-line that holds one in `repr`'s form is written as `$REDACTED$` whole. Ansible registers a value given
+line that holds one in `repr`'s form, or its UTF-8 bytes in theirs, is written as `$REDACTED$` whole. What is not covered: a
+secret quoted twice, a `repr` inside a `repr`. Ansible registers a value given
 `register_secret` (a lookup that marks its value secret calls it) and each value a module's `no_log` argument
 received, and not a become password it is given as a variable alone; layer 1's child is given no vault password, so no
 value of a vaulted file, a secret or not, is registered there. The callback's own words (an event's kind, the
