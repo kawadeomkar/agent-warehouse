@@ -18,9 +18,10 @@ keyword arguments, and returns the exit status it returns. Before that, in this 
   it drives where fleet/paths.py's variable or a fleet_home line chose one that is not the checkout's own or the
   installed program's (paths.own), but in a detached run, whose starter said it.
 - Every verb but help, which reads the table alone, is refused where the fleet's record (fleet/record.py) numbers a
-  store above what this program reads, or cannot be read, in its one sentence; but install, the way to a newer program,
-  which holds going back itself. Then, where no store is above, a record lower than this program's numbers is raised
-  to them (record.raised): a newer program's first run, a read among them, locks every older form out of the fleet.
+  store above what this program reads, or cannot be read, in its one sentence; then, where no store is above, a record
+  lower than this program's numbers is raised to them (record.raised): a newer program's first run, a read among them,
+  locks every older form out of the fleet. install neither checks nor raises: it is the way to a newer program and
+  back from a bad upgrade, which _Steps.formats holds against the record as it stands.
 
 Then a run --detach asks for is started detached, the same program in a session of its own (runs/detached.py's
 start), which this process waits for only until it says it is under way, and the handler is never called here; and in
@@ -79,7 +80,10 @@ WITHOUT_PACKAGES = {
 # §16.9
 NO_FLEET = {"help": "it reads the table alone"}
 # §16.9
-PAST_THE_CHECK = {"install": "it is the way to a newer program, and holds going back itself (_Steps.formats)"}
+PAST_THE_RECORD = {
+    "install": "it is the way to a newer program and back from a bad upgrade: going back is held by _Steps.formats"
+    " against the record as it stands, never one its own run raised",
+}
 
 
 def in_a_virtualenv() -> bool:
@@ -137,20 +141,22 @@ def _fleet(
 
 def _held(home: Home, verb: Verb) -> None:
     """Refuse verb where the fleet's record numbers a store above what this program reads (record.KNOWN), or cannot be
-    read, but a verb past the check; else raise a lower record to this program's numbers (record.raised)."""
+    read; else raise a lower record to this program's numbers (record.raised). Neither for a verb PAST_THE_RECORD."""
     from claude_vm.fleet import record
 
-    past = verb.name in PAST_THE_CHECK
+    if verb.name in PAST_THE_RECORD:
+        return
     try:
         found = record.read(home)
-        refusal = None if found is None else record.refuse_newer(found, record.KNOWN)
-        if refusal is None:
-            record.raised(home)
-        elif not past:
-            raise Refused(refusal)
     except record.Refused as refused:
-        if not past:
-            raise Refused(str(refused)) from None
+        raise Refused(str(refused)) from None
+    refusal = None if found is None else record.refuse_newer(found, record.KNOWN)
+    if refusal is not None:
+        raise Refused(refusal)
+    try:
+        record.raised(home)
+    except record.Refused as refused:
+        raise Refused(str(refused)) from None
 
 
 def started_from(program: str) -> None:

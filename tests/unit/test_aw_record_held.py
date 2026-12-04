@@ -6,8 +6,9 @@ of a fleet a newer program had raised, since only the vault and the list of jobs
 nothing raising the record of a fleet that exists. So the dispatch, before any handler reads a fleet's file or makes a
 job or a lock, refuses every verb but `help` (and `--version`, which `main` answers first) where a store is above what
 this program reads, in `refuse_newer`'s one sentence, the fleet's files, jobs and locks left byte for byte: a store at
-a time, each verb in this process with `KNOWN` patched, and once through tools/aw. `install` passes, the way to a newer
-program (its own road is test_aw_install_checkout.py's). Where nothing is above, a lower record is raised to the
+a time, each verb in this process with `KNOWN` patched, and once through tools/aw. `install` neither checks nor raises,
+the way to a newer program and back (its roads are test_aw_install*.py's). Where nothing is above, a lower record is
+raised to the
 program's numbers: once in this process, the older program then refused, and once through tools/aw as a newer program
 (aw_kit's `run_aw_knowing`). `help`, `--version`, a refused run and a computer with no record raise nothing, and the
 refusal says the way out of the program that runs: a checkout's pull, the installed program's install, else the release.
@@ -114,7 +115,7 @@ def test_every_verb_is_refused_before_its_handler_where_one_store_is_above_what_
     for words in REFUSED:
         assert _aw(capsys, *words) == (EXITS["refused"], [said]), words
         assert _sums(where.root) == before, words
-    # install passes the check, the way to a newer program: here refused by its own handler, a program of no kind.
+    # install passes the check, the way to a newer program and back: here refused by its own handler, of no kind.
     monkeypatch.setattr(install, "PROGRAM_ROOT", tmp_path / "neither")
     status, err = _aw(capsys, "install")
     assert status == EXITS["refused"] and err[0].startswith(f"error: {tmp_path / 'neither'} is neither"), err
@@ -163,12 +164,17 @@ def test_a_newer_program_s_first_run_raises_the_record_and_the_older_is_then_ref
     assert _aw(capsys, "logs") == (EXITS["refused"], [said])
 
 
-def test_help_version_a_refused_run_and_a_computer_with_no_record_raise_nothing(monkeypatch, capsys, home) -> None:
+def test_help_version_install_a_refused_run_and_a_computer_with_no_record_raise_nothing(
+    monkeypatch, capsys, home, tmp_path
+) -> None:
     where = _fleet(dict(record.KNOWN))
     monkeypatch.setattr(record, "KNOWN", _known(1, vault=2))
     before = _sums(where.root)
     for words in (("help",), ("--version",), ()):
         assert _aw(capsys, *words) == (EXITS["done"], []), words
+    # install raises nothing either: here refused by its own handler, a program of no kind, after the dispatch.
+    monkeypatch.setattr(install, "PROGRAM_ROOT", tmp_path)
+    assert _aw(capsys, "install")[0] == EXITS["refused"]
     assert _sums(where.root) == before
     # A store above what the program reads beside one below: refused, and the lower one not raised.
     record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": dict(_known(1, settings=2))}))
