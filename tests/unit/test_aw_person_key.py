@@ -594,7 +594,11 @@ class _Build:
     async def ensure(self, target: runner.Target) -> connections.Master | None:
         master = await self.connections.ensure(self.rig.job, target)
         self.pid = self.rig.master(target)
+        (self.rig.folder / "master.pid").write_text(str(self.pid))
         return master
+
+    def riding(self, target: runner.Target) -> runner.Target:
+        return connections.riding(target)
 
     async def let_go(self, target: runner.Target) -> None:
         await self.connections.let_go(self.rig.job, target)
@@ -608,37 +612,107 @@ def _gone(pid: int) -> bool:
     return False
 
 
-def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection_and_no_key(rig, monkeypatch) -> None:
-    """Card E18b (experiment 64): the build VM's key taken at first use and then checked strictly, which layer 1 asks;
-    one shared connection that the scrub's later tasks ride; and nothing of the build VM left on this computer."""
+DELETE = {"name": "Delete the keys", "ansible.builtin.file": {"path": "~/authorized_keys", "state": "absent"}}
+
+
+def _bake(rig: Rig, monkeypatch, baked: list[dict], scrub: list[dict]) -> _Build:
+    """The real bake of the rig's machine as the build VM, its system play and its generalise play of the tasks given,
+    the UUID a machine shows the one its home keeps, by a stand-in for sudo: the route it took, a failure raised."""
     from claude_vm.engine import golden
     from claude_vm.fleet import overrides
     from claude_vm.guest import image, system
 
-    keys, (baked, scrub) = rig.folder / "authorized_keys", (rig.folder / "baked", rig.folder / "scrub")
-    baked.mkdir()
-    scrub.mkdir()
-    delete = {"name": "Delete the keys", "ansible.builtin.file": {"path": str(keys), "state": "absent"}}
-    plays = {_play(baked, PING): system.NAMES, _play(scrub, delete, PING): image.GENERALIZE_NAMES}
+    folders = rig.folder / "baked", rig.folder / "scrub"
+    for folder in folders:
+        folder.mkdir()
+    plays = {_play(folders[0], *baked): system.NAMES, _play(folders[1], *scrub): image.GENERALIZE_NAMES}
     monkeypatch.setattr(layer1, "PLAY_NAMES", plays)
-    monkeypatch.setattr(image, "GENERALIZE", scrub / "play.yml")
-    steps = SimpleNamespace(play=baked / "play.yml", tags=(), layer2=())
+    monkeypatch.setattr(image, "GENERALIZE", folders[1] / "play.yml")
+    steps = SimpleNamespace(play=folders[0] / "play.yml", tags=(), layer2=())
     monkeypatch.setattr(image, "build_steps", lambda: steps)
+    (rig.folder / "product_uuid").write_text(rig.identity.removeprefix("agent-warehouse-").upper() + "\n")
+    sudo = rig.folder / "sudo"
+    sudo.write_text('#!/bin/sh\nexec cat "$HOME/product_uuid"\n')
+    sudo.chmod(0o755)
+    monkeypatch.setattr(golden, "SUDO", str(sudo))
     env, where = rig.env(), paths.home(REPO)
     values = overrides.resolve(where, None, overrides.run_values((), secrets=()))
     host = SimpleNamespace(values=dict(values), secrets={}, tokens={}, password=None, environ=env, host_flag="")
     ctx, build = SimpleNamespace(job=rig.job, cancelled=threading.Event()), _Build(rig, env)
     vm = SimpleNamespace(name="agent-warehouse-build-dddddddddddd", identity=rig.identity)
-    sudo = rig.folder / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho {rig.identity.removeprefix('agent-warehouse-').upper()}\n")
-    sudo.chmod(0o755)
-    monkeypatch.setattr(golden, "SUDO", str(sudo))
     asyncio.run(golden.bake(ctx, host, build, vm, "d" * 64))  # type: ignore[arg-type]
-    again = connections.Connections(rig.short / "cp", env).ensure(rig.job, rig.target(rig.folder / "user"))
+    return build
+
+
+def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection_and_no_key(rig, monkeypatch) -> None:
+    """Card E18b (experiment 64): the build VM's key taken at first use and then checked strictly, which layer 1 asks;
+    one shared connection that the scrub's later tasks ride; and nothing of the build VM left on this computer."""
+    build = _bake(rig, monkeypatch, [PING], [DELETE, PING])
+    again = connections.Connections(rig.short / "cp", rig.env()).ensure(rig.job, rig.target(rig.folder / "user"))
     refused = asyncio.run(again)
     assert refused is not None and runner.key_refused(refused.said), refused
     assert not build.target.known_hosts.exists() and not connections.socket_path(build.target).exists()
     _until(lambda: build.pid is not None and _gone(build.pid), 5)
+
+
+@pytest.fixture
+def another(rig) -> Path:
+    """A second machine, a person's, with the rig's host key, account and port, on this computer's other loopback: its
+    home. The file moved beside the ssh's configuration, put in its place, moves the rig's address to it."""
+    home = rig.folder / "another"
+    home.mkdir()
+    shutil.copy(rig.folder / "authorized_keys", home)
+    (home / "product_uuid").write_text(f"{uuid.uuid4()}\n")
+    config = (rig.folder / "sshd_config").read_text()
+    for name in ("authorized_keys", "sshd.pid"):
+        config = config.replace(str(rig.folder / name), str(home / name))
+    config = config.replace(f"HOME={rig.folder}", f"HOME={home}").replace("127.0.0.1", "::1")
+    (home / "sshd_config").write_text(config)
+    there = (rig.folder / "ssh_config").read_text().replace("HostName 127.0.0.1", "HostName ::1")
+    (rig.folder / "ssh_config.moved").write_text(there)
+    with open(home / "sshd.log", "wb") as out:
+        argv = [SSHD, "-D", "-e", "-f", str(home / "sshd_config")]
+        rig.ended.append(subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT))
+    _until(lambda: "listening" in (home / "sshd.log").read_text())
+    return home
+
+
+def _lost(rig: Rig, *, moved: bool) -> dict:
+    """A task run on this computer that kills the build VM's shared connection, its address moved first."""
+    move = f"mv {rig.folder}/ssh_config.moved {rig.folder}/ssh_config && " if moved else ""
+    kill = f"kill -9 $(cat {rig.folder}/master.pid)"
+    return {"name": "Lose it", "delegate_to": "localhost", "ansible.builtin.shell": move + kill}
+
+
+@pytest.mark.parametrize("when", ["before the scrub", "in the scrub", "before the scrub, at its own address"])
+def test_a_bake_whose_connection_is_lost_never_goes_on_at_another_machine(when, rig, another, monkeypatch) -> None:
+    """Review 293, the second reading: a person's machine with the build VM's host key answers at its address, once the
+    shared connection is lost. Lost in the scrub, it fails; lost before, it is opened again, and proved again."""
+    from claude_vm.engine import golden
+
+    lose = _lost(rig, moved="own address" not in when)
+    baked, scrub = ([PING], [PING, lose, DELETE]) if when == "in the scrub" else ([PING, lose], [DELETE, PING])
+    keys = rig.folder / "authorized_keys"
+    if when.endswith("own address"):
+        _bake(rig, monkeypatch, baked, scrub)
+        assert not keys.exists()
+    else:
+        with pytest.raises(golden.Failed) as failed:
+            _bake(rig, monkeypatch, baked, scrub)
+        assert keys.exists() and (str(failed.value) == golden.ANOTHER) is (when == "before the scrub"), failed.value
+    assert (another / "authorized_keys").exists()
+
+
+def test_a_target_that_only_rides_never_logs_in_whatever_jump_it_has(rig) -> None:
+    """As ssh reads its line: the hop's ProxyCommand and a person's own jump come after the one that fails."""
+    through = runner.Hop(f"ssh -W {ADDRESS}:%p pve", "awh-000000000000")
+    for over in ({"hop": through}, {"given": (("ProxyJump", "jump"),)}, {"given": (("ProxyCommand", "nc %h %p"),)}, {}):
+        made = dataclasses.replace(rig.target(), routed_as="", routed_from=())
+        made = dataclasses.replace(made, **over)
+        mark = "hop" if "hop" in over else "own" if over else "direct"
+        made = dataclasses.replace(made, routed_as=mark, routed_from=runner.decided_from(made))
+        shown = subprocess.run(runner.shown_argv(connections.riding(made)), capture_output=True, text=True, timeout=30)
+        assert "\nproxycommand false\n" in shown.stdout and "proxyjump" not in shown.stdout, (over, shown)
 
 
 def test_a_key_file_named_as_the_identity_file_logs_in_with_no_agent(rig) -> None:

@@ -65,6 +65,7 @@ UNSHARED = (
     " path"
 )
 ANOTHER = "the machine at the build VM's address is not the build VM, so nothing was done to it"
+UNSHOWN = "the machine at the build VM's address did not show it is the build VM, so nothing more was done to it"
 PRODUCT_UUID = "/sys/class/dmi/id/product_uuid"
 SUDO = "/usr/bin/sudo"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -548,14 +549,14 @@ class _Building:
             task = await self.call(self.client.resize, owned, BOOT_DISK, self.want.disk, self.ctx.stopping)
             await self.call(self.client.follow, task, None, self.ctx.stopping)
         await self.call(self.client.follow, await self.call(self.client.start, owned, self.ctx.stopping))
-        await agent.wait_for_address(
-            self.client, owned.node, owned.vmid, config.mac, agent.DEADLINE, self.ctx.cancelled
-        )
-        target = await self._target()
-        address = await self.call(fleet.address, self.host, target)
-        if not address:
-            raise Failed("the build VM's guest agent no longer reports an address")
-        return dataclasses.replace(target, address=address)
+        for _ in range(ATTEMPTS):
+            await agent.wait_for_address(
+                self.client, owned.node, owned.vmid, config.mac, agent.DEADLINE, self.ctx.cancelled
+            )
+            target = await self._target()
+            if address := await self.call(fleet.address, self.host, target):
+                return dataclasses.replace(target, address=address)
+        raise Failed("the build VM's guest agent no longer reports an address")
 
     async def _baked(self) -> str:
         """The build after its clone, given up past BAKING seconds from its record's stamp (§16.4): the golden's
@@ -716,9 +717,9 @@ async def build(ctx: Any, host: Any, route: Route | None, want: Wanted, *, at: C
 
 async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, key: str) -> None:
     """The image baked on the started build VM machine and made a machine of no one: guest/image.py's build steps, layer
-    1's under the tag image and layer 2's, then its generalise play, over one shared connection of route's, ended with
-    it, its host key taken into the run's own scratch file alone and checked strictly there, each of its events the
-    run's own (Job.apart). Failed, and nothing done, on any other machine (_proved), and where a step failed."""
+    1's under the tag image and layer 2's, then its generalise play, each over one shared connection of route's alone,
+    proved to be the build VM's (_proved) and ended with it, its host key in the run's own scratch file alone, each of
+    its events the run's own (Job.apart). Failed, and nothing done, on any other machine, and where a step failed."""
     from . import create
 
     if route is None:
@@ -730,11 +731,13 @@ async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, 
         raise Failed(why.rstrip("."))
     strict = route.checked(first)
     try:
-        master = await route.ensure(strict)
-        if master is None or not master.ok:
-            raise Failed(UNSHARED if master is None else f"the build VM could not be reached: {master.said}")
-        await _proved(ctx, host, strict, machine)
-        await _steps(ctx, host, strict, machine.name, key)
+        for part in (_steps, _scrub):
+            master = await route.ensure(strict)
+            if master is None or not master.ok:
+                raise Failed(UNSHARED if master is None else f"the build VM could not be reached: {master.said}")
+            rides = route.riding(strict)
+            await _proved(ctx, host, rides, machine)
+            await part(ctx, host, rides, machine.name, key)
     finally:
         await route.let_go(strict)
 
@@ -749,12 +752,11 @@ async def _proved(ctx: Any, host: Any, reached: runner.Target, machine: fleet.Ta
     read = await remote.run_as_root(ctx.job, reached, command, None, limits, env, password=None, become_exe=SUDO)
     shown = read.lines[-1].strip().lower() if isinstance(read, runner.Done) and not read.status and read.lines else ""
     if not shown or machine.identity != f"{fleet.IDENTITY}{shown}":
-        raise Failed(ANOTHER)
+        raise Failed(ANOTHER if shown else UNSHOWN)
 
 
 async def _steps(ctx: Any, host: Any, reached: runner.Target, name: str, key: str) -> None:
-    """The image's steps and its generalise play run on the build VM name at reached, its shared connection open, each
-    deletion held to the SMBIOS UUID reached is known by."""
+    """The image's steps run on the build VM name at reached, its shared connection open."""
     from ..guest import image, layer1
     from ..guest.layer2 import step as layer
     from ..runs import rundir
@@ -774,9 +776,16 @@ async def _steps(ctx: Any, host: Any, reached: runner.Target, name: str, key: st
     done = await layer.run_steps(context, steps.layer2)
     if done.outcome != "succeeded":
         raise Failed(f"its install did not go well: {one_line(getattr(done, 'why', '') or done.outcome, 300)}")
+
+
+async def _scrub(ctx: Any, host: Any, reached: runner.Target, name: str, key: str) -> None:
+    """The generalise play run on the build VM name at reached, which deletes its logins and its keys, each deletion
+    held to the SMBIOS UUID reached is known by, the one _proved read."""
+    from ..guest import image
+
     uuid = str(reached.identity or "").removeprefix(fleet.IDENTITY)
     try:
-        await image.generalize(ctx.job, reached, name=name, host_flag=host.host_flag, env=env, uuid=uuid)
+        await image.generalize(ctx.job, reached, name=name, host_flag=host.host_flag, env=dict(host.environ), uuid=uuid)
     except image.Failed as failed:
         raise Failed(str(failed)) from None
 

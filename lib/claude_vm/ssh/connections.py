@@ -219,6 +219,11 @@ def checked(first: runner.Target) -> runner.Target:
     return dataclasses.replace(first, first_use=False)
 
 
+def riding(target: runner.Target) -> runner.Target:
+    """target reached over its shared connection alone, which the caller made sure of (ensure): never by a login."""
+    return dataclasses.replace(target, rides=True)
+
+
 def _signs(options: list[str]) -> list[str]:
     """options at route.SIGNS, the level at which ssh says it asks the person's agent."""
     return [f"LogLevel={route.SIGNS}" if word == "LogLevel=ERROR" else word for word in options]

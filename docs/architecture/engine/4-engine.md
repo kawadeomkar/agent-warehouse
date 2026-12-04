@@ -190,10 +190,12 @@ is taken as a new VM's is (`create.let_in`), but into the run's scratch file alo
 never filed in the product's known-hosts file. Then its shared connection is made sure of, which every step rides: the scrub
 deletes the keys a new login would need, so a machine that takes none is not baked; a home so long that none can is
 told before the clone (`Route.shares`). **Nothing is done to a machine that is not the build VM**: the address is what a
-guest says, and the scrub deletes a person's logins and keys. So the first command on that connection, which every later
-step rides, reads the machine's own SMBIOS UUID as root (`/sys/class/dmi/id/product_uuid`) and holds it to the one Proxmox's
-configuration gives the build VM (`_proved`); another, or one that cannot be read, ends the bake there, and the build VM
-is deleted. The connection is ended with the bake, however
+guest says, and the scrub deletes a person's logins and keys. So the first command on that connection reads the
+machine's own SMBIOS UUID as root (`/sys/class/dmi/id/product_uuid`) and holds it to the one Proxmox's configuration
+gives the build VM (`_proved`); another, or one that cannot be read, ends the bake there, and the build VM is deleted.
+Every step after it rides that connection alone (`Route.riding`, the `rides` of [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), so a lost connection fails the step
+and never logs in again to whatever answers then; before the scrub the connection is made sure of again, reopened where
+it was lost, and the machine proved again on it, so the scrub never runs on a host key alone. The connection is ended with the bake, however
 that ends (`let_go`, 16.6); then it is shut down,
 what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
