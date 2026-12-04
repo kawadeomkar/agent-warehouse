@@ -27,7 +27,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -42,7 +44,8 @@ from claude_vm.fleet.record import FleetRecord
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
 from claude_vm.runs.attached import BY_CTRL_C, STOP_GRACE
-from claude_vm.schema.words import EXITS
+from claude_vm.schema.printer import said
+from claude_vm.schema.words import EXITS, Line
 
 # git that reads no config of the developer's.
 NO_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
@@ -424,6 +427,28 @@ def test_install_s_own_folder_outside_the_fleet_is_removed_where_a_sigterm_ends_
     assert status == -signal.SIGTERM, (tmp_path / "err").read_text()
     assert sorted(each.name for each in scratch.iterdir()) == []
     assert not paths.jobs_dir(where).exists()
+
+
+def test_install_s_own_folder_goes_where_its_run_never_began_and_a_detached_one_is_told_its_own_line(
+    monkeypatch, capsys, home, tmp_path
+) -> None:
+    """Review 283, 4 and 6: the folder made for a run the fleet's lock refuses is removed (_ran's own end, before any
+    run); and a detached run on that road is told the line it was typed as, --rollback kept, at a terminal."""
+    where = paths.home(REPO)
+    record.write(where, FleetRecord(1, "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", {**record.KNOWN, "jobs": 2}))
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    draft = types.SimpleNamespace(command="aw install --rollback", values={"rollback": True})
+    with _a_run(home), pytest.raises(locks.Held):
+        install._ran(draft, None, where, False)
+    assert list(scratch.iterdir()) == []
+    capsys.readouterr()
+    assert install._ran(draft, None, where, True) == EXITS["refused"]
+    kept = "its jobs in format 2, where this program writes 1"
+    away = said(install.UNRECORDED_AWAY, {"kept": kept, "line": Line("install", {"rollback": True})})
+    assert capsys.readouterr().err == away + "\n"
+    assert "install --rollback at a terminal" in away and list(scratch.iterdir()) == []
 
 
 # ---------------------------------------------------------------- refused before the run ----

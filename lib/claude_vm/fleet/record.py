@@ -66,7 +66,11 @@ BACK = "; restore it from your copy of the fleet's folder"
 UNRAISED = (
     "error: {file} numbers this fleet's stores below this program's, and could not be raised to them ({why}), so"
     " this program runs nothing here: what it wrote would sit under the older numbers, which an older program reads"
-    " as its own; let this user write {folder}, then run it again"
+    " as its own; let this user write {folder}, then run it again, or run the release of agent-warehouse that wrote"
+    " the record"
+)
+UNREAD = (
+    "error: {file} cannot be read ({why}): let this user read it, or restore it from your copy of the fleet's folder"
 )
 # §16.9
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
@@ -144,10 +148,10 @@ def _newer(found: list[tuple[str, int, int]]) -> str:
     program that runs (paths.kind): a checkout's pull, the installed program's install, else the release's."""
     each = [f"{what} in format {number}, where this program reads {most} at most" for what, number, most in found]
     them = "it" if len(each) == 1 else "them"
-    return f"error: this fleet keeps {_joined(each)}: {_way_out(them)}"
+    return f"error: this fleet keeps {_joined(each)}: {way_out(them)}"
 
 
-def _way_out(them: str) -> str:
+def way_out(them: str) -> str:
     """What an older program's reader can do, by what the program running is."""
     found = paths.kind(PROGRAM_ROOT)
     if found == "checkout":
@@ -211,8 +215,8 @@ def _unfollowed(found: str, flags: int) -> int:
 
 def read(where: paths.Home) -> FleetRecord | None:
     """The record of the fleet whose home is where; None where fleet.json is not there. Unreadable where what is there
-    is no record or is a link, never followed; Newer where its format is newer than this program reads; any other error
-    of the read as itself."""
+    is no record or is a link, never followed, or cannot be read at all; Newer where its format is newer than this
+    program reads."""
     found = path(where)
     try:
         with open(found, encoding="utf-8", opener=_unfollowed) as stream:
@@ -222,9 +226,10 @@ def read(where: paths.Home) -> FleetRecord | None:
     except (IsADirectoryError, UnicodeDecodeError) as error:
         why = "it is a folder" if isinstance(error, IsADirectoryError) else "it is not text"
         raise Unreadable(f"error: {plain_text(str(found))} is not a fleet's record: {why}{BACK}") from None
-    except OSError:
+    except OSError as error:
         if not os.path.islink(found):
-            raise
+            why = plain_text(error.strerror or type(error).__name__)
+            raise Unreadable(UNREAD.format_map({"file": plain_text(str(found)), "why": why})) from None
         raise Unreadable(
             f"error: {plain_text(str(found))} is a link, which is never followed: put the fleet's record itself there"
         ) from None
@@ -283,15 +288,19 @@ def raised(where: paths.Home, known: Mapping[str, int] | None = None) -> FleetRe
     found = path(where)
     from claude_vm.runs import locks
 
+    folder = paths.state(where)
     try:
         with locks.short(paths.state(where), found):
+            folder = found.parent
             record = _raising(read(where), most)
             if record is not None:
                 files.write(found, _text(record))
             return record
     except (OSError, files.Unsafe) as error:
+        named = getattr(error, "filename", None)
+        folder = Path(os.fsdecode(named)).parent if isinstance(named, (str, bytes)) and named else folder
         why = plain_text(getattr(error, "strerror", None) or str(error).removeprefix("error: "))
-        filled = {"file": plain_text(str(found)), "why": why, "folder": plain_text(str(found.parent))}
+        filled = {"file": plain_text(str(found)), "why": why, "folder": plain_text(str(folder))}
         raise Refused(UNRAISED.format_map(filled)) from None
 
 

@@ -427,7 +427,7 @@ def _ran(draft: Any, body: Body, home: paths.Home, away: bool) -> int:
     if kept is None:
         return runs.run(draft, body)
     if away:
-        return _refused(said(UNRECORDED_AWAY, {"kept": kept, "line": AGAIN}))
+        return _refused(said(UNRECORDED_AWAY, {"kept": kept, "line": Line("install", dict(draft.values))}))
     print(said(UNRECORDED, {"kept": kept, "line": AGAIN}), file=sys.stderr)
     from dataclasses import replace
 
