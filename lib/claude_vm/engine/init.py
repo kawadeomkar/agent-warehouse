@@ -72,9 +72,10 @@ the token's secret, is held to a UUID and sealed in the vault before anything el
 not there as printed, or the script printed none, or failed after it made the token, the token the run made is deleted
 again, and init stops. What it made of the engine's own names (the pool, the user, the token, the roles and their
 grants) is recorded in host.yml's made, with this engine its maker, from the commands it said it ran (its `+` lines).
-No, Esc, Enter, root SSH that does not answer, a script that refuses, nothing missing, and a token there whose secret
-is held nowhere here, in a pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then
-asked for. With nobody there no offer is made.
+A script that refuses the token as another fleet's, with no secret of it held or given, ends init with nothing written.
+No, Esc, Enter, root SSH that does not answer, a script that refuses otherwise, nothing missing, and a token there whose
+secret is held nowhere here, in a pool nothing shows is this fleet's, leave the host as it was, said, and the secret is
+then asked for. With nobody there no offer is made.
 
 **The pool's mark** (card E8). Before the dry run the pool is read over root SSH (pve/script.py's `pool_read`), which
 decides only what is asked; the script decides again. A pool whose comment carries no mark is taken only where it is
@@ -86,9 +87,10 @@ with `controller=none`, another fleet's, or this fleet's with its token there, i
 (WHICH) and does neither unasked: taking the fleet over (where fleet.json names no fleet or the mark's) renders the
 script with the mark's ID and runs it with `--regenerate`, so that the token is made again and every other copy of its
 secret stops working, and fleet.json keeps the mark's ID; using another pool (where settings.yml names none) takes its
-name and, where no token was named, the token's full ID, two fleets never sharing one, and starts a fleet of this
-computer's own there. Where the mark's ID is fleet.json's, the first is asked as making this fleet's own token's
-secret again (AGAIN), never as a take-over (review 72). A token whose secret the run made again (`token modify`)
+name and, where no token was named, the token's full ID, by default one of this fleet's own, two fleets never sharing
+one, and starts a fleet of this computer's own there. Where the mark's ID is fleet.json's, the first is asked as making
+this fleet's own token's secret again (AGAIN), never as a take-over (review 72). A token whose secret the run made again
+(`token modify`)
 is never deleted where the vault cannot be written (`_rescue`): it was not this run's, and deleting it would leave the
 fleet with none; one a take-over adds, the token gone, is the run's own and deleted (review 76). A mark
 that names a control VM is refused by the script with fleet/mark.py's sentence, and neither is offered; Enter or Esc
@@ -105,8 +107,8 @@ ID, where no host.yml names one yet (Enter keeps the engine's own, and so does a
 said); whether to trust a certificate nothing on the host vouches for (E3's question, a yes or no whose safe answer is
 no); the token's secret, hidden, where the vault holds none and none is given; the node, the storage and the bridge,
 each a menu of what the host lists, read with the token, every row of it with what the token lacks there (today's
-`init_candidates`), a yes or no where only one can be used, yes marked first, so that Enter at the menu writes the
-name the host reported and no or Esc leaves it, where the host's own settings.yml sets none; the SSH key the machines
+`init_candidates`), a yes or no where only one can be used, yes marked first, so that Enter writes the name the host
+reported and no or Esc leaves it, where the host's own settings.yml sets none; the SSH key the machines
 get, asked only where `vm_ssh_public_keys` is unset and `~/.ssh/id_ed25519.pub`, which its default reads, gives none, as
 a menu of the other public keys in `~/.ssh`; whose repositories are cloned; which VPN the machines join, a choice,
 `none` first, then `tailscale`, written as `vpn: tailscale` or `vpn: none`; and Tailscale's auth key, hidden, only once
@@ -926,11 +928,16 @@ class _Asking:
         report.say(self.running, None, "init_settings", text, "")
 
     async def ask(
-        self, text: str, default: str | Secret, choices: Sequence[Choice | str] = (), hidden: bool = False
+        self,
+        text: str,
+        default: str | Secret,
+        choices: Sequence[Choice | str] = (),
+        hidden: bool = False,
+        enter: str = "",
     ) -> str | Secret:
         from claude_vm.runs.ask import ask
 
-        return await ask(self.running, text, default, choices, hidden)
+        return await ask(self.running, text, default, choices, hidden, enter=enter)
 
     def _left(self, key: str, words: _Words, answered: bool) -> None:
         if not answered:
@@ -1001,20 +1008,20 @@ class _Asking:
             )
         )
 
-    async def choice(self, key: str, words: _Words, choices: Sequence[Choice]) -> str:
+    async def choice(self, key: str, words: _Words, choices: Sequence[Choice], enter: str = "") -> str:
         """One of choices, "" where it was left: a menu picked with the arrow keys where the terminal can draw one, else
-        typed (runs/ask.py)."""
+        typed (runs/ask.py). enter: the one Enter takes, "" where Enter leaves it."""
         self.step(key)
-        picked = str(await self.ask(_question(words.text, words.label, colon=False), "", choices))
+        picked = str(await self.ask(_question(words.text, words.label, colon=False), "", choices, enter=enter))
         self._left(key, words, bool(picked))
         return picked
 
     async def pick(self, key: str, what: str, candidates: Sequence[Mapping[str, Any]], text: Sequence[str]) -> str:
         """One of what the host lists that the token can use, "" where it was left: a yes or no for the only one, as
-        today's, yes marked first, so that Enter at the menu takes the name the host reported and no or Esc leaves it
+        today's, yes marked first, so that Enter takes the name the host reported and no or Esc leaves it
         (the coordinator's ruling on review 54's E5.md 7: three Enters that left all three had the fleet fall back to
-        pve, local-lvm and vmbr0, wrong on a host whose names differ); a menu of several; today's rows above either.
-        None that can be used asks nothing, and is left."""
+        pve, local-lvm and vmbr0, wrong on a host whose names differ); a menu of several, which Enter leaves; today's
+        rows above either. None that can be used asks nothing, and is left."""
         from claude_vm.runs.ask import Choice
 
         title = LISTED[what][2]
@@ -1027,10 +1034,7 @@ class _Asking:
         self.step(key)
         if len(usable) == 1:
             only = usable[0]["name"]
-            # Yes is marked first, and is what Enter at the menu takes; no and Esc, which gives back the default, ""
-            # (runs/ask.py), leave it. Typed, where no menu can be drawn, Enter gives back that default too, as its
-            # prompt says, since ask gives a typed Enter and Esc at the menu the one default.
-            answer = await self.ask(_question(words.text, f"Use {only}?", colon=False), "", _yes_no())
+            answer = await self.ask(_question(words.text, f"Use {only}?", colon=False), "", _yes_no(), enter=YES)
             picked = only if answer == YES else ""
         else:
             # A name is held to Proxmox's own form (init_candidates), and its type, as the host says it, is made plain.
@@ -1470,11 +1474,10 @@ async def _which(
     return str(await asking.ask(_question(lines, AGAIN if own else WHICH, colon=False), "", choices))
 
 
-async def _another(asking: _Asking, pool: str, full_id: str, token_named: bool) -> tuple[str, str]:
+async def _another(asking: _Asking, pool: str, full_id: str, token_named: bool, fleet_id: str) -> tuple[str, str]:
     """Card E8's second answer: the pool for a fleet of this computer's own, a name Proxmox makes a pool by and not
-    pool, and, where no token was named (given, or host.yml's other than the engine's own), the token's full ID, Enter
-    keeping full_id: two fleets never share a token, and the other pool's fleet has its own. _NotOffered where no pool
-    was named."""
+    pool, and, where no token was named (given, or host.yml's other than the engine's own), the token's full ID, never
+    full_id, the other fleet's: Enter takes one named after fleet_id. _NotOffered where no pool was named."""
     rule = access.POOL_RULE
     name = await asking.typed(
         _Words(
@@ -1491,18 +1494,19 @@ async def _another(asking: _Asking, pool: str, full_id: str, token_named: bool) 
         raise _NotOffered("no other pool was named, so init makes nothing there")
     if token_named:
         return name, full_id
+    own = f"{full_id.partition('!')[0]}!{access.TOKEN}-{fleet_id[:8]}"
     token = await asking.typed(
         _Words(
             "API token ID",
             (
                 "The API token this fleet uses there, as user@realm!name: two fleets never share a token, and the",
-                f"fleet of {pool} has its own. Enter keeps {full_id}.",
+                f"fleet of {pool} has {full_id}. Enter takes {own}.",
             ),
         ),
-        lambda typed: answers.init_answer(typed, "token_id"),
-        _rule("token_id"),
+        lambda typed: "" if typed == full_id else answers.init_answer(typed, "token_id"),
+        f"{_rule('token_id')}, other than {full_id}",
     )
-    return name, token or full_id
+    return name, token or own
 
 
 async def _node(shell: Shell, address: str, host_flag: str) -> str:
@@ -1529,14 +1533,14 @@ def _unanswered(address: str, result: runner.Result, host_flag: str) -> str:
 
 async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str) -> str:
     """The storage or the bridge to set the access up on, of those the node lists as root sees them: a yes or no for
-    the only one, yes marked first, as E5's menus; a menu of several. "" where it was left."""
+    the only one, yes marked first, as E5's menus; a menu of several, which Enter leaves. "" where it was left."""
     from claude_vm.runs.ask import Choice
 
     title = LISTED[what][2]
     text = (QUESTIONED[what].format(where=f"on {node}"), f"{node} lists, as root sees it:")
     rows = [f"  {'-  ' if len(names) == 1 else f'{number}) '}{name}" for number, name in enumerate(names, 1)]
     if len(names) == 1:
-        answer = await asking.ask(_question([*text, *rows], f"Use {names[0]}?", colon=False), "", _yes_no())
+        answer = await asking.ask(_question([*text, *rows], f"Use {names[0]}?", colon=False), "", _yes_no(), enter=YES)
         return names[0] if answer == YES else ""
     choices = [Choice(name, name, "") for name in names]
     return str(await asking.ask(_question([*text, *rows], title, colon=False), "", choices))
@@ -1693,7 +1697,8 @@ async def _offer(
     nobody marked, or a fleet's pool with no token's secret held or given, is asked about as the module's docstring
     says (card E8). Root SSH that does not answer, a script that refuses, nothing missing, a token there whose secret
     is held nowhere here in a pool nothing shows is this fleet's, no, Esc and Enter: each leaves the host as it was,
-    said, and the secret is then asked for."""
+    said, and the secret is then asked for; but Refused where the script refuses the token as another fleet's and no
+    secret of it is held or given."""
     address = typed.address
     own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     full_id = f"{token_user}!{token_id}"
@@ -1789,7 +1794,7 @@ async def _offer(
                     own=own_mark,
                 )
                 if answer == ANOTHER:
-                    pool, full_id = await _another(asking, pool, full_id, token_named)
+                    pool, full_id = await _another(asking, pool, full_id, token_named, fleet_id)
                     token_user, _, token_id = full_id.partition("!")
                     typed = dataclasses.replace(typed, pool=pool, token_user=token_user, token_id=token_id)
                     pending = False
@@ -1803,9 +1808,10 @@ async def _offer(
                 # The script refused, in its own words: a pool of another fleet's, a token made without privilege
                 # separation or another fleet's, a storage the node does not have, the token not there under
                 # --no-token.
-                raise _NotOffered(
-                    f"the access script refused on {address}, and nothing was changed: {' '.join(_said_lines(dry))}"
-                )
+                why = f"the access script refused on {address}, and nothing was changed: {' '.join(_said_lines(dry))}"
+                if access.ANOTHERS in why and not no_token:
+                    raise Refused(why)
+                raise _NotOffered(why)
             if not isinstance(dry, runner.Done):
                 raise _NotOffered(_unanswered(address, dry, host_flag))
             try:
@@ -2114,7 +2120,7 @@ async def _run(
             typed = await _the_fleet(asking, typed, found, environ)
         asking.step("write")
     early = settled.offered.wrote if settled is not None and settled.offered is not None else ()
-    wrote = [*early, *_write(home, layout, found, typed, settled, environ, further)]
+    wrote = list(dict.fromkeys([*early, *_write(home, layout, found, typed, settled, environ, further)]))
     if asking is not None:
         asking.step("write", "done")
     return _report(home, found, typed, settled, wrote, asking, further)
@@ -2363,7 +2369,8 @@ async def _the_fleet(asking: _Asking, typed: Given, found: _Set, environ: Mappin
     if typed.tailscale or vpn not in (None, ""):
         asking.passed("vpn")
     else:
-        picked = await asking.choice("vpn", VPN, [Choice(value, value, note) for value, note in VPN_CHOICES])
+        listed = [Choice(value, value, note) for value, note in VPN_CHOICES]
+        picked = await asking.choice("vpn", VPN, listed, enter="none")
         if picked:
             typed = dataclasses.replace(typed, tailscale="on" if picked == "tailscale" else "off")
     # Tailscale's auth key: only once Tailscale is chosen, where the vault holds none and the web login is not the only

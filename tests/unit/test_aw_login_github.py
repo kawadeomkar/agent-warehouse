@@ -141,9 +141,10 @@ def _attend(job, monkeypatch, how, *, here=True, shows=True, desktop=False, answ
     what the person types at its question (None: never asked). What it ended, F18's attend's calls and the questions."""
     attended, asked = _Attended(ends), []
 
-    async def answered(run, question, default, choices, *, machine):
-        asked.append((question, default, machine))
-        return default if answer == "" else answer
+    async def answered(run, question, default, choices, *, machine, enter):
+        assert default == signin_github.NO, "Esc signs nothing in"
+        asked.append((question, enter, machine))
+        return enter if answer == "" else answer
 
     monkeypatch.setattr(device, "attend", attended)
     monkeypatch.setattr(device, "at_terminal", lambda job: shows)
@@ -181,11 +182,11 @@ def test_attend_starts_the_flow_only_where_someone_can_answer_and_be_given_its_c
         (signin_github.GO, {"ends": device.Signin("id-a", "cancelled")}, login.SKIPPED, None, ""),
         (signin_github.GO, {"ends": "stop"}, login.STOPPED, None, ""),
     ]
-    for how, given, end, default, sentence in rows:
+    for how, given, end, enter, sentence in rows:
         before = len(heard)
         ended, calls, asked, run = _attend(job, monkeypatch, how, **given)
         assert ended.end == end, (how, given, ended)
-        assert [each[1] for each in asked] == ([] if default is None else [default]), (how, given)
+        assert [each[1] for each in asked] == ([] if enter is None else [enter]), (how, given)
         assert all(question.startswith("a: gh is not signed in to GitHub.") for question, *_ in asked)
         started = end in (login.SIGNED_IN, login.STOPPED) or "ends" in given
         assert len(calls) == int(started), (how, given)
@@ -216,7 +217,7 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
         _attend(job, monkeypatch, signin_github.GO, ends="cancel")
     assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE), (gone, LINE)]
 
-    async def stopped(run, question, default, choices, *, machine):
+    async def stopped(run, question, default, choices, *, machine, enter):
         run.cancelled.set()
         raise asyncio.CancelledError
 
