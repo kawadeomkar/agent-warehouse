@@ -144,6 +144,10 @@ def _answers(port: int) -> bool:
     return False
 
 
+# The PATH an sshd session starts with where sshd_config sets none: OpenSSH's _PATH_STDPATH.
+SESSION_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -172,6 +176,15 @@ def rig(home: Path, tmp_path: Path) -> Iterator[Rig]:
     (folder / "ssh_config").write_text(f"Host {ADDRESS}\n  HostName 127.0.0.1\n  IdentityFile {folder / 'none'}\n")
     ssh.write_text(f'#!/bin/sh\nexec {SSH} -F {folder / "ssh_config"} "$@"\n')
     ssh.chmod(0o700)
+    # A session's PATH is sshd's own, where macOS has no `timeout` for runner.bounded: a stand-in that keeps the bound.
+    session = f"SetEnv HOME={folder}"
+    if shutil.which("timeout", path=SESSION_PATH) is None:
+        (folder / "bin").mkdir()
+        (folder / "bin" / "timeout").write_text(
+            "#!/bin/sh\nexec perl -e 'alarm shift @ARGV; exec { $ARGV[0] } @ARGV or exit 127' \"$@\"\n"
+        )
+        (folder / "bin" / "timeout").chmod(0o700)
+        session += f" PATH={folder / 'bin'}:{SESSION_PATH}"
     daemon = None
     for _ in range(3):
         port = _free_port()
@@ -182,7 +195,7 @@ def rig(home: Path, tmp_path: Path) -> Iterator[Rig]:
             f"AuthorizedKeysFile {folder / 'authorized_keys'}",
             f"PidFile {folder / 'sshd.pid'}",
             f"AllowUsers {account}",
-            f"SetEnv HOME={folder}",
+            session,
             "PubkeyAuthentication yes",
             "PasswordAuthentication no",
             "KbdInteractiveAuthentication no",
@@ -191,9 +204,15 @@ def rig(home: Path, tmp_path: Path) -> Iterator[Rig]:
             "PermitUserRC no",
             "PermitTTY no",
             "PrintMotd no",
+            # OpenSSH 9.8 and later shut out a source after a few failed logins, which the refused rows make.
+            "PerSourcePenalties no",
             "",
         ]
         (folder / "sshd_config").write_text("\n".join(config))
+        checked = subprocess.run([SSHD, "-t", "-f", str(folder / "sshd_config")], capture_output=True, timeout=30)
+        if b"PerSourcePenalties" in checked.stdout + checked.stderr:
+            config.remove("PerSourcePenalties no")
+            (folder / "sshd_config").write_text("\n".join(config))
         with open(folder / "sshd.log", "wb") as out:
             daemon = subprocess.Popen(
                 [SSHD, "-D", "-e", "-f", str(folder / "sshd_config")],
