@@ -939,22 +939,30 @@ line that answers it, exit 1. In the run, the live view made first:
   Then `guest/export.py`'s `save`, as the machine's user, into
   `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
   changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
-  memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted, with
-  `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer cannot
-  make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control directory, an ssh
-  that would not go through the hop), said with that refusal; and one whose `sshd` answered, or the hop's, where the
-  person's `ssh-agent` gave no signature or refused one (`route.unsigned`,
-  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), at the first such login, a VM this run started included, told to
-  touch or confirm the key. A VM that does not answer is deleted, said unsaved, with what `route.py`'s `vm_gone_said`
-  adds; but through the host it is kept while the road is what fails (`route.py`'s `vm_kept_said`, a refused forward in
-  this engine's words): a forward of its own (`Route.verdict`) `prohibited`,
-  `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once a run
-  (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and that is
-  not deleted is stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the shield
-  refuses. A Ctrl-C ends at once the save's tries of `true`, its sudo, its pause and its export, each raced against the
-  run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused and the VM
-  runs, for 10 s at most; a body the run cancels, at its grace's end or at a signal, sends that stop, then that resume,
-  within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced: each is held to its own limit.
+  memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted,
+  with `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer
+  cannot make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control
+  directory, an ssh that would not go through the hop), said with that refusal; and one whose `sshd` answered, or the
+  hop's, where this computer's side did not sign: no signature of the person's `ssh-agent`'s, a refused one, no key to
+  offer, or a key taken and the login not let in (`route.unsigned`,
+  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), at the first such login, a VM this run started included, told
+  what to do with the key; and one whose connection ended once its `sshd` took the key (`route.cut`), after the wait
+  for a VM this run started. With no hop and a jump of the person's own (`Route.jumped`: a `ProxyJump` or a
+  `ProxyCommand`, theirs or `vm_ssh_options`'), a reach that ended before the VM's `sshd` spoke keeps it too, at once,
+  unless the jump says it reached no `sshd` there (`open failed: connect failed: ...`, and one connection ended, not a
+  second jump's). A master's open hides a jump's words, so they are read from one login alone (`Connections.take`). A
+  VM kept before it was reached names both settings while the release is on, since the release needs the reach too:
+  `destroy_release: false` and `destroy_save_sessions: false`. A VM that does not answer is deleted, said unsaved,
+  with what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is what fails
+  (`route.py`'s `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`)
+  `prohibited`, `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once
+  a run (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and
+  that is not deleted is stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the
+  shield refuses. A Ctrl-C ends at once the save's tries of `true`, its sudo, its pause and its export, each raced
+  against the run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused
+  and the VM runs, for 10 s at most; a body the run cancels, at its grace's end or at a signal, sends that stop, then
+  that resume, within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced:
+  each is held to its own limit.
 - **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
   have: one route, one reach, one sudo step and one `Password` serve both). A release never stops the deletion: each step is caught

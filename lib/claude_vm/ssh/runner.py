@@ -832,14 +832,25 @@ def key_refused(said: str) -> bool:
     return isinstance(said, str) and _KEY_REFUSED.search(said) is not None
 
 
+def wordless(said: str) -> bool:
+    """Whether said is of a login that ended, or was ended, with no words of ssh's (connections.ensure, take)."""
+    return said.startswith(("no answer within ", "no connection answered at ", "it did not answer"))
+
+
 NOT_SIGNED = "{at} answered, but {why}: touch or confirm your key, then run it again"
+ADD_KEY = "{at} answered, but {why}: add your key to your ssh-agent, then run it again"
+
+
+def unsigned_said(at: str, why: str) -> str:
+    """The sentence for a login at at that this computer's side did not sign (route.unsigned), and what to do."""
+    return (ADD_KEY if why in (route.UNLET, route.NO_KEY) else NOT_SIGNED).format(at=at, why=why)
 
 
 def ended_at_once(name: str, address: str, why: str) -> str:
     """The sentence for a login to a machine that answered and that no wait changes: its key refused (key_refused), or
     no signature from the person's agent (route.unsigned); "" for any other."""
     if route.unsigned(why):
-        return NOT_SIGNED.format(at=f"{name} at {address}", why=why)
+        return unsigned_said(f"{name} at {address}", why)
     return KEY_NOT_TAKEN.format(name=name, address=address) if key_refused(why) else ""
 
 

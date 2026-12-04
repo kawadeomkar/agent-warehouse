@@ -320,7 +320,9 @@ def test_a_key_the_machine_took_none_of_fails_in_under_two_seconds_each_way_it_c
         master = asyncio.run(connections.Connections(rig.short / "cp", env).ensure(rig.job, target))
         opened = time.monotonic() - started - ran
         assert isinstance(result, runner.Unreachable) and runner.key_refused(result.said), (way, result)
-        assert master is not None and not master.ok and runner.key_refused(master.said), (way, master)
+        assert master is not None and not master.ok, way
+        said = {"a key refused": "", "a locked key": route.UNLET}.get(way, route.NO_KEY)
+        assert (master.said == said) if said else runner.key_refused(master.said), (way, master)
         assert ran < QUICK and opened < QUICK, (way, ran, opened)
     # A refused connection is a machine still booting, waited for: never read as a key refused, nor as one unsigned.
     closed = asyncio.run(runner.run(rig.job, rig.target(port=_free_port()), TRUE, None, LIMITS, rig.env()))
@@ -346,8 +348,14 @@ class _Reach:
     async def ensure(self, target: runner.Target) -> connections.Master | None:
         return await self.connections.ensure(self.job, target)
 
-    async def take(self, target: runner.Target) -> connections.Master:
-        return await self.connections.take(self.job, target)
+    async def take(self, target: runner.Target, alone: bool = False) -> connections.Master:
+        return await self.connections.take(self.job, target, alone)
+
+    async def jumped(self, target: runner.Target) -> bool:
+        return await self.connections.jumped(self.job, target)
+
+    def gone(self, hop: bool) -> str:
+        return ""
 
 
 def test_configure_s_reach_fails_at_once_on_a_master_s_open_the_machine_refused(rig, monkeypatch) -> None:
@@ -362,7 +370,7 @@ def test_configure_s_reach_fails_at_once_on_a_master_s_open_the_machine_refused(
         raise AssertionError("true was run past a master that did not open")
 
     monkeypatch.setattr(runner, "run", never)
-    env = rig.env()
+    env = rig.env(rig.agent("stranger"))
     ctx = SimpleNamespace(job=rig.job, emit=lambda *_, **__: None)
     machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
     route, host = _Reach(rig, env), SimpleNamespace(environ=env)
@@ -397,7 +405,8 @@ def test_a_machine_layer_1_did_not_reach_is_said_in_ssh_s_own_words(rig) -> None
     heard: list[jobs.Event] = []
     rig.job.listen(heard.append)
     play = _play(rig.folder, PING)
-    ended = asyncio.run(layer1.run(rig.job, rig.target(), play, name="alpha", host_flag="", env=rig.env()))
+    env = rig.env(rig.agent("stranger"))
+    ended = asyncio.run(layer1.run(rig.job, rig.target(), play, name="alpha", host_flag="", env=env))
     said = [str(event.data) for event in heard if event.data.get("status") == "unreachable"]
     assert ended.counts.unreachable == 1 and len(said) == 1, (ended, heard)
     assert "Permission denied (publickey)" in said[0], said
@@ -432,8 +441,10 @@ def test_a_login_of_layer_1_s_the_agent_refused_is_said_so(rig) -> None:
     assert "your ssh-agent did not sign with its key: agent refused operation" in said[0], said
 
 
+ASKED = "debug1: SSH2_MSG_SERVICE_ACCEPT received"
 ACCEPTED = "debug1: Server accepts key: b38-user ED25519 agent"
 FAILED = 'sign_and_send_pubkey: signing failed for ED25519 "a: b" from agent: {}'
+OFFERED = "debug1: Offering public key: b38-user ED25519 agent"
 DENIED = "debug1: No more authentication methods to try.\ndev@192.0.2.9: Permission denied (publickey)."
 
 
@@ -441,37 +452,54 @@ DENIED = "debug1: No more authentication methods to try.\ndev@192.0.2.9: Permiss
     ("did", "said"),
     [
         (
-            [ACCEPTED, FAILED.format("agent refused operation"), DENIED],
+            [ASKED, ACCEPTED, FAILED.format("agent refused operation"), DENIED],
             "your ssh-agent did not sign with its key: agent refused operation",
         ),
         (
-            [ACCEPTED, FAILED.replace(" from agent", "").format("device not found"), DENIED],
+            [ASKED, ACCEPTED, FAILED.replace(" from agent", "").format("device not found"), DENIED],
             "your ssh did not sign with its key: device not found",
         ),
         (
-            [FAILED.format("agent refused operation"), DENIED, "debug1: Connecting to x [x] port 22.", "ssh: refused"],
+            [ASKED, ACCEPTED, FAILED.format("no"), DENIED, "debug1: Connecting to x [x] port 22.", "ssh: refused"],
             "ssh: refused",
         ),
         (
-            [FAILED.format("agent refused operation"), "Authenticated to x", "debug1: Sending command", "told"],
-            "told",
+            [ASKED, ACCEPTED, FAILED.format("no"), DENIED, "debug1: Executing proxy command: exec x", "ssh: ended"],
+            "ssh: ended",
         ),
-        ([DENIED], "dev@192.0.2.9: Permission denied (publickey)."),
+        (["debug1: Executing proxy command: exec x", FAILED.format("a jump's"), "ssh: ended"], None),
+        ([ASKED, ACCEPTED, FAILED.format("no"), "Authenticated to x", "debug1: Sending command", "told"], "told"),
+        ([ASKED, OFFERED, FAILED.format("a banner's"), DENIED], "dev@192.0.2.9: Permission denied (publickey)."),
+        ([ASKED, ACCEPTED, DENIED], route.UNLET),
+        ([ASKED, DENIED], route.NO_KEY),
+        ([ASKED, ACCEPTED, FAILED.format("no"), ACCEPTED, "closed"], route.CUT.format(why="closed")),
     ],
-    ids=["the agent", "a key file", "the login before", "another key let in", "the sshd"],
+    ids=[
+        "the agent",
+        "a key file",
+        "the login before",
+        "the login before a jump's",
+        "a jump's own",
+        "another key let in",
+        "the sshd",
+        "a locked key file",
+        "no key",
+        "a machine still booting",
+    ],
 )
 def test_a_signing_that_failed_is_told_from_a_key_the_machine_refused(did, said) -> None:
     """Card G45: ssh asks for a signature only once the sshd takes the key, so one that fails is the person's side, read
     from the last login of a log alone, and never as a key refused, which create waits for."""
     words = route.login_words("\n".join(did), False, 45.0)
-    assert words == said and route.unsigned(words) is said.startswith("your ssh")
+    assert words == (said or "\n".join(did[1:]))
+    assert route.unsigned(words) is (words == route.UNLET or words.startswith("your ssh"))
     if route.unsigned(words):
         assert not runner.key_refused(words)
-        assert runner.ended_at_once("delta", ADDRESS, words).startswith(f"delta at {ADDRESS} answered, but your ssh")
+        assert runner.ended_at_once("delta", ADDRESS, words).startswith(f"delta at {ADDRESS} answered, but {words}: ")
 
 
 def test_a_failed_signing_s_reason_is_one_short_line() -> None:
-    words = route.login_words(FAILED.format("x\x1b[2J" + "y" * 900), False, 45.0)
+    words = route.login_words("\n".join([ASKED, ACCEPTED, FAILED.format("x\x1b[2J" + "y" * 900)]), False, 45.0)
     assert route.unsigned(words) and len(words) < 300 and "\x1b" not in words, words
 
 
@@ -622,9 +650,9 @@ def test_a_machine_with_no_shared_connection_is_asked_for_one_signature_at_confi
 
 @pytest.mark.parametrize("long", [False, True], ids=["a shared connection", "a long home"])
 def test_destroy_keeps_a_vm_whose_agent_never_signs_and_lets_one_go_that_took_no_key(rig, monkeypatch, long) -> None:
-    """Card G45: destroy's reach before its save, a VM this run started, which it waits for: no signature, or an agent
-    that refuses one, keeps the VM at the first login; no agent at all, or a key the sshd takes none of, is a refused
-    key, for which it goes unsaved; and a key the agent signs with after it refused another logs in."""
+    """Card G45: destroy's reach before its save, a VM this run started, which it waits for: no signature, an agent that
+    refuses one, no key at all and a locked key file each keep the VM at the first login; a key the sshd takes none of
+    lets it go unsaved; and a key the agent signs with after it refused another logs in."""
     from claude_vm.engine import destroy
 
     monkeypatch.setattr(runner, "OPEN", 3.0)
@@ -643,14 +671,63 @@ def test_destroy_keeps_a_vm_whose_agent_never_signs_and_lets_one_go_that_took_no
     with pytest.raises(destroy.Kept, match="did not sign with its key: agent refused operation"):
         reached(rig.env(rig.short / "tap"))
     assert rig.signs() == 2
-    for refused in (rig.env(), rig.env(rig.agent("stranger"))):
-        assert reached(refused) == runner.KEY_NOT_TAKEN.format(name="delta", address=ADDRESS)
+    with pytest.raises(destroy.Kept, match="had no key to offer it: add your key to your ssh-agent"):
+        reached(rig.env())
+    assert reached(rig.env(rig.agent("stranger"))) == runner.KEY_NOT_TAKEN.format(name="delta", address=ADDRESS)
+    config = rig.folder / "ssh_config"
+    config.write_text(config.read_text().replace(str(rig.folder / "none"), str(rig.folder / "locked")))
+    with pytest.raises(destroy.Kept, match="it took your key and did not let the login in"):
+        reached(rig.env())
     with open(rig.folder / "authorized_keys", "a") as keys:
         keys.write((rig.folder / "stranger.pub").read_text())
     (rig.folder / "tap.log").unlink()
     (rig.short / "tap").unlink()
     both = rig.env(rig.tap(rig.agent("user", "stranger"), "refuse 1"))
     assert isinstance(reached(both), runner.Target) and rig.signs() == 2
+
+
+@pytest.mark.parametrize("long", [False, True], ids=["a shared connection", "a long home"])
+def test_destroy_keeps_a_vm_behind_a_jump_that_could_not_be_passed(rig, monkeypatch, long) -> None:
+    """Review 294's finding 2, with the real ssh and a ProxyJump of the person's own: a jump whose agent never signs, or
+    refuses to, keeps the VM; one that says nothing answered at the VM's port lets it go."""
+    from claude_vm.engine import destroy
+
+    monkeypatch.setattr(runner, "OPEN", 3.0)
+    (rig.folder / "jump_known").write_text(f"g45-jump {(rig.folder / 'host.pub').read_text()}")
+    with open(rig.folder / "ssh_config", "a") as config:
+        config.write(
+            f"  ProxyJump g45-jump\nHost g45-jump\n  HostName 127.0.0.1\n  Port {rig.port}\n  User {rig.account}\n"
+            f"  IdentityFile {rig.folder / 'none'}\n  UserKnownHostsFile {rig.folder / 'jump_known'}\n"
+            "  HostKeyAlias g45-jump\n"
+        )
+    machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
+    env = rig.env(rig.tap(rig.agent("user", "stranger"), "never"))
+    reach = _Reach(rig, env, long)
+
+    def reached() -> runner.Target | str:
+        ctx = SimpleNamespace(job=rig.job, cancelled=asyncio.Event())
+        host = SimpleNamespace(environ=env)
+        return asyncio.run(destroy._reached(ctx, host, machine, reach, False))  # type: ignore[arg-type]
+
+    for mode in ("never", "refuse 9"):
+        (rig.folder / "tap.log.mode").write_text(mode)
+        with pytest.raises(destroy.Kept, match="through the jump your own ssh settings give it") as kept:
+            reached()
+        assert kept.value.unreached
+    (rig.folder / "tap.log.mode").write_text("pass")
+    there = reach.target
+    reach.target = dataclasses.replace(rig.target(port=_free_port()), control_dir=there.control_dir)
+    gone = reached()
+    assert isinstance(gone, str) and "open failed: connect failed: Connection refused" in gone
+    with open(rig.folder / "authorized_keys", "a") as keys:
+        keys.write((rig.folder / "stranger.pub").read_text())
+    (rig.folder / "tap.log").unlink()
+    (rig.folder / "tap.log.mode").write_text("refuse 1")
+    booting = asyncio.run(reach.take(reach.target, alone=True))
+    assert rig.signs() == 2 and runner.ended_at_once("delta", ADDRESS, booting.said) == ""
+    (rig.folder / "tap.log.mode").write_text("pass")
+    reach.target = there
+    assert isinstance(reached(), runner.Target)
 
 
 def test_a_login_that_was_let_in_says_what_came_after(rig, monkeypatch) -> None:
