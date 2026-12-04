@@ -1078,6 +1078,8 @@ def _write(
             if expect != MISSING:
                 raise Refused(f"{place.path} changed since it was read: nothing was written, so read it again")
             return MISSING
+    if place.kind != CLIENT:
+        _record_held(home)
     _folders(home, place)
     with locks.short(paths.state(home), place.path):
         if place.kind != CLIENT:
