@@ -137,13 +137,21 @@ def _release(world: World, tag: str, key: Path, signers: Path, news: str = "") -
 def _uv(where: Path) -> Path:
     """A uv that records its words, the variables it is given and where it ran, and its PATH and GIT_DIR apart; makes
     the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
-    the words it was started with in python.started; with UV_STAND_IN_SLEEP set,
-    writes its pid and sleeps first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
+    the words it was started with in python.started, and passes over the compile of lib/claude_vm, its path kept in
+    compiled.by, unless the file compiles is in this folder; with UV_STAND_IN_SLEEP set, writes its pid and sleeps
+    first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
     stand-in of uv's folder (find, UV_STAND_IN_FIND; list, the file UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
     says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
     folder = where / "uv-bin"
     folder.mkdir()
-    wrapper = f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\nexec "{sys.executable}" "$@"\n'
+    wrapper = (
+        f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\n'
+        "for last; do :; done\n"
+        'case "${last:-}" in\n'
+        f'*/lib/claude_vm) echo "$0" >> "{folder}/compiled.by"; [ -e "{folder}/compiles" ] || exit 0 ;;\n'
+        "esac\n"
+        f'exec "{sys.executable}" "$@"\n'
+    )
     (folder / "python").write_text(wrapper)
     patch = folder / "uv-python" / "cpython-3.14.7-linux-x86_64-gnu"
     (patch / "bin").mkdir(parents=True)
@@ -351,8 +359,6 @@ def _installed_first(world: World) -> None:
     assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
     given = [f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]
     assert _uv_env(world) == [[*given, "UV_COMPILE_BYTECODE=1"]]
-    # The release's own code compiled by its own Python, as uv compiled its environment's (X69's finding 2).
-    assert uncompiled(real / "lib" / "claude_vm") == []
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
     # Step 6, once the release is switched: uv's newest patch of 3.14, and what changed said.
     assert _uv_python(world) == [["python", "upgrade", "3.14"]]
@@ -362,7 +368,12 @@ def _installed_first(world: World) -> None:
 def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment_the_launcher_and_the_link(
     world,
 ) -> None:
+    (world.uv / "compiles").touch()
     _installed_first(world)
+    # X69's finding 2 (card H45).
+    real = Path(os.path.realpath(world.data / "releases" / "v1.0.0"))
+    assert uncompiled(real / "lib" / "claude_vm") == []
+    assert (world.uv / "compiled.by").read_text() == f"{real}/.venv/bin/python\n"
     # The person's clone is left a checkout, with no release.json: the release is a fresh clone under releases/.
     assert not (world.top / "clone" / "release.json").exists()
     assert paths.kind(world.top / "clone") == "checkout"
@@ -636,16 +647,19 @@ def test_a_kept_release_is_never_fetched_again_and_a_failed_sync_leaves_nothing(
 
 
 def test_a_release_whose_code_does_not_compile_is_not_installed_naming_the_module(world) -> None:
+    """The release's own tools/bytecode.py, which would say otherwise, is never run."""
     _installed_first(world)
+    (world.uv / "compiles").touch()
     broken = world.work / "lib" / "claude_vm" / "broken.py"
     broken.write_text("def broken(:\n")
+    (world.work / "tools" / "bytecode.py").write_text("raise SystemExit('the fetched file ran')\n")
     _release(world, "v1.2.0", world.owner, world.owner)
     failed = _installed(world, "install")
     assert failed.returncode == EXITS["failed"], failed.stderr
     real = Path(os.path.realpath(world.data)) / "releases" / "v1.2.0"
     assert failed.stderr.splitlines()[-2:] == [
         f"error: {real}/lib/claude_vm/broken.py does not compile: {compile_error(broken)}",
-        f"error: {real}'s bytecode was not written: tools/bytecode.py ended with exit 1.",
+        f"error: {real}'s bytecode was not written: its Python ended with exit 1.",
     ], failed.stderr
     assert not (world.data / "releases" / "v1.2.0").exists() and _staged(world, "v1.2.0") == []
     assert _current(world) == "releases/v1.0.0"

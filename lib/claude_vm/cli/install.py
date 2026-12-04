@@ -862,8 +862,8 @@ class _Steps:
 
     async def synced(self, folder: Path, groups: list[str]) -> int | None:
         """The release's own environment, synced from its lock by its real path with its bytecode, and the release's
-        lib/claude_vm compiled by its own tools/bytecode.py and Python; its STAMP taken away first and written once
-        both have finished. None where it is, else the status."""
+        lib/claude_vm compiled by its own Python, given the text of the running program's tools/bytecode.py; its STAMP
+        taken away first and written once both have finished. None where it is, else the status."""
         from claude_vm.cli import release
 
         real = Path(os.path.realpath(folder))
@@ -883,13 +883,13 @@ class _Steps:
         if status != 0:
             self.refuse(f"uv sync of {real} ended with exit {status}.")
             return EXITS["failed"]
-        python = str(real / ENVIRONMENT / "bin" / "python")
-        argv = [python, "-I", str(real / "tools" / "bytecode.py"), str(real / "lib" / "claude_vm")]
+        compiles = (PROGRAM_ROOT / "tools" / "bytecode.py").read_text(encoding="utf-8")
+        argv = [str(real / ENVIRONMENT / "bin" / "python"), "-I", "-c", compiles, str(real / "lib" / "claude_vm")]
         status = await _relayed(self.ctx, argv, real, release.cleaned(self.environ), self.away)
         if status is None:
             return EXITS["cancelled"]
         if status != 0:
-            self.refuse(f"{real}'s bytecode was not written: tools/bytecode.py ended with exit {status}.")
+            self.refuse(f"{real}'s bytecode was not written: its Python ended with exit {status}.")
             return EXITS["failed"]
         stamp.write_text(f"{folder.name}\n")
         return None
