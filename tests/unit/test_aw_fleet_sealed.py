@@ -754,6 +754,27 @@ def test_a_vault_at_or_below_fleet_json_s_number_is_read_and_written_at_it_and_o
     assert record.path(fleet).read_bytes() == kept
 
 
+@pytest.mark.parametrize(
+    ("document", "opens"),
+    [
+        pytest.param({"format": 1, "secrets": {}}, True, id="a-vault"),
+        pytest.param({"format": 2, "secrets": {}}, True, id="rewritten-by-a-newer-program"),
+        pytest.param({"format": 1, "secrets": {"nonesuch": "x"}}, True, id="an-entry-this-program-does-not-know"),
+        pytest.param(None, False, id="no-age-file"),
+    ],
+)
+def test_a_key_opens_whatever_vault_it_decrypts_whatever_the_record_says(fleet, key, seen, document, opens) -> None:
+    """A rotation deletes its new key's file on a no: one for a vault that key decrypts would be the vault lost."""
+    assert not sealed.opens(fleet, key)
+    if document is None:
+        sealed.path(fleet).write_text("no age file")
+    else:
+        _seal_by_hand(fleet, key, json.dumps(document).encode())
+    record.path(fleet).write_text("no record")
+    assert sealed.opens(fleet, key) is opens
+    assert not sealed.opens(fleet, _key(seen))
+
+
 def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fleet, key: Secret) -> None:
     written = record.path(fleet).read_bytes()
     sealed.create(fleet, key)

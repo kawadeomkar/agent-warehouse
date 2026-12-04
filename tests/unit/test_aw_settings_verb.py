@@ -868,7 +868,7 @@ def test_a_secret_in_the_document_is_refused_by_its_line_and_no_writes_nothing(c
 
 
 # An age key made up, spelt as no scan of the repository takes for one.
-AGE_KEY = vaultkey.KEY_START + "Q" * 58
+AGE_KEY = secrets.KEY_START + "Q" * 58
 
 
 @pytest.mark.parametrize(
