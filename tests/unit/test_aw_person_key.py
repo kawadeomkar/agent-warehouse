@@ -331,12 +331,14 @@ def test_a_key_the_machine_took_none_of_fails_in_under_two_seconds_each_way_it_c
 
 
 class _Reach:
-    """A route of the test's own for configure's reach: the rig's Target, reached directly, its master made sure of by
-    the real Connections."""
+    """A route of the test's own for a reach: the rig's Target, reached directly, its master made sure of by the real
+    Connections; long, from a home whose socket's path takes no shared connection."""
 
-    def __init__(self, rig: Rig, env: dict[str, str]) -> None:
-        self.target, self.job = rig.target(), rig.job
-        self.connections = connections.Connections(rig.short / "cp", env)
+    def __init__(self, rig: Rig, env: dict[str, str], long: bool = False) -> None:
+        control = rig.short / ("long" * 30 if long else "cp")
+        self.target, self.job = dataclasses.replace(rig.target(), control_dir=control), rig.job
+        self.connections = connections.Connections(control, env)
+        assert self.target.shared is not long
 
     async def targets(self, machines: list) -> list[runner.Target]:
         return [self.target]
@@ -538,10 +540,7 @@ def test_a_machine_with_no_shared_connection_is_asked_for_one_signature_at_confi
     from claude_vm.engine import configure
 
     env = rig.env(rig.tap(rig.agent("user"), "never"))
-    reach = _Reach(rig, env)
-    reach.target = dataclasses.replace(reach.target, control_dir=rig.short / ("long" * 30))
-    reach.connections = connections.Connections(reach.target.control_dir, env)
-    assert not reach.target.shared
+    reach = _Reach(rig, env, long=True)
     ctx = SimpleNamespace(job=rig.job, emit=lambda *_, **__: None)
     machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
     host = SimpleNamespace(environ=env)
@@ -553,6 +552,27 @@ def test_a_machine_with_no_shared_connection_is_asked_for_one_signature_at_confi
     (rig.folder / "tap.log.mode").write_text("wait 2")
     monkeypatch.setattr(runner, "OPEN", 12.0)
     assert asyncio.run(reaching._reach()) == reach.target and rig.signs() == 2
+
+
+@pytest.mark.parametrize("long", [False, True], ids=["a shared connection", "a long home"])
+def test_destroy_keeps_a_vm_whose_agent_never_signs_and_lets_one_go_that_took_no_key(rig, monkeypatch, long) -> None:
+    """Card G45: destroy's reach before its save, a VM this run started, which it waits for: no signature keeps the VM
+    at the first login, and no agent at all is a key the sshd took none of, for which it goes unsaved."""
+    from claude_vm.engine import destroy
+
+    monkeypatch.setattr(runner, "OPEN", 3.0)
+    monkeypatch.setattr(destroy, "SSHD", 30.0)
+    machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
+
+    def reached(env: dict[str, str]) -> runner.Target | str:
+        ctx = SimpleNamespace(job=rig.job, cancelled=asyncio.Event())
+        host = SimpleNamespace(environ=env)
+        return asyncio.run(destroy._reached(ctx, host, machine, _Reach(rig, env, long), True))  # type: ignore[arg-type]
+
+    with pytest.raises(destroy.Kept, match="your ssh-agent gave no signature"):
+        reached(rig.env(rig.tap(rig.agent("user"), "never")))
+    assert time.time() - rig.asked() < runner.OPEN + 2 and rig.signs() == 1
+    assert reached(rig.env()) == runner.KEY_NOT_TAKEN.format(name="delta", address=ADDRESS)
 
 
 def test_a_login_that_was_let_in_says_what_came_after(rig, monkeypatch) -> None:
