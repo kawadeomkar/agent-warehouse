@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import stat
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -39,7 +40,7 @@ KEY_COMMAND_LIMIT = 30.0
 KEY_COMMAND_LIMIT_AT_A_TERMINAL = 120.0
 STEP = 0.05
 LAST_LINE = 200
-NEW = ".new"
+NEW, OLD = ".new", ".old"
 NAMED = "the command vault_key_command names"
 ROTATE_VARIABLE = (
     "error: {variable} names the file the vault's key is read from here, and a key named there is not changed from"
@@ -50,23 +51,26 @@ ROTATE_COMMAND = (
     " reads it: put the key it prints in {file} (vault_key_file) and take vault_key_command out of client.yml, then"
     " {rotate} makes a new key there, which you put where your command reads it; nothing was changed"
 )
-ROTATE_NOT_OWN = (
-    "error: {file} is {what}, so another fleet's vault may be sealed to its key, and {rotate} changes only the fleet's"
-    " own key file: to rotate, copy the key to {own} with chmod 600{undo}, then run {rotate} again; nothing was changed"
+ROTATE_OLD = (
+    "error: {old} is there already, the old key an earlier {rotate} kept: move it away, or delete it once no vault"
+    " opens with it, then run {rotate} again; nothing was changed"
 )
 ROTATE_SHARED = (
-    "error: the key file {file} is the installed program's own key file too, so another fleet's vault may be sealed to"
-    " its key, and {rotate} would leave that one unopened: to rotate, give this fleet a home of its own outside {data}"
-    " ({variable}), its key copied there as {own} with chmod 600, then run {rotate} there; nothing was changed"
+    "error: the fleet at {home} opens its vault with the key file {file} too, so {rotate} would leave that vault"
+    " unopened: give one of the two fleets a key file of its own, the key copied there with chmod 600 and named in its"
+    " vault_key_file, then run {rotate} again; nothing was changed"
+)
+KEPT_OLD = (
+    "the old key, kept in {old}, opens the vault no more, so keep a copy of the new one where you kept the old, and"
+    " delete the old once no other vault opens with it"
 )
 RESEALED_NEW = (
     "error: {rotate} was cut short ({why}) once the vault was sealed to its new key, which is in {new}: the next run"
-    " that opens the vault moves it to {file}; the old key opens the vault no more, so keep a copy of the new one where"
-    " you kept the old"
+    f" that opens the vault moves it to {{file}}; {KEPT_OLD}"
 )
 RESEALED = (
-    "error: {rotate} was cut short ({why}) once the vault was sealed to its new key, which is in {file}: the old key"
-    " opens the vault no more, so keep a copy of the new one where you kept the old"
+    "error: {rotate} was cut short ({why}) once the vault was sealed to its new key, which is in {file}:"
+    f" {KEPT_OLD}"
 )
 NO_CORE = (
     "error: this process could not be kept from writing its memory to a core file ({why}), so the vault's key is not"
@@ -80,7 +84,8 @@ WITH_NUL = f"error: {NAMED} has a word that holds a NUL byte, which no command c
 ENDED_AT = (
     f"error: {NAMED} was ended with everything it started, at {{signal}} sent to this process: nothing else is tried"
 )
-KEY_IN_A_LINE = "AGE-SECRET-KEY-"
+KEY_PARTS = ("AGE-", "SECRET-KEY")
+KEY_RUN = re.compile(r"[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{16}", re.IGNORECASE)
 EXITED, STOPPED = "exited", "stopped"
 
 type Aside = Callable[[], contextlib.AbstractContextManager[object]]
@@ -329,29 +334,35 @@ def _ended(status: int) -> str:
         return f"ended by signal {-status}"
 
 
+def _holds_a_key(text: str) -> bool:
+    """Whether text, as written or made plain, holds any part of an age key: a part of its start (KEY_PARTS, in any
+    case) or a run of its alphabet long enough to be part of its data (KEY_RUN)."""
+    texts = (text, plain_text(text))
+    parts = any(part in each.upper() for each in texts for part in KEY_PARTS)
+    return parts or any(KEY_RUN.search(each) is not None for each in texts)
+
+
 def _last(err: bytes) -> str | None:
     """The last line a command said on its standard error, made plain and one line, at most LAST_LINE characters; None
-    where it holds an age key's start (KEY_IN_A_LINE, in any case)."""
-    lines = [line for line in err.decode(errors="replace").splitlines() if line.strip()]
-    if not lines:
-        return ""
-    plain = one_line(plain_text(lines[-1]))
-    if KEY_IN_A_LINE in lines[-1].upper() or KEY_IN_A_LINE in plain.upper():
+    where any line of what was kept of it holds a part of an age key (_holds_a_key), split over lines as it may be."""
+    text = err.decode(errors="replace")
+    if _holds_a_key(text):
         return None
-    return plain[:LAST_LINE]
+    lines = [line for line in text.splitlines() if line.strip()]
+    return one_line(plain_text(lines[-1]))[:LAST_LINE] if lines else ""
 
 
 def _failed(status: int, err: bytes | None) -> str:
     """The sentence for a command that ended without a key: in its own last line where it said one with no terminal,
-    withheld where that line holds a key; as a keyring's command that says nothing where it said nothing; its words
-    above it at a terminal."""
+    withheld where what it said holds a part of a key (_last); as a keyring's command that says nothing where it said
+    nothing; its words above it at a terminal."""
     if err is None:
         return f"error: {NAMED} failed ({_ended(status)}), and what it said is above: nothing else is tried"
     last = _last(err)
     if last is None:
         return (
-            f"error: {NAMED} failed ({_ended(status)}), and its last line of standard error held a key, so what it said"
-            " is withheld: nothing else is tried"
+            f"error: {NAMED} failed ({_ended(status)}), and what it said on its standard error held what may be part of"
+            " a key, so it is withheld: nothing else is tried"
         )
     if last:
         return f"error: {NAMED} failed ({_ended(status)}: {last}): nothing else is tried"
@@ -460,26 +471,25 @@ class _Outside:
             raise Failed(ENDED_AT.format(signal=signal.Signals(error.signum).name)) from None
 
 
-def _ran(words: Sequence[str], aside: Aside | None = None) -> bytes:
-    """What the command printed, once it ended with exit 0: run at the run's terminal (runs/ask.py's), aside() held
-    around it there, or with none; ended with everything it started at the limit, a stop, a signal from outside
-    (_Outside) or any raise. Failed, in one sentence, where it cannot be run, fails, is stopped, prints more than MOST,
-    or gives no key within the limit."""
+def _ran(words: Sequence[str], aside: Aside | None = None, *, terminal: bool = True) -> bytes:
+    """What the command printed, once it ended with exit 0: run at the run's terminal (runs/ask.py's) where terminal,
+    aside() held around it there and the terminal lent to it (runs/attached.py's lent), or with none; ended with
+    everything it started at the limit, a stop, a signal from outside (_Outside) or any raise. Failed, in one sentence,
+    where it cannot be run, fails, is stopped, prints more than MOST, or gives no key within the limit."""
     import signal
     import subprocess
     import time
 
     from claude_vm import proc
-    from claude_vm.runs import ask
+    from claude_vm.runs import ask, attached
 
     if any("\0" in word for word in words):
         raise Failed(WITH_NUL)
-    tty = ask.terminal()
+    tty = ask.terminal() if terminal else None
     limit = KEY_COMMAND_LIMIT if tty is None else KEY_COMMAND_LIMIT_AT_A_TERMINAL
     stepped = contextlib.nullcontext() if tty is None or aside is None else aside()
-    with _Outside() as outside, stepped:
-        owner = os.getpgrp()
-        settings = None if tty is None else _settings(tty)
+    lending = contextlib.nullcontext() if tty is None else attached.lent(tty)
+    with _Outside() as outside, stepped, lending:
         started = time.monotonic()
         try:
             process = subprocess.Popen(
@@ -496,7 +506,7 @@ def _ran(words: Sequence[str], aside: Aside | None = None) -> bytes:
         assert process.stdout is not None
         try:
             if tty is not None:
-                _foreground(tty, process.pid)
+                attached.hand(tty, process.pid)
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(process.pid, signal.SIGCONT)
             outside.arm()
@@ -508,8 +518,6 @@ def _ran(words: Sequence[str], aside: Aside | None = None) -> bytes:
             process.wait()
             raise
         finally:
-            if tty is not None:
-                _foreground(tty, owner, settings)
             process.stdout.close()
             if process.stderr is not None:
                 process.stderr.close()
@@ -555,36 +563,11 @@ def _output(process: subprocess.Popen[bytes], deadline: float, limit: float, *, 
     return out, err
 
 
-def _settings(tty: int) -> list[Any] | None:
-    import termios
-
-    try:
-        return termios.tcgetattr(tty)
-    except termios.error:
-        return None
-
-
-def _foreground(tty: int, group: int, settings: list[Any] | None = None) -> None:
-    """group made the terminal's foreground, and settings put back where given, SIGTTOU blocked in this thread
-    meanwhile so that a process in the background may do both; a group gone already is let be."""
-    import signal
-    import termios
-
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
-    try:
-        with contextlib.suppress(OSError):
-            os.tcsetpgrp(tty, group)
-        if settings is not None:
-            with contextlib.suppress(termios.error):
-                termios.tcsetattr(tty, termios.TCSANOW, settings)
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
-
-
-def _from_command(found: Source, aside: Aside | None) -> Secret:
-    """The key the command of found printed (_ran, aside given on), one line end taken off, CRLF or LF as a key file's:
-    Failed where it printed nothing, and WrongKey, never saying what it printed, where that is no age key."""
-    data = _ran(found.words, aside)
+def _from_command(found: Source, aside: Aside | None, *, terminal: bool) -> Secret:
+    """The key the command of found printed (_ran, aside and terminal given on), one line end taken off, CRLF or LF as
+    a key file's: Failed where it printed nothing, and WrongKey, never saying what it printed, where that is no age
+    key."""
+    data = _ran(found.words, aside, terminal=terminal)
     data = data.removesuffix(b"\r\n") if data.endswith(b"\r\n") else data.removesuffix(b"\n")
     if not data:
         raise Failed(f"error: {NAMED} printed nothing, so there is no key: nothing else is tried")
@@ -643,11 +626,12 @@ def open(
     key_command: Sequence[str],
     environ: Mapping[str, str] | None = None,
     aside: Aside | None = None,
+    terminal: bool = True,
 ) -> Secret:
     """The vault's key, from the first place that exists (`source`), once the fleet's vault at where opens with it, or
     with no vault yet once it is an age key from the key file; a command run with aside() around it at a terminal (a
-    run's live view's). Raises NoKey, Failed, WrongKey, Misplaced, or NoVaultYet, one sentence each, and the vault's
-    own refusals as sealed.py raises them. This process is undumpable before the key is looked for."""
+    run's live view's), or with none where terminal is False. Raises NoKey, Failed, WrongKey, Misplaced, or NoVaultYet,
+    one sentence each, and the vault's own refusals as sealed.py raises them. Undumpable before the key is sought."""
     undumpable()
     env = os.environ if environ is None else environ
     found = source(where, key_file=key_file, key_command=key_command, environ=env)
@@ -655,7 +639,7 @@ def open(
         raise NoKey(_nothing(where, place(where, key_file, environ=env)))
     if found.place != FILE and not os.path.lexists(sealed.path(where)):
         raise NoVaultYet(_unmade(found, place(where, key_file, environ=env)))
-    key = _from_command(found, aside) if found.place == COMMAND else _key(found, _read(found))
+    key = _from_command(found, aside, terminal=terminal) if found.place == COMMAND else _key(found, _read(found))
     try:
         opened = sealed.read(where, key)
     except sealed.NotOpened:
@@ -678,10 +662,10 @@ def _opens_not(where: paths.Home, found: Source) -> str:
     )
 
 
-def _new(path: Path) -> Path:
-    """The new key's file of a rotation: beside the key file, by the file a link there names."""
+def _beside(path: Path, suffix: str) -> Path:
+    """A rotation's file beside the key file, by the file a link there names: the new key's (NEW) or the old's (OLD)."""
     real = Path(os.path.realpath(path))
-    return real.with_name(real.name + NEW)
+    return real.with_name(real.name + suffix)
 
 
 def _finished(where: paths.Home, found: Source) -> Secret | None:
@@ -690,7 +674,7 @@ def _finished(where: paths.Home, found: Source) -> Secret | None:
     None where neither opens it."""
     assert found.path is not None
     with sealed.held(where):
-        new = _new(found.path)
+        new = _beside(found.path, NEW)
         newer = [Source(FILE, new, default=True)] if os.path.lexists(new) else []
         return _first_that_opens(where, found, newer)
 
@@ -727,6 +711,41 @@ def _opens(where: paths.Home, key: Secret) -> bool:
     return True
 
 
+def _theirs(other: paths.Home, environ: Mapping[str, str]) -> Path | None:
+    """The real path of the key file other's vault opens with, by its own vault_key_file; None where it has no vault,
+    its key comes from a command, or its settings cannot be read, so that no sharing can be seen."""
+    from claude_vm.fleet import overrides
+
+    if not os.path.lexists(sealed.path(other)):
+        return None
+    try:
+        key_file, key_command = overrides.vault_key(overrides.resolve(other, None, environ=environ))
+        return None if key_command else Path(os.path.realpath(place(other, key_file, environ=environ)))
+    except (Refused, overrides.Refused, paths.Refused, OSError):
+        return None
+
+
+def _one_name(theirs: Path | None, real: Path) -> bool:
+    """Whether theirs and real, real paths, are one name of one file: a hard link elsewhere is another name, which a
+    rename over real leaves as it was."""
+    try:
+        return (
+            theirs is not None
+            and theirs.name.casefold() == real.name.casefold()
+            and os.path.samefile(theirs.parent, real.parent)
+            and os.path.samefile(theirs, real)
+        )
+    except OSError:
+        return False
+
+
+def _sharing(where: paths.Home, path: Path, environ: Mapping[str, str]) -> paths.Home | None:
+    """Another fleet of this computer's that paths names (paths.others) whose vault opens with the key file at path
+    too, by its vault_key_file or a link there; None where none is seen."""
+    real = Path(os.path.realpath(path))
+    return next((other for other in paths.others(where, environ) if _one_name(_theirs(other, environ), real)), None)
+
+
 def rotatable(
     where: paths.Home,
     *,
@@ -734,9 +753,9 @@ def rotatable(
     key_command: Sequence[str],
     environ: Mapping[str, str] | None = None,
 ) -> None:
-    """Failed, in one sentence that says how to rotate it, where the key comes from the variable's file or a command,
-    the person's to change where it is read, or from a key file that is not the fleet's own (paths.own_key), which
-    another fleet's vault may be sealed to. Reads and runs nothing."""
+    """Failed, in one sentence that says how to rotate, where the key comes from the variable's file or a command, the
+    person's to change where it is read; where an earlier rotation's old key is still beside the key file; or where
+    another fleet of this computer's opens its vault with the same key file (_sharing). Reads and runs no key."""
     env = os.environ if environ is None else environ
     rotating = Line("vault", {"rotate": True})
     if env.get(VARIABLE, ""):
@@ -744,18 +763,15 @@ def rotatable(
     found = source(where, key_file=key_file, key_command=key_command, environ=env)
     if found is not None and found.place == COMMAND:
         raise Failed(said(ROTATE_COMMAND, {"file": _shown(place(where, key_file, environ=env)), "rotate": rotating}))
-    if found is None or found.path is None or paths.own_key(where, found.path, env):
+    if found is None or found.path is None:
         return
-    own = paths.key_file(where)
-    if found.default and paths.shared_key(where, env):
-        data = paths.installed(env)[2]
-        filled = {"file": _shown(own), "data": _shown(data), "variable": paths.VARIABLE, "own": paths.KEY}
-        raise Failed(said(ROTATE_SHARED, {**filled, "rotate": rotating}))
-    linked = found.default and os.path.islink(own)
-    what = "a link" if linked else "the file vault_key_file names"
-    undo = " in place of the link" if linked else " and take vault_key_file out of client.yml"
-    filled = {"file": _shown(found.path), "what": what, "own": _shown(own), "undo": undo}
-    raise Failed(said(ROTATE_NOT_OWN, {**filled, "rotate": rotating}))
+    old = _beside(found.path, OLD)
+    if os.path.lexists(old):
+        raise Failed(said(ROTATE_OLD, {"old": _shown(old), "rotate": rotating}))
+    other = _sharing(where, found.path, env)
+    if other is not None:
+        filled = {"home": _shown(other.root), "file": _shown(os.path.realpath(found.path)), "rotate": rotating}
+        raise Failed(said(ROTATE_SHARED, filled))
 
 
 def rotate(
@@ -764,43 +780,75 @@ def rotate(
     key_file: str | os.PathLike[str] | None,
     key_command: Sequence[str],
     environ: Mapping[str, str] | None = None,
-) -> Path:
+) -> tuple[Path, Path]:
     """The vault sealed to a new key, made in the new key's file beside the key file and renamed over it once the new
-    vault is in place: the key file, which holds the new key. Refused as rotatable refuses, or where the vault does not
-    open or cannot be sealed, the key file then as it was; Resealed where cut short once it was sealed. The caller
-    holds the fleet's lock (runs/locks.py's exclusive)."""
+    vault is in place, the old key first kept in the old key's file beside it: the key file and the old key's file.
+    Refused as rotatable refuses, or where the vault does not open or cannot be sealed, the key file then as it was and
+    neither file left; Resealed where cut short once it was sealed. The caller holds the fleet's lock exclusively."""
     env = os.environ if environ is None else environ
     rotatable(where, key_file=key_file, key_command=key_command, environ=env)
     found = source(where, key_file=key_file, key_command=key_command, environ=env)
     key = open(where, key_file=key_file, key_command=key_command, environ=env)
     assert found is not None and found.path is not None
-    path, new = found.path, _new(found.path)
-    with contextlib.suppress(OSError):
-        os.unlink(new)
-    new_key = make_key(new)
+    from claude_vm.tui import live_region
+
+    path, new, old = found.path, _beside(found.path, NEW), _beside(found.path, OLD)
+    _kept(old, key)
     try:
+        with contextlib.suppress(OSError):
+            os.unlink(new)
+        new_key = make_key(new)
         sealed.reseal(where, key, new_key, then=lambda: _renamed(new, path))
-        return Path(os.path.realpath(path))
+        return Path(os.path.realpath(path)), old
     except BaseException as error:
-        if _opens(where, key):
-            with contextlib.suppress(OSError):
-                os.unlink(new)
-            raise
-        raise Resealed(_cut(error, new, path), interrupted=isinstance(error, KeyboardInterrupt)) from error
+        sentence, interrupted = None, isinstance(error, KeyboardInterrupt)
+        try:
+            with live_region.uninterrupted():
+                sentence = _cut(where, key, error, (new, path, old))
+        except KeyboardInterrupt:
+            interrupted = True
+        if sentence is not None:
+            raise Resealed(sentence, interrupted=interrupted) from error
+        if interrupted and not isinstance(error, KeyboardInterrupt):
+            raise KeyboardInterrupt from error
+        raise
 
 
-def _cut(error: BaseException, new: Path, path: Path) -> str:
-    """The sentence for a rotation cut short by error once the vault was sealed to its new key: where that key is."""
+def _cut(where: paths.Home, key: Secret, error: BaseException, files: tuple[Path, Path, Path]) -> str | None:
+    """The sentence for a rotation cut short by error once the vault was sealed to its new key, where the new key and
+    the old are (files: the new key's, the key file, the old key's); None where key still opens the vault, the new
+    key's file and the old key's then taken out."""
+    new, path, old = files
+    if _opens(where, key):
+        with contextlib.suppress(OSError):
+            os.unlink(new)
+        with contextlib.suppress(OSError):
+            os.unlink(old)
+        return None
     if isinstance(error, KeyboardInterrupt):
         why = "a Ctrl-C"
     elif isinstance(error, OSError):
         why = _words(error)
     else:
         why = one_line(str(error) or type(error).__name__).removeprefix("error: ")
-    filled = {"rotate": Line("vault", {"rotate": True}), "why": why, "file": _shown(os.path.realpath(path))}
+    filled = {
+        "rotate": Line("vault", {"rotate": True}),
+        "why": why,
+        "file": _shown(os.path.realpath(path)),
+        "old": _shown(old),
+    }
     if os.path.lexists(new):
         return said(RESEALED_NEW, {**filled, "new": _shown(new)})
     return said(RESEALED, filled)
+
+
+def _kept(old: Path, key: Secret) -> None:
+    """key kept in old, the old key's file beside the key file, before a rotation changes anything: Failed, as
+    rotatable says it, where anything is there; Refused where it cannot be written whole."""
+    try:
+        _written(old, key.reveal())
+    except FileExistsError:
+        raise Failed(said(ROTATE_OLD, {"old": _shown(old), "rotate": Line("vault", {"rotate": True})})) from None
 
 
 def make_key(path: str | os.PathLike[str]) -> Secret:
@@ -809,8 +857,19 @@ def make_key(path: str | os.PathLike[str]) -> Secret:
     missing; one that is there is the person's, taken as it is. Refused, with nothing written over, where anything is
     there or the file cannot be made; a write cut short leaves what it wrote, said, and never removed here."""
     undumpable()
-    x25519 = sealed.age().x25519
     where = Path(os.path.abspath(path))
+    text = str(sealed.age().x25519.Identity.generate())
+    try:
+        _written(where, text)
+    except FileExistsError:
+        shown = _shown(where)
+        raise Refused(f"error: {shown} is there already: a key is made once, and nothing is written over it") from None
+    return Secret(text)
+
+
+def _written(where: Path, text: str) -> None:
+    """text and a line end written to where, as make_key says; FileExistsError where anything is there, and Refused
+    where it cannot be made or written whole, what it wrote then left."""
     if not os.path.isdir(where.parent):
         try:
             files.folder(where.parent)
@@ -820,10 +879,9 @@ def make_key(path: str | os.PathLike[str]) -> Secret:
     try:
         handle = os.open(where, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, paths.FILE_MODE)
     except FileExistsError:
-        raise Refused(f"error: {shown} is there already: a key is made once, and nothing is written over it") from None
+        raise
     except OSError as error:
         raise Refused(f"error: {shown} cannot be made ({_words(error)}): no key was made") from None
-    text = str(x25519.Identity.generate())
     try:
         os.fchmod(handle, paths.FILE_MODE)
         data = (text + "\n").encode("ascii")
@@ -838,7 +896,6 @@ def make_key(path: str | os.PathLike[str]) -> Secret:
     finally:
         os.close(handle)
     _synced(where.parent)
-    return Secret(text)
 
 
 def _synced(folder: Path) -> None:

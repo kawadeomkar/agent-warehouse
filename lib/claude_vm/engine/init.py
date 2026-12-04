@@ -570,10 +570,12 @@ def _further(layout: hosts.Layout, name: str) -> bool:
 class Further:
     """What a run leaves to its checks where its host is a further one (card E10): whether it is (_further), and the
     settings the host sets for itself (HOST_OWN) that the run gives and its own settings.yml sets none of, which the
-    checks write with those they settle once every check has passed (engine/init_checks.py's staged)."""
+    checks write with those they settle once every check has passed (engine/init_checks.py's staged); and the vault's
+    key the run opened, None where it opened none, which the checks open the vault with: a key's command runs once."""
 
     host: bool = False
     staged: dict[str, str] = dataclasses.field(default_factory=dict)
+    key: Secret | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -600,8 +602,18 @@ def _run_values(words: Sequence[str], known: Sequence[Secret], environ: Mapping[
         raise Refused(str(error)) from None
 
 
-def _read(home: paths.Home, layout: hosts.Layout, typed: Given, environ: Mapping[str, str]) -> _Set:
-    """Everything that is set, read once under the fleet's lock: Refused, saying why, where any of it cannot be read."""
+def _read(
+    home: paths.Home,
+    layout: hosts.Layout,
+    typed: Given,
+    environ: Mapping[str, str],
+    *,
+    aside: vaultkey.Aside | None = None,
+    key: Secret | None = None,
+) -> _Set:
+    """Everything that is set, read once under the fleet's lock: Refused, saying why, where any of it cannot be read.
+    The vault opened with key where given (a read before opened it), else as vaultkey.open finds its key, aside() (the
+    run's live view's) around a key's command at a terminal."""
     name = _host_name(layout, typed.host)
     further = _further(layout, name)
     known = [typed.secret] if typed.secret is not None else []
@@ -615,7 +627,8 @@ def _read(home: paths.Home, layout: hosts.Layout, typed: Given, environ: Mapping
     except (hosts.Refused, overrides.Refused, paths.Refused, record.Refused) as error:
         raise Refused(str(error)) from None
     try:
-        key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
+        if key is None:
+            key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, aside=aside)
     except vaultkey.NoKey as error:
         if os.path.lexists(sealed.path(home)):
             # The fleet has a vault, which a key made here could never open.
@@ -2030,14 +2043,15 @@ async def _run(
     E10) the fleet's own values and the variable's secret are refused first, neither its lists nor the fleet's own
     questions are asked, and what it sets for itself is staged in further, never written here."""
     layout = hosts.Layout(home, environ)
-    found = _read(home, layout, typed, environ)
+    aside = _aside(job)
+    found = _read(home, layout, typed, environ, aside=aside)
     # Again under the fleet's lock, and for a caller that is not init's handler: before anything is sent or written.
     _held(home)
     name, fields = found.name, found.state.fields
     if found.further:
         _further_refused(name, typed)
     further = Further() if further is None else further
-    further.host = found.further
+    further.host, further.key = found.further, found.key
     held = None if found.vault is None else found.vault.get(secrets.entry("token", host=name))
     differs = _differs(typed, found)
     if differs:
@@ -2078,7 +2092,8 @@ async def _run(
         )
         typed = settled.typed
         if settled.offered is not None:
-            found = _read(home, layout, typed, environ)
+            found = _read(home, layout, typed, environ, aside=aside, key=found.key)
+            further.key = found.key
     elif asking is None:
         raise Refused(
             said(
@@ -2103,6 +2118,15 @@ async def _run(
     if asking is not None:
         asking.step("write", "done")
     return _report(home, found, typed, settled, wrote, asking, further)
+
+
+def _aside(job: Job | None) -> vaultkey.Aside | None:
+    """The aside of the live view drawing job's run (runs/live.py's Live.of), for a key's command at the terminal; None
+    where the run has none."""
+    from claude_vm.runs import live
+
+    view = None if job is None else live.Live.of(job)
+    return None if view is None else view.aside
 
 
 def _further_refused(name: str, typed: Given) -> None:
@@ -2619,6 +2643,7 @@ async def _asked(
         job=running.job,
         write=further.host,
         staged=further.staged if further.host else None,
+        key=further.key,
     )
     report.say(running, None, "init_check", "\n".join(each.line for each in checked.checks), checked.next_line(flag))
     return checked.exit
@@ -2676,6 +2701,7 @@ def init(run: Any, **values: object) -> int:
             job=running.job,
             write=not checking,
             staged=further.staged if further.host else None,
+            key=further.key,
         )
         for each in [*lines, *checked.lines(flag)]:
             print(each)

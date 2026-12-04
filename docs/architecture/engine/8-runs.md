@@ -1142,7 +1142,12 @@ ends or stops the run once it is made, never half way, and only while the run is
 off (`live_region._unstopped`, held and put back by the C call itself, so that a handler raising anywhere in the hold
 leaves no signal blocked in the thread for the programs it starts after), while the question's mode
 is made at once, where a run in the background waits for the terminal (SIGTTOU), as a question needs it. A run the
-ladder stopped puts the settings back once more at its end, what is unread discarded. A Ctrl-Z at a question (SIGTSTP,
+ladder stopped puts the settings back once more at its end, what is unread discarded. Before that, on the main thread,
+the run's end takes back each terminal a thread of the run lent a child and has not yet given back, lent till it has
+(`attached.lent`, the
+vault key's command of [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)),
+its foreground and settings as the lender found them, so that a run ended while that thread is still in its call never
+leaves the terminal to the ended child's group. A Ctrl-Z at a question (SIGTSTP,
 at its default) is taken by the terminal's hold as the region's is: the settings put back as found and what was typed
 and not read thrown away with them (`TCSAFLUSH`), and then the stop, so that nothing typed reaches the shell's line or
 its history; once the run goes on in the foreground (`fg`) the question's mode is made again and its words written again
