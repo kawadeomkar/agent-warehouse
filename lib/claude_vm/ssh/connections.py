@@ -533,10 +533,10 @@ class Connections:
 
     # ------------------------------------------------------------ a machine's master ----
 
-    async def ensure(self, job: Job, target: runner.Target) -> Master | None:
+    async def ensure(self, job: Job, target: runner.Target, persist: str = PERSIST) -> Master | None:
         """target's master made sure of before anything rides it: `-O check` on its socket; where nothing answers, a
-        socket file that nothing listens at removed, and the master opened - `ControlMaster=yes`, `ControlPersist`,
-        `-N` and the rest of the runner's options - in a session of its own and without the job's marker
+        socket file that nothing listens at removed, and the master opened - `ControlMaster=yes`, `ControlPersist`
+        (persist), `-N` and the rest of the runner's options - in a session of its own and without the job's marker
         (`children.MASTER`), once, and checked once more. Never for a first use, whose key is not filed yet: a master
         opened then would carry later runs with no key checked. A machine through the hop rides the hop's master, made
         sure of first (ensure_hop). Nothing here ends a master. A machine that takes no shared connection
@@ -572,7 +572,7 @@ class Connections:
                 return Master(False, False, f"{socket}: {error.strerror or error}")
         options = _signs(runner.options(target))
         at = options.index("ControlMaster=no")
-        options[at : at + 1] = ["ControlMaster=yes", "-o", f"ControlPersist={PERSIST}"]
+        options[at : at + 1] = ["ControlMaster=yes", "-o", f"ControlPersist={persist}"]
         opened = await self._child(job, [target.ssh, *options, "-N", *place], runner.OPEN, master=True, until=ALREADY)
         if (await self._child(job, check, route.LIMITS["check"])).status == 0:
             return Master(True, opened.status == 0, "")

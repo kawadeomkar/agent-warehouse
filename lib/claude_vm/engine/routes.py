@@ -367,11 +367,11 @@ class Route:
         """A golden's build VM reached over its shared connection alone, never by a login (connections.riding)."""
         return connections.riding(target)
 
-    async def ensure(self, target: runner.Target) -> connections.Master | None:
+    async def ensure(self, target: runner.Target, persist: str = connections.PERSIST) -> connections.Master | None:
         """target's master made sure of before anything rides it (Connections.ensure), never for a first use: once its
         key is filed. None where it takes no shared connection; a Master, its `ok` false and `said` why, where none
         answers."""
-        return await self.connections.ensure(self.run.job, target)
+        return await self.connections.ensure(self.run.job, target, persist)
 
     async def let_go(self, target: runner.Target) -> None:
         """The master of a golden's build VM ended, its socket removed (Connections.let_go)."""

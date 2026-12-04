@@ -275,7 +275,8 @@ configure before it reaches a VM and before each layer-1 child, so that a killed
 after its last client (`60s` for a machine, today's), and two runs never ride one machine's master at once, since each
 holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
 `route.hop_stop`, for the hop, and `Connections.let_go`, for a golden's build VM ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), which
-no other run reaches and no later one rides: its master ends once its last session has, its socket gone at once.
+no other run reaches and no later one rides: its master ends once its last session has, its socket gone at once, and until then it outlives any idle step of the
+bake (`ControlPersist` of `BAKING`, the bake's own limit).
 A Target that `rides` (`connections.riding`, the build VM's alone, once it is proved) carries `ProxyCommand=false`
 before every other option, so ssh takes it over the hop's `ProxyCommand` and a person's own jump, and runs it only
 where no shared connection answers: a lost master fails the command, and no login is made again. It is the product's

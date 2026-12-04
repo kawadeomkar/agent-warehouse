@@ -21,6 +21,7 @@ import dataclasses
 import json
 import os
 import pwd
+import re
 import shutil
 import signal
 import socket
@@ -39,6 +40,7 @@ import yaml
 from harness import REPO
 
 from claude_vm import route
+from claude_vm.engine import routes
 from claude_vm.fleet import paths
 from claude_vm.guest import layer1
 from claude_vm.runs import job as jobs
@@ -591,8 +593,9 @@ class _Build:
     def checked(self, first: runner.Target) -> runner.Target:
         return connections.checked(first)
 
-    async def ensure(self, target: runner.Target) -> connections.Master | None:
-        master = await self.connections.ensure(self.rig.job, target)
+    async def ensure(self, target: runner.Target, persist: str) -> connections.Master | None:
+        run = SimpleNamespace(run=SimpleNamespace(job=self.rig.job), connections=self.connections)
+        master = await routes.Route.ensure(run, target, persist)  # type: ignore[arg-type]
         self.pid = self.rig.master(target)
         (self.rig.folder / "master.pid").write_text(str(self.pid))
         return master
@@ -646,11 +649,17 @@ def _bake(rig: Rig, monkeypatch, baked: list[dict], scrub: list[dict]) -> _Build
 
 def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection_and_no_key(rig, monkeypatch) -> None:
     """Card E18b (experiment 64): the build VM's key taken at first use and then checked strictly, which layer 1 asks;
-    one shared connection that the scrub's later tasks ride; and nothing of the build VM left on this computer."""
+    one shared connection that the scrub's later tasks ride, open through an idle step, as no other machine's
+    is; and nothing of the build VM left on this computer."""
+    from claude_vm.engine import golden
+
+    log = rig.folder / "ssh.log"
+    rig.ssh.write_text(rig.ssh.read_text().replace("exec ", f'echo "$*" >> {log}\nexec ', 1))
     build = _bake(rig, monkeypatch, [PING], [DELETE, PING])
     again = connections.Connections(rig.short / "cp", rig.env()).ensure(rig.job, rig.target(rig.folder / "user"))
     refused = asyncio.run(again)
     assert refused is not None and runner.key_refused(refused.said), refused
+    assert re.findall(r"ControlPersist=(\S+)", log.read_text()) == [f"{golden.BAKING}s", "60s"]
     assert not build.target.known_hosts.exists() and not connections.socket_path(build.target).exists()
     _until(lambda: build.pid is not None and _gone(build.pid), 5)
 
