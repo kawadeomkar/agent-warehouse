@@ -965,6 +965,7 @@ class Run:
         from .. import proc  # with subprocess: imported only where a program may be started
 
         shown = routes.ssh_shown(argv[0], argv[1:-2], argv[-2], preexec_fn=proc.unheld)
+        assert self.route is not None, "a VM's line is held to the route only where one is settled"
         why = routes.vm_route_refusal(self.route, address, takes_hop, shown)
         if not why:
             return "", ""

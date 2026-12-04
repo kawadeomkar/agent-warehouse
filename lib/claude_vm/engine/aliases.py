@@ -317,7 +317,7 @@ async def shown(job: Job, rules: Rules, config: Path | str, *destination: str) -
 
 
 def _decided(
-    aliases: Sequence[Alias], rules: Rules, kept: list[dict[str, object]]
+    aliases: Sequence[Alias], rules: Rules, kept: Sequence[Mapping[str, str]]
 ) -> tuple[list[Alias], list[checks.AliasRefusal], list[dict[str, object]]]:
     """Which aliases are written, which are left out ({name, why, unnamed}) and which keep another host's block
     ({name, origin}): named, each of those refuses the write instead."""

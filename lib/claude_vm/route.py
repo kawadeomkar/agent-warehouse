@@ -13,6 +13,7 @@ shell's or ssh's to read. The VM's address is the one value a VM supplies, and o
 from __future__ import annotations
 
 import hashlib
+import io
 import ipaddress
 import os
 import re
@@ -22,6 +23,76 @@ import socket
 import tempfile
 import threading
 import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+
+if TYPE_CHECKING:
+    import subprocess
+
+# A hop, a run's route and what a forward or a VM's line showed are Ansible's facts as much as this module's: made here,
+# kept by a play (claude_vm_route, the vm_route action's results) and handed back to the filters, each value as the
+# play gives it and read where it is used (docs/architecture/custom-code.md §7.17).
+type Fact = Mapping[str, Any]
+# An ssh this module started: _asked's reads its standard output as text, _run's as bytes.
+type Process = subprocess.Popen[bytes] | subprocess.Popen[str]
+type Signals = Callable[[], object]
+
+
+class Hop(TypedDict):
+    """The hop's settings, as hop_settings makes them."""
+
+    ssh: str
+    user: str
+    host: str
+    port: int | None
+    key: str
+    socket: str
+    label: str
+    pinned: NotRequired[bool]
+
+
+class Ended(TypedDict):
+    """An ssh of the hop's, as _run ran it."""
+
+    rc: int | None
+    said: str
+    killed: bool
+    banner: bool
+
+
+class Held(TypedDict):
+    """The hop's shared connection made sure of, as hop_held says it."""
+
+    ok: bool
+    opened: bool
+    said: str
+
+
+class Verdict(TypedDict):
+    """What one forward said of the hop, as forward_verdict reads it."""
+
+    usable: bool
+    why: str
+    said: str
+    banner: bool
+
+
+class Settled(TypedDict):
+    """The run's route, as route_settle settles it."""
+
+    route: str
+    addresses: list[str]
+    dialled: str
+
+
+class Shown(TypedDict):
+    """The proxy ssh itself would take, as ssh_shown asks it."""
+
+    ok: bool
+    proxycommand: str
+    proxyjump: str
+    said: str
+
 
 ROUTES = ("auto", "direct", "host")
 # Tailscale's addresses, IPv4's shared range (RFC 6598) and its ULA prefix: a host reached at one is reached on a
@@ -53,13 +124,13 @@ _SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
 class HopRefused(ValueError):
     """A setting of the hop that is not one plain word, said by name: ``reason``, and ``way_out``, what to change."""
 
-    def __init__(self, reason, way_out=""):
+    def __init__(self, reason: str, way_out: str = "") -> None:
         super().__init__(f"{reason}: {way_out}" if way_out else reason)
         self.reason = reason
         self.way_out = way_out
 
 
-def tailnet(address) -> bool:
+def tailnet(address: object) -> bool:
     """Whether ``address`` is a tailnet one."""
     try:
         ip = ipaddress.ip_address(str(address).split("%", 1)[0])
@@ -68,19 +139,19 @@ def tailnet(address) -> bool:
     return any(ip in network for network in TAILNET)
 
 
-def route_rule(setting, addresses) -> str:
+def route_rule(setting: object, addresses: Iterable[object] | None) -> str:
     """``host`` or ``direct``: the route ``setting`` names, or under ``auto``, ``host`` where every one of ``addresses``
     (what ssh dials for the Proxmox host) is a tailnet one and there is at least one. Never a fallback either way."""
-    setting = str(setting or "auto")
-    if setting not in ROUTES:
-        raise ValueError(f"vm_ssh_route is one of {', '.join(ROUTES)}, not {setting!r}")
-    if setting != "auto":
-        return setting
-    addresses = list(addresses or [])
-    return "host" if addresses and all(tailnet(one) for one in addresses) else "direct"
+    named = str(setting or "auto")
+    if named not in ROUTES:
+        raise ValueError(f"vm_ssh_route is one of {', '.join(ROUTES)}, not {named!r}")
+    if named != "auto":
+        return named
+    listed = list(addresses or [])
+    return "host" if listed and all(tailnet(one) for one in listed) else "direct"
 
 
-def ssh_g_hostname(text, written) -> str:
+def ssh_g_hostname(text: object, written: object) -> str:
     """Where ssh would dial for a host, from what ``ssh -G`` printed for it: its ``hostname`` line, else ``written``."""
     for line in str(text or "").splitlines():
         word, _, value = line.strip().partition(" ")
@@ -89,15 +160,15 @@ def ssh_g_hostname(text, written) -> str:
     return str(written)
 
 
-def addresses_of(name, limit=None) -> list[str]:
+def addresses_of(name: object, limit: float | None = None) -> list[str]:
     """``name``'s addresses as this machine resolves it now; none for a name that does not resolve, nor for one that
     gets no answer within ``limit`` seconds: a lookup cannot be ended, so it is left to finish in a thread of its own,
     which keeps nothing from ending."""
-    found: list = []
+    found: list[str] = []
 
-    def resolve():
+    def resolve() -> None:
         try:
-            found.extend(socket.getaddrinfo(str(name), None, proto=socket.IPPROTO_TCP))
+            found.extend(str(info[4][0]) for info in socket.getaddrinfo(str(name), None, proto=socket.IPPROTO_TCP))
         except (OSError, UnicodeError, ValueError):
             pass
 
@@ -106,22 +177,22 @@ def addresses_of(name, limit=None) -> list[str]:
     lookup.join(limit or LIMITS["resolve"])
     if lookup.is_alive():
         return []
-    return sorted({str(info[4][0]) for info in found})
+    return sorted(set(found))
 
 
-def account(value) -> str:
+def account(value: object) -> str:
     """``vm_ssh_jump``: one account on the Proxmox host, or "" for none. A user and a host, or a port, are refused by
     name: the hop is always the Proxmox host itself, at its own address and port."""
-    value = "" if value is None else str(value)
-    if not value:
+    name = "" if value is None else str(value)
+    if not name:
         return ""
     # Each short enough to be read whole where a line is cut (just status's), the way out beside the reason.
     way_out = "set vm_ssh_jump on the host's entry to one account on that host, or vm_ssh_route: direct"
-    if "@" in value or ":" in value:
-        raise HopRefused(f"vm_ssh_jump {value!r} names more than an account", way_out)
-    if not _USER.fullmatch(value):
-        raise HopRefused(f"vm_ssh_jump {value!r} is not an account name", way_out)
-    return value
+    if "@" in name or ":" in name:
+        raise HopRefused(f"vm_ssh_jump {name!r} names more than an account", way_out)
+    if not _USER.fullmatch(name):
+        raise HopRefused(f"vm_ssh_jump {name!r} is not an account name", way_out)
+    return name
 
 
 # Each setting of the hop's, by the name it is set under on the Proxmox host's entry, for the way out a refusal names.
@@ -141,34 +212,43 @@ def _refused(said: str, setting: str) -> HopRefused:
     )
 
 
-def _host(value) -> str:
-    value = str(value or "")
-    if "%" in value:  # an IPv6 zone, which ssh would expand as one of its tokens
-        raise _refused(f"the Proxmox host's address {value!r} is not one host name or address", "host")
+def _host(value: object) -> str:
+    text = str(value or "")
+    if "%" in text:  # an IPv6 zone, which ssh would expand as one of its tokens
+        raise _refused(f"the Proxmox host's address {text!r} is not one host name or address", "host")
     try:
-        return str(ipaddress.ip_address(value))
+        return str(ipaddress.ip_address(text))
     except ValueError:
         pass
-    if not _NAME.fullmatch(value):
-        raise _refused(f"the Proxmox host's address {value!r} is not one host name or address", "host")
-    return value
+    if not _NAME.fullmatch(text):
+        raise _refused(f"the Proxmox host's address {text!r} is not one host name or address", "host")
+    return text
 
 
-def _path(value, what, setting) -> str:
-    value = os.path.expanduser(str(value or ""))
+def _path(value: object, what: str, setting: str) -> str:
+    path = os.path.expanduser(str(value or ""))
     # A leading - is an option to ssh, and a leading = is expanded by zsh, the account's shell that runs the hop.
-    if not _PATH.fullmatch(value) or value.startswith(("-", "=")):
+    if not _PATH.fullmatch(path) or path.startswith(("-", "=")):
         raise _refused(
-            f"{what} {value!r} has a character other than letters, digits and _./+@,=- in it (a space, a % or a quote"
+            f"{what} {path!r} has a character other than letters, digits and _./+@,=- in it (a space, a % or a quote"
             " among them), or starts with - or =: it would reach a shell",
             setting,
         )
-    return value
+    return path
 
 
 def hop_settings(
-    ssh="ssh", user="", host="", port=None, key="", control_dir="~/.ansible/cp", name="", *, sized=True, pinned=False
-) -> dict:
+    ssh: object = "ssh",
+    user: object = "",
+    host: object = "",
+    port: object = None,
+    key: object = "",
+    control_dir: object = "~/.ansible/cp",
+    name: str = "",
+    *,
+    sized: bool = True,
+    pinned: bool = False,
+) -> Hop:
     """The hop's settings, each held: ``{ssh, user, host, port, key, socket, label}``. ``socket`` is its shared
     connection's path in ``control_dir``, named by a digest of the hop; ``label`` names it in the words a run says,
     with ``name``, the Proxmox host's inventory name. Raises HopRefused, naming the setting and the way out, for any
@@ -177,23 +257,24 @@ def hop_settings(
     words (socket_fits); ``pinned`` makes every line the hop's own ssh is run with pin ForwardX11=no and
     PermitLocalCommand=no first (_common), as the new engine pins them for a machine, kept as ``pinned`` in the
     settings, so that the hop's command a machine is given and the one it is held to are the same."""
-    user = "" if user is None else str(user)
-    if user and not _USER.fullmatch(user):
-        raise _refused(f"the hop's user {user!r} is not an account name", "user")
-    host = _host(host)
+    account = "" if user is None else str(user)
+    if account and not _USER.fullmatch(account):
+        raise _refused(f"the hop's user {account!r} is not an account name", "user")
+    address = _host(host)
+    number: int | None
     if port in (None, ""):
-        port = None
+        number = None
     else:
         try:
-            port = int(str(port))
+            number = int(str(port))
         except ValueError:
-            port = 0
-        if not 0 < port < 65536:
+            number = 0
+        if not 0 < number < 65536:
             raise _refused("the hop's port is not a port number", "port")
-    key = _path(key, "the hop's key file", "key") if key else ""
-    ssh = _path(ssh or "ssh", "the ssh program", "ssh")
+    identity = _path(key, "the hop's key file", "key") if key else ""
+    program = _path(ssh or "ssh", "the ssh program", "ssh")
     directory = _path(control_dir or "~/.ansible/cp", "the control directory", "control_dir").rstrip("/") or "/"
-    digest = hashlib.sha256(f"{user} {host} {port or ''}".encode()).hexdigest()[:12]
+    digest = hashlib.sha256(f"{account} {address} {number or ''}".encode()).hexdigest()[:12]
     path = f"{directory}/awh-{digest}"
     if sized and not socket_fits(path):
         raise HopRefused(
@@ -201,18 +282,28 @@ def hop_settings(
             " binds none longer)",
             "set ansible_control_path_dir to a shorter directory, or set vm_ssh_route: direct",
         )
-    reached = f"{user}@{host}" if user else host
+    reached = f"{account}@{address}" if account else address
     label = f"{name} ({reached})" if name and name != reached else reached
-    settings = {"ssh": ssh, "user": user, "host": host, "port": port, "key": key, "socket": path, "label": label}
-    return {**settings, "pinned": True} if pinned else settings
+    settings: Hop = {
+        "ssh": program,
+        "user": account,
+        "host": address,
+        "port": number,
+        "key": identity,
+        "socket": path,
+        "label": label,
+    }
+    if pinned:
+        settings["pinned"] = True
+    return settings
 
 
-def socket_fits(path) -> bool:
+def socket_fits(path: object) -> bool:
     """Whether a shared connection's socket at ``path`` can be bound: at most SOCKET_MOST bytes."""
     return len(str(path).encode()) <= SOCKET_MOST
 
 
-def _target(address) -> str:
+def _target(address: object) -> str:
     try:
         ip = ipaddress.IPv4Address(str(address))
     except ValueError:
@@ -220,11 +311,11 @@ def _target(address) -> str:
     return str(ip)
 
 
-def _destination(hop: dict) -> str:
+def _destination(hop: Fact) -> str:
     return f"{hop['user']}@{hop['host']}" if hop["user"] else hop["host"]
 
 
-def _common(hop: dict, policy: str, level: str = "INFO") -> list[str]:
+def _common(hop: Fact, policy: str, level: str = "INFO") -> list[str]:
     if policy not in ("yes", "accept-new"):
         raise ValueError(f"no host key policy {policy!r}")
     if level not in ("INFO", "VERBOSE"):
@@ -261,11 +352,11 @@ def _common(hop: dict, policy: str, level: str = "INFO") -> list[str]:
     ]
 
 
-def _place(hop: dict) -> list[str]:
+def _place(hop: Fact) -> list[str]:
     return [*(["-p", str(hop["port"])] if hop["port"] else []), *(["-i", hop["key"]] if hop["key"] else [])]
 
 
-def _shared(hop: dict, master: str = "auto") -> list[str]:
+def _shared(hop: Fact, master: str = "auto") -> list[str]:
     # ControlPath and ControlPersist together, in every command that names the socket: Ansible scans each word of a
     # VM's command line for "controlpersist", else "controlpath", and adds the VM's own ControlPath only where it
     # found the first (ssh.py's _persistence_controls).
@@ -276,7 +367,9 @@ def _keep() -> list[str]:
     return [word for option in KEEP for word in ("-o", option)]
 
 
-def hop_argv(hop: dict, address, policy: str, port="%p", shared=True, level="INFO") -> list[str]:
+def hop_argv(
+    hop: Fact, address: object, policy: str, port: int | str = "%p", shared: bool = True, level: str = "INFO"
+) -> list[str]:
     """The hop's ssh, forwarding to ``address``'s ``port``: ``%p`` inside a ProxyCommand, which ssh makes the VM's
     port. ``shared`` false makes the forward of a connection of its own (ControlPath=none); ``level`` is ssh's
     LogLevel, VERBOSE for the forward check alone. Shared, the new engine's hop (``pinned``) rides the hop's master
@@ -297,17 +390,17 @@ def hop_argv(hop: dict, address, policy: str, port="%p", shared=True, level="INF
     ]
 
 
-def hop_option(hop: dict, address, policy: str) -> str:
+def hop_option(hop: Fact, address: object, policy: str) -> str:
     """The VM's hop as words of its ssh_common_args: one ProxyCommand, quoted as one word for Ansible's split."""
     return "-o " + shlex.quote("ProxyCommand=" + " ".join(hop_argv(hop, address, policy)))
 
 
-def hop_via(hop: dict) -> str:
+def hop_via(hop: Fact) -> str:
     """The words a person's own ssh needs to reach a VM through the hop: ``-J user@host[:port]``."""
     return f"-J {jump_spec(hop)}"
 
 
-def jump_spec(hop: dict) -> str:
+def jump_spec(hop: Fact) -> str:
     """The hop as a ProxyJump names it: ``user@host[:port]``, an IPv6 address in brackets."""
     host = hop["host"]
     if ":" in host:
@@ -316,7 +409,7 @@ def jump_spec(hop: dict) -> str:
     return f"{hop['user']}@{host}{port}" if hop["user"] else f"{host}{port}"
 
 
-def _ssh_words(args) -> list[str]:
+def _ssh_words(args: object) -> list[str]:
     # Split as Ansible splits ssh's arguments (its ssh plugin's _split_ssh_args): each word stripped, a blank one
     # dropped.
     if isinstance(args, (list, tuple)):
@@ -329,12 +422,12 @@ def _ssh_words(args) -> list[str]:
     return [word.strip() for word in words if word.strip()]
 
 
-def ssh_proxies(args) -> list[tuple[str, str]]:
+def ssh_proxies(args: object) -> list[tuple[str, str]]:
     """Every proxy option among ``args`` (a string as Ansible splits it, or a list), as ``(option, value)``: ``-J``,
     ``ProxyJump`` and ``ProxyCommand`` in any of ssh's spellings - ``-o Name=value``, ``-oName=value``, ``-o 'Name
     value'``, flags run together before ``-J`` or ``-o``."""
     words = _ssh_words(args)
-    found = []
+    found: list[tuple[str, str]] = []
     at = 0
     while at < len(words):
         word = words[at]
@@ -367,7 +460,7 @@ def _none(option: str, value: str) -> bool:
     return value.lower() == "none"
 
 
-def ssh_jump(*args_lists) -> str:
+def ssh_jump(*args_lists: object) -> str:
     """The first jump among each of ``args_lists``, as ``Option value``: a ``-J``, a ``ProxyJump`` or a
     ``ProxyCommand`` that is not ``none``; "" where there is none."""
     for args in args_lists:
@@ -377,14 +470,14 @@ def ssh_jump(*args_lists) -> str:
     return ""
 
 
-def ssh_proxy_any(args) -> str:
+def ssh_proxy_any(args: object) -> str:
     """The first proxy option of any kind among ``args``, ``none`` included, as ``Option value``; "" for none."""
     for option, value in ssh_proxies(args):
         return f"{option} {value}" if option != "-J" else f"-J {value}"
     return ""
 
 
-def vm_hop(route, address, given="", extra="") -> dict:
+def vm_hop(route: object, address: object, given: object = "", extra: object = "") -> dict[str, str]:
     """A VM's hop, from the run's route (``{route, hop, policy}``, the claude_vm_route fact) and what the VM is given:
     ``{option, name, via, jump}``. ``option`` is the words its ssh_common_args gains, ``name`` what its socket's name
     is made with, ``via`` the words a person's own ssh needs; all three "" where the route is direct, where the VM has
@@ -411,8 +504,8 @@ def vm_hop(route, address, given="", extra="") -> dict:
 # end_all never runs between the two. _LEADING, those of them that lead a process group of their own (process_group=0,
 # the new engine's calls): each is ended with its group (_kill), and watched by the new engine's run for a stop at the
 # terminal (leading).
-_LIVE: set = set()
-_LEADING: set = set()
+_LIVE: set[Process] = set()
+_LEADING: set[Process] = set()
 _LIVE_LOCK = threading.Lock()
 _OVER = threading.Event()
 
@@ -421,7 +514,7 @@ class NotStarted(OSError):
     """An ssh not started, since end_all has run: the run that would have waited for it is ending."""
 
 
-def _kill(process) -> None:
+def _kill(process: Process) -> None:
     """``process`` killed, never once it has been reaped (as Popen.kill), with its process group where it leads one
     (_LEADING: started with process_group=0, the new engine's), so that what it started there - the program of a
     person's ``Match exec``, a ProxyCommand's - ends with it; by its pid alone where it leads none: today's callers
@@ -455,7 +548,7 @@ def end_all() -> None:
         _kill(process)
 
 
-def leading() -> list:
+def leading() -> list[Process]:
     """The ssh this module runs in a process group of its own (process_group=0, the new engine's calls), still running
     or not yet reaped: children of this process that a question at the terminal can stop, which the new engine's run
     watches as it watches its own children. Today's callers start none. Read as one copy, with no lock taken: the
@@ -463,7 +556,8 @@ def leading() -> list:
     return list(_LEADING)
 
 
-def _started(argv: list[str], **popen):
+# Popen's own keywords, as _run and _asked give them: its overloads read the stream's type from them.
+def _started(argv: list[str], **popen: Any) -> Process:
     """``argv`` started with nothing on its standard input and Popen's ``popen``, and added to _LIVE in one step under
     the lock end_all takes: an end_all meanwhile waits for the start and ends it with the rest, and once one has run
     nothing is started (NotStarted). One started with ``process_group`` 0 leads a group of its own (_LEADING). OSError
@@ -480,13 +574,15 @@ def _started(argv: list[str], **popen):
     return process
 
 
-def _forget(process) -> None:
+def _forget(process: Process) -> None:
     with _LIVE_LOCK:
         _LIVE.discard(process)
         _LEADING.discard(process)
 
 
-def _asked(argv: list[str], limit: float, *, process_group=None, preexec_fn=None):
+def _asked(
+    argv: list[str], limit: float, *, process_group: int | None = None, preexec_fn: Signals | None = None
+) -> subprocess.CompletedProcess[str]:
     """``argv``, an ``ssh -G``, run as ``subprocess.run`` runs it - its standard output read whole as text, a
     subprocess.CompletedProcess, and subprocess.TimeoutExpired once ``limit`` seconds have passed - but started as _run
     starts its ssh (_started), so that end_all ends it and starts none after (NotStarted): no ``ssh -G`` of a caller
@@ -508,7 +604,9 @@ def _asked(argv: list[str], limit: float, *, process_group=None, preexec_fn=None
             process_group=process_group,
             preexec_fn=preexec_fn,
         )
-        encoding = process.stdout.encoding
+        stdout = process.stdout
+        assert isinstance(stdout, io.TextIOWrapper), "Popen gives a text stream for text=True's standard output"
+        encoding = stdout.encoding
         try:
             out, _ = process.communicate(timeout=limit)
         except BaseException:
@@ -518,16 +616,23 @@ def _asked(argv: list[str], limit: float, *, process_group=None, preexec_fn=None
             process.wait()
             raise
         finally:
-            process.stdout.close()
+            stdout.close()
             _forget(process)
         # As subprocess.run gives a text stream: decoded as its standard output is, its newlines made "\n".
         err = _read(errors.fileno()).decode(encoding, "replace").replace("\r\n", "\n").replace("\r", "\n")
+    assert isinstance(out, str), "text=True's standard output is read as text"
     return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 
 def _run(
-    argv: list[str], limit: float, until: str = "", banner: bool = False, *, process_group=None, preexec_fn=None
-) -> dict:
+    argv: list[str],
+    limit: float,
+    until: str = "",
+    banner: bool = False,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+) -> Ended:
     """``argv`` run with nothing on its standard input and its standard output discarded - what a forward carries is
     the far end's to write - killed at ``limit`` seconds, or as soon as its standard error holds ``until``:
     ``{rc, said, killed, banner}``, ``said`` its standard error, ``rc`` None where it was killed. With ``banner``, its
@@ -581,7 +686,7 @@ def _run(
     }
 
 
-def _watched(process, first: bytes, end: float, until: str, errors: int) -> tuple[bytes, bool]:
+def _watched(process: Process, first: bytes, end: float, until: str, errors: int) -> tuple[bytes, bool]:
     """``process`` watched till it ends, or killed at ``end`` or once its standard error (the descriptor ``errors``)
     holds ``until``: what _drained kept, and whether it was killed. A loop of its own, never in _run's try, whose
     back edge CPython 3.13 leaves outside the exception table (tests/unit/test_aw_back_edges.py)."""
@@ -594,7 +699,7 @@ def _watched(process, first: bytes, end: float, until: str, errors: int) -> tupl
     return first, False
 
 
-def _drained(process, first: bytes) -> bytes:
+def _drained(process: Process, first: bytes) -> bytes:
     # What the far end wrote so far, read and dropped, so that it never waits on a full pipe: its first 4 bytes kept.
     if process.stdout is None:
         return first
@@ -615,19 +720,40 @@ def _read(fd: int) -> bytes:
     return os.pread(fd, 65536, 0)
 
 
-def _check(hop: dict, policy: str, limit=None, *, process_group=None, preexec_fn=None) -> dict:
+def _check(
+    hop: Fact,
+    policy: str,
+    limit: float | None = None,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+) -> Ended:
     argv = [*_common(hop, policy), *_shared(hop), *_place(hop), "-O", "check", _destination(hop)]
     return _run(argv, limit or LIMITS["check"], process_group=process_group, preexec_fn=preexec_fn)
 
 
-def hop_check(hop: dict, policy: str, limit=None, *, process_group=None, preexec_fn=None) -> bool:
+def hop_check(
+    hop: Fact,
+    policy: str,
+    limit: float | None = None,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+) -> bool:
     """Whether this machine holds the hop's shared connection (``-O check``). Asks this machine's ssh process only: a
     connection whose far side has gone says it runs until its keepalives end it, 60 s at most. ``process_group`` and
     ``preexec_fn`` are _run's."""
     return _check(hop, policy, limit, process_group=process_group, preexec_fn=preexec_fn)["rc"] == 0
 
 
-def hop_stop(hop: dict, policy: str, limit=None, *, process_group=None, preexec_fn=None) -> bool:
+def hop_stop(
+    hop: Fact,
+    policy: str,
+    limit: float | None = None,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+) -> bool:
     """The shared connection told to take no new sessions (``-O stop``): the forwards it carries finish, and the next
     connection opens a new one at the same path. Never ``-O exit``, which would cut another run's tasks.
     ``process_group`` and ``preexec_fn`` are _run's."""
@@ -635,7 +761,7 @@ def hop_stop(hop: dict, policy: str, limit=None, *, process_group=None, preexec_
     return _run(argv, limit or LIMITS["stop"], process_group=process_group, preexec_fn=preexec_fn)["rc"] == 0
 
 
-def hop_open_argv(hop: dict, policy: str) -> list[str]:
+def hop_open_argv(hop: Fact, policy: str) -> list[str]:
     """The open of the hop's shared connection: its master and nothing else (ControlMaster=yes, never a client of a
     connection another run opened meanwhile, which with ``-N`` would ask the host for a session: a shell on a full
     account), with the keepalives that end it once its far side is gone, and none of the user's forwards for that
@@ -652,7 +778,15 @@ def hop_open_argv(hop: dict, policy: str) -> list[str]:
     ]
 
 
-def hop_held(hop: dict, policy: str, limits=None, again: bool = True, *, process_group=None, preexec_fn=None) -> dict:
+def hop_held(
+    hop: Fact,
+    policy: str,
+    limits: Mapping[str, float] | None = None,
+    again: bool = True,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+) -> Held:
     """Make sure of the hop's shared connection: ``{ok, opened, said}``. ``-O check`` first, never an open beside a
     live connection. Where the check found a socket file that nothing listens at ("Connection refused": a connection
     that ended without removing it), that file is removed, since a master never takes a path over; never where the
@@ -663,15 +797,14 @@ def hop_held(hop: dict, policy: str, limits=None, again: bool = True, *, process
     made, with no connection found at the path after it, had its path removed by such a caller: made sure of once
     more, ``again`` false that time. A failure always says why. ``process_group`` and ``preexec_fn`` are _run's, for
     every ssh it runs."""
-    limits = {**LIMITS, **(limits or {})}
+    within: dict[str, float] = {**LIMITS, **(limits or {})}
     directory = os.path.dirname(hop["socket"])
     try:
         # Ansible's control directory, as Ansible makes it for a connection of its own: 0700, its owner's alone.
         os.makedirs(directory, mode=0o700, exist_ok=True)
     except OSError as error:
         return {"ok": False, "opened": False, "said": f"the control directory {directory}: {error.strerror or error}"}
-    started = {"process_group": process_group, "preexec_fn": preexec_fn}
-    checked = _check(hop, policy, limits["check"], **started)
+    checked = _check(hop, policy, within["check"], process_group=process_group, preexec_fn=preexec_fn)
     if checked["rc"] == 0:
         return {"ok": True, "opened": False, "said": ""}
     if not checked["killed"] and "Connection refused" in checked["said"]:
@@ -683,17 +816,18 @@ def hop_held(hop: dict, policy: str, limits=None, again: bool = True, *, process
             return {"ok": False, "opened": False, "said": f"{hop['socket']}: {error.strerror or error}"}
     opened = _run(
         hop_open_argv(hop, policy),
-        limits["open"],
+        within["open"],
         until="already exists, disabling multiplexing",
-        **started,
+        process_group=process_group,
+        preexec_fn=preexec_fn,
     )
-    if hop_check(hop, policy, limits["check"], **started):
+    if hop_check(hop, policy, within["check"], process_group=process_group, preexec_fn=preexec_fn):
         return {"ok": True, "opened": opened["rc"] == 0, "said": ""}
     if opened["rc"] == 0 and again:
-        return hop_held(hop, policy, limits, again=False, **started)
+        return hop_held(hop, policy, within, again=False, process_group=process_group, preexec_fn=preexec_fn)
     said = (
         opened["said"]
-        or (f"no answer within {limits['open']} s" if opened["killed"] else "")
+        or (f"no answer within {within['open']} s" if opened["killed"] else "")
         # Ended by a signal this module did not send - the new engine's run ends an ssh the terminal stopped as it
         # asked there - it made none.
         or (
@@ -712,7 +846,7 @@ def hop_held(hop: dict, policy: str, limits=None, again: bool = True, *, process
 VERBOSE_ONLY = ("Authenticated to ", "Authenticated using ", "Transferred: ", "Bytes per second: ")
 
 
-def forward_verdict(rc, said, killed, banner=False) -> dict:
+def forward_verdict(rc: int | None, said: object, killed: bool, banner: bool = False) -> Verdict:
     """``{usable, why, said, banner}`` for a forward that ended with ``rc`` (None where it was killed at its limit) and
     standard error ``said``, ssh's at LogLevel=VERBOSE, read in this order: ``prohibited``, the host refused to forward
     to it; ``answered``, the far end took the connection; ``refused``, the host tried and the far end did not take it;
@@ -724,12 +858,12 @@ def forward_verdict(rc, said, killed, banner=False) -> dict:
     VERBOSE_ONLY's lines taken out. ``banner``, from _run, is whether the far end's first bytes were an SSH banner."""
     lines = str(said or "").splitlines()
     logged_in = any(line.startswith("Authenticated to ") for line in lines)
-    said = "\n".join(line for line in lines if not line.startswith(VERBOSE_ONLY)).strip()
-    if "administratively prohibited" in said:
+    text = "\n".join(line for line in lines if not line.startswith(VERBOSE_ONLY)).strip()
+    if "administratively prohibited" in text:
         why = "prohibited"
     elif rc == 0 and not killed:
         why = "answered"
-    elif "connect failed:" in said:
+    elif "connect failed:" in text:
         why = "refused"
     elif killed:
         why = "silent" if logged_in else "stalled"
@@ -738,12 +872,21 @@ def forward_verdict(rc, said, killed, banner=False) -> dict:
     return {
         "usable": why in ("answered", "refused", "silent", "stalled"),
         "why": why,
-        "said": said,
+        "said": text,
         "banner": bool(banner) and why == "answered",
     }
 
 
-def hop_forward(hop: dict, address, policy: str, port=22, limit=None, *, process_group=None, preexec_fn=None) -> dict:
+def hop_forward(
+    hop: Fact,
+    address: object,
+    policy: str,
+    port: int | str = 22,
+    limit: float | None = None,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+) -> Verdict:
     """One forward to ``address``'s ``port`` on a connection of its own, its standard input closed, ssh at
     LogLevel=VERBOSE: what it says of the hop (forward_verdict), from its exit status and standard error, and of the
     far end's words only whether they begin as an SSH server's do. ``process_group`` and ``preexec_fn`` are _run's."""
@@ -753,8 +896,14 @@ def hop_forward(hop: dict, address, policy: str, port=22, limit=None, *, process
 
 
 def route_settle(
-    setting, hop: dict, limit=None, *, process_group=None, preexec_fn=None, signalled_settles=True
-) -> dict:
+    setting: object,
+    hop: Fact,
+    limit: float | None = None,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+    signalled_settles: bool = True,
+) -> Settled:
     """The run's route: ``{route, addresses, dialled}``. Under ``auto``, where ssh would dial for the Proxmox host
     decides: its host as ``ssh -G`` resolves it - a HostName of the user's counts - or as written where that fails,
     then that name's addresses here, now. The ``ssh -G`` is started as _run starts its ssh, so that end_all ends it
@@ -767,16 +916,16 @@ def route_settle(
     configuration sends the host to a tailnet."""
     import subprocess
 
-    setting = str(setting or "auto")
-    if setting != "auto":
-        return {"route": route_rule(setting, []), "addresses": [], "dialled": ""}
+    named = str(setting or "auto")
+    if named != "auto":
+        return {"route": route_rule(named, []), "addresses": [], "dialled": ""}
     # The user's own ssh config is read here, as the hop's ssh reads it: its HostName for the host is where ssh dials.
     argv = [hop["ssh"], *_place(hop), "-G", _destination(hop)]
-    limit = limit or LIMITS["config"]
+    within = limit or LIMITS["config"]
     unanswered = ""
     way_out = "run it again, or set vm_ssh_route: direct or host"
     try:
-        shown = _asked(argv, limit, process_group=process_group, preexec_fn=preexec_fn)
+        shown = _asked(argv, within, process_group=process_group, preexec_fn=preexec_fn)
         text = shown.stdout if shown.returncode == 0 else ""
         if shown.returncode < 0:
             unanswered = f"was ended by a signal ({-shown.returncode}) before it said where ssh dials for it"
@@ -791,7 +940,7 @@ def route_settle(
     except subprocess.TimeoutExpired:
         # ssh -G prints its answer as it exits, and _asked waits for ssh alone (a Match exec's program has /dev/null
         # for its output, and its standard error is a file): past the limit, it said nothing.
-        text, unanswered = "", f"said nothing of where ssh dials for it within {limit} s"
+        text, unanswered = "", f"said nothing of where ssh dials for it within {within} s"
     except NotStarted:
         text, unanswered = "", "was not started, since the run is ending"
     except OSError as error:
@@ -808,7 +957,15 @@ def route_settle(
     return {"route": route_rule("auto", addresses), "addresses": addresses, "dialled": dialled}
 
 
-def ssh_shown(ssh, words, destination, limit=None, *, process_group=None, preexec_fn=None) -> dict:
+def ssh_shown(
+    ssh: object,
+    words: Iterable[object],
+    destination: object,
+    limit: float | None = None,
+    *,
+    process_group: int | None = None,
+    preexec_fn: Signals | None = None,
+) -> Shown:
     """The proxy ssh itself would take for a connection to ``destination`` with ``words`` - a VM's whole line, as its
     connection applies it - asked of ssh (``-G``) with no config file read (``-F /dev/null``, ahead of the words): the
     line decides which proxy wins, and nothing of the user's is read or run, no ``Match exec``; a ``-F`` of the line's
@@ -819,7 +976,7 @@ def ssh_shown(ssh, words, destination, limit=None, *, process_group=None, preexe
     import subprocess
 
     argv = [str(ssh or "ssh"), "-G", "-F", "/dev/null", *[str(word) for word in words], str(destination)]
-    shown = {"ok": False, "proxycommand": "", "proxyjump": "", "said": ""}
+    shown: Shown = {"ok": False, "proxycommand": "", "proxyjump": "", "said": ""}
     try:
         ended = _asked(argv, limit or LIMITS["config"], process_group=process_group, preexec_fn=preexec_fn)
     except subprocess.TimeoutExpired:
@@ -832,12 +989,14 @@ def ssh_shown(ssh, words, destination, limit=None, *, process_group=None, preexe
         return {**shown, "said": ended.stderr.strip() or f"{argv[0]} -G exited {ended.returncode}"}
     for line in ended.stdout.splitlines():
         word, _, value = line.strip().partition(" ")
-        if word.lower() in ("proxycommand", "proxyjump"):
-            shown[word.lower()] = value.strip()
+        if word.lower() == "proxycommand":
+            shown["proxycommand"] = value.strip()
+        elif word.lower() == "proxyjump":
+            shown["proxyjump"] = value.strip()
     return {**shown, "ok": True}
 
 
-def _hop_to(settled, proxycommand) -> str:
+def _hop_to(settled: Fact, proxycommand: str) -> str:
     """The address the hop's own command in ``proxycommand`` forwards to, word for word the hop's; "" for any other
     command."""
     found = re.search(r" -W (\S+):%p ", f" {proxycommand} ")
@@ -850,7 +1009,7 @@ def _hop_to(settled, proxycommand) -> str:
     return found.group(1) if proxycommand == wanted else ""
 
 
-def _shown_proxy(shown: dict) -> str:
+def _shown_proxy(shown: Fact) -> str:
     if shown["proxyjump"]:
         return f"ProxyJump {shown['proxyjump']}"
     if shown["proxycommand"]:
@@ -858,7 +1017,14 @@ def _shown_proxy(shown: dict) -> str:
     return ""
 
 
-def vm_route_refusal(settled, address, takes_hop, shown, alone=None, transfers=None) -> str:
+def vm_route_refusal(
+    settled: Fact,
+    address: object,
+    takes_hop: bool,
+    shown: Fact,
+    alone: Fact | None = None,
+    transfers: Mapping[str, Fact] | None = None,
+) -> str:
     """Why a VM's connection would not go where the route says, from what ssh showed of its whole line (ssh_shown);
     "" where it would. One that takes the hop must show the hop's command to ``address``, word for word, and nothing
     else; one given a jump of its own, some proxy - and on ``alone`` too, what ssh shows of its common and extra args
@@ -906,7 +1072,7 @@ def vm_route_refusal(settled, address, takes_hop, shown, alone=None, transfers=N
     return "ssh would take no proxy for it, dialling it from here, not through the hop"
 
 
-def _given(hostvars, name, given_all, extra_all) -> tuple[str, str]:
+def _given(hostvars: Fact | None, name: str, given_all: object, extra_all: object) -> tuple[str, str]:
     """What a VM is given, its common args and its extra args: a VM published already in its group, as its groups and
     -e give it (the common args the publisher keeps as claude_vm_ssh_given first); any other, what every host is."""
     if hostvars is not None and name in hostvars:
@@ -916,11 +1082,13 @@ def _given(hostvars, name, given_all, extra_all) -> tuple[str, str]:
     return str(given_all or ""), str(extra_all or "")
 
 
-def vm_route_vms(vms, hostvars=None, given_all="", extra_all="") -> list[dict]:
+def vm_route_vms(
+    vms: Iterable[object] | None, hostvars: Fact | None = None, given_all: object = "", extra_all: object = ""
+) -> list[dict[str, str]]:
     """Of ``vms`` (``{name, address}``, or a name, whose address is the proxmox_vm_address provision.yml's play left on
     it), each with an address, by name: ``{name, address, jump}``, ``jump`` the jump the VM is given (ssh_jump of its
     common and extra args), "" where it goes through the hop."""
-    found = []
+    found: list[dict[str, str]] = []
     for vm in vms or []:
         if isinstance(vm, str) and hostvars is not None and vm in hostvars:
             vm = {"name": vm, "address": hostvars[vm].get("proxmox_vm_address") or ""}
@@ -932,7 +1100,7 @@ def vm_route_vms(vms, hostvars=None, given_all="", extra_all="") -> list[dict]:
     return sorted(found, key=lambda vm: vm["name"])
 
 
-def unheld_detail(settled, address, takes_hop, line) -> str:
+def unheld_detail(settled: Fact, address: object, takes_hop: bool, line: Fact) -> str:
     """Where in a VM's line the proxy option is that ssh would take before the hop, or beside it, by the project's
     reading of ssh's arguments: words for a person, beside what ssh itself showed. ``line`` holds the ssh plugin's
     ``ssh_args``, ``ssh_common_args`` and ``ssh_extra_args`` for the VM; "" where none is found there."""
@@ -958,7 +1126,7 @@ def unheld_detail(settled, address, takes_hop, line) -> str:
     return ""
 
 
-def unheld_said(settled, unheld) -> str:
+def unheld_said(settled: Fact, unheld: Sequence[Fact]) -> str:
     """Why the VMs ``unheld`` (``{name, why, asked}``) are refused before anything connects to them, and the ways out:
     for a VM whose ssh was asked, a jump of its own in the one variable ssh, sftp and scp all get; for one whose ssh
     could not be asked at all (``asked`` false), the program."""
@@ -993,13 +1161,13 @@ HOP_UNANSWERED = (
 )
 
 
-def hop_unanswered(said) -> bool:
+def hop_unanswered(said: object) -> bool:
     """Whether ssh's words for a VM reached through the hop say the connection ended before the VM's sshd spoke."""
     low = str(said or "").lower()
     return "received disconnect" not in low and any(words in low for words in HOP_UNANSWERED)
 
 
-def ssh_said(said, limit=400) -> str:
+def ssh_said(said: object, limit: int = 400) -> str:
     """What ssh said, as one line of at most ``limit`` characters: its last lines, where the most is said, and never
     its banner of @s - a changed host key's warning is 400 characters before "Host key for ... has changed"."""
     from .text import one_line
@@ -1013,11 +1181,11 @@ def ssh_said(said, limit=400) -> str:
     return one_line(" ".join(kept), limit)
 
 
-def _plain(said) -> str:
+def _plain(said: object) -> str:
     return ssh_said(said).rstrip(".") or "no reason given"
 
 
-def _direct_tail(settled) -> str:
+def _direct_tail(settled: Fact) -> str:
     if settled.get("setting") != "auto":
         return ""
     return (
@@ -1026,7 +1194,7 @@ def _direct_tail(settled) -> str:
     )
 
 
-def route_said(settled) -> str:
+def route_said(settled: object) -> str:
     """The run's one line about its route, said once: "" where it is direct."""
     if not isinstance(settled, dict) or settled.get("route") != "host":
         return ""
@@ -1036,7 +1204,7 @@ def route_said(settled) -> str:
     )
 
 
-def login_said(settled, said) -> str:
+def login_said(settled: Fact, said: object) -> str:
     """Why the hop's login failed, and the ways out."""
     hop = settled["hop"]
     return (
@@ -1047,12 +1215,12 @@ def login_said(settled, said) -> str:
     )
 
 
-def hop_login_line(hop: dict) -> str:
+def hop_login_line(hop: Fact) -> str:
     """The ssh a person runs to try the hop's own login: its port and key, as the hop's ssh has them."""
     return shlex.join(["ssh", *_place(hop), _destination(hop)])
 
 
-def forward_said(settled, name, address, verdict) -> str:
+def forward_said(settled: Fact, name: object, address: object, verdict: Fact) -> str:
     """What one forward said of the hop: why it cannot be used, or that the VM said nothing; "" where it answered."""
     hop = settled["hop"]
     why = verdict.get("why")
@@ -1081,7 +1249,7 @@ def forward_said(settled, name, address, verdict) -> str:
     return ""
 
 
-def vm_unanswered(settled, via, name, host_flag="") -> str:
+def vm_unanswered(settled: object, via: object, name: object, host_flag: str = "") -> str:
     """What a VM's first contact that failed adds: through the host, that it did not answer there and where to look;
     under direct, the setting that would go through it; nothing for a VM that brings its own jump, nor for a run that
     settled no route (VMs of the inventory's own, which no publisher adds)."""
@@ -1100,7 +1268,9 @@ def vm_unanswered(settled, via, name, host_flag="") -> str:
     )
 
 
-def vm_kept_said(settled, name, address, verdict, held=None, again=None) -> str:
+def vm_kept_said(
+    settled: object, name: object, address: object, verdict: object, held: object = None, again: object = None
+) -> str:
     """Why ``just destroy`` keeps a VM that was unreachable through the hop, where the road is still what fails: from a
     forward of its own to it (forward_verdict) - the host refused to forward, ssh could not use it, or its login did
     not finish - and, for a VM that answered that forward, from the making sure of the shared connection that followed
@@ -1112,6 +1282,7 @@ def vm_kept_said(settled, name, address, verdict, held=None, again=None) -> str:
     if not isinstance(settled, dict) or settled.get("route") != "host":
         return ""
     if why in ("prohibited", "failed", "stalled"):
+        assert isinstance(verdict, dict), "why is read from a verdict that is a dict"
         said = forward_said(settled, name, address, verdict).rstrip(".")
         return said[:1].lower() + said[1:] if why == "stalled" else said
     if why != "answered":
@@ -1127,7 +1298,7 @@ def vm_kept_said(settled, name, address, verdict, held=None, again=None) -> str:
     return ""
 
 
-def vm_gone_said(settled, via, verdict=None) -> str:
+def vm_gone_said(settled: object, via: object, verdict: object = None) -> str:
     """What the report of a VM deleted though it did not answer adds: through the hop, what the host's forward to it
     showed - the VM's own fault - and never `just status`, which cannot read a VM that is gone; under direct, the
     setting that would go through the host; nothing for a VM that brings its own jump, nor for one the host was not
@@ -1139,6 +1310,7 @@ def vm_gone_said(settled, via, verdict=None) -> str:
     label = settled["hop"]["label"]
     why = verdict.get("why") if isinstance(verdict, dict) else None
     if why == "refused":
+        assert isinstance(verdict, dict), "why is read from a verdict that is a dict"
         reason = re.search(r"connect failed: ([^\n]*)", str(verdict.get("said") or ""))
         refused = f" ({_plain(reason.group(1))})" if reason else ""
         return f"It did not answer through {label}: the host's connection to it was refused{refused}."
@@ -1152,10 +1324,10 @@ def vm_gone_said(settled, via, verdict=None) -> str:
     return f"It did not answer through {label}."
 
 
-def hop_key_offered(text, key) -> bool:
+def hop_key_offered(text: object, key: object) -> bool:
     """Whether ``ssh -G`` (``text``) for the hop lists ``key`` among the identity files it would offer, each expanded
     as ssh expands ~; one with a % token in it is taken as not known."""
-    offered = set()
+    offered: set[str] = set()
     for line in str(text or "").splitlines():
         word, _, value = line.strip().partition(" ")
         if word.lower() == "identityfile" and value.strip() and "%" not in value:
