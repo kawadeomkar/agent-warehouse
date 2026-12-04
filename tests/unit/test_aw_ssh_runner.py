@@ -4,10 +4,11 @@ Every child here is a stand-in ssh, first on the test's own PATH by engine_guard
 the environment and the standard input it was given in the test's own directory, and then does what the command it was
 asked to run says: prints lines, prints one with no end or past the bound, says nothing, never ends, exits 255 as an
 unreachable machine does or as a command that printed first and died does, holds its standard input open for a line,
-or, for a forward, plays the far end: with a command, sleep, it runs that and ends, as ssh ends with the command on the
-machine, and with none (-N) it never ends. This machine's real ssh is run by its path for ssh -G with no configuration
-(or one of the test's own), which dials nothing, to show the values the built options hold. The rules
-with a test of their own: in the new subpackages a child named ssh is started only in ssh/ (and route.py, today's,
+or, for a forward, plays the far end: with a command, cat, it reads its standard input to its end and ends, as ssh ends
+with the command on the machine, and with none (-N) it never ends; a forward's far end is held on a stand-in machine
+too (aw_machine), where its cat runs as a machine's own command. This machine's real ssh is run by its path for ssh -G
+with no configuration (or one of the test's own), which dials nothing, to show the values the built options hold. The
+rules with a test of their own: in the new subpackages a child named ssh is started only in ssh/ (and route.py, today's,
 outside them); no option is made of a value a machine supplied but its address; accept-new is written in ssh/ only for
 a first use and the Proxmox host; and no ssh of the runner's carries a ControlMaster but no.
 """
@@ -31,6 +32,7 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
+import aw_machine
 import harness
 import pytest
 import test_aw_trials
@@ -61,16 +63,22 @@ DEADLINE = runner.Limits(seconds=3, silent=None)
 # where _caught does not look (its child watcher reaps on a thread of its own) and the signal always goes after the
 # reap under the fallback's checks (§16.6). One state per system, never either: a look that found nothing would pass.
 SECOND = "reaped" if sys.platform == "darwin" and sys.version_info < (3, 14) else "exited"
+# A forward's deadline on a stand-in machine, and the time within which nothing of it is left: well within the deadline,
+# so that a far end that waits for its deadline is told from one that ends with its run.
+FAR = 60
+LEFT = 10
 
 # The stand-in ssh: what it was given, a call a line in calls.jsonl beside it; its standard input in stdin.bin where it
 # reads one; then what the command (the word after the address) asks.
 STAND_IN = r"""
-import json, os, shlex, signal, subprocess, sys, time
+import json, os, shlex, signal, stat, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
+piped = stat.S_ISFIFO(os.fstat(0).st_mode)
 with open(os.path.join(here, "calls.jsonl"), "a") as out:
-    out.write(json.dumps({"argv": argv, "env": dict(os.environ), "pid": os.getpid(), "group": os.getpgrp()}) + "\n")
+    call = {"argv": argv, "env": dict(os.environ), "pid": os.getpid(), "group": os.getpgrp(), "piped": piped}
+    out.write(json.dumps(call) + "\n")
 after = argv[argv.index("--") + 2:]
 command = shlex.split(after[0]) if after else ["forward"]
 if command[0] == "timeout":
@@ -150,10 +158,12 @@ elif what == "forward":
     # ssh -N: nothing runs at the far end, and the connection lives until something here ends it.
     linger(os.environ.get("AW_FORWARD_MARK", "no-mark"))
     time.sleep(300)
-elif what == "sleep":
-    # The far end's command: ssh ends when it does, a stand-in that names the forward's mark until then.
+elif what == "cat":
+    # The far end's command: ssh ends when it does, at its input's end, and what it read is recorded in stdin.bin; it
+    # names the forward's mark until then.
     mark = os.environ.get("AW_FORWARD_MARK", "no-mark")
-    os.execv(sys.executable, [sys.executable, "-c", "import sys, time; time.sleep(float(sys.argv[1]))", rest[0], mark])
+    read = "import sys; data = sys.stdin.buffer.read(); open(sys.argv[1], 'ab').write(data)"
+    os.execv(sys.executable, [sys.executable, "-c", read, os.path.join(here, "stdin.bin"), mark])
 """
 
 
@@ -223,6 +233,37 @@ def _gone(marker: str, within: float = 20) -> None:
                 f" command):\n{left}"
             )
         time.sleep(0.1)
+
+
+def _alpha(tmp_path: Path, engine_guard) -> aw_machine.Machine:
+    """A stand-in machine alpha, its key filed, and the stand-in ssh for it first on this test's PATH."""
+    root = tmp_path / "machines"
+    made = aw_machine.machine(root, "alpha")
+    aw_machine.filed(made)
+    engine_guard.first_on_path(aw_machine.ssh_stand_in(root, [made]))
+    return made
+
+
+def _far_end_ran(made: aw_machine.Machine) -> bool:
+    """Whether the stand-in ssh took a forward to made and started its far end's command there."""
+    return any(call["outcome"] == "forward, never opened" for call in made.calls())
+
+
+def _group_left(group: int) -> bool:
+    """Whether a process of the group is left: the forward's ssh here, its group's leader."""
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _left(group: int, made: aw_machine.Machine) -> bool:
+    """Whether anything of a forward is left: its ssh here, or its far end's command on the stand-in machine made, which
+    runs in a session of its own, as sshd runs one, found by the pid the stand-in recorded (aw_machine.left)."""
+    return _group_left(group) or aw_machine.left(made) != []
 
 
 def _state(pid: int) -> str:
@@ -807,13 +848,15 @@ def test_every_form_carries_batch_mode_a_client_s_control_master_and_its_one_pol
                 assert f"HostKeyAlias={IDENTITY}" in options, name
 
 
-def test_a_forward_s_far_end_is_sleep_for_its_deadline_each_l_its_own_connection_and_its_failure_said(tmp_path):
+def test_a_forward_s_far_end_is_cat_bounded_by_its_deadline_each_l_its_own_connection_and_its_failure_said(tmp_path):
+    """No -N, which leaves a killed run's forward listening here for good, and no sleep, which is left on the machine
+    after every end until its deadline (experiment 26): cat on the input the run holds, which ends with the run,
+    bounded by timeout for the deadline, rounded up, so that the local end ends it first and the far end where nothing
+    here can."""
     specs = ["127.0.0.1:5000:127.0.0.1:5000", "[::1]:5000:127.0.0.1:5000"]
     words = runner.forward_argv(_machine(tmp_path), specs, 59.2)
     options = words[: words.index("--")]
-    # No -N: its far end is the command sleep for the deadline, rounded up, so that the local end ends it first, and
-    # the far end ends it where nothing here can.
-    assert words[0] == "ssh" and "-N" not in words and words[words.index("--") :] == ["--", ADDRESS, "sleep 60"]
+    assert words[0] == "ssh" and "-N" not in words and words[words.index("--") :] == ["--", ADDRESS, "timeout 60 cat"]
     assert options[options.index("-L") :] == ["-L", specs[0], "-L", specs[1], "-l", "dev", "-p", "22"]
     for option in (
         "ExitOnForwardFailure=yes",
@@ -834,6 +877,20 @@ def test_a_forward_s_far_end_is_sleep_for_its_deadline_each_l_its_own_connection
     )
     # ControlPath=none is no socket at all, which ssh -G leaves unsaid.
     assert "controlpath" not in shown and len(shown["localforward"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("line", "name", "pinned"), [("SessionType none", "sessiontype", "default"), ("StdinNull yes", "stdinnull", "no")]
+)
+def test_a_forward_runs_its_far_end_on_its_input_whatever_a_person_s_config_says(tmp_path, line, name, pinned) -> None:
+    """A person's SessionType none would make the forward -N again, which a closed pipe never ends, and StdinNull yes
+    would end it at once: the forward's line pins each ahead of their configuration, which ssh reads after it (review
+    196, finding 6). A connection that is no forward refuses them in vm_ssh_options rather than pins them."""
+    words = runner.forward_argv(_machine(tmp_path), ["127.0.0.1:5000:127.0.0.1:5000"], 60)
+    config = tmp_path / "config"
+    config.write_text(f"Host *\n  {line}\n")
+    assert _shown(words[1:-1], config)[name] == [pinned]
+    assert not [word for word in runner.argv(_machine(tmp_path), ["true"]) if word.lower().startswith(f"{name}=")]
 
 
 @pytest.mark.parametrize("spec", ["5000", "127.0.0.1:5000:127.0.0.1", "-oProxyCommand=x", "a b:1:c:2", "1:h:2\n"])
@@ -1101,7 +1158,7 @@ def test_a_call_s_far_end_is_bounded_by_its_limit_and_a_held_child_s_by_its_dead
 
 def test_a_call_s_far_end_ends_by_its_limit_after_its_run_was_killed(tmp_path, stand_in, home) -> None:
     """A run killed outright (SIGKILL) ends nothing it holds, and sshd signals no command: the ssh step's command ends
-    at its far end by its own limit, and its ssh with it, as a forward's does by its sleep (experiment 37)."""
+    at its far end by its own limit, and its ssh with it (experiment 37)."""
     marker, seconds = _marker(), 3
     argv = [
         sys.executable,
@@ -1558,27 +1615,203 @@ def test_a_held_child_past_its_deadline_is_ended(tmp_path, stand_in, made) -> No
     _gone(marker)
 
 
-def test_a_forward_is_held_until_its_end_and_takes_no_input(tmp_path, stand_in, made) -> None:
+# A command on a stand-in machine that says two lines on its standard error a second apart or more, the second once
+# the file read-one is made, which the test makes once it has read the first (a minute at most), then waits for a line,
+# says a third, waits for one more and prints its last.
+TWO_APART = (
+    "printf 'one\\n' >&2; sleep 1; i=0; while [ ! -e read-one ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done;"
+    " printf 'two\\n' >&2; read -r code; printf 'asked again\\n' >&2; read -r code; printf 'done\\n'"
+)
+# One that says past BYTES.said on its standard error, with an escape sequence, then waits for a line, says one more
+# and prints its last: 17 bytes kept of its first two lines, 47 of its third, and nothing of its fourth.
+PAST_SAID = (
+    "printf 'one\\n\\033[31mred\\033[0m\\n' >&2; printf '%0100d\\n' 0 >&2; read -r go; printf 'late\\n' >&2;"
+    " printf 'done\\n'"
+)
+# One that says a line and a part line on its standard error and prints its last.
+SAYS_PART = "printf 'one\\ntw' >&2; printf 'done\\n'"
+# A ProxyCommand of a person's own that leaves a process on this computer in a session of its own, its words marked,
+# holding the ssh's standard error, which it was handed, to the file released (a minute at most), and answers as an
+# SSH server first does.
+LEAVES = (
+    'python3 -c "import os, time; os.setsid();'
+    " any(os.path.exists('{released}') or time.sleep(0.1) for _ in range(600))\" {marker} </dev/null >/dev/null &"
+    " printf 'SSH-2.0-OpenSSH_9.6\\r\\n'"
+)
+
+
+def _next(errors, seconds: float = 30):
+    """The next line errors() gives, waited for seconds at most."""
+    return asyncio.wait_for(errors.__anext__(), seconds)
+
+
+async def _all(errors, seconds: float = 30) -> list[str]:
+    """Every line errors() has left, waited for seconds at most."""
+
+    async def read() -> list[str]:
+        return [line async for line in errors]
+
+    return await asyncio.wait_for(read(), seconds)
+
+
+def test_a_held_child_s_standard_error_is_read_a_line_at_a_time_while_it_runs(tmp_path, engine_guard, made) -> None:
+    """Claude Code asks its second question on its standard error after a line was sent, with the child still running,
+    and gh prints its device code there (X26 sections 3 and 5): on a stand-in machine each line is read as it is said,
+    the next said only once it was read, before the child ends; the end's said is every line, read or not; errors()
+    read again gives nothing more; no Secret sent is kept."""
+    alpha = _alpha(tmp_path, engine_guard)
+
+    async def held() -> tuple[list[str], list[bool], list[str], list[str], runner.Result]:
+        target = aw_machine.target(alpha)
+        child = await runner.hold(made, target, ["sh", "-c", TWO_APART], dict(os.environ), deadline=60)
+        try:
+            errors = child.errors()
+            read, running = [await _next(errors)], [child.process.returncode is None]
+            (alpha.home / "read-one").touch()
+            read.append(await _next(errors))
+            running.append(child.process.returncode is None)
+            await child.send(Secret(CANARY))
+            read.append(await _next(errors))
+            running.append(child.process.returncode is None)
+            await child.send("whole")
+            result = await asyncio.wait_for(child.result(), 30)
+            return read, running, await _all(errors), await _all(child.errors()), result
+        finally:
+            await child.end()
+
+    read, running, rest, again, result = asyncio.run(held())
+    assert (read, running, rest, again) == (["one", "two", "asked again"], [True, True, True], [], [])
+    assert result == runner.Done(0, ("done",), "one\ntwo\nasked again"), result
+    assert CANARY not in repr(result)
+    assert searched_for([CANARY], alpha.directory) == []
+
+
+def test_a_held_child_s_standard_error_is_kept_to_its_bound_as_a_call_keeps_it(tmp_path, engine_guard, made) -> None:
+    """The lines given are those of the bytes said keeps, plain: the line that reaches the bound cut there and given at
+    once, with the child still running, as a call's said is cut, and nothing after it; the end's said the same bounded
+    text a bounded call gives."""
+    alpha = _alpha(tmp_path, engine_guard)
+    kept = "one\nred\n" + "0" * 47
+
+    async def held() -> tuple[list[str], list[str], list[str], runner.Result]:
+        target = aw_machine.target(alpha)
+        child = await runner.hold(made, target, ["sh", "-c", PAST_SAID], dict(os.environ), deadline=60, limits=BYTES)
+        try:
+            errors = child.errors()
+            read = [await _next(errors) for _ in range(3)]
+            await child.send("go")
+            rest = await _all(errors)
+            result = await asyncio.wait_for(child.result(), 30)
+            return read, rest, await _all(child.errors()), result
+        finally:
+            await child.end()
+
+    read, rest, again, result = asyncio.run(held())
+    assert (read, rest, again) == (["one", "red", "0" * 47], [], []), (read, rest, again)
+    assert result == runner.Done(0, ("done",), kept), result
+    assert _run(made, aw_machine.target(alpha), ["sh", "-c", PAST_SAID], limits=BYTES) == result
+
+
+def test_a_held_child_that_says_nothing_on_its_standard_error_gives_no_line(tmp_path, engine_guard, made) -> None:
+    alpha = _alpha(tmp_path, engine_guard)
+
+    async def held() -> tuple[list[str], runner.Result]:
+        child = await runner.hold(made, aw_machine.target(alpha), ["printf", "done\\n"], dict(os.environ), deadline=60)
+        try:
+            return await _all(child.errors()), await asyncio.wait_for(child.result(), 30)
+        finally:
+            await child.end()
+
+    assert asyncio.run(held()) == ([], runner.Done(0, ("done",), ""))
+
+
+def test_standard_error_held_open_past_the_ssh_s_end_gives_what_was_kept_by_then(tmp_path, engine_guard, made) -> None:
+    """What the ssh's ProxyCommand leaves on this computer holds the ssh's standard error past the ssh's end, which ssh
+    hands it: a person's own jump's helper, or a ControlPersist master an ssh -v in it forks into a session of its own
+    (OpenSSH 9.6p1 on a lane; the hop's, at INFO, holds none, and what a command leaves on the machine keeps the ssh
+    itself running). SAID_GRACE after the ssh, said is what was kept by then, a part line with it, for a call and a held
+    child alike, and errors() gave the same lines, so that no line errors() gave is missing from the result (§16.6)."""
+    alpha = _alpha(tmp_path, engine_guard)
+    marker = _marker()
+    released = tmp_path / "released"
+    jump = {"ProxyCommand": LEAVES.format(released=released, marker=marker)}
+    target = aw_machine.target(alpha, routed_as="own", given=jump)
+    command = ["sh", "-c", SAYS_PART]
+
+    async def held() -> tuple[list[str], runner.Result]:
+        child = await runner.hold(made, target, command, dict(os.environ), deadline=60)
+        try:
+            errors = child.errors()
+            first = await _next(errors)
+            result = await asyncio.wait_for(child.result(), 30)
+            return [first, *await _all(errors)], result
+        finally:
+            await child.end()
+
+    try:
+        read, result = asyncio.run(held())
+        ran = _run(made, target, command)
+        holding = len(_by_argv(marker))
+    finally:
+        released.touch()
+    _gone(marker)
+    assert holding == 2, "both processes holding the ssh's standard error outlived it"
+    assert (read, result) == (["one", "tw"], runner.Done(0, ("done",), "one\ntw")), (read, result)
+    assert ran == result, ran
+
+
+def test_a_forward_is_held_on_a_pipe_until_its_end_and_takes_no_input(tmp_path, stand_in, made) -> None:
+    """Its standard input is a pipe the run holds open, so that its far end's cat runs until the run's end, and never
+    writes: the pipe is kept from its process, a line sent, bytes written or input fed are refused, the far end still
+    runs after them, and once the pipe is closed it has read nothing (review 196, finding 1)."""
     marker = _marker()
     specs = ["127.0.0.1:5000:127.0.0.1:5000"]
 
     async def held() -> runner.Result:
         env = {**os.environ, "AW_FORWARD_MARK": marker}
         child = await runner.forward(made, _machine(tmp_path), specs, env, deadline=60)
-        await asyncio.to_thread(_until, lambda: _by_argv(marker) != [], "the forward's stand-in up")
-        with pytest.raises(runner.Ended):
-            await child.send("anything")
-        await child.end()
-        return await child.result()
+        try:
+            assert isinstance(child, runner.Forwarded) and child.process.stdin is None
+            await asyncio.to_thread(_until, lambda: _by_argv(marker) != [], "the forward's far end up")
+            for given in (child.send("anything"), child.send(Secret(CANARY)), child.write(b"x\n"), child.feed(b"x")):
+                with pytest.raises(runner.Refused, match="a forward takes no input"):
+                    await given
+            await asyncio.sleep(0.5)
+            assert child.process.returncode is None and _by_argv(marker) != []
+            await child.close()
+            return await asyncio.wait_for(child.result(), LEFT)
+        finally:
+            await child.end()
 
-    assert asyncio.run(held()).status < 0
+    assert asyncio.run(held()) == runner.Done(0, (), "")
     _gone(marker)
     [call] = _calls(stand_in)
-    assert call["argv"] == runner.forward_argv(_machine(tmp_path), specs, 60)[1:]
+    assert call["argv"] == runner.forward_argv(_machine(tmp_path), specs, 60)[1:] and call["piped"] is True
+    assert (stand_in / "stdin.bin").read_bytes() == b""
 
 
-# A run that holds a forward and is then killed: its child process makes a job, holds the forward and says so. The
-# forward's mark is in its environment alone, so that only the forward's far end names it on its command line.
+def test_every_writer_of_a_held_child_takes_its_input_from_one_place() -> None:
+    """A held child's standard input is read in Held only by __init__, which keeps it, and by _stdin, which every
+    writer calls, and close: so a Forwarded, which overrides _stdin to refuse and keeps the pipe from its process,
+    refuses a writer Held gains later too, and a write through process.stdin has no stream (review 196, finding 4)."""
+    classes = {node.name: node for node in ast.parse(RUNNER.read_text()).body if isinstance(node, ast.ClassDef)}
+    found = {}
+    for name in ("Held", "Forwarded"):
+        for method in classes[name].body:
+            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for node in ast.walk(method):
+                    if isinstance(node, ast.Attribute) and node.attr in ("stdin", "_input"):
+                        found.setdefault(f"{name}.{method.name}", set()).add(node.attr)
+    assert found == {
+        "Held.__init__": {"stdin", "_input"},
+        "Held._stdin": {"_input"},
+        "Held.close": {"_input"},
+        "Forwarded.__init__": {"stdin"},
+    }, found
+
+
+# A run that holds a forward and is then killed: its child process makes a job, holds the forward and says so, with
+# the forward's pid, its group's.
 KILLED_RUN = r"""
 import asyncio, dataclasses, os, sys
 from pathlib import Path
@@ -1596,8 +1829,8 @@ target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decide
 
 async def main():
     env = dict(os.environ)
-    await runner.forward(job, target, ["127.0.0.1:5000:127.0.0.1:5000"], env, deadline=float(deadline))
-    print("held", flush=True)
+    held = await runner.forward(job, target, ["127.0.0.1:5000:127.0.0.1:5000"], env, deadline=float(deadline))
+    print("held", held.process.pid, flush=True)
     await asyncio.sleep(300)
 
 
@@ -1607,18 +1840,20 @@ asyncio.run(main())
 
 # The same run with an ssh step in place of the forward: a command that never ends, named by the test's mark.
 KILLED_CALL = KILLED_RUN.replace(
-    """    await runner.forward(job, target, ["127.0.0.1:5000:127.0.0.1:5000"], env, deadline=float(deadline))
-    print("held", flush=True)
+    """    held = await runner.forward(job, target, ["127.0.0.1:5000:127.0.0.1:5000"], env, deadline=float(deadline))
+    print("held", held.process.pid, flush=True)
     await asyncio.sleep(300)""",
     """    limits = runner.Limits(seconds=float(deadline), silent=None)
     await runner.run(job, target, ["still", os.environ["AW_STILL_MARK"]], None, limits, env)""",
 )
 
 
-def test_a_forward_s_far_end_ends_it_within_its_deadline_after_its_run_was_killed(tmp_path, stand_in, home) -> None:
-    # A run killed outright (SIGKILL, an OOM kill) ends nothing it holds: its forward ends by itself, as its far end's
-    # sleep ends, and keeps this computer's port no longer than its deadline.
-    marker, deadline = _marker(), 3
+def test_a_forward_leaves_nothing_on_either_side_at_once_after_its_run_was_killed(tmp_path, engine_guard, home):
+    """A run killed outright (SIGKILL, an OOM kill) ends nothing it holds, but the kernel closes the pipe it held: on a
+    stand-in machine the far end's cat reads its end, and the forward ends on both sides at once, long before its
+    deadline, where a far end's sleep would stay on the machine and keep the ssh here to the deadline (experiment 26,
+    c22 and c23)."""
+    alpha, deadline = _alpha(tmp_path, engine_guard), FAR
     argv = [
         sys.executable,
         "-I",
@@ -1626,27 +1861,59 @@ def test_a_forward_s_far_end_ends_it_within_its_deadline_after_its_run_was_kille
         KILLED_RUN,
         str(REPO / "lib"),
         str(paths.jobs_dir(paths.home(REPO))),
-        IDENTITY,
-        ADDRESS,
+        alpha.identity,
+        alpha.address,
         str(CONTROL),
-        str(tmp_path / "known_hosts"),
+        str(aw_machine.known_hosts(alpha)),
         str(deadline),
     ]
-    env = {**os.environ, "AW_FORWARD_MARK": marker}
-    run = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, text=True, preexec_fn=harness._default_signals)
+    run = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, preexec_fn=harness._default_signals)
+    group = None
     try:
-        assert run.stdout is not None and run.stdout.readline() == "held\n"
-        _until(lambda: _by_argv(marker) != [], "the forward's far end up")
-        assert run.pid not in _by_argv(marker)
+        assert run.stdout is not None
+        said, _, pid = run.stdout.readline().partition(" ")
+        assert said == "held", said
+        group = int(pid)
+        _until(lambda: _far_end_ran(alpha), "the forward's far end started on the machine")
+        time.sleep(0.5)
+        assert _group_left(group) and aw_machine.left(alpha), "the forward ended while its run held it"
         run.kill()
         run.wait(timeout=10)
-        _until(lambda: _by_argv(marker) == [], "the forward ended by itself", timeout=deadline + 10)
+        _until(lambda: not _left(group, alpha), "nothing of the forward left on either side", timeout=LEFT)
+        assert [call["outcome"] for call in alpha.calls()] == ["forward, never opened"]
+        assert alpha.calls()[0]["argv"][-1] == f"timeout {deadline} cat"
     finally:
         run.kill()
         run.wait(timeout=10)
-        for pid in _by_argv(marker):
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
+        if group is not None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(group, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("ending", ["close", "end"])
+def test_a_forward_leaves_nothing_on_either_side_at_its_run_s_end(tmp_path, engine_guard, made, ending) -> None:
+    """On a stand-in machine the far end's cat runs while the run holds the forward, and its end - the pipe closed, as
+    a run's exit closes it, or its ssh ended, as the run's end ends it - leaves nothing on the machine or here, long
+    before its deadline: a closed pipe ends it as a command that ended, with nothing killed."""
+    alpha = _alpha(tmp_path, engine_guard)
+
+    async def held() -> tuple[int, runner.Result]:
+        spec = ["127.0.0.1:5000:127.0.0.1:5000"]
+        child = await runner.forward(made, aw_machine.target(alpha), spec, dict(os.environ), deadline=FAR)
+        try:
+            await asyncio.to_thread(_until, lambda: _far_end_ran(alpha), "the forward's far end started on the machine")
+            await asyncio.sleep(0.5)
+            assert child.process.returncode is None and aw_machine.left(alpha), "ended while held"
+            await (child.close() if ending == "close" else child.end())
+            return child.process.pid, await asyncio.wait_for(child.result(), LEFT)
+        finally:
+            await child.end()
+
+    group, result = asyncio.run(held())
+    # Ended by B3's end, the ssh exits 255 as OpenSSH's does at SIGTERM: Unreachable, never the command's answer.
+    assert result == runner.Done(0, (), "") if ending == "close" else isinstance(result, runner.Unreachable), result
+    _until(lambda: not _left(group, alpha), "nothing of the forward left on either side", timeout=LEFT)
+    assert [call["argv"][-1] for call in alpha.calls()] == [f"timeout {FAR} cat"]
 
 
 # ---------------------------------------------------------------- the rules ----

@@ -40,12 +40,12 @@ through the host is settled, and from such a home that route is refused (`connec
 own, hands it bytes on its standard input, and reads its standard output a line at a time under a bound for one line,
 one for the whole, a deadline, and a time to say anything at all, and, where the caller sets one, a bound on its lines;
 its standard error is kept to a fixed size; on a breach its group is killed. `hold` starts the same command line and
-keeps it, its standard input open for a line written later and bytes after it, and its output read while it runs: the
-sign-ins' children, a helper call's where sudo is handed a password, and a save's tar, whose output is read as bytes
-(`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of its own whose far end is the
-command `sleep` for the caller's deadline, so that where the run that holds it was killed and could end it no more it
-ends by itself, once its deadline has passed and the connections through it have closed; nothing is recorded on the
-machine.
+keeps it, its standard input open for a line written later and bytes after it, and its output and its standard
+error read while it runs: the sign-ins' children, a helper call's where sudo is handed a password, and a save's tar,
+whose output is read as bytes (`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of
+its own whose far end is `cat` on a standard input the run holds open and never writes, bounded by `timeout` for the
+caller's deadline, so that it ends on both sides the moment the run ends, however it ends, and at its deadline where
+the connection outlives the run; nothing is recorded on the machine.
 `ansible_vars` gives layer 1's Ansible child the same options, so that its `ssh`, `sftp` and `scp` ride the same master.
 Every string a result holds is made plain (`text.plain_text`).
 
@@ -156,7 +156,7 @@ REFUSED_OPTIONS = {
 # (SessionType, RemoteCommand), the computer's X display handed to the machine (ForwardX11 and its two), a program
 # run here for each connection (PermitLocalCommand, LocalCommand), and a library loaded here (PKCS11Provider, with
 # SmartcardDevice, OpenSSH's other name for it, and SecurityKeyProvider). The three newer ones are refused rather than
-# pinned, which would break an ssh older than 8.7.
+# pinned, which would break an ssh older than 8.7, but on a forward, which pins two (_pinned, §16.6).
 UNDOING_OPTIONS = {
     "stdinnull": "StdinNull",
     "forkafterauthentication": "ForkAfterAuthentication",
@@ -212,6 +212,7 @@ _ROUTED_FROM_SAID = {
 
 # The longest a forward is held, in seconds: a sign-in's wait on a person, a few minutes, well within it.
 FORWARD_MOST = 24 * 60 * 60
+NO_INPUT = "a forward takes no input: its standard input is held open and never written, and nothing was sent"
 
 # The way out of a refused setting of the Proxmox host's: where the new engine keeps each one.
 HOST_WAY_OUT = (
@@ -606,13 +607,13 @@ def given_words(target: Target) -> list[str]:
 
 def _pinned(target: Target, forward: bool) -> list[str]:
     """The options every ssh here carries after its socket. A forward keeps its -L whatever a person's
-    ClearAllForwardings says, fails where a port cannot be bound, and binds each loopback family it is given, as
-    today's forward does whatever a person's AddressFamily says."""
+    ClearAllForwardings says, fails where a port cannot be bound, binds each loopback family it is given whatever a
+    person's AddressFamily says, and runs its far end on its input whatever their SessionType or StdinNull says."""
     pinned = [*FIRST, f"StrictHostKeyChecking={_policy(target)}", *THEN]
     pinned += ["ClearAllForwardings=no"] if forward else ["ClearAllForwardings=yes"]
     pinned += LAST
     if forward:
-        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any"]
+        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any", "SessionType=default", "StdinNull=no"]
     return [word for option in pinned for word in ("-o", option)]
 
 
@@ -680,17 +681,15 @@ def bounded(command: Sequence[str], seconds: float) -> list[str]:
 
 
 def _far_end(seconds: object) -> list[str]:
-    """What a forward runs at its far end: sleep for seconds, rounded up, so that the local end, ended at seconds, ends
-    it first, and the far end ends it where nothing here can."""
+    """What a forward runs at its far end: cat on the standard input the run holds, bounded by seconds (bounded)."""
     if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not 0 < seconds <= FORWARD_MOST:
         raise Refused(f"a forward's deadline is a number of seconds, more than 0 and at most {FORWARD_MOST}")
-    return ["sleep", str(math.ceil(seconds))]
+    return bounded(["cat"], seconds)
 
 
 def forward_argv(target: Target, specs: Sequence[str], seconds: float) -> list[str]:
     """The command line of a forward to target for seconds: ssh, a forward's options, each of specs as one -L, and the
-    far end's command, sleep for seconds, which ends the forward by itself where the run that held it was killed, once
-    the connections through it have closed."""
+    far end's command (_far_end), which ends the forward on both sides once the run's end closes its standard input."""
     if isinstance(specs, (str, bytes)) or not isinstance(specs, Sequence) or not specs:
         raise Refused("a forward is given one -L spec or more")
     for spec in specs:
@@ -940,26 +939,63 @@ async def _send(stream: StreamWriter | None, given: Input) -> None:
             await stream.wait_closed()
 
 
-async def _said(stream: StreamReader | None, most: int) -> bytes:
-    """A child's standard error read to its end, the first most bytes kept: it never blocks on a full pipe."""
-    if stream is None:
-        return b""
-    kept = bytearray()
-    while chunk := await stream.read(CHUNK):
-        kept += chunk[: max(most - len(kept), 0)]
-    return bytes(kept)
+class _Said:
+    """A child's standard error read to its end, so it never blocks on a full pipe: its first most bytes kept, each
+    line of them given by next() as it comes, plain, the line that reaches most cut there; kept() what was kept,
+    plain and stripped."""
+
+    def __init__(self, stream: StreamReader | None, most: int) -> None:
+        import asyncio
+
+        self._most = most
+        self._kept = bytearray()
+        self._start = 0
+        self._given: asyncio.Queue[str | None] = asyncio.Queue()
+        self.reading = asyncio.ensure_future(self._read(stream))
+
+    async def _read(self, stream: StreamReader | None) -> None:
+        try:
+            while stream is not None and (chunk := await stream.read(CHUNK)):
+                self._keep(chunk[: max(self._most - len(self._kept), 0)])
+        finally:
+            self._line(len(self._kept), len(self._kept))
+            self._given.put_nowait(None)
+
+    def _keep(self, chunk: bytes) -> None:
+        self._kept += chunk
+        while (at := self._kept.find(b"\n", self._start)) >= 0:
+            self._line(at, at + 1, whole=True)
+        if len(self._kept) >= self._most:
+            self._line(len(self._kept), len(self._kept))
+
+    def _line(self, end: int, after: int, whole: bool = False) -> None:
+        if whole or self._start < end:
+            raw = bytes(self._kept[self._start : end])
+            self._given.put_nowait(text.plain_text(raw.decode("utf-8", "replace")))
+        self._start = after
+
+    async def next(self) -> str | None:
+        """The next line kept, or None once the stream has ended."""
+        line = await self._given.get()
+        if line is None:
+            self._given.put_nowait(None)
+        return line
+
+    def kept(self) -> str:
+        """What was kept, plain, as a result says it."""
+        return text.plain_text(bytes(self._kept).decode("utf-8", "replace")).strip()
 
 
-async def _collected(saying) -> str:
-    """What a child said on its standard error, plain, once it has ended: waited for SAID_GRACE at most."""
+async def _collected(said: _Said) -> str:
+    """What a child said on its standard error, plain, once it has ended: read to its end for SAID_GRACE at most, and
+    what was kept by then."""
     import asyncio
 
     try:
-        said = await asyncio.wait_for(asyncio.shield(saying), SAID_GRACE)
+        await asyncio.wait_for(asyncio.shield(said.reading), SAID_GRACE)
     except TimeoutError:
-        saying.cancel()
-        said = b""
-    return text.plain_text(said.decode("utf-8", "replace")).strip()
+        said.reading.cancel()
+    return said.kept()
 
 
 class _Output:
@@ -1080,7 +1116,7 @@ async def _ran(
         deadline = loop.time() + limits.seconds
         quiet = None if limits.silent is None else loop.time() + limits.silent
         sending = asyncio.ensure_future(_send(process.stdin, stdin))
-        saying = asyncio.ensure_future(_said(process.stderr, limits.said))
+        saying = _Said(process.stderr, limits.said)
         output = _Output(process.stdout, limits)
         timed_out = silent = False
         while True:
@@ -1106,7 +1142,8 @@ async def _ran(
         # However the call ends - a breach, its caller cancelled, started raising - nothing of it is left running.
         _kill(process)
         await _reaped(process)
-        pending = [task for task in (sending, saying) if task is not None and not task.done()]
+        reading = None if saying is None else saying.reading
+        pending = [task for task in (sending, reading) if task is not None and not task.done()]
         for task in pending:
             task.cancel()
         if pending:
@@ -1126,8 +1163,9 @@ class Held:
 
         loop = asyncio.get_running_loop()
         self.process = process
+        self._input = process.stdin
         self._output = _Output(process.stdout, limits)
-        self._saying = asyncio.ensure_future(_said(process.stderr, limits.said))
+        self._said = _Said(process.stderr, limits.said)
         self._timed_out = False
         self._reaping = None
         self._timer = None if deadline is None else loop.call_later(deadline, self._expire)
@@ -1147,12 +1185,18 @@ class Held:
             self._reaping = asyncio.ensure_future(_reaped(self.process, killed and _caught(self.process)))
         return self._reaping
 
+    def _stdin(self, done: str) -> StreamWriter:
+        """The child's standard input, which every writer here takes from this alone; Ended where the child has ended or
+        its input is closed or not held, nothing done (done: sent, or written)."""
+        stream = self._input
+        if stream is None or stream.is_closing() or self.process.returncode is not None:
+            raise Ended(f"the held child has ended, or its standard input is closed: nothing was {done}")
+        return stream
+
     async def send(self, line: str | Secret) -> None:
         """One line written to the child's standard input, a Secret's value revealed only there; Ended where the child
         has ended or its input is closed or not held."""
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was sent")
+        stream = self._stdin("sent")
         if not isinstance(line, (str, Secret)):
             raise Refused("a line sent is text or a Secret")
         data = _bytes(line)
@@ -1173,9 +1217,7 @@ class Held:
         its input is closed or not held."""
         if isinstance(data, Secret) or not isinstance(data, bytes):
             raise Refused("what is written to a held child is bytes, never a Secret or text: a Secret is a line sent")
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was written")
+        stream = self._stdin("written")
         try:
             stream.write(data)
             await stream.drain()
@@ -1186,9 +1228,7 @@ class Held:
         """given, a command's own input as run takes one, a Secret's value revealed only here, written to the child's
         standard input and drained, once the child has answered the line sent; Ended as write's."""
         _input(given)
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was written")
+        stream = self._stdin("written")
         data = _bytes(given)
         try:
             if data:
@@ -1216,9 +1256,17 @@ class Held:
             _kill(self.process)
             await self._ending()
 
+    async def errors(self) -> AsyncIterator[str]:
+        """What the child says on its standard error, a line at a time, plain, from its start, those not yet read
+        first: of its first Limits.said bytes, the line that reaches that bound cut there; result()'s said is their
+        join, stripped. It runs to the stream's end, which result() ends SAID_GRACE after the child: read it beside
+        result(), not before it."""
+        while (line := await self._said.next()) is not None:
+            yield line
+
     async def close(self) -> None:
         """The child's standard input closed: it reads its end."""
-        stream = self.process.stdin
+        stream = self._input
         if stream is not None and not stream.is_closing():
             stream.close()
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
@@ -1249,8 +1297,20 @@ class Held:
         await self.process.wait()
         if self._timer is not None:
             self._timer.cancel()
-        said = await _collected(self._saying)
+        said = await _collected(self._said)
         return _result(self.process, self._output, said, timed_out=self._timed_out)
+
+
+class Forwarded(Held):
+    """A held forward (forward): its standard input a pipe held open and never written, whose end its far end reads,
+    kept from its process (process.stdin is None); every writer refused (_stdin), close() its end."""
+
+    def __init__(self, process: Process, limits: Limits, deadline: float | None) -> None:
+        super().__init__(process, limits, deadline)
+        process.stdin = None
+
+    def _stdin(self, done: str) -> StreamWriter:
+        raise Refused(NO_INPUT)
 
 
 def _deadline(deadline: object) -> None:
@@ -1260,7 +1320,7 @@ def _deadline(deadline: object) -> None:
         raise Refused("a held child's deadline is a finite number of seconds, more than 0, or none")
 
 
-async def _held(
+async def _held[H: Held](
     job: Job,
     words: list[str],
     stdin: object,
@@ -1268,7 +1328,8 @@ async def _held(
     env: Mapping[str, str],
     started: Callable[[Process], None] | None,
     deadline: float | None,
-) -> Held:
+    kind: type[H],
+) -> H:
     import asyncio
 
     if not isinstance(limits, Limits):
@@ -1279,7 +1340,7 @@ async def _held(
     try:
         if started is not None:
             started(process)
-        return Held(process, limits, deadline)
+        return kind(process, limits, deadline)
     except BaseException:
         _kill(process)
         await _reaped(process)
@@ -1302,7 +1363,7 @@ async def hold(
 
     _deadline(deadline)
     words = argv(target, command if deadline is None else bounded(command, deadline))
-    return await _held(job, words, asyncio.subprocess.PIPE, limits, env, started, deadline)
+    return await _held(job, words, asyncio.subprocess.PIPE, limits, env, started, deadline, Held)
 
 
 async def forward(
@@ -1313,14 +1374,11 @@ async def forward(
     started: Callable[[Process], None] | None = None,
     *,
     deadline: float,
-) -> Held:
-    """A held ssh to target with each of specs as a -L, ExitOnForwardFailure=yes, made as a connection of its own
-    (ControlPath=none), since a forward asked of a shared master would outlive the run on it. It is ended at deadline
-    seconds, which a forward requires, by its caller or at the run's end; and its far end is sleep for deadline, so that
-    where the run was killed and nothing here can end it, it ends by itself once its deadline has passed and the
-    connections through it have closed: ssh ends once its command has and no forwarded connection is open. Its standard
-    input is /dev/null: nothing is sent to it."""
+) -> Forwarded:
+    """A held ssh to target with each of specs as a -L (forward_argv), a connection of its own, ended at deadline
+    seconds, which a forward requires, by its caller or at the run's end; its standard input a pipe the Forwarded holds
+    and never writes, so that its far end ends with the run however the run ends (§16.6)."""
     import asyncio
 
     words = forward_argv(target, specs, deadline)
-    return await _held(job, words, asyncio.subprocess.DEVNULL, LIMITS, env, started, deadline)
+    return await _held(job, words, asyncio.subprocess.PIPE, LIMITS, env, started, deadline, Forwarded)

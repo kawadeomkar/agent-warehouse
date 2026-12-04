@@ -341,7 +341,8 @@ anchor held to a fingerprint, the certificate the address presents, or, inside `
 as root SSH read it: never the node's file, whose chain would make an anchor of each intermediate. A yes is the person's
 answer `True` and nothing else. A `Kept` carries the `Pin` made of what it keeps (`pinned`), the one connection its
 caller sends the token through, so that no caller makes it again from what it wrote or read back; a `Refusal` carries
-none, and its `impostor` says only why. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor
+none, and its `impostor` says only why; it asks for the address to be checked in the host's `host.yml`, or, for a host
+whose files `init` has not written yet (`Host`'s `filed` false), the address given. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor
 with its kind and fingerprint. `tests/unit/test_aw_engine_certificate.py` holds it against local TLS servers made as Proxmox
 makes its certificates, each case of today's `init_check.yml` carried, the host's files read over root SSH from a
 stand-in machine (`tests/unit/aw_machine.py`, 16.10), and the rules that nothing in `engine/` builds a TLS context but
@@ -351,8 +352,14 @@ through `pin` and nothing of the new engine reads `trust.py`'s `_store_files`.
 nothing on Proxmox. It takes one typed mapping, `Given`: each value held to its kind by today's `init.init_answer` and
 Proxmox's own format of a name, and the token's secret from `--token-secret-file`, made absolute from the folder `init`
 was started in, or from `AGENT_WAREHOUSE_TOKEN_SECRET`, never from the command line and never both; a word after the
-options is the one check's refusal, never said. The variable is taken out of the process's own environment into a
-`Secret` at the very start of `init` (`taken`), as today's engine takes its own such variable out at once, so that
+options is the one check's refusal, never said. No refusal of `--token-secret-file` says the path typed: one that names
+no file is refused in one sentence (`NO_FILE`), and a file that is there but cannot be read in another (`UNREADABLE`),
+as the variable's refusal never says its value, since what was typed may be the secret pasted in place of its file,
+whole or a little off (a character cut or mistyped, its hyphens pasted as dashes, a space inside), which no test of its
+shape would find; the person has the path on their own line. A file that is there is read as any other, whatever its
+name. The variable is taken out
+of the process's own environment into a `Secret` at the very start of `init` (`taken`), as today's engine takes its own
+such variable out at once, so that
 nothing the run starts holds it: not root SSH's child, nor any other the runner or `runs/children.py` starts. A home
 whose root or `fleet/` is a link is refused before the run's job is made, and again by `unattended` before anything is
 sent or written, so that nothing is written through it, and the same command finishes once the folder itself is in its
@@ -798,8 +805,18 @@ line that answers it, exit 1. In the run, the live view made first:
   it runs is read from its own endpoint, never the listing, which lags. Reached: `true` over the route, a VM this run
   started waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in
   this engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
-  forward's verdict decides, as below. `sudo -n` is asked in a step of its own; where it works Remote Control's path
-  unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails fails nothing.
+  forward's verdict decides, as below. Its sudo is asked in a step of its own (`true` as root); where it works Remote
+  Control's path unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails
+  fails nothing. **Every root command of destroy's** - the sudo step, the pause, the release's and the resume - goes
+  through `remote.run_as_root` (section 16.10) with one `remote.Password` for the VM in the run, made from the vault's
+  `vm_password` as configure makes its own (VMs side by side have one each, each settled by its first send): `sudo -n`
+  first, and only where the VM's sudo asks for a password (`common_user_passwordless_sudo: false`) the password on
+  standard input alone, never on a command's line, in a file or in what is said (its forms struck, and it is on the
+  job's redaction list); a sudo that asks none is reached by `sudo -n` alone and the password is never sent. A
+  `NotRun` is the step's failure, in layer 2's sentence (`step.not_run`): where the VM's sudo asks and no password is
+  held, its sudo step fails saying that the vault holds no `vm_password` to give it and naming the command that puts
+  it (`aw vault vm_password`, through the printer), and the VM is saved and deleted unreleased, as below. The save
+  stays the VM user's, never root's.
   **Every end that keeps a VM whose units the pause stopped starts them again**, in reverse: a save that fails, a
   Ctrl-C during the save or the release, a release or a stop that fails, and a body ended at once. A VM this run
   started is stopped again first, and only a VM still running is resumed; a VM stopped, by that or by a stop sent
@@ -832,7 +849,7 @@ line that answers it, exit 1. In the run, the live view made first:
   within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced: each is held to its own limit.
 - **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
-  have: one route, one reach and one `sudo -n` serve both). A release never stops the deletion: each step is caught
+  have: one route, one reach, one sudo step and one `Password` serve both). A release never stops the deletion: each step is caught
   (`release.caught`) and said as `<part>: <what became of it>`, in one line `Released - ...` before the deletion's (or
   `it had nothing signed in to end`); a read a step cannot make (lost, timed out, or answered with nothing it can read:
   `claude auth status`, the token gh holds, `tailscaled`'s unit, `tailscale status --json`) is said `could not be
@@ -850,8 +867,9 @@ line that answers it, exit 1. In the run, the live view made first:
   other VM joins as (`vpn/tailscale.py`'s `tailscale_sibling_labels` of the pool's other names and those the aliases
   record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
   deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM with no
-  address, unreached or whose `sudo -n` fails is saved where the save is on, then deleted unreleased, said with what
-  stays; so is one deleted with `destroy_release: false`. A Ctrl-C ends a release step as it ends the save's, and
+  address, unreached or whose sudo step fails (its sudo asking for a password with none held, or not taking it) is
+  saved where the save is on, then deleted unreleased, said with what stays; so is one deleted with `destroy_release:
+  false`. A Ctrl-C ends a release step as it ends the save's, and
   Remote Control is started again as above; each step's work is made only when the step runs, so a Ctrl-C leaves none
   unawaited.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
@@ -897,7 +915,12 @@ to all three released and deleted, the credential never in a command line; each 
 going on; each step's read lost, timed out or exiting 1, said could not be read and left; a device named as another
 VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one already gone said so, and one whose
 `DELETE` met a 503 or no answer read again, deleted where it is then gone; a node ID Tailscale does not give, the API
-never asked; the OAuth client exchanged, and half of one; a sudo that fails, saved and deleted unreleased;
+never asked; the OAuth client exchanged, and half of one; a sudo that asks with no password held, saved and deleted
+unreleased, said with what is missing; on a stand-in whose sudo asks, the sudo step, the pause and the release's root
+commands through `sudo -S` with the vault's `vm_password`, a VM so kept resumed the same way, the password in no word
+or variable of any child, file of the machines, event or text log, and on the job's redaction list, and with a sudo
+that asks none `sudo -n` alone; two VMs side by side, the first to settle refusing the password while the other, which
+the run started, reaches its sudo step, the other's password still its own, sent and taken, and that VM released;
 `destroy_release: false` said with what stays; the release's stage alone, with the save off; and a Ctrl-C during each
 release step and during its pause, a stop that fails after the release, and a body ended at once after the pause, the
 VM kept with Remote Control started again and no warning of work never awaited; none started again after a stop has
@@ -1089,7 +1112,15 @@ no block of its VM and its key in place.
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
 of today's `playbooks/code.yml` in plain code, over today's pure decisions unchanged - the editor's plan as data
 (`editors/registry.py`'s `editor_open_plan`), the projects directory and `code`'s own directory (`sessions.py`), and the
-editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). Refused before anything is written, each in one
+editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). The plan reads the settings by the table's names:
+GitHub's sign-in by the rows `github_auth`, `github_auth_method` and `github_login_scopes`, never by the role's
+variables those rows set, and Remote Control's unit by `claude_code_remote_control_service`, the role's option passed
+through, which `guest/layer2/remote_control.py`'s `unit` reads for `code`, the handoff, `destroy` and `status` alike,
+with the role's default where it is set nowhere. A name written out in a read of `engine/`, `cli/` and `guest/` from a
+mapping named `settings`, `value` or `values` (a `.get`, a subscript or a step's `_setting`) is a row, an option passed
+through, a secret's name, a name the step's `RUN_SET` declares, or a field of the verbs' table read from a mapping named
+`values`, as the parser gives a handler its options; a mapping so named that holds no run's settings is listed with its
+names (`tests/unit/test_aw_settings_read.py`). Refused before anything is written, each in one
 sentence, exit 1: an editor `code` cannot open; the managed SSH file off (`claude_ssh_config`); more than one name and
 a `--project` that is not one folder name (the schema's `code.2` and `check.project.2`);
 then, from a live read that changes nothing (`fleet.requested`, `change=False`, and `fleet.refusal`): a VM not there or

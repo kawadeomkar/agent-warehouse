@@ -578,6 +578,81 @@ def test_only_the_run_that_made_a_job_starts_a_child_meant_to_outlive_it(made) -
     assert children.outliving() == []
 
 
+# ---------------------------------------------------------------- a guard ----
+
+# A guard, as aw vault's is: it writes what it was given into the file named as its argument - its session, the job's
+# marker, whether its standard input is a pipe and its output and error /dev/null, the signals it ignores or blocks -
+# then reads its standard input to its end, and says so in a second file.
+GUARDS = r"""
+import json, os, signal, stat, sys
+null = os.stat(os.devnull)
+same = lambda fd: (os.fstat(fd).st_dev, os.fstat(fd).st_ino) == (null.st_dev, null.st_ino)
+catchable = set(signal.valid_signals()) - {signal.SIGKILL, signal.SIGSTOP, signal.SIGPIPE}
+catchable -= {getattr(signal, "SIGXFSZ", signal.SIGPIPE)}
+with open(sys.argv[1] + ".part", "w") as out:
+    json.dump({
+        "session": os.getsid(0),
+        "marker": os.environ.get("AGENT_WAREHOUSE_JOB"),
+        "pipe": stat.S_ISFIFO(os.fstat(0).st_mode),
+        "null": [same(1), same(2)],
+        "ignored": [int(one) for one in catchable if signal.getsignal(one) == signal.SIG_IGN],
+        "blocked": sorted(int(one) for one in signal.pthread_sigmask(signal.SIG_BLOCK, [])),
+    }, out)
+os.rename(sys.argv[1] + ".part", sys.argv[1])
+sys.stdin.buffer.read()
+open(sys.argv[1] + ".ended", "w").close()
+"""
+
+
+def test_a_guard_is_unmarked_in_a_session_of_its_own_and_ends_at_its_pipe_s_end_alone(tmp_path) -> None:
+    """A guard outlives its starter however that ends, by the end of a pipe whose write end the starter alone holds:
+    unmarked, in a session of its own, so that no terminal stops it, hangs it up or reaches it with a Ctrl-C, the
+    signals at their defaults, and nothing but that end of its starter's (fleet/vault_verb.py's _guard)."""
+    out = tmp_path / "guarded"
+    put_back = _ignoring_and_blocking()
+    end, held = os.pipe()
+    try:
+        process = children.start_guard(
+            [sys.executable, "-I", "-c", GUARDS, str(out)], {**os.environ, children.MARKER: OTHER_JOB}, end
+        )
+    finally:
+        os.close(end)
+        put_back()
+    try:
+        said = _opened(out)
+        assert said == {
+            "session": process.pid,
+            "marker": None,
+            "pipe": True,
+            "null": [True, True],
+            "ignored": [],
+            "blocked": [],
+        }
+        assert said["session"] != os.getsid(0) and process.pid not in children.outliving()
+        time.sleep(0.2)
+        assert process.poll() is None and not Path(f"{out}.ended").exists()
+    finally:
+        os.close(held)
+    assert process.wait(timeout=60) == 0 and Path(f"{out}.ended").exists()
+
+
+def test_a_guard_is_never_handed_a_lock_nor_anything_but_a_descriptor(tmp_path) -> None:
+    made = jobs.create(tmp_path / "jobs", "deploy", "x", None, [], {"kind": "terminal"}, True)
+    try:
+        [held] = [fd for fd, name in jobs.locks_held().items() if made.id in name]
+        with pytest.raises(children.LockRefused, match="never handed a lock"):
+            children.start_guard([sys.executable, "-I", "-c", "pass"], dict(os.environ), held)
+        for wrong in (True, -1, "3"):
+            with pytest.raises(TypeError, match="read end"):
+                children.start_guard(
+                    [sys.executable, "-I", "-c", "pass"],
+                    dict(os.environ),
+                    wrong,  # type: ignore[arg-type]
+                )
+    finally:
+        jobs.drop(made)
+
+
 # ---------------------------------------------------------------- a run carries no marker it inherited ----
 
 

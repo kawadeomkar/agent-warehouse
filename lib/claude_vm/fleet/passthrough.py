@@ -36,6 +36,7 @@ import functools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Any
 
 from claude_vm import wiring
 from claude_vm.fleet import registry
@@ -177,7 +178,7 @@ class _Table:
     described: Mapping[str, str]
 
 
-def _entry_points(read: Mapping[str, object]) -> dict[str, str]:
+def _entry_points(read: Mapping[str, Mapping[str, Any] | None]) -> dict[str, str]:
     """Each option of a role's spec, as wiring.argument_specs read it, with the first entry point that lists it, main
     first, as wiring.specs merges them."""
     found: dict[str, str] = {}

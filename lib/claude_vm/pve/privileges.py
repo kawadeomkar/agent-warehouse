@@ -99,6 +99,7 @@ class Call:
 CONFIG = "/nodes/{node}/qemu/{vmid}/config"
 CONTENT = "/nodes/{node}/storage/{storage}/content"
 CLONE = "/nodes/{node}/qemu/{vmid}/clone"
+AGENT = ("VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted")
 # §16.5
 CONFIG_ANY = (
     "VM.Config.Disk",
@@ -133,6 +134,8 @@ CALLS = (
     Call("permissions", "GET", "/access/permissions", None, None),
     Call("read", "GET", "/nodes/{node}/qemu/{vmid}/rrddata", "VM.Audit", "vm"),
     Call("read", "GET", "/nodes/{node}/qemu/{vmid}/pending", "VM.Audit", "vm"),
+    Call("read", "GET", "/nodes/{node}/qemu/{vmid}/agent/get-osinfo", AGENT, "vm"),
+    Call("read", "GET", "/nodes/{node}/qemu/{vmid}/agent/get-fsinfo", AGENT, "vm"),
     # §16.5
     Call("read", "GET", CONTENT, "Datastore.Audit", "storage"),
     Call("read", "GET", CONTENT, "VM.Config.Disk", "vm"),
@@ -169,9 +172,7 @@ CALLS = (
     Call("stop", "POST", "/nodes/{node}/qemu/{vmid}/status/stop", "VM.PowerMgmt", "vm"),
     Call("to_template", "POST", "/nodes/{node}/qemu/{vmid}/template", "VM.Allocate", "vm"),
     Call("delete", "DELETE", "/nodes/{node}/qemu/{vmid}", "VM.Allocate", "vm"),
-    Call(
-        "agent_interfaces", "GET", "/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces", "VM.GuestAgent.Audit", "vm"
-    ),
+    Call("agent_interfaces", "GET", "/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces", AGENT, "vm"),
 )
 
 

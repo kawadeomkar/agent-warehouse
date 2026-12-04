@@ -68,6 +68,7 @@ from ..editors.vscode import HELPERS as FAMILY_HELPERS
 from ..editors.zed import TASKS
 from ..fleet import hosts, overrides, paths, sealed
 from ..guest import layer1
+from ..guest.layer2 import remote_control
 from ..hosts import model
 from ..pve.answers import ProxmoxError
 from ..runs.stages import DEPLOY, Declared, Stage
@@ -805,7 +806,7 @@ class Opening:
         """The editor's plan of the window, from code.yml's inputs, as the registry returns it: unchanged."""
         setting = str(self.settings.get("editor") or "")
         flag = f" --editor {self.key}" if self.key != setting else ""
-        scopes = self.settings.get("github_projects_login_scopes") or ()
+        scopes = self.settings.get("github_login_scopes") or ()
         assert isinstance(scopes, (list, tuple))
         inputs = {
             "vm": vm_of(target),
@@ -825,13 +826,11 @@ class Opening:
             "helpers": list(HELPER_NAMES),
             "probe": dict(probe),
             "remote_control": self.settings.get("claude_code_remote_control") is not False,
-            "github_signed_in": self.settings.get("github_projects_auth") is not False
-            and str(self.settings.get("github_projects_auth_method") or "auto") != "token",
+            "github_signed_in": self.settings.get("github_auth") is not False
+            and str(self.settings.get("github_auth_method") or "auto") != "token",
             "clone_protocol": str(self.settings.get("github_projects_clone_protocol") or "https"),
             "login_scopes": ",".join(str(each) for each in scopes),
-            "remote_control_unit": str(
-                self.settings.get("claude_code_remote_control_service") or "claude-remote-control"
-            ),
+            "remote_control_unit": remote_control.unit(self.settings),
             "timezone": zone(self.host.environ),
             **self.handoff.inputs(settled["root"], settled["target"]),
         }
@@ -972,9 +971,7 @@ class Opening:
             "code_target": settled["target"],
             "code_notes_dir": settled["notes_dir"],
             "code_notes_live": live,
-            "code_remote_control_unit": str(
-                self.settings.get("claude_code_remote_control_service") or "claude-remote-control"
-            ),
+            "code_remote_control_unit": remote_control.unit(self.settings),
             "claude_code_remote_control": self.settings.get("claude_code_remote_control") is not False,
             "github_auth": self.settings.get("github_auth") is not False,
             "tailscale_wanted": self.settings.get("vpn") == "tailscale",

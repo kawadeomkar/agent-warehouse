@@ -10,7 +10,8 @@ Each run here is a child process of the test's, made by runs.run as a verb makes
 `ansible-playbook` started by guest/layer1.py as C2 starts it, in a session of its own with its events on a pipe, over
 F3's test-only local connection to a stand-in host of the harness's, its play a task that sleeps; and, against an sshd
 the test starts on loopback with keys and a configuration in its own folder, a real `ssh` command, a held child (B3's
-runner.Held) and a real forward, each started by children.start as the SSH runner starts its own. What each trial saw -
+runner.Held) and a real forward (runner.forward's far end, on a pipe the run holds), each started by children.start as
+the SSH runner starts its own. What each trial saw -
 the process table, the job's record and its state, the locks - is written as JSON into the folder `--trials` names, one
 file a test, before anything is asserted, so that a trial that fails still says what it found.
 
@@ -198,10 +199,14 @@ async def started(ctx):
         pids["held"] = process.pid
         kept += [held, lines]
     if "forward" in kinds:
+        # The SSH runner's forward (runner.forward): its far end, runner._far_end's, on a pipe the run holds.
+        import shlex
+
         spec = "127.0.0.1:%d:127.0.0.1:%d" % (config["forward_port"], config["sshd_port"])
-        command = [*config["ssh_forward"], "-L", spec, "--", "127.0.0.1", there + "exec sleep " + str(config["asleep"])]
+        far = shlex.join(runner._far_end(config["asleep"]))
+        command = [*config["ssh_forward"], "-L", spec, "--", "127.0.0.1", there + far]
         process = await children.start(
-            ctx.job, command, children.GROUP, dict(os.environ), DEVNULL, PIPE, PIPE, children.SSH
+            ctx.job, command, children.GROUP, dict(os.environ), PIPE, PIPE, PIPE, children.SSH
         )
         pids["forward"] = process.pid
         kept.append(await answered(config["forward_port"]))
@@ -941,8 +946,15 @@ def test_t1_what_each_end_of_an_attached_run_leaves_of_its_real_children(
     )
     assert record is not None, said
     # The ssh step's far end, which no end of the run reaches (experiment 37), ends by its own bound there.
-    assert any(row["command"].startswith("timeout ") for row in samples["1"]["far end"]), samples["1"]
-    assert not [row for row in samples["30"]["far end"] if row["command"].startswith("timeout ")], samples["30"]
+    step = f"timeout {BOUND} "
+    assert any(row["command"].startswith(step) for row in samples["1"]["far end"]), samples["1"]
+    assert not [row for row in samples["30"]["far end"] if row["command"].startswith(step)], samples["30"]
+    # The forward's far end reads the end of the pipe the run held, however the run ended (experiment 26; review 196,
+    # finding 3): at the first sample its run is gone, nothing of the forward is left on either side.
+    gone = next((str(second) for second in SAMPLES if not samples[str(second)]["run lives"]), str(SAMPLES[-1]))
+    far, forward = shlex.join(runner._far_end(ASLEEP)), said["pids"]["forward"]
+    assert not [row for row in samples[gone]["left"] if row["pid"] == forward], (gone, samples[gone])
+    assert not [row for row in samples[gone]["far end"] if far in row["command"]], (gone, samples[gone])
     if ending == "SIGKILL":
         assert record["state"] == "lost" and record["outcome"] is None, record
         assert not samples["1"]["a changing run holds the fleet's lock"], samples["1"]

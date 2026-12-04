@@ -117,7 +117,7 @@ def _xdg(environ: Mapping[str, str], variable: str, default: str) -> Path:
 
 
 def installed(
-    environ: Mapping[str, str] | None = None, program_root: str | os.PathLike | None = None
+    environ: Mapping[str, str] | None = None, program_root: str | os.PathLike[str] | None = None
 ) -> tuple[Path, Path, Path]:
     """The installed program's three folders on this computer: its home (the config folder's), its state folder, and
     the data folder that holds its key file and its releases, which for a release at program_root is the one it sits
@@ -132,7 +132,7 @@ def installed(
     )
 
 
-def sitting(program_root: str | os.PathLike) -> Path | None:
+def sitting(program_root: str | os.PathLike[str]) -> Path | None:
     """The data folder a release at program_root sits in, by its real path: <data>/releases/<tag>, holding its
     release.json, <data> a folder named as the program's data folder is. None where program_root is no release."""
     real = _real(Path(os.path.abspath(program_root)))
@@ -248,7 +248,7 @@ def _identical(a: Path, b: Path) -> bool:
         return False
 
 
-def inside(path: str | os.PathLike, folder: str | os.PathLike) -> bool:
+def inside(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool:
     """Whether path is folder or lies beneath it, however either is spelled: each made a real path, every link read,
     then the deepest part of folder that exists found among path's parts by its identity (os.path.samefile), never by
     its text, so that a disk that ignores case spells no folder two ways; the names below it that do not exist yet are
@@ -291,7 +291,7 @@ def _derived(
     return Home(root, root / STATE, root / KEY, how, pointer)
 
 
-def kind(program_root: str | os.PathLike, environ: Mapping[str, str] | None = None) -> str | None:
+def kind(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> str | None:
     """What the program running is: ``"installed"``, a release, whose tree holds `release.json` and sits in a data
     folder's `releases/` (`sitting`, whatever environ says) - a clone of its tag, so told by both before its `.git`;
     ``"checkout"``, a tree with a `justfile` and a `.git` (a folder, or a worktree's file); None for anything else."""
@@ -303,7 +303,20 @@ def kind(program_root: str | os.PathLike, environ: Mapping[str, str] | None = No
     return None
 
 
-def home(program_root: str | os.PathLike, environ: Mapping[str, str] | None = None) -> Home:
+def _default(program: Path, how: str, environ: Mapping[str, str]) -> Path:
+    return program / CHECKOUT_HOME if how == "checkout" else installed(environ, program)[0]
+
+
+def own(where: Home, program_root: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> bool:
+    """Whether where is the program's own home before any pointer, a checkout's .aw or the installed program's, by the
+    file system's identity however it was reached; never for a program that is neither."""
+    env = os.environ if environ is None else environ
+    program = Path(os.path.abspath(program_root))
+    how = kind(program, env)
+    return how is not None and _same(where.root, _default(program, how, env))
+
+
+def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None = None) -> Home:
     """The fleet's home for the program at program_root, with its state folder and its key file. Reads at most two
     client.yml files and creates nothing. Raises Refused, with the way out, where it cannot be worked out."""
     env = os.environ if environ is None else environ
@@ -317,7 +330,7 @@ def home(program_root: str | os.PathLike, environ: Mapping[str, str] | None = No
             f"{program} is neither a checkout of agent-warehouse (a justfile and a .git) nor an installed release"
             f" (release.json), so the fleet's home is not known: set {VARIABLE} to its folder"
         )
-    default = program / CHECKOUT_HOME if how == "checkout" else installed(env, program)[0]
+    default = _default(program, how, env)
     client = default / CLIENT
     target = _pointer(client, env)
     if target is None or _same(target, default):

@@ -35,6 +35,7 @@ from test_status import status_command, status_root
 
 from claude_vm.cli import parse, status_inputs, status_pool
 from claude_vm.fleet import overrides, paths
+from claude_vm.pve import privileges
 from claude_vm.pve import record as block
 from claude_vm.schema.words import VERBS
 from claude_vm.status import model
@@ -46,6 +47,8 @@ FLEET_VMS = {9010: "alpha", 9011: "beta", 9012: "gamma"}
 # one "unread" line of its own and one of the node's other VMs, never a row: the comparison holds it apart so.
 DOWN = (8001,)
 LISTED = list(FLEET_VMS.values())
+# A read of a running VM's system or file systems through its guest agent, as the fake's decided.log names its path.
+AGENT_READ = re.compile(r"/nodes/pve/qemu/(\d+)/agent/(get-osinfo|get-fsinfo)\Z")
 # The folder _aw's checkout is made under: long, as macOS's temporary folders are (lines.py names the program by it).
 LONG = "a-checkout-at-a-long-path-" * 4
 # The sections read through the API alone: no VM is dialled, so the two reports are the API's reads alone.
@@ -85,17 +88,28 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
-@pytest.fixture
-def made(home, tmp_path, pki, engine_guard):
-    """E4's whole fleet against the fake, its VMs tagged and its pool's members with their records; a refusing ssh
-    first on PATH from then on."""
+def _made(home, tmp_path, pki, engine_guard, enforce=False):
     directory = tmp_path / "fake"
     directory.mkdir()
-    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
+    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=enforce):
         fleet = whole_fleet(home, base, directory, pki)
         recorded(base, FLEET_VMS, down=DOWN)
         engine_guard.first_on_path(refusing_ssh(home))
         yield fleet
+
+
+@pytest.fixture
+def made(home, tmp_path, pki, engine_guard):
+    """E4's whole fleet against the fake, its VMs tagged and its pool's members with their records; a refusing ssh
+    first on PATH from then on."""
+    yield from _made(home, tmp_path, pki, engine_guard)
+
+
+@pytest.fixture
+def held(home, tmp_path, pki, engine_guard):
+    """made, with the fake holding the engine's token to the table of privileges (harness.fake_fleet's enforce): the
+    test fails at its end where a request of the token's was a call no row of the table names."""
+    yield from _made(home, tmp_path, pki, engine_guard, enforce=True)
 
 
 def _aw(made, home, tmp_path, *words, env=None, first=None):
@@ -248,6 +262,41 @@ def _held_apart(made, old: dict, new: dict) -> list[dict]:
         others["nodes"] = sorted({*others["nodes"], entry["node"]})
         taken += [said, *today]
     return taken
+
+
+def _agent_reads_decided(directory: Path) -> set[tuple[int, str]]:
+    """Each VM and agent read, get-osinfo or get-fsinfo, that the fake in directory/pve decided a request of the
+    engine's token by, by its row held on the VM's path: its decided.log, which it writes under enforcement alone, and
+    for a token made through the API alone (test_aw_pve_writes.py's _decided)."""
+    log = directory / "pve" / "decided.log"
+    decided = set()
+    for entry in map(json.loads, log.read_text().splitlines() if log.exists() else ()):
+        read = AGENT_READ.match(entry["path"])
+        if read:
+            assert (entry["by"], privileges.CALLS[entry["row"]].route.rsplit("/", 1)[-1]) == ("path", read[2]), entry
+            decided.add((int(read[1]), read[2]))
+    return decided
+
+
+def test_the_running_vms_system_and_root_disk_are_shown_and_every_read_is_one_the_table_of_privileges_names(
+    held, home, tmp_path
+) -> None:
+    """aw status --json --only vms, as the agents' server's cap check runs it, reads each running VM's system and file
+    systems through its guest agent (get-osinfo, get-fsinfo) with the engine's token: alpha and beta, running, are
+    shown with their system and their root disk's use; the fake decided each read of each by its row on the VM, which
+    it does under enforcement alone (review 204's fault F1: the rows out and enforcement off passed without it); and
+    its own check at the fleet's end finds no request the table does not cover (experiment X63 found 216 such reads;
+    card B37)."""
+    _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
+    report = _report(_aw(held, home, tmp_path, "--json", "--only", "vms"))
+    running = {vm["name"]: vm for vm in report["vms"] if vm["status"] == "running"}
+    assert sorted(running) == ["alpha", "beta"]
+    for name, vm in running.items():
+        assert vm["os"]["pretty"] == "Ubuntu 24.04.3 LTS", (name, vm["os"])
+        assert vm["root"]["total"] == 31 * 1024**3 and vm["root"]["used"] == 11 * 1024**3, (name, vm["root"])
+    assert _agent_reads_decided(tmp_path / "fake") == {
+        (vmid, read) for vmid, name in FLEET_VMS.items() if name in running for read in ("get-osinfo", "get-fsinfo")
+    }
 
 
 def test_a_member_on_a_node_that_is_down_is_one_unread_line_and_never_a_vm_of_the_report(made, home, tmp_path) -> None:

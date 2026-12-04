@@ -89,7 +89,7 @@ from claude_vm.guest import events, image, keys, system
 from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
 from claude_vm.schema import patterns, printer
-from claude_vm.schema.words import Line
+from claude_vm.schema.words import VERBOSITY_MOST, Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import hostkeys, runner
 
@@ -178,8 +178,6 @@ UNTRUSTED_VARIABLE = "_ANSIBLE_TEMPLAR_UNTRUSTED_TEMPLATE_BEHAVIOR"
 UNTRUSTED = "ignore"
 EVENTS_VARIABLE = "AGENT_WAREHOUSE_EVENTS"
 VERBOSITY_VARIABLE = "ANSIBLE_VERBOSITY"
-# -v to -vvvvv, as the table's counted option takes them.
-VERBOSITY_MOST = 5
 
 # How much of what the child printed comes back: its last 64 KiB, from a line's start, where Ansible says why it
 # stopped. And how long the events pipe is read once the child has ended: a task worker it left behind holds the pipe's

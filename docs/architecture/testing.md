@@ -103,13 +103,21 @@ and no shard, no `-m engine` and no gate runs one (`tests/unit/test_aw_guards.py
 Most of the new engine's code runs in the test's own process, so that process is guarded as a run is.
 `engine_guard`, a fixture of the kit's that no test asks for, holds every test the `engine` marker selects, and no
 other, from setup to teardown: `HOME` and the XDG folders in the test's own home, the directory `aw_home` names
-`AGENT_WAREHOUSE_HOME`; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
+`AGENT_WAREHOUSE_HOME`, and `XDG_RUNTIME_DIR` a folder at 0700 beside it (`aw_kit.runtime`), where `aw vault`'s
+document goes; `vault_verb.SHM` a folder of the test's own (`aw_kit.shm`), and `vaultkey.undumpable` a stand-in that
+records each caller and never lowers the process's core limit or takes its dumpable flag, so that the next test's
+children start as the machine would start them; a run of `aw vault` through the kit has its `SHM` the same folder
+(`OWN_SHM`) and, where its test gives none, its `TMPDIR` one of the test's own (`aw_kit.temporary`), and so has one a
+program of the test's own starts inside a kit's run, a stand-in editor's put say, by `aw_kit.nested_aw`'s argv, so that
+its sweep lists and deletes nothing of the machine's own; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
 `tailscale`, `gh` and `claude` (`harness._desktop`), and for its `ssh`, `ansible-playbook` and login keychain, macOS's
 `security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; every variable removed but
 `harness.PASSED_ON`'s names, the locale's, the kit's own and pytest's `PYTEST_CURRENT_TEST`; and `socket.getaddrinfo`
 and a socket's `connect` refused for anything over IP that is not loopback, with a sentence that names the fakes. Once
 the test ends, a stand-in that was reached or a connection that was refused fails it, even where the code swallowed
-the refusal. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
+the refusal. Then it ends, by its pid, every process still in a session the stand-in `ssh` started a machine's
+command in ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which a real
+`sshd` would have left running, so that no test leaves one on the computer. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
 and neither is a local socket reached by its path. The network refusal is the test process's alone: for a child it
 starts, only the fakes hold it. The fixture `home` makes that home, for a test that writes there. The guard's changes
 are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeypatch.undo()` leaves them in place, and
@@ -164,7 +172,8 @@ pytest over `tests/unit/`, file by file:
   `home`, the stand-ins are first on `PATH`, only the listed names are left, a lookup or connection past loopback is
   refused and one to a server on loopback is not; no test file starts `tools/aw` but through the kit, each file read
   as a syntax tree for a call that starts a program, the suite's own launchers among them, given a string, a path
-  built of `tools` and `aw`, or a name bound to one; each stand-in is first on a run's `PATH`, and one that was
+  built of `tools` and `aw`, or a name bound to one, and for an argv written out whose program is Python and a later
+  word of which names `tools/aw`, whatever takes it, a stand-in's plan among them (one a comparison reads aside); each stand-in is first on a run's `PATH`, and one that was
   reached fails the test; a run inherits the listed names alone, a test's `env=` cannot lift a guard, and
   `first_on_path` goes ahead of the stand-ins and keeps them, for a run and in the test's own process, and takes only a
   folder of the test's own directory; in a pytest of its own, a `PATH` a test set, by its `monkeypatch` or by hand,

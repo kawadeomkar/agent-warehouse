@@ -1679,16 +1679,38 @@ def test_a_write_of_no_key_is_refused_to_a_made_token_as_proxmox_refuses_it_and_
     assert _call(base, method, config, digest=before["digest"])[0] == 200
 
 
+def test_a_running_member_s_system_and_disks_are_read_by_the_agent_s_privilege_and_refused_without_it(
+    enforced,
+) -> None:
+    """status's reads of a running VM's guest agent, its system and its file systems (card B37): the engine's token
+    reads them of a member of its pool, by the role on the pool; given everything that role holds but
+    VM.GuestAgent.Audit, it is refused each on the VM's path, either of the agent's two privileges named, as Proxmox
+    refuses it (experiment X6's refusal of network-get-interfaces), and still reads the VM."""
+    base, token = enforced
+    _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+    osinfo, fsinfo = (f"nodes/pve/qemu/9010/agent/{call}" for call in ("get-osinfo", "get-fsinfo"))
+    assert _ok(base, "GET", osinfo, token)["result"]["pretty-name"] == "Ubuntu 24.04.3 LTS"
+    assert [fs["mountpoint"] for fs in _ok(base, "GET", fsinfo, token)["result"]][:1] == ["/"]
+    whom = {"users": ENGINE_USER, "tokens": token[0]}
+    _pve(base, "PUT", "access/acl", path=f"/pool/{ENGINE_POOL}", roles=ENGINE_ROLE, delete=1, **whom)
+    engine_grant(base, f"/pool/{ENGINE_POOL}", ",".join(sorted(privileges.needed("pool") - {"VM.GuestAgent.Audit"})))
+    for path in (osinfo, fsinfo):
+        assert _call(base, "GET", path, token) == _refused(
+            "/vms/9010", "VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted"
+        ), path
+    assert _ok(base, "GET", "nodes/pve/qemu/9010/config", token)["name"] == "alpha"
+
+
 def test_a_call_no_row_names_is_refused_and_recorded(enforced, tmp_path: Path) -> None:
     base, token = enforced
     suspend = "nodes/pve/qemu/9010/status/suspend"
-    for method, endpoint in [("GET", "nodes/pve/qemu/9010/agent/get-osinfo"), ("POST", suspend)]:
+    for method, endpoint in [("GET", "nodes/pve/qemu/9010/agent/get-host-name"), ("POST", suspend)]:
         said = SAID["NO_ROW"].format(method=method, path=f"/{endpoint}")
         assert _call(base, method, endpoint, token) == (SAID["PERMISSION_REFUSED_STATUS"], said)
     assert _ok(base, "GET", "nodes/pve/qemu/9010/status/current")["status"] == "running"
     log = tmp_path / "pve" / "unmatched.log"
     assert [json.loads(line) for line in log.read_text().splitlines()] == [
-        {"method": "GET", "path": "/nodes/pve/qemu/9010/agent/get-osinfo"},
+        {"method": "GET", "path": "/nodes/pve/qemu/9010/agent/get-host-name"},
         {"method": "POST", "path": f"/{suspend}"},
     ]
     # Read here: the fixture's end holds it empty, and that it fails on one is the next test's.
@@ -1698,7 +1720,7 @@ def test_a_call_no_row_names_is_refused_and_recorded(enforced, tmp_path: Path) -
 def test_a_fleet_whose_engine_token_sent_a_call_no_row_names_fails_at_its_end(tmp_path: Path) -> None:
     fleet = fake_fleet(tmp_path, engine=True, enforce=True)
     base = next(fleet)
-    assert _call(base, "GET", "nodes/pve/qemu/9010/agent/get-osinfo", engine_token(tmp_path))[0] == 403
+    assert _call(base, "GET", "nodes/pve/qemu/9010/agent/get-host-name", engine_token(tmp_path))[0] == 403
     with pytest.raises(AssertionError, match="the table does not cover"):
         next(fleet)
 

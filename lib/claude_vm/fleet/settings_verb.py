@@ -48,7 +48,7 @@ import inspect
 import json as json_text
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -58,8 +58,10 @@ from claude_vm.hosts import model
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
-from claude_vm.secret import Secret
+from claude_vm.secret import MARK, Secret
 from claude_vm.tui import screen
+
+type _Lines = list[list[tuple[str, str]]]
 
 # The program's root, where fleet/paths.py works out the fleet's home from: a checkout or an installed release.
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
@@ -123,7 +125,11 @@ AGENT_REFUSED = (
 )
 # What a write says: a value that would put a secret in the clear, a vault it cannot hold the value against, the
 # shell's history, a value already written, and how the file is written.
-IN_THE_CLEAR = "that value is a secret the vault holds, so {name} would hold it in the clear: not written"
+IN_THE_CLEAR = "that value {is_or_holds} a secret the vault holds, so {name} would hold it in the clear: not written"
+IN_HISTORY = (
+    ". It was not printed, but your shell's history may keep it: take it out there. A secret is put in the vault with"
+    " {vault}, which never takes it on the command line"
+)
 VAULT_SHUT = "the vault cannot be opened, so the value cannot be held against the secrets it holds: nothing was written"
 HISTORY = ". The value given was not used or printed, but your shell's history keeps it"
 ALREADY = "{file} sets it already: nothing was written"
@@ -161,6 +167,10 @@ EDIT_HEAD = (
 
 class _Refused(Exception):
     """A read that cannot be made: its sentence, said as the run's error."""
+
+
+class _InTheClear(_Refused):
+    """A value that holds a secret the vault holds: IN_THE_CLEAR."""
 
 
 def _relative(home: paths.Home, path: Path) -> str:
@@ -310,13 +320,9 @@ class Read:
         """The vault opened with its key, to read which names it holds: what it cannot open is said once, as a note."""
         from claude_vm.fleet import sealed, vaultkey
 
+        key_file, key_command = overrides.vault_key(self.values)
         try:
-            key = vaultkey.open(
-                self.home,
-                key_file=self.values["vault_key_file"].value,
-                key_command=self.values["vault_key_command"].value,
-                environ=self.environ,
-            )
+            key = vaultkey.open(self.home, key_file=key_file, key_command=key_command, environ=self.environ)
             self.opened = dict(sealed.read(self.home, key) or {})
         except (vaultkey.Refused, sealed.Refused) as error:
             self.unread = VAULT_UNREAD + str(error).removeprefix("error: ")
@@ -418,10 +424,10 @@ def source(row: Mapping[str, Any]) -> tuple[str, str]:
     return where, "m" if row["home"] == "vault" else "d" if where == "default" else "y"
 
 
-def table(rows: Sequence[Mapping[str, Any]], heading) -> list[list]:
+def table(rows: Sequence[Mapping[str, Any]], heading: Callable[[Mapping[str, Any]], str]) -> _Lines:
     """Rows under their headings, every line within WIDTH: a value longer than its column is cut with "…" (the
     one-name view shows it whole), and a source that does not fit beside it goes whole to the next line."""
-    lines: list[list] = []
+    lines: _Lines = []
     names = min(max((len(row["name"]) for row in rows), default=10), 44)
     values = max(8, min(26, max((len(shown(row)) for row in rows), default=8)))
     current = None
@@ -443,7 +449,7 @@ def table(rows: Sequence[Mapping[str, Any]], heading) -> list[list]:
     return lines
 
 
-def tail(rows: Sequence[Mapping[str, Any]]) -> list[list]:
+def tail(rows: Sequence[Mapping[str, Any]]) -> _Lines:
     mine = sum(1 for row in rows if row.get("changed") and row["kind"] != "secret")
     kept = sum(1 for row in rows if row.get("changed") and row["home"] == "vault")
     counted = f"{screen.plural(mine, 'setting')} set in your files"
@@ -452,7 +458,7 @@ def tail(rows: Sequence[Mapping[str, Any]]) -> list[list]:
     return [[], [screen.seg(f"{counted}.", "d")], [screen.seg(said(TAIL, {"set": _SET, "vault": _VAULT}), "d")]]
 
 
-def _field(label: str, words: str, style: str = "") -> list[list]:
+def _field(label: str, words: str, style: str = "") -> _Lines:
     """A labelled field of the one-name view, wrapped under its value."""
     pieces = screen.fill(words, WIDTH - 12)
     return [
@@ -461,7 +467,7 @@ def _field(label: str, words: str, style: str = "") -> list[list]:
     ]
 
 
-def one(row: Mapping[str, Any]) -> list[list]:
+def one(row: Mapping[str, Any]) -> _Lines:
     """One setting or option, explained: its value, where it was set, its default, the line that changes it, why it is
     no setting where it is none, and what it does."""
     where = f"role {row['role']}, entry point {row['entry_point']}" if row.get("entry_point") else row["role"] or ""
@@ -486,7 +492,7 @@ def one(row: Mapping[str, Any]) -> list[list]:
     return lines
 
 
-def _print(lines: list[list]) -> None:
+def _print(lines: _Lines) -> None:
     color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     for line in lines:
         print(screen.render(line, color))
@@ -514,7 +520,7 @@ def usage(as_json: bool) -> int:
         roles = [{"role": name, "description": about, "variables": count} for name, about, count in groups]
         print(json_text.dumps({"roles": roles, "options": list(OPTIONS)}, indent=2))
         return EXITS["done"]
-    lines = [[screen.seg(USAGE[0])], [screen.seg(USAGE[1], "d")], []]
+    lines: _Lines = [[screen.seg(USAGE[0])], [screen.seg(USAGE[1], "d")], []]
     lines.append([screen.seg("Groups", "h"), screen.seg(" " * 77), screen.seg("settings", "d")])
     for name, about, count in groups:
         lines.append([screen.seg(f"  {name:<18} {text.one_line(about, 66):<66}{count:>4}")])
@@ -690,13 +696,9 @@ def _hunted(read: Read) -> tuple[Secret, ...]:
 
     if not os.path.lexists(sealed.path(read.home)):
         return ()
+    key_file, key_command = overrides.vault_key(read.values)
     try:
-        key = vaultkey.open(
-            read.home,
-            key_file=read.values["vault_key_file"].value,
-            key_command=read.values["vault_key_command"].value,
-            environ=read.environ,
-        )
+        key = vaultkey.open(read.home, key_file=key_file, key_command=key_command, environ=read.environ)
         opened = sealed.read(read.home, key) or {}
     except (vaultkey.Refused, sealed.Refused) as error:
         raise _Refused(f"{VAULT_SHUT} ({str(error).removeprefix('error: ')})") from None
@@ -707,14 +709,19 @@ def _hunted(read: Read) -> tuple[Secret, ...]:
     )
 
 
+def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: Sequence[Secret]) -> None:
+    """_InTheClear where texts hold a secret the vault holds, saying "is" where one of whole is one, else "holds"."""
+    if overrides.holds_a_secret(texts, held):
+        equal = any(each.struck(text) == MARK != text for each in held for text in whole)
+        raise _InTheClear(IN_THE_CLEAR.format(is_or_holds="is" if equal else "holds", name=row.name))
+
+
 def _typed(read: Read, row: registry.Row, given: str, held: Sequence[Secret]) -> object:
     """given as row's value (overrides.typed), refused where it holds a secret the vault holds: looked for in the text
     first and again in the value it parses to, which YAML's escapes could spell another way. Never says it back."""
-    if overrides.holds_a_secret([given], held):
-        raise _Refused(IN_THE_CLEAR.format(name=row.name))
+    _in_the_clear(row, [given], [given], held)
     value = overrides.typed(row, given, environ=read.environ)
-    if overrides.holds_a_secret(overrides.strings(value), held):
-        raise _Refused(IN_THE_CLEAR.format(name=row.name))
+    _in_the_clear(row, overrides.strings(value), [value] if isinstance(value, str) else [], held)
     return value
 
 
@@ -787,7 +794,10 @@ def write(run: Any, *, name: str, value: str, host: str | None = None, json: boo
             history = HISTORY if where in (VAULT, FILE) else ""
             raise _Refused(_why_not(read, name, why, where) + history)
         file, digest = _file(read, layers, row)
-        typed = _typed(read, row, value, _hunted(read))
+        try:
+            typed = _typed(read, row, value, _hunted(read))
+        except _InTheClear as refused:
+            raise _Refused(str(refused) + said(IN_HISTORY, {"vault": Line("vault", {"name": PLACEHOLDER})})) from None
         after = overrides.set(read.home, name, typed, read.host, digest, environ=read.environ)
     except REFUSALS as refused:
         return _refusal(refused)
@@ -917,7 +927,9 @@ def _changes(
     return changes, refusals
 
 
-def _moved(read: Read, layers: overrides.Layers, now: overrides.Layers, changes: Sequence[tuple]) -> list[str]:
+def _moved(
+    read: Read, layers: overrides.Layers, now: overrides.Layers, changes: Sequence[tuple[registry.Row, object]]
+) -> list[str]:
     """Each file the changes are written in that another write changed since layers was read, as a sentence names it."""
     moved = []
     for row, _ in changes:
@@ -930,7 +942,7 @@ def _moved(read: Read, layers: overrides.Layers, now: overrides.Layers, changes:
 def _apply(read: Read, layers: overrides.Layers, changes: Sequence[tuple[registry.Row, object]]) -> int:
     """The changes written, each file once with all its changes (set_many), the files in the order the document
     gives them; where one is refused, what was written before it said, and which files those are."""
-    groups: dict[str, tuple[str, dict[str, object], list[str], list[list]]] = {}
+    groups: dict[str, tuple[str, dict[str, object], list[str], _Lines]] = {}
     for row, value in changes:
         file, digest = _file(read, layers, row)
         _digest, values, removed, lines = groups.setdefault(file, (digest, {}, [], []))
@@ -941,7 +953,7 @@ def _apply(read: Read, layers: overrides.Layers, changes: Sequence[tuple[registr
             values[row.name] = value
             written = text.one_line(f"wrote {row.name}: {json_text.dumps(value, ensure_ascii=False)}", 1000)
             lines.append([screen.seg(f"{written} in {file}", "y")])
-    said_lines: list[list] = []
+    said_lines: _Lines = []
     done: list[str] = []
     for file, (digest, values, removed, lines) in groups.items():
         try:

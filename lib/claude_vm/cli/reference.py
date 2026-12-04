@@ -47,7 +47,8 @@ HELD_TO = ", held to "
 
 def escape(text: str) -> str:
     """HTML-escape text outside code spans, so `<name>` stays text in both renderers (tools/docs.py's escape)."""
-    out, last = [], 0
+    out: list[str] = []
+    last = 0
     for m in CODE.finditer(text):
         out += [html.escape(text[last : m.start()], quote=False), m.group(0)]
         last = m.end()

@@ -166,6 +166,11 @@ FIRST_HOST = "pve"
 # Where the token's secret is given when no file is: the environment, never the command line; the most of a file of
 # it read, more than a secret is.
 SECRET_VARIABLE = "AGENT_WAREHOUSE_TOKEN_SECRET"
+NO_FILE = (
+    "--token-secret-file names no file, and the path typed is not said, in case it is the token's secret pasted in its"
+    f" place: put the secret in a file only you can read and give that file's path, or export {SECRET_VARIABLE}"
+)
+UNREADABLE = "--token-secret-file names a file that cannot be read ({why}), and the path typed is not said"
 FROM_VARIABLE = f"the token's secret in {SECRET_VARIABLE}"
 SECRET_MOST = 4096
 # Who made what init records: the administrator, by hand, from the printed script, where the secret was given; this
@@ -418,19 +423,18 @@ def _bounded(path: Path, most: int, *, links: bool = True) -> bytes:
 
 def _secret_from_file(path: Path) -> tuple[Secret, tuple[str, ...]]:
     """The token's secret in the file at path, held to its kind and wrapped at once; and a note where others can read
-    the file. Refused where it is not a file, cannot be read, or holds no secret, which is never said."""
-    said_path = plain_text(str(path))
+    the file. Refused where it is not a file, cannot be read, or holds no secret, saying neither the secret nor the
+    path, which may be the secret pasted in its place."""
     try:
         info = os.stat(path)
     except OSError:
-        raise Refused(f"--token-secret-file names {said_path}, which is not a file") from None
-    if not stat.S_ISREG(info.st_mode):
-        raise Refused(f"--token-secret-file names {said_path}, which is not a file")
+        info = None
+    if info is None or not stat.S_ISREG(info.st_mode):
+        raise Refused(NO_FILE)
     try:
         data = _bounded(path, SECRET_MOST)
     except OSError as error:
-        why = error.strerror or error
-        raise Refused(f"--token-secret-file names {said_path}, which cannot be read ({why})") from None
+        raise Refused(UNREADABLE.format(why=error.strerror or type(error).__name__)) from None
     try:
         text = data.decode("ascii") if len(data) <= SECRET_MOST else ""
     except UnicodeDecodeError:
@@ -439,10 +443,11 @@ def _secret_from_file(path: Path) -> tuple[Secret, tuple[str, ...]]:
     if not held:
         raise Refused(f"--token-secret-file is not {_rule('uuid')}")
     notes = ()
-    if stat.S_IMODE(info.st_mode) & 0o077:
+    mode = stat.S_IMODE(info.st_mode)
+    if mode & 0o077:
         notes = (
-            f"note: {said_path} can be read by others (mode {stat.S_IMODE(info.st_mode):04o}): chmod 600 it, or delete"
-            " it now that the secret is in the vault",
+            f"note: {plain_text(str(path))} can be read by others (mode {mode:04o}): chmod 600 it, or delete it now"
+            " that the secret is in the vault",
         )
     return Secret(held), notes
 
@@ -606,10 +611,9 @@ def _read(home: paths.Home, layout: hosts.Layout, typed: Given, environ: Mapping
         fleet = record.read(home)
         run = _run_values(typed.settings, known, environ)
         values = overrides.resolve(home, name, run, environ=environ)
+        key_file, key_command = overrides.vault_key(values)
     except (hosts.Refused, overrides.Refused, paths.Refused, record.Refused) as error:
         raise Refused(str(error)) from None
-    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
-    assert isinstance(key_file, str) and isinstance(key_command, (list, tuple))
     try:
         key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
     except vaultkey.NoKey as error:
@@ -1085,8 +1089,7 @@ def _sealed_in(
     wrote: list[str] = []
     key = found.key
     if key is None:
-        key_file = found.values["vault_key_file"].value
-        assert isinstance(key_file, str)
+        key_file = overrides.vault_key(found.values)[0]
         place = vaultkey.place(home, key_file, environ=environ)
         key = vaultkey.make_key(place)
         wrote.append(f"the vault's key ({_written(home, place)})")
@@ -2611,10 +2614,14 @@ async def _asked(
 
 
 def init(run: Any, **values: object) -> int:
-    """init's handler (words.py's row): the token's secret taken out of the environment first, the values held to their
-    kinds, a home that is a link refused, and the fleet's folder written, as
+    """init's handler (words.py's row): this process undumpable first (vaultkey's), then the token's secret taken out of
+    the environment, the values held to their kinds, a home that is a link refused, and the fleet's folder written, as
     its run, under the fleet's lock: at a terminal with no --no-prompt asking what is unset (attended), drawn live,
     else with nobody there. The exit status."""
+    try:
+        vaultkey.undumpable()
+    except vaultkey.Failed as error:
+        return _refused(str(error))
     # First of all: nothing started from here on holds the token's secret in its environment.
     variable = taken()
     if values.get("print_commands") is True and values.get("check") is not True:

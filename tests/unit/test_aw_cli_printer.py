@@ -9,10 +9,12 @@ here, of every verb, is taken, parsed, printed and parsed again to the same valu
 A line is the program, the verb, its words, then its options, a value after a space but where it starts with - or is
 empty. A value with a space, a quote, a leading -, each character a POSIX shell reads,
 a backslash and a trailing one, two values of free text on one line, an empty value and a name that starts with a digit
-survive the trip, through shlex, /bin/sh and bash, and a value that starts with = is quoted, which zsh would expand; a
-value a terminal would not show as it is is never printed. A line made from values no run has taken never says a value
-of --set or settings --value back, and every call of the printer, through any name or a partial, says which it is. A
-value that is off is not said; a placeholder is <name>, the name help gives it, in a form line and a masked one alike,
+survive the trip, through shlex, /bin/sh and bash, and zsh where one is on PATH, and a value that starts with = is
+quoted, which zsh would expand; a value a terminal would not show as it is is never printed, and the one check takes a
+value exactly where the printer writes a line for it. A line made from values no run has taken never says a value of
+--set or settings --value back, nor init --token-secret-file's or vault --file's, and every call of the printer, through
+any name or a partial, says which it is. A value that is off is not said; a placeholder is <name>, the name help gives
+it, in a form line and a masked one alike,
 and each placeholder given back to aw, as a word or as JSON, is refused in a sentence of aw's own. A form writes its
 placeholders last, and over the printer's whole domain, every verb with each placeholder beside the rest, a form pasted
 into /bin/sh and bash runs nothing, or words aw refuses, with no exception; a form the printer refuses is its
@@ -41,9 +43,11 @@ import itertools
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -59,7 +63,7 @@ from claude_vm.cli import help as helps
 from claude_vm.fleet import paths
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer, rules
-from claude_vm.schema.patterns import full
+from claude_vm.schema.patterns import PATTERNS, full
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import BEFORE, EXITS, LINES, PLACEHOLDER, VERBS, Line, Option, Verb, Words, placeholder
 from claude_vm.schema.words import HOST as SHARED_HOST
@@ -68,6 +72,8 @@ from claude_vm.schema.words import HOST as SHARED_HOST
 AWKWARD = '-it\'s "two" words'
 # A value a person may have pasted where it does not belong: a line made from values no run took never says it.
 TYPED = "swordfish"
+# A Proxmox token's secret, of the shape pveum prints, typed where its file is named: made up, low in entropy.
+PASTED_SECRET = "abcdef00-0000-4000-8000-000000000000"
 # A VM's name that starts with a digit, as one may.
 DIGIT_FIRST = "2nd-vm"
 MODULE = "claude_vm.schema.printer"
@@ -409,11 +415,15 @@ AWKWARD_LINES = [
 ]
 
 
+# The shells a line is read by: zsh, macOS's, where one is on PATH, without its start-up files (X24 F7).
+SHELLS = ("/bin/sh", "bash", *(("zsh",) if shutil.which("zsh") else ()))
+
+
 def _words_read(shell: str, line: str) -> list[str]:
     """The words a shell reads line into, the program among them: printf says each on a line of its own, none of them
     holding a newline, which no pattern takes."""
     ran = subprocess.run(
-        [shell, "-c", f"printf '%s\\n' {line}"],
+        [shell, *(("-f",) if shell == "zsh" else ()), "-c", f"printf '%s\\n' {line}"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -427,7 +437,7 @@ def _words_read(shell: str, line: str) -> list[str]:
 def test_a_value_any_posix_shell_reads_otherwise_survives_the_shell(verb, values, monkeypatch) -> None:
     values = {key.replace("-", "_"): value for key, value in values.items()}
     printed = _argv(verb, values)
-    for shell in ("/bin/sh", "bash"):
+    for shell in SHELLS:
         assert _words_read(shell, _line(verb, values)) == printed, shell
     _round_trip(verb, values, monkeypatch)
 
@@ -449,9 +459,75 @@ def test_a_value_a_terminal_would_not_show_as_it_is_is_never_printed(character: 
             with pytest.raises(printer.Unwritten) as refused:
                 printing(verb, values)
             assert character not in str(refused.value) and str(refused.value).startswith("error: aw"), refused.value
-    # Masked, the value is not said, so nothing is refused.
-    masked = _line("settings", {"name": "vm_note", "value": f"a{character}"}, refused=True)
-    assert masked == "aw settings vm_note --value <value>"
+    # The one check refuses it before any line, so a line from values no run took, masked, is refused too.
+    assert checks.check("settings", {"name": "vm_note", "value": f"a{character}"}) is not None
+    with pytest.raises(printer.Unwritten) as refused:
+        _line("settings", {"name": "vm_note", "value": f"a{character}"}, refused=True)
+    assert character not in str(refused.value)
+
+
+# X24's spread of values (its proto/probe.py), each tried in every option and every verb's words.
+SPREAD = [
+    *("", "a", "alpha,beta", "-lead", "--", "-", "two words", "/path with spaces/key", "~/dir with space/x", "-/x y"),
+    *("caf\u00e9", "\u65e5\u672c\u8a9e", "na\u00efve-vm", "e\u0301", "\U0001f642", "\u00a0nbsp"),
+    *("a'b", 'a"b', 'it\'s "two" words', "a\nb", "a\tb", "a\rb", "=x", "$(id)", "`id`", "a;b", "a\\", "~", "x" * 300),
+    *("\x85", "\u202e", "\u2028", "\ufeff", "\udce9", "<name>", "<value>"),
+]
+
+
+def _own(item: Option | Words) -> list[str]:
+    """A slot's own examples: its pattern's, and its own."""
+    return [*PATTERNS[item.pattern].examples, *([item.example] if item.example else [])] if item.pattern else []
+
+
+def _tried(item: Option | Words) -> list[str]:
+    """What a slot is given: its own examples, then SPREAD."""
+    return list(dict.fromkeys([*_own(item), *SPREAD]))
+
+
+def _slots(verb: Verb) -> list[tuple[Option | Words, Callable[[str], dict[str, object]]]]:
+    """verb's slots, each with what makes its values of one word: every option that takes a value, --set's as its whole
+    word and as a setting's value, and the verb's words, but words it refuses whole."""
+    slots: list[tuple[Option | Words, Callable[[str], dict[str, object]]]] = []
+    for option in checks.options_of(verb):
+        if option.kind == "value":
+            slots.append((option, lambda value, field=option.field: {field: value}))
+        elif option.kind == "repeatable":
+            slots.append((option, lambda value, field=option.field: {field: [value]}))
+            slots.append((option, lambda value, field=option.field: {field: [f"vm_note={value}"]}))
+    words = verb.words
+    if words is not None and not words.refused:
+        slots.append((words, lambda value: {words.field: [value] if words.plural else value}))
+    return slots
+
+
+def _spread(verb: Verb) -> list[dict[str, object]]:
+    """verb's values, each slot alone given what _tried gives it."""
+    return [given(value) for item, given in _slots(verb) for value in _tried(item)]
+
+
+@pytest.mark.parametrize("verb", list(VERBS.values()), ids=list(VERBS))
+def test_the_check_takes_a_value_exactly_where_the_printer_writes_a_line_for_it(verb: Verb, monkeypatch) -> None:
+    """X24 F3: the parser takes no value that no line can say, so the round trip is total over what the check takes;
+    and the check itself refuses each slot's own example it takes with an unshown character added, since the printer's
+    refusal of one is the check's and no witness of it (review/code/H39.md 3)."""
+    taken = 0
+    for values in _spread(verb):
+        held = checks.formed(verb.name, values)
+        try:
+            _argv(verb.name, values)
+        except printer.Unwritten as unwritten:
+            assert held is not None, (verb.name, values, str(unwritten))
+            continue
+        assert held is None, (verb.name, values, held)
+        _round_trip(verb.name, values, monkeypatch)
+        taken += 1
+    assert taken or not _spread(verb), verb.name
+    for item, given in _slots(verb):
+        examples = [example for example in _own(item) if checks.formed(verb.name, given(example)) is None]
+        assert examples or not _own(item), (verb.name, item)
+        for example, character in itertools.product(examples, ("\u202e", "\x85")):
+            assert checks.formed(verb.name, given(example + character)) is not None, (verb.name, item, example)
 
 
 # ---------------------------------------------------------------- what is never printed ----
@@ -464,12 +540,19 @@ def test_a_line_from_values_no_run_took_never_says_a_value_of_free_text_back() -
     cases = [("settings", {"name": "github_user", "value": TYPED}, "value")]
     settings = [f"github_user={TYPED}", "vm_cores=4"]
     cases += [(name, {"set": settings}, "set") for name, field in SECRET_TEXT if field == "set"]
+    # A token's secret, a UUID, pasted where a secret's file is named (X24 F1): said by neither line of a refused run.
+    cases += [
+        ("init", {"token_secret_file": PASTED_SECRET, "address": "pve.example"}, "token_secret_file"),
+        ("vault", {"name": "github_token", "file": PASTED_SECRET}, "file"),
+    ]
     for verb, values, field in cases:
         [option] = [option for option in VERBS[verb].options if option.field == field]
-        assert TYPED in _line(verb, values)
+        typed = PASTED_SECRET if field in ("token_secret_file", "file") else TYPED
+        assert typed in _line(verb, values)
         masked = _line(verb, values, refused=True)
-        assert TYPED not in masked and TYPED not in " ".join(_argv(verb, values, refused=True)), masked
-        assert f"--{field} {placeholder(option)}" in masked and "vm_cores=4" not in masked, masked
+        assert typed not in masked and typed not in " ".join(_argv(verb, values, refused=True)), masked
+        assert f"{checks.spelled(option)} {placeholder(option)}" in masked and "vm_cores=4" not in masked, masked
+    assert _line("init", cases[-2][1], refused=True) == "aw init --address pve.example --token-secret-file <file>"
     # Only the free text: the rest of the line is said as it was given.
     told = _line("settings", {"name": "github_user", "value": TYPED, "host": "lab2"}, refused=True)
     assert told == "aw settings github_user --host lab2 --value <value>"
@@ -702,8 +785,9 @@ def test_a_placeholder_given_back_is_refused_as_a_word_and_as_json(verb, words, 
 
 def test_only_the_values_of_free_text_would_pass_their_own_pattern_as_a_placeholder() -> None:
     # Which is why the check refuses a placeholder before the pattern (review/code/OWNER-9.md 1, "What it gives"):
-    # settings --value and mcp --browser take one as text; every other placeholder its pattern refuses too. The words
-    # of init and mcp, which their rules refuse whatever they are, are not given back here.
+    # settings --value and mcp --browser take one as text, and so do init --token-secret-file and vault --file, which
+    # take what a path takes (X24 F5); every other placeholder its pattern refuses too. The words of init and mcp, which
+    # their rules refuse whatever they are, are not given back here.
     passing = []
     for verb, words, values, _ in GIVEN_BACK:
         row = VERBS.get(verb)
@@ -712,7 +796,12 @@ def test_only_the_values_of_free_text_would_pass_their_own_pattern_as_a_placehol
         held = [item for item in (*row.options, *([row.words] if row.words else [])) if item.field in values]
         if all(item.pattern is None or full(item.pattern, words[-1]) for item in held):
             passing.append(" ".join(words))
-    assert sorted(passing) == ["mcp --browser <browser>", "settings --value <value>"]
+    assert sorted(passing) == [
+        "init --token-secret-file <file>",
+        "mcp --browser <browser>",
+        "settings --value <value>",
+        "vault --file <file>",
+    ]
 
 
 def test_a_masked_line_and_a_form_line_each_print_a_placeholder() -> None:

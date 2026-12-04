@@ -66,7 +66,7 @@ import os
 import re
 import stat
 import time
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -174,7 +174,7 @@ def _state_of(job: jobs.Job) -> Path:
     return job.folder.parent.parent
 
 
-def _folder(state: str | os.PathLike) -> Path:
+def _folder(state: str | os.PathLike[str]) -> Path:
     """The state folder's locks/, made as every folder of the fleet's is (fleet/files.py's folder): at DIR_MODE where
     it is missing, and refused where a link stands in its place."""
     return files.folder(Path(state) / paths.LOCKS)
@@ -202,7 +202,7 @@ def _try(held: int, how: int) -> bool:
     return True
 
 
-def _write(held: int, record: dict) -> None:
+def _write(held: int, record: Mapping[str, object]) -> None:
     """The holder's record: one line at offset 0, never truncated, so that a reader that takes the first line never
     reads what a longer record before it left after it."""
     line = (json.dumps(record, sort_keys=True) + "\n").encode()
@@ -211,7 +211,7 @@ def _write(held: int, record: dict) -> None:
         written += os.pwrite(held, line[written:], written)
 
 
-def _record(path: Path) -> dict:
+def _record(path: Path) -> dict[str, object]:
     """The first line of a lock file, as its holder wrote it; {} where it cannot be read or is no record."""
     try:
         reading = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -249,7 +249,7 @@ def _when(started: float) -> str:
     return f"{time.strftime('%a %b', moment)} {moment.tm_mday} {time.strftime('%H:%M:%S %Y', moment)} UTC"
 
 
-def _running(state: Path, name: str, record: dict) -> tuple[str, str, str] | None:
+def _running(state: Path, name: str, record: Mapping[str, object]) -> tuple[str, str, str] | None:
     """The job a lock's record names, its command and its start as a sentence says it, where that job still runs by its
     own lock and its record names the lock; None for anything else: no job, one that is starting or ending, a record
     that vanished while it was read, or a start that is no time a clock can say. An error reading the job, its folder
@@ -378,7 +378,7 @@ def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: 
 
 
 @contextlib.contextmanager
-def exclusive(state: str | os.PathLike, command: str) -> Iterator[None]:
+def exclusive(state: str | os.PathLike[str], command: str) -> Iterator[None]:
     """The fleet's lock, exclusively, for one write of a verb that is no run (host <name>, vault --rotate): command, as
     typed, written as the holder's record (no job, no pid) for a person who reads the file, and the lock let go at the
     block's end. Held where any run, or another such write, holds the fleet's lock."""
@@ -398,7 +398,7 @@ def exclusive(state: str | os.PathLike, command: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def releases(folder: str | os.PathLike) -> Iterator[bool]:
+def releases(folder: str | os.PathLike[str]) -> Iterator[bool]:
     """The lock of the installed program's releases, folder's RELEASES_LOCK, which are the computer's and no fleet's
     (cli/install.py), a folder that is there: taken exclusively without waiting, True, or False where another holds
     it; let go at the block's end, and never handed to a child."""
@@ -411,7 +411,7 @@ def releases(folder: str | os.PathLike) -> Iterator[bool]:
         os.close(held)
 
 
-def changing_run_lives(state: str | os.PathLike) -> bool:
+def changing_run_lives(state: str | os.PathLike[str]) -> bool:
     """Whether any run holds the fleet's lock, or an exclusive write does: an exclusive lock tried without waiting is
     refused, and let go at once where it is taken. A run whose kind is none (deploy --check) holds none, and is not
     seen."""

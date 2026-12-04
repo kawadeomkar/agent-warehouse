@@ -121,7 +121,8 @@ NOT_SECRETS = {
 # The options whose value is free text, in which a person may type a secret, each by its verb and the name the handler
 # receives it by, and the rule that holds it: the run layer types the value and refuses a secret's name or value there,
 # never saying it back (D5's --set, built; D10's settings --value, when it is built), and the printer of a command never
-# prints one a person typed in a refused run (H9).
+# prints one a person typed in a refused run (H9); and the two that name a secret's file, where the secret itself may be
+# pasted by mistake (X24 F1).
 SECRET_TEXT = {
     **{
         (verb, "set"): "the run layer refuses a secret's name or value for one run, and never says it back (D5)"
@@ -129,13 +130,16 @@ SECRET_TEXT = {
     },
     ("settings", "value"): "settings --value is to refuse a secret's name or value, and never say it back, as today"
     " (D10)",
+    ("init", "token_secret_file"): "init's refusal of a path in the secret's shape that names no file never says it"
+    " (H39)",
+    ("vault", "file"): "vault never says the path --file names (fleet/vault_verb.py)",
 }
 # The other options whose value is free text, and what it is: a thing named, never a secret.
 NAMED_TEXT = {
     ("mcp", "browser"): "the program that opens the sign-in pages",
 }
 # Patterns that take a line of any text.
-FREE_PATTERNS = {"text", "assignment"}
+FREE_PATTERNS = {"text", "assignment", "secret_file"}
 # What a value's name is, as its placeholder writes it in angle brackets: lower-case words joined by -, two of them
 # joined by = for --set's <name>=<value> (the owner's ruling of 2026-11-22, review/code/OWNER-9.md 1).
 METAVAR = re.compile(r"[a-z]+(-[a-z]+)*(=[a-z]+(-[a-z]+)*)?")
@@ -617,10 +621,11 @@ def test_fate_reads_one_tool_s_fate_where_two_tools_run_a_verb() -> None:
     assert fate(PROPERTY, "deploy") == PROPERTY
 
 
-def test_no_option_takes_a_secret_as_its_value_but_the_two_of_free_text() -> None:
+def test_no_option_takes_a_secret_as_its_value_but_those_of_free_text() -> None:
     # A secret reaches a verb from a file it names or from the terminal, hidden, never on the command line: so nothing
-    # the printer of a command writes from the table need be masked, but the two values of free text a person may type
-    # one into, --set and settings --value, which the run layer refuses and never says back.
+    # the printer of a command writes from the table need be masked, but the values of free text a person may type one
+    # into, --set and settings --value, which the run layer refuses and never says back, and a secret's file, where the
+    # secret itself may be pasted.
     speaks = re.compile(r"secret|password|passphrase|key|token")
     fields = {option.field for verb in VERBS.values() for option in verb.options + BEFORE if option.kind != "flag"}
     for field in fields:

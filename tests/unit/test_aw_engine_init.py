@@ -79,6 +79,7 @@ import errno
 import json
 import os
 import re
+import resource
 import select
 import shlex
 import shutil
@@ -89,6 +90,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -144,6 +146,36 @@ HOST_SETTINGS = "fleet/hosts/pve/settings.yml"
 EVERY = ("--storage", "local-lvm", "--bridge", "vmbr0", "--github-user", "octocat", "--tailscale", "off")
 # A secret the fake did not make: low in entropy, so that gitleaks takes it for no key.
 OTHER = "00000000-0000-4000-8000-000000000000"
+# A token's secret typed where its file is named, of the shape pveum prints, low in entropy as OTHER is.
+PASTED_SECRET = "abcdef00-0000-4000-8000-000000000000"
+# The token's secret as it is pasted where its file is named (X24 F1, review/code/H39.md 1): bare, in capitals, padded,
+# in Proxmox's API header, after the token's full ID, and with a quote, a comma, a label or a full stop.
+PASTED_FORMS = (
+    PASTED_SECRET,
+    PASTED_SECRET.upper(),
+    f" {PASTED_SECRET} ",
+    f"PVEAPIToken=ansible@pve!automation={PASTED_SECRET}",
+    f"ansible@pve!automation={PASTED_SECRET.upper()}",
+    f"{PASTED_SECRET},",
+    f"'{PASTED_SECRET}'",
+    f"secret: {PASTED_SECRET}",
+    f"{PASTED_SECRET}.",
+)
+# The secret a little off, which no test of its shape finds (review/code/H39b.md 1): its hyphens as dashes, a space or
+# a no-break space inside, spaces for its hyphens or none, a character cut or mistyped, other digits, a mark inside.
+NEAR_FORMS = (
+    *(PASTED_SECRET.replace("-", dash) for dash in ("\u2010", "\u2011", "\u2013", "\u2212")),
+    f"{PASTED_SECRET[:12]} {PASTED_SECRET[12:]}",
+    f"{PASTED_SECRET[:12]}\u00a0{PASTED_SECRET[12:]}",
+    PASTED_SECRET.replace("-", " "),
+    PASTED_SECRET.replace("-", ""),
+    PASTED_SECRET[:-1],
+    PASTED_SECRET[1:],
+    PASTED_SECRET.replace("0", "O", 1),
+    "".join(chr(ord(each) + 0xFEE0) for each in PASTED_SECRET),
+    PASTED_SECRET.replace("0", "\u0660"),
+    *(f"{PASTED_SECRET[:4]}{mark}{PASTED_SECRET[4:]}" for mark in ("\u0301", "\u034f", "\u3164")),
+)
 # What init may record as made: the engine's own default names, by what each is, and nothing for a name the person
 # gave (card E19, the owner's answer of 2026-11-23 on review 28's E4.md 4); and of what the offer made (card E7, review
 # 55), a role of E1's three (engine/access.py's), and a grant of one of them to the engine's user or its token, on a
@@ -154,9 +186,10 @@ OWN_POOL, OWN_USER, OWN_TOKEN = "dev-vms", "ops@pve", "tools"
 # A recording ssh, for a run's PATH: each call's words and whole environment, a JSON line of calls.jsonl beside it; then
 # refused as the refusing ssh refuses an address no machine has.
 RECORDER = r"""
-import json, os, sys
+import json, os, resource, sys
+core = list(resource.getrlimit(resource.RLIMIT_CORE))
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.jsonl"), "a") as out:
-    out.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}) + "\n")
+    out.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ), "core": core}) + "\n")
 sys.stderr.write("ssh: connect to host port 22: No route to host\n")
 sys.exit(255)
 """
@@ -227,11 +260,11 @@ def _home() -> paths.Home:
 DRIVES = "aw drives the fleet in "
 
 
-def _init(fake: Fake, *words: str, env: dict | None = None, ssh: Path | None = None):
-    """aw init run as a person runs it, with nobody there, from the short home, the fake's refusing ssh first on PATH
-    (or ssh, a folder of the test's own): its standard error without the dispatch's line that names the fleet's
+def _init(fake: Fake, *words: str, env: dict | None = None, ssh: Path | None = None, cwd: Path | None = None):
+    """aw init run as a person runs it, with nobody there, from the short home (or cwd), the fake's refusing ssh first
+    on PATH (or ssh, a folder of the test's own): its standard error without the dispatch's line that names the fleet's
     home."""
-    ran = run_aw("init", *words, home=_home().root, env=env, first_on_path=(ssh or fake.ssh,))
+    ran = run_aw("init", *words, home=_home().root, env=env, cwd=cwd, first_on_path=(ssh or fake.ssh,))
     ran.stderr = "".join(line for line in ran.stderr.splitlines(keepends=True) if not line.startswith(DRIVES))
     _only_the_engine_s_names()
     return ran
@@ -526,6 +559,42 @@ def test_the_secret_from_the_variable_is_in_no_child_s_environment_root_ssh_s_am
     _sealed(fake.secret)
 
 
+def test_a_new_fleet_s_init_holds_the_secret_in_a_process_kept_from_a_core_before_any_key_is_made(fake) -> None:
+    """A new fleet's init is undumpable from its start, long before its writes make the key: a run refused at root
+    SSH, which never makes one, holding the token's secret from the variable, starts its child with the core limit
+    none, hard included, which a child inherits from its parent's (vaultkey.undumpable), whatever the limit init was
+    started with."""
+    if resource.getrlimit(resource.RLIMIT_CORE)[1] == 0:
+        pytest.skip("this machine's hard core limit is 0, so a run's limit of none shows nothing")
+    mark_pool(fake.base, record.new_id())
+    with_port(fake.port)
+    recorder = _recording_ssh(_home().root.parent / "recording")
+    refused = _init(fake, "--no-prompt", env={engine_init.SECRET_VARIABLE: fake.secret}, ssh=recorder)
+    assert refused.returncode == 1 and "root SSH to 127.0.0.1 did not answer" in refused.stderr, refused
+    assert not os.path.lexists(paths.key_file(_home()))
+    calls = _json_lines(recorder / "calls.jsonl")
+    assert calls and [call["core"] for call in calls] == [[0, 0]] * len(calls), calls
+
+
+def test_init_is_undumpable_before_it_takes_the_secret_and_refused_where_it_cannot_be(monkeypatch, capsys) -> None:
+    """init's handler calls vaultkey.undumpable first of all, while the token's secret is still in the variable, before
+    the variable is taken or a file read; where this process cannot be kept from a core, init is refused in
+    vaultkey's sentence and nothing is read."""
+    seen: list[str | None] = []
+
+    def no_core() -> None:
+        seen.append(os.environ.get(engine_init.SECRET_VARIABLE))
+        raise vaultkey.Failed(vaultkey.NO_CORE.format(why="a test's own"))
+
+    secret = "11111111-1111-4111-8111-111111111111"
+    monkeypatch.setenv(engine_init.SECRET_VARIABLE, secret)
+    monkeypatch.setattr(vaultkey, "undumpable", no_core)
+    status = engine_init.init(types.SimpleNamespace(set=()), no_prompt=True)
+    assert (status, seen) == (EXITS["refused"], [secret])
+    assert capsys.readouterr().err == vaultkey.NO_CORE.format(why="a test's own") + "\n"
+    assert os.environ[engine_init.SECRET_VARIABLE] == secret
+
+
 def test_the_secret_given_two_ways_or_not_as_a_secret_is_refused_unsaid_and_nothing_is_made(
     fake, secret_file, tmp_path
 ) -> None:
@@ -543,10 +612,40 @@ def test_the_secret_given_two_ways_or_not_as_a_secret_is_refused_unsaid_and_noth
     )
     variable = _init(fake, *_given(fake), env={engine_init.SECRET_VARIABLE: "not-a-secret"})
     assert variable.returncode == 1 and "not-a-secret" not in variable.stderr
+    not_a_file = f"error: {engine_init.NO_FILE}\n"
     folder = _init(fake, *_given(fake, secret=tmp_path))
-    not_a_file = f"error: --token-secret-file names {tmp_path}, which is not a file\n"
     assert (folder.returncode, folder.stderr) == (1, not_a_file)
+    assert str(tmp_path) not in folder.stdout + folder.stderr
+    for typed in (*PASTED_FORMS, *NEAR_FORMS, "secrets/tokn.txt"):
+        ran = _init(fake, *_given(fake), "--token-secret-file", typed)
+        assert (ran.returncode, ran.stderr) == (1, not_a_file), (typed, ran)
+        assert typed.strip() not in ran.stdout + ran.stderr, (typed, ran)
+        assert PASTED_SECRET not in (ran.stdout + ran.stderr).lower(), (typed, ran)
+    named = tmp_path / "named"
+    named.mkdir()
+    for pasted in PASTED_FORMS:
+        (named / pasted).write_text("not-a-secret-of-the-fake-made-for-a-test\n")
+        ran = _init(fake, *_given(fake), "--token-secret-file", pasted, cwd=named)
+        assert ran.returncode == 1 and ran.stderr.startswith("error: --token-secret-file is not the 36-character"), (
+            pasted,
+            ran,
+        )
     # None of them made a job, a folder or a file: each was refused before the run.
+    assert _untouched()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file of mode 000")
+def test_a_secret_file_that_cannot_be_read_is_refused_without_its_path(fake, tmp_path) -> None:
+    """review/code/H39b.md 2: a file that is there but cannot be read is refused, and the path typed is not said, as no
+    refusal of --token-secret-file says it: what was typed may be the secret pasted, a file of that name made by
+    mistake."""
+    unread = tmp_path / PASTED_SECRET
+    unread.write_text("not-a-secret-of-the-fake-made-for-a-test\n")
+    unread.chmod(0)
+    ran = _init(fake, *_given(fake), "--token-secret-file", PASTED_SECRET, cwd=tmp_path)
+    said = engine_init.UNREADABLE.format(why=os.strerror(errno.EACCES))
+    assert (ran.returncode, ran.stderr) == (1, f"error: {said}\n"), ran
+    assert PASTED_SECRET not in ran.stdout + ran.stderr and str(tmp_path) not in ran.stdout + ran.stderr, ran
     assert _untouched()
 
 
@@ -1760,6 +1859,19 @@ def test_the_host_s_address_and_its_token_are_asked_first_and_a_host_nothing_ans
     assert _files() == files
 
 
+def test_a_host_with_no_files_yet_that_nothing_answers_is_refused_naming_the_address_given(fake, secret_file) -> None:
+    """X48's X1: before init has written a host's files, its refusal asked for the address to be checked in
+    fleet/hosts/pve/host.yml, which it never wrote. It names the address given, and writes nothing."""
+    files = _files()
+    ran = _init(fake, "--no-prompt", "--address", "127.0.0.1", "--token-secret-file", str(secret_file))
+    assert ran.returncode == 1, ran
+    [refused] = [line for line in ran.stderr.splitlines() if line.startswith("error: ")]
+    assert refused.startswith("error: https://127.0.0.1:8006 presented no certificate to read ("), refused
+    assert refused.endswith("Check the address given, 127.0.0.1, and that the host is up"), refused
+    assert HOST_FILE not in ran.stdout + ran.stderr
+    assert _files() == files
+
+
 def test_init_in_the_background_of_its_terminal_is_a_run_with_nobody_there_and_ends(fake) -> None:
     # Review 54, E5.md 2: aw init & at a terminal. Standard input is a terminal whose foreground the run is not, which
     # runs/ask.py's terminal() takes for nobody to ask, and init decides by it too: E4's run, its words unchanged,
@@ -2204,6 +2316,30 @@ def test_a_vault_that_cannot_be_written_has_the_token_the_run_made_deleted_again
     vault = sealed.path(_home())
     assert not vault.exists() or "token@pve" not in _opened()
     _nothing_of(fake.secret, tmp_path, person, pve_host, sentence)
+
+
+def test_a_key_setting_of_another_type_than_its_row_s_is_init_s_refusal_before_the_vault_is_opened(
+    fake, pve_host, job, monkeypatch
+) -> None:
+    """Review 199, 2: init reads the two settings it hands vaultkey.open through overrides.vault_key inside the try that
+    says overrides' refusals as its own, so a mistyped one is init's Refused in the reader's sentence, before any vault
+    is opened or anything written. No file or --set reaches it (resolve refuses first): resolve is made to give one."""
+    with_port(fake.port)
+    resolve = overrides.resolve
+
+    def mistyped(*args, **kwargs):
+        values = resolve(*args, **kwargs)
+        return {**values, "vault_key_command": dataclasses.replace(values["vault_key_command"], value=["a", 1])}
+
+    monkeypatch.setattr(overrides, "resolve", mistyped)
+    monkeypatch.setattr(vaultkey, "open", lambda *args, **kwargs: pytest.fail("the vault was opened"))
+    before = _files()
+    person = _Person({SET_UP: engine_init.YES})
+    with pytest.raises(engine_init.Refused) as stopped:
+        _offered(fake, person, job, pve_host)
+    assert stopped.value.sentence == "error: vault_key_file takes a path and vault_key_command a list of words"
+    assert person.asked == []
+    assert _files() == before
 
 
 @pytest.mark.parametrize("where", ["host", "computer"])

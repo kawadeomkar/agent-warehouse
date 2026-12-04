@@ -13,9 +13,10 @@ keyword arguments, and returns the exit status it returns. Before that, in this 
 - A verb whose row has no handler yet says it is not built, the card that builds it, and, where today's justfile has a
   recipe of that name, the just command that does its work until the cutover (K14 takes that clause out at the flip).
 - A verb whose run is a job (the row's `changes`) is refused where the fleet's files do not exist, naming aw init, but
-  for the two that come before any fleet, init and install; and says on standard error which fleet it drives where
-  that is not the checkout's own or the installed program's, as fleet/paths.py's variable or a fleet_home line chose,
-  but in a detached run, whose starter said it.
+  for the two that come before any fleet, init and install; and it, and a run of a verb that is no job but writes the
+  fleet's files or a job's (words.py's `writes`: settings, vault, host and cancel), says on standard error which fleet
+  it drives where fleet/paths.py's variable or a fleet_home line chose one that is not the checkout's own or the
+  installed program's (paths.own), but in a detached run, whose starter said it.
 
 Then a run --detach asks for is started detached, the same program in a session of its own (runs/detached.py's
 start), which this process waits for only until it says it is under way, and the handler is never called here; and in
@@ -42,7 +43,7 @@ from claude_vm.cli.before import RunWords
 from claude_vm.cli.parse import Refused
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS, Verb
+from claude_vm.schema.words import EXITS, Verb, writes
 
 # Today's justfile's recipes a person runs (tests/unit/test_aw_cli_parse.py holds them to a list of its own): a verb not
 # built yet names just <verb> only where one of these is its name. K14 takes it out at the flip.
@@ -96,19 +97,19 @@ _STARTED_FROM: str | None = None
 
 
 def _fleet(program_root: Path, verb: Verb, environ: Mapping[str, str], err: TextIO, *, say: bool = True) -> None:
-    """Refuse a changing verb with no fleet to drive; say which fleet it drives where that is not the default, unless
-    told not to."""
+    """Refuse a job's verb with no fleet to drive; say which fleet a job or a write drives where the variable or a
+    pointer chose one that is not the program's own home (paths.own), unless told not to."""
     from claude_vm.fleet import paths
 
     try:
         home = paths.home(program_root, environ)
     except paths.Refused as refused:
         raise Refused(f"error: {refused}") from None
-    if verb.name not in BEFORE_A_FLEET and not paths.fleet_dir(home).is_dir():
+    if verb.changes and verb.name not in BEFORE_A_FLEET and not paths.fleet_dir(home).is_dir():
         raise Refused(f"error: {paths.fleet_dir(home)} missing. Run: {printer.line('init', {}, refused=False)}")
     if not say:
         return
-    if home.how == "variable":
+    if home.how == "variable" and not paths.own(home, program_root, environ):
         print(f"aw drives the fleet in {home.root}, which {paths.VARIABLE} names", file=err)
     elif home.pointer is not None:
         print(f"aw drives the fleet in {home.root}, which fleet_home in {home.pointer} names", file=err)
@@ -141,7 +142,7 @@ def dispatch(
         raise Refused(f"error: the Python environment {sys.prefix} lacks {lacks}, which uv.lock pins: run {install}")
     if verb.handler is None:
         raise Refused(not_built(verb))
-    if verb.changes:
+    if verb.changes or writes(verb.name, values):
         _fleet(program_root, verb, env, err or sys.stderr, say=not run.detached_run)
     if run.detach and not run.detached_run:
         from claude_vm.runs import detached

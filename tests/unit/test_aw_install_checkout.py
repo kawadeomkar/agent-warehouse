@@ -566,6 +566,38 @@ def test_a_relative_data_home_names_the_checkout_s_environment_never_the_working
     assert not mark.exists() and _uv_runs(tmp_path) == [] and result.stderr == ""
 
 
+def test_a_moved_data_home_names_both_folders_before_another_environment_is_made(home, tmp_path) -> None:
+    """X48's F13: with XDG_DATA_HOME moved, the launcher made a second whole environment for the checkout, saying only
+    that it had none. Where the folder XDG_DATA_HOME unset gives has one, it names both, in one sentence, first; where
+    neither has one, it says what it said before."""
+    checkout = _checkout(tmp_path, "moved", program="stand-in")
+    kept = _managed(home, checkout)
+    relative = Path("share") / kept.relative_to(environment(home)["XDG_DATA_HOME"])
+    env = {"PYTHON": "", **_uv(tmp_path), **NO_GIT_CONFIG}
+    no_virtualenv = (_no_virtualenv(tmp_path),)
+    result = run_launcher(
+        "status", home=home, launcher=checkout / "aw", env=env, first_on_path=no_virtualenv, data_home="share"
+    )
+    # The stand-in uv makes no environment, so the run then stops: what it said first is the case.
+    assert result.returncode == 1, result.stderr
+    said = (
+        f"This checkout's own Python environment is in {kept}, but XDG_DATA_HOME names another folder for it,"
+        f" {checkout / relative}, which has none yet: one is made there first, from uv.lock, as {_program(checkout)}"
+        " install makes it; leave XDG_DATA_HOME unset to run the one it has."
+    )
+    assert result.stderr.splitlines()[0] == said, result.stderr
+    assert [run[0] for run in _uv_runs(tmp_path)] == ["sync"]
+    # With no environment where XDG_DATA_HOME unset puts it either, the sentence is the one it was.
+    shutil.rmtree(kept)
+    result = run_launcher(
+        "status", home=home, launcher=checkout / "aw", env=env, first_on_path=no_virtualenv, data_home="share"
+    )
+    assert result.stderr.splitlines()[0] == (
+        f"This checkout has no Python environment yet: it is made first, from uv.lock, as {_program(checkout)} install"
+        " makes it."
+    ), result.stderr
+
+
 def test_a_copy_of_the_launcher_outside_its_checkout_says_so_in_one_sentence(home, tmp_path) -> None:
     folder = tmp_path / "bin"
     folder.mkdir()

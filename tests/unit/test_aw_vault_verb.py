@@ -3,14 +3,16 @@
 
 Every fleet is two hosts, lab current and lab2, each with its token in the vault, and a made-up GitHub token beside
 them, all in the test's own folder (AGENT_WAREHOUSE_HOME). The editor is a stand-in the test scripts (VISUAL), run at a
-pseudo-terminal opened through harness._at_a_pseudo_terminal, with the temporary folder (TMPDIR) the test's own: the
-cases of experiment 46 (a save with no change writes nothing; a removed line; an unknown name; a document that does
-not parse; what is on disk after the editor is killed, and after the command is; no terminal), and --host, which shows
+pseudo-terminal opened through harness._at_a_pseudo_terminal, with the temporary folder (TMPDIR) and the runtime folder
+(XDG_RUNTIME_DIR, the kit's runtime) the test's own: the cases of experiment 46 (a save with no change writes nothing;
+a removed line; an unknown name; a document that does not parse; what is on disk after the editor is killed, and after
+the command is; no terminal), and --host, which shows
 that host's token and no other name. A value is put typed hidden at the terminal, never echoed, or from --file, whose
 file open to other accounts is said. The invariant: the plaintext is in no file but the editor's document, at 0600 in a
 folder of its own, while the editor runs (the stand-in lists every file under the home and the temporary folder and
-reads each for the made-up secrets), and in none once the command has ended, however it ended. No refusal says a value,
-and no tool of the agents' server runs vault.
+reads each for the made-up secrets), and in none once the command has ended, however it ended: a SIGKILL of aw
+included, through the guard it starts, and a Ctrl-\\ at its own questions, which is a Ctrl-C there; a process that
+opened the vault dumps no core. No refusal says a value, and no tool of the agents' server runs vault.
 """
 
 from __future__ import annotations
@@ -18,15 +20,18 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import resource
 import shlex
 import signal
+import subprocess
 import sys
 import textwrap
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from aw_kit import aw_at_a_terminal, run_aw
+from aw_kit import aw_at_a_terminal, environment, nested_aw, run_aw, runtime, shm
 from fleet_fixture import pinned
 from harness import REPO
 from pyrage import x25519
@@ -83,6 +88,8 @@ STAND_IN = textwrap.dedent(
         assert not old or old in text, old
         text = new + text if not old else text.replace(old, new, 1)
     path.write_text(text, encoding="utf-8")
+    if step.get("decoy"):
+        os.mkdir(step["decoy"], 0o700)
     if step.get("run"):
         import subprocess
         subprocess.run(step["run"], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
@@ -149,7 +156,8 @@ def _holding(*roots: Path) -> list[str]:
 def _editor(tmp_path: Path, home: Path, *steps: dict) -> tuple[dict[str, str], Path]:
     """The environment of a run whose editor is the stand-in, outside the home and the temporary folder it scans, each
     run of it a step: what it is to look for in the document (has), its edits, (old, new) with old "" putting new first,
-    and then: kill (SIGKILL itself), wait (say OPEN and wait to be ended) or exit with exit's status."""
+    a folder it makes at 0700 (decoy), a program it runs (run), and then: kill (SIGKILL itself), wait (say OPEN and wait
+    to be ended) or exit with exit's status."""
     own = tmp_path / "editor"
     own.mkdir()
     (own / "plan.json").write_text(json.dumps(list(steps)))
@@ -159,7 +167,7 @@ def _editor(tmp_path: Path, home: Path, *steps: dict) -> tuple[dict[str, str], P
         "-I",
         str(own / "stand_in.txt"),
         str(own / "plan.json"),
-        json.dumps([str(home), str(_tmp(tmp_path))]),
+        json.dumps([str(home), str(_tmp(tmp_path)), str(runtime(home))]),
         json.dumps(SECRETS),
     ]
     return {"VISUAL": shlex.join(words), "TMPDIR": str(_tmp(tmp_path))}, own
@@ -187,12 +195,19 @@ def _at(home: Path, env: dict, *words: str, act: Callable | None = None) -> tupl
 
 
 def _nothing_left(home: Path, tmp_path: Path) -> None:
-    """No file holds a made-up secret, and the temporary folder holds nothing of the editor's document."""
-    assert _holding(home, _tmp(tmp_path)) == []
+    """No file holds a made-up secret, and neither the temporary folder nor the runtime folder holds anything of the
+    editor's document."""
+    assert _holding(home, _tmp(tmp_path), runtime(home)) == []
     assert sorted(each.name for each in _tmp(tmp_path).iterdir()) == []
+    assert sorted(each.name for each in runtime(home).iterdir()) == []
 
 
 # ------------------------------------------------------------------------------------------------ the list ----
+
+
+def _drives(home: Path) -> str:
+    """The line a write says first, before its handler: the fleet AGENT_WAREHOUSE_HOME names, the kit's (X48's B)."""
+    return f"aw drives the fleet in {home}, which {paths.VARIABLE} names\n"
 
 
 def test_list_says_each_name_set_or_not_set_and_never_a_value(home, tmp_path) -> None:
@@ -206,6 +221,8 @@ def test_list_says_each_name_set_or_not_set_and_never_a_value(home, tmp_path) ->
     assert not [each for each in where.root.rglob("*") if each.is_file() and _public(key).encode() in each.read_bytes()]
     one = run_aw("vault", "--list", "--host", "lab2", home=home)
     assert (one.returncode, one.stdout) == (EXITS["done"], "token  set for the host lab2\n"), one.stderr
+    # A read says no fleet's line.
+    assert "aw drives the fleet in " not in ran.stderr + one.stderr
 
 
 def test_a_fleet_with_no_vault_names_aw_init_with_the_host_s_flag(home) -> None:
@@ -213,7 +230,7 @@ def test_a_fleet_with_no_vault_names_aw_init_with_the_host_s_flag(home) -> None:
     vault = sealed.path(paths.home(REPO))
     assert (ran.returncode, ran.stderr) == (EXITS["refused"], f"error: {vault} missing. Run: aw init\n")
     ran = run_aw("vault", "token", "--host", "lab2", "--remove", home=home)
-    assert ran.stderr == f"error: {vault} missing. Run: aw init --host lab2\n"
+    assert ran.stderr == _drives(home) + f"error: {vault} missing. Run: aw init --host lab2\n"
 
 
 # ------------------------------------------------------------------------------------ one put, one removal ----
@@ -262,7 +279,7 @@ def test_a_value_with_no_terminal_and_no_file_is_refused_before_the_vault_is_rea
     sealed.path(where).write_bytes(b"not a vault")
     ran = run_aw("vault", "github_token", home=home)
     assert ran.returncode == EXITS["refused"]
-    assert ran.stderr == (
+    assert ran.stderr == _drives(home) + (
         "error: aw vault github_token reads the value hidden at a terminal, and none is here: give it in a file, aw"
         " vault github_token --file <file>; nothing was written\n"
     )
@@ -277,6 +294,7 @@ def test_a_value_from_a_file_is_put_and_a_file_others_can_read_is_said(home, tmp
     ran = run_aw("vault", "github_token", "--file", str(file), home=home)
     assert ran.returncode == EXITS["done"], ran.stderr
     assert ("other accounts can read or write the file --file names (mode 0644)" in ran.stderr) is warned
+    assert ran.stderr.startswith(_drives(home)) and ran.stderr.count(_drives(home)) == 1, ran.stderr
     assert str(file) not in ran.stderr + ran.stdout and NEW_GITHUB not in ran.stderr + ran.stdout
     assert _plain(where, key)["github_token"] == NEW_GITHUB
 
@@ -340,7 +358,9 @@ def test_the_editor_refuses_with_no_terminal_before_anything_is_read(home, tmp_p
     env, own = _editor(tmp_path, home, {})
     ran = run_aw("vault", home=home, env=env)
     assert ran.returncode == EXITS["refused"]
-    assert ran.stderr == "error: aw vault opens your editor, at a terminal: none is here, so nothing was opened\n"
+    assert ran.stderr == _drives(home) + (
+        "error: aw vault opens your editor, at a terminal: none is here, so nothing was opened\n"
+    )
     assert not (own / "runs").exists()
 
 
@@ -356,7 +376,7 @@ def test_a_save_with_no_change_writes_nothing_and_the_plaintext_is_only_in_the_d
     seen = _seen(own)
     assert seen["has"] == {"public": False, "github": True, "unset": True, "said": True, "token": False}
     assert _public(key) not in output
-    assert seen["holding"] == [seen["document"]] and Path(seen["document"]).parent.parent == _tmp(tmp_path)
+    assert seen["holding"] == [seen["document"]] and Path(seen["document"]).parent.parent == runtime(home)
     assert (seen["mode"], seen["folder_mode"]) == (0o600, 0o700)
     _nothing_left(home, tmp_path)
 
@@ -551,14 +571,19 @@ def test_an_editor_that_is_vim_by_its_name_or_its_file_is_given_the_words_that_k
 def test_a_put_made_while_the_editor_is_open_is_kept_and_the_document_offered_again(
     home, tmp_path, answer: bytes, runs: str
 ) -> None:
+    """A second aw vault that puts a secret while the editor is open is started through the kit (nested_aw), so its
+    sweep looks in the test's own places: a folder of a dead aw's that the editor makes in the test's shm, after the
+    first aw's sweep, is deleted by it, and nothing in this machine's /dev/shm is listed or deleted."""
     where, key = _fleet()
     file = tmp_path / "password"
     file.write_text(PASSWORD + "\n")
-    put = [sys.executable, "-I", str(REPO / "tools" / "aw"), "vault", "vm_password", "--file", str(file)]
-    first = {"edits": [[f"github_token: {GITHUB}\n", ""]], "run": put}
+    put = nested_aw("vault", "vm_password", "--file", str(file), home=home)
+    decoy = shm(home) / "aw-vault-999999999-decoy"
+    first = {"edits": [[f"github_token: {GITHUB}\n", ""]], "decoy": str(decoy), "run": put}
     env, own = _editor(tmp_path, home, first, {"has": {"kept": "github_token"}})
     status, output = _at(home, env, act=_answering(answer))
     assert vault_verb.MEANWHILE in output and (own / "runs").read_text() == runs, output
+    assert not decoy.exists() and vault_verb.SWEPT.format(folder=decoy) in output, output
     kept = {"token@lab": TOKENS["lab"], "token@lab2": TOKENS["lab2"], "vm_password": PASSWORD}
     if runs == "2":
         assert status == EXITS["done"] and _seen(own, 1)["has"] == {"kept": False}
@@ -568,33 +593,192 @@ def test_a_put_made_while_the_editor_is_open_is_kept_and_the_document_offered_ag
     _nothing_left(home, tmp_path)
 
 
-def test_a_folder_an_aw_killed_while_its_editor_was_open_left_is_deleted_by_the_next_vault(home, tmp_path) -> None:
+def _gone(home: Path, tmp_path: Path, within: float) -> None:
+    """_nothing_left, once within seconds have passed at most."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline and (
+        _holding(home, _tmp(tmp_path), runtime(home)) or [*_tmp(tmp_path).iterdir(), *runtime(home).iterdir()]
+    ):
+        time.sleep(0.05)
+    _nothing_left(home, tmp_path)
+
+
+def test_an_aw_killed_while_its_editor_is_open_leaves_no_plaintext_within_a_second(home, tmp_path) -> None:
+    """A SIGKILL, which no process catches (X46's kill -9 of aw): the guard aw started before it wrote the document
+    deletes the document's folder once aw is gone, so no file holds a secret while the orphaned editor runs on, and no
+    later command is needed for it."""
     _fleet()
     env, own = _editor(tmp_path, home, {"then": "wait"})
-    killed: list[int] = []
 
     def kill(_master: int, process) -> None:
-        killed.append(process.pid)
         process.kill()
 
-    status, _output = _at(home, env, act=_while_open(kill))
-    with contextlib.suppress(ProcessLookupError):
-        os.kill(int((own / "pid-0").read_text()), signal.SIGKILL)
-    assert status == -signal.SIGKILL
-    (left,) = _tmp(tmp_path).iterdir()
-    assert left.name.startswith(f"aw-vault-{killed[0]}-") and _holding(left) == [str(left / "vault.yml")]
-    alive = _tmp(tmp_path) / f"aw-vault-{os.getpid()}-alive"
+    try:
+        status, _output = _at(home, env, act=_while_open(kill))
+        assert status == -signal.SIGKILL
+        _gone(home, tmp_path, 1.0)
+    finally:
+        with contextlib.suppress(ProcessLookupError, FileNotFoundError):
+            os.kill(int((own / "pid-0").read_text()), signal.SIGKILL)
+
+
+def test_a_folder_an_aw_killed_with_its_guard_left_is_deleted_by_the_next_vault(home, tmp_path) -> None:
+    """The fallback, for a guard killed too: each folder of an aw that is gone, the person's own at 0700, in the runtime
+    folder, in the memory-backed folder (SHM) and in the temporary folder alike, is deleted by the next aw vault and
+    said; one of a live process, or open to others, is kept. Every place is the test's own (the kit's runtime and shm),
+    and only the lines that name them are read: no test's sweep deletes or says anything of this machine's own."""
+    _fleet()
+    dead = 999_999_999
+    with pytest.raises(ProcessLookupError):
+        os.kill(dead, 0)
+    left = []
+    roots = (runtime(home), shm(home), _tmp(tmp_path))
+    for root in roots:
+        folder = root / f"aw-vault-{dead}-left"
+        folder.mkdir(mode=0o700)
+        folder.chmod(0o700)
+        (folder / "vault.yml").write_text(f"github_token: {GITHUB}\n")
+        left.append(folder)
+    alive = runtime(home) / f"aw-vault-{os.getpid()}-alive"
     alive.mkdir(mode=0o700)
-    open_to_others = _tmp(tmp_path) / f"aw-vault-{killed[0]}-shared"
+    alive.chmod(0o700)
+    open_to_others = _tmp(tmp_path) / f"aw-vault-{dead}-shared"
     open_to_others.mkdir()
     open_to_others.chmod(0o755)
     ran = run_aw("vault", "--list", home=home, env={"TMPDIR": str(_tmp(tmp_path))})
     assert ran.returncode == EXITS["done"], ran.stderr
-    assert ran.stderr == vault_verb.SWEPT.format(folder=left) + "\n"
-    assert sorted(each.name for each in _tmp(tmp_path).iterdir()) == sorted([alive.name, open_to_others.name])
+    own = [line for line in ran.stderr.splitlines(keepends=True) if any(str(root) in line for root in roots)]
+    assert own == [vault_verb.SWEPT.format(folder=each) + "\n" for each in left], ran.stderr
+    assert [each.name for each in runtime(home).iterdir()] == [alive.name]
+    assert [each.name for each in shm(home).iterdir()] == []
+    assert [each.name for each in _tmp(tmp_path).iterdir()] == [open_to_others.name]
     alive.rmdir()
     open_to_others.rmdir()
     _nothing_left(home, tmp_path)
+
+
+def test_a_ctrl_backslash_at_the_question_writes_nothing_and_ends_as_a_ctrl_c(home, tmp_path) -> None:
+    """At aw's own question, with the document in its memory, a Ctrl-\\ is a Ctrl-C: nothing written, exit 130 and no
+    core (X46's Ctrl-\\ at [Y/n], which ended aw by SIGQUIT and, with core dumps on, wrote every secret to a core)."""
+    where, _key = _fleet()
+    before = sealed.path(where).read_bytes()
+    env, own = _editor(tmp_path, home, {"edits": [["", "made_up_name: x\n"]]})
+    status, output = _at(home, env, act=_answering(b"\x1c"))
+    assert (status, sealed.path(where).read_bytes()) == (EXITS["cancelled"], before), output
+    assert vault_verb.NOTHING in output and (own / "runs").read_text() == "1"
+    _nothing_left(home, tmp_path)
+
+
+def test_a_ctrl_backslash_at_the_hidden_question_writes_nothing_and_ends_as_a_ctrl_c(home, tmp_path) -> None:
+    where, _key = _fleet()
+    before = sealed.path(where).read_bytes()
+    status, output = _at(home, {}, "github_token", act=_typing("\x1c"))
+    assert (status, sealed.path(where).read_bytes()) == (EXITS["cancelled"], before), output
+    assert vault_verb.NOTHING in output
+    _nothing_left(home, tmp_path)
+
+
+def test_ctrl_backslash_s_handler_is_put_back_as_it_was_found_and_after_a_ctrl_c() -> None:
+    """_quit_as_ctrl_c's block takes SIGQUIT as a Ctrl-C and, once it ends, by its end or by the KeyboardInterrupt a
+    Ctrl-\\ raised in it, gives SIGQUIT back the handler it found: a function of the program's, or the default."""
+
+    def own(_signal: int, _frame: object) -> None:
+        return None
+
+    found = signal.signal(signal.SIGQUIT, own)
+    try:
+        with vault_verb._quit_as_ctrl_c():
+            assert signal.getsignal(signal.SIGQUIT) is vault_verb._quitting
+        assert signal.getsignal(signal.SIGQUIT) is own
+        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+            signal.raise_signal(signal.SIGQUIT)
+        assert signal.getsignal(signal.SIGQUIT) is own
+        signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+        with pytest.raises(KeyboardInterrupt), vault_verb._quit_as_ctrl_c():
+            signal.raise_signal(signal.SIGQUIT)
+        assert signal.getsignal(signal.SIGQUIT) == signal.SIG_DFL
+    finally:
+        signal.signal(signal.SIGQUIT, found)
+
+
+def test_the_runtime_folder_is_taken_only_at_0700_by_an_absolute_path_and_a_link_to_one_is_followed(tmp_path) -> None:
+    """XDG_RUNTIME_DIR is where the document's folder is made only where it is an absolute path to a folder at 0700 of
+    this account's; a link to one is taken by the link's path, since the folder it names is what is checked, and the
+    document's own folder is made at 0700 in it. Else the next place is the first: a folder open to others, a link to
+    one, a relative path, or none there."""
+    after = vault_verb._places({})
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    private.chmod(0o700)
+    link = tmp_path / "link"
+    link.symlink_to(private)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o755)
+    to_shared = tmp_path / "to-shared"
+    to_shared.symlink_to(shared)
+    assert vault_verb._places({"XDG_RUNTIME_DIR": str(private)}) == [private, *after]
+    assert vault_verb._places({"XDG_RUNTIME_DIR": str(link)}) == [link, *after]
+    relative = os.path.relpath(private)
+    assert not os.path.isabs(relative) and os.path.isdir(relative)
+    for refused in (str(shared), str(to_shared), relative, str(tmp_path / "missing"), ""):
+        assert vault_verb._places({"XDG_RUNTIME_DIR": refused}) == after, refused
+
+
+# A program that opens the test's vault as a run does, with core dumps on up to its hard limit (ulimit -c unlimited),
+# which the test's own process left as it found it, since the kit stands in for vaultkey.undumpable there; it says its
+# core limit before and after the vault is opened and its dumpable flag, then ends by a SIGQUIT, as a Ctrl-\\ ends it.
+QUITS = """\
+import ctypes, json, resource, signal, sys
+sys.path.insert(0, {lib!r})
+from claude_vm.fleet import paths, sealed, vaultkey
+hard = resource.getrlimit(resource.RLIMIT_CORE)[1]
+resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
+said = {{"before": list(resource.getrlimit(resource.RLIMIT_CORE))}}
+where = paths.home({repo!r})
+opened = sealed.read(where, vaultkey.open(where, key_file="", key_command=()))
+said["after"] = list(resource.getrlimit(resource.RLIMIT_CORE))
+said["dumpable"] = ctypes.CDLL(None).prctl(3, 0, 0, 0, 0) if sys.platform.startswith("linux") else None
+said["opened"] = sorted(opened)
+print(json.dumps(said), flush=True)
+signal.raise_signal(signal.SIGQUIT)
+"""
+
+
+def test_a_process_that_opened_the_vault_dumps_no_core_when_it_quits(home, tmp_path, engine_guard) -> None:
+    """A process that read the vault's key keeps a core of its memory nowhere, whatever ends it: its core limit none,
+    soft and hard, and on Linux not dumpable, since a core_pattern piped to apport is handed the core whatever the limit
+    (X46: a core of aw held every secret and the key). The kernel says no core was dumped, and no file of its folder,
+    where a plain core_pattern puts one, holds a secret or the key. The stand-in starts with core dumps on: the test's
+    own process ran the kit's stand-in for undumpable when it made the key, never the real one, which would have set
+    the hard limit its children inherit to 0 and left nothing for the stand-in's own call to show."""
+    if resource.getrlimit(resource.RLIMIT_CORE)[1] == 0:
+        pytest.skip("this machine's hard core limit is 0, so no process here starts with core dumps on")
+    _where, key = _fleet()
+    assert engine_guard.undumpable == ["make_key"]
+    folder = tmp_path / "quits"
+    folder.mkdir()
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-c", QUITS.format(lib=str(REPO / "lib"), repo=str(REPO))],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        env=environment(home),
+        cwd=folder,
+        start_new_session=True,
+    )
+    assert process.stdout is not None
+    with process.stdout:
+        said = json.loads(process.stdout.read() or b"{}")
+    _pid, waited = os.waitpid(process.pid, 0)
+    process.returncode = os.waitstatus_to_exitcode(waited)
+    assert os.WIFSIGNALED(waited) and os.WTERMSIG(waited) == signal.SIGQUIT, waited
+    assert not os.WCOREDUMP(waited)
+    assert said["before"][0] == said["before"][1] and said["before"] != [0, 0] and said["after"] == [0, 0], said
+    assert said["dumpable"] == (0 if sys.platform.startswith("linux") else None), said
+    assert said["opened"] == sorted(["token@lab", "token@lab2", "github_token"]), said
+    kept = (GITHUB.encode(), key.reveal().encode())
+    found = [each for each in folder.rglob("*") if each.is_file()]
+    assert [each for each in found if any(secret in each.read_bytes() for secret in kept)] == []
 
 
 def test_a_name_given_twice_is_refused_by_its_second_line_never_saying_a_value(home, tmp_path) -> None:

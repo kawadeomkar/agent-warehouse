@@ -182,7 +182,7 @@ def test_a_root_step_where_sudo_asks_and_no_password_is_held_fails_said_and_sudo
         assert ran.outcome == "failed", ran
         assert ran.why == (
             f"sudo on the machine asks {alpha.account} for a password, and the fleet's vault holds no vm_password to"
-            " give it: set vm_password there"
+            " give it: aw vault vm_password puts it"
         )
     assert [(call["n"], call["S"]) for call in alpha.sudo_calls()] == [(True, False)] * 2
     assert not (alpha.root_home / "given").exists()

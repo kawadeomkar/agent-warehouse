@@ -46,6 +46,11 @@ Every refusal is a `sealed.Refused`, so a caller catches the vault's and the key
 `status`. No refusal says the key, a value given where a path goes, or anything a file held. A run with nobody at the
 terminal opens the vault as one at a terminal does: nothing here reads the terminal or asks.
 
+**A process that holds the key dumps no core.** Before the key is looked for or a key made, `undumpable` sets this
+process's core limit to none, soft and hard, which its children inherit, and on Linux takes away its dumpable flag
+(`PR_SET_DUMPABLE`), since a `core_pattern` piped to a program is handed the core whatever the limit; where either
+cannot be set, nothing is read or made (`Failed`).
+
 Standard library only at import, with fleet/ and the printer; `pyrage` is imported inside the functions that need it.
 """
 
@@ -53,7 +58,7 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,6 +79,11 @@ MOST = 1024
 # run, as ssh refuses a private key (its 077). A file with any is refused before anything of it is read: one who could
 # read it has every secret, and one who could write it could put a key of theirs in its place.
 OPEN_TO_OTHERS = 0o077
+PR_SET_DUMPABLE = 4
+NO_CORE = (
+    "error: this process could not be kept from writing its memory to a core file ({why}), so the vault's key is not"
+    " opened in it: nothing was read or made"
+)
 
 
 # The key cannot be found, read or used: one sentence, never the key. One class with the vault's own refusals.
@@ -121,7 +131,7 @@ class Source:
         return f"the key file {shown}" if self.default else f"{shown}, the file vault_key_file names"
 
 
-def _shown(path: str | os.PathLike | None) -> str:
+def _shown(path: str | os.PathLike[str] | None) -> str:
     return plain_text(str(path))
 
 
@@ -130,7 +140,7 @@ def _words(error: OSError) -> str:
     return one_line(error.strerror or type(error).__name__)
 
 
-def _absolute(given: str | os.PathLike, environ: Mapping[str, str], named: str) -> Path:
+def _absolute(given: str | os.PathLike[str], environ: Mapping[str, str], named: str) -> Path:
     """given as an absolute path, ~ or ~/ at its start the user's home. A value still relative is refused naming
     named, and never said: a key pasted where its file's path goes would be on the screen."""
     text = os.fspath(given)
@@ -173,7 +183,9 @@ def _held(where: paths.Home, path: Path, named: str) -> Path:
     return path
 
 
-def place(where: paths.Home, key_file: str | os.PathLike | None, *, environ: Mapping[str, str] | None = None) -> Path:
+def place(
+    where: paths.Home, key_file: str | os.PathLike[str] | None, *, environ: Mapping[str, str] | None = None
+) -> Path:
     """The file vault_key_file names for the fleet at where: its value as the caller resolved it, `""` (or None) the
     home's own key file, `paths.key_file`; held to lie in no folder a key file is never in (Misplaced)."""
     env = os.environ if environ is None else environ
@@ -185,7 +197,7 @@ def place(where: paths.Home, key_file: str | os.PathLike | None, *, environ: Map
 def source(
     where: paths.Home,
     *,
-    key_file: str | os.PathLike | None,
+    key_file: str | os.PathLike[str] | None,
     key_command: Sequence[str],
     environ: Mapping[str, str] | None = None,
 ) -> Source | None:
@@ -217,6 +229,25 @@ def _open_to_others(found: Source, mode: int) -> str:
     )
 
 
+def undumpable() -> None:
+    """This process kept from dumping core from here on: RLIMIT_CORE none, soft and hard, and on Linux PR_SET_DUMPABLE
+    0. Failed, saying why, where either cannot be set."""
+    import resource
+    import sys
+
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (OSError, ValueError) as error:
+        raise Failed(NO_CORE.format(why=one_line(str(error)))) from None
+    if sys.platform.startswith("linux"):
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        prctl: Callable[..., int] = libc.prctl
+        if prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+            raise Failed(NO_CORE.format(why=os.strerror(ctypes.get_errno())))
+
+
 def _read(found: Source) -> bytes:
     """What the file of found holds, at most MOST and a byte: Failed, in the system's words, where it cannot be read or
     is no file, and before anything of it is read where it is open to another account (OPEN_TO_OTHERS). Opened to
@@ -246,11 +277,9 @@ def _read(found: Source) -> bytes:
 
 
 def _is_age_key(text: str) -> bool:
-    import pyrage
-    from pyrage import x25519
-
+    pyrage = sealed.age()
     try:
-        x25519.Identity.from_str(text)
+        pyrage.x25519.Identity.from_str(text)
     except pyrage.IdentityError:
         return False
     return True
@@ -309,14 +338,15 @@ def _unmade(found: Source, file: Path) -> str:
 def open(
     where: paths.Home,
     *,
-    key_file: str | os.PathLike | None,
+    key_file: str | os.PathLike[str] | None,
     key_command: Sequence[str],
     environ: Mapping[str, str] | None = None,
 ) -> Secret:
     """The vault's key, from the first place that exists (`source`), once the fleet's vault at where opens with it, or
     with no vault yet once it is an age key from the key file. Raises NoKey, Failed or WrongKey, one sentence each,
     Misplaced, or NoVaultYet where there is no vault yet and the place is the variable's file or a command; the vault's
-    own refusals are sealed.py's, raised as they are."""
+    own refusals are sealed.py's, raised as they are. This process is undumpable before the key is looked for."""
+    undumpable()
     env = os.environ if environ is None else environ
     found = source(where, key_file=key_file, key_command=key_command, environ=env)
     if found is None:
@@ -343,13 +373,13 @@ def open(
     return key
 
 
-def make_key(path: str | os.PathLike) -> Secret:
+def make_key(path: str | os.PathLike[str]) -> Secret:
     """A new age key, written to path and returned: `O_EXCL`, never through a link, at 0600 whatever the umask, and only
     where nothing is there, so a key is never written over. Its folder is made at 0700 through files.folder where it is
     missing; one that is there is the person's, taken as it is. Refused, with nothing written over, where anything is
     there or the file cannot be made; a write cut short leaves what it wrote, said, and never removed here."""
-    from pyrage import x25519
-
+    undumpable()
+    x25519 = sealed.age().x25519
     where = Path(os.path.abspath(path))
     if not os.path.isdir(where.parent):
         try:

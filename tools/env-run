@@ -75,6 +75,19 @@ if [ -z "$bin" ]; then
   fi
   exit 1
 fi
+# The floor, pyproject.toml's requires-python, for a virtualenv of your own, as
+# the Python named says its version, in just install's sentence: below 3.13 is
+# 0.x to 3.9.x, 3.10.x, 3.11.x and 3.12.x. --which only names the environment,
+# for just install and the launcher, which say the same sentence themselves.
+if [ "$kind" = own ]; then
+  version=$("$python" --version 2>&1 | sed -n 1p)
+  case $version in
+  "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
+    printf '%s\n' "error: [$python] is $version, and this project needs Python 3.13 or later, as its program aw and ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv." >&2
+    exit 1
+    ;;
+  esac
+fi
 if [ "${1:-}" = --bin ]; then
   printf '%s\n' "$bin"
   exit 0

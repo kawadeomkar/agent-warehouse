@@ -186,6 +186,12 @@ def jobs_dir(home: Path) -> Path:
     return paths.jobs_dir(paths.home(REPO))
 
 
+def _drives(home: Path) -> str:
+    """The line cancel says first, before its handler: the fleet AGENT_WAREHOUSE_HOME names, the kit's, whose job it
+    stops (review 213, finding 2)."""
+    return f"aw drives the fleet in {home}, which {paths.VARIABLE} names\n"
+
+
 @pytest.fixture
 def started() -> Iterator[list[subprocess.Popen]]:
     """The processes a test starts, each ended with its tree, and its streams closed, when the test ends."""
@@ -272,7 +278,7 @@ def test_a_detached_run_cancelled_from_another_process_ends_cancelled_with_its_o
     began = time.time()
     ran = run_aw("cancel", job_id, home=home, timeout=120)
     assert ran.returncode == EXITS["done"], ran
-    assert ran.stderr == stop.STOPPING.format(id=job_id, grace=stop.GRACE) + "\n", ran.stderr
+    assert ran.stderr == _drives(home) + stop.STOPPING.format(id=job_id, grace=stop.GRACE) + "\n", ran.stderr
     assert ran.stdout == f"Job {job_id} cancelled, exit 130.\n", ran.stdout
     assert run.wait(timeout=60) == 130
     record = job.read()
@@ -358,7 +364,7 @@ def test_a_stop_already_recorded_is_kept_and_the_run_has_its_ctrl_c_again(home, 
     assert jobs.state(job) == "cancelling"
     ran = run_aw("cancel", job.id, home=home, timeout=120)
     assert ran.returncode == EXITS["done"] and ran.stdout == f"Job {job.id} cancelled, exit 130.\n", ran
-    assert ran.stderr == stop.ALREADY.format(id=job.id) + "\n", ran.stderr
+    assert ran.stderr == _drives(home) + stop.ALREADY.format(id=job.id) + "\n", ran.stderr
     assert process.communicate(timeout=60)[0] == "interrupted\n"
     assert job.read()["stop"] == first
 
@@ -378,8 +384,8 @@ def test_no_id_with_two_jobs_running_is_refused_listing_both_and_stops_neither(h
     made = [_job(started, jobs_dir, "waits") for _ in range(2)]
     ran = run_aw("cancel", home=home, timeout=120)
     assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
-    head, *rows = ran.stderr.splitlines()
-    assert head == "error: 2 jobs run, and cancel stops one: name it", ran.stderr
+    drives, head, *rows = ran.stderr.splitlines()
+    assert (f"{drives}\n", head) == (_drives(home), "error: 2 jobs run, and cancel stops one: name it"), ran.stderr
     ids = [said[0] for _, said in made]
     assert sorted(row.split()[-1] for row in rows) == sorted(ids), rows
     for row in rows:
@@ -393,7 +399,7 @@ def test_no_id_with_two_jobs_running_is_refused_listing_both_and_stops_neither(h
 def test_no_id_with_no_job_running_says_so(home, jobs_dir, started) -> None:
     _job(started, jobs_dir, "ended")
     ran = run_aw("cancel", home=home, timeout=120)
-    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["done"], f"No job runs in {jobs_dir}.\n", "")
+    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["done"], f"No job runs in {jobs_dir}.\n", _drives(home))
 
 
 # ---------------------------------------------------------------- nothing to stop ----
@@ -409,7 +415,8 @@ def test_a_lost_job_and_an_ended_job_are_said_so_and_their_records_left_as_they_
     ran = run_aw("cancel", job.id, home=home, timeout=120)
     lost = f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.\n"
     ended = f"Job {job.id} has ended already: succeeded.\n"
-    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["done"], lost if mode == "lost" else ended, ""), ran
+    said = (EXITS["done"], lost if mode == "lost" else ended, _drives(home))
+    assert (ran.returncode, ran.stdout, ran.stderr) == said, ran
     assert job.record.read_bytes() == kept
 
 
@@ -417,7 +424,7 @@ def test_an_id_of_no_job_is_no_such_job(home, jobs_dir) -> None:
     ran = run_aw("cancel", "0123456789abcdef", home=home, timeout=120)
     logs = printer.line("logs", {}, refused=False)
     no_such = f"error: there is no job 0123456789abcdef in {jobs_dir}: {logs} lists the jobs\n"
-    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["refused"], "", no_such), ran
+    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["refused"], "", _drives(home) + no_such), ran
 
 
 def test_a_job_dropped_between_its_find_and_its_stop_is_no_such_job_and_nothing_is_signalled(
@@ -446,7 +453,7 @@ def test_a_living_run_whose_record_is_damaged_is_said_so_never_no_such_job_and_n
     ran = run_aw("cancel", job.id, home=home, timeout=120)
     assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
     damaged = f"error: job {job.id}'s record cannot be read, so its run is not stopped: "
-    assert ran.stderr.startswith(damaged), ran.stderr
+    assert ran.stderr.startswith(_drives(home) + damaged), ran.stderr
     assert "there is no job" not in ran.stderr
     time.sleep(0.5)
     assert process.poll() is None
@@ -511,7 +518,7 @@ def test_a_record_that_names_no_process_gets_no_stop(home, jobs_dir, started) ->
     job.record.write_text(json.dumps({**record, "pid": "x"}, indent=2) + "\n")
     ran = run_aw("cancel", job.id, home=home, timeout=120)
     no_process = f"error: job {job.id}'s record names no process to stop\n"
-    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["refused"], "", no_process), ran
+    assert (ran.returncode, ran.stdout, ran.stderr) == (EXITS["refused"], "", _drives(home) + no_process), ran
     assert job.read().get("stop") is None and jobs.state(job) == "running" and process.poll() is None
 
 

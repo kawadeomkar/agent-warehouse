@@ -357,13 +357,13 @@ def test_a_call_is_held_by_the_one_check_before_the_printer() -> None:
         ("code", {"name": ["alpha", "beta"]}),
         ("settings_set", {"name": "editor", "value": "zed", "reset": True}),
         ("status", {"names": ["alpha"], "only": "nothing"}),
+        # A character a terminal does not show as it is, which no line could say: the check's too (X24 F3).
+        ("settings_set", {"name": "editor", "value": "a\u202eb"}),
     ):
         refusal = _refusal(tool, arguments)
         assert refusal.startswith("error: ") and printer.OWN_FAULT not in refusal, (tool, refusal)
         assert refusal == check.check(TOOLS[tool], {**arguments, **_fixed(tool)}), (tool, refusal)
-    # One the check takes and the printer will not write: a character a terminal does not show as it is.
-    refusal = _refusal("settings_set", {"name": "editor", "value": "a‮b"})
-    assert "a terminal does not show" in refusal and printer.OWN_FAULT not in refusal
+    assert "a terminal does not show" in refusal, refusal
 
 
 def _fixed(tool: str) -> dict[str, object]:

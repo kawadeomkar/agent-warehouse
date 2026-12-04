@@ -27,6 +27,7 @@ import logging
 import os
 import pickle
 import re
+import resource
 import shutil
 import socket
 import subprocess
@@ -43,7 +44,7 @@ from harness import PASSED_ON, REPO, repo_files
 from test_aw_layout import NEW
 from test_aw_transport import _imports
 
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, vault_verb, vaultkey
 from claude_vm.secret import MARK, Secret
 
 UNIT = REPO / "tests" / "unit"
@@ -457,9 +458,23 @@ def test_the_home_is_the_tests_own_and_so_are_home_and_the_xdg_folders(home, aw_
     assert home == aw_home == tmp_path / "aw-home" and home.is_dir()
     for name in (paths.VARIABLE, "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
         assert Path(os.environ[name]).is_relative_to(home), name
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    assert runtime == aw_kit.runtime(home) and runtime.parent == tmp_path and (runtime.stat().st_mode & 0o777) == 0o700
     # The engine's own resolver, in this process, finds the fleet there.
     where = paths.home(REPO)
     assert where.root == home and paths.state(where).is_relative_to(home) and paths.key_file(where).is_relative_to(home)
+
+
+def test_an_engine_test_s_own_process_is_never_made_undumpable_and_its_shm_is_its_own(home, engine_guard) -> None:
+    """The kit stands in for vaultkey.undumpable in an engine test's own process, recording each caller, so that the
+    core limit and the dumpable flag its later tests' children start with stay as the process found them; and
+    vault_verb.SHM is the test's own (aw_kit.shm), so that an aw vault in this process sweeps nothing of this
+    machine's."""
+    before = resource.getrlimit(resource.RLIMIT_CORE)
+    vaultkey.undumpable()
+    assert engine_guard.undumpable == [sys._getframe().f_code.co_name]
+    assert resource.getrlimit(resource.RLIMIT_CORE) == before
+    assert vault_verb.SHM == str(aw_kit.shm(home)) and aw_kit.shm(home).parent == home.parent
 
 
 # ---------------------------------------------------------------- an engine test's own process ----
@@ -738,10 +753,16 @@ KIT = {"run_aw", "aw_at_a_terminal", "imports_of", "run_launcher"}
 KIT_NAMES = ("AW", "LAUNCHER")
 # tools/aw in a string: alone, at the end of a path, or in a command line.
 NAMES_AW = re.compile(r"(?<![\w-])tools/aw(?![\w.-])")
+# Python as a program, by its name or a path to it.
+PYTHON = re.compile(r"(?:\S*/)?python[0-9.]*\Z")
 
 
 def _callee(node: ast.Call) -> str:
-    return getattr(node.func, "attr", getattr(node.func, "id", ""))
+    return _callee_name(node.func)
+
+
+def _callee_name(node: ast.AST) -> str:
+    return getattr(node, "attr", getattr(node, "id", ""))
 
 
 def _parts(node: ast.AST) -> list[str | None]:
@@ -805,18 +826,37 @@ def _bound(
             return bound
 
 
+def _argv_of_aw(node: ast.AST, bound: set[str]) -> bool:
+    """Whether node is a list or tuple written out whose program is Python (sys.executable, or a python by its name)
+    and a later word of which names tools/aw: an argv that runs it, whatever it is handed to."""
+    if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+        return False
+    first, *rest = node.elts
+    python = isinstance(first, ast.Constant) and isinstance(first.value, str) and PYTHON.match(first.value)
+    return bool(python or _callee_name(first) == "executable") and any(_names_aw(word, bound) for word in rest)
+
+
 def _runs_aw(source: str) -> list[int]:
     """The lines where source starts tools/aw other than through the kit: a call that starts a program, given
-    anything that names it."""
+    anything that names it; or an argv that runs it (_argv_of_aw), handed to a call or a stand-in's plan alike, but
+    one a comparison reads."""
     tree = ast.parse(source)
     bound = _bound(ast.walk(tree))
+    compared = {
+        id(each) for node in ast.walk(tree) if isinstance(node, ast.Compare) for each in (node.left, *node.comparators)
+    }
     return sorted(
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE))
-        and _callee(node) not in KIT
-        and any(_names_aw(arg, bound) for arg in [*node.args, *(keyword.value for keyword in node.keywords)])
+        {
+            node.lineno
+            for node in ast.walk(tree)
+            if (
+                isinstance(node, ast.Call)
+                and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE))
+                and _callee(node) not in KIT
+                and any(_names_aw(arg, bound) for arg in [*node.args, *(keyword.value for keyword in node.keywords)])
+            )
+            or (id(node) not in compared and _argv_of_aw(node, bound))
+        }
     )
 
 
@@ -830,7 +870,7 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
         for path in files
         if path.name != "aw_kit.py" and (lines := _runs_aw(path.read_text()))
     }
-    assert found == {}, "run tools/aw through aw_kit's run_aw, aw_at_a_terminal or imports_of"
+    assert found == {}, "run tools/aw through aw_kit's run_aw, aw_at_a_terminal or imports_of, or nested_aw's argv"
 
 
 @pytest.mark.parametrize(
@@ -861,6 +901,15 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
         ('subprocess.run(["git", "ls-files", "tools"])', False),
         ("pytest.mark.parametrize('source', [\"COMMAND = ['tools/aw', 'deploy']\"])", False),
         ('subprocess.run(["ls", "tools/awful"])', False),
+        ('put = [sys.executable, "-I", str(REPO / "tools" / "aw"), "vault"]\nfirst = {"run": put}', True),
+        ('_editor(tmp_path, home, {"run": ("python3", "-I", str(REPO / "tools/aw"), "status")})', True),
+        ('from aw_kit import AW\nplan = [{"run": [sys.executable, "-I", "-c", CODE, str(AW), "vault"]}]', True),
+        ('step = {"run": ["/usr/bin/python3.14", "tools/aw", "help"]}', True),
+        ('put = nested_aw("vault", "vm_password", "--file", str(file), home=home)\nfirst = {"run": put}', False),
+        ('assert ran.args[:3] == [sys.executable, "-I", str(AW)]', False),
+        ('assert main([str(REPO / "tools" / "aw"), "status"]) == 0', False),
+        ('step = {"run": [sys.executable, "-I", str(REPO / "tools" / "check")]}', False),
+        ('words = ["python3", "-m", "pytest", "tests/aw"]', False),
     ],
 )
 def test_the_scan_for_a_run_of_tools_aw_sees_each_way(source, runs) -> None:
@@ -1240,10 +1289,20 @@ def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch)
     for name in ("SSH_AUTH_SOCK", "GH_TOKEN", "GIT_CONFIG_GLOBAL", "ANSIBLE_HOME", "PYTHONPATH", "CLAUDE_CONFIG_DIR"):
         monkeypatch.setenv(name, "/developer/own")
     env = environment(home)
-    kit = {paths.VARIABLE, "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "BROWSER"}
+    kit = {
+        paths.VARIABLE,
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_STATE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+        "BROWSER",
+    }
     assert [name for name in env if name not in PASSED_ON | kit and not name.startswith("LC_")] == []
     assert env[paths.VARIABLE] == env["HOME"] == str(home)
-    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER"})
+    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER", "XDG_RUNTIME_DIR"})
+    assert env["XDG_RUNTIME_DIR"] == str(aw_kit.runtime(home))
 
 
 @pytest.mark.parametrize("tool", [*harness.DESKTOP_TOOLS, *harness.GUARDED_TOOLS, *harness.REFUSED_TOOLS])

@@ -29,6 +29,7 @@ import pytest
 import yaml
 from harness import REPO
 from test_aw_fleet_paths import FLEET_HOME_LINES, FLEET_HOME_REFUSED
+from test_aw_keys import NEW_ENGINE
 
 from claude_vm.fleet import overrides, paths, registry
 from claude_vm.fleet.overrides import Refused, Value
@@ -578,6 +579,121 @@ def test_a_default_worked_out_from_another_row_follows_that_row_s_value(home) ->
     assert overrides.resolve(where, None, run)["vm_memory_min_mb"].value == 2048
     _put(home / ".ssh" / "id_ed25519.pub", "ssh-ed25519 AAAAC3Nza you@here\n")
     assert overrides.resolve(where, None)["vm_ssh_public_keys"].value == ["ssh-ed25519 AAAAC3Nza you@here"]
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("vault_key_file", 1),
+        ("vault_key_file", None),
+        ("vault_key_command", "a-command"),
+        ("vault_key_command", ["a", 1]),
+        ("vault_key_command", {"a": "b"}),
+    ],
+)
+def test_the_vault_key_s_two_settings_are_read_typed_through_one_reader(name: str, value: object) -> None:
+    """vault_key is the one reader of the two settings vaultkey.open takes, engine/'s and fleet/'s alike: resolve holds
+    each to its row's type first, so a file or --set never reaches its refusal, and a value of another type is refused
+    in one sentence, never handed on as an object."""
+    where = _where()
+    found = overrides.resolve(where, None)
+    assert overrides.vault_key(found) == (str(paths.key_file(where)), [])
+    run = overrides.run_values(["vault_key_command=pass"], secrets=())
+    assert overrides.vault_key(overrides.resolve(where, None, run))[1] == ["pass"]
+    with pytest.raises(Refused, match=r"\Avault_key_file takes a path and vault_key_command a list of words\Z"):
+        overrides.vault_key({**found, name: Value(name, value, "fleet")})
+
+
+KEY_SETTINGS = ("vault_key_file", "vault_key_command")
+KEY_READERS = {
+    "lib/claude_vm/fleet/overrides.py": "vault_key, the one reader",
+}
+
+
+def _key_names(source: str) -> set[str]:
+    """Each name source binds to vault_key_file or vault_key_command, plainly or annotated, a variable or an
+    attribute."""
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Constant):
+            if node.value.value in KEY_SETTINGS:
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    if isinstance(target, ast.Name | ast.Attribute):
+                        names.add(target.id if isinstance(target, ast.Name) else target.attr)
+    return names
+
+
+def _key_reads(source: str, named: set[str] | frozenset[str] = frozenset()) -> list[tuple[str, int]]:
+    """Each read of vault_key_file or vault_key_command out of a mapping in source, with the function it is in (''
+    outside one) and its line: a subscript or a .get by the setting's name, or by a name bound to it here or in
+    named."""
+    names = named | _key_names(source)
+
+    def naming(node: ast.AST) -> bool:
+        if isinstance(node, ast.Constant):
+            return node.value in KEY_SETTINGS
+        return (isinstance(node, ast.Name) and node.id in names) or (
+            isinstance(node, ast.Attribute) and node.attr in names
+        )
+
+    found: list[tuple[str, int]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        if (isinstance(node, ast.Subscript) and naming(node.slice)) or (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and node.args
+            and naming(node.args[0])
+        ):
+            found.append((function, node.lineno))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ('values["vault_key_file"].value\n', [("", 1)]),
+        ('def f(values):\n    return values.get("vault_key_command")\n', [("f", 2)]),
+        ('KEY = "vault_key_file"\nvalues[KEY]\n', [("", 2)]),
+        ('KEY: str = "vault_key_command"\ndef f(v):\n    return v.get(KEY, None)\n', [("f", 3)]),
+        (
+            'class C:\n    key = "vault_key_file"\n    def f(self, v):\n        return v[self.key]\n',
+            [("f", 4)],
+        ),
+        (
+            "def f(values):\n"
+            '    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value\n'
+            "    assert isinstance(key_file, str) and isinstance(key_command, (list, tuple))\n",
+            [("f", 2), ("f", 2)],
+        ),
+        ("def f(v):\n    return v[overrides.KEY_FILE]\n", [("f", 2)]),
+        ('asked.vault_key_file\nLine("mcp", {"vault_key_file": x})\nrow("vault_key_command")\n', []),
+        ('values["vm_user"].value\nvalues.get("vault_key")\nKEY = "vault_key_file"\n', []),
+    ],
+)
+def test_the_scan_for_a_read_of_the_vault_key_s_settings_sees_each_way_to_name_one(source: str, found: list) -> None:
+    assert _key_reads(source, frozenset({"KEY_FILE"})) == found
+
+
+def test_no_module_of_the_new_engine_but_overrides_reads_the_vault_key_s_two_settings() -> None:
+    """Review 199, 1: the gate refuses a raw .value handed to vaultkey.open, but not one narrowed by an assert, which
+    checks less than vault_key does; so the one reader is held by name. An exception is taken off when its read goes."""
+    sources = {
+        str(path.relative_to(REPO)): path.read_text()
+        for package in NEW_ENGINE
+        for path in sorted((REPO / "lib" / "claude_vm" / package).rglob("*.py"))
+    }
+    named = {name for source in sources.values() for name in _key_names(source)}
+    found = {path: reads for path, source in sources.items() if (reads := _key_reads(source, named))}
+    assert sorted(found) == sorted(KEY_READERS), "read the two settings through overrides.vault_key"
+    assert {function for function, _ in found["lib/claude_vm/fleet/overrides.py"]} == {"vault_key"}
 
 
 def test_resolve_refuses_a_value_for_one_run_no_row_takes() -> None:

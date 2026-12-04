@@ -264,7 +264,11 @@ run** is `start_detached(argv, env, answer)`'s, the one child started before any
 `--detach` (`detached.py`, below): unmarked, since it makes its own job and marks its own children, in a session of its
 own, its standard input `/dev/null`, the signals at their defaults, its standard output and error both `answer`, the
 pipe its starter reads, and nothing else open, a lock's descriptor refused by the lock's name before anything starts;
-entered in no registry, since it is no child of a run's.
+entered in no registry, since it is no child of a run's. **A guard** is `start_guard(argv, env, end)`'s, a child that
+outlives its starter however that ends, SIGKILL included: unmarked, in a session of its own, so that no terminal stops
+it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
+alone holds, which the kernel closes when the starter is gone, its standard output and error `/dev/null`, the signals at
+their defaults and nothing else open, a lock's descriptor refused; in no registry. `aw vault`'s is the one ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine
@@ -496,9 +500,10 @@ subreaper one run's end would cut another run's connection through the host. The
 experiment 37 tried it with a real Ansible child mid-task, a real `ssh` step and a forward, on Linux and on macOS, and
 the trials of `tests/unit/test_aw_trials.py` try the built run the same way (and the locks with several processes, for
 experiment 40). The ladder ends everything it started on the computer at every end but `kill -9`, so no watcher and no
-supervisor stands beside it. What it does not end is a far end: the task in flight runs to its end on the machine (no
+supervisor stands beside it; after a `kill -9` layer 1's child ends its own play at its next event, the pipe's reader
+gone ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). What it does not end is a far end: the task in flight runs to its end on the machine (no
 later task begins), an `ssh` step's command until its own limit ends it there
-([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), a forward's `sleep` likewise. A closed window sends SIGHUP twice
+([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)). A closed window sends SIGHUP twice
 under zsh, the kernel's and the shell's, a few milliseconds apart, and once under bash 3.2; the second is taken as
 nothing. `proc`'s table never lists the `ps` that read it, which has ended by the time the table is read and whose pid
 another process may have.
@@ -837,7 +842,9 @@ held off while the settings go back is raised at its default once they are back,
 first (`uninterrupted`), as the region's `NOFLSH` kept it from the terminal's own key. What is
 said above (`View.above`: each report whole, each failure) printed above the region after each event; and while it
 draws, standard error said above the region too, a whole line at a time, so that the ladder's `stopping` line at a
-Ctrl-C, or a warning, never lands inside the region. Where the stream is no terminal, what is said above and a line as
+Ctrl-C, or a warning, never lands inside the region (`live.py`'s `_Above`, whose encoding is the real stream's, read
+when asked: a property where typeshed's `TextIOBase` declares an attribute, so the type gate's finding on it is
+ignored). Where the stream is no terminal, what is said above and a line as
 each step and stage ends (`View.ended_lines`). With any `-v` (`RunWords.verbosity`), each event as one line, its kind,
 machine, text and data (`streamed`), and nothing drawn, as today any `-v` gives the stream. At the run's own end (the
 `end` event with no machine, which `attached.py` emits last, before it puts the terminal back as the run found it, so

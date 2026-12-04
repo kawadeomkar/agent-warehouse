@@ -25,9 +25,10 @@ word that starts with `-` and a digit it takes for a negative number, and so for
 Python (`-1`, `-.5`, `-1.5`; any other is given with `=`), read where a word is parsed, each argument group testing an
 option string by its own matcher, as no option of the table looks like a number. An
 option is taken as `--long value` and as `--long=value`, which is how a value that starts with `-` is given, and is
-given once, but for `--set`, given once for each setting, and `-v`, counted. `--`, which elsewhere ends the options, is
-refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that starts with `-` is
-given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and read the words
+given once, but for `--set`, given once for each setting, and `-v`, counted, five times at most. `--`, which elsewhere
+ends the options, is refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that
+starts with `-` is given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and
+read the words
 after it as options all the same. That has `argparse`'s own two exceptions, on every Python: a word with a space in it
 (`--value '-1 x'`) and a lone `-` are taken as a word or a value, and each then meets its pattern. Every verb whose
 run is a job gets `--detach`, from the table's column, and no other verb has it. The values, only those given, then go
@@ -67,7 +68,13 @@ whatever `PYTHON` names; an environment that lacks the packages the engine needs
 recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
 is a job, but `init` and `install`, which come before any fleet, is refused where the fleet's files do not exist, naming
 `aw init`, and says on standard error which fleet it drives where `AGENT_WAREHOUSE_HOME` or a `fleet_home` line chose
-it. A refusal is one line on standard error and exit status 1.
+it. So does, once and before its handler, a run of a verb that is no job but writes the fleet's files or a job's, as
+`words.py`'s `writes` says from its values: `settings` with `--value`, `--reset` or the word `edit`, `vault` but with
+`--list`, `host` with a name, and `cancel`, which records its stop in the job's record and signals its run; a read says
+nothing, and a write or a job in the checkout's own fleet or the installed program's nothing either, however it was
+reached: `AGENT_WAREHOUSE_HOME` naming the program's own home, as the agents' server sets it for every child, is no
+other fleet (`fleet/paths.py`'s `own`, by the file system's identity), so an agent's `settings_set` carries no
+warning of it. A refusal is one line on standard error and exit status 1.
 
 **Help: `help.py`, and the command reference: `reference.py`.** `help` is a verb of the table whose handler is
 `help.py`'s `main`, so `aw help` runs as any verb does, and `aw` alone is `aw help`. It prints two levels, as
@@ -133,9 +140,10 @@ environment, a sync of a virtualenv of the person's own with `--inexact` and no 
 names, which the `justfile`'s holds equal; then git's pre-commit hook, as `just init` puts it, but nowhere where
 `core.hooksPath` is set. It installs no Galaxy collection and moves nothing of 1.x. A virtualenv of the person's own
 below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
-`just install`'s sentence, and `tools/aw` refuses an interpreter below it before it imports anything of the checkout's,
-in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
-not exist yet, saying so on standard error before it runs the program; for `aw install --lock`, which writes `uv.lock`
+`just install`'s sentence, before `tools/env-run --bin` refuses it in the words of `just install`, and `tools/aw` refuses
+an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
+not exist yet, saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
+away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
 and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It

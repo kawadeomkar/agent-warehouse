@@ -2,23 +2,25 @@
 agents' server through aw, and the add-on's broker on JSON (docs/architecture/engine.md §16.2).
 
 `check(verb, values)` holds each value the table of verbs and options (words.py) names to its kind, to not being the
-placeholder a line that shows a command's form writes for it (words.py's `placeholder`: <value>, <name>), and to its
-pattern, with patterns.py's `full`; then runs the rules between options its row names (rules.py), in that order; then
-holds the verb's words to their number. It returns None, or the one sentence of the first refusal. A placeholder's
-sentence says that it stands for a value, which says no value back: the placeholder is aw's own text. The words of a
-verb that refuses any (words.py's `Words.refused`: init's and mcp's) have no placeholder refusal, since no word could
-be put in its place: the verb's own rule refuses it, as it refuses any word. A pattern's sentence never says the value,
-since a word typed may be a secret, and says what the value may be, in words (`form_of`: patterns.py's `form`, with the
-option's or the words' own words and example where the table gives them), after the option's help, but for the words
-of a verb that refuses any, which have no form to take; a rule's says back no value that may be a secret, and only one
-that has met its pattern. Values come as the parser gives them and as JSON with exact types, and nothing is coerced: a
-value option's is a string, a flag's a boolean, a repeatable option's a list of strings, a counted option's a whole
-number; a verb's words are a list of strings where it takes several and a string where it takes one, or a list where
+placeholder a line that shows a command's form writes for it (words.py's `placeholder`: <value>, <name>), to its
+pattern, with patterns.py's `full`, and to holding no character a terminal does not show as it is (printer.py's `shown`,
+Unicode's categories Cc, Cf, Cs, Zl and Zp), so that every value it takes has a line the printer writes; then runs the
+rules between options its row names (rules.py), in that order; then holds the verb's words to their number. It returns
+None, or the one sentence of the first refusal. A placeholder's sentence says that it stands for a value, which says no
+value back: the placeholder is aw's own text. The words of a verb that refuses any (words.py's `Words.refused`: init's
+and mcp's) have no placeholder refusal, since no word could be put in its place: the verb's own rule refuses it, as it
+refuses any word. A pattern's sentence never says the value, since a word typed may be a secret, and says what the value
+may be, in words (`form_of`: patterns.py's `form`, with the option's or the words' own words and example where the table
+gives them), after the option's help, but for the words of a verb that refuses any, which have no form to take; a rule's
+says back no value that may be a secret, and only one that has met its pattern. Values come as the parser gives them and
+as JSON with exact types, and nothing is coerced: a value option's is a string, a flag's a boolean, a repeatable
+option's a list of strings, a counted option's a whole number from 0 to words.py's `VERBOSITY_MOST`, as help says (-v to
+-vvvvv); a verb's words are a list of strings where it takes several and a string where it takes one, or a list where
 the parser was given more than one, which the rules see as given before the verb's one word is held to its number; and
 `detach` is a flag of every verb whose run is a job. A key the verb has no option for is refused, and one whose value is
-None is taken as not given. `formed(verb, values)` is the check but for the rules between options: what the printer of
-a command holds a line to (printer.py). `takes(verb, values)` is whether the check takes them, its rules among them,
-with no sentence said: what the printer asks of the words a form would leave a shell to run.
+None is taken as not given. `formed(verb, values)` is the check but for the rules between options: what the printer of a
+command holds a line to (printer.py). `takes(verb, values)` is whether the check takes them, its rules among them, with
+no sentence said: what the printer asks of the words a form would leave a shell to run.
 
 Every command a sentence here names, the verb refused and where its options are listed among them, is the printer's,
 through printer.py's `said`, so it is the program as it was started, quoted. `command` names the verb a refusal is
@@ -42,6 +44,7 @@ from claude_vm.schema.words import (
     BEFORE,
     DETACH,
     DETACH_AGENT,
+    VERBOSITY_MOST,
     VERBS,
     Line,
     Option,
@@ -147,6 +150,25 @@ def _wrong_type(verb: str, option: Option) -> str:
     return f"error: {command(verb)} {spelled(option)} takes {_TYPES[option.kind]}"
 
 
+def _too_many(verb: str, option: Option) -> str:
+    most = (option.short or "") * VERBOSITY_MOST
+    return f"error: {command(verb)} takes {spelled(option)} at most {VERBOSITY_MOST} times (-{most})"
+
+
+def _unshown(verb: str, option: Option) -> str:
+    return (
+        f"error: {command(verb)} {spelled(option)} takes no value with a character a terminal does not show as it is,"
+        " so no line says it"
+    )
+
+
+def _word_unshown(verb: str, words: Words) -> str:
+    return (
+        f"error: {command(verb)} takes no {words.name} with a character a terminal does not show as it is, so no line"
+        " says it"
+    )
+
+
 def word_not_held(verb: str, words: Words) -> str:
     """The sentence of a word outside its pattern: the words' help and the form a word may take, never the word; the
     help alone for the words of a verb that refuses any, which have no form to take. The names habit says it too, of a
@@ -170,7 +192,9 @@ def _option(verb: str, option: Option, value: object) -> str | None:
     if kind == "flag":
         return None if type(value) is bool else _wrong_type(verb, option)
     if kind == "counted":
-        return None if type(value) is int and value >= 0 else _wrong_type(verb, option)
+        if type(value) is not int or value < 0:
+            return _wrong_type(verb, option)
+        return _too_many(verb, option) if value > VERBOSITY_MOST else None
     if kind == "repeatable":
         if type(value) is not list or not all(_string(item) for item in value):
             return _wrong_type(verb, option)
@@ -183,6 +207,8 @@ def _option(verb: str, option: Option, value: object) -> str | None:
         return _stands_for(verb, option)
     if option.pattern is not None and not all(full(option.pattern, item) for item in items):
         return _not_held(verb, option)
+    if not all(printer.shown(item) for item in items):
+        return _unshown(verb, option)
     return None
 
 
@@ -206,6 +232,8 @@ def _words(verb: str, words: Words, value: object) -> str | None:
         return _word_stands_for(verb, words, given)
     if words.pattern is not None and not all(full(words.pattern, item) for item in items):
         return word_not_held(verb, words)
+    if not words.refused and not all(printer.shown(item) for item in items):
+        return _word_unshown(verb, words)
     return None
 
 
@@ -239,8 +267,9 @@ def _hold(verb: str, options: tuple[Option, ...], words: Words | None, values: M
 
 def check(verb: str, values: Mapping[str, object]) -> str | None:
     """None where every value of values holds for verb, else the one sentence of the first refusal: an option the verb
-    has not got, a value of the wrong type, its placeholder, or one outside its pattern, which never says the value;
-    then the first rule between options its row names that the values break; then a word beyond what the verb takes."""
+    has not got, a value of the wrong type, its placeholder, outside its pattern or holding a character no line says,
+    which never says the value; then the first rule between options its row names that the values break; then a word
+    beyond what the verb takes."""
     row = VERBS.get(verb)
     if row is None:
         return no_such_command()

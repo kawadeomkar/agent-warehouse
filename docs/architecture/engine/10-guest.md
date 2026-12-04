@@ -459,8 +459,25 @@ value of a vaulted file, a secret or not, is registered there. The callback's ow
 recap's count names, a fault's fields) are never masked, so a registered value as short as a letter leaves every event
 readable and the recap's counts whole. Where the masking fails, the string is written as `$REDACTED$` alone, and the
 failure is said once, a `fault` of the hook `mask_secrets` the reader says as its own sentence, never as a run with no
-recap. A string past 256 KiB keeps its end from a line break, after the masking, never a part of a line. A
-pipe whose reader has gone ends the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
+recap. A string past 256 KiB keeps its end from a line break, after the masking, never a part of a line.
+
+**No reader, no run.** The first write to the pipe that fails (EPIPE, its reader gone, or any other error, said once as
+a warning in the child's output) ends the writing and the play: from then on every hook Ansible's main thread calls
+raises `KeyboardInterrupt`, the end a Ctrl-C gives a play, and the child ends with Ansible's own "User interrupted
+execution" (exit 99). The main thread starts every task, and `v2_runner_on_start` is its last call before a task's
+worker is forked, so no task starts after the stop. A write that fails in Ansible's results thread (a loop's item, a
+retry), where a raise ends nothing, returns, and the main thread's next hook, the task in flight's result, raises. A
+play whose run died, by `kill -9` or a crash, so ends at the latest at the end of the task in flight; that task's own
+command may still finish on the machine, as after every ending
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). Experiment 39 found the play
+otherwise converging the machine to its end with no run behind it, beside a second run that had taken the freed lock;
+no sweep of orphans stands in its place. No signal is sent. A SIGINT to the child's own process, which experiment 39
+tried, reaches ansible-core's handler, which sends SIGINT to the worker in flight, and that worker exits at once, the
+results queue's write lock held where it was sending a result (a loop's item): the play's own cleanup then waits on
+that lock for good, to put its last word on the queue, and the child never ends (the rounds below, put back, hung in
+their first plays). A SIGINT is also lost where ansible-core's main thread handles it while it forks a worker
+(ansible/ansible#87812); a `KeyboardInterrupt` the hook raises itself is never handled in a fork.
+`lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
 run's process, a line at most 4 MiB, and hands each event, as it comes, to the job's `emit` ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) as a `step` event of
 the machine, keyed by its identity, the one key of a machine in every event of a run, as `job.json`'s `machines` and a
 machine's `end` have it, with the name a person chose beside it (`name`) for what is drawn: its text the task's or the
@@ -495,7 +512,12 @@ quoting it with no exception written; `masked` the locked ansible-core's `mask_s
 writing the mask, said once, the kinds and the recap whole; a value as short as `e` registered, every event heard and
 the recap's counts read right; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
 and its end keyed by the one identity the record names; a control sequence reaching the log as plain text; the diff's
-two rules; the pipe closed by its reader before and in the play; a listener's failure; and the reader's own rules on
+two rules; the pipe closed by its reader before and in the play, and by a `kill -9` of a parent that holds it (X39's
+case), each ending interrupted with no task after the one in flight and nothing of its tree left, where the same play
+with its reader alive runs to its end; 40 plays frozen at a random moment and their pipes closed, so that the failed
+write lands on a task's start, a result or a loop's item, each ending the same way; in the callback's own process, the
+first failed write raising in the main thread, every later hook of it raising, and no SIGINT sent, and a failed write
+in another thread returning; a listener's failure; and the reader's own rules on
 lines of its own.
 
 **The deep diff (`deploy --check`, card F21).** `layer1.check` runs the same child as `layer1.run` with `--check
@@ -537,7 +559,9 @@ reaches sudo on standard input alone, never a word, a variable or a file; a wron
 never reads the step's input as another, and once sudo did not take it the machine's `Password` is refused and sent no
 more; a machine whose sudo asks none is reached by `sudo -n` alone and the password is never read. Each form of it is struck from what the command says back, as a helper's answer is, and it is on the
 job's redaction list from configure's start. Configure hands each VM's steps one `Password` of its own, whose source is
-the vault's `vm_password`; where none is held, or sudo did not take it, the step fails, said. A VM whose
+the vault's `vm_password`; where none is held, or sudo did not take it, the step fails, said (`step.not_run`'s
+sentence). Destroy makes one for each VM the same way, for its sudo step, its pause, its release and its resume
+(section 16.4). A VM whose
 `common_user_passwordless_sudo` is false with no `vm_password` is refused by `--only provision` before anything is
 created (`engine/create.py`), since no configure could become root on it. `tests/unit/test_aw_layer2_become.py` holds
 it: on a stand-in whose sudo asks, root reached by `sudo -S` read once, the step's `Secret` input after the password,
@@ -801,39 +825,67 @@ VM. `machine()` gives each an identity made for the test (`agent-warehouse-<a UU
 address from RFC 5737's documentation ranges, never a real network's, and a directory that holds its home, made for a
 state as today's stand-in VMs make theirs (`tests/unit/test_status_vms.py`), the files the probe reads, `root/`, the
 home a command run under its `sudo` is given, and a `bin/` of stand-ins found first on its `PATH`: today's
-`systemctl`, `dpkg-query` and `getent`, the fakes' `gh`, `tailscale` and `claude`, a `python3` that is the test's own
-Python, on every system (macOS's own is 3.9), and a `sudo` of its own. That `sudo` runs as the same user, with sudo's
-`env_reset` and `secure_path` (`root/` its `HOME`, the machine's `PATH` whatever the caller's), takes `-l`, `-v`, `-k`,
-`-K` and the long options and refuses a shell, records each call's `-n` and `-S`, and, made with a password, refuses
-`-n` for want of one and on `-S` reads a line an attempt, each to its newline or carriage return: a wrong one is
+`systemctl`, `dpkg-query` and `getent`, the fakes' `tailscale`, a `claude` and a `gh` of `tests/unit/aw_signins.py`, a
+`python3` that is the test's own Python, on every system (macOS's own is 3.9), and a `sudo` of its own. The `claude` and
+the `gh` sign in as Claude Code 2.1.333 and gh 2.106.0 do held over `ssh` with no terminal (experiment X26), and hand
+every other call to the fakes, `tests/molecule/fake_claude.sh` and `tests/molecule/fake_gh.sh`, sourced as they are,
+which 2.x's tests keep: `claude auth login` never ends at its input's end, only at SIGTERM, which it logs and ends with
+143, by its own outcome, or 900 seconds after its input's end (the seconds of a file `fake-deadline`, where there is
+one), logged and exit 1, so that a stand-in a failed test left does not stay on a lane; prints the short page, then its
+prompt with no newline; with `BROWSER` set listens on `127.0.0.1` for its callback and runs `BROWSER` with the full
+page, its input and output on `/dev/null`, so that a page writer reaches the channel only through `/proc/$PPID/fd/1`;
+answers a code with no `#` on standard error and waits again; refuses one with `Couldn't log in: …` and exit 1; and ends
+its attempt from its own callback, never through its standard input. A callback of another attempt's state or with no
+code ends the attempt as a refused code does, `Couldn't log in: …` and exit 1: the strict side, the stand-in's choice,
+X26 having sent no such callback. `claude --version` is `2.1.333 (Claude Code)`, or `2.1.296 (Claude Code)` under a file
+`fake-2.1.296` of the stand-in's own, and the fake's `fake-absent` holds for every call, the sign-in too: bash's line
+and 127. gh's device flow prints every line on standard error, an empty line first, and never reads its input, and its
+logout of a stored token with the `gho_` prefix, which the device flow gives, prints gh's revoke line and records it;
+with no login stored, or a `--user` that is not the stored login, the logout refuses in gh's words
+(`not logged in to any hosts`, `not logged in to github.com account <name>`), exit 1. The `sudo` runs as the same user,
+with sudo's `env_reset` and `secure_path` (`root/` its `HOME`, the machine's `PATH` whatever the caller's), takes `-l`,
+`-v`, `-k`, `-K` and the long options and refuses a shell, records each call's `-n` and `-S`, and, made with a password,
+refuses `-n` for want of one and on `-S` reads a line an attempt, each to its newline or carriage return: a wrong one is
 followed by the next line, up to sudo's three, as experiment M-2 saw sudo do, so a caller that sends anything after the
 password's line before sudo has answered loses it as an attempt. `ssh_stand_in()` gives the folder of an `ssh` that a
 test puts first on its own `PATH` (`first_on_path`): it reads the runner's words as `ssh` reads them, refuses with 255
-an address no machine has and words whose first `StrictHostKeyChecking` is neither `yes` nor `accept-new` or whose
-first `BatchMode` is not `yes`, and checks the key of the machine at the address as `ssh` checks it, under the first
+an address no machine has and words whose first `StrictHostKeyChecking` is neither `yes` nor `accept-new` or whose first
+`BatchMode` is not `yes`, and checks the key of the machine at the address as `ssh` checks it, under the first
 `HostKeyAlias` (or the address) in the files of the first `UserKnownHostsFile` (or `~/.ssh`'s two, `~` the test's own
 home), never in this computer's own `~/.ssh`: the machine's key filed there passes; none filed is refused under `yes`
 and filed under `accept-new`, as a first use files it; another filed is refused; each refusal in `ssh`'s words. So a
 connection that names one machine's identity at another's address is refused, as the rule that a VM reporting a
 sibling's address is refused rests on. `filed()` files a machine's key under its identity, in the file `target()`
 checks unless given another. The stand-in records every call in that machine's `calls.log` (its words and the names of
-its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home, with no terminal (so
-`/dev/tty` fails at once, as under `sshd`), with that home, its `bin/` first on `PATH` and the test's own failing
-stand-ins next, and nothing else of the test's environment, its standard input passed through untouched; `-O check`
-and `-O stop` answer as a live master would, and a forward is recorded and never opened. A `ProxyCommand` other than
-`none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, and the connection goes
-on only where it answers as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
+its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home as `sshd` runs one
+with no terminal: in a session of its own (so `/dev/tty` fails at once), out of the stand-in's own process tree (a
+keeper forked away from it, which the system then holds, starts the command, waits for it and hands its status back on
+a pipe), on pipes the stand-in holds, with that home, its `bin/` first on `PATH` and the test's own failing stand-ins
+next, and nothing else of the test's environment; its standard input is copied to the command's whole, and the
+command's output and error to its own until both end. So the end of the local `ssh`, the runner's, a kill, or an
+attached run's own at a Ctrl-C, a `SIGTERM` or its settling, which reach everything under the run and nothing of a VM's,
+closes the command's input, output and error and sends it nothing: a command that never reads or writes them goes on,
+as on a VM (experiment X26), and only a wrapper that ends the command's group at its input's end leaves nothing; a
+`kill -TERM 0` in the command reaches its own session alone. The stand-in takes `SIGHUP`, `SIGINT`, `SIGQUIT` and
+`SIGTERM` as OpenSSH's client loop does, exiting 255 (`Killed by signal N.` said from `LogLevel=VERBOSE` up), so a held
+child's result after B3's `end` is `Unreachable`, as over a VM. The stand-in records each session by its leader's pid
+in the test's stand-ins folder, `left()` names what is still running in a machine's, and the kit ends every process
+left in one once the test ends; `-O check` and `-O stop` answer as a live master would, and a forward is recorded and
+never opened. A `ProxyCommand` other than
+`none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, its standard error the
+`ssh`'s own (so what it leaves running holds that, as under OpenSSH), and the connection goes on only where it answers
+as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
 `ssh` by its path, given the test's own configuration (`-F` with `HOME`'s `.ssh/config`, or `/dev/null`, where the line
 gives none), since OpenSSH finds `~` in the account database and would read the developer's. `hop()` makes a stand-in
-Proxmox host the hop to the machines (16.4's routes), at one of RFC 5737's addresses or the fake Proxmox's own: its
-`-O check` and `-O stop` answered from a file at the socket's path (live, or stale for a socket nothing listens at), its
+Proxmox host the hop to the machines (16.4's routes), at one of RFC 5737's addresses or the fake Proxmox's own: its `-O
+check` and `-O stop` answered from a file at the socket's path (live, or stale for a socket nothing listens at), its
 master's open writing that file or refused as a login is, and a forward through it (`-W`) meeting, in the mode
 `hop_modes()` sets, the host refusing to forward, `ssh` failing to use it, a machine that says nothing, a login that
-never ends, or the machine's `sshd`'s first words. `planted()` makes a VM of the
-Proxmox fake that machine: its guest agent reports the machine's address on the VM's own card, and its SMBIOS UUID is
-the identity's. An adopted machine is a stand-in made without it. Layer 1 meets a stand-in only in a play of one task
-over its test-only `local` connection (`layer1_host()`), which touches only the machine's directory, since the real
-roles would run as root on the computer running the tests: they converge in a Molecule container.
+never ends, or the machine's `sshd`'s first words. `planted()` makes a VM of the Proxmox fake that machine: its guest
+agent reports the machine's address on the VM's own card, and its SMBIOS UUID is the identity's. An adopted machine is a
+stand-in made without it. Layer 1 meets a stand-in only in a play of one task over its test-only `local` connection
+(`layer1_host()`), which touches only the machine's directory, since the real roles would run as root on the computer
+running the tests: they converge in a Molecule container.
 
 What the module's own code writes is under the test's directory, but a machine is a directory, not a confinement: a
 command on one can still write the computer's `/tmp`, reach a file by its absolute path and read its ancestors'

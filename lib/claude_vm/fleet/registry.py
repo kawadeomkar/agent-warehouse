@@ -190,7 +190,7 @@ def _fleet(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     scope: str = "global",
     *,
     secret: bool = False,
@@ -210,7 +210,7 @@ def _host(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     *,
     form: ValueRule | None = None,
 ) -> Row:
@@ -224,7 +224,7 @@ def _client(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     scope: str = "global",
     *,
     agent: bool = False,
@@ -1268,7 +1268,7 @@ def plain(value: object) -> object:
     prints of a default is this copy."""
     if isinstance(value, tuple):
         return [plain(item) for item in value]
-    if isinstance(value, MappingProxyType | dict):
+    if isinstance(value, (MappingProxyType, dict)):
         return {key: plain(item) for key, item in value.items()}
     return value
 

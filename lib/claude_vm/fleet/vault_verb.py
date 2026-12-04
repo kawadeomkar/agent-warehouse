@@ -1,17 +1,20 @@
 """aw vault: each secret of the closed list set or not set, one put, typed hidden at the terminal or from a file, or
 taken out, and with no name every secret in the person's editor (docs/architecture/engine/9-fleet.md §16.9). Each
-write is one write of the whole vault through sealed.py, under the short lock it takes, and no lock of a run; no
-value is said, and the editor's document, at 0600 in a folder of its own, is deleted once the editor ends. Standard
-library and fleet/ at import; the editor through editor.py, the terminal's settings through tui/live_region.py."""
+write is one write of the whole vault through sealed.py, under its short lock; no value is said, and the editor's
+document, at 0600 in a folder of its own, is deleted once the editor ends, or by its guard once this process is gone.
+Standard library and fleet/ at import; the editor, the guard (runs/children.py) and the terminal when they are used."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
+import signal
 import stat
 import sys
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +34,8 @@ MOST = 8192
 DOCUMENT = "vault.yml"
 PREFIX = "aw-vault-"
 LEFT = re.compile(r"aw-vault-([1-9][0-9]{0,9})-[a-z0-9_]+\Z")
+SHM = "/dev/shm"
+GUARD = "import shutil, sys; sys.stdin.buffer.read(); shutil.rmtree(sys.argv[1], ignore_errors=True)"
 
 MISSING = "error: {vault} missing. Run: {init}"
 ROTATE = "error: {rotate} is not built yet (card D13 builds it)"
@@ -48,6 +53,10 @@ FILE_NOT_TEXT = "error: the file --file names is not UTF-8 text: nothing was wri
 OPEN_TO_OTHERS = (
     "warning: other accounts can read or write the file --file names (mode {mode}): the secret is in the vault now,"
     " so delete the file, or chmod 600 it"
+)
+NO_GUARD = (
+    "error: the guard that deletes the document should this command be killed could not be started ({why}):"
+    " nothing was opened"
 )
 UNDELETED = "warning: {folder} could not be deleted ({why}), and it holds the secrets in the clear: delete it"
 SWEPT = (
@@ -137,9 +146,8 @@ def open_vault(host: str | None) -> Opened:
             print(f"{note.level}: {note.text}", file=sys.stderr)
     name = None if reached is None else reached.host.name
     values = overrides.resolve(home, name, environ=environ)
-    key = vaultkey.open(
-        home, key_file=values["vault_key_file"].value, key_command=values["vault_key_command"].value, environ=environ
-    )
+    key_file, key_command = overrides.vault_key(values)
+    key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ)
     opened = sealed.read(home, key)
     if opened is None:
         raise _Refused(missing)
@@ -198,7 +206,8 @@ def _from_file(given: str) -> str:
         mode = os.fstat(fd).st_mode
         if stat.S_ISDIR(mode):
             raise _Refused(FILE_UNREAD.format(why=os.strerror(errno.EISDIR)))
-        chunks, size = [], 0
+        chunks: list[bytes] = []
+        size = 0
         while size <= MOST and (chunk := os.read(fd, MOST + 1 - size)):
             chunks.append(chunk)
             size += len(chunk)
@@ -265,7 +274,8 @@ def put(name: str, host: str | None, file: str | None) -> int:
         value = _from_file(file)
     else:
         assert fd is not None
-        value = _typed(fd, ASK.format(secret=_said(each, owner)))
+        with _quit_as_ctrl_c():
+            value = _typed(fd, ASK.format(secret=_said(each, owner)))
     if not value:
         remove = Line("vault", {"name": each.name, "remove": True}, host_flag=host or "")
         return _refused(said(EMPTY, {"remove": remove}))
@@ -353,45 +363,96 @@ def _lives(pid: int) -> bool:
     return True
 
 
-def swept() -> None:
-    """Each folder in the temporary directory an aw vault killed while its editor was open left: by its name, LEFT,
-    the person's own, a folder at 0700, whose pid is no process now; deleted, and said."""
+def _private(folder: str) -> bool:
+    """Whether folder is a folder at 0700 this account owns."""
+    try:
+        found = os.stat(folder)
+    except OSError:
+        return False
+    return stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and stat.S_IMODE(found.st_mode) == 0o700
+
+
+def _places(environ: Mapping[str, str] | None = None) -> list[Path]:
+    """Where the document's folder is made, the first, and where swept looks: XDG_RUNTIME_DIR of environ (this
+    process's unless given) where it is an absolute path to a folder at 0700 this account owns, a link followed to the
+    folder it names, SHM where this account can write there, then the per-user temporary directory; each once, by its
+    real path."""
     import tempfile
 
-    root = Path(tempfile.gettempdir())
-    try:
-        names = sorted(os.listdir(root))
-    except OSError:
-        return
-    for name in names:
-        found = LEFT.fullmatch(name)
-        if found is None or int(found.group(1)) == os.getpid():
-            continue
-        folder = root / name
+    found: list[Path] = []
+    runtime = (os.environ if environ is None else environ).get("XDG_RUNTIME_DIR", "")
+    if os.path.isabs(runtime) and _private(runtime):
+        found.append(Path(runtime))
+    if os.path.isdir(SHM) and os.access(SHM, os.W_OK | os.X_OK):
+        found.append(Path(SHM))
+    found.append(Path(tempfile.gettempdir()))
+    unique: dict[str, Path] = {}
+    for each in found:
+        unique.setdefault(os.path.realpath(each), each)
+    return list(unique.values())
+
+
+def swept() -> None:
+    """Each folder in each of _places an aw vault left whose guard was killed with it: by its name, LEFT, the person's
+    own, a folder at 0700, whose pid is no process now; deleted, and said."""
+    for root in _places():
         try:
-            mode = os.lstat(folder)
+            names = sorted(os.listdir(root))
         except OSError:
             continue
-        own = stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid() and stat.S_IMODE(mode.st_mode) == 0o700
-        if not own or _lives(int(found.group(1))):
-            continue
-        try:
-            shutil.rmtree(folder)
-        except OSError as error:
-            print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
-        else:
-            print(SWEPT.format(folder=plain_text(str(folder))), file=sys.stderr)
+        for name in names:
+            found = LEFT.fullmatch(name)
+            if found is None or int(found.group(1)) == os.getpid():
+                continue
+            folder = root / name
+            try:
+                mode = os.lstat(folder)
+            except OSError:
+                continue
+            own = stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid() and stat.S_IMODE(mode.st_mode) == 0o700
+            if not own or _lives(int(found.group(1))):
+                continue
+            try:
+                shutil.rmtree(folder)
+            except OSError as error:
+                print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
+            else:
+                print(SWEPT.format(folder=plain_text(str(folder))), file=sys.stderr)
+
+
+def _guard(folder: Path) -> Callable[[], None]:
+    """A guard started on folder (GUARD), which deletes it once the write end of its pipe, which this process alone
+    holds, is closed: by the call returned, which then waits for it, or by the kernel however this process ends.
+    _Refused, NO_GUARD, where it cannot be started."""
+    from claude_vm.runs import children
+
+    end, held = os.pipe()
+    try:
+        guard = children.start_guard([sys.executable, "-I", "-c", GUARD, str(folder)], os.environ, end)
+    except OSError as error:
+        os.close(held)
+        raise _Refused(NO_GUARD.format(why=error.strerror or error)) from None
+    finally:
+        os.close(end)
+
+    def release() -> None:
+        os.close(held)
+        guard.wait()
+
+    return release
 
 
 def _edited_once(text: str, words: Sequence[str]) -> str:
-    """text in a file at 0600 in a folder of its own named for this process, the editor run on it, and what it left;
-    the folder deleted once the editor ends, however it ends, with a SIGTERM or SIGHUP held off till then
-    (editor.held)."""
+    """text in a file at 0600 in a folder of its own named for this process, in the first of _places, under a guard
+    (_guard), the editor run on it, and what it left; the folder deleted once the editor ends, however it ends, with a
+    SIGTERM or SIGHUP held off till then (editor.held), then the guard let go of."""
     import tempfile
 
     with editor.held() as hold:
-        folder = Path(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-"))
+        folder = Path(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-", dir=_places()[0]))
+        release: Callable[[], None] | None = None
         try:
+            release = _guard(folder)
             path = folder / DOCUMENT
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as out:
@@ -403,6 +464,26 @@ def _edited_once(text: str, words: Sequence[str]) -> str:
                 shutil.rmtree(folder)
             except OSError as error:
                 print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
+            if release is not None:
+                release()
+
+
+def _quitting(_number: int, _frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def _quit_as_ctrl_c() -> Iterator[None]:
+    """SIGQUIT, a Ctrl-\\, raised as a KeyboardInterrupt for the block, as a Ctrl-C is, the handler found put back at
+    its end; in the main thread alone."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGQUIT, _quitting)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGQUIT, signal.SIG_DFL if previous is None else previous)
 
 
 def _applied(current: Mapping[str, Secret], found: Sequence[tuple[str, Secret | None]]) -> dict[str, Secret]:
@@ -446,8 +527,9 @@ def edit(host: str | None) -> int:
                 current, refusals, question = reread, [MEANWHILE], AGAIN_MEANWHILE
         for each in refusals:
             print(f"error: {each}", file=sys.stderr)
-        _write(question)
-        answer = sys.stdin.readline()
+        with _quit_as_ctrl_c():
+            _write(question)
+            answer = sys.stdin.readline()
         if not answer or answer.strip().lower() in ("n", "no"):
             print(NOTHING, file=sys.stderr)
             return EXITS["refused"]

@@ -31,6 +31,8 @@ from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import BEFORE, FATES, VERBS, Fate, Option, Verb, Words, fate
 from claude_vm.schema.words import HOST as SHARED_HOST
 
+type Schema = dict[str, object]
+
 # The kinds of fate, as the table names them.
 PROPERTY_KIND, FIXED_KIND, _ = FATES
 # An argument's name a sentence may say back: what a property's name can be. Any other is said as none.
@@ -39,7 +41,7 @@ _NAMEABLE = re.compile(r"[a-z][a-z0-9_]{0,40}")
 # The property a tool whose verb's run is a job has beside the verb's: the server starts the run detached and follows
 # it (I3).
 WAIT = "wait_seconds"
-WAIT_SCHEMA = {
+WAIT_SCHEMA: Schema = {
     "type": "integer",
     "minimum": 0,
     "description": "Return after this many seconds with the job still running, its ID to follow with job; none: at the "
@@ -55,7 +57,7 @@ class Tool:
     name: str
     verb: str | None
     description: str
-    schema: dict
+    schema: Schema
 
 
 class Refused(ValueError):
@@ -72,7 +74,7 @@ def _anchored(pattern: str) -> str:
     return f"^(?:{PATTERNS[pattern].text})$"
 
 
-def _job_id(description: str) -> dict:
+def _job_id(description: str) -> Schema:
     return {"type": "string", "pattern": _anchored("job_id"), "description": description}
 
 
@@ -84,7 +86,7 @@ LOG_LINES = (1, 2000)
 
 # The server's own reads, which run no verb of their own: log reads one job's text log through logs (I2), by the job's
 # ID or its log's name; jobs and job are I3's. Each one's description and schema.
-OWN_TOOLS: dict[str, tuple[str, dict]] = {
+OWN_TOOLS: dict[str, tuple[str, Schema]] = {
     "log": (
         "Read-only: one job's text log, by the job's ID or the log's name as logs lists them, made plain text: its "
         f"last lines, or from line start (1 is its first) to read the rest (lines: {LOG_LINES[0]}-{LOG_LINES[1]}, 200 "
@@ -159,16 +161,18 @@ def _before(tool: str) -> dict[str, Fate]:
     return {option.field: fate(option.agent, tool) for option in BEFORE}
 
 
-def _property(item: Option | Words) -> dict:
+def _property(item: Option | Words) -> Schema:
     """The schema of one property: exact JSON types, its pattern anchored, and the table's sentence with its form."""
     kind = "words" if isinstance(item, Words) else item.kind
     several = (isinstance(item, Words) and item.plural) or kind == "repeatable"
     if kind == "flag":
-        one: dict = {"type": "boolean"}
+        one: Schema = {"type": "boolean"}
     elif kind == "counted":
         one = {"type": "integer", "minimum": 0}
     else:
-        one = {"type": "string"} | ({"pattern": _anchored(item.pattern)} if item.pattern else {})
+        one = {"type": "string"}
+        if item.pattern:
+            one["pattern"] = _anchored(item.pattern)
     described = printer.said(item.help or "")
     if item.pattern:
         described = f"{described} {checks.form_of(item)}"
@@ -177,7 +181,7 @@ def _property(item: Option | Words) -> dict:
     return one | {"description": described}
 
 
-def schema(tool: str) -> dict:
+def schema(tool: str) -> Schema:
     """The input schema of tool: a property for each option and word of its verb whose fate for it is one, and the
     server's wait where its run is a job. Unfated where the table gives an option no fate for it."""
     if tool in OWN_TOOLS:
@@ -198,8 +202,10 @@ def schema(tool: str) -> dict:
             properties[field] = _property(next(option for option in BEFORE if option.field == field))
     if row.changes:
         properties[WAIT] = WAIT_SCHEMA
-    out = {"type": "object", "properties": properties, "additionalProperties": False}
-    return out | ({"required": required} if required else {})
+    out: Schema = {"type": "object", "properties": properties, "additionalProperties": False}
+    if required:
+        out["required"] = required
+    return out
 
 
 def tools() -> list[Tool]:

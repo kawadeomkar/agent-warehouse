@@ -11,7 +11,8 @@
 #
 # install_env is install's one home: what just install does to the environment, from uv.lock, and git's pre-commit
 # hook, as just init puts it. It runs in three cases and no other: by itself, once, where the checkout's own
-# environment does not exist yet, which no run can be under way from (said on standard error, before the program);
+# environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
+# the folder it has one in where only XDG_DATA_HOME moved it);
 # for aw install --lock, which writes uv.lock and needs no environment; and for --install-env, the one word of the
 # launcher's own, which aw install's run passes it as a child that carries its job's marker (AGENT_WAREHOUSE_JOB). It
 # never installs into a virtualenv of your own unasked: where one lacks the packages, the program names aw install.
@@ -135,10 +136,9 @@ install_env() {
   pick
   case $kind in
   own)
-    # Refused, with how to make one, for a Python that is no virtualenv's.
-    tools/env-run --bin >/dev/null
     # The floor, pyproject.toml's requires-python, before uv starts, as the Python named says its version (the first
-    # line: "Python 3.12.7"), in just install's sentence: below 3.13 is 0.x to 3.9.x, 3.10.x, 3.11.x and 3.12.x.
+    # line: "Python 3.12.7"), in just install's sentence: below 3.13 is 0.x to 3.9.x, 3.10.x, 3.11.x and 3.12.x. Before
+    # tools/env-run --bin, which refuses it too, but naming just install where this names the program.
     version=$("$named" --version 2>&1 | sed -n 1p)
     case $version in
     "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
@@ -146,6 +146,8 @@ install_env() {
       exit 1
       ;;
     esac
+    # Refused, with how to make one, for a Python that is no virtualenv's.
+    tools/env-run --bin >/dev/null
     prefix=$("$python" -I -c 'import sys; print(sys.prefix)')
     reinstall=$("$python" -I tools/stale_scripts.py)
     # $reinstall is words: --reinstall-package <name>, for each.
@@ -216,7 +218,21 @@ pick
 case $kind in
 managed)
   if ! [ -x "$python" ]; then
-    printf '%s\n' "This checkout has no Python environment yet: it is made first, from uv.lock, as $(program) install makes it." >&2
+    # The one the checkout has where XDG_DATA_HOME is unset, which a moved XDG_DATA_HOME leaves behind: said with both
+    # folders, before another is made.
+    kept=
+    if [ -n "${XDG_DATA_HOME:-}" ]; then
+      kept=$(cd "$checkout" && XDG_DATA_HOME='' tools/env-run --which)
+      kept=${kept#managed }
+      if ! [ -x "$kept" ]; then
+        kept=
+      fi
+    fi
+    if [ -n "$kept" ]; then
+      printf '%s\n' "This checkout's own Python environment is in ${kept%/bin/python}, but XDG_DATA_HOME names another folder for it, ${python%/bin/python}, which has none yet: one is made there first, from uv.lock, as $(program) install makes it; leave XDG_DATA_HOME unset to run the one it has." >&2
+    else
+      printf '%s\n' "This checkout has no Python environment yet: it is made first, from uv.lock, as $(program) install makes it." >&2
+    fi
     (install_env) >&2
     if ! [ -x "$python" ]; then
       printf '%s\n' "error: uv made no Python at $python: run $(program) install again, and read what it says" >&2

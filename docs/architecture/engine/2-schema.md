@@ -104,6 +104,11 @@ before `tools/status` reads anything: a cancelled `status` exits 130 before its 
 option whose value is a secret: a secret reaches a verb from a file it names or from the terminal. Two options take free
 text a person may type one into: `--set`, whose values `fleet/overrides.py`'s `run_values` types and refuses a secret's
 name or value in, never saying it back ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), and `settings --value`, whose write is to hold its value the same way.
+Two more name a secret's file, `init --token-secret-file` and `vault --file`, where the secret itself may be pasted by
+mistake: a file's path, held to `secret_file`, takes what `path` takes, a space and a quote included, and a path
+relative to the working folder beside it, so a Proxmox token's secret, a UUID, is one; `init` never says one of that
+shape back where it names no file (16.4), and no path is refused for its name, since a file may be named so. `-v` is
+counted from 0 to `VERBOSITY_MOST`, five, as its help says (`-v` to `-vvvvv`), which the system layer reads too.
 Nothing is generated from the table or into it. `tests/unit/test_aw_cli_words.py` holds the table's rows, the pattern
 each option's value and each verb's words are held to, against a map of the test's own written by hand, both ways; the
 example the form of each shows, or none, and the words of an option's own, against two maps written beside it, so that
@@ -120,9 +125,13 @@ module's imports.
 command line, the agents' server through `aw`, and the add-on's broker on JSON. It holds each value to its kind and to
 the pattern the table names, with `full`; then runs the rules between options the verb's row names, in that order; then
 holds the verb's words to their number. It returns nothing or the one sentence of the first refusal: an option the verb
-has not got, a value of the wrong type, the placeholder a line that shows a command's form writes for it, or one outside
-its pattern, each naming the option and never the value, a pattern's with its help and what a value may be after it, in
-words (`form_of`, which help and the reference print too: `patterns.py`'s `form` with the option's or the words' own
+has not got, a value of the wrong type, the placeholder a line that shows a command's form writes for it, one outside
+its pattern, or a value or word, its pattern taken, that holds a character of the printer's `UNSHOWN` categories (Cc,
+Cf, Cs, Zl and Zp: a C1 control, a bidi override, a lone surrogate, a line separator), held by `unicodedata` with the
+printer's own `shown`, so that the parser refuses at the door what no line can say and the round trip is total over
+what the check takes, each naming the option and never the value, a pattern's with its help and what a value may be
+after it, in words (`form_of`, which help and the reference print too: `patterns.py`'s `form` with the option's or the
+words' own
 words and example), but for the words of a verb that refuses any, told no form; then a rule's sentence; then a second
 word where the verb takes one, or any word where it takes none. A placeholder given back to `aw`, pasted from a form or sent
 by an agent, is refused before its pattern is read, since a value of free text takes one (`error: aw settings --value:
@@ -213,10 +222,10 @@ Given back to `aw` as a word or as JSON,
 each placeholder is refused by the one check, in `aw`'s own words. The values are the parser's or a handler's:
 `default_vm` is said by naming no VM, and a value that is off (a flag not given, a count of 0, an empty
 list) is not said. Each is held as the one check holds it but for the rules between options (`formed`), and one it
-refuses, a word that starts with `-`, or a value or word that holds a character of Unicode's categories Cc, Cf, Cs, Zl
-or Zp (a C1 control, a bidi override, a lone surrogate, a line separator), which a terminal would act on, not show as
-it is, or which no UTF-8 output can write, raises `Unwritten` with the check's kind of sentence, which never says the
-value; a rule is the run's to say, so a line may name a run that one refuses, as `deploy`'s question names the stage
+refuses, among them a value or word that holds a character of Unicode's categories Cc, Cf, Cs, Zl or Zp (a C1 control, a
+bidi override, a lone surrogate, a line separator), which a terminal would act on, not show as it is, or which no UTF-8
+output can write, or a word that starts with `-`, raises `Unwritten` with the check's kind of sentence, which never says
+the value; a rule is the run's to say, so a line may name a run that one refuses, as `deploy`'s question names the stage
 before its answer meets the rules.
 
 `host_flag` is the host a line names. Every caller of a verb whose row has the shared `--host` (`deploy`, `code`,
@@ -224,8 +233,10 @@ before its answer meets the rules.
 one host or the line names none, as a command's form said before any fleet is read does; `None` there is
 `Unwritten`, so no caller forgets it. Only the verbs whose `--host` runs them against a host take one: those, and
 `settings`, `vault` and `init`. `refused`, keyword-only with no default, is said by every caller: where no run has taken
-the values, a refused run's or a question's, the two values of free text a person may paste a secret into, `--set`'s
-and `settings --value`'s, are printed as their placeholders; the table holds no option whose value is a secret.
+the values, a refused run's or a question's, the values of free text a person may paste a secret into (`FREE_TEXT`) are
+printed as their placeholders: `--set`'s and `settings --value`'s, and the two that name a secret's file,
+`init --token-secret-file`'s and `vault --file`'s, where the secret itself may be pasted in place of its file
+(`aw init --token-secret-file <file>`); the table holds no option whose value is a secret.
 
 It imports the standard library and `schema/` alone. No module of the new engine's subpackages builds a string that
 names a command outside it: a syntax-tree scan reads the whole text of every string, constants and f-strings alike, for
@@ -291,7 +302,9 @@ each pair of options the rules allow come back from the line through the parser 
 option lacks such a case; every example line the test gives, of every verb, comes back from its line, before the habits
 and after; a line's form; an awkward value, each character a POSIX shell reads otherwise, a backslash and a trailing
 one, two values of free text on one line, an empty value and a name that starts with a digit survive `/bin/sh` and
-`bash`, and a value that starts with `=` is quoted; a value a terminal would not show as it is is never printed; a
+`bash`, and `zsh -f` where one is on `PATH`, and a value that starts with `=` is quoted; a value a terminal would not
+show as it is is never printed, and over X24's spread of values in every option and every verb's words the check takes
+a value exactly where the printer writes a line for it, which parses back to the same values; a
 value that is off is not said, a placeholder is the one `placeholder` writes, in a form line and a masked one alike,
 and each placeholder given back, as a word and as JSON, is refused; a form's placeholders last, over the printer's
 whole domain (for every verb, each field a form may give as a placeholder and each value of free text masked, alone,
@@ -302,7 +315,8 @@ exception, and the printer refusing only a form whose one placeholder is its nam
 its `Unwritten`, which `aw` says in one sentence as its own fault and exits 1 with, no traceback, raised before a run,
 in a run's body with no thread, with a call still in a thread, and in a step of a `gather` while the other waits in
 one; the host's flag; a
-value of free text is never said back from values no run took, and every call says `refused`; a value the check
+value of free text, a token's secret typed as a secret's file among them, is never said back from values no run took,
+and every call says `refused`; a value the check
 refuses is never printed; the program as it was started, quoted, in this process, from a path a shell would split and
 through the launcher, the check's sentences and help's among them; by scans of their syntax, the five guards above,
 which a module planted with the roads the reviews found fails, but for the roads the scans cannot see, while whole
