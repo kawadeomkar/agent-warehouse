@@ -415,8 +415,8 @@ line with no control character, a vendor's token one word, and Tailscale's auth 
 an API token. `fleet.json`'s number for the vault is the one
 `record.refuse_newer` reads, before anything is decrypted, and the most the vault may be in: the vault's own `format`
 at or below it is read, as after a newer program raised the record over a vault an older one wrote, and one above it
-is refused by name (`Newer`), with the way out of the program that runs (`record.way_out`, above), so the vault's file
-is never above its record. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
+is refused by name (`Newer`), with the way out of the program that runs (`record.way_out`, above), so no program
+reads or writes a vault above its record, as a copied or restored file can be. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
 map, only while the vault still holds `expect`, the map its caller read, compared under the lock, so a caller that read
 before another's put is refused (`Changed`) and the put kept, as the overrides' writer is; `put` and `remove` change one
 entry of the map they read under the lock. Each holds `fleet.json`'s short lock, the one its writer holds, across reading `fleet.json`, opening the vault with the key and replacing it through `files.write`, and
@@ -561,7 +561,10 @@ file (beside the file a link there names; `O_EXCL`, 0600, one a rotation killed 
 taken out first), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
 new file over the old and then, under the same lock, `vault-key.new` over the key file. A raise before the vault is
 replaced takes `vault-key.new` and the `vault-key.old` it made out (never one it found there), the key file and the
-vault as they were; one after it (a
+vault as they were: a refusal of `reseal`'s among them, as where a newer program raised the record after `rotate` opened
+the vault, which is said in the record's sentence with its way out, that nothing was sealed, and where the key still is.
+Whether the vault was replaced is asked of the vault and the old key alone (`sealed.opens`), whatever the record says by
+then. One after it (a
 Ctrl-C between the renames, a rename that fails) keeps both and is `Resealed`, whose sentence says the vault is under
 the new key and where it is, in `vault-key.new` for the next run to finish or in the key file, and where the old is,
 and `vault --rotate` exits 130 for a Ctrl-C and 2 otherwise, never saying nothing was written; the look at which it is
@@ -576,7 +579,8 @@ and their files are in the key file's folder and nowhere else.
 question at a pseudo-terminal answered, with a live view up too, a Ctrl-C there its alone, a Ctrl-Z ending it, the
 terminal's settings given back, and a SIGTERM, SIGHUP or SIGQUIT to the process ending it, with a terminal and without),
 a run's end that gives the terminal back while the opening thread is held, `aw init`'s view stepping aside at a
-pseudo-terminal, the server's check with no terminal, a rotation killed between its renames and finished, one cut short
+pseudo-terminal, the server's check with no terminal, a rotation killed between its renames and finished, one a newer
+program's raise of the record overtook before it sealed, one cut short
 after the vault was resealed, a second Ctrl-C then, the old key kept by a link and by its bytes and a Ctrl-C while it
 is kept, a key file another fleet is seen to share refused, a fleet that shared it unseen told where its key went,
 what was typed at a question the limit ended thrown away, with a run and without, the scan that no test names `security` or `secret-tool` but as a refusing stand-in, every mode of a key file's group and others in turn, every public half a case makes looked for in its

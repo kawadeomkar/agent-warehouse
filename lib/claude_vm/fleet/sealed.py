@@ -332,6 +332,17 @@ def read(where: paths.Home, key: Secret) -> dict[str, Secret] | None:
     return _opened(where, _identity(key))
 
 
+def opens(where: paths.Home, key: Secret) -> bool:
+    """Whether key opens the vault at where, whatever number fleet.json gives it now, which a newer program may have
+    raised since the vault was read; False where there is none."""
+    try:
+        return _opened(where, _identity(key), record.KNOWN["vault"]) is not None
+    except Newer:
+        return True
+    except Refused:
+        return False
+
+
 def _same(found: Mapping[str, Secret], expect: Mapping[str, Secret]) -> bool:
     """Whether found and expect hold the same entries with the same values, compared by their plain text."""
     if found.keys() != expect.keys():
