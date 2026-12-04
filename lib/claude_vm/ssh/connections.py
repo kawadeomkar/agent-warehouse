@@ -152,7 +152,7 @@ def _login_said(settled: Mapping[str, object], said: str) -> str:
     hop = settled["hop"]
     assert isinstance(hop, Mapping)
     if route.unsigned(said):
-        return runner.unsigned_said(str(hop["label"]), said) + "."
+        return runner.NOT_SIGNED.format(at=hop["label"], why=said) + "."
     setting = settled.get("setting", "auto")
     tail = (
         " Where a VPN routes the VMs' network, or a jump of your own reaches them, set vm_ssh_route: direct: under"
@@ -171,13 +171,15 @@ def _login_said(settled: Mapping[str, object], said: str) -> str:
 @dataclasses.dataclass(frozen=True)
 class Master:
     """A master made sure of: `ok` where one answers at its socket, `opened` where this call opened it, and `said`,
-    why not, plain, where none answers. Where no master is used - a machine that takes no shared connection
-    (runner.Target.shared false: each of its connections logs in alone, as `notes` says), or the hop where the route is
-    direct - there is none to make sure of, and no Master: ensure and ensure_hop answer None."""
+    why not, plain, where none answers; `spoke`, with said, where the machine's sshd spoke all the same. Where no master
+    is used - a machine that takes no shared connection (runner.Target.shared false: each of its connections logs in
+    alone, as `notes` says), or the hop where the route is direct - there is none to make sure of, and no Master: ensure
+    and ensure_hop answer None."""
 
     ok: bool
     opened: bool
     said: str
+    spoke: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -581,7 +583,7 @@ class Connections:
             or (f"no answer within {runner.OPEN:g} s" if opened.killed else "")
             or f"no connection answered at {socket} after ssh made one there (it exited {opened.status})"
         )
-        return Master(False, False, said)
+        return Master(False, False, said, route.spoke(opened.said))
 
     async def let_go(self, job: Job, target: runner.Target) -> None:
         """The master of a machine that is nobody's, a golden's build VM, ended once its last session is (`-O stop`),
@@ -612,13 +614,12 @@ class Connections:
             raise runner.Refused("a machine that takes a shared connection logs in by its master's open (ensure)")
         command = shlex.join(runner.bounded(["true"], runner.OPEN))
         place = ["-l", target.account, "-p", str(target.port), "--", target.address]
-        options = ["-o", "ControlPath=none", *_signs(runner.options(target))]
-        ended = await self._child(job, [target.ssh, *options, *place, command], runner.OPEN)
+        ended = await self._child(job, [target.ssh, *_signs(runner.options(target)), *place, command], runner.OPEN)
         if ended.status == 0:
             return Master(True, False, "")
         said = route.login_words(ended.said, ended.killed, runner.OPEN)
         timed_out = f"no answer within {runner.OPEN:g} s" if ended.killed else "it did not answer"
-        return Master(False, False, said or timed_out)
+        return Master(False, False, said or timed_out, route.spoke(ended.said))
 
     async def _child(self, job: Job, argv: list[str], limit: float, *, master: bool = False, until: str = "") -> _Ended:
         """argv run as a child of job's run under a hard limit: an ssh of the runner's kind in a group of its own, or,
