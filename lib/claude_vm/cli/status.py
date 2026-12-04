@@ -66,7 +66,8 @@ def main(
     kept = paths.status_cache(home) / hop["name"]
     opts = status_inputs.Opts(names=opts.names, only=opts.only, json=opts.json, cache=str(kept))
     reader = status_pool.Pool(given)
-    return read(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
+    with reader.client:
+        return read(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
 
 
 def _noted(note: Any) -> None:

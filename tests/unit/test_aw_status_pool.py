@@ -15,6 +15,7 @@ nothing of the fleet's folder is written. What aw status imports is held by test
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ import shlex
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aw_kit import run_launcher
@@ -34,13 +36,14 @@ from test_aw_cli_imports import _checkout
 from test_status import status_command, status_root
 from test_status_vms import CASES
 
-from claude_vm import proxmox
+from claude_vm import proxmox, trust
 from claude_vm.cli import parse, status_inputs, status_pool
 from claude_vm.fleet import hosts, overrides, paths
-from claude_vm.pve import privileges
+from claude_vm.pve import client, privileges
 from claude_vm.pve import record as block
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.status import engine, model
+from claude_vm.vendors.transport import TimedOut
 
 # The fleet's VMs (harness.fake_fleet's): alpha and beta running, gamma stopped.
 FLEET_VMS = {9010: "alpha", 9011: "beta", 9012: "gamma"}
@@ -219,6 +222,9 @@ def test_the_pool_and_its_records_give_today_s_report_of_the_tagged_fleet(made, 
     # more for each minute it lives, and the two reports are read moments apart, often a minute apart.
     for vmid in (9011, 9012):
         _pve(made.base, "PUT", "fake/disk-ctime", vmid=vmid, ctime=int(time.time()) - 2 * 86400)
+    # Each disk as large as the settings ask: a smaller one is today's drift, and none of aw's, which resizes none.
+    for vmid in FLEET_VMS:
+        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/resize", disk="scsi0", size="32G")
     today = _today(made, tmp_path, "--json", "--only", API_ONLY)
     assert today.returncode in (0, 1, 2), today.stderr[-2000:]
     _untagged(made)
@@ -545,36 +551,63 @@ READ = {
     "disk": {"api": {"state": "running", "root": {"used": 95 * 1024**3, "total": 100 * 1024**3}}},
     "tailscale_key": {"ssh": {"reached": True, "tailscale": {"enabled": True, "case": "would-join"}}},
 }
-# What each way on says on aw's road, in words of this test's own, by what was read: READ's keys, and for Proxmox the
-# opening of the engine's reason, or of what it says to do of a certificate. {on} is the host's flag, where a fleet has
-# more than one.
+# Why Proxmox was not read, by its way's key: what the client raised, and what today's own GET says of the same.
+UNREAD: dict[str, tuple[Exception, dict]] = {
+    "proxmox_address": (TimedOut("no answer within 10 s"), {"msg": "Request failed: timed out"}),
+    "proxmox_token": (client.Denied(401, "GET version"), {"status": 401, "msg": "HTTP Error 401: no such token"}),
+    "proxmox_misnamed": (
+        client.Unverified("Hostname mismatch", 62),
+        {"msg": "Request failed: certificate verify failed: Hostname mismatch"},
+    ),
+    "proxmox_certificate": (
+        client.Unverified("unable to get local issuer certificate", 20),
+        {"msg": "Request failed: certificate verify failed: unable to get local issuer certificate"},
+    ),
+    "proxmox_privileges": (client.Denied(403, "GET nodes/pve/qemu/9010/config"), {"status": 403}),
+}
+# What each way on says on aw's road, in words of this test's own, by its key in status_inputs.ways. {on} is the host's
+# flag, where a fleet has more than one.
 SAYS = {
     "keys": "aw settings vm_ssh_public_keys{on} shows them",
     "jump": "check that jump in client.yml, for every VM or under machines for this one, or take it out",
     "disk": "free space on alpha, or grow its disk in Proxmox (the VM's Hardware) and restart it",
     "tailscale_key": "tailscale_auth_key joins it",
-    "Proxmox did not answer: ": "check the address in fleet/hosts/nuc/host.yml",
-    "Proxmox refused the token: ": "aw vault token --host nuc puts a wrong secret right",
-    "Proxmox refused the API token for VM ": "aw init --host nuc at a terminal",
-    "Proxmox's certificate does not name ": "in fleet/hosts/nuc/host.yml, a name or address its certificate holds",
-    "Proxmox presents a certificate ": "aw init --host nuc reads the host's own",
+    "proxmox_address": "check the address in fleet/hosts/nuc/host.yml",
+    "proxmox_token": "aw vault token --host nuc puts a wrong secret right",
+    "proxmox_privileges": "aw init --host nuc at a terminal",
+    "proxmox_misnamed": "in fleet/hosts/nuc/host.yml, a name or address its certificate holds",
+    "proxmox_certificate": "aw init --host nuc reads the host's own",
 }
 
 
-def _unread() -> list[tuple[str, str]]:
-    """Each reason the engine gives for Proxmox not read, and what it says to do of it: the words its calls of unread
-    open with and the literal beside them, as its source has them, and proxmox.py's two of a certificate."""
-    tree = ast.parse((REPO / "lib/claude_vm/status/engine.py").read_text())
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "self.unread"]
-    denied = engine._denied([{"item": {"kind": "config", "vmid": 9010}, "status": 403}])
-    said = []
-    for why, hint in (call.args for call in calls):
-        if isinstance(hint, ast.Constant):
-            opening = why.values[0].value if isinstance(why, ast.JoinedStr) else denied
-            said.append((f"{opening}its own words", hint.value))
-    certificate = ("certificate verify failed: Hostname mismatch", "certificate verify failed: unable to get issuer")
-    untrusted = "Proxmox's certificate did not verify: not read"
-    return said + [(untrusted, proxmox.proxmox_untrusted_hint(message)) for message in certificate]
+def _answering(tmp_path: Path, failure: Exception) -> status_pool.Pool:
+    """The reader, its client failing each read with failure."""
+
+    def read(path, query, deadline):
+        assert deadline == 10, "a host that never answers holds the report no longer than today's"
+        raise failure
+
+    return status_pool.Pool({**_given(tmp_path), "client": SimpleNamespace(read=read)})
+
+
+def _unread(sends, settings: dict, vms: bool) -> dict:
+    """The fleet today's engine lands where every read is answered as sends says; with vms, where the listing is read
+    and a VM's configuration is not."""
+    landed: dict = {}
+    fleet = {"hosts": [], "ssh_config": False, "template_name": "", "storage": "", "tag_pattern": "none"}
+    run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=engine.Tagged(), clean=lambda value: value)
+    run.screen = SimpleNamespace(land=lambda host, part: landed.update(part["fleet"]))
+    run.probes = lambda count: engine._pool(1)
+    refused = [{"item": {"kind": "config", "vmid": 9010}, **sends("nodes/pve/qemu/9010/config")}]
+    run.reach_each = lambda *args: (engine._denied(refused), [])
+    run.unread = functools.partial(engine.Run.unread, run)
+    listed = {"status": 200, "json": {"data": []}}
+    api = engine.Proxmox({}, (lambda path: listed) if vms else sends)
+    try:
+        engine.Run.read_fleet(run, api)
+    finally:
+        api.pool.shutdown()
+    return landed
 
 
 def _said(settings: dict, parts: dict, **fleet) -> list[str]:
@@ -585,29 +618,78 @@ def _said(settings: dict, parts: dict, **fleet) -> list[str]:
     return [f"{item['text']} {item['command']}" for item in report["attention"]]
 
 
-def test_every_way_on_status_says_names_the_fleet_s_settings_and_today_s_its_own() -> None:
+def test_every_way_on_status_says_names_the_fleet_s_settings_and_today_s_its_own(tmp_path) -> None:
     """Each way on that named a file or a setting of today's, in the model's words or the engine's, is said of the
-    fleet's on aw's road, its own and no other's (SAYS), and as before on today's. Every way the settings give is
-    reached, and every reason of the engine's has one, so one reworded there fails here."""
-    unread = _unread()
-    assert len(unread) == 5, unread
-    rows = [(key, parts, {}, {}) for key, parts in READ.items()]
-    for why, hint in unread:
-        [key] = [opening for opening in SAYS if why.startswith(opening) or hint.startswith(opening)]
-        rows.append((key, {}, {"proxmox_hint": hint}, {"proxmox": {"unread": why}}))
-    assert sorted(key for key, *_ in rows) == sorted(SAYS)
-    reached = set()
+    fleet's on aw's road, its own and no other's (SAYS), and as before on today's: Proxmox's by the key the engine or
+    the reader gives, never by its words. Every way the settings give is reached."""
+    assert sorted([*READ, *UNREAD]) == sorted(SAYS)
     for host in ("", "nuc"):
-        ways = status_inputs.ways("nuc", host)
-        for key, parts, hint, fleet in rows:
-            aw = "\n".join(_said({"lines": status_inputs.lines(host), "ways": ways, **hint}, parts, **fleet))
-            assert not TODAY_S.search(aw), (key, aw)
+        road = {"lines": status_inputs.lines(host), "ways": status_inputs.ways("nuc", host)}
+        assert set(road["ways"]) == set(SAYS)
+        for key, words in SAYS.items():
+            if key in READ:
+                aw, today = _said(road, READ[key]), "\n".join(_said({}, READ[key]))
+                assert TODAY_S.search(today), (key, today)
+            else:
+                failure, todays = UNREAD[key]
+                vms = key == "proxmox_privileges"
+                landed = _unread(_answering(tmp_path, failure).ask, road, vms)
+                aw = _said(landed["settings"], {}, proxmox=landed["proxmox"])
+                landed = _unread(lambda path, said=todays: said, {}, vms)
+                today = "\n".join(_said(landed["settings"], {}, proxmox=landed["proxmox"]))
+                assert landed["settings"]["proxmox_hint"][:100] in today, (key, today)
+            said = "\n".join(aw)
+            assert not TODAY_S.search(said), (key, said)
             on = f" --host {host}" if host else ""
-            assert [each for each, words in SAYS.items() if words.format(on=on) in aw] == [key], aw
-            reached |= {each for each, way in ways.items() if way.replace(model.LINE_NAME, "alpha") in aw}
-            today = "\n".join(_said(hint, parts, **fleet))
-            assert hint["proxmox_hint"][:100] in today if hint else TODAY_S.search(today), today
-    assert reached == set(ways)
+            assert [each for each, words in SAYS.items() if words.format(on=on) in said] == [key], said
+
+
+def test_a_host_too_old_for_the_engine_is_said_so_and_never_as_no_answer(tmp_path) -> None:
+    landed = _unread(_answering(tmp_path, client.TooOld("8.4")).ask, {}, False)
+    assert landed["proxmox"]["unread"].startswith("this Proxmox host runs Proxmox VE 8.4"), landed
+
+
+def test_a_vm_with_no_host_key_filed_is_told_of_no_release_before_the_fleet_s_on_aw_s_road() -> None:
+    refused = {"ssh": {"unreachable": "Host key verification failed.", "refusal": "unknown"}}
+    road = {"lines": status_inputs.lines(""), "ways": status_inputs.ways("nuc", "")}
+    aw, today = "\n".join(_said(road, refused)), "\n".join(_said({}, refused))
+    assert "2.6" not in aw and "aw deploy alpha --only configure" in aw and not TODAY_S.search(aw), aw
+    assert "just deploy alpha --only ssh-config carries over one this machine kept by its address before 2.6" in today
+
+
+def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resizes_it(tmp_path) -> None:
+    wanted = {"drift": {"cores": 4, "disk": "64G"}, "sized_tag": ""}
+    asked = status_pool.Pool(_given(tmp_path)).wanted(None, wanted, {"vmid": 9010}, None)
+    drift = proxmox.proxmox_vm_drift({"cores": 2, "scsi0": "local-lvm:vm-9010-disk-0,size=32G"}, asked)
+    assert [one["setting"] for one in drift["hardware"]] == ["cores"], drift
+
+
+# ------------------------------------------------------------------------------------------ the certificate ----
+
+
+def test_a_host_held_to_its_kept_certificate_is_read_at_an_address_that_certificate_does_not_name(
+    home, tmp_path, engine_guard, worker_fleet
+) -> None:
+    """As every other verb reaches one, at its tailnet address above all; and once what is kept is another certificate,
+    nothing is sent and the way on says what reads the host's own."""
+    misnamed = proxmox_pki(tmp_path / "misnamed", key_usage=True, address="127.0.0.2")
+    other = proxmox_pki(tmp_path / "other", key_usage=True, name="Another Test CA")
+    for made in _made(home, tmp_path, misnamed, engine_guard, worker_fleet):
+        ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
+        report = _report(ran)
+        assert ran.returncode == report["exit"] and not report["proxmox"].get("unread"), report["proxmox"]
+        assert sorted(vm["name"] for vm in report["vms"]) == sorted(LISTED)
+        layout = hosts.Layout(paths.home(REPO))
+        state = layout.state(HOST)
+        anchor = hosts.Anchor(other["node"], state.fields.trust_kind, trust.pem_fingerprint(other["node"]))
+        hosts.write(layout, HOST, state.digest, change=lambda raw: None, anchor=anchor)
+        sent = len(_pve_requests(tmp_path / "fake"))
+        ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
+        report = _report(ran)
+        assert ran.returncode == 2 and report["proxmox"]["unread"].startswith("Proxmox's certificate did not verify")
+        way = SAYS["proxmox_certificate"].replace("nuc", HOST)
+        assert way in report["attention"][0]["command"], report["attention"]
+        assert len(_pve_requests(tmp_path / "fake")) == sent
 
 
 # ------------------------------------------------------------------------------------------ the scopes ----
@@ -660,6 +742,7 @@ def _given(tmp_path: Path) -> dict:
     line = Line("deploy", {"only": "template"})
     base = template.Base("agent-warehouse-template", 9000, "pve", ENGINE_POOL, False, line)
     return {
+        "client": None,
         "host": HOST,
         "host_flag": "",
         "pool": ENGINE_POOL,

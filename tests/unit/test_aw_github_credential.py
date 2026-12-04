@@ -358,6 +358,12 @@ def test_a_token_is_not_put_over_a_login_made_by_hand_whose_check_failed(job, re
     assert "not signed in" not in _said(heard)[0][0]
 
 
+def test_the_report_names_the_token_as_aw_s_vault_keeps_it() -> None:
+    want = github.Wanted(True, "token", None, "", (), False, "alpha", "dev", "aw login alpha", "aw deploy alpha")
+    said, _ = github.reported(github.Found(True), want, "")
+    assert "so set github_token, then run aw deploy alpha" in said, said
+
+
 @CHECKS
 def test_the_product_s_login_whose_check_failed_keeps_its_marker_and_is_not_signed_in_again(job, reach, check):
     made = reach(stored=TOKENS["vault"], marked=TOKENS["vault"], check=check)

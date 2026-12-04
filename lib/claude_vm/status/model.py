@@ -100,24 +100,9 @@ def printed_line(settings: Part, key: str, today: str, name: object = "") -> str
     return printed.replace(LINE_NAME, shlex.quote(str(name))) if name else printed
 
 
-# Why Proxmox was not read, as the engine says it or its hint opens (status/engine.py's unread, proxmox.py's
-# proxmox_untrusted_hint), and the key of what the settings say to do of it in the hint's place, where they do.
-PROXMOX_WAYS = {
-    "Proxmox did not answer: ": "proxmox_address",
-    "Proxmox refused the token: ": "proxmox_token",
-    "Proxmox refused the API token for VM ": "proxmox_privileges",
-    "Proxmox's certificate does not name ": "proxmox_misnamed",
-    "Proxmox presents a certificate ": "proxmox_certificate",
-}
-
-
-def _proxmox_way(settings: Part, unread: str) -> str:
-    """What to do where Proxmox was not read for the reason unread: the engine's hint, or the settings' own way
-    (printed_line)."""
-    hint = str(settings.get("proxmox_hint") or "")
-    said = (unread, hint)
-    key = next((key for opening, key in PROXMOX_WAYS.items() if any(one.startswith(opening) for one in said)), "")
-    return printed_line(settings, key, hint)
+def _proxmox_way(settings: Part) -> str:
+    """What to do where Proxmox was not read: the settings' own way, by the key the engine gave, else its hint."""
+    return printed_line(settings, str(settings.get("proxmox_way") or ""), str(settings.get("proxmox_hint") or ""))
 
 
 def _host_flag(settings: Part) -> str:
@@ -888,11 +873,15 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
             f"find out which first. If {name} was renamed, its host keys are new: {forget}, then {configure}",
         )
     if kind == "unknown":
+        # aw's road, which the settings' lines are, has no key of before 2.6 to carry over.
+        carried = (
+            ""
+            if settings.get("lines")
+            else ". Nothing here has connected to it since its key was filed under its identity:"
+            f" just deploy {name} --only ssh-config{on} carries over one this machine kept by its address before 2.6"
+        )
         return (
-            f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none. Nothing here"
-            " has connected to it since its key was filed under its identity: "
-            + printed_line(settings, "ssh_config_one", f"just deploy {name} --only ssh-config{on}", name)
-            + " carries over one this machine kept by its address before 2.6",
+            f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none{carried}",
             f"{configure} takes a new VM's key, as every run does",
         )
     # By a jump it is given, ssh's words are the jump's as much as the VM's, and the route is none of the project's:
@@ -1285,7 +1274,7 @@ def status_report(
         )
     items: list[Record] = []
     if proxmox.get("unread"):
-        _add(items, "proxmox", "unread", proxmox["unread"], _proxmox_way(settings, proxmox["unread"]))
+        _add(items, "proxmox", "unread", proxmox["unread"], _proxmox_way(settings))
     elif not proxmox.get("off") and settings.get("api_checked") is False:
         # Every recipe warns of it for the host its files name; a host of several that is read here, with its token,
         # is said here too.

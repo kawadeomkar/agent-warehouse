@@ -265,6 +265,9 @@ def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
         facts = _tailscale(auth_method=method, key_wanted=filed, joined_before=before, key_held_back=filed and before)
         made = lines.tailscale_report(facts)
         assert (made["case"], made["line"], made["left"]) == ("NeedsLogin", said, True), (method, filed, before)
+        vault = {"key_name": "tailscale_auth_key", "vault_command": "VAULT"}
+        line = str(lines.tailscale_report({**facts, **vault}, "aw")["line"])
+        assert "vault_" not in line and ("tailscale_auth_key" in line) is ("vault_tailscale_auth_key" in said), line
 
 
 def test_the_line_that_files_the_key_names_it_as_each_road_s_vault_keeps_it() -> None:

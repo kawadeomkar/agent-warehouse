@@ -376,7 +376,7 @@ def test_a_page_past_the_end_of_a_trusted_one_is_not_trusted(page, server, held)
         (
             "key-only",
             "alpha: Tailscale is installed but not signed in. aw deploy alpha --tags tailscale joins it with"
-            " vault_tailscale_auth_key (tailscale_auth_method: key).",
+            " tailscale_auth_key (tailscale_auth_method: key).",
             True,
             False,
         ),
@@ -433,7 +433,7 @@ def test_the_method_key_gets_its_line_with_the_key_never_read(job, reach, monkey
         " tailscale joins it; or, with tailscale_auth_method auto, aw login alpha --only tailscale signs it in from"
         " your browser.",
         KEYS["good"]: "alpha: Tailscale is installed but not signed in. aw deploy alpha --tags tailscale joins it with"
-        " vault_tailscale_auth_key (tailscale_auth_method: key).",
+        " tailscale_auth_key (tailscale_auth_method: key).",
     }
     assert _reports(heard) == [said[key]]
     assert _ups(made) == []
