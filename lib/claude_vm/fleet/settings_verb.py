@@ -51,7 +51,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from claude_vm import text, wiring
 from claude_vm.fleet import editor, hosts, overrides, passthrough, paths, registry, secrets
@@ -130,8 +130,10 @@ IN_THE_CLEAR = "that value {is_or_holds} a secret the vault holds, so {name} wou
 TAKE_IT_OUT = ". It was not printed, but your shell's history may keep it: take it out there"
 IN_HISTORY = TAKE_IT_OUT + ". A secret is put in the vault with {vault}, which never takes it on the command line"
 KEY_IN_THE_CLEAR = (
-    "that value holds an age key, as the vault's own is, so {name} would hold it in the clear: not written;"
-    " vault_key_command takes a command that prints the key, and vault_key_file the path of a file that holds it"
+    "that value holds an age key, as the vault's own is, so {name} would hold it in the clear: not written"
+)
+KEY_ROWS_TAKE = (
+    "; vault_key_command takes a command that prints the key, and vault_key_file the path of a file that holds it"
 )
 KEY_PLACE = (
     "that file is in a folder the vault's key is never kept in (the fleet's, the state folder or the installed"
@@ -181,7 +183,7 @@ class _InTheClear(_Refused):
 
 
 class _HoldsAKey(_Refused):
-    """A value of KEY_ROWS that holds an age key: KEY_IN_THE_CLEAR."""
+    """A value that holds an age key: KEY_IN_THE_CLEAR."""
 
 
 def _relative(home: paths.Home, path: Path) -> str:
@@ -702,24 +704,33 @@ def _why_not(read: Read, name: str, why: str, where: str) -> str:
     return why
 
 
-def _hunted(read: Read) -> tuple[Secret, ...]:
-    """Every secret the vault holds that a value is held against, the vault opened with its key; none where there is
-    no vault. A vault that cannot be opened refuses the write: what it holds cannot be told from what is typed."""
+class _Hunted(NamedTuple):
+    """What a value is held against: secrets the vault holds, and the data of the key that opened it."""
+
+    secrets: tuple[Secret, ...] = ()
+    key: tuple[Secret, ...] = ()
+
+
+def _hunted(read: Read) -> _Hunted:
+    """Every secret the vault holds that a value is held against, and its key less KEY_START, the vault opened with it;
+    none where there is no vault. A vault that cannot be opened refuses the write: what it holds cannot be told from
+    what is typed."""
     from claude_vm.fleet import sealed, vaultkey
 
     if not os.path.lexists(sealed.path(read.home)):
-        return ()
+        return _Hunted()
     key_file, key_command = overrides.vault_key(read.values)
     try:
         key = vaultkey.open(read.home, key_file=key_file, key_command=key_command, environ=read.environ)
         opened = sealed.read(read.home, key) or {}
     except (vaultkey.Refused, sealed.Refused) as error:
         raise _Refused(f"{VAULT_SHUT} ({str(error).removeprefix('error: ')})") from None
-    return tuple(
+    held = tuple(
         value
         for entry, value in opened.items()
         if secrets.parsed(entry)[0].name not in IDENTIFIERS and len(value.reveal().strip()) >= LEAST
     )
+    return _Hunted(held, (Secret(key.reveal()[len(vaultkey.KEY_START) :]),))
 
 
 def _by_command(read: Read) -> bool:
@@ -735,49 +746,48 @@ def _by_command(read: Read) -> bool:
 
 
 class _Hunt:
-    """The secrets a value of each row is held against (_hunted), the vault opened once, at the first value that needs
-    it, and a refusal kept till `again`. A value of KEY_ROWS is held against none where the vault does not open or its
-    key comes from a command, which is never run for one."""
+    """What a value of each row is held against (_hunted), the vault opened once, at the first value that needs it, and
+    a refusal kept till `again`. A value of KEY_ROWS is held against nothing where the vault does not open, or is not
+    open yet and its key comes from a command, which is never run for one."""
 
     def __init__(self, read: Read) -> None:
         self.read = read
-        self.secrets: tuple[Secret, ...] | None = None
+        self.found: _Hunted | None = None
         self.refusal = ""
 
     def again(self) -> None:
         """A refusal forgotten, so that the next value that needs the vault opens it anew."""
         self.refusal = ""
 
-    def held(self, row: registry.Row) -> tuple[Secret, ...]:
+    def held(self, row: registry.Row) -> _Hunted:
         """What a value of row is held against; _Refused where the vault cannot be opened for it."""
         of_the_key = row.name in KEY_ROWS
-        if of_the_key and _by_command(self.read):
-            return ()
-        if self.secrets is None and not self.refusal:
+        if self.found is None and not self.refusal and not (of_the_key and _by_command(self.read)):
             try:
-                self.secrets = _hunted(self.read)
+                self.found = _hunted(self.read)
             except _Refused as refused:
                 self.refusal = str(refused)
-        if self.secrets is not None:
-            return self.secrets
+        if self.found is not None:
+            return self.found
         if of_the_key:
-            return ()
+            return _Hunted()
         raise _Refused(self.refusal)
 
 
-def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: Sequence[Secret]) -> None:
+def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: _Hunted) -> None:
     """_InTheClear where texts hold a secret the vault holds, saying "is" where one of whole is one, else "holds";
-    _HoldsAKey where row is one of KEY_ROWS and they hold an age key's start."""
+    _HoldsAKey where they hold an age key (vaultkey.typed_in) or the data of the vault's own."""
     from claude_vm.fleet import vaultkey
 
-    if row.name in KEY_ROWS and any(vaultkey.KEY_START in each.upper() for each in texts):
-        raise _HoldsAKey(KEY_IN_THE_CLEAR.format(name=row.name))
-    if overrides.holds_a_secret(texts, held):
-        equal = any(each.struck(text) == MARK != text for each in held for text in whole)
+    if vaultkey.typed_in(texts) or overrides.holds_a_secret(texts, held.key):
+        takes = KEY_ROWS_TAKE if row.name in KEY_ROWS else ""
+        raise _HoldsAKey(KEY_IN_THE_CLEAR.format(name=row.name) + takes)
+    if overrides.holds_a_secret(texts, held.secrets):
+        equal = any(each.struck(text) == MARK != text for each in held.secrets for text in whole)
         raise _InTheClear(IN_THE_CLEAR.format(is_or_holds="is" if equal else "holds", name=row.name))
 
 
-def _typed(read: Read, row: registry.Row, given: str, held: Sequence[Secret]) -> object:
+def _typed(read: Read, row: registry.Row, given: str, held: _Hunted) -> object:
     """given as row's value (overrides.typed), refused where it holds a secret the vault holds: looked for in the text
     first and again in the value it parses to, which YAML's escapes could spell another way; and vault_key_file's where
     vaultkey.place refuses it. Never says it back."""
@@ -962,12 +972,14 @@ def _changes(
     hunt: _Hunt,
 ) -> tuple[list[tuple[registry.Row, object]], list[str]]:
     """What the document changes: each line whose value differs from the one the file set, typed, and each setting set
-    before whose line is gone, as None; and each line refused, by its number, never saying the value back."""
+    before whose line is gone, as None; and each line refused, by its number, never saying the value back. The lines
+    of KEY_ROWS are read last, held against the vault where another line opened it."""
     listed = {row.name: (row, set_to) for row, set_to, _value in entries}
     seen: dict[str, int] = {}
     changes: list[tuple[registry.Row, object]] = []
     refusals: list[str] = []
-    for number, line in enumerate(document.splitlines(), 1):
+    numbered = enumerate(document.splitlines(), 1)
+    for number, line in sorted(numbered, key=lambda each: each[1].strip().startswith(KEY_ROWS)):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -1062,7 +1074,11 @@ def edit(run: Any, *, host: str | None = None) -> int:
         command = editor.command()
         read, layers = _start(host)
         entries = _entries(read)
-        with editor.held() as hold, tempfile.TemporaryDirectory(prefix="aw-settings-") as folder:
+        with (
+            editor.held() as hold,
+            editor.quit_as_ctrl_c(),
+            tempfile.TemporaryDirectory(prefix="aw-settings-") as folder,
+        ):
             path = Path(folder) / "settings.yml"
             path.write_text(_document(read, entries), encoding="utf-8")
             # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup

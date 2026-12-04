@@ -641,15 +641,19 @@ be one where it is one and to hold one otherwise, and with `--value`, which the 
 refused, the sentence says so and names `aw vault <name>` as the way to put a secret; looked for
 by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
 with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
-identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). The vault's
-key's own two rows (`KEY_ROWS`) are held against the vault where its key comes from a file that opens it; where it comes
-from a command, which is never run for them, or the vault does not open, that alone is skipped, since a person sets the
-key's place exactly when it is wrong (`_Hunt`). Whatever the vault, neither takes a value that holds an age key's start
-(`KEY_START`, in any case, in the text and in what it parses to), which would put the fleet's own key in `client.yml` in
-the clear, and `vault_key_file` takes no file in a folder the key is never kept in (`vaultkey.place`). `edit` opens the
-vault after the editor, once, at the first changed line that needs it; a vault it cannot open refuses that line, and is
-tried again each time the document is offered. A SIGTERM or SIGHUP meanwhile, at the key's command or at the question,
-ends the edit with its document deleted (`editor.held`). No refusal says the value back. A file the overrides' reader
+identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No row takes an
+age key, which would put the fleet's own in a file in the clear: whatever the vault, a value that holds a key's start
+with some of its data after it (`vaultkey.typed_in`, in any case, so that a file or a keychain item named like one is
+taken), and wherever the vault is opened, one that holds the data of the key that opened it, with or without its start,
+each looked for in the text and in what it parses to. The vault's key's own two rows (`KEY_ROWS`) are held against the
+vault where its key comes from a file that opens it, or where `edit` has opened it for another line (their lines are
+read last); where the key comes from a command, which is never run for them, or the vault does not open, that alone is
+skipped, since a person sets the key's place exactly when it is wrong (`_Hunt`). `vault_key_file` takes no file in a
+folder the key is never kept in (`vaultkey.place`). `edit` opens the vault after the editor, once, at the first changed
+line that needs it; a vault it cannot open refuses that line, and is tried again each time the document is offered. A
+SIGTERM or SIGHUP meanwhile, at the key's command or at the question, ends the edit with its document deleted and
+nothing written (`editor.held`), and a Ctrl-\ ends it as a Ctrl-C does, its document deleted too
+(`editor.quit_as_ctrl_c`). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
 configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json` today's `wrote`/`reset`, `now` and
@@ -747,7 +751,7 @@ makes a missing folder on save (vim's `:w ++p`, Emacs's offer to create the dire
 secret, back into a folder of that name at the person's umask (0775 in experiment 46), and the next `aw vault` deletes
 that one too, and says so. The
 document as left is held in memory meanwhile, where a Ctrl-\ at the verb's own questions (`[Y/n]` and the hidden read)
-is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. The
+is a Ctrl-C (`editor.quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. The
 answer's read is `tui/typed.py`'s `line`
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), so a Ctrl-C or a Ctrl-\ that
 comes as the read begins, whose handler Python would otherwise run only once the read returned, ends it within 0.05 s.
