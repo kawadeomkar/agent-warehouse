@@ -56,7 +56,7 @@ FORMAT = 1
 # them: the vault (vault.age), the settings (settings.yml and each host's), the hosts (hosts/<name>/), and the jobs
 # (the state folder's jobs/, whose job.json carries no number of its own).
 STORES = ("vault", "settings", "hosts", "jobs")
-# The format of each store that this program reads and writes. A release that changes one raises its number here.
+# A release that changes a store raises its number; the vault's needs sealed._contents to read the older shape too.
 KNOWN: Mapping[str, int] = MappingProxyType({"vault": 1, "settings": 1, "hosts": 1, "jobs": 1})
 # A store's name, as the record keeps it: a later release's store, which this program reads nothing of, among them.
 STORE_NAME = r"[a-z][a-z0-9_]{0,31}"
