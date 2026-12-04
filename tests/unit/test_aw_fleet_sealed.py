@@ -7,8 +7,10 @@ another key refused with one sentence, and a file changed by one byte, at any by
 name refused, by its name only where it has a name's shape, the value never in the message; a value outside its kind
 refused; two writers under the lock lose neither change; a write of the whole map from what its caller read is refused
 where another call's put or removal came between, and that change kept; a writer killed before its rename leaves the old
-file; a newer format refused by the vault's name, and a vault whose own number differs from `fleet.json`'s refused by
-name. A key that no longer opens the file reads nothing and writes nothing.
+file; a newer format refused by the vault's name. `fleet.json`'s number is the most the vault may be in (D26, from
+X48b's second run: a newer program's first run raises the record over a vault an older one wrote, and converts nothing):
+a vault at or below it is read and its next write puts it at that number, and one above it is refused by name with the
+way out of the program that runs. A key that no longer opens the file reads nothing and writes nothing.
 
 The invariant with its own test: the plaintext is never on disk. After each case every file under the test's own
 directory, its home among them, is read for every fake secret and every key the case used, and none is in anything the
@@ -34,6 +36,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import MappingProxyType
 
 import pyrage
 import pytest
@@ -684,18 +687,51 @@ def test_a_newer_fleet_record_is_refused_as_newer(fleet, key: Secret, seen) -> N
     assert "is not a fleet's record" in _refused(refused, seen)
 
 
-def test_a_vault_whose_own_number_differs_from_fleet_json_s_is_refused_by_name(fleet, key: Secret, seen) -> None:
-    _seal_by_hand(fleet, key, json.dumps({"format": 2, "secrets": {"github_token": WORD}}).encode())
+# Each row: fleet.json's number for the vault, the most this program reads of it (record.KNOWN), and the vault's own
+# format; a vault at or below the record's number is read and written at it, one above it refused.
+NUMBERS = [
+    pytest.param(1, 1, 1, id="at-the-record"),
+    pytest.param(2, 2, 1, id="below-a-raised-record"),
+    pytest.param(3, 3, 1, id="two-below"),
+    pytest.param(1, 1, 2, id="above-the-record"),
+    pytest.param(2, 3, 3, id="above-the-record-not-what-it-reads"),
+]
+
+
+@pytest.mark.parametrize(("number", "most", "own"), NUMBERS)
+def test_a_vault_at_or_below_fleet_json_s_number_is_read_and_written_at_it_and_one_above_is_refused(
+    fleet, key: Secret, seen, monkeypatch, tmp_path, number: int, most: int, own: int
+) -> None:
+    monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
+    monkeypatch.setattr(record, "KNOWN", MappingProxyType({**record.KNOWN, "vault": most}))
+    stores = {**record.KNOWN, "vault": number}
+    record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    kept = record.path(fleet).read_bytes()
+    _seal_by_hand(fleet, key, json.dumps({"format": own, "secrets": {"github_token": WORD}}).encode())
     before = sealed.path(fleet).read_bytes()
+    if own <= number:
+        assert _revealed(sealed.read(fleet, key)) == {"github_token": WORD}
+        assert sealed.path(fleet).read_bytes() == before
+        sealed.put(fleet, key, "anthropic_api_key", Secret(OTHER_WORD))
+        written = {"format": number, "secrets": {"anthropic_api_key": OTHER_WORD, "github_token": WORD}}
+        assert _plaintext(fleet, key) == written
+        assert record.path(fleet).read_bytes() == kept
+        return
     sentence = (
-        f"error: {sealed.path(fleet)} holds the vault in format 2, where fleet.json numbers it 1: the two are one"
-        " number, so nothing is read or written"
+        f"error: {sealed.path(fleet)} holds the vault in format {own}, where fleet.json numbers it {number} at most, so"
+        " nothing is read or written: run the release of agent-warehouse that wrote it, or a newer one"
     )
-    for attempt in (lambda: sealed.read(fleet, key), lambda: sealed.put(fleet, key, "github_token", Secret(WORD))):
-        with pytest.raises(sealed.Unreadable) as refused:
+    for attempt in (
+        lambda: sealed.read(fleet, key),
+        lambda: sealed.put(fleet, key, "github_token", Secret(WORD)),
+        lambda: sealed.write(fleet, key, {}, expect={"github_token": Secret(WORD)}),
+        lambda: sealed.remove(fleet, key, "github_token"),
+    ):
+        with pytest.raises(sealed.Newer) as refused:
             attempt()
         assert _refused(refused, seen) == sentence
     assert sealed.path(fleet).read_bytes() == before
+    assert record.path(fleet).read_bytes() == kept
 
 
 def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fleet, key: Secret) -> None:
@@ -703,7 +739,7 @@ def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fl
     sealed.create(fleet, key)
     sealed.put(fleet, key, "github_token", Secret(WORD))
     sealed.remove(fleet, key, "github_token")
-    assert sealed.FORMAT == record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 1
+    assert record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 1
     assert _plaintext(fleet, key)["format"] == 1
     assert record.path(fleet).read_bytes() == written
 
