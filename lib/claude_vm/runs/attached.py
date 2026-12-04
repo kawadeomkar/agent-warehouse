@@ -431,9 +431,10 @@ def _put_back(found: tuple[int, list[int | list[bytes | int]]] | None, discard: 
         live_region.put_back(fd, termios.TCSAFLUSH if discard else termios.TCSADRAIN, settings, last=True)
 
 
-def hand(tty: int, group: int, settings: list[Any] | None = None) -> None:
-    """group made tty's foreground, and settings put back where given, SIGTTOU blocked in this thread meanwhile so that
-    a process in the background may do both; a group gone already is let be."""
+def hand(tty: int, group: int, settings: list[Any] | None = None, *, flush: bool = False) -> None:
+    """group made tty's foreground, settings put back where given, and with flush what was typed and not read thrown
+    away, SIGTTOU blocked in this thread meanwhile so that a process in the background may do each; a group gone
+    already is let be."""
     import termios
 
     held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
@@ -443,6 +444,9 @@ def hand(tty: int, group: int, settings: list[Any] | None = None) -> None:
         if settings is not None:
             with contextlib.suppress(termios.error):
                 termios.tcsetattr(tty, termios.TCSANOW, settings)
+        if flush:
+            with contextlib.suppress(termios.error):
+                termios.tcflush(tty, termios.TCIFLUSH)
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
@@ -450,8 +454,9 @@ def hand(tty: int, group: int, settings: list[Any] | None = None) -> None:
 @contextlib.contextmanager
 def lent(tty: int) -> Iterator[None]:
     """tty's to hand to a child inside (hand: fleet/vaultkey.py's key command), its foreground and settings as found
-    given back to this process after: by the lender, lent till it has, or by the run's end where it ends first
-    (_taken_back), so that an ended child's group is never left with the terminal (§16.8)."""
+    given back to this process after, what was typed at the child and not read thrown away: by the lender, lent till
+    it has, or by the run's end where it ends first (_taken_back, then _put_back's), so that an ended child's group is
+    never left with the terminal, nor the shell with its keys (§16.8)."""
     import termios
 
     try:
@@ -464,7 +469,7 @@ def lent(tty: int) -> Iterator[None]:
         yield
     finally:
         try:
-            hand(tty, os.getpgrp(), settings)
+            hand(tty, os.getpgrp(), settings, flush=True)
         finally:
             _LENT.pop(lending, None)
 
