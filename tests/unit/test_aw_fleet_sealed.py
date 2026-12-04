@@ -646,7 +646,7 @@ def test_a_put_holds_its_name_and_its_value_and_writes_nothing_it_refuses(
     assert sealed.path(fleet).read_bytes() == before
 
 
-# ---------------------------------------------------------------- the format's one number ----
+# ---------------------------------------------------------------- the record's number and the vault's own ----
 
 
 def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(
@@ -688,38 +688,58 @@ def test_a_newer_fleet_record_is_refused_as_newer(fleet, key: Secret, seen) -> N
 
 
 # Each row: fleet.json's number for the vault, the most this program reads of it (record.KNOWN), and the vault's own
-# format; a vault at or below the record's number is read and written at it, one above it refused.
+# format; a vault at or below the record's number is read and written at it, one above it refused, with the way out of
+# the program that runs: WAYS' by whether it is a checkout.
 NUMBERS = [
-    pytest.param(1, 1, 1, id="at-the-record"),
-    pytest.param(2, 2, 1, id="below-a-raised-record"),
-    pytest.param(3, 3, 1, id="two-below"),
-    pytest.param(1, 1, 2, id="above-the-record"),
-    pytest.param(2, 3, 3, id="above-the-record-not-what-it-reads"),
+    pytest.param(1, 1, 1, False, id="at-the-record"),
+    pytest.param(2, 2, 1, False, id="below-a-raised-record"),
+    pytest.param(3, 3, 1, False, id="two-below"),
+    pytest.param(1, 1, 2, False, id="above-the-record"),
+    pytest.param(2, 3, 3, True, id="above-the-record-not-what-it-reads"),
 ]
+WAYS = {
+    False: "run the release of agent-warehouse that wrote it, or a newer one",
+    True: "pull this checkout (git pull) to the commit that wrote it, or a later one",
+}
 
 
-@pytest.mark.parametrize(("number", "most", "own"), NUMBERS)
+@pytest.mark.parametrize(("number", "most", "own", "checkout"), NUMBERS)
 def test_a_vault_at_or_below_fleet_json_s_number_is_read_and_written_at_it_and_one_above_is_refused(
-    fleet, key: Secret, seen, monkeypatch, tmp_path, number: int, most: int, own: int
+    fleet, key: Secret, seen, monkeypatch, tmp_path, number: int, most: int, own: int, checkout: bool
 ) -> None:
-    monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
+    program = tmp_path / "program"
+    program.mkdir()
+    if checkout:
+        (program / ".git").mkdir()
+        (program / "justfile").write_text("")
+    monkeypatch.setattr(record, "PROGRAM_ROOT", program)
     monkeypatch.setattr(record, "KNOWN", MappingProxyType({**record.KNOWN, "vault": most}))
     stores = {**record.KNOWN, "vault": number}
     record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
     kept = record.path(fleet).read_bytes()
-    _seal_by_hand(fleet, key, json.dumps({"format": own, "secrets": {"github_token": WORD}}).encode())
+    document = json.dumps({"format": own, "secrets": {"github_token": WORD}}).encode()
+    _seal_by_hand(fleet, key, document)
     before = sealed.path(fleet).read_bytes()
     if own <= number:
         assert _revealed(sealed.read(fleet, key)) == {"github_token": WORD}
         assert sealed.path(fleet).read_bytes() == before
-        sealed.put(fleet, key, "anthropic_api_key", Secret(OTHER_WORD))
-        written = {"format": number, "secrets": {"anthropic_api_key": OTHER_WORD, "github_token": WORD}}
-        assert _plaintext(fleet, key) == written
+        was, other, new = {"github_token": WORD}, {"anthropic_api_key": OTHER_WORD}, _key(seen)
+        secret = {entry: Secret(value) for entry, value in (was | other).items()}
+        mine = {"github_token": secret["github_token"]}
+        for named, write, holds, opener in (
+            ("put", lambda: sealed.put(fleet, key, *other, secret["anthropic_api_key"]), was | other, key),
+            ("write", lambda: sealed.write(fleet, key, secret, expect=mine), was | other, key),
+            ("remove", lambda: sealed.remove(fleet, key, "github_token"), {}, key),
+            ("reseal", lambda: sealed.reseal(fleet, key, new, then=lambda: None), was, new),
+        ):
+            _seal_by_hand(fleet, key, document)
+            write()
+            assert _plaintext(fleet, opener) == {"format": number, "secrets": holds}, named
         assert record.path(fleet).read_bytes() == kept
         return
     sentence = (
         f"error: {sealed.path(fleet)} holds the vault in format {own}, where fleet.json numbers it {number} at most, so"
-        " nothing is read or written: run the release of agent-warehouse that wrote it, or a newer one"
+        f" nothing is read or written: {WAYS[checkout]}"
     )
     for attempt in (
         lambda: sealed.read(fleet, key),

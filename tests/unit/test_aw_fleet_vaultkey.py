@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -1068,6 +1069,13 @@ def _old_file(where: paths.Home) -> Path:
     return paths.key_file(where).with_name("vault-key.old")
 
 
+def _raise_the_record(where: paths.Home) -> None:
+    """fleet.json as a newer program leaves it: the vault's number above what this one reads."""
+    found = json.loads(record.path(where).read_text())
+    found["stores"]["vault"] = record.KNOWN["vault"] + 1
+    record.path(where).write_text(json.dumps(found))
+
+
 def _as_it_was(where: paths.Home) -> tuple[bytes, bytes, bool]:
     return sealed.path(where).read_bytes(), paths.key_file(where).read_bytes(), _new_file(where).exists()
 
@@ -1366,15 +1374,17 @@ def test_a_rotation_cut_short_once_the_vault_is_resealed_says_where_the_new_key_
     assert newer.reveal() != new.reveal() and _plain_map(fleet, newer) == {"github_token": WORD}
     old.unlink()
     # A second Ctrl-C as the rotation looks at whether the old key still opens the vault is held till it has looked
-    # (review 278, 8): the same sentence, exit 130.
-    looked = vaultkey._opens
+    # (review 278, 8): the same sentence, exit 130. A newer program's raise of the record just before that look is no
+    # sign that nothing was sealed: the vault's only key stays (D27).
+    looked = sealed.opens
 
     def again(where, key):
+        _raise_the_record(where)
         signal.raise_signal(signal.SIGINT)
         return looked(where, key)
 
     monkeypatch.setattr(vaultkey, "_renamed", interrupted)
-    monkeypatch.setattr(vaultkey, "_opens", again)
+    monkeypatch.setattr(sealed, "opens", again)
     found = signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         assert vault_verb.vault(None, rotate=True) == EXITS["cancelled"]
@@ -1439,6 +1449,56 @@ def test_a_rotation_cut_short_before_the_vault_is_replaced_leaves_the_old_key(
     monkeypatch.undo()
     file, _ = vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home))
     assert _plain_map(fleet, _saw(seen, Secret(file.read_text().strip()))) == {"github_token": WORD}
+
+
+@pytest.mark.parametrize("by", ["a raise", "a raise and a Ctrl-C", "another key's vault"])
+def test_a_rotation_overtaken_before_it_seals_says_nothing_was_and_leaves_the_key_file(
+    home: Path, tmp_path: Path, fleet, made, monkeypatch, capfd, seen, by: str
+) -> None:
+    """A person told that the vault has a new key puts a copy of that key in place of their good one. A newer program's
+    raise, or a vault copied here from where it was rotated, between the opening and the sealing has sealed nothing."""
+    monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
+    vault, key_file, numbers = sealed.path(fleet), paths.key_file(fleet), record.path(fleet)
+    kept, real = {path: path.read_bytes() for path in (vault, key_file, numbers)}, sealed.reseal
+    vault.unlink()
+    sealed.create(fleet, _key(seen))
+    theirs = vault.read_bytes()
+    vault.write_bytes(kept[vault])
+
+    def overtaken(where, old, new, *, then):
+        if by == "another key's vault":
+            vault.write_bytes(theirs)
+        else:
+            _raise_the_record(where)
+        if by == "a raise and a Ctrl-C":
+            raise KeyboardInterrupt
+        return real(where, old, new, then=then)
+
+    monkeypatch.setattr(sealed, "reseal", overtaken)
+    status, sentence = {
+        "a raise": (
+            "refused",
+            "error: this fleet keeps its vault in format 2, where this program reads 1 at most: run the release of"
+            " agent-warehouse that wrote it, or a newer one; nothing was sealed, and the vault's key is still the one"
+            f" in {key_file.resolve()}",
+        ),
+        "a raise and a Ctrl-C": ("cancelled", vault_verb.NOTHING),
+        "another key's vault": (
+            "refused",
+            f"error: {vault} does not open with this key: it is sealed to another key, or it was changed after it was"
+            " written, so nothing is read or written",
+        ),
+    }[by]
+    assert vault_verb.vault(None, rotate=True) == EXITS[status]
+    assert _said_nothing(capfd, seen)[1] == sentence + "\n"
+    assert key_file.read_bytes() == kept[key_file]
+    assert vault.read_bytes() == (theirs if by == "another key's vault" else kept[vault])
+    assert not os.path.lexists(_new_file(fleet)) and not os.path.lexists(_old_file(fleet))
+    monkeypatch.setattr(sealed, "reseal", real)
+    vault.write_bytes(kept[vault])
+    numbers.write_bytes(kept[numbers])
+    assert vault_verb.vault(None, rotate=True) == EXITS["done"]
+    assert _plain_map(fleet, _saw(seen, Secret(key_file.read_text().strip()))) == {"github_token": WORD}
 
 
 def test_rotate_refuses_a_key_from_a_command_or_the_variable_and_changes_nothing(

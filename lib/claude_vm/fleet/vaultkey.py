@@ -69,6 +69,7 @@ ROTATE_NEWER = (
     "error: the fleet at {home} keeps {what} in a format newer than this program reads, so whether its vault opens"
     " with this key file too cannot be seen, and nothing was changed: {way}"
 )
+ROTATE_OVERTAKEN = "{refusal}; nothing was sealed, and the vault's key is still the one in {file}"
 KEPT_OLD = (
     "the old key, kept in {old}, opens the vault no more, so keep a copy of the new one where you kept the old, and"
     " delete the old once no other vault opens with it"
@@ -701,7 +702,7 @@ def _old_opens(where: paths.Home, found: Source) -> Path | None:
     path = _beside(found.path, OLD)
     old = Source(FILE, path)
     try:
-        return path if os.path.lexists(path) and _opens(where, _key(old, _read(old))) else None
+        return path if os.path.lexists(path) and sealed.opens(where, _key(old, _read(old))) else None
     except Refused:
         return None
 
@@ -745,14 +746,6 @@ def _renamed(new: Path, path: Path) -> None:
     real = Path(os.path.realpath(path))
     os.replace(new, real)
     _synced(real.parent)
-
-
-def _opens(where: paths.Home, key: Secret) -> bool:
-    try:
-        sealed.read(where, key)
-    except Refused:
-        return False
-    return True
 
 
 def _theirs(other: paths.Home, environ: Mapping[str, str]) -> Path | None:
@@ -875,15 +868,19 @@ def rotate(
             raise Resealed(sentence, interrupted=interrupted) from error
         if interrupted and not isinstance(error, KeyboardInterrupt):
             raise KeyboardInterrupt from error
+        if isinstance(error, sealed.Newer):
+            filled = {"refusal": str(error), "file": _shown(os.path.realpath(path))}
+            raise sealed.Newer(said(ROTATE_OVERTAKEN, filled)) from error
         raise
 
 
 def _cut(where: paths.Home, key: Secret, error: BaseException, files: tuple[Path, Path, Path | None]) -> str | None:
     """The sentence for a rotation cut short by error once the vault was sealed to its new key, where the new key and
-    the old are (files: the new key's, the key file, the old key's where this rotation made it); None where key still
-    opens the vault, the new key's file and the old key's this rotation made then taken out."""
+    the old are (files: the new key's, the key file, the old key's where this rotation made it); None where error is a
+    refusal, which comes before anything is sealed, or key still opens the vault, the new key's file and the old key's
+    this rotation made then taken out."""
     new, path, old = files
-    if _opens(where, key):
+    if isinstance(error, Refused) or sealed.opens(where, key):
         with contextlib.suppress(OSError):
             os.unlink(new)
         if old is not None:
