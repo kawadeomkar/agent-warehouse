@@ -22,6 +22,7 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,7 +43,7 @@ from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.pve import client, privileges
 from claude_vm.pve import record as block
 from claude_vm.schema.words import EXITS, VERBS
-from claude_vm.status import engine, model
+from claude_vm.status import engine, model, reach
 from claude_vm.vendors.transport import TimedOut
 
 # The fleet's VMs (harness.fake_fleet's): alpha and beta running, gamma stopped.
@@ -614,7 +615,10 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
     listed = {"status": 200, "json": {"data": []}}
     api = engine.Proxmox({}, (lambda path: listed) if vms else sends)
     try:
-        engine.Run.read_fleet(run, api)
+        # Where a read is refused it ends the run's connections, for good: never this process's, for the next test.
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr(reach, "_over", threading.Event())
+            engine.Run.read_fleet(run, api)
     finally:
         api.pool.shutdown()
     return landed
