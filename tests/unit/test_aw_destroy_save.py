@@ -483,7 +483,8 @@ def test_a_vm_whose_login_the_agent_never_signs_is_kept_as_it_was_found(
     [(_, text, outcome)] = _ends(heard)
     assert outcome == "failed" and text.startswith(KEPT), text
     assert "answered, but your ssh-agent gave no signature for its key within 1 s: touch or confirm your key" in text
-    assert "destroy_release: false" in text or "destroy_save_sessions: false" in text, text
+    both = "or set destroy_release: false and destroy_save_sessions: false"
+    assert (both if how.get("save", True) else "set destroy_release: false to delete it unreleased") in text, text
     assert [call["outcome"] for call in asked.calls()].count("unsigned") == 1
     assert "ran" not in [call["outcome"] for call in made.calls()] and _systemctl(made) == []
 
@@ -617,6 +618,50 @@ def test_through_the_host_the_road_keeps_a_vm_only_while_it_is_what_fails(
         else:
             assert isinstance(got, str) and got.startswith("alpha at 192.0.2.5 did not answer") and words in got, got
     assert road.answers == []
+
+
+GONE = "channel 0: open failed: connect failed: No route to host\nstdio forwarding failed\n"
+DENIED = "dev@jump: Permission denied (publickey).\n"
+
+
+@pytest.mark.parametrize(
+    ("said", "jumped", "kept"),
+    [
+        (GONE + TIMED_OUT, True, False),
+        (f"{GONE}{TIMED_OUT}\n{TIMED_OUT}", True, True),
+        (DENIED + TIMED_OUT, True, True),
+        ("no answer within 45 s", True, True),
+        (TIMED_OUT, True, True),
+        (TIMED_OUT, False, False),
+        (DISCONNECTED, True, False),
+        (hop_words.CUT.format(why=DISCONNECTED), False, True),
+    ],
+    ids=["gone", "a second jump", "refused", "silent", "no words", "no jump", "the VM's own", "its key taken"],
+)
+def test_a_jump_s_words_let_a_vm_go_only_where_they_are_the_vm_s(monkeypatch, said, jumped, kept):
+    """Review 294's findings 1 and 2: with no hop, what ends before the VM's sshd spoke is a jump's of the person's own,
+    which keeps the VM but where it says nothing answered there."""
+    road = Road([said])
+    road.settled = {"route": "direct", "setting": "direct"}
+
+    async def answer(ctx, host, reach, reached):
+        return said
+
+    async def targets(machines):
+        return [SimpleNamespace(hop=None, shared=False, address="192.0.2.5")]
+
+    async def own(target):
+        return jumped
+
+    road.targets, road.jumped = targets, own
+    monkeypatch.setattr(destroy, "_answer", answer)
+    if kept:
+        with pytest.raises(destroy.Kept) as found:
+            asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
+        assert found.value.unreached and not found.value.road, found.value
+    else:
+        got = asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
+        assert isinstance(got, str) and got.startswith("alpha at 192.0.2.5 did not answer"), got
 
 
 CHANGED = "@@@\nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."

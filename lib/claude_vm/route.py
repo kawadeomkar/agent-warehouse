@@ -773,13 +773,17 @@ _SIGNING = (
 _COUNTED = (_DEBUG, "Authenticated to ", "Transferred: ", "Bytes per second: ")
 UNSIGNED = "your ssh-agent gave no signature for its key within {seconds:g} s"
 DECLINED = "your {signer} did not sign with its key: {why}"
+UNLET = "it took your key and did not let the login in, as with a key file locked by a passphrase or a second factor"
+NO_KEY = "your ssh had no key to offer it"
+CUT = "the connection ended once it took your key: {why}"
 _UNSIGNED = re.compile(
-    re.escape(UNSIGNED).replace(re.escape("{seconds:g}"), r"[0-9.e+]+")
-    + "|"
-    + re.escape(DECLINED).replace(re.escape("{signer}"), "ssh(?:-agent)?").replace(re.escape("{why}"), ".+")
+    "|".join(re.sub(r"\\{.*?\\}", ".+", re.escape(words)) for words in (UNSIGNED, DECLINED, UNLET, NO_KEY))
 )
 _SIGNING_FAILED = re.compile(r'sign_and_send_pubkey: signing failed for .*"( from agent)?: (.+)')
 _LOGIN_BEGUN = (f"{_DEBUG}Connecting to ", f"{_DEBUG}Executing proxy")
+_ASKED = f"{_DEBUG}SSH2_MSG_SERVICE_ACCEPT received"
+_TOOK = f"{_DEBUG}Server accepts key"
+_OFFERED, _TRIED = f"{_DEBUG}Offering public key", f"{_DEBUG}Trying private key: "
 
 
 def signing(said: str) -> bool:
@@ -788,41 +792,62 @@ def signing(said: str) -> bool:
     return bool(did) and did[-1].startswith(_SIGNING)
 
 
-def _declined(lines: Sequence[str]) -> str:
-    """DECLINED where the last login of lines was let in by no key and a signing of its failed; "" for any other."""
+def _last(lines: Sequence[str], *starts: str) -> int:
+    """Where the last of lines that starts with one of starts is; -1 for none."""
+    return max((at for at, line in enumerate(lines) if line.startswith(starts)), default=-1)
+
+
+def _unlet(lines: Sequence[str], words: str) -> str:
+    """Why the last login of lines, its sshd asked to let it in, was not, where it took a key or none was offered it:
+    DECLINED, UNLET, NO_KEY or CUT; "" for any other. A proxy's ssh, whose words come before, is never read."""
     from .text import one_line
 
-    words = ""
-    for line in lines:
-        if line.startswith((*_LOGIN_BEGUN, "Authenticated to ")):
-            words = ""
-        elif failed := _SIGNING_FAILED.match(line):
+    login = lines[_last(lines, *_LOGIN_BEGUN, _ASKED) :]
+    if not login or not login[0].startswith(_ASKED) or _last(login, "Authenticated to ") >= 0:
+        return ""
+    denied, took = "Permission denied (" in words, _last(login, _TOOK)
+    if took < 0:
+        tried = (line.removeprefix(_TRIED) for line in login if line.startswith(_TRIED))
+        offered = _last(login, _OFFERED) >= 0 or any(os.path.exists(path) for path in tried)
+        return NO_KEY if denied and not offered else ""
+    for line in login[took:]:
+        if failed := _SIGNING_FAILED.match(line):
             signer = "ssh-agent" if failed[1] else "ssh"
-            words = DECLINED.format(signer=signer, why=one_line(failed[2], 200).rstrip("."))
-    return words
+            return DECLINED.format(signer=signer, why=one_line(failed[2], 200).rstrip("."))
+    if denied:
+        return UNLET
+    return CUT.format(why=words) if words else ""
 
 
-def login_words(said: str, killed: bool, seconds: float) -> str:
-    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, DECLINED where a signing
-    failed, else the words after ssh's last debug line, else those said once it was let in; never a machine's banner."""
-    if killed and signing(said):
-        return UNSIGNED.format(seconds=seconds)
-    lines = said.splitlines()
-    if words := _declined(lines):
-        return words
+def _said_last(lines: Sequence[str]) -> str:
     for mark in (_DEBUG, "Authenticated to "):
-        last = max((at for at, line in enumerate(lines) if line.startswith(mark)), default=None)
-        if last is None and mark != _DEBUG:
+        last = _last(lines, mark)
+        if last < 0 and mark != _DEBUG:
             break
-        after = lines[0 if last is None else last + 1 :]
-        if words := "\n".join(line for line in after if not line.startswith(_COUNTED)).strip():
+        if words := "\n".join(line for line in lines[last + 1 :] if not line.startswith(_COUNTED)).strip():
             return words
     return ""
 
 
+def login_words(said: str, killed: bool, seconds: float) -> str:
+    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, _unlet's where its sshd took
+    a key or none was offered, else the words after ssh's last debug line, else those said once it was let in."""
+    if killed and signing(said):
+        return UNSIGNED.format(seconds=seconds)
+    lines = said.splitlines()
+    words = _said_last(lines)
+    return _unlet(lines, words) or words
+
+
 def unsigned(said: object) -> bool:
-    """Whether said is UNSIGNED's or DECLINED's: a login that answered, its key taken, and that nothing here signed."""
+    """Whether said is a login's that answered and that this computer's side did not sign: UNSIGNED's words, DECLINED's,
+    UNLET's or NO_KEY's, which no wait changes."""
     return isinstance(said, str) and _UNSIGNED.fullmatch(said) is not None
+
+
+def cut(said: object) -> bool:
+    """Whether said is CUT's: a connection that ended once the sshd took the key, as one still booting ends it."""
+    return isinstance(said, str) and said.startswith(CUT.partition("{")[0])
 
 
 def hop_open_argv(hop: Fact, policy: str, level: str = "INFO") -> list[str]:

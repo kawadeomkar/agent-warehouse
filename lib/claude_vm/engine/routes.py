@@ -355,9 +355,13 @@ class Route:
             await self.ready()
         return connections.first_use(self.run.job, target)
 
-    async def take(self, target: runner.Target) -> connections.Master:
-        """The one login of a first use, or of a machine ensure answered None for (Connections.take)."""
-        return await self.connections.take(self.run.job, target)
+    async def take(self, target: runner.Target, alone: bool = False) -> connections.Master:
+        """The one login of a first use, of a machine ensure answered None for, or of any, alone (Connections.take)."""
+        return await self.connections.take(self.run.job, target, alone)
+
+    async def jumped(self, target: runner.Target) -> bool:
+        """Whether target brings a jump of the person's own (Connections.jumped)."""
+        return await self.connections.jumped(self.run.job, target)
 
     def checked(self, first: runner.Target) -> runner.Target:
         """A golden's build VM past its first use, its key checked in the run's scratch file (connections.checked)."""
