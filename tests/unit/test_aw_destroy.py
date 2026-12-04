@@ -468,6 +468,29 @@ def test_a_stop_that_fails_otherwise_is_not_sent_again_and_nothing_is_deleted(fa
     assert fake.deletions() == [] and ALPHA in fake.listed()
 
 
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (
+            "403 Permission check failed (/storage/local-lvm, Datastore.Allocate)",
+            "Datastore.Allocate on /storage/local-lvm",
+        ),
+        ("checksum mismatch (file change by other user?)", f"VM {GAMMA}'s configuration changed since it was read"),
+    ],
+    ids=["a 403", "a stale digest"],
+)
+def test_a_deletion_whose_task_ended_refused_is_said_failed_never_its_end_unread(fake, error, said) -> None:
+    """Review 186's medium 1: a deletion whose task ended with a 403's words (Denied) or a stale digest's
+    (DigestMismatch), refusals follow reads from a task's end (client.TASK_ENDED), ended: said failed with Proxmox's
+    refusal, never "its deletion's end could not be read", and the VM is kept."""
+    _pve(fake.base, "PUT", "fake/task-fail", type="qmdestroy", error=error)
+    ran = fake.destroy("gamma", "--confirm=gamma")
+    _ok(ran, EXITS["failed"])
+    told = _said(ran)
+    assert "gamma: not deleted - its deletion failed (" in told and said in told, told
+    assert "could not be read" not in told and GAMMA in fake.listed()
+
+
 def test_at_a_terminal_the_question_names_the_vms_and_anything_but_yes_deletes_nothing(fake) -> None:
     rc, said = fake.at_a_terminal("alpha", "beta", typed=b"no\n")
     assert rc == EXITS["refused"], said

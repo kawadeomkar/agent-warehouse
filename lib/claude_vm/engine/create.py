@@ -6,7 +6,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
 **The steps of one VM**, each an event of the run and each safe to run again:
 
 1. Before anything is created: a VM with no key in vm_ssh_public_keys and no console password (the vault's
-   vm_password) is refused with today's sentence; one with a password and no key is made, as today.
+   vm_password) is refused with today's sentence; one with a password and no key is made, as today. So is one whose
+   common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
+   (guest/system.py's unserved).
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
    sentence says why, and the card that builds the template (E13). Nor is one with no cloud-init drive, which a VM's
@@ -60,15 +62,18 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .. import proxmox
 from ..fleet import overrides
+from ..guest import system
 from ..pve import agent
 from ..pve import record as block
 from ..pve.answers import Task, VmConfig
-from ..pve.client import Exists, ProxmoxError
+from ..pve.client import DEADLINES, Denied, Exists, ProxmoxError, Stopped, TaskFailed, TaskTimedOut
+from ..pve.client import Locked as SourceLocked
+from ..pve.client import Refused as Answered
 from ..runs import lock_sets
 from ..runs.stages import Declared, Stage, Step
 from ..schema import patterns, printer
@@ -139,6 +144,30 @@ LOST = (
     "{name}: Proxmox's answer to its clone at VMID {newid} was lost, and {why}, so whether that clone is there cannot"
     " be told, and nothing more is cloned. Once any clone at VMID {newid} has ended, delete that VM in Proxmox where it"
     " is {name}, then run this again."
+)
+LEFT = (
+    "{name}: a run of this computer's, job {job}, {ended} while it cloned {name} at VMID {vmid}, and no VM joined the"
+    " pool {pool} there within its clone's deadline: nothing was changed. Once any clone at VMID {vmid} has ended,"
+    " {then}"
+)
+LEFT_ADOPTED = "run this again: the VM it made there, in that run's first form, is taken up then."
+LEFT_DELETED = "delete that VM in Proxmox where it is {name}, then run this again."
+LEFT_UNBEGUN = (
+    "delete that VM in Proxmox where it is {name}, then run this again; where no clone began there (one Proxmox"
+    " refused with a 5xx), nothing is there to delete."
+)
+ENDED = {"lost": "was lost", "failed": "failed", "cancelled": "was cancelled"}
+UNRECORDED = (
+    "{name}: this run's job record could not be written ({why}), and a clone it does not record could not be found"
+    " by the next run were this one to end before it: nothing was cloned."
+)
+NO_UPID = (
+    "{name}: the clone at VMID {vmid} was sent, and its task could not be written into this run's job record ({why}):"
+    " the record keeps its VMID, which the next run finds it by were this one to end before it."
+)
+NO_RECORD = (
+    "{name}: the clone at VMID {vmid} was sent, and this run's job record is gone ({why}): no later run can find the"
+    " clone by it were this one to end before the clone's record is written on the VM."
 )
 LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) already exists and is stopped. Re-running does not start a VM that was shut down, so it'
@@ -243,7 +272,9 @@ def settings_call(
     the search domain where set, the start at boot, the guest agent, the cores, the memory and its minimum (the balloon)
     but the parts kept, ciupgrade=0 only where vm_first_boot_upgrade is false, and the console password where the vault
     holds one, never where it does not. values are the run's settings, by name."""
-    keys = [str(key) for key in (values["vm_ssh_public_keys"] or ())]
+    listed = values["vm_ssh_public_keys"] or ()
+    assert isinstance(listed, (list, tuple))
+    keys = [str(key) for key in listed]
     changes: dict[str, object] = {
         "onboot": 1,
         "agent": "enabled=1",
@@ -256,7 +287,9 @@ def settings_call(
         if not isinstance(password, Secret):
             raise TypeError("the console password is a Secret")
         changes["cipassword"] = password
-    nameservers = [str(each) for each in (values["vm_nameservers"] or ())]
+    servers = values["vm_nameservers"] or ()
+    assert isinstance(servers, (list, tuple))
+    nameservers = [str(each) for each in servers]
     if nameservers:
         changes["nameserver"] = " ".join(nameservers)
     if values["vm_searchdomain"]:
@@ -264,9 +297,13 @@ def settings_call(
     if values["vm_first_boot_upgrade"] is False:
         changes["ciupgrade"] = 0
     if "cores" not in kept:
-        changes["cores"] = size.cores if size.cores is not None else int(values["vm_cores"])
+        cores = values["vm_cores"]
+        assert isinstance(cores, int)
+        changes["cores"] = size.cores if size.cores is not None else int(cores)
     if "memory" not in kept:
-        setting, least = int(values["vm_memory_mb"]), int(values["vm_memory_min_mb"])
+        mebibytes, smallest = values["vm_memory_mb"], values["vm_memory_min_mb"]
+        assert isinstance(mebibytes, int) and isinstance(smallest, int)
+        setting, least = int(mebibytes), int(smallest)
         memory = size.memory_mb
         if memory is None:
             changes["memory"], changes["balloon"] = setting, least
@@ -345,7 +382,7 @@ class Making:
     def takes_over(self) -> Line:
         return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
 
-    async def call(self, function, *args, **kwargs):
+    async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
 
         return await asyncio.to_thread(function, *args, **kwargs)
@@ -404,6 +441,8 @@ class Making:
                 if self.ctx.cancelled.is_set():
                     # A stop the clone's shield held off: the VM, owned and recorded, is left for the next run.
                     raise Failed(f"{self.name}: stopped once its clone was recorded")
+            elif self.target.record is not None and self.target.record.stage == "cloning":
+                await self._adopt()
             await self._converge()
         except routes.Unusable:
             # The route cannot be used: the run's stop, never one VM's.
@@ -420,13 +459,14 @@ class Making:
     async def _clone(self) -> None:
         source = self.source
         assert source is not None and source.template_id is not None
-        client, mine = self.host.client, self.mine
+        client, mine, template_id, node = self.host.client, self.mine, source.template_id, source.node
         assert mine is not None
         first = record.Record(kind=fleet.KIND, name=self.name, stage="cloning", job=mine.line())
         notes = block.render("", first.fields())
         storage = str(self.values["proxmox_storage"] or "") or None
         nextid = lock_sets.section_name(lock_sets.NEXTID, self.host.name)
         held = lock_sets.section_name(lock_sets.TEMPLATE, self.host.name)
+        from ..runs import job as jobs
         from ..runs import locks
 
         self.step("clone")
@@ -440,6 +480,10 @@ class Making:
                     # and never once the run is stopping, when nothing is sent.
                     await shared.enter_async_context(self.ctx.shield(f"the clone of {self.name}"))
                     try:
+                        await self.call(self.ctx.job.cloning, self.name, vmid=newid, node=node, source=template_id)
+                    except (OSError, jobs.Gone) as error:
+                        raise Failed(said(UNRECORDED, {"name": self.name, "why": one_line(str(error), 200)})) from None
+                    try:
                         task = await self.call(
                             client.clone,
                             source.node,
@@ -452,18 +496,37 @@ class Making:
                             description=notes,
                         )
                     except Exists:
+                        await self._uncloned(newid)
                         continue
                     except Unknown:
                         await self._settle(newid)
                         continue
+                    except (Denied, Answered) as refused:
+                        if not isinstance(refused, Answered) or refused.status < 500:
+                            await self._uncloned(newid)
+                        raise
+                    try:
+                        upid = task.upid
+                        await self.call(
+                            self.ctx.job.cloning, self.name, vmid=newid, node=node, source=template_id, upid=upid
+                        )
+                    except (OSError, jobs.Gone) as error:
+                        filled = {"name": self.name, "vmid": newid, "why": one_line(str(error), 200)}
+                        gone = isinstance(error, jobs.Gone)
+                        report.say(self.ctx, self.key, "vm", said(NO_RECORD if gone else NO_UPID, filled), "")
                 # The VMID is taken on the node from the call on: the next run's clone asks for another. Followed with
                 # no stop, inside the shield, as a deletion already sent is.
                 try:
                     status = await self.call(client.follow, task, None, None)
                 except Exists:
+                    await self._uncloned(newid)
                     continue
+                except (TaskFailed, SourceLocked):
+                    await self._uncloned(newid)
+                    raise
                 self._warned(status)
                 await self._own(task)
+                await self._uncloned(newid)
             break
         else:
             raise Failed(f"{self.name} was not cloned: each of {ATTEMPTS} free VMIDs was taken before its clone landed")
@@ -480,6 +543,7 @@ class Making:
         import time
 
         client = self.host.client
+        held: Mapping[str, bool]
         try:
             held = (await self.call(client.permissions, fleet.EVERY_VM)).privileges
         except (ProxmoxError, TransportError):
@@ -535,7 +599,39 @@ class Making:
         target = found[0]
         if not target.identity:
             raise Failed(said(NO_UUID, {"vm": target.said, "line": self.line()}))
-        owned, mine = fleet.owned(target, job=self.ctx.job.id, clone=task), self.mine
+        owned = fleet.owned(target, job=self.ctx.job.id, clone=task)
+        await self._recorded(owned)
+        self.ctx.emit("join", owned.identity, self.key)
+        self.key, self.owned, self.created = owned.identity, owned, True
+        self.target = await self._read()
+
+    async def _uncloned(self, newid: int) -> None:
+        """The clone onto newid taken out of this run's job record, where Proxmox refused it or this run saw its end
+        (and recorded the VM it made); an error writing it said."""
+        from ..runs import job as jobs
+
+        try:
+            await self.call(self.ctx.job.uncloned, self.name, newid)
+        except (OSError, jobs.Gone) as error:
+            report.say(self.ctx, self.key, "vm", one_line(str(error), 200), "")
+
+    async def _adopt(self) -> None:
+        """A clone a lost run of this computer's left in its first form, owned by that run's job and its clone as its
+        job record keeps them (fleet.requested): step 4's record and label written on it, its SMBIOS UUID read, and
+        the create goes on from step 5 (§16.4)."""
+        target = self.target
+        owned = target.owned if target is not None else None
+        assert target is not None and owned is not None
+        if not target.identity:
+            raise Failed(said(NO_UUID, {"vm": target.said, "line": self.line()}))
+        report.say(self.ctx, self.key, "vm", f"{target.said} was left in its first form by a run that was lost", "")
+        await self._recorded(owned)
+        self.owned, self.created = owned, True
+        self.target = await self._read()
+
+    async def _recorded(self, owned: fleet.Owned) -> None:
+        """Step 4's writes on owned: its record at the stage unfinished, then its label."""
+        mine = self.mine
         assert mine is not None
         made = record.Record(
             kind=fleet.KIND,
@@ -549,9 +645,6 @@ class Making:
         await self.call(record.write, self.host.client, owned, lambda _: made)
         self.claimed = True
         await self.call(record.label, self.host.client, owned, str(self.values["vm_label"]))
-        self.ctx.emit("join", owned.identity, self.key)
-        self.key, self.owned, self.created = owned.identity, owned, True
-        self.target = await self._read()
 
     async def _read(self) -> fleet.Target:
         """The VM read again, as a changing read gives it: the target with its Owned, and its address where it runs."""
@@ -714,6 +807,7 @@ class Making:
                         why = getattr(result, "said", "") or "it did not answer"
                         raise Failed(f"{self.name} did not let this run take its SSH host key: {one_line(why, 300)}")
                     await asyncio.sleep(PAUSE)
+                assert first.known_hosts is not None and base.known_hosts is not None
                 try:
                     key = hostkeys.taken(first.known_hosts, target.identity)
                     hostkeys.file(base.known_hosts, target.identity, key)
@@ -778,6 +872,7 @@ def _with_repos(now: record.Record | None, repos: Sequence[str]) -> record.Recor
 def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:
     """Whether the template a VM is cloned from has a cloud-init drive, which the settings call's user and keys reach a
     VM by: read once, before anything is cloned (the judgement does not hold it, E12's L4)."""
+    assert source.template_id is not None
     try:
         config = host.client.config(source.node, source.template_id, host.nic)
     except (ProxmoxError, TransportError) as error:
@@ -786,6 +881,77 @@ def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:
 
 
 # ---------------------------------------------------------------- the run ----
+
+
+async def _waited(ctx: Context, host: fleet.Host, lost: fleet.Lost) -> None:
+    """A clone sent by a run of this computer's that no longer runs, waited for within its deadline (§16.4): its task
+    followed to its end where its UPID was recorded, else its VMID read until it joins the pool, or, where the token
+    reads every VM, until nothing is listed there; past the deadline, its task read once, or with no UPID, this token's
+    clones of its source running since. A clone that ended failed left nothing; fleet.Refused (LEFT) at the deadline,
+    or where it still runs past it; asyncio.CancelledError at a stop."""
+    import asyncio
+    import time
+
+    client = host.client
+    vm = f"{lost.name} (VMID {lost.vmid})"
+    ended = ENDED.get(lost.state, ENDED["lost"])
+    report.say(ctx, None, "fleet", f"{vm}: waiting for the clone job {lost.job} sent, whose run {ended}", "")
+    left = lost.at + DEADLINES["clone"] - time.time()
+    then = LEFT_ADOPTED if lost.state == "lost" else LEFT_DELETED if lost.upid else LEFT_UNBEGUN
+    filled = {"name": lost.name, "job": lost.job, "ended": ended, "vmid": lost.vmid, "pool": host.pool}
+    refused = fleet.Refused(LEFT.format(**filled, then=then.format(name=lost.name)))
+    if not lost.upid and left <= 0:
+        try:
+            found = await asyncio.to_thread(client.clones_running, lost.node, lost.source)
+        except (ProxmoxError, TransportError) as error:
+            why = f"{vm}: the clones running on {lost.node} could not be listed ({fleet.sentence(error)})"
+            raise fleet.Refused(why) from None
+        if any(each.starttime >= lost.at - fleet.SKEW for each in found):
+            raise refused
+        return
+    if lost.upid and left <= 0:
+        try:
+            ran = (await asyncio.to_thread(client.task_status, lost.node, lost.upid)).running
+        except (ProxmoxError, TransportError) as error:
+            why = f"{vm}: the clone job {lost.job} sent could not be read ({fleet.sentence(error)})"
+            raise fleet.Refused(why) from None
+        if ran:
+            raise refused
+        return
+    if lost.upid:
+        try:
+            await asyncio.to_thread(client.follow, lost.task, max(left, 0.001), ctx.stopping)
+        except Stopped:
+            raise asyncio.CancelledError(f"the run is stopping: {vm} is left as it is") from None
+        except (TaskFailed, Exists, SourceLocked):
+            return
+        except TaskTimedOut:
+            raise refused from None
+        except (ProxmoxError, TransportError) as error:
+            why = f"{vm}: the clone job {lost.job} sent could not be followed ({fleet.sentence(error)})"
+            raise fleet.Refused(why) from None
+        return
+    try:
+        every = bool((await asyncio.to_thread(client.permissions, fleet.EVERY_VM)).privileges.get(fleet.AUDIT))
+    except (ProxmoxError, TransportError):
+        every = False
+    began = time.monotonic()
+    while True:
+        try:
+            pool = await asyncio.to_thread(client.pool, host.pool)
+            if any(entry.vmid == lost.vmid for entry in pool.members):
+                return
+            if every and time.monotonic() - began > LISTING_LAG:
+                listed = await asyncio.to_thread(client.resources, "vm")
+                if not any(entry.vmid == lost.vmid for entry in listed):
+                    return
+        except (ProxmoxError, TransportError) as error:
+            raise fleet.Refused(f"{host.name} could not be read: {fleet.sentence(error)}") from None
+        if time.monotonic() - began > left:
+            raise refused
+        if ctx.cancelled.is_set():
+            raise asyncio.CancelledError(f"the run is stopping: {vm} is left as it is")
+        await asyncio.sleep(PAUSE)
 
 
 async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan) -> bool:
@@ -797,6 +963,10 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
     from ..runs import job as jobs
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
+    if requested.lost:
+        for lost in requested.lost:
+            await _waited(ctx, host, lost)
+        requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
     route = await routes.settle(ctx, host)
@@ -806,6 +976,8 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
         keys = values["vm_ssh_public_keys"] or ()
         if not keys and host.password is None:
             raise fleet.Refused(UNREACHABLE)
+        if values.get(system.PASSWORDLESS) is False and host.password is None:
+            raise fleet.Refused("; ".join(system.unserved({system.PASSWORDLESS: False})))
         try:
             source = await asyncio.to_thread(
                 template.compare, host.client, values, pool=host.pool, host_flag=host.host_flag

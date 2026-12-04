@@ -588,7 +588,8 @@ def test_a_sudo_that_wants_a_password_is_a_named_failure_and_is_sent_none(tmp_pa
     engine_guard.first_on_path(ssh_stand_in(root, [made]))
     _stand_in(made, "npm", NPM)
     ran = _install(job, made, vendor, claude_code_install_method="npm")
-    assert ran.outcome == "failed" and "asks dev for a password, and a step sends none" in ran.why, ran
+    assert ran.outcome == "failed", ran
+    assert "asks dev for a password, and the fleet's vault holds no vm_password" in ran.why, ran
     assert [each["n"] for each in made.sudo_calls()] == [True] and _npm_calls(made) == []
 
 
@@ -713,3 +714,23 @@ def test_install_is_given_the_release_verified_never_a_channel_and_the_installer
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             assert node.value not in downloads.CHANNELS, node.lineno
+
+
+@pytest.mark.parametrize("read", [{"method": "npm"}, None, "unread"])
+def test_npm_s_list_is_merged_only_into_a_record_of_claude_code(monkeypatch, read):
+    """The npm install's record takes npm's global list where the probe gave one; anything else is left as it came."""
+
+    async def found(*args, **kwargs):
+        return {}
+
+    async def listed(*args):
+        return {"installed": True, "version": "2.1.0"}
+
+    monkeypatch.setattr(states, "document", found)
+    monkeypatch.setattr(states, "ssh_found", lambda *args: {})
+    monkeypatch.setattr(states, "_narrowed", lambda records, chosen: {"claude": read})
+    monkeypatch.setattr(states, "_npm_installed", listed)
+    settings = {"asked": {}, "claude": {"method": "npm"}}
+    records = asyncio.run(states.read(None, None, ["claude"], settings=settings, name="alpha", env={}))
+    merged = {**read, "installed": True, "version": "2.1.0"} if isinstance(read, dict) else read
+    assert records == {"claude": merged}

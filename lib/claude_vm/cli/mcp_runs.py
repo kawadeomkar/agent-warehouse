@@ -205,15 +205,24 @@ def current_host(listed: object) -> str:
     return found if isinstance(found, str) and found else named[0] if named and isinstance(named[0], str) else ""
 
 
+def released(tree: Path) -> bool:
+    """Whether tree is an installed release, by fleet/paths.py's kind's rule without its import: its RELEASE, and its
+    real path <data>/releases/<tag>, <data> named agent-warehouse, whatever the server's environment names."""
+    real = Path(os.path.realpath(tree))
+    sits = real.parent.name == "releases" and real.parent.parent.name == "agent-warehouse"
+    return sits and (real / RELEASE).is_file()
+
+
 def branch_refusal(server: Any) -> str:
     """Why a run may not start from the checkout as it is, or "": the branch guard of today's server, said with aw; none
-    for a release, a clone of its tag, told by its RELEASE as fleet/paths.py's kind tells it (§16.4)."""
+    for a release, a clone of its tag, told as fleet/paths.py's kind tells it (§16.4)."""
     from claude_vm.mcp import checkout
 
     config = server.config
-    if (Path(config.checkout) / RELEASE).is_file():
+    env = server.env()
+    if released(Path(config.checkout)):
         return ""
-    at = checkout.head(config, server.env())
+    at = checkout.head(config, env)
     if not checkout.run_refusal(config, at):
         return ""
     return printer.said(

@@ -14,9 +14,11 @@ The context (`Context`) is one machine's in one run: the run's job, the machine'
 events name it by (its identity), the settings (each name's value, the run's resolved ones), the environment every
 child is started with, and the cancel flag (the run's `cancelled`, an object whose `is_set()` says the run is
 stopping). `run(command, ...)` is the SSH runner's one bounded call on the machine, as its account or, with `as_root`,
-through the machine's sudo by its path under `sudo -n` (`become_exe`, the stand-in's by name in a test): where sudo
-wants a password, the call fails, since a VM the product makes has a passwordless sudo and no secret follows a step's
-command. `emit(kind, text, **data)` is one event of the run about the machine.
+through the machine's sudo by its path (`become_exe`, the stand-in's by name in a test) as guest/remote.py's
+`run_as_root` runs it: `sudo -n`, and where sudo wants a password, the run's `password` (remote.Password, the vault's
+vm_password) on standard input alone to `sudo -S -p ''`, and the step's input only once the shell sudo ran has read
+the call's word; where none is held, sudo did not take it, or the shell ran nothing, the call fails.
+`emit(kind, text, **data)` is one event of the run about the machine.
 
 `run_steps(ctx, steps)` runs a machine's steps in their order: for each, unless the run is stopping, a `step` event
 begins it, its probe reads the state and its apply brings the machine to its settings, and a `step` event ends it,
@@ -104,6 +106,7 @@ class Context:
     cancelled: Cancelled
     stage: str | None = None
     become_exe: str = remote.SUDO
+    password: remote.Password | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.target, runner.Target) or self.target.identity is None:
@@ -114,6 +117,8 @@ class Context:
             raise runner.Refused("a step's settings are each name's value, keyed by the name")
         if not callable(getattr(self.cancelled, "is_set", None)):
             raise runner.Refused("a step's cancel flag says whether the run is stopping (is_set)")
+        if self.password is not None and not isinstance(self.password, remote.Password):
+            raise runner.Refused("a step's sudo password is the run's Password (remote.Password), or None")
 
     def emit(self, kind: str, text: str, **data: object) -> None:
         """One event of the run about this machine."""
@@ -127,25 +132,33 @@ class Context:
             raise runner.Refused("a step's command is a list of words")
         if not as_root:
             return words
-        return [remote.ENV, remote.LOCALE, self.become_exe, "-n", "-H", "--", *words]
+        return remote.root_command(words, self.become_exe)
 
     async def run(
         self, command: Sequence[str], *, as_root: bool = False, limits: runner.Limits, stdin: runner.Input = b""
     ) -> runner.Result:
         """command run once on the machine through the SSH runner, under limits, stdin its standard input (a Secret's
-        value read by the runner alone): see command. Failed where sudo wants a password, which a step never sends."""
-        result = await runner.run(self.job, self.target, self.command(command, as_root), stdin, limits, dict(self.env))
-        if as_root and isinstance(result, runner.Done) and result.status != 0 and _wants_a_password(result.said):
-            raise Failed(
-                f"sudo on the machine asks {self.target.account} for a password, and a step sends none: a VM this"
-                " engine makes has a passwordless sudo"
-            )
-        return result
-
-
-def _wants_a_password(said: str) -> bool:
-    """Whether sudo refused under -n for want of a password, in sudo's words or sudo-rs's."""
-    return any(remote.WANTS_A_PASSWORD.fullmatch(line.strip()) for line in said.splitlines())
+        value read by the runner alone): see command, and with as_root, remote.run_as_root under the run's password.
+        Failed where it did not run."""
+        words = self.command(command)
+        if not as_root:
+            return await runner.run(self.job, self.target, words, stdin, limits, dict(self.env))
+        env, password = dict(self.env), self.password
+        found = await remote.run_as_root(
+            self.job, self.target, words, stdin, limits, env, password=password, become_exe=self.become_exe
+        )
+        if not isinstance(found, remote.NotRun):
+            return found
+        if not found.sudo:
+            raise Failed(f"nothing ran as root on the machine: {found.said}")
+        account = self.target.account
+        if password is not None and password.refused:
+            said = found.said
+            raise Failed(f"sudo on the machine did not take {account}'s password, the vault's vm_password: {said}")
+        raise Failed(
+            f"sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give"
+            " it: set vm_password there"
+        )
 
 
 @dataclasses.dataclass(frozen=True)

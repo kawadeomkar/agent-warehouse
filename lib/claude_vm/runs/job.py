@@ -101,6 +101,7 @@ FIELDS = (
     "directory",  # the run's short-lived directory
     "log",  # the run's plain-text log
     "waiting",  # what it waits for, {"machine", "text", "since", ...}, or None
+    "cloning",  # §16.8
     "next",  # NEXT STEPS: [{"machine", "matter", "line"}], a line removed once nothing is left
     "machine_outcomes",  # each machine's end: {machine: {"outcome", "stage", "why"}}
     "outcome",  # the run's outcome, at its end
@@ -111,6 +112,7 @@ FIELDS = (
 
 # What only `create` writes: the job's ID, and the run's process and start, which a person reads and `cancel` signals.
 CREATED = ("id", "pid", "started")
+OWN_WRITER = ("cloning",)  # §16.8
 
 # The jobs this process made, by their folder's real path, each with the descriptor that holds its lock: only the
 # process that made a job emits its events or drops it, and `state` reads its own job from what it holds, a shortcut
@@ -166,6 +168,11 @@ def _key(folder: Path) -> str:
 
 def _is_id(name: object) -> bool:
     return isinstance(name, str) and patterns.full("job_id", name)
+
+
+def _word(value: object) -> bool:
+    """Whether value is one plain word: a str of no white space, made plain as it is."""
+    return isinstance(value, str) and value.split() == [value] and plain_text(value) == value
 
 
 def stand_in() -> str:
@@ -271,17 +278,60 @@ class Job:
 
     def update(self, **fields: object) -> dict:
         """fields written into the record, and the record as written. Every string is made plain, and a Secret is
-        refused before anything is written; the fields `create` alone writes are refused; a job whose record is gone
-        or is no record raises `Gone`, and any other error reading it is raised as itself."""
+        refused before anything is written; the fields `create` alone writes, or one method alone (OWN_WRITER), are
+        refused; a job whose record is gone or is no record raises `Gone`, any other error reading it as itself."""
         fixed = sorted(name for name in fields if name in CREATED)
         if fixed:
             raise ValueError(f"a job's {', '.join(fixed)} is written by create alone, never changed")
+        own = sorted(name for name in fields if name in OWN_WRITER)
+        if own:
+            raise ValueError(f"a job's {', '.join(own)} is written by Job.{own[0]} alone, never by update")
         unknown = sorted(name for name in fields if name not in FIELDS)
         if unknown:
             raise ValueError(f"a job's record has no field {', '.join(unknown)} that may be written")
         given = _plain(fields)
         assert isinstance(given, dict)
         return self._change(lambda record: {**record, **given})
+
+    def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> dict:
+        """The clone of the VM name, of source onto vmid on node, written into this run's record before it is sent, and
+        its UPID once its call answers ("" before), under `cloning`, the time of its first write kept (`at`); the record
+        as written. Only the run that made the job writes it; a value of no clone's form is refused, nothing written."""
+        if self._held_here() is None:
+            raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
+        if not all(_word(each) for each in (name, node)):
+            raise ValueError("a clone is recorded by the VM's name, on its node, each one plain word")
+        if not all(isinstance(each, int) and not isinstance(each, bool) and each >= 100 for each in (vmid, source)):
+            raise ValueError("a clone's VMID and its source's are each a whole number of 100 or more")
+        if upid != "" and not _word(upid):
+            raise ValueError("a clone's UPID is one plain word, or empty before its call answers")
+
+        def change(record: dict) -> dict:
+            kept = record.get("cloning")
+            entries = dict(kept) if isinstance(kept, dict) else {}
+            before = entries.get(name)
+            same = isinstance(before, dict) and before.get("vmid") == vmid and before.get("node") == node
+            at = before.get("at") if same and isinstance(before, dict) else time.time()
+            entries[name] = {"vmid": vmid, "node": node, "source": source, "upid": upid, "at": at}
+            return {**record, "cloning": entries}
+
+        return self._change(change)
+
+    def uncloned(self, name: str, vmid: int) -> dict:
+        """The clone of the VM name taken out of this run's record (`cloning`) where it names vmid, as one Proxmox
+        refused, so that nothing was sent; the record as written. Only the run that made the job writes it."""
+        if self._held_here() is None:
+            raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
+
+        def change(record: dict) -> dict:
+            kept = record.get("cloning")
+            entries = dict(kept) if isinstance(kept, dict) else {}
+            before = entries.get(name)
+            if isinstance(before, dict) and before.get("vmid") == vmid:
+                del entries[name]
+            return {**record, "cloning": entries}
+
+        return self._change(change)
 
     def unended(self) -> list[str]:
         """The machines this run's events gave a stage that no end of its has named, by the key their events name them
@@ -600,6 +650,7 @@ def create(
         "directory": None,
         "log": None,
         "waiting": None,
+        "cloning": {},
         "next": [],
         "machine_outcomes": {},
     }

@@ -596,7 +596,8 @@ def test_the_vault_s_own_refusals_are_its_own(home: Path, fleet, made, seen) -> 
 
 
 def _release(where: Path) -> Path:
-    """A program root that is an installed release: a clone of its tag, with release.json."""
+    """A program root that is an installed release: a clone of its tag, with release.json, where it is a folder of
+    the data folder's releases/."""
     where.mkdir(parents=True)
     (where / "justfile").write_text("")
     (where / ".git").mkdir()
@@ -634,7 +635,7 @@ def test_a_key_file_named_where_the_key_is_never_kept_is_refused_by_name(
 
 def test_the_installed_program_s_key_is_never_in_its_config_folder(tmp_path: Path, seen) -> None:
     environ = {"HOME": str(tmp_path / "user")}
-    where = paths.home(_release(tmp_path / "release"), environ)
+    where = paths.home(_release(tmp_path / "user/.local/share/agent-warehouse/releases/v3.0.0"), environ)
     config = where.root
     assert (
         where.how == "installed" and paths.key_file(where) == tmp_path / "user/.local/share/agent-warehouse/vault-key"

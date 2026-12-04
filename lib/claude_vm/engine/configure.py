@@ -38,7 +38,8 @@ never written, until F28.
    name beside the play or in a role was loaded in its place (F5).
 6. Layer 2: each part's steps run by step.run_steps on a Context of the VM's own (`settings`: the run's values, a
    default made from the machine's name worked out for it, the vault's secrets for the fleet, and what the run sets:
-   the VM's name, the host's flag, whether its record says it joined Tailscale, its own list of repositories).
+   the VM's name, the host's flag, whether its record says it joined Tailscale, its own list of repositories), and
+   the VM's own remote.Password, the vault's vm_password, for a root step where its sudo asks one.
 7. The VM user's real home read from the password database through the runner (`getent passwd`), and the workspace
    made from it as every other reader makes it (sessions.projects_dir): the outcome G8's alias is written from, given
    only for a VM that succeeded.
@@ -57,7 +58,7 @@ the VPNs' where they are used.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .. import sessions
@@ -289,6 +290,7 @@ class Configuring:
     home: str = ""
     workspace: str = ""
     late: str = ""
+    sudo_password: remote.Password | None = None
 
     @property
     def name(self) -> str:
@@ -328,9 +330,11 @@ class Configuring:
         found = dict(self.values)
         for row in registry.rows():
             value = self.host.values.get(row.name)
-            computed = callable(row.default) and list(inspect.signature(row.default).parameters) == ["machine"]
-            if computed and value is not None and value.layer == overrides.DEFAULT and value.value is None:
-                found[row.name] = row.default(machine=self.name)
+            default = row.default
+            if not callable(default) or list(inspect.signature(default).parameters) != ["machine"]:
+                continue
+            if value is not None and value.layer == overrides.DEFAULT and value.value is None:
+                found[row.name] = default(machine=self.name)
         found.update(self.host.secrets)
         held = self.target.record
         found.update(
@@ -350,7 +354,7 @@ class Configuring:
     def provision_line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host.host_flag)
 
-    async def call(self, function, *args, **kwargs):
+    async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
 
         return await asyncio.to_thread(function, *args, **kwargs)
@@ -558,6 +562,8 @@ class Configuring:
         if not self.plan.remove_key:
             return
         self.step("key")
+        listed = self.values.get("vm_ssh_public_keys") or ()
+        assert isinstance(listed, (list, tuple))
         removed = await keys.remove(
             self.ctx.job,
             reached,
@@ -565,7 +571,7 @@ class Configuring:
             name=self.name,
             host_flag=self.host.host_flag,
             env=dict(self.host.environ),
-            listed=tuple(self.values.get("vm_ssh_public_keys") or ()),
+            listed=tuple(listed),
             redacted=self.secrets,
         )
         noun = "line" if removed.lines == 1 else "lines"
@@ -649,7 +655,10 @@ class Configuring:
         from ..guest.layer2 import step as layer
 
         cancelled, env = self.ctx.cancelled, dict(self.host.environ)
-        return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO)
+        if self.sudo_password is None:
+            self.sudo_password = remote.Password(lambda: self.host.password)
+        password = self.sudo_password
+        return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
 
     async def _steps(self, reached: runner.Target, ran: Sequence[steps.Step]) -> None:
         """ran run on the VM in their order: Failed, the VM's own, where one failed."""

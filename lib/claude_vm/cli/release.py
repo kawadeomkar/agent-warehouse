@@ -52,56 +52,63 @@ async def verify(job: Job, tree: str, tag: str, signers: str, env: Mapping[str, 
     file `signers` allows under git's namespace (`git`), by `git verify-tag`; each child is job's run's, within
     SECONDS. One refusing sentence otherwise, git's own words and every value through text.one_line."""
     if not tag or not patterns.full("release", tag):
-        return f"{_plain(repr(tag))} is no release's tag: {patterns.form('release')}."
+        return f"{plain(repr(tag))} is no release's tag: {patterns.form('release')}."
     cwd, allowed = os.path.abspath(tree), os.path.abspath(signers)
-    name, ref = f"The tag {tag} of {_plain(cwd)}", f"refs/tags/{tag}"
-    read = await _run(job, git(allowed, "cat-file", "tag", ref), cwd, env, f"{name} was not read: git cat-file")
+    name, ref = f"The tag {tag} of {plain(cwd)}", f"refs/tags/{tag}"
+    read = await captured(job, git(allowed, "cat-file", "tag", ref), cwd, env, f"{name} was not read: git cat-file")
     if isinstance(read, str):
         return read
     status, payload, err = read
     if status != 0:
-        return _said(f"{name} is no annotated tag there: git cat-file said", status, err)
+        return refusal(f"{name} is no annotated tag there: git cat-file said", status, err)
     block = _block(payload)
     if block != SSH_ARMOUR:
-        found = _plain(block.decode(errors="replace")) if block else "none"
+        found = plain(block.decode(errors="replace")) if block else "none"
         return f"{name} carries no SSH signature (its signature block: {found}): a release is signed with an SSH key."
     checking = git(allowed, "verify-tag", "-v", ref)
-    checked = await _run(job, checking, cwd, env, f"{name} was not checked: git verify-tag")
+    checked = await captured(job, checking, cwd, env, f"{name} was not checked: git verify-tag")
     if isinstance(checked, str):
         return checked
     status, out, err = checked
     if status != 0:
-        return _said(f"{name} is no release signed by a key {_plain(allowed)} allows: git verify-tag said", status, err)
+        sentence = f"{name} is no release signed by a key {plain(allowed)} allows: git verify-tag said"
+        return refusal(sentence, status, err)
     named = _named(out.decode(errors="replace"))
     if named != tag:
         return (
-            f"{name} is a signed tag named {_plain(named) or 'nothing'}: a release is checked under the name it was"
+            f"{name} is a signed tag named {plain(named) or 'nothing'}: a release is checked under the name it was"
             " signed with."
         )
     return None
 
 
-async def _run(
-    job: Job, argv: list[str], cwd: str, env: Mapping[str, str], step: str
-) -> tuple[int, bytes, bytes] | str:
-    """argv's exit status, standard output and error, run in cwd as a child of job's run within SECONDS, with no GIT_
-    variable of env and its PATH's absolute entries alone; where it did not start or end in time, the refusing sentence
-    that begins with step."""
-    import asyncio
-
-    from claude_vm.runs import children
-
+def cleaned(env: Mapping[str, str]) -> dict[str, str]:
+    """env for a child run in a release's tree: no GIT_ variable, and PATH its absolute entries alone, os.defpath
+    where none is left."""
     # §16.3
     kept = {each: value for each, value in env.items() if not each.startswith("GIT_")}
     found = [each for each in kept.get("PATH", "").split(os.pathsep) if os.path.isabs(each)]
     kept["PATH"] = os.pathsep.join(found) or os.defpath
+    return kept
+
+
+async def captured(
+    job: Job, argv: list[str], cwd: str, env: Mapping[str, str], step: str
+) -> tuple[int, bytes, bytes] | str:
+    """argv's exit status, standard output and error, run in cwd as a child of job's run within SECONDS, with env
+    cleaned; where it did not start or end in time, the refusing sentence that begins with step."""
+    import asyncio
+
+    from claude_vm.runs import children
+
+    kept = cleaned(env)
     pipe = asyncio.subprocess.PIPE
     try:
         process = await children.start(
             job, argv, children.GROUP, kept, asyncio.subprocess.DEVNULL, pipe, pipe, children.PROGRAM, cwd=cwd
         )
     except OSError as error:
-        return f"{step} did not start ({_plain(error.strerror or str(error))})."
+        return f"{step} did not start ({plain(error.strerror or str(error))})."
     try:
         out, err = await asyncio.wait_for(process.communicate(), SECONDS)
     except TimeoutError:
@@ -114,12 +121,13 @@ async def _run(
     return process.returncode if process.returncode is not None else -1, out, err
 
 
-def _said(sentence: str, status: int, err: bytes) -> str:
-    said = _plain(err.decode(errors="replace"))
+def refusal(sentence: str, status: int, err: bytes) -> str:
+    """sentence, then what the child said on err, as one line, or its exit status where it said nothing."""
+    said = plain(err.decode(errors="replace"))
     return text.full_stop(f"{sentence}: {said or f'nothing, and ended with exit {status}'}")
 
 
-def _plain(value: str) -> str:
+def plain(value: str) -> str:
     return text.one_line(value, SAID)
 
 

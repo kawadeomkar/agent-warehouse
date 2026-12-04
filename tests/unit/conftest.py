@@ -48,6 +48,9 @@ TREE = {
     # Every tracked file, for the live output's variable: a new module of the engine's could name it.
     "test_deploy_live.py::test_no_other_test_or_scenario_draws_a_run",
     "test_docs.py",
+    # The engine's list of what it writes on the computer, the table of verbs and the settings table, as the cutover's
+    # readers of tools/docs.py render them.
+    "test_docs_table.py",
     "test_gathered_facts.py",
     # Every file of tests/unit/, for a golden template turned on.
     "test_golden.py::test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy",
@@ -129,11 +132,13 @@ SESSION_HOME = pytest.StashKey[str]()
 
 
 # The names the session watches at the top of a folder of the developer's: every name paths owns, and the names
-# beneath the state folder, which are at the top of the installed program's state folder (WHOLE). In a checkout's own
-# .aw/, its fleet's files, client.yml and the key alone (CHECKOUT): not its state folder, which the developer's own aw
-# run from that checkout writes its jobs, locks and logs into while a suite runs, and which can be made again
-# (review/code/D1.md, finding 11). The installed program's folders stay watched whole until H14 decides for them.
+# beneath the state folder, which are at the top of the installed program's state folder (WHOLE); in the installed
+# program's data folder, its releases and the link current as well (INSTALLED). In a checkout's own .aw/, its fleet's
+# files, client.yml and the key alone (CHECKOUT). No state folder, the installed program's nor a checkout's: the
+# developer's own aw writes its jobs, locks and logs there while a suite runs, and it can be made again
+# (review/code/D1.md, finding 11, decided by H14).
 WHOLE = (*paths.OWN, *paths.BENEATH_STATE)
+INSTALLED = (*WHOLE, paths.RELEASES, paths.CURRENT)
 CHECKOUT = tuple(name for name in paths.OWN if name != paths.STATE)
 
 
@@ -176,18 +181,18 @@ def _main_worktree(root: Path) -> Path | None:
 
 def developers_folders(environ, root: Path = ROOT) -> dict[Path, tuple[str, ...]]:
     """The developer's own fleet folders, which no test touches, each with the names watched there: the installed
-    program's three (the config, the state and the data folder's agent-warehouse/) whole, this checkout's .aw/ and the
-    main worktree's but for their state folders, and the folder AGENT_WAREHOUSE_HOME names where the developer
-    exported it, whole unless it is one of those .aw/ folders. Each by its name alone: no file of theirs is opened, so
-    no fleet_home is followed."""
-    watched = dict.fromkeys(paths.installed(environ), WHOLE)
-    watched[root / paths.CHECKOUT_HOME] = CHECKOUT
+    program's config and data folders (agent-warehouse/ in each) whole, this checkout's .aw/ and the main worktree's,
+    and the folder AGENT_WAREHOUSE_HOME names where the developer exported it, but for their state folders, which the
+    developer's own runs write while a suite runs (review/code/D1.md, finding 11, decided by H14). Each by its name
+    alone: no file of theirs is opened, so no fleet_home is followed."""
+    config, _, data = paths.installed(environ)
+    watched = {config: WHOLE, data: INSTALLED, root / paths.CHECKOUT_HOME: CHECKOUT}
     main = _main_worktree(root)
     if main is not None:
         watched[main / paths.CHECKOUT_HOME] = CHECKOUT
     if environ.get(paths.VARIABLE):
         try:
-            watched.setdefault(paths.home(root, environ).root, WHOLE)
+            watched.setdefault(paths.home(root, environ).root, CHECKOUT)
         except paths.Refused:
             pass  # A home paths refuses is one the new engine never writes in.
     return watched

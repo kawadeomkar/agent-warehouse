@@ -216,12 +216,17 @@ PATTERNS: dict[str, Pattern] = {
     ),
     # install's --version: a release, as its tag names it, with or without its v.
     "release": Pattern(
-        r"(v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z]+(\.[0-9a-z]+)*)?)?",
-        "a release as its tag names it: three whole numbers joined by dots, with or without a v before them",
+        r"(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?",
+        "a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them",
         ("v3.0.0", "3.0.0-rc.1"),
     ),
     # install's --without: the optional part an installed program goes without.
     "dependency_group": Pattern("(mcp)?", "mcp", ("mcp",), shown=False),
+    "release_tree": Pattern(
+        r"(\.|[/~][^\x00-\x1f\x7f]*)?",
+        "the clone of a release's tag: . for the folder you are in, or a path that starts with / or ~",
+        (".", "~/agent-warehouse"),
+    ),
     # No option takes this one: the one ID that the pool's mark (fleet/mark.py) and an adopted machine's marker carry,
     # a fleet's and a control VM's alike, a UUID in its lowercase canonical form (fleet/record.py's new_id).
     "fleet_id": Pattern(

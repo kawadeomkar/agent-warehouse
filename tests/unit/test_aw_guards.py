@@ -108,6 +108,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_pve_reads.py::other_pki": "another such authority, of another subject, made the same way",
     "test_aw_pve_reads.py::misnamed_pki": "another such authority, whose node's certificate names another address than"
     " the fake's, made the same way",
+    "test_aw_access_objects.py::pki": "a certificate authority made in process with cryptography, for the fake"
+    " Proxmox: it starts nothing and reaches nothing",
     "test_aw_pve_writes.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_record.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
@@ -239,6 +241,11 @@ FOUND: dict[str, set[str]] = {
         "test_docs.py::test_every_heading_reaches_its_built_page",
         "test_docs.py::test_every_page_renders_the_same_on_github_and_on_the_site",
         "test_docs.py::test_every_mermaid_fence_becomes_a_diagram",
+    },
+    "a row taken out of the engine's list of what it writes on the computer, and a pattern of the table's that a"
+    " code element renders short": {
+        "test_docs_table.py::test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones",
+        "test_docs_table.py::test_every_row_of_the_commands_renders_whole_on_github",
     },
     "a page under docs/ that does not exist, named in a new module": {
         "test_docs.py::test_every_docs_page_the_repository_names_exists",

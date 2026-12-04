@@ -165,7 +165,7 @@ def _older(version: str) -> bool:
 def _branch(asked: Asked, root: Path, environ: Mapping[str, str]) -> None:
     from claude_vm.fleet import paths
 
-    if paths.kind(root) != "checkout":
+    if paths.kind(root, environ) != "checkout":
         if asked.any_branch:
             raise Refused(
                 said(

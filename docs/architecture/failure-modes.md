@@ -28,8 +28,11 @@ second, `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`
 
 A task on a VM waits for the VM's file lock while another holds it: on a Proxmox VE 9.2 host (experiment 6) a power
 task sent seconds after a start waits up to ten seconds on it, and where the lock is still held then fails in its
-task with `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, the call itself taken. The engine sends
-such a task once more ([§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)); the fake does not
+task with `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, the call itself taken. The client
+reads it as `Locked`, its lock `file`, and never sends a write twice
+([§16.5](engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)); the workflow that sent
+such a task sends it once more ([§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)). A clone's new
+VM waits one second on the same lock, which is how the loser of two clones racing for one VMID fails. The fake does not
 hold a lock across requests, so a test plants that failure with `PUT /api2/json/fake/task-fail`.
 
 ## A VMID collision reports success

@@ -40,21 +40,7 @@ EXEMPT = frozenset(
         "lib/claude_vm/cli/reference.py",
         "lib/claude_vm/cli/status_inputs.py",
         "lib/claude_vm/cli/status_pool.py",
-        "lib/claude_vm/engine/access.py",
-        "lib/claude_vm/engine/aliases.py",
-        "lib/claude_vm/engine/certificate.py",
-        "lib/claude_vm/engine/code.py",
         "lib/claude_vm/engine/configure.py",
-        "lib/claude_vm/engine/create.py",
-        "lib/claude_vm/engine/deploy.py",
-        "lib/claude_vm/engine/destroy.py",
-        "lib/claude_vm/engine/fleet.py",
-        "lib/claude_vm/engine/golden.py",
-        "lib/claude_vm/engine/init.py",
-        "lib/claude_vm/engine/init_checks.py",
-        "lib/claude_vm/engine/release.py",
-        "lib/claude_vm/engine/routes.py",
-        "lib/claude_vm/engine/template.py",
         "lib/claude_vm/fleet/files.py",
         "lib/claude_vm/fleet/host_verb.py",
         "lib/claude_vm/fleet/hosts.py",
@@ -67,28 +53,7 @@ EXEMPT = frozenset(
         "lib/claude_vm/fleet/settings_verb.py",
         "lib/claude_vm/fleet/vault_verb.py",
         "lib/claude_vm/fleet/vaultkey.py",
-        "lib/claude_vm/guest/ansible/callback_plugins/aw_events.py",
-        "lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py",
-        "lib/claude_vm/guest/events.py",
-        "lib/claude_vm/guest/export.py",
-        "lib/claude_vm/guest/helper/basic.py",
-        "lib/claude_vm/guest/helper/clones.py",
         "lib/claude_vm/guest/helper/export.py",
-        "lib/claude_vm/guest/helper/main.py",
-        "lib/claude_vm/guest/image.py",
-        "lib/claude_vm/guest/keys.py",
-        "lib/claude_vm/guest/layer1.py",
-        "lib/claude_vm/guest/layer2/claude_install.py",
-        "lib/claude_vm/guest/layer2/claude_settings.py",
-        "lib/claude_vm/guest/layer2/clones.py",
-        "lib/claude_vm/guest/layer2/remote_control.py",
-        "lib/claude_vm/guest/layer2/tailscale.py",
-        "lib/claude_vm/guest/remote.py",
-        "lib/claude_vm/guest/signin/tailscale.py",
-        "lib/claude_vm/guest/states.py",
-        "lib/claude_vm/guest/system.py",
-        "lib/claude_vm/guest/variables.py",
-        "lib/claude_vm/guest/wiring.py",
         "lib/claude_vm/pve/answers.py",
         "lib/claude_vm/pve/client.py",
         "lib/claude_vm/pve/commands.py",
@@ -122,11 +87,12 @@ def _config() -> dict:
     return tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pyrefly"]
 
 
-def _failing(paths: list[str]) -> set[str]:
-    """The paths of those given in which the gate's configuration, its exemptions emptied, finds an error."""
+def _failing(paths: list[str], *flags: str) -> set[str]:
+    """The paths of those given in which the gate's configuration, its exemptions emptied, finds an error: under
+    Pyrefly's flags given too."""
     pyrefly = Path(sys.executable).parent / "pyrefly"
     ran = subprocess.run(
-        [str(pyrefly), "check", "--config", "pyproject.toml", "--python-interpreter-path", sys.executable]
+        [str(pyrefly), "check", "--config", "pyproject.toml", "--python-interpreter-path", sys.executable, *flags]
         + ["--project-excludes", "**/__pycache__/**", "--output-format", "json", *paths],
         cwd=REPO,
         stdin=subprocess.DEVNULL,
@@ -232,6 +198,16 @@ def test_the_exemptions_are_exempt_and_every_one_still_exists():
     assert not taken, f"a file off [tool.pyrefly]'s project-excludes leaves EXEMPT in the same change: {sorted(taken)}"
     gone = [path for path in exempt if not (REPO / path).is_file()]
     assert not gone, f"take a file that no longer exists off [tool.pyrefly]'s project-excludes: {gone}"
+
+
+def test_the_helper_s_held_files_pass_the_preset_at_the_machine_s_python_3_10():
+    """The helper runs on the machine's Python 3.10 (§16.10), and the gate reads it at 3.13: a later Python's name,
+    read inside a function no floor test runs, passes both, and fails here."""
+    helper = sorted(path.relative_to(REPO).as_posix() for path in (REPO / "lib/claude_vm/guest/helper").glob("*.py"))
+    held = [path for path in helper if path not in EXEMPT]
+    assert "lib/claude_vm/guest/helper/clones.py" in held
+    failing = sorted(_failing(held, "--python-version", "3.10"))
+    assert not failing, f"these use what Python 3.10 has not: {failing}"
 
 
 def test_every_exempted_file_still_fails_the_preset():

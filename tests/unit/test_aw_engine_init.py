@@ -655,6 +655,9 @@ def test_a_token_proxmox_does_not_take_for_the_pool_writes_nothing(fake, secret_
     ran = _init(fake, *words)
     assert ran.returncode == 1 and ran.stdout == "", ran
     assert "nothing was written" in ran.stderr and fake.secret not in ran.stderr
+    if which != "pool":
+        assert f"was not taken for the pool {ENGINE_POOL}, so nothing shows the fleet" in ran.stderr, ran
+        assert "its secret, its expiry and its user's" in ran.stderr and "grant" not in ran.stderr
     assert _files() == files
     _sealed(fake.secret)
 

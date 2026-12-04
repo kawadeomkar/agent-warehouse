@@ -34,10 +34,12 @@ import types
 from pathlib import Path
 
 import pytest
+from aw_kit import owned_as_recorded
 from harness import (
     ENGINE_POOL,
     ENGINE_TOKEN,
     ENGINE_USER,
+    FAKES,
     REPO,
     _pve,
     _pve_requests,
@@ -51,13 +53,18 @@ from test_aw_transport import _new_engine, _rel, _said, _Tunnel
 from claude_vm import proxmox, trust
 from claude_vm.pve import answers, pin, privileges
 from claude_vm.pve.client import (
+    ALREADY_RUNNING,
     EXPIRED,
     MISNAMED,
+    NO_CONFIG,
+    NO_HISTORY,
+    NO_POOL,
     NOT_YET_VALID,
     Denied,
     Malformed,
     Proxmox,
     Refused,
+    TaskFailed,
     Token,
     TooOld,
     Unverified,
@@ -283,6 +290,52 @@ def test_the_token_s_permissions_on_the_pool(fleet) -> None:
     assert all(held.privileges.values())
 
 
+def test_the_host_s_words_for_what_is_not_there_are_read_through_the_client(fleet, tmp_path, pki) -> None:
+    """Experiment 6 (reads/*, auth/pool-writes, power/start-then-shutdown): Proxmox VE 9.2's words for what is not
+    there, which the workflows that say them read through the client's constants: a pool, to a token that holds nothing
+    on it or on /pool, 500 pool '<pool>' does not exist; a VM, for a token with VM.Audit on /vms, 500 Configuration file
+    '...<vmid>.conf' does not exist, where a token without it is Denied, as for a VM outside its pool, so that nothing
+    takes a VM for gone from a Denied; a new VM's rrddata, 500 RRD error: ...: No such file or directory, no history
+    yet; and a start of a running VM, taken at the call and failed in its task, VM <vmid> already running."""
+    said = {
+        target.id: node.value.value
+        for node in ast.parse((FAKES / "fake_pve_api.py").read_text()).body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    assert NO_HISTORY.fullmatch(said["RRD_MISSING"].format(vmid=9020))
+    assert ALREADY_RUNNING.fullmatch(said["ALREADY_RUNNING"].format(vmid=9011))
+    _members(fleet, 9010)
+    _pve(fleet.base, "PUT", "fake/rrd-missing", vmid=9010)
+    with fleet.client() as client:
+        with pytest.raises(Refused) as pool:
+            client.pool("x6-nopool")
+        with pytest.raises(Refused) as config:
+            client.config("pve", 9699)
+        with pytest.raises(Refused) as history:
+            client.read("nodes/pve/qemu/9010/rrddata", {"timeframe": "day", "cf": "AVERAGE"})
+        with pytest.raises(TaskFailed) as started:
+            client.follow(client.start(owned_as_recorded(client.config("pve", 9010))))
+    found = NO_POOL.fullmatch(pool.value.reason)
+    assert pool.value.status == 500 and found and found.group(1) == "x6-nopool"
+    found = NO_CONFIG.fullmatch(config.value.reason)
+    assert config.value.status == 500 and found and found.groups() == ("pve", "9699")
+    assert history.value.status == 500 and NO_HISTORY.fullmatch(history.value.reason)
+    found = ALREADY_RUNNING.fullmatch(started.value.error)
+    assert found and found.group(1) == "9010"
+    scoped = tmp_path / "pool-scoped"
+    scoped.mkdir()
+    certificate = (pki["cert"], pki["key"])
+    for base in fake_fleet(scoped, engine=True, certificate=certificate, enforce=True):
+        token_id, secret = engine_token(scoped)
+        with Proxmox(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as client:
+            for vmid in (9699, 9011):
+                with pytest.raises(Denied) as denied:
+                    client.config("pve", vmid)
+                assert denied.value.status == 403
+
+
 def test_any_other_read_status_adds_its_data_frozen(fleet) -> None:
     with fleet.client() as client:
         history = client.read("nodes/pve/qemu/9010/rrddata", {"timeframe": "day", "cf": "AVERAGE"})
@@ -309,6 +362,8 @@ def test_any_other_read_status_adds_its_data_frozen(fleet) -> None:
         ("task_log", ("pve", "UPID:pve:00000001:00000000:00000000:qmstart:1:root/../x@pam:")),
         ("task_log", ("pve", "UPID:pve:00000001:00000000:00000000:qm?x:1:root@pam:")),
         ("storages", ("pve", "images&enabled=0")),
+        ("clones_running", ("../pve", 9000)),
+        ("clones_running", ("pve", 99)),
         ("permissions", ("vms",)),
         ("read", ("../version",)),
         ("read", ("nodes/pve/qemu/9010/rrddata?cf=MAX",)),

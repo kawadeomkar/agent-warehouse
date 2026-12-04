@@ -768,12 +768,12 @@ def test_the_label_written_is_the_setting_vm_label_s_value_beside_a_person_s_tag
     with fleet.client() as client:
         record.label(client, fleet.owned(), default)
         assert client.config("pve", 9010).tags == ("agent-warehouse", "mine")
-        # Carried already, in any case: nothing is sent.
-        for again in (default, "Agent-Warehouse"):
-            record.label(client, fleet.owned(), again)
+        # Carried already: nothing is sent.
+        record.label(client, fleet.owned(), default)
         record.label(client, fleet.owned(), "lab-fleet")
         assert client.config("pve", 9010).tags == ("agent-warehouse", "lab-fleet", "mine")
-        for refused in ("two words", "", "a,b", "a;b", "-dash"):
+        # A capital: Proxmox reads a tag back lowercased (experiment 6), so it would be written again every run.
+        for refused in ("two words", "", "a,b", "a;b", "-dash", "Agent-Warehouse"):
             with pytest.raises(ValueError, match="vm_label is one Proxmox tag"):
                 record.label(client, fleet.owned(), refused)
     puts = fleet.puts()

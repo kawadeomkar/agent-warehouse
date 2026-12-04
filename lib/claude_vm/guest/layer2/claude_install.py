@@ -238,7 +238,7 @@ class ClaudeInstall:
             raise Failed(f"Claude Code's launcher could not be read on the machine: {_failure(result)}")
         if list(result.lines) == ["absent"]:
             return Installed(method, wanted, None)
-        said = dict(line.partition(" ")[::2] for line in result.lines[:2])
+        said = {key: value for key, _, value in (line.partition(" ") for line in result.lines[:2])}
         target, versions = said.get("target", ""), said.get("versions", "")
         name = target.rpartition("/")[2]
         if not (versions and target == f"{versions}/{name}" and RELEASE.fullmatch(name)):
@@ -335,7 +335,7 @@ class ClaudeInstall:
     async def _platform(self, ctx: Context) -> str:
         result = await ctx.run(["uname", "-m"], limits=QUICK)
         answered = isinstance(result, runner.Done) and result.status == 0 and result.lines
-        machine = result.lines[0].strip() if answered else ""
+        machine = result.lines[0].strip() if isinstance(result, runner.Done) and answered else ""
         if not machine:
             raise Failed(f"the machine's platform could not be read (uname -m): {_failure(result)}")
         return PLATFORMS.get(machine, machine)

@@ -1,13 +1,15 @@
 """The one lookup layer 1's child is given of its own: a secret of the run that started it, by the name the run declared
-for it, asked of the run over the socket in the run's directory that AGENT_WAREHOUSE_SECRETS names, and returned
-unsafe, never a template (docs/architecture/engine.md §16.10). A name the run did not declare, a socket that is not
-there and an answer that is no secret's fail the lookup, by a sentence that holds no secret."""
+for it, asked of the run over the socket in the run's directory that AGENT_WAREHOUSE_SECRETS names, registered as
+Ansible's own secret, so that what Ansible prints masks it, and returned unsafe, never a template (docs/architecture/
+engine.md §16.10). A name the run did not declare, a socket that is not there and an answer that is no secret's fail
+the lookup, by a sentence that holds no secret."""
 
 import json
 import os
 import socket
 
 from ansible.errors import AnsibleLookupError
+from ansible.module_utils.secrets import register_secret
 from ansible.plugins.lookup import LookupBase
 from ansible.utils.unsafe_proxy import wrap_var
 
@@ -48,7 +50,7 @@ class LookupModule(LookupBase):
             if not isinstance(name, str):
                 raise AnsibleLookupError("aw_secret takes a secret's name, a string")
             try:
-                found.append(wrap_var(ask(path, name)))
+                found.append(wrap_var(register_secret(ask(path, name))))
             except (OSError, ValueError) as error:
                 raise AnsibleLookupError(f"aw_secret: the run could not be asked for {name!r}: {error}") from None
         return found

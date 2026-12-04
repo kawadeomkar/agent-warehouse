@@ -1182,6 +1182,23 @@ class Held:
         except (BrokenPipeError, ConnectionResetError):
             raise Ended("the held child has ended: nothing more was written") from None
 
+    async def feed(self, given: Input) -> None:
+        """given, a command's own input as run takes one, a Secret's value revealed only here, written to the child's
+        standard input and drained, once the child has answered the line sent; Ended as write's."""
+        _input(given)
+        stream = self.process.stdin
+        if stream is None or stream.is_closing() or self.process.returncode is not None:
+            raise Ended("the held child has ended, or its standard input is closed: nothing was written")
+        data = _bytes(given)
+        try:
+            if data:
+                stream.write(data)
+                await stream.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            raise Ended("the held child has ended: nothing more was written") from None
+        finally:
+            del data
+
     async def read(self, size: int) -> bytes:
         """At most size bytes of the child's standard output as they come, b"" at its end: an output that is no lines
         (a tar stream), read by this alone and never by lines()."""

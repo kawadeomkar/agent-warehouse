@@ -107,9 +107,11 @@ command reference from the same functions, in the form `tools/docs.py` writes th
 for each group of verbs, `help` aside, with a row for each verb, each of its options and its words, and one of the
 options given before any verb, each cell escaped as `tools/docs.py` escapes one. The cell of a value the table holds to
 a pattern ends as help's row does, with what the value may be in words, and then gives the pattern itself, as its
-definition, in code: a code span, or an HTML code element with `&#124;` for each `|` where the pattern has one, as
-`tools/docs.py` writes a setting's value with one, since a `|` splits a GitHub table's cell and an escaped one inside a
-code span shows its backslash on the site. Nothing calls it before the cutover, which points `tools/docs.py` at it.
+definition, in code: a code span, or, where the pattern has a `|` or a backtick, an HTML code element with each `|`,
+backslash, `*`, `_` and backtick written as a character reference (`&#124;`, `&#92;`, `&#42;`, `&#95;`, `&#96;`),
+since a `|` splits a GitHub table's cell, an escaped one inside a code span shows its backslash on the site, and both
+renderers still read Markdown inside an HTML element. `tools/docs.py --from-table` calls it, with the `justfile`'s own tasks
+after it, and the cutover makes that the default (16.1).
 `help.py` imports the standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and
 `aw help` loads nothing of the engine.
 
@@ -164,11 +166,86 @@ SIGINT (Ansible's children alone, 16.8) reaches, so the body waits on the run's 
 SIGINT, which `uv` takes as a clean stop, then awaits its end within the grace: the run is `cancelled`, exit 130, never
 a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--newer`, `--rollback` and `--without` are refused in one sentence:
 they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
-`aw install`; an installed program is refused as not built yet (H14). It installs no Galaxy collection, writes
-nothing but what the child writes (the environment and the checkout's hook) and the run's job, and imports `runs/` and
-`asyncio` inside the handler alone.
+`aw install`; a checkout given `--from`, and an installed program, are the next paragraph's. It installs no Galaxy
+collection, writes nothing but what the child writes (the environment and the checkout's hook) and the run's job, and
+imports `runs/` and `asyncio` inside the handler alone.
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
+
+**The installed program and its releases: `install.py`'s `installed`.** An installed program is a release's tree in the
+data folder, `releases/<tag>/` of `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/`, holding the `release.json`
+`install` wrote there; `fleet/paths.py`'s `kind` tells it by both, its real path `<data>/releases/<tag>` holding its
+`release.json` (`sitting`, `<data>` named `agent-warehouse`), whatever `XDG_DATA_HOME` says when it runs, and
+`installed()` gives a release that data folder, so a release run under another `XDG_DATA_HOME` keeps its key and its
+releases; a checkout that gains a stray `release.json` stays a checkout and drives its own fleet, and the agents' server
+lifts its branch guard by the same rule (`cli/mcp_runs.py`'s `released`, which copies it without importing `fleet/`).
+Beside the releases stands the link `current`, which names the release `~/.local/bin/aw` starts: three lines, `current`
+resolved once to its release's real path (`cd -P`), then that release's interpreter (`.venv/bin/python`) on its
+`tools/aw` with `-I`, so that a living run, and every child it starts by `sys.executable` (`ansible-playbook` beside it,
+a detached run), keeps its release when `current` is switched under it. `aw install` there is a run under the fleet's
+lock like the checkout's, so it is refused while any run that changes something lives, and its steps are the run's
+children, in order; the releases and `current` are the computer's, not one fleet's, so past the choice of release it
+also holds a lock of their own, an exclusive `flock` of `releases/.lock` (`runs/locks.py`'s `releases`), and is refused
+while another install holds it. The `release_signers` of the program that runs is read before anything else, so nothing
+the run fetches or removes can change what it checks against, and is copied for the checks into a folder `mkdtemp` makes
+outside `releases/`, a path no tree leads to. Which release: `git ls-remote --tags` of the repository the running
+release's `release.json` names, the newest tag the `release` pattern takes (three numbers of at most 9 digits, so none
+is past Python's digit limit) with no prerelease, installed only where it is newer than the running release's version,
+as semver orders releases (a final release after its prereleases, prereleases by their identifiers, numbers by value
+before words); else the run checks the environment of the release `current` names, as a kept one's below, syncs it again
+where it is not whole and says so (where that fails, it says to run `aw install` again once uv can), and otherwise says
+there is no newer release and does nothing, so a repository that loses its newest tag cannot move anyone back, or the
+one `--version` names, with or without its `v`, older or newer, a kept whole release of that name being taken before the
+repository is asked, so a rollback costs no network. Where `releases/<tag>/` holds that tag's readable `release.json` it
+is a kept release: `current` naming it already, nothing is done but the check of its environment below; else it is
+checked as a fetched tree is, by its own `.git` and no network (its `HEAD` at the tag's commit, the tag against the
+running program's `release_signers`), and its tracked files as the tag has them (`git status --porcelain
+--untracked-files=no`, pinned as below, showing nothing), refused and left as it is where either fails, so a release
+whose key was retired, or whose files were changed, does not come back. Its environment is whole where the stamp a
+finished sync writes, `.venv/aw-synced`, which is taken away before any sync starts, is there and its `python -I -c
+pass` runs; else it is synced again. Then `current` is switched to it, nothing fetched, and a kept release is never
+removed. A link there, or a `release.json` of another tag, is refused in a sentence. A folder without a readable
+`release.json` is a leftover of a run that ended early and is removed, never where it is the tree of the program that
+runs (refused: run `aw install` from the installed program). The fetch: `git clone --no-local --no-checkout --depth 1
+--branch <tag>` into a staging folder beside it, `releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit, every
+git that writes the tree given `-c core.hooksPath=/dev/null -c core.fsmonitor=false`, so that no hook (the person's, or
+one a hooks folder of theirs or a relative `core.hooksPath` finds in the tree) and no monitor runs; git takes the
+environment's proxy itself. The check: `release.verify` against the running program's `release_signers` as read, through
+the copy, never the new tree's own, so each release vouches for the next and a change of key is signed by the old one.
+Only then is the tree checked out (`git checkout --force --detach` of the tag's commit), so that a filter or anything
+else the person's git config runs on a tree's files runs on a checked one alone, and the staging folder renamed to
+`releases/<tag>/`, before the sync, since a uv environment's scripts name its real path and would not survive a rename.
+The environment: `uv sync --locked --managed-python --python 3.14 --no-default-groups --group mcp --project <its real
+path>` (no `--group` with `--without mcp`; never `dev` or `docs`; `--project`, so that a `UV_PROJECT` of the person's
+names no other project), in the release's tree by its real path, into its own `.venv` by its real path
+(`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, its stamp written once the sync has finished. Then
+`release.json` (the tag and the repository) is written under a scratch name and renamed into the tree, last of its
+steps: it marks the release whole. On a refusal, or any step that fails, the staging folder or the unwhole
+`releases/<tag>/` is removed, and a write that fails (`OSError`) before the switch ends the run in a sentence, nothing
+switched. Then the launcher is written where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's
+launcher or a dangling link among them, is left and said), and last `current` is switched by one rename of a link made
+beside it, so that a run killed at any step before leaves the release before running, and a run cancelled at any step
+before (a Ctrl-C during a kept release's check among them) ends `cancelled`, nothing switched; a sentence that cannot be
+printed after the switch fails nothing. The release before is kept, and nothing removes a release's folder yet, which
+the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
+`PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a release brought. The
+trust in a release tree's `.git/config` rests on git having written it: this run's own `git clone`, and for a first
+install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
+clones the tag, checks it with `git verify-tag` and the one signers line the documentation gives, and runs that clone's
+own `./aw install --from .`, which does the steps above from the fetch on, cloning the tag `HEAD` is at (one release's;
+where several name it, the one final release among them, which it says) from the clone itself and checking it against
+the clone's `release_signers`, and records the clone's `origin` as the repository later installs fetch from; the clone
+is left a checkout. An `origin` that names a user or a password (an SSH address's user alone excepted) is refused, in a
+sentence that does not say it, since `release.json` and the run's log would keep it; and where `current` names a release
+no older than the clone's, it is refused, and the sentence names the installed program's launcher, `~/.local/bin/aw`,
+and `aw install --version` of it, which goes back. The sentences that say to run a first install again name `install
+--from .`. `--from` names the tree of the `aw` that runs and no other, takes no `--version` or `--lock`, and is refused
+to the installed program; `--newer` and `--rollback` are refused as not built (H15). A fleet's home inside the data
+folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install` replaces the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare
+repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case, the
+person's git config sending hooks into the tree among them; and `tests/unit/test_aw_release_signers.py` holds the
+tracked `release_signers` to the owner's one key.
 
 **A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
 under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.
@@ -199,8 +276,8 @@ every value it names (the tree's and the signers file's paths, the name the tag'
 tag's own date, which its signer writes, so a key is retired by taking its line out of the signers file a later
 release carries, never by `valid-before` alone. A signed tag under another tag's name (an older release offered as a
 newer one) is refused by its object's name. The tracked `release_signers` at the checkout's top is the file a release
-is checked against, one allowed-signers line a key, each allowing `git`; it holds no key line until the owner's is
-entered (H14). `tests/unit/test_aw_release_signature.py` holds it, with Ed25519 keys and repositories the test makes,
+is checked against, one allowed-signers line a key, each allowing `git`; it holds the owner's one key (O4), entered
+by H14. `tests/unit/test_aw_release_signature.py` holds it, with Ed25519 keys and repositories the test makes,
 the system's own `git` and `ssh-keygen`, and a stand-in verifier that calls any OpenPGP or X.509 signature good.
 
 `tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that

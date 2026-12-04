@@ -88,6 +88,7 @@ MACHINES, FLEET_KIND, NONE = KINDS
 POLICIES = ("machine", "fleet")
 # The fleet's lock file, and the start of a machine's.
 FLEET = "fleet"
+RELEASES_LOCK = ".lock"
 MACHINE = "machine-"
 # The host of an adopted machine, which no Proxmox host may be named (hosts/model.py's RESERVED).
 ADOPTED = "machines"
@@ -391,6 +392,20 @@ def exclusive(state: str | os.PathLike, command: str) -> Iterator[None]:
             raise _refusal(where, FLEET, fcntl.LOCK_EX, f"`{_one_line(command)}`")
         _write(held, {"command": _one_line(command)})
         yield
+    finally:
+        del _IN_BLOCKS[held]
+        os.close(held)
+
+
+@contextlib.contextmanager
+def releases(folder: str | os.PathLike) -> Iterator[bool]:
+    """The lock of the installed program's releases, folder's RELEASES_LOCK, which are the computer's and no fleet's
+    (cli/install.py), a folder that is there: taken exclusively without waiting, True, or False where another holds
+    it; let go at the block's end, and never handed to a child."""
+    held = _open(Path(folder) / RELEASES_LOCK)
+    _IN_BLOCKS[held] = "the installed program's releases"
+    try:
+        yield _try(held, fcntl.LOCK_EX)
     finally:
         del _IN_BLOCKS[held]
         os.close(held)

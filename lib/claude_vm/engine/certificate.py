@@ -279,7 +279,7 @@ async def _probed(url: str, pem: str, check_hostname: bool = True) -> str:
     return await asyncio.to_thread(_probe, url, pem, TIMEOUT, check_hostname)
 
 
-async def _shown(url: str) -> dict:
+async def _shown(url: str) -> dict[str, str]:
     """trust.py's read of what the API at url presents, with no check and no credential: {"pem", "fingerprint",
     "why"}."""
     import asyncio
@@ -292,7 +292,7 @@ def _store(tls_ca_file: str | None) -> str:
     alone: what a host with no anchor is checked against. trust.py's pem_certificates stops at a certificate file's
     size, which certifi's list passes, so its blocks are taken here; the client's own context (pin.kept) has said first
     that each file can be used."""
-    texts = []
+    texts: list[str] = []
     for name in vendors_trust.files(tls_ca_file):
         try:
             with open(name, "rb") as stream:
@@ -376,8 +376,11 @@ async def _found(host: Host, read: Read | None, no_ssh: str) -> _Found | Refusal
     an intermediate of that chain made an anchor would pass whatever it issued, for any name, for the host's own."""
     import asyncio
 
+    candidates: list[dict[str, str]]
     if read is None:
-        own, candidates = "", []
+        own = ""
+        candidates = []
+
     else:
         own = pem_first(read.node)
         candidates = [{"name": "ca", "pem": read.ca}, {"name": "node", "pem": own}]

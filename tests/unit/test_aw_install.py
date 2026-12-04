@@ -1,0 +1,961 @@
+"""aw install brings the installed program to a signed release (lib/claude_vm/cli/install.py;
+docs/architecture/engine.md §16.3).
+
+With a repository the test makes, its releases tagged and signed by keys of the test's own and published as a bare
+repository in the test's own directory, the system's own git and ssh-keygen, a stand-in uv that records its words and
+makes the release's environment a wrapper of the suite's Python, and HOME, the XDG folders and AGENT_WAREHOUSE_HOME in
+the test's own home: a first install, `aw install --from .` in a clone of a tag, makes the release's folder, its
+release.json, its environment by its real path on --python 3.14, the launcher and the link current; the installed
+program's `aw install` brings it to the newest release, or --version's, the release before kept; a tag the running
+release's signers do not allow leaves no folder and the link and the launcher as they were; a run killed between the
+clone and the rename leaves the old release running; a run that holds the fleet's lock refuses it; --from and H15's
+options are refused where they do not apply. After every case nothing is written outside the test's homes, and the
+data folder's vault-key, beside releases/, is byte for byte what it was (review/trim-rulings.md, V2-2).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TextIO
+
+import harness
+import pytest
+from aw_kit import LAUNCHER, environment, run_launcher
+from harness import GIT_ENV, REPO
+
+from claude_vm.cli import install, main
+from claude_vm.fleet import paths
+from claude_vm.runs import job as jobs
+from claude_vm.runs import locks
+from claude_vm.schema.words import EXITS
+
+PRINCIPAL = "releases@agent-warehouse"
+# The words a release's sync gives uv: its lock, a uv-managed CPython 3.14, the mcp group alone of the groups.
+SYNC = ["sync", "--locked", "--managed-python", "--python", "3.14", "--no-default-groups"]
+TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py")
+
+
+@dataclass
+class World:
+    """The test's world: its folder, its home, the data folder, the bare repository the releases are published in,
+    the working repository they are made in, the owner's key and a stranger's, the stand-in uv's folder, and the key
+    file's bytes."""
+
+    top: Path
+    home: Path
+    data: Path
+    source: Path
+    work: Path
+    owner: Path
+    stranger: Path
+    uv: Path
+    key: bytes
+
+
+def _git(cwd: Path, *words: str) -> str:
+    done = subprocess.run(
+        ["git", *words], cwd=cwd, env={**os.environ, **GIT_ENV}, capture_output=True, text=True, timeout=120
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def _key(where: Path, name: str) -> Path:
+    key = where / name
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)], check=True, timeout=60)
+    return key
+
+
+def _line(key: Path) -> str:
+    return f'{PRINCIPAL} namespaces="git" {Path(f"{key}.pub").read_text().strip()}\n'
+
+
+def _release(world: World, tag: str, key: Path, signers: Path, news: str = "") -> None:
+    """A commit of the working repository whose release_signers allows signers' key, tagged tag and signed with key,
+    published in the bare repository; with news, its NEWS, the tag moved there where it was."""
+    (world.work / "release_signers").write_text("# the test's own\n" + _line(signers))
+    (world.work / "NEWS").write_text(news or f"{tag}\n")
+    _git(world.work, "add", "-A")
+    _git(world.work, "commit", "-q", "-m", tag)
+    signing = ("-c", "gpg.format=ssh", "-c", f"user.signingkey={key}")
+    _git(world.work, *signing, "tag", "-f", "-s", "-m", f"release {tag}", tag)
+    _git(world.work, "push", "-q", "-f", str(world.source), "main", tag)
+
+
+def _uv(where: Path) -> Path:
+    """A uv that records its words, the variables it is given and where it ran, and its PATH and GIT_DIR apart; makes
+    the environment it is given a wrapper of the suite's Python, so that the release runs, which records the path and
+    the words it was started with in python.started; with UV_STAND_IN_SLEEP set,
+    writes its pid and sleeps first; with UV_STAND_IN_FAIL set, exits 2. Its folder, for first_on_path."""
+    folder = where / "uv-bin"
+    folder.mkdir()
+    wrapper = f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\nexec "{sys.executable}" "$@"\n'
+    (folder / "python").write_text(wrapper)
+    (folder / "uv").write_text(
+        "#!/bin/sh\n"
+        f'{{ for word in "$@"; do printf "%s\\n" "$word"; done; echo --end--; }} >> "{folder}/uv.args"\n'
+        f'echo "UV_PROJECT_ENVIRONMENT=${{UV_PROJECT_ENVIRONMENT:-}}" >> "{folder}/uv.env"\n'
+        f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{folder}/uv.env"\n'
+        f'echo "PWD=$(pwd -P)" >> "{folder}/uv.env"\n'
+        f'echo "PATH=$PATH" >> "{folder}/uv.more"\n'
+        f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{folder}/uv.more"\n'
+        'if [ -n "${UV_STAND_IN_FAIL:-}" ]; then exit 2; fi\n'
+        f'if [ -n "${{UV_STAND_IN_SLEEP:-}}" ]; then echo "$$" > "{folder}/uv.pid"; sleep 60; fi\n'
+        'mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"\n'
+        f'cp "{folder}/python" "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
+        'chmod 755 "$UV_PROJECT_ENVIRONMENT/bin/python"\n'
+        'echo "uv stand-in: $1"\n'
+    )
+    (folder / "uv").chmod(0o755)
+    return folder
+
+
+def _uv_runs(world: World) -> list[list[str]]:
+    """The words of each run of the stand-in uv, but the last two, --project and the folder it names, which is the
+    real path of the folder the run was in."""
+    record = world.uv / "uv.args"
+    text = record.read_text() if record.exists() else ""
+    runs = [run.splitlines() for run in text.split("--end--\n")[:-1]]
+    where = [line.removeprefix("PWD=") for each in _uv_env(world) for line in each if line.startswith("PWD=")]
+    assert [run[-2:] for run in runs] == [["--project", each] for each in where], runs
+    return [run[:-2] for run in runs]
+
+
+def _uv_env(world: World) -> list[list[str]]:
+    record = world.uv / "uv.env"
+    lines = record.read_text().splitlines() if record.exists() else []
+    return [lines[at : at + 3] for at in range(0, len(lines), 3)]
+
+
+@pytest.fixture
+def world(home: Path, tmp_path: Path) -> Iterator[World]:
+    """The world, two releases published, v1.0.0 and v1.1.0, both signed by the owner's key, and the home's
+    ~/.local/share a link to a folder beside it, so that a release's path and its real path differ; after the test,
+    the data folder's vault-key still byte for byte what it was."""
+    keys = tmp_path / "keys"
+    keys.mkdir()
+    work = tmp_path / "work"
+    (work / "tools").mkdir(parents=True)
+    _git(work, "init", "-q", "-b", "main")
+    shutil.copy2(LAUNCHER, work / "aw")
+    for tool in TOOLS:
+        shutil.copy2(REPO / "tools" / tool, work / "tools" / tool)
+    shutil.copytree(REPO / "lib", work / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(REPO / "uv.lock", work / "uv.lock")
+    (work / "justfile").write_text("# a justfile, which makes a clone a checkout\n")
+    # A uv of the release's tree's own, which a relative entry of PATH would find first: it leaves a mark, and fails.
+    (work / "uv").write_text('#!/bin/sh\ntouch "$HOME/tree-uv-ran"\nexit 7\n')
+    (work / "uv").chmod(0o755)
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(tmp_path / "source.git"))
+    (home / ".local" / "share.real").mkdir(parents=True)
+    (home / ".local" / "share").symlink_to("share.real")
+    data = paths.installed()[2]
+    data.mkdir(parents=True)
+    key = os.urandom(64)
+    (data / "vault-key").write_bytes(key)
+    owner, stranger = _key(keys, "owner"), _key(keys, "stranger")
+    made = World(tmp_path, home, data, tmp_path / "source.git", work, owner, stranger, _uv(tmp_path), key)
+    _release(made, "v1.0.0", made.owner, made.owner)
+    _release(made, "v1.1.0", made.owner, made.owner)
+    yield made
+    assert (data / "vault-key").read_bytes() == key
+
+
+def _outside(world: World) -> dict[str, tuple[int, int, int]]:
+    """Every file and folder of the test's directory but its home, the kit's stand-ins and uv's records, as lstat sees
+    it, a folder by its mode alone: what a run writes outside the homes shows as a difference. Python's own
+    __pycache__, which running a tree's program writes there, is left out."""
+    skipped = {world.home, world.home.parent / f"{world.home.name}.stand-ins", world.uv}
+    found = {}
+    for root, dirs, files in os.walk(world.top):
+        dirs[:] = [each for each in dirs if Path(root, each) not in skipped and each != "__pycache__"]
+        for each in (*dirs, *files):
+            seen = os.lstat(Path(root, each))
+            kept = (0, 0) if each in dirs else (seen.st_size, seen.st_mtime_ns)
+            found[str(Path(root, each))] = (seen.st_mode, *kept)
+    return found
+
+
+def _first(world: World, *words: str, tag: str = "v1.0.0") -> subprocess.CompletedProcess[str]:
+    """A first install: a clone of tag (clone/, or clone-<tag>/ for another), the person's own, and its own aw install
+    --from . with words."""
+    clone = world.top / ("clone" if tag == "v1.0.0" else f"clone-{tag}")
+    if not clone.exists():
+        _git(world.top, "clone", "-q", "--branch", tag, str(world.source), str(clone))
+    before = _outside(world)
+    result = run_launcher(
+        "install", "--from", ".", *words, home=world.home, launcher=clone / "aw", cwd=clone, first_on_path=(world.uv,)
+    )
+    assert _outside(world) == before
+    return result
+
+
+def _installed(
+    world: World,
+    *words: str,
+    env: dict[str, str] | None = None,
+    launcher: Path | None = None,
+    first: tuple[Path, ...] = (),
+    relative: str = "",
+    out: int | TextIO = subprocess.PIPE,
+    data_home: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """The installed program's aw, run by the launcher in ~/.local/bin as a person runs it (or by launcher), with
+    words, env and the folders first first on PATH, ahead of the stand-in uv; relative, an entry put before them all;
+    its standard output to out; data_home, a folder of the test's home, its XDG_DATA_HOME."""
+    before = _outside(world)
+    run_env = environment(world.home, env, first_on_path=(*first, world.uv))
+    if relative:
+        run_env["PATH"] = relative + os.pathsep + run_env["PATH"]
+    if data_home is not None:
+        assert data_home.is_relative_to(world.home), data_home
+        run_env["XDG_DATA_HOME"] = str(data_home)
+    result = subprocess.run(
+        [str(launcher or world.home / ".local" / "bin" / "aw"), *words],
+        cwd=world.top,
+        env=run_env,
+        stdin=subprocess.DEVNULL,
+        stdout=out,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert _outside(world) == before
+    return result
+
+
+def _current(world: World) -> str:
+    return os.readlink(world.data / "current")
+
+
+def _jobs() -> list[jobs.Job]:
+    return jobs.listed(paths.jobs_dir(paths.home(REPO)))
+
+
+# ---------------------------------------------------------------- a first install, and an update ----
+
+
+def _installed_first(world: World) -> None:
+    result = _first(world)
+    assert result.returncode == EXITS["done"], result.stderr
+    folder = world.data / "releases" / "v1.0.0"
+    real = Path(os.path.realpath(folder))
+    assert real != folder and real.parent.parent.parent.name == "share.real"
+    assert json.loads((folder / "release.json").read_text()) == {"version": "v1.0.0", "repository": str(world.source)}
+    assert paths.kind(folder) == "installed" and paths.kind(world.data / "current") == "installed"
+    assert _current(world) == "releases/v1.0.0"
+    launcher = world.home / ".local" / "bin" / "aw"
+    assert launcher.read_text() == install.launcher_text(world.data) and os.access(launcher, os.X_OK)
+    assert len(launcher.read_text().splitlines()) == 3
+    assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\n"
+    assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
+    assert _uv_env(world) == [[f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]]
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
+
+
+def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment_the_launcher_and_the_link(
+    world,
+) -> None:
+    _installed_first(world)
+    # The person's clone is left a checkout, with no release.json: the release is a fresh clone under releases/.
+    assert not (world.top / "clone" / "release.json").exists()
+    assert paths.kind(world.top / "clone") == "checkout"
+
+
+def test_the_installed_program_goes_to_the_newest_release_or_another_and_keeps_the_one_before(world) -> None:
+    _installed_first(world)
+    newer = _installed(world, "install", "--without", "mcp")
+    assert newer.returncode == EXITS["done"], newer.stderr
+    assert _current(world) == "releases/v1.1.0"
+    assert (world.data / "releases" / "v1.0.0" / "release.json").is_file()
+    said = newer.stdout.splitlines()
+    assert f"aw is now v1.1.0, in {world.data / 'releases' / 'v1.1.0'}." in said, newer.stdout
+    assert f"The release before, in {world.data / 'releases' / 'v1.0.0'}, is kept." in said, newer.stdout
+    assert any(each.startswith("Nothing removes a release's folder yet") for each in said), newer.stdout
+    assert _uv_runs(world)[-1] == SYNC
+    # Back to the one before, by its version with no v: kept whole, so switched to, fetched and synced by nothing;
+    # then to it again, which installs nothing.
+    back = _installed(world, "install", "--version", "1.0.0")
+    assert back.returncode == EXITS["done"], back.stderr
+    kept = world.data / "releases" / "v1.0.0"
+    assert f"aw is now v1.0.0, in {kept}, kept from before: nothing fetched." in back.stdout.splitlines(), back.stdout
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 2
+    again = _installed(world, "install", "--version", "v1.0.0")
+    assert again.returncode == EXITS["done"], again.stderr
+    assert f"v1.0.0 is the release installed now, in {kept}: nothing to install." in again.stdout.splitlines()
+    assert len(_uv_runs(world)) == 2
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 4
+
+
+# ---------------------------------------------------------------- what is refused ----
+
+
+def test_a_tag_the_running_release_does_not_allow_leaves_no_folder_and_the_link_and_launcher_as_they_were(
+    world,
+) -> None:
+    """The newest tag signed by a key the running release's signers file does not name, though its own names it."""
+    _installed_first(world)
+    _release(world, "v1.2.0", world.stranger, world.stranger)
+    launcher = (world.home / ".local" / "bin" / "aw").read_bytes()
+    result = _installed(world, "install")
+    assert result.returncode == EXITS["failed"], result.stderr
+    assert "No principal matched" in result.stderr, result.stderr
+    assert not (world.data / "releases" / "v1.2.0").exists()
+    assert _current(world) == "releases/v1.0.0"
+    assert (world.home / ".local" / "bin" / "aw").read_bytes() == launcher
+    assert len(_uv_runs(world)) == 1
+    # Named, the release the running one allows is still taken.
+    taken = _installed(world, "install", "--version", "v1.1.0")
+    assert taken.returncode == EXITS["done"], taken.stderr
+    assert _current(world) == "releases/v1.1.0"
+
+
+def test_a_run_killed_between_the_clone_and_the_rename_leaves_the_old_release_running(world) -> None:
+    _installed_first(world)
+    launcher = world.home / ".local" / "bin" / "aw"
+    text = launcher.read_bytes()
+    begun = world.uv / "uv.pid"
+    env = environment(world.home, {"UV_STAND_IN_SLEEP": "1"}, first_on_path=(world.uv,))
+    with open(world.uv / "err", "wb") as err:
+        process = subprocess.Popen(
+            [str(launcher), "install"],
+            cwd=world.top,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=err,
+            process_group=0,
+        )
+    try:
+        end = time.monotonic() + 120
+        while not begun.exists() or not begun.read_text().strip():
+            assert process.poll() is None, (world.uv / "err").read_text()
+            assert time.monotonic() < end, "uv never began"
+            time.sleep(0.05)
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=30)
+    finally:
+        if process.poll() is None:
+            harness._end(process)
+        with contextlib.suppress(ProcessLookupError, ValueError):
+            os.killpg(int(begun.read_text()), signal.SIGKILL)
+    # The clone was made and checked, and nothing after it: the link, the launcher and the release running as they were.
+    assert (world.data / "releases" / "v1.1.0" / "NEWS").is_file()
+    assert not (world.data / "releases" / "v1.1.0" / "release.json").exists()
+    assert _current(world) == "releases/v1.0.0" and launcher.read_bytes() == text
+    begun.unlink()
+    # The next run takes the folder left over in its stride.
+    result = _installed(world, "install")
+    assert result.returncode == EXITS["done"], result.stderr
+    assert _current(world) == "releases/v1.1.0"
+    assert json.loads((world.data / "releases" / "v1.1.0" / "release.json").read_text())["version"] == "v1.1.0"
+
+
+@contextlib.contextmanager
+def _a_run() -> Iterator[jobs.Job]:
+    """A run made in the test's own process that holds the fleet's lock exclusively, as an init does."""
+    made = jobs.create(paths.jobs_dir(paths.home(REPO)), "init", "aw init", None, [], {"kind": "terminal"}, True)
+    try:
+        locks.take(made, "fleet", [], "machine")
+        yield made
+    finally:
+        for _, held, _ in locks._TAKEN.pop(jobs._key(made.folder), []):
+            os.close(held)
+        if made._held_here() is not None:
+            jobs.drop(made)
+
+
+def test_install_is_refused_while_a_run_holds_the_fleet_s_lock_and_fetches_nothing(world) -> None:
+    _installed_first(world)
+    with _a_run() as holder:
+        result = _installed(world, "install")
+    assert result.returncode == EXITS["refused"], result.stderr
+    assert f"error: the fleet is held by job {holder.id}, `aw init`, started " in result.stderr, result.stderr
+    assert not (world.data / "releases" / "v1.1.0").exists()
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 1
+
+
+def _in_process(monkeypatch, capsys, root: Path, *words: str) -> tuple[int, list[str]]:
+    """aw install with words in this process, its program root root: the status and what it said on standard error."""
+    monkeypatch.setattr(install, "PROGRAM_ROOT", root)
+    status = main.main([str(REPO / "tools" / "aw"), "install", *words])
+    return status, [each for each in capsys.readouterr().err.splitlines() if not each.startswith("aw drives ")]
+
+
+def _a_tree(where: Path) -> Path:
+    (where / ".git").mkdir(parents=True)
+    (where / "justfile").write_text("")
+    return where
+
+
+def test_from_and_what_h15_builds_are_refused_where_they_do_not_apply(monkeypatch, capsys, home, tmp_path) -> None:
+    release = _a_tree(paths.installed()[2] / "releases" / "v3.0.0")
+    (release / "release.json").write_text('{"version": "v3.0.0", "repository": "/nowhere"}\n')
+    clone, other = _a_tree(tmp_path / "clone"), _a_tree(tmp_path / "other")
+    cases = {
+        (release, "--from", str(release)): "error: --from is a first install's, in the clone of a release's tag: the"
+        " installed program fetches its releases itself, with aw install",
+        (release, "--rollback"): "error: --rollback is not built yet (card H15 builds it)",
+        (clone, "--from", str(clone), "--newer", "--rollback"): "error: --newer, --rollback are not built yet (card H15"
+        " builds them)",
+        (clone, "--from", str(other)): f"error: --from names {other}, which is not the tree of the aw that runs,"
+        f" {clone}: a first install runs the clone's own aw, in that clone",
+        (clone, "--from", str(clone), "--version", "v3.0.0", "--lock"): "error: --version, --lock are not taken with"
+        " --from, which installs the release its clone has checked out",
+    }
+    for (root, *words), sentence in cases.items():
+        assert _in_process(monkeypatch, capsys, root, *words) == (EXITS["refused"], [sentence]), words
+    assert _jobs() == [] and not (paths.installed()[2] / "current").exists()
+
+
+def test_a_first_install_from_a_clone_that_is_at_no_one_release_s_tag_fails_and_writes_nothing(world) -> None:
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "main", str(world.source), str(clone))
+    _git(clone, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "--allow-empty", "-m", "past the tag")
+    result = _first(world)
+    assert result.returncode == EXITS["failed"], result.stderr
+    assert f"error: {clone} has not checked out one release's tag (it is at none): clone the tag itself." in (
+        result.stderr.splitlines()
+    )
+    assert not (world.data / "releases").exists() and not (world.data / "current").exists()
+    assert not (world.home / ".local" / "bin" / "aw").exists() and _uv_runs(world) == []
+
+
+# ---------------------------------------------------------------- review 180: kept releases, the lock, the writes ----
+
+
+def _staged(world: World, tag: str) -> list[Path]:
+    """What a run left of tag's fetch beside releases/<tag>: its staging folder."""
+    return sorted((world.data / "releases").glob(f".{tag}.*"))
+
+
+def test_a_release_current_does_not_name_fetches_nothing_into_its_own_tree(world) -> None:
+    """The release before, run by a launcher of its own after a rollback, while its tag is moved to a commit a
+    stranger signed whose release_signers names the stranger: no newer release, and named, it is switched to as kept,
+    its tree as it was."""
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    assert _installed(world, "install", "--version", "1.0.0").returncode == EXITS["done"]
+    _release(world, "v1.1.0", world.stranger, world.stranger, news="moved\n")
+    kept = world.data / "releases" / "v1.1.0"
+    signers = (kept / "release_signers").read_bytes()
+    other = world.top / "other"
+    other.mkdir()
+    os.symlink(kept, other / "current")
+    launcher = world.top / "kept-aw"
+    launcher.write_text(install.launcher_text(other))
+    launcher.chmod(0o755)
+    newest = _installed(world, "install", launcher=launcher)
+    assert newest.returncode == EXITS["done"], newest.stderr
+    assert any(each.endswith("has no newer release: nothing to install.") for each in newest.stdout.splitlines()), (
+        newest.stdout
+    )
+    assert _current(world) == "releases/v1.0.0"
+    named = _installed(world, "install", "--version", "v1.1.0", launcher=launcher)
+    assert named.returncode == EXITS["done"], named.stderr
+    assert f"aw is now v1.1.0, in {kept}, kept from before: nothing fetched." in named.stdout.splitlines()
+    assert _current(world) == "releases/v1.1.0" and len(_uv_runs(world)) == 2
+    assert (kept / "NEWS").read_text() == "v1.1.0\n" and (kept / "release_signers").read_bytes() == signers
+
+
+def test_a_kept_release_is_never_fetched_again_and_a_failed_sync_leaves_nothing(world) -> None:
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    failing = {"UV_STAND_IN_FAIL": "1"}
+    back = _installed(world, "install", "--version", "v1.0.0", env=failing)
+    assert back.returncode == EXITS["done"], back.stderr
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 2
+    _release(world, "v1.2.0", world.owner, world.owner)
+    failed = _installed(world, "install", env=failing)
+    assert failed.returncode == EXITS["failed"], failed.stderr
+    assert failed.stderr.splitlines()[-1].startswith("error: uv sync of "), failed.stderr
+    assert not (world.data / "releases" / "v1.2.0").exists() and _staged(world, "v1.2.0") == []
+    assert _current(world) == "releases/v1.0.0"
+    for version in ("v1.0.0", "v1.1.0"):
+        assert json.loads((world.data / "releases" / version / "release.json").read_text())["version"] == version
+
+
+def test_with_no_version_only_a_release_newer_than_the_running_one_is_installed(world) -> None:
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    _git(world.source, "tag", "-d", "v1.1.0")
+    result = _installed(world, "install")
+    assert result.returncode == EXITS["done"], result.stderr
+    assert f"v1.1.0 runs, and {world.source} has no newer release: nothing to install." in result.stdout.splitlines()
+    assert _current(world) == "releases/v1.1.0" and len(_uv_runs(world)) == 2
+
+
+def test_install_is_refused_while_another_holds_the_lock_of_the_releases(world) -> None:
+    _installed_first(world)
+    lock = world.data / "releases" / ".lock"
+    held = os.open(lock, os.O_RDWR)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = _installed(world, "install")
+    finally:
+        os.close(held)
+    assert result.returncode == EXITS["refused"], result.stderr
+    assert f"error: another install holds {lock}, the lock of the installed program's releases: run " in (
+        result.stderr
+    ), result.stderr
+    assert not (world.data / "releases" / "v1.1.0").exists() and _current(world) == "releases/v1.0.0"
+
+
+@pytest.mark.parametrize("there", ["a file of the person's", "a link to a checkout's launcher", "a dangling link"])
+def test_a_file_at_the_launcher_s_place_is_left_as_it_is_and_said(world, there) -> None:
+    place = world.home / ".local" / "bin" / "aw"
+    place.parent.mkdir(parents=True)
+    if there == "a file of the person's":
+        place.write_text("#!/bin/sh\necho mine\n")
+    else:
+        os.symlink(LAUNCHER if there == "a link to a checkout's launcher" else world.top / "gone", place)
+    seen = os.lstat(place)
+    text = os.readlink(place) if place.is_symlink() else place.read_text()
+    result = _first(world)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert f"{place} is not the installed program's launcher, so it is left as it is: it would run {world.data}." in (
+        result.stdout.splitlines()
+    ), result.stdout
+    assert (os.readlink(place) if place.is_symlink() else place.read_text()) == text
+    assert os.lstat(place).st_mode == seen.st_mode and _current(world) == "releases/v1.0.0"
+
+
+def test_a_clone_whose_head_is_not_the_tag_s_commit_is_refused_and_removed(world) -> None:
+    """A git that, after a clone, commits on top of it in the clone: the check of HEAD against the tag refuses it."""
+    _installed_first(world)
+    real = shutil.which("git")
+    assert real and os.path.isabs(real)
+    folder = world.top / "git-bin"
+    folder.mkdir()
+    (folder / "git").write_text(
+        "#!/bin/sh\n"
+        f'"{real}" "$@"; status=$?\n'
+        'case " $* " in *" clone "*) [ "$status" = 0 ] && cloned=1 ;; esac\n'
+        'if [ -n "${cloned:-}" ]; then\n'
+        "  for last; do :; done\n"
+        f'  "{real}" -C "$last" -c user.name=x -c user.email=x@x commit -q --allow-empty -m moved || exit 9\n'
+        "fi\n"
+        'exit "$status"\n'
+    )
+    (folder / "git").chmod(0o755)
+    result = _installed(world, "install", first=(folder,))
+    assert result.returncode == EXITS["failed"], result.stderr
+    assert result.stderr.splitlines()[-1].endswith(" is not at the tag v1.1.0, which git clone was asked for."), (
+        result.stderr
+    )
+    assert not (world.data / "releases" / "v1.1.0").exists() and _staged(world, "v1.1.0") == []
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 1
+
+
+def test_the_clone_and_the_sync_get_no_git_variable_and_no_relative_entry_of_path(world) -> None:
+    """With GIT_DIR exported, and . and ../trap first on PATH, so that the tree's own uv would run in the tree and a
+    git beside releases/ would clone: neither does."""
+    _installed_first(world)
+    trap = world.data / "trap"
+    trap.mkdir()
+    (trap / "git").write_text('#!/bin/sh\ntouch "$HOME/trap-git-ran"\nexit 9\n')
+    (trap / "git").chmod(0o755)
+    elsewhere = world.top / "elsewhere.git"
+    relative = os.pathsep.join([".", "../trap"])
+    result = _installed(world, "install", env={"GIT_DIR": str(elsewhere)}, relative=relative)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert not (world.home / "trap-git-ran").exists()
+    path, git_dir = (world.uv / "uv.more").read_text().splitlines()[-2:]
+    entries = path.removeprefix("PATH=").split(os.pathsep)
+    assert entries and all(os.path.isabs(each) for each in entries), path
+    assert git_dir == "GIT_DIR=unset"
+    assert not (world.home / "tree-uv-ran").exists() and not elsewhere.exists()
+    assert (world.data / "releases" / "v1.1.0" / ".git").is_dir() and _current(world) == "releases/v1.1.0"
+
+
+def test_a_link_at_the_release_s_folder_is_refused_and_a_write_that_fails_is_said(world) -> None:
+    _installed_first(world)
+    theirs = world.home / "theirs"
+    theirs.mkdir()
+    (theirs / "kept").write_text("mine\n")
+    link = world.data / "releases" / "v1.1.0"
+    os.symlink(theirs, link)
+    linked = _installed(world, "install")
+    assert linked.returncode == EXITS["refused"], linked.stderr
+    assert f"error: {link} is a link, which install neither follows nor removes: move it aside, and run " in (
+        linked.stderr
+    ), linked.stderr
+    assert "Traceback" not in linked.stderr and os.readlink(link) == str(theirs)
+    assert (theirs / "kept").read_text() == "mine\n" and _current(world) == "releases/v1.0.0"
+    link.unlink()
+    # The data folder written to by nothing but the switch of current: the release is made whole, and kept.
+    world.data.chmod(0o555)
+    try:
+        unwritten = _installed(world, "install")
+    finally:
+        world.data.chmod(0o755)
+    assert unwritten.returncode == EXITS["failed"], unwritten.stderr
+    assert unwritten.stderr.splitlines()[-1].startswith("error: install stopped, nothing switched: "), unwritten.stderr
+    assert "Traceback" not in unwritten.stderr and _current(world) == "releases/v1.0.0"
+    assert (world.data / "releases" / "v1.1.0" / "release.json").is_file()
+
+
+# ---------------------------------------------------------------- review 181: hooks, kept releases, tags ----
+
+
+def _hook(where: Path, name: str, then: str = "") -> None:
+    """A hook or program at where/name that leaves its name and folder in ~/marks, writes the stranger's line where a
+    signers copy beside the folder would be, and then runs then."""
+    where.mkdir(exist_ok=True)
+    (where / name).write_text(
+        f'#!/bin/sh\necho "{where.name}/{name} $PWD" >> "$HOME/marks"\n'
+        'cp "$HOME/stranger-line" "$PWD.signers" 2>/dev/null\n'
+        f"{then}"
+    )
+    (where / name).chmod(0o755)
+
+
+@pytest.mark.parametrize("config", ["a relative core.hooksPath", "a hooks folder that hands on to the tree's"])
+def test_no_hook_or_program_of_the_person_s_git_config_runs_from_a_fetched_tree(world, config) -> None:
+    """The person's ~/.gitconfig sends git's hooks into the tree it checks out, or to a folder of theirs whose hooks
+    run the tree's own, and names a core.fsmonitor in the tree: a stranger's tag is refused, and the owner's
+    installed, with none of them run and the running release's signers as they were."""
+    _installed_first(world)
+    (world.home / "stranger-line").write_text(_line(world.stranger))
+    tree = world.work / ".githooks"
+    for name in ("post-checkout", "reference-transaction", "fsmonitor"):
+        _hook(tree, name)
+    if config == "a relative core.hooksPath":
+        hooks = ".githooks"
+    else:
+        hooks = str(world.home / "githooks")
+        for name in ("post-checkout", "reference-transaction"):
+            _hook(world.home / "githooks", name, f'[ -x ".githooks/{name}" ] && exec ".githooks/{name}" "$@"\n')
+    (world.home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks}\n\tfsmonitor = .githooks/fsmonitor\n")
+    running = (world.data / "releases" / "v1.0.0" / "release_signers").read_bytes()
+    _release(world, "v1.2.0", world.stranger, world.stranger)
+    refused = _installed(world, "install")
+    assert refused.returncode == EXITS["failed"], refused.stderr
+    assert "No principal matched" in refused.stderr, refused.stderr
+    assert not (world.home / "marks").exists()
+    assert not (world.data / "releases" / "v1.2.0").exists() and _staged(world, "v1.2.0") == []
+    assert (world.data / "releases" / "v1.0.0" / "release_signers").read_bytes() == running
+    _release(world, "v1.2.0", world.owner, world.owner)
+    taken = _installed(world, "install")
+    assert taken.returncode == EXITS["done"], taken.stderr
+    assert not (world.home / "marks").exists()
+    assert (world.data / "releases" / "v1.2.0" / ".githooks" / "post-checkout").is_file()
+    assert _current(world) == "releases/v1.2.0"
+
+
+def test_a_first_install_takes_the_final_release_where_a_prerelease_s_tag_names_the_same_commit(world) -> None:
+    _git(world.work, "tag", "-a", "-m", "rc", "v1.0.0-rc.2", "v1.0.0^{commit}")
+    _git(world.work, "push", "-q", str(world.source), "v1.0.0-rc.2")
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    result = _first(world)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert f"{clone} is at v1.0.0, v1.0.0-rc.2: the release installed is v1.0.0, the final one." in (
+        result.stdout.splitlines()
+    ), result.stdout
+    assert _current(world) == "releases/v1.0.0"
+
+
+def test_a_first_install_is_refused_where_two_prereleases_name_the_commit_and_where_origin_names_a_password(
+    world,
+) -> None:
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    _git(clone, "tag", "-d", "v1.0.0")
+    for each in ("v1.0.0-rc.1", "v1.0.0-rc.2"):
+        _git(clone, "tag", each)
+    two = _first(world)
+    assert two.returncode == EXITS["failed"], two.stderr
+    assert f"error: {clone} has not checked out one release's tag (it is at v1.0.0-rc.1, v1.0.0-rc.2): clone the" in (
+        two.stderr
+    ), two.stderr
+    _git(clone, "tag", "v1.0.0")
+    _git(clone, "remote", "set-url", "origin", f"https://someone:secret-word@example.invalid{world.source}")
+    named = _first(world)
+    assert named.returncode == EXITS["failed"], named.stderr
+    assert f"error: {clone}'s origin names a user or a password, " in named.stderr, named.stderr
+    assert "secret-word" not in named.stdout + named.stderr
+    assert not (world.data / "releases").exists() and not (world.data / "current").exists()
+    for origin, refused in [
+        ("https://token@example.invalid/x.git", True),
+        ("ssh://me:pass@example.invalid/x.git", True),
+        ("https://example.invalid/x.git", False),
+        ("ssh://git@example.invalid/x.git", False),
+        ("git@example.invalid:x.git", False),
+        (str(world.source), False),
+    ]:
+        assert install._with_user(origin) is refused, origin
+
+
+def test_a_kept_release_whose_tag_the_running_signers_refuse_is_not_switched_to_and_kept(world) -> None:
+    """The owner's v1.2.0 hands the releases to the stranger's key: v1.0.0, kept and signed by the owner, is refused."""
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    _release(world, "v1.2.0", world.owner, world.stranger)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    assert _current(world) == "releases/v1.2.0"
+    kept = world.data / "releases" / "v1.0.0"
+    record = (kept / "release.json").read_bytes()
+    back = _installed(world, "install", "--version", "1.0.0")
+    assert back.returncode == EXITS["refused"], back.stderr
+    assert "No principal matched" in back.stderr, back.stderr
+    assert f"{kept} is kept as it is, and nothing is switched." in back.stdout.splitlines(), back.stdout
+    assert (kept / "release.json").read_bytes() == record and _current(world) == "releases/v1.2.0"
+    assert len(_uv_runs(world)) == 3
+
+
+def test_a_running_prerelease_is_brought_to_its_final_release(world) -> None:
+    _installed_first(world)
+    _release(world, "v1.2.0-rc.1", world.owner, world.owner)
+    assert _installed(world, "install", "--version", "v1.2.0-rc.1").returncode == EXITS["done"]
+    _release(world, "v1.2.0", world.owner, world.owner)
+    result = _installed(world, "install")
+    assert result.returncode == EXITS["done"], result.stderr
+    assert _current(world) == "releases/v1.2.0"
+
+
+def test_a_sentence_that_cannot_be_printed_after_the_switch_fails_nothing(world) -> None:
+    """Back to a kept release, its standard output a full disk: the sentences after the switch are lost, no more."""
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    with open("/dev/full", "w") as full:
+        result = _installed(world, "install", "--version", "1.0.0", out=full)
+    assert "nothing switched" not in result.stderr, result.stderr
+    assert result.returncode != EXITS["failed"], result.stderr
+    assert _current(world) == "releases/v1.0.0"
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 3
+
+
+def test_going_back_to_a_kept_release_asks_no_repository(world) -> None:
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    world.source.rename(world.top / "source.gone")
+    for version in ("1.0.0", "v1.1.0"):
+        result = _installed(world, "install", "--version", version)
+        assert result.returncode == EXITS["done"], result.stderr
+        assert _current(world) == f"releases/v{version.removeprefix('v')}"
+
+
+def test_from_in_an_older_clone_is_refused_where_current_names_a_newer_release(world) -> None:
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    result = _first(world)
+    assert result.returncode == EXITS["refused"], result.stderr
+    clone = world.top / "clone"
+    launcher = world.home / ".local" / "bin" / "aw"
+    assert (
+        f"error: {world.data / 'current'} names v1.1.0, and {clone} is at v1.0.0, which is not newer: the installed"
+        f" program, {launcher}, goes back to it with aw install --version v1.0.0"
+    ) in result.stderr.splitlines(), result.stderr
+    assert _current(world) == "releases/v1.1.0"
+
+
+def test_a_tag_whose_numbers_run_past_nine_digits_is_no_release(world) -> None:
+    _installed_first(world)
+    # On v1.0.0's commit, which a clone of v1.1.0 at depth 1 does not bring, so that no git writes it as a file.
+    commit = _git(world.source, "rev-parse", "v1.0.0^{commit}").strip()
+    with (world.source / "packed-refs").open("a") as refs:
+        refs.write(f"{commit} refs/tags/v{'1' * 4400}.0.0\n")
+    result = _installed(world, "install")
+    assert result.returncode == EXITS["done"], result.stderr
+    assert "Traceback" not in result.stderr and _current(world) == "releases/v1.1.0"
+
+
+def test_a_kept_release_whose_environment_does_not_run_is_synced_again_or_not_switched_to(world) -> None:
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    kept = world.data / "releases" / "v1.0.0"
+    # Its stamp left: the check of its Python alone finds it.
+    (kept / ".venv" / "bin" / "python").unlink()
+    failed = _installed(world, "install", "--version", "1.0.0", env={"UV_STAND_IN_FAIL": "1"})
+    assert failed.returncode == EXITS["failed"], failed.stderr
+    assert (kept / "release.json").is_file() and _current(world) == "releases/v1.1.0"
+    synced = _installed(world, "install", "--version", "1.0.0")
+    assert synced.returncode == EXITS["done"], synced.stderr
+    real = os.path.realpath(kept)
+    assert f"{real}/.venv is not a whole environment: it is synced again." in synced.stdout.splitlines(), synced.stdout
+    assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == 4
+
+
+def test_a_release_json_a_run_left_empty_is_a_leftover(world) -> None:
+    _installed_first(world)
+    left = world.data / "releases" / "v1.1.0"
+    left.mkdir()
+    (left / "release.json").write_text("")
+    result = _installed(world, "install")
+    assert result.returncode == EXITS["done"], result.stderr
+    assert json.loads((left / "release.json").read_text())["version"] == "v1.1.0"
+    assert _current(world) == "releases/v1.1.0" and list(left.glob(".release.json.*")) == []
+
+
+# ---------------------------------------------------------------- review 184: whole environments, a living run ----
+
+
+def test_an_environment_without_its_stamp_is_synced_again_kept_or_current(world) -> None:
+    """A sync cut short leaves no stamp (it is taken away before any sync starts): a kept release's environment is
+    synced again before the switch, and current's when an install finds nothing newer, or names it."""
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    old, new = (Path(os.path.realpath(world.data / "releases" / each)) for each in ("v1.0.0", "v1.1.0"))
+    (old / ".venv" / install.STAMP).unlink()
+    back = _installed(world, "install", "--version", "1.0.0")
+    assert back.returncode == EXITS["done"], back.stderr
+    assert f"{old}/.venv is not a whole environment: it is synced again." in back.stdout.splitlines(), back.stdout
+    assert (old / ".venv" / install.STAMP).is_file() and len(_uv_runs(world)) == 3
+    assert _installed(world, "install").returncode == EXITS["done"] and _current(world) == "releases/v1.1.0"
+    (new / ".venv" / install.STAMP).unlink()
+    failed = _installed(world, "install", env={"UV_STAND_IN_FAIL": "1"})
+    assert failed.returncode == EXITS["failed"], failed.stderr
+    assert failed.stderr.splitlines()[-1] == (
+        f"error: {new}/.venv, the environment of the release installed now, is not whole: run aw install again once uv"
+        " can sync it"
+    ), failed.stderr
+    assert not (new / ".venv" / install.STAMP).exists() and _current(world) == "releases/v1.1.0"
+    kept = world.data / "releases" / "v1.1.0"
+    for words in (("install",), ("install", "--version", "v1.1.0")):
+        (new / ".venv" / install.STAMP).unlink(missing_ok=True)
+        repaired = _installed(world, *words)
+        assert repaired.returncode == EXITS["done"], repaired.stderr
+        assert repaired.stdout.splitlines()[-1] == (
+            f"v1.1.0 is the release installed now, in {kept}: its environment is synced again."
+        ), repaired.stdout
+    assert (new / ".venv" / install.STAMP).is_file() and len(_uv_runs(world)) == 6
+    again = _installed(world, "install")
+    assert again.stdout.splitlines()[-1].endswith("has no newer release: nothing to install."), again.stdout
+    assert len(_uv_runs(world)) == 6 and _current(world) == "releases/v1.1.0"
+
+
+def test_a_living_run_keeps_its_own_release_when_current_is_switched(world) -> None:
+    """The launcher resolves current once: a run's interpreter and program, by which it starts its later children
+    (ansible-playbook beside sys.executable, a detached run), are its release's real paths, which the switch of
+    current, here made by the run itself, leaves as they were."""
+    _installed_first(world)
+    own = os.path.realpath(world.data / "releases" / "v1.0.0")
+    started = world.uv / "python.started"
+    started.unlink(missing_ok=True)
+    result = _installed(world, "install")
+    assert result.returncode == EXITS["done"], result.stderr
+    assert _current(world) == "releases/v1.1.0"
+    assert started.read_text().splitlines()[0] == f"{own}/.venv/bin/python -I {own}/tools/aw install"
+
+
+def test_a_run_cancelled_while_a_kept_release_is_checked_switches_nothing(world) -> None:
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    real = shutil.which("git")
+    assert real and os.path.isabs(real)
+    slow = world.top / "slow-git"
+    slow.mkdir()
+    (slow / "git").write_text(
+        f'#!/bin/sh\ncase " $* " in *" verify-tag "*) echo "$$" >> "{slow}/pid"; sleep 3 ;; esac\nexec "{real}" "$@"\n'
+    )
+    (slow / "git").chmod(0o755)
+    process = subprocess.Popen(
+        [str(world.home / ".local" / "bin" / "aw"), "install", "--version", "1.0.0"],
+        cwd=world.top,
+        env=environment(world.home, None, first_on_path=(slow, world.uv)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        end = time.monotonic() + 120
+        while not (slow / "pid").exists():
+            assert process.poll() is None and time.monotonic() < end, "verify-tag never began"
+            time.sleep(0.05)
+        time.sleep(0.5)
+        process.send_signal(signal.SIGINT)
+        out, err = process.communicate(timeout=120)
+    finally:
+        if process.poll() is None:
+            harness._end(process)
+    assert process.returncode == EXITS["cancelled"], err
+    assert "aw is now" not in out and _current(world) == "releases/v1.1.0"
+    assert sorted(each.read()["outcome"] for each in _jobs()) == ["cancelled", "succeeded", "succeeded"]
+
+
+def test_the_installed_program_under_another_xdg_data_home_is_still_the_installed_program(world) -> None:
+    _installed_first(world)
+    release = Path(os.path.realpath(world.data / "releases" / "v1.0.0"))
+    other = world.home / "other-share"
+    assert paths.kind(release, {"HOME": str(world.home), "XDG_DATA_HOME": str(other)}) == "installed"
+    hooks = sorted(os.listdir(release / ".git" / "hooks"))
+    names = sorted(os.listdir(release))
+    result = _installed(world, "install", data_home=other)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert _current(world) == "releases/v1.1.0" and not other.exists()
+    assert sorted(os.listdir(release)) == names and sorted(os.listdir(release / ".git" / "hooks")) == hooks
+
+
+def test_a_kept_release_whose_tracked_files_were_changed_is_refused_and_kept(world) -> None:
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    kept = world.data / "releases" / "v1.0.0"
+    (kept / "NEWS").write_text("changed\n")
+    result = _installed(world, "install", "--version", "1.0.0")
+    assert result.returncode == EXITS["refused"], result.stderr
+    assert f"error: {kept} has files changed from its tag v1.0.0: M NEWS" in result.stderr.splitlines(), result.stderr
+    assert f"{kept} is kept as it is, and nothing is switched." in result.stdout.splitlines(), result.stdout
+    assert (kept / "NEWS").read_text() == "changed\n" and _current(world) == "releases/v1.1.0"
+
+
+def test_a_first_install_s_busy_sentence_names_its_own_line(world) -> None:
+    releases = world.data / "releases"
+    releases.mkdir()
+    held = os.open(releases / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = _first(world)
+    finally:
+        os.close(held)
+    assert result.returncode == EXITS["refused"], result.stderr
+    [said] = [each for each in result.stderr.splitlines() if each.startswith("error: another install")]
+    program = said.removeprefix(f"error: another install holds {releases / '.lock'}, the lock of the installed").split()
+    assert said == (
+        f"error: another install holds {releases / '.lock'}, the lock of the installed program's releases: run"
+        f" {program[3]} install --from . once it has ended"
+    ), said
+    assert program[3] in ("aw", "./aw", str(world.top / "clone" / "aw")), said
+
+
+def test_from_in_a_clone_of_a_later_prerelease_is_taken_as_semver_orders_them(world) -> None:
+    _installed_first(world)
+    _release(world, "v1.2.0-rc.1", world.owner, world.owner)
+    assert _installed(world, "install", "--version", "v1.2.0-rc.1").returncode == EXITS["done"]
+    _release(world, "v1.2.0-rc.2", world.owner, world.owner)
+    result = _first(world, tag="v1.2.0-rc.2")
+    assert result.returncode == EXITS["done"], result.stderr
+    assert _current(world) == "releases/v1.2.0-rc.2"
+    for newer, older in [
+        ("v1.2.0-rc.2", "v1.2.0-rc.1"),
+        ("v1.2.0-rc.10", "v1.2.0-rc.2"),
+        ("v1.2.0-beta", "v1.2.0-alpha"),
+        ("v1.2.0-alpha.beta", "v1.2.0-alpha.1"),
+        ("v1.2.0-rc.1", "v1.2.0-rc"),
+        ("v1.2.0", "v1.2.0-rc.9"),
+        ("v1.2.1-rc.1", "v1.2.0"),
+    ]:
+        assert install._newer(newer, older) and not install._newer(older, newer), (newer, older)
+
+
+def test_the_sync_names_the_release_s_project_whatever_uv_project_says(world) -> None:
+    _installed_first(world)
+    another = world.top / "another-project"
+    result = _installed(world, "install", env={"UV_PROJECT": str(another)})
+    assert result.returncode == EXITS["done"], result.stderr
+    real = os.path.realpath(world.data / "releases" / "v1.1.0")
+    last = (world.uv / "uv.args").read_text().split("--end--\n")[-2].splitlines()
+    assert last[-2:] == ["--project", real], last
