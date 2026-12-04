@@ -629,6 +629,10 @@ def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection
     host = SimpleNamespace(values=dict(values), secrets={}, tokens={}, password=None, environ=env, host_flag="")
     ctx, build = SimpleNamespace(job=rig.job, cancelled=threading.Event()), _Build(rig, env)
     vm = SimpleNamespace(name="agent-warehouse-build-dddddddddddd", identity=rig.identity)
+    sudo = rig.folder / "sudo"
+    sudo.write_text(f"#!/bin/sh\necho {rig.identity.removeprefix('agent-warehouse-').upper()}\n")
+    sudo.chmod(0o755)
+    monkeypatch.setattr(golden, "SUDO", str(sudo))
     asyncio.run(golden.bake(ctx, host, build, vm, "d" * 64))  # type: ignore[arg-type]
     again = connections.Connections(rig.short / "cp", env).ensure(rig.job, rig.target(rig.folder / "user"))
     refused = asyncio.run(again)

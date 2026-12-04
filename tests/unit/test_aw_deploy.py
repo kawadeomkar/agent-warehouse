@@ -148,7 +148,7 @@ class Links:
             return True
 
         async def settle(ctx, host):
-            return SimpleNamespace(through=False, stopped="")
+            return SimpleNamespace(through=False, stopped="", shares=lambda account: True)
 
         def requested(host, names, **reading):
             return SimpleNamespace(targets=[SimpleNamespace(name=name, identity=f"id-{name}") for name in names])

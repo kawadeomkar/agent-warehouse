@@ -935,6 +935,17 @@ def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(
     assert test_aw_engine_template._settings()[ROUTE] == "direct" and route_of("lab") == pinned
 
 
+def test_whether_a_machine_could_take_a_shared_connection_is_its_target_s_own_answer() -> None:
+    answers = set()
+    for length in range(30, 80):
+        folder = Path("/" + "h" * length)
+        made = runner.machine("agent-warehouse-00000000-0000-4000-8000-00000000000a", "192.0.2.60", "dev", folder)
+        holds = types.SimpleNamespace(connections=types.SimpleNamespace(control_dir=folder))
+        assert routes.Route.shares(holds, "dev") is made.shared  # type: ignore[arg-type]
+        answers.add(made.shared)
+    assert answers == {True, False}
+
+
 # The scan: where a road to a machine's Target is taken. RUNNER defines it; CONNECTIONS marks it with its route.
 RUNNER = "claude_vm.ssh.runner"
 CONNECTIONS = "claude_vm.ssh.connections"
