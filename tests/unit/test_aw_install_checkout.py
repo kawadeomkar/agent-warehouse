@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -36,7 +37,8 @@ from aw_kit import LAUNCHER, environment, run_launcher
 from harness import GIT_ENV, REPO
 
 from claude_vm.cli import install, main
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, record
+from claude_vm.fleet.record import FleetRecord
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
 from claude_vm.runs.attached import BY_CTRL_C, STOP_GRACE
@@ -233,6 +235,28 @@ def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_
     log = Path(record["log"]).read_text()
     for line in ("uv stand-in: sync", "uv stand-in says on stderr: sync", "Installed git's pre-commit hook."):
         assert f": {line}\n" in log, log
+
+
+def test_install_writes_no_job_where_the_fleet_keeps_its_jobs_newer_and_holds_the_fleet_s_lock_alone(
+    home, tmp_path
+) -> None:
+    """install passes the fleet's record's check, the way to a newer program, but writes no job into a jobs store
+    numbered above what it reads: one line says so, the fleet's lock is held for its run, and no log is kept (§16.9)."""
+    checkout = _checkout(tmp_path, "co")
+    where = paths.home(REPO)
+    record.write(where, FleetRecord(1, "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", {**record.KNOWN, "jobs": 2}))
+    env = {**_uv(tmp_path), **NO_GIT_CONFIG, "PYTHON": sys.executable}
+    result = run_launcher("install", home=home, launcher=checkout / "aw", cwd=tmp_path, env=env)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert len(_uv_runs(tmp_path)) == 1
+    unrecorded = (
+        f"{_program(checkout)} install writes no job of its own: this fleet keeps its jobs in format 2, where this"
+        " program reads 1 at most, so it holds the fleet's lock alone and keeps no log"
+    )
+    assert _said(result.stderr) == [unrecorded, "uv stand-in says on stderr: sync"]
+    assert not paths.jobs_dir(where).exists() and not paths.logs_dir(where).exists()
+    held = (paths.locks_dir(where) / locks.FLEET).read_text().splitlines()[0]
+    assert json.loads(held) == {"command": f"{_program(checkout)} install"}
 
 
 @contextlib.contextmanager

@@ -21,9 +21,12 @@ under the same lock first, so that of two writers neither undoes the other: it i
 another fleet, since a fleet's ID never changes; where it cannot be read, or is newer, since nothing is written over
 what this program cannot read; and where the record would lower or drop the number of a store `fleet.json` holds, since
 an older program never undoes a newer one's. `new_id()` makes a fleet's ID, `uuid.uuid4()` in its canonical form, and
-`first(fleet)` is the record a new fleet starts with.
+`first(fleet)` is the record a new fleet starts with. `raised(where)` writes this program's numbers over a lower record
+of a fleet that exists, under the same lock, and nothing where any number is above them: the dispatch's, before every
+verb but help and --version, so a newer program's first run against a fleet locks every older form out of it.
 
-Standard library only, with `files`, `paths`, the patterns and runs/locks.py's short lock. Nothing here reads
+Standard library only, with `files`, `paths`, the patterns, runs/locks.py's short lock, and the printer of a command
+for the refusal's way out. Nothing here reads
 Proxmox: the pool's mark is mark.py's, and no record ever takes a copy of it.
 """
 
@@ -39,6 +42,8 @@ from types import MappingProxyType
 
 from claude_vm.fleet import files, paths
 from claude_vm.schema import patterns
+from claude_vm.schema.printer import said
+from claude_vm.schema.words import PLACEHOLDER, Line
 from claude_vm.text import plain_text
 
 # The record's file, in the fleet's folder, which a person copies to a second computer.
@@ -55,6 +60,8 @@ KNOWN: Mapping[str, int] = MappingProxyType({"vault": 1, "settings": 1, "hosts":
 STORE_NAME = r"[a-z][a-z0-9_]{0,31}"
 # The most of fleet.json that is read: a record is a few lines.
 MOST = 64 * 1024
+# §16.9
+PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Refused(ValueError):
@@ -125,12 +132,22 @@ def path(where: paths.Home) -> Path:
 
 
 def _newer(found: list[tuple[str, int, int]]) -> str:
-    """The sentence of an older program: each (what, its number, the most this program reads), and what to do."""
+    """The sentence of an older program: each (what, its number, the most this program reads), and the way out of the
+    program that runs (paths.kind): a checkout's pull, the installed program's install, else the release's."""
     each = [f"{what} in format {number}, where this program reads {most} at most" for what, number, most in found]
     them = "it" if len(each) == 1 else "them"
-    return (
-        f"error: this fleet keeps {_joined(each)}: run the release of agent-warehouse that wrote {them}, or a newer one"
-    )
+    return f"error: this fleet keeps {_joined(each)}: {_way_out(them)}"
+
+
+def _way_out(them: str) -> str:
+    """What an older program's reader can do, by what the program running is."""
+    found = paths.kind(PROGRAM_ROOT)
+    if found == "checkout":
+        return f"pull this checkout (git pull) to the commit that wrote {them}, or a later one"
+    if found != "installed":
+        return f"run the release of agent-warehouse that wrote {them}, or a newer one"
+    filled = {"install": Line("install", {}), "version": Line("install", {"version": PLACEHOLDER}), "them": them}
+    return said("run {install} for the newest release, or {version} for the one that wrote {them}", filled)
 
 
 def _joined(each: list[str]) -> str:
@@ -243,3 +260,31 @@ def write(where: paths.Home, record: FleetRecord) -> None:
                     " lower or drop: nothing is written, since no program undoes the format a newer one wrote"
                 )
         files.write(found, _text(record))
+
+
+def raised(where: paths.Home, known: Mapping[str, int] | None = None) -> FleetRecord | None:
+    """The record of the fleet at where raised to this program's numbers (known, KNOWN where None, and FORMAT) and
+    written, read again under fleet.json's short lock; None, with nothing written or locked, where there is no
+    fleet.json, nothing is lower, or any number is above them. Unreadable or Newer as read says them."""
+    most = KNOWN if known is None else known
+    if _raising(read(where), most) is None:
+        return None
+    found = path(where)
+    from claude_vm.runs import locks
+
+    with locks.short(paths.state(where), found):
+        record = _raising(read(where), most)
+        if record is not None:
+            files.write(found, _text(record))
+        return record
+
+
+def _raising(there: FleetRecord | None, most: Mapping[str, int]) -> FleetRecord | None:
+    """there with each store most names at its number there or most's, the higher, and fleet.json's at FORMAT; None
+    where there is none, it is all that already, or a store is above most's number. A later release's store is kept."""
+    if there is None or any(there.stores[name] > number for name, number in most.items()):
+        return None
+    stores = {**there.stores, **{name: max(there.stores[name], number) for name, number in most.items()}}
+    if there.format == FORMAT and stores == dict(there.stores):
+        return None
+    return FleetRecord(FORMAT, there.fleet, stores)
