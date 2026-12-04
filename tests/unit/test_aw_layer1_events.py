@@ -1016,15 +1016,29 @@ def test_what_ansible_holds_secret_is_masked_on_the_pipe_as_the_child_wrote_it(m
 )
 def test_a_line_that_quotes_a_secret_as_repr_does_is_the_mask_and_the_others_stay(value) -> None:
     """mask_secrets() knows a secret as it is and as JSON escapes it alone, and an exception's text quotes a message
-    that is a list through repr. The lines beside it, an escape of no secret's among them, are as they were."""
+    that is a list through repr, bytes too. The lines beside it, an escape of no secret's in them, are as they were."""
     from ansible.module_utils import secrets as ansible_secrets
 
     callback = _callback_module()
     beside = f"Action failed on {['f47 plain', chr(92), chr(39) + chr(34)]}."
-    said = f"{beside}\n{[value]}\n{beside}"
+    said = f"{beside}\n{[value]}\n{value.encode()}\n{beside}"
     assert callback.masked(said) == said
     ansible_secrets.register_secret(value)
-    assert callback.masked(said) == f"{beside}\n{callback.MASK}\n{beside}"
+    assert callback.masked(said) == f"{beside}\n{callback.MASK}\n{callback.MASK}\n{beside}"
+
+
+def test_a_secret_inside_another_never_leaves_the_rest_of_the_longer_one_where_repr_quotes_it() -> None:
+    """Review 296: the shorter one masked first broke the longer one up, and its other parts stayed readable. A secret
+    of several lines, masked, leaves no line to set beside the text's: the text is the mask whole."""
+    from ansible.module_utils import secrets as ansible_secrets
+
+    callback = _callback_module()
+    inner, outer, lines = "f47-inner", "f47-a\"b'f47-inner\\tail99", "f47-one\nf47-two"
+    ansible_secrets.register_secrets([inner, outer, lines])
+    assert callback.masked(f"beside\n{[outer]}") == f"beside\n{callback.MASK}"
+    assert callback.masked(f"{lines}\n{[outer]}") == callback.MASK
+    assert callback.masked(f"{lines}\nsays {inner} \\\\") == f"{callback.MASK}\nsays {callback.MASK} \\\\"
+    assert callback._UNMASKED == []
 
 
 def test_a_secret_that_is_a_letter_of_the_mask_s_own_leaves_the_words_beside_it(monkeypatch) -> None:
@@ -1032,7 +1046,7 @@ def test_a_secret_that_is_a_letter_of_the_mask_s_own_leaves_the_words_beside_it(
     monkeypatch.setattr(
         callback, "mask_secrets", lambda text, mask_placeholder="-": text.replace("E", mask_placeholder)
     )
-    assert callback.masked("says E") == f"says {callback.MASK}"
+    assert callback.masked("says E \\\\") == f"says {callback.MASK} \\\\"
 
 
 def _callback_module():
