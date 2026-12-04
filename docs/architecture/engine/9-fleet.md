@@ -518,23 +518,25 @@ an item named `age-key` or a 16-digit key ID among them, are said; it said nothi
 said as a keyring's command does for an item it does not hold or a keyring locked with nobody to unlock it
 (`secret-tool lookup`'s exit 1); it printed nothing, or more than a key is. Nothing after it is tried. The key, the
 command's words and its output are in no sentence, argument or log. The sentence at the limit, the one for a command
-that said nothing and the one for a command that failed at a terminal, whose words are above, carry one clause of
+that said nothing and the one for a command that failed at a terminal, anything it said above, carry one clause of
 where its question may have gone (`WHERE_ASKED`, the same on every system and naming no vendor): a dialog on the
 screen, which outlives the command, and, in a session with no screen of its own (over SSH), a keychain locked for that
 session.
 
 **A Mac's login keychain** (experiment X44a, on macOS 27). `security find-generic-password -w` reads an item with no
 question only where the item's access list names `security`, which `security add-generic-password` gives the item it
-makes; then a run with a terminal, with none, detached or the agents' server's, gets the key at once, the screen locked
-or the Mac woken from sleep too. Otherwise, or with the keychain locked, the question is `SecurityAgent`'s dialog on
-the screen, never at the terminal: the terminal shows nothing until the limit ends the command, and the dialog stays
+makes: any process of the account that runs `security` can then read the key, the same as after "Always Allow"
+(below), so such an item keeps the key from other accounts and out of files, never from this account's own programs.
+Then a run with a terminal, with none, detached or the agents' server's, gets the key at once, the screen locked or
+the Mac woken from sleep too. Otherwise, or with the keychain locked, the question is `SecurityAgent`'s dialog on the
+screen, never at the terminal: the terminal shows nothing until the limit ends the command, and the dialog stays
 there, behind a lock screen too, after the command and all it started are ended. A dialog still there after a run
-ended at its limit is denied: "Always Allow" on it puts `security` on the item's list, and every process that runs
-`security` then reads the key with no question. Over SSH the login keychain is locked for that session, whatever the
-screen's state: `security` exits 36 at once with nothing on standard error, so the sentence carries `exit 36` and the
-clause; there, `security unlock-keychain` in that session first, or the key in `vault_key_file`. The guide that
-shows a keychain's command, [the first deploy's](../../getting-started/first-deploy.md) as card K15 writes it for
-the new engine, says this too.
+ended at its limit is denied: "Always Allow" on it puts `security` on the item's list for good, for an item that was
+made to ask. Over SSH the login keychain is locked for that session, whatever the screen's state: `security` exits 36
+at once with nothing on standard error, so the sentence carries `exit 36` and the clause; there, `security
+unlock-keychain` in that session first, or the key in `vault_key_file`. The guide that shows a keychain's command,
+[the first deploy's](../../getting-started/first-deploy.md) as card K15 writes it for the new engine, will say this
+too.
 
 **`rotate`: the vault sealed to a new key.** `vault --rotate` calls it holding the fleet's lock exclusively
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)'s `exclusive`), so that it is refused
@@ -627,7 +629,7 @@ a run, as today's `just settings` takes none; `--host` names the host whose file
 fleet's row says that it is the fleet's. What a name can be written as is one function, `settable`: a name the vault
 holds (its closed list, or today's `vault_` names: a `vault_` name is looked up in the table first, so the table's two
 rows of the vault's key, `vault_key_file`, a path, and `vault_key_command`, a list of words, are this computer's
-settings in `client.yml`, set and reset as any other and held to their types, while an agent is still refused them,
+settings in `client.yml`, set and reset there under the rules below, while an agent is still refused them,
 `AGENT_REFUSED`; every other `vault_` name is the vault's), the host's address and the other fields of its
 `host.yml` (today's `ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a
 secret, set through a row, made from each machine's name, set by a run), an internal value of today's defaults, a row
@@ -640,10 +642,14 @@ refused, the sentence says so and names `aw vault <name>` as the way to put a se
 by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
 with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
 identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). The vault's
-key's own two rows (`KEY_ROWS`) are held to their types alone and never open the vault: a path or a command's words
-are no secret, and the vault cannot be opened while the key's place is wrong, which is when a person sets it
-(`_hunter`, which `--value` and `edit` read; `edit` opens the vault at the first changed line of another row alone,
-once, and a vault it cannot open refuses that line). No refusal says the value back. A file the overrides' reader
+key's own two rows (`KEY_ROWS`) are held against the vault where its key comes from a file that opens it; where it comes
+from a command, which is never run for them, or the vault does not open, that alone is skipped, since a person sets the
+key's place exactly when it is wrong (`_Hunt`). Whatever the vault, neither takes a value that holds an age key's start
+(`KEY_START`, in any case, in the text and in what it parses to), which would put the fleet's own key in `client.yml` in
+the clear, and `vault_key_file` takes no file in a folder the key is never kept in (`vaultkey.place`). `edit` opens the
+vault after the editor, once, at the first changed line that needs it; a vault it cannot open refuses that line, and is
+tried again each time the document is offered. A SIGTERM or SIGHUP meanwhile, at the key's command or at the question,
+ends the edit with its document deleted (`editor.held`). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
 configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json` today's `wrote`/`reset`, `now` and
