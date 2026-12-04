@@ -1,7 +1,7 @@
 """A question asked of the person at the run's terminal: a line, a menu, or a hidden answer, with the live region out
 of the way; and with nobody there to ask, the question's safe answer (docs/architecture/engine.md §16.8).
 
-`await ask(context, question, default, choices, hidden, machine=...)`, from a verb's body, on the run's loop
+`await ask(context, question, default, choices, hidden, machine=..., enter=...)`, from a verb's body, on the run's loop
 (runs/attached.py's Context). Every question has a default, the safe answer it takes where it is not answered, and one
 without cannot be built (Question). What it gives back: the default itself where nothing was answered - Enter, the end
 of the input, Esc at the menu, or no terminal - and otherwise the answer: the line typed, the value of the choice
@@ -27,10 +27,13 @@ event, no record and no line on the screen.
 - A line: read in the terminal's cooked mode, its echo on, Enter ending it, and a Ctrl-C keeping what the terminal has
   not read yet (NOFLSH): the question's line shows what was typed before it, `192^C`, never `^C` alone.
 - A choice: tui/choose.py's menu where the terminal can draw it (choose.can_choose), picked with the arrow keys
-  (choose.asked), its keys read raw, where Ctrl-C is a byte: the terminal's settings, its signal keys among them, are
-  put back first, and then the run is sent SIGINT for it, as a Ctrl-C anywhere else. The line the menu leaves says the
-  answer (choose.collapsed). Where it cannot be drawn, the choice is typed: a number, a value or its words; one that is
-  none is asked once more, saying the choices, and a second is left at the default, said.
+  (choose.asked). It opens on the default, the answer that changes nothing, and where that is none of the choices, on
+  one the menu adds (LEAVE): Enter and Esc are the safe answer both, and a line under the question says so. Only a
+  question given enter opens elsewhere, and that line then says what each key does. Its keys are read raw, where Ctrl-C
+  is a byte: the terminal's settings, its signal keys among them, are put back first, and then the run is sent SIGINT
+  for it, as a Ctrl-C anywhere else. The line the menu leaves says the answer (choose.collapsed). Where it cannot be
+  drawn, the choice is typed: a number, a value or its words; one that is none is asked once more, saying the choices,
+  and a second is left at the default, said.
 - A hidden answer: read in cooked mode with the echo off, and returned as a Secret. Without NOFLSH: with the echo
   off there is nothing typed on the screen to keep, and each signal key throws away what was typed, as it would.
 
@@ -90,8 +93,11 @@ NOT_ASKED_STEP = "not asked, with no terminal: {answer}"
 LEFT = "left for later"
 GIVEN = "given"
 NOT_GIVEN = "nothing given"
+LEAVE = "leave it for later"
+ENTER_AND_ESC = "Enter, or Esc: {enter}."
+ENTER_NOT_ESC = "Enter: {enter}. Esc: {esc}."
 # A choice typed where the menu cannot be drawn: how it is asked, and what is said of one that is none of them.
-TYPED_CHOICE = "A number or a name, Enter for {default}: "
+TYPED_CHOICE = "A number or a name, Enter for {enter}: "
 NOT_ONE = "That is not one of them: {choices}."
 NOT_ONE_EITHER = "That is not one of them either, so it takes {default}."
 
@@ -125,12 +131,13 @@ class Question:
     """A question, checked whole before anything is asked: its words, its default - the safe answer, which every
     question has - its choices (each a Choice, or a str that is its own value), and whether its answer is hidden. A
     visible answer's default is a str, and a choice's one of its values, or "" for none; a hidden answer's default is a
-    Secret, and a hidden question has no choices, since a menu shows its answers."""
+    Secret, and it has no choices. enter: the choice Enter alone takes where that is not the default."""
 
     text: str
     default: str | Secret
     choices: tuple[Choice, ...] = ()
     hidden: bool = False
+    enter: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.text, str) or not visible_text(self.text).strip():
@@ -148,6 +155,8 @@ class Question:
         if len(set(values)) != len(values):
             raise ValueError("a question's choices each give back a value of their own")
         object.__setattr__(self, "choices", choices)
+        if self.enter and self.enter not in values:
+            raise ValueError("what Enter takes is one of the question's choices")
         if self.hidden:
             if choices:
                 raise ValueError("a hidden question has no choices: a menu shows its answers")
@@ -158,6 +167,18 @@ class Question:
             raise TypeError("a question's default is a str, as its answer is")
         if choices and self.default and self.default not in values:
             raise ValueError("a choice's default is one of its values, or none")
+
+    @property
+    def entered(self) -> str | Secret:
+        """What Enter alone takes."""
+        return self.enter or self.default
+
+    @property
+    def keys(self) -> str:
+        """What Enter and Esc each do at the menu, as a line under the question says it."""
+        if self.entered == self.default:
+            return ENTER_AND_ESC.format(enter=self.said(self.default))
+        return ENTER_NOT_ESC.format(enter=self.said(self.entered), esc=self.said(self.default))
 
     @property
     def asked(self) -> str:
@@ -187,14 +208,15 @@ class Question:
         return None
 
     def menu(self) -> choose.Menu:
-        """The question as tui/choose.py's menu: its answers, the default marked first."""
-        values = [choice.value for choice in self.choices]
-        return {
-            "title": self.asked,
-            "label": "",
-            "options": [{"value": each.value, "text": each.text, "note": each.note} for each in self.choices],
-            "chosen": values.index(self.default) if self.default in values else 0,
-        }
+        """The question as tui/choose.py's menu: its answers, and LEAVE where what Enter takes is none of them, opened
+        on what Enter takes."""
+        options: list[choose.Option] = [
+            {"value": each.value, "text": each.text, "note": each.note} for each in self.choices
+        ]
+        if not self.entered:
+            options.append({"value": "", "text": LEAVE, "note": ""})
+        chosen = [option["value"] for option in options].index(str(self.entered))
+        return {"title": self.asked, "label": "", "options": options, "chosen": chosen}
 
 
 async def ask(
@@ -205,14 +227,16 @@ async def ask(
     hidden: bool = False,
     *,
     machine: str | None = None,
+    enter: str = "",
 ) -> str | Secret:
     """The person's answer to question, asked at the run's terminal as the module says, or its default where there is
-    nobody to ask or nothing was answered; machine is the machine the question is about, None for the run's own. Never
-    begun once the run is stopping: asyncio.CancelledError, as Context.typed."""
+    nobody to ask or nothing was answered; machine is the machine the question is about, None for the run's own; enter
+    is the choice Enter alone takes, where not the default. Never begun once the run is stopping:
+    asyncio.CancelledError, as Context.typed."""
     import asyncio
 
     # The choices as given: the Question makes them a tuple of Choice, refusing a str for the whole of them.
-    built = Question(question, default, choices, hidden)  # pyrefly: ignore[bad-argument-type]
+    built = Question(question, default, choices, hidden, enter)  # pyrefly: ignore[bad-argument-type]
     if context.cancelled.is_set():
         raise asyncio.CancelledError("the run is stopping: no question is asked")
     fd = terminal()
@@ -280,7 +304,7 @@ def _said_again(out: IO[str], text: str) -> None:
 async def _answered(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
     """The answer at the terminal, or the default where nothing was answered."""
     if built.hidden:
-        typed = await _line(context, fd, out, _prompt(built.text), echo=False)
+        typed = (await _line(context, fd, out, _prompt(built.text), echo=False)).rstrip("\r\n")
         return Secret(typed) if typed else built.default
     if not built.choices:
         typed = (await _line(context, fd, out, _prompt(built.text), echo=True)).strip()
@@ -299,7 +323,7 @@ def _prompt(text: str) -> str:
 async def _line(context: Context, fd: int, out: IO[str], prompt: str, *, echo: bool) -> str:
     """A line read at the terminal in its cooked mode, with its signal keys, and the echo on or off: the keys typed
     before flushed, the prompt written, then each read the terminal gives until the line ends or the input does. The
-    line, without its end; the settings put back as found however it ends, what was typed after the line and not read
+    line, its end with it; the settings put back as found however it ends, what was typed after the line and not read
     discarded with them, and the question's line ended wherever the person's Enter did not end it on the screen -
     however the read ends, a Ctrl-C or a SIGTERM included - so that what is said next, the view's lines kept while it
     was up among it, begins on a line of its own."""
@@ -346,7 +370,7 @@ async def _line(context: Context, fd: int, out: IO[str], prompt: str, *, echo: b
                         _write(out, "\n")
             finally:
                 live_region.put_back(fd, termios.TCSAFLUSH, found)
-    return got.decode(errors="replace").rstrip("\r\n")
+    return got.decode(errors="replace")
 
 
 async def _typed(context: Context, fd: int, got: bytearray) -> None:
@@ -382,7 +406,7 @@ async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str
     try:
         # The question's words written once the menu's raw mode is set, where a Ctrl-C is a key and throws nothing
         # the terminal has not read away.
-        above = visible_text(built.text).rstrip("\n") + "\n"
+        above = visible_text(built.text).rstrip("\n") + "\n" + built.keys + "\n"
         value = await choose.asked(menu, read, sys.stdin, out, color=not os.environ.get("NO_COLOR"), above=above)
     except choose.Interrupted:
         # Ctrl-C read as a byte, the terminal already put back: the run's own Ctrl-C, as anywhere else in it.
@@ -400,17 +424,19 @@ async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str
 
 async def _typed_choice(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
     """A choice typed where the menu cannot be drawn: the question, its choices numbered, and a number, a value or its
-    words read; one that is none of them asked once more, and a second left at the default, said."""
+    words read, Enter alone what it takes; one that is none of them asked once more, and a second left at the default,
+    said."""
     listed = "\n".join(
         f"  {number}  {visible_text(each.text)}" + (f"  {visible_text(each.note)}" if each.note else "")
         for number, each in enumerate(built.choices, start=1)
     )
-    default = built.said(built.default)
-    prompt = visible_text(built.text).rstrip("\n") + "\n" + listed + "\n" + TYPED_CHOICE.format(default=default)
+    default, enter = built.said(built.default), built.said(built.entered)
+    prompt = visible_text(built.text).rstrip("\n") + "\n" + listed + "\n" + TYPED_CHOICE.format(enter=enter)
     for again in (False, True):
-        typed = (await _line(context, fd, out, prompt, echo=True)).strip()
+        line = await _line(context, fd, out, prompt, echo=True)
+        typed = line.strip()
         if not typed:
-            return built.default
+            return built.entered if line else built.default
         picked = built.picked(typed)
         if picked is not None:
             return picked
@@ -418,5 +444,5 @@ async def _typed_choice(context: Context, built: Question, fd: int, out: IO[str]
             _write(out, NOT_ONE_EITHER.format(default=default) + "\n")
             return built.default
         choices = ", ".join(visible_text(each.text) for each in built.choices)
-        prompt = NOT_ONE.format(choices=choices) + "\n" + TYPED_CHOICE.format(default=default)
+        prompt = NOT_ONE.format(choices=choices) + "\n" + TYPED_CHOICE.format(enter=enter)
     return built.default

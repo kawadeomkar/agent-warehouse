@@ -24,7 +24,7 @@
   "lib/claude_vm/engine/create.py": 30,
   "lib/claude_vm/engine/destroy.py": 15,
   "lib/claude_vm/engine/fleet.py": 24,
-  "lib/claude_vm/engine/init.py": 127,
+  "lib/claude_vm/engine/init.py": 124,
   "lib/claude_vm/engine/init_checks.py": 19,
   "lib/claude_vm/engine/record.py": 9,
   "lib/claude_vm/engine/report.py": 3,

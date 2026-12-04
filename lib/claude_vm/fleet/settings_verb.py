@@ -440,13 +440,15 @@ def source(row: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def table(rows: Sequence[Mapping[str, Any]], heading: Callable[[Mapping[str, Any]], str]) -> _Lines:
-    """Rows under their headings, every line within WIDTH: a value longer than its column is cut with "…" (the
-    one-name view shows it whole), and a source that does not fit beside it goes whole to the next line."""
+    """Rows under their headings, each heading once, every line within WIDTH: a value longer than its column is
+    cut with "…" (the one-name view shows it whole), and a source that does not fit beside it goes whole to the next
+    line."""
     lines: _Lines = []
     names = min(max((len(row["name"]) for row in rows), default=10), 44)
     values = max(8, min(26, max((len(shown(row)) for row in rows), default=8)))
     current = None
-    for row in rows:
+    titles = list(dict.fromkeys(heading(row) for row in rows))
+    for row in sorted(rows, key=lambda row: titles.index(heading(row))):
         title = heading(row)
         if title != current:
             current = title

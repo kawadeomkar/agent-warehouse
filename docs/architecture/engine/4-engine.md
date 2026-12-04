@@ -415,11 +415,10 @@ second asking says); E3's question whether to trust a certificate nothing on the
 safe answer is no; the token's secret, hidden, where the vault holds none and none is given; the node, the storage and
 the bridge, each a menu of what the host lists to the token, read with it, today's rows above it saying what the token
 lacks on each (`init.init_candidates`, against the privileges `pve/privileges.py`'s `needed` gives each kind), a yes or
-no where only one can be used, yes marked first, so that Enter at the menu writes the name the host reported and no or
-Esc leaves it (typed, where no menu can be drawn, Enter there leaves it, as its prompt says, since `ask` gives a typed
-Enter and Esc the one default); the SSH key, asked only where `vm_ssh_public_keys` is unset and `~/.ssh/id_ed25519.pub`,
-which its default reads at every run, gives none, as a menu of the other public keys in `~/.ssh` (each a regular file of
-its own, never read through a link or waited on as a pipe); whose repositories are cloned; the VPN, a menu, `none`
+no where only one can be used, yes marked first, so that Enter writes the name the host reported and no or Esc leaves
+it, and a menu of several, which Enter leaves; the SSH key, asked only where `vm_ssh_public_keys` is unset and
+`~/.ssh/id_ed25519.pub`, which its default reads at every run, gives none, as a menu of the other public keys in
+`~/.ssh`, which Enter leaves (each a regular file of its own, never read through a link or waited on as a pipe); whose repositories are cloned; the VPN, a menu, `none`
 first, then `tailscale`, written as `vpn`; and Tailscale's auth key, hidden, only once `tailscale` is chosen, given or
 set, where the vault holds none and `tailscale_auth_method` is not `web`, sealed in the vault and never taken from the
 command line. A typed answer is held to its kind, asked once more saying the rule where it does not fit, and left where
@@ -465,12 +464,14 @@ token's secret is held or given and the comment carries a mark with no control V
 its token there, `init` asks which of two things is meant and does neither unasked: taking the fleet over (where
 `fleet.json` names no fleet or the mark's) runs the script with the mark's ID and `--regenerate`, every other copy of the
 token's secret then failing, and `fleet.json` keeps the mark's ID; using another pool (where `settings.yml` names none)
-asks its name and, where no token was named, the token's full ID, and makes a fleet of this computer's own there. Where
+asks its name and, where no token was named, the token's full ID, never the other fleet's (Enter takes one named after
+this fleet's ID), and makes a fleet of this computer's own there. A token the script refuses as another fleet's, with no
+secret of it held or given, ends `init` with nothing written, since nobody here has its secret to type. Where
 the mark's ID is `fleet.json`'s, a run of this computer's cut before the secret was kept or another computer of the
 fleet's, the first is asked as making the fleet's own token's secret again, never as a take-over. A token whose secret
 the run said it makes again (`token modify`) is never deleted where the vault cannot be written: the run did not
 make it, and deleting it would leave the fleet with none; the next `init` asks again. One a take-over adds, the token
-gone, is the run's own, and deleted as any token the run made (review 76). Enter or Esc does neither; a mark naming a control VM is the script's
+gone, is the run's own, and deleted as any token the run made (review 76). Enter or Esc does neither (16.8); a mark naming a control VM is the script's
 refusal, nothing asked. `aw init --print-commands` prints the same script on standard output, and on standard error how to
 run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Its one write
 (card E8): with no `fleet.json`, the fleet's ID it renders is written there and said, so that a second print and the
