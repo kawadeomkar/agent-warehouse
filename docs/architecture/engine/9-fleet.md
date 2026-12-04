@@ -184,7 +184,8 @@ the text and again in the value YAML's escapes make of it; a value in a file is 
 YAML's block (`name: |`, then its lines indented) and where it holds line breaks, no other control character and no
 expression. `run_values(texts, secrets=...)` types the words of `--set`: a name that is no row's is refused unsaid, a row that may
 hold a secret is never given for one run, and a value that holds one of the vault's secrets (every caller names them,
-each a `Secret`, struck and never revealed) is refused in the text and in the value; the result is what a run records as
+each a `Secret`, struck and never revealed) or a whole age key (`secrets.typed_in`, whatever the vault) is refused in the
+text and in the value; the result is what a run records as
 its inputs and `resolve`'s top layer. `set` and `unset` write one value into the file of its home, under its short lock,
 only while the file's digest is the one its caller read (`expect`), whole and in UTF-8 whatever the locale's
 encoding, read back as meant before `store.replace` puts it in place, a new file at `paths.FILE_MODE` in folders made
@@ -557,14 +558,14 @@ went (`_opens_not`). Otherwise `rotate` opens the vault with the key file's key 
 short, below), keeps it in `vault-key.old` (`_kept`: a hard link of the key file's real path, else the bytes `_read`
 gives written `O_EXCL` at 0600, so the key's value is never read there; what it wrote taken out on any raise of its
 own, and a Ctrl-C held till it has kept it whole), makes a new key in `vault-key.new` beside the key
-file (beside the file a link there names; `O_EXCL`, 0600, one a rotation killed before its vault was replaced left
-taken out first), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
+file (beside the file a link there names; `O_EXCL`, 0600; one found there refuses the rotation, in one sentence that says
+to move it away and keep it, since it may be all that opens the vault of a fleet that shares the key file unseen), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
 new file over the old and then, under the same lock, `vault-key.new` over the key file. A raise before the vault is
-replaced takes `vault-key.new` and the `vault-key.old` it made out (never one it found there), the key file and the
+replaced takes `vault-key.new` and the `vault-key.old` it made out (never one it found there, of either), the key file and the
 vault as they were: a refusal of `reseal`'s among them, as where a newer program raised the record after `rotate` opened
-the vault, which is said in the record's sentence with its way out, that nothing was sealed, and where the key still is.
-Whether the vault was replaced is asked of the vault and the old key alone (`sealed.opens`), whatever the record says by
-then. One after it (a
+the vault, which is said in the record's sentence with its way out, that nothing was sealed and the key file is as it was.
+The vault was sealed to the new key where that key decrypts it (`sealed.opens`, whatever the record and the vault's
+contents say by then) or was renamed over the key file. One after it (a
 Ctrl-C between the renames, a rename that fails) keeps both and is `Resealed`, whose sentence says the vault is under
 the new key and where it is, in `vault-key.new` for the next run to finish or in the key file, and where the old is,
 and `vault --rotate` exits 130 for a Ctrl-C and 2 otherwise, never saying nothing was written; the look at which it is
@@ -647,7 +648,7 @@ by `overrides.holds_a_secret` in the text and in every string `overrides.strings
 with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
 identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No row takes an
 age key, which would put the fleet's own in a file in the clear: whatever the vault, a value that holds a key's start
-with some of its data after it (`vaultkey.typed_in`, in any case, so that a file or a keychain item named like one is
+with some of its data after it (`secrets.typed_in`, in any case, so that a file or a keychain item named like one is
 taken), and wherever the vault is opened, one that holds the data of the key that opened it, with or without its start,
 each looked for in the text and in what it parses to. The vault's key's own two rows (`KEY_ROWS`) are held against the
 vault where its key comes from a file that opens it, or where `edit` has opened it for another line (their lines are
