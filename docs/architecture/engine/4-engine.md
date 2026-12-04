@@ -1472,7 +1472,8 @@ branch check, the server's branch guard (16.3) passes it by, and `--any-branch` 
 for it to allow, in a sentence that names `aw mcp` without it. A registration of the name is replaced, the entry read
 back with `claude mcp get`, and Claude Code's permission rules printed with `aw`'s commands, `aw` however it was started
 (`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
-entry for Claude Desktop and registers nothing, `--remove` takes the entry out. `tests/unit/test_aw_mcp_register.py`
-carries `tests/unit/test_mcp_register.py`'s cases against a stand-in `claude`, each refusal by its sentence, starts the
-server from the recorded command, runs a changing tool's call from a registered release past the guard and refuses one
-from a checkout off `main`, and prints the rules for `aw` from `./aw`.
+entry for Claude Desktop and registers nothing, `--remove` takes the entry out; neither opens the store, so `--show`
+prints the entry whatever the vault's state (its other checks stand), and only an add is refused where a run could not
+open it. `tests/unit/test_aw_mcp_register.py` carries `tests/unit/test_mcp_register.py`'s cases against a stand-in
+`claude`, each refusal by its sentence, starts the server from the recorded command, runs a changing tool's call from a
+registered release past the guard and refuses one from a checkout off `main`, and prints the rules for `aw` from `./aw`.

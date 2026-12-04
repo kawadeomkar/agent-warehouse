@@ -588,11 +588,12 @@ of the calling project answers, and run only for Claude Code 2.1.309 or later; a
 line that runs it at a terminal. `destroy` and `settings_set` then ask in a dialog, a resolved first answer (`Resolve`)
 that shows what is at stake and wants a code with the names, since a project's `Elicitation` hook can answer a dialog;
 the body that starts the change runs only with that answer in hand, and a decline, a cancel or other words change
-nothing, said with the line for a terminal. `destroy`'s dialog names the VMs, hyphenated, with what each holds (`aw
-status --json --only vms,work`) and, with more than one host, the host `aw host --json --for` says the run reaches, which
-its code holds; the body starts `aw destroy <names> --confirm=<names> --detach` against that host and follows its job
-as every run tool does. A machine another run holds is the run's own refusal, said at once (16.8): no lock is read before
-the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
+nothing, said with the line for a terminal (`destroy_line`, `setting_line`), which names a host only where the call gave
+one or, for `destroy` with more than one host, the run was placed on one, never an empty `--host=`. `destroy`'s dialog
+names the VMs, hyphenated, with what each holds (`aw status --json --only vms,work`) and, with more than one host, the
+host `aw host --json --for` says the run reaches, which its code holds; the body starts `aw destroy <names>
+--confirm=<names> --detach` against that host and follows its job as every run tool does. A machine another run holds is the
+run's own refusal, said at once (16.8): no lock is read before the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
 (16.9): the read's `agent` says whether an agent may ask for it, the table's column `agent`, today's `ALLOWED`, and
 nothing else, so a name outside it is refused before any dialog with the program's own sentence, which names `aw
 settings <name> --value <value>` at a terminal; a value outside the row's `values` (`claude_code_version`: a channel or

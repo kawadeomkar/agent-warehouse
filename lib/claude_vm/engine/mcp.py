@@ -97,7 +97,7 @@ def register(
     err: TextIO | None = None,
 ) -> int:
     """The registration of root's server, run with python, or its removal, or the command shown: the exit status.
-    Raises Refused, saying what to do, before claude mcp add or remove runs."""
+    Raises Refused, saying what to do, before claude mcp add or remove runs; only an add opens the store."""
     out, err = out or sys.stdout, err or sys.stderr
     scope, where = "user", root
     if asked.project_dir:
@@ -147,7 +147,8 @@ def _checks(asked: Asked, root: Path, python: str, claude: str | None, environ: 
                 f" {'.'.join(map(str, OLDEST))}, the oldest this server was tried with. Run: claude update"
             )
     _branch(asked, root, environ)
-    _vault(asked, root, environ)
+    if not asked.show:
+        _vault(asked, root, environ)
 
 
 def _version(said_back: str) -> str:
