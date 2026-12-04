@@ -109,8 +109,6 @@ ATTEMPTS = 5
 SSHD = 180.0
 PAUSE = 2.0
 GRACE = 60.0  # §16.6
-# One connection that runs nothing but `true`, which says nothing: no limit on its silence but its whole time.
-FIRST = runner.Limits(seconds=30.0, silent=None)
 # How long a clone whose answer was lost is read for before its lock is gone, and the pause between reads.
 SETTLING = 600.0
 # How long VMID newid is looked for in the cluster's listing before nothing is taken to be there: the listing lags what
@@ -846,14 +844,15 @@ class Making:
             if first.first_use:
                 end, refused = time.monotonic() + SSHD, None
                 while True:
-                    result = await runner.run(self.ctx.job, first, ["true"], None, FIRST, dict(self.host.environ))
-                    if isinstance(result, runner.Done) and result.status == 0:
+                    taken = await self.route.take(first)
+                    if taken.ok:
                         break
-                    why, now = getattr(result, "said", "") or "it did not answer", time.monotonic()
-                    if runner.key_refused(why):
+                    why, now = taken.said, time.monotonic()
+                    told = runner.ended_at_once(self.name, address, why)
+                    if told:
                         refused = now if refused is None else refused
-                        if now > min(refused + GRACE, end):
-                            raise Failed(runner.KEY_NOT_TAKEN.format(name=self.name, address=address) + ".")
+                        if not runner.key_refused(why) or now > min(refused + GRACE, end):
+                            raise Failed(told + ".")
                     elif now > end:
                         raise Failed(f"{self.name} did not let this run take its SSH host key: {one_line(why, 300)}")
                     await asyncio.sleep(PAUSE)
@@ -866,7 +865,8 @@ class Making:
             await self._keyed()
         master = await self.route.ensure(base)
         if master is not None and not master.ok:
-            raise Failed(f"{self.name} at {address} could not be reached: {master.said}")
+            told = runner.ended_at_once(self.name, address, master.said)
+            raise Failed(told + "." if told else f"{self.name} at {address} could not be reached: {master.said}")
         self.step("key", "done")
 
     async def _keyed(self) -> None:

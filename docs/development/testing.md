@@ -163,6 +163,11 @@ root true
 ssh-keygen -lf "$HOME/root.known_hosts"
 ```
 
+OpenSSH reads the account's own `~/.ssh`, found from the password database, never `$HOME`'s: a `HOME` of the
+trial's own leaves the VM's `~/.ssh/config` and `~/.ssh/known_hosts` read, and filed into, as before. A trial that
+must leave them alone needs an `ssh` that names a config of its own (`-F`, with `UserKnownHostsFile` in it), or an
+account of its own.
+
 The first `root true` files the key. Before any other call, compare the fingerprint `ssh-keygen -lf` prints with the
 host's own, read at its console (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), and stop if they differ.
 

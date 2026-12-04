@@ -221,8 +221,13 @@ for no protection more), the events pipe's descriptor
 runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. So does a child
 whose events pipe has said nothing for `QUIET` (3600 s, a task's deadline, as long as the runner bounds layer 2's
 longest calls): it is ended with its tree and its `Ended` is `quiet`, its `said` ending in `QUIET_SAID`'s sentence,
-which names a login waiting on the person's agent for a touch or a confirmation nobody gave, and a task that hangs
-([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)). Each child carries
+which names a task that hangs. A login of its play's is bounded by `runner.OPEN`
+([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)): the host's `ansible_ssh_extra_args` has its `ssh` alone (never
+`sftp` or `scp`) write its own words at `DEBUG1` to `layer1-ssh-<identity>.log` in the run's directory (`-v -E`),
+removed before each child. Where that log has ended on the agent asked (`route.signing`) and grown no further for
+`OPEN`, the child is ended the same way, `quiet`, its `said` ending in `runner.NOT_SIGNED`'s sentence. `Heard` adds what
+that `ssh` said last to an unreachable host's message (`ssh_said`), since `-E` takes it from Ansible's.
+Each child carries
 a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers inherit through their fork
 and what they start through exec. Where a signal ended the child (killed with its task's worker, it leaves the events
 pipe at its end and the task's programs running), or the pipe is still held once `EVENTS_GRACE` is over, every process

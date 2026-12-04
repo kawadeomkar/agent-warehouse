@@ -42,6 +42,7 @@ QUICK = runner.Limits(seconds=30.0, silent=None)
 SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED = "signed in", "skipped", "failed", "not wanted", "stopped"
 ENDS = (SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED)
 UNREACHED = "{name} could not be reached, so it was not signed in: {why} {line} signs it in later."
+NOT_LET_IN = "{name} was not signed in: {why} {line} signs it in later."
 STOPPED_VM = "{name} is stopped, so it was not signed in: {line} starts it and configures it, then {login} signs it in."
 RUNS_UNREAD = "{name} was not signed in: {why}; {login} tries it again."
 UNNAMED = "{name} was not reached, since a machine is reached by its name."
@@ -338,7 +339,9 @@ async def reach(
 
     def unreached(target: fleet.Target, why: str) -> None:
         line = _again(target.name, only, host.host_flag)
-        sentence = said(UNREACHED, {"name": target.name, "why": full_stop(one_line(why, 300)), "line": line})
+        told = runner.ended_at_once(target.name, target.address, why)
+        values = {"name": target.name, "why": full_stop(told or one_line(why, 300)), "line": line}
+        sentence = said(NOT_LET_IN if told else UNREACHED, values)
         report.say(run, target.identity, matter, sentence, _line(line))
         failed[target.identity] = sentence
 
