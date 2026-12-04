@@ -1100,8 +1100,8 @@ check` and `-O stop` answered from a file at the socket's path (live, or stale f
 master's open writing that file or refused as a login is, and a forward through it (`-W`) meeting, in the mode
 `hop_modes()` sets, the host refusing to forward, `ssh` failing to use it, a machine that says nothing, a login that
 never ends, or the machine's `sshd`'s first words. `unsigned()` makes a machine's logins, or a hop's, ones that the
-person's agent never signs. `planted()` makes a VM of the Proxmox fake that machine: its guest agent reports the
-machine's address on the VM's own card, and its SMBIOS UUID is the identity's. An adopted machine is a
+person's agent never signs. `planted()` makes a VM of the Proxmox fake that machine: its guest
+agent reports the machine's address on the VM's own card, and its SMBIOS UUID is the identity's. An adopted machine is a
 stand-in made without it. Layer 1 meets a stand-in only in a play of one task over its test-only `local` connection
 (`layer1_host()`), which touches only the machine's directory, since the real roles would run as root on the computer
 running the tests: they converge in a Molecule container.

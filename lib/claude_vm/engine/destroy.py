@@ -55,7 +55,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import proxmox, sessions
-from .. import route as hop_words
 from ..fleet import hosts, overrides, paths, registry, sealed
 from ..guest import bundle, remote
 from ..hosts import model
@@ -149,6 +148,7 @@ JUMPED = (
     "{name} at {address} did not answer through the jump your own ssh settings give it ({why}), and nothing said it was"
     " not there"
 )
+NOT_LET_IN = "{name} at {address} answered, but this run could not log in to it ({why})"
 _NOT_THERE = "open failed: connect failed: "
 _JUMP_ENDED = "kex_exchange_identification"
 KEPT_UNRELEASED = (
@@ -1209,11 +1209,9 @@ async def _reached(
     started: bool,
     before: str = BEFORE_SAVED,
 ) -> runner.Target | str:
-    """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
-    the road through the host is what does not answer, or this computer cannot make or sign its connection (§16.4). A
-    VM this run started is waited for, up to SSHD, or Failed once the run is stopping, but not past an sshd that took
-    no key offered it (runner.key_refused); through the hop, the first reach's words never let it go, a refused host
-    key or login included: its forward's verdict does."""
+    """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str), which only
+    one where no sshd answered does: Kept for any other (§16.4). One this run started is waited for, up to SSHD, or
+    Failed once the run is stopping, but not past a login that no wait changes."""
     import asyncio
     import contextlib
     import time
@@ -1231,96 +1229,75 @@ async def _reached(
     except routes.Refused as refused:
         sentence = f"{one_line(refused.sentence, 300).rstrip('.')}, so nothing was dialled"
         raise Kept(sentence, unreached=True) from None
-    end, keyed = time.monotonic() + (SSHD if started else 0.0), False
-    untaken = runner.KEY_NOT_TAKEN.format(name=name, address=address)
+    end, why, spoke = time.monotonic() + (SSHD if started else 0.0), "", False
 
-    async def tried() -> str:
-        why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
-        if why and reached.hop is None:
-            why = await _raced(ctx, _through_jump(ctx, host, reach, reached, name, why), before)
-        if hop_words.unsigned(why):
-            raise Kept(runner.ended_at_once(name, address, why), unreached=True)
-        return why
+    async def answers() -> bool:
+        nonlocal why, spoke
+        why, heard = await _raced(ctx, _answer(ctx, host, reach, reached), before)
+        spoke = spoke or heard
+        return not why
+
+    def unsaved(*given: Any) -> str:
+        return f"{name} at {address} did not answer ({_short(why)}). {reach.gone(*given)}".rstrip()
 
     while True:
         if ctx.cancelled.is_set():
             raise Failed(f"the run was stopped {before}")
-        why = await tried()
-        if not why:
+        if await answers():
             return reached
-        if HOST_KEY_FAILED in why:
-            if reached.hop is None:
-                return KEY_CHANGED.format(identity=target.identity)
-            keyed = True
-            break
-        if runner.key_refused(why):
-            if reached.hop is None:
-                return untaken
-            break
-        if time.monotonic() >= end:
+        if HOST_KEY_FAILED in why or runner.ended_at_once(name, address, why) or time.monotonic() >= end:
             break
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
-    did = f"{name} at {address} did not answer ({one_line(why, 300).rstrip('.')})"
-    if hop_words.cut(why):
-        raise Kept(did, unreached=True)
-    if reached.hop is None:
-        return " ".join(part for part in (did + ".", reach.gone(False)) if part)
-    verdict, refused = await reach.verdict(reached), False
-    if verdict.get("why") in ("prohibited", "failed", "stalled"):
-        raise Kept(reach.kept(name, address, verdict), road=True)
-    if verdict.get("why") == "answered":
-        held = await reach.made_again()
-        if not held.get("ok"):
-            raise Kept(reach.kept(name, address, verdict, held), road=True)
-        why = await tried()
-        if not why:
-            return reached
-        keyed, refused = HOST_KEY_FAILED in why, runner.key_refused(why)
-        if not keyed and hop_words.hop_unanswered(why):
-            raise Kept(reach.kept(name, address, verdict, held, {"unreachable": True, "msg": why}), road=True)
-        if hop_words.cut(why):
-            raise Kept(f"{name} at {address} did not answer ({one_line(why, 300).rstrip('.')})", unreached=True)
-    if keyed:
-        return KEY_CHANGED.format(identity=target.identity)
-    if refused:
-        return untaken
-    return " ".join(part for part in (did + ".", reach.gone(True, verdict)) if part)
+    if not spoke and reached.hop is None:
+        if not await _raced(ctx, reach.jumped(reached), before):
+            return unsaved(False)
+        if reached.shared:
+            alone = await _raced(ctx, reach.take(reached, alone=True), before)
+            why, spoke = alone.said, alone.ok or alone.spoke
+            if alone.ok and await answers():
+                return reached
+        if not spoke:
+            if _NOT_THERE in why and why.count(_JUMP_ENDED) == 1:
+                return unsaved(False)
+            raise Kept(JUMPED.format(name=name, address=address, why=_short(why)), unreached=True)
+    elif not spoke:
+        verdict = await reach.verdict(reached)
+        held: Mapping[str, object] | None = None
+        again: Mapping[str, object] | None = None
+        if verdict.get("why") in ("refused", "silent"):
+            return unsaved(True, verdict)
+        if verdict.get("why") == "answered":
+            held = await reach.made_again()
+            if held.get("ok"):
+                if await answers():
+                    return reached
+                again = {"unreachable": True, "msg": why}
+        if not spoke and (road := reach.kept(name, address, verdict, held, again)):
+            raise Kept(road, road=True)
+    changed = KEY_CHANGED.format(identity=target.identity) if HOST_KEY_FAILED in why else ""
+    told = changed or runner.ended_at_once(name, address, why)
+    raise Kept(told or NOT_LET_IN.format(name=name, address=address, why=_short(why)), unreached=True)
 
 
-async def _through_jump(
-    ctx: Context, host: fleet.Host, reach: routes.Route, reached: runner.Target, name: str, why: str
-) -> str:
-    """why, the end of a reach with no hop, or "" where it answers now. Kept where it brings a jump of the person's own
-    and ended before its sshd spoke, but where the jump says that it reached no sshd there (§16.4)."""
-
-    def unspoken(said: str) -> bool:
-        return hop_words.hop_unanswered(said) or runner.wordless(said)
-
-    if not unspoken(why) or not await reach.jumped(reached):
-        return why
-    if reached.shared and not runner.wordless(why):
-        alone = await reach.take(reached, alone=True)
-        why = alone.said or await _answer(ctx, host, reach, reached)
-    # test: tests/unit/test_aw_destroy_save.py::test_a_jump_s_words_let_a_vm_go_only_where_they_are_the_vm_s
-    if unspoken(why) and not (_NOT_THERE in why and why.count(_JUMP_ENDED) == 1):
-        said = one_line(why, 300).rstrip(".")
-        raise Kept(JUMPED.format(name=name, address=reached.address, why=said), unreached=True)
-    return why
+def _short(why: str) -> str:
+    return one_line(why, 300).rstrip(".")
 
 
-async def _answer(ctx: Context, host: fleet.Host, reach: routes.Route, reached: runner.Target) -> str:
+async def _answer(ctx: Context, host: fleet.Host, reach: routes.Route, reached: runner.Target) -> tuple[str, bool]:
     """One reach of reached, its master made sure of and `true` run, or the one login of a machine that takes no shared
-    connection (Route.take): "" where it answered, else why not, as ssh said."""
+    connection (Route.take): "" where it answered, else why not, as ssh said; and whether its sshd spoke."""
     master = await reach.ensure(reached)
     if master is None:
-        return (await reach.take(reached)).said
+        master = await reach.take(reached)
+        if master.ok:
+            return "", True
     if not master.ok:
-        return master.said or "its shared connection could not be made"
+        return master.said or "its shared connection could not be made", master.spoke
     result = await runner.run(ctx.job, reached, ["true"], None, QUICK, dict(host.environ))
     if isinstance(result, runner.Done) and result.status == 0:
-        return ""
-    return getattr(result, "said", "") or "it did not answer"
+        return "", True
+    return getattr(result, "said", "") or "it ran no command", True
 
 
 def _given_again(settings: Sequence[str]) -> str:

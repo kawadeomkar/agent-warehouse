@@ -798,6 +798,7 @@ if account != machine["account"]:
 if os.path.exists(os.path.join(machine["directory"], "unsigned")) and (hop is None or master() != "live"):
     log(calls, "unsigned")
     if (first(options, "loglevel") or "").upper() == "DEBUG1":
+        sys.stderr.write("debug1: Remote protocol version 2.0, remote software version stand-in\n")
         sys.stderr.write("debug1: Server accepts key: user@here ED25519 SHA256:stand-in agent\n")
         sys.stderr.flush()
     time.sleep(3600)
