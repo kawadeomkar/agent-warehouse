@@ -545,6 +545,20 @@ READ = {
     "disk": {"api": {"state": "running", "root": {"used": 95 * 1024**3, "total": 100 * 1024**3}}},
     "tailscale_key": {"ssh": {"reached": True, "tailscale": {"enabled": True, "case": "would-join"}}},
 }
+# What each way on says on aw's road, in words of this test's own, by what was read: READ's keys, and for Proxmox the
+# opening of the engine's reason, or of what it says to do of a certificate. {on} is the host's flag, where a fleet has
+# more than one.
+SAYS = {
+    "keys": "aw settings vm_ssh_public_keys{on} shows them",
+    "jump": "check that jump in client.yml, for every VM or under machines for this one, or take it out",
+    "disk": "free space on alpha, or grow its disk in Proxmox (the VM's Hardware) and restart it",
+    "tailscale_key": "tailscale_auth_key joins it",
+    "Proxmox did not answer: ": "check the address in fleet/hosts/nuc/host.yml",
+    "Proxmox refused the token: ": "aw vault token --host nuc puts a wrong secret right",
+    "Proxmox refused the API token for VM ": "aw init --host nuc at a terminal",
+    "Proxmox's certificate does not name ": "in fleet/hosts/nuc/host.yml, a name or address its certificate holds",
+    "Proxmox presents a certificate ": "aw init --host nuc reads the host's own",
+}
 
 
 def _unread() -> list[tuple[str, str]]:
@@ -573,21 +587,24 @@ def _said(settings: dict, parts: dict, **fleet) -> list[str]:
 
 def test_every_way_on_status_says_names_the_fleet_s_settings_and_today_s_its_own() -> None:
     """Each way on that named a file or a setting of today's, in the model's words or the engine's, is said of the
-    fleet's on aw's road, and as before on today's. Every way the settings give is reached, and every reason of the
-    engine's has one, so one reworded there fails here."""
+    fleet's on aw's road, its own and no other's (SAYS), and as before on today's. Every way the settings give is
+    reached, and every reason of the engine's has one, so one reworded there fails here."""
     unread = _unread()
     assert len(unread) == 5, unread
     rows = [(key, parts, {}, {}) for key, parts in READ.items()]
-    rows += [("", {}, {"proxmox_hint": hint}, {"proxmox": {"unread": why}}) for why, hint in unread]
+    for why, hint in unread:
+        [key] = [opening for opening in SAYS if why.startswith(opening) or hint.startswith(opening)]
+        rows.append((key, {}, {"proxmox_hint": hint}, {"proxmox": {"unread": why}}))
+    assert sorted(key for key, *_ in rows) == sorted(SAYS)
     reached = set()
     for host in ("", "nuc"):
         ways = status_inputs.ways("nuc", host)
         for key, parts, hint, fleet in rows:
             aw = "\n".join(_said({"lines": status_inputs.lines(host), "ways": ways, **hint}, parts, **fleet))
-            assert not TODAY_S.search(aw), (key or hint, aw)
-            said = {each for each, way in ways.items() if way.replace(model.LINE_NAME, "alpha") in aw}
-            assert len(said) == 1 and (not key or said == {key}), (key or hint, aw)
-            reached |= said
+            assert not TODAY_S.search(aw), (key, aw)
+            on = f" --host {host}" if host else ""
+            assert [each for each, words in SAYS.items() if words.format(on=on) in aw] == [key], aw
+            reached |= {each for each, way in ways.items() if way.replace(model.LINE_NAME, "alpha") in aw}
             today = "\n".join(_said(hint, parts, **fleet))
             assert hint["proxmox_hint"][:100] in today if hint else TODAY_S.search(today), today
     assert reached == set(ways)
