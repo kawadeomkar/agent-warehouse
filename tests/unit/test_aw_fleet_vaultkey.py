@@ -1017,6 +1017,14 @@ def test_a_command_s_line_end_a_word_with_a_nul_and_a_key_on_its_error_line(
         assert vaultkey._failed(1, line.encode() + b"\n") == said_, line
     locked = f"error: {NAMED} failed (exit 1: x: the stand-in keychain is locked): nothing else is tried"
     assert vaultkey._failed(1, b"x: opened\nx: the stand-in keychain is locked\n") == locked
+    # At a terminal its standard error is the terminal's, never read: ssh -t's silent exit 36 (X44a, F3) still says
+    # where the question may have gone.
+    above = (
+        f"error: {NAMED} failed (exit 36), and what it said is above (where it asked, a dialog may wait on the screen"
+        " after it has ended, and in a session with no screen of its own, as over SSH, a keychain is often locked for"
+        " that session): nothing else is tried"
+    )
+    assert vaultkey._failed(36, None) == above
 
 
 def test_a_run_of_aw_opens_the_vault_with_the_command_client_yml_names(home: Path, tmp_path: Path, fleet, made, seen):
