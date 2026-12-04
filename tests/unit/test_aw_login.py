@@ -40,6 +40,7 @@ from test_aw_mcp_tools import _refusal
 from test_aw_routes import _set
 from test_processes import _until
 
+from claude_vm import route
 from claude_vm.engine import claims, configure, fleet, login, routes, signin_claude
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import claude_settings, step
@@ -47,6 +48,7 @@ from claude_vm.runs import attached
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer, words
 from claude_vm.secret import Secret
+from claude_vm.ssh import connections, runner
 
 LATE = "the work after it failed"
 
@@ -355,6 +357,27 @@ def test_a_bare_login_says_a_member_with_no_name_or_whose_state_was_not_read_as_
 
 async def _ready():
     return None
+
+
+def test_a_login_the_machine_answered_and_let_no_key_in_is_said_in_the_product_s_words(job, heard) -> None:
+    """Card B19's E: a refused key and an agent that never signed are each said in the reach's own sentence, never
+    OpenSSH's words."""
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    host = SimpleNamespace(host_flag="", environ={})
+    a = fleet.Target("vm", "a", "id-a", "pve", "pve", 9001, "dev", "203.0.113.20", None, True)
+    for why in ("dev@203.0.113.20: Permission denied (publickey).", route.UNSIGNED.format(seconds=45)):
+
+        async def targets(found):
+            return [SimpleNamespace()]
+
+        async def ensure(reached, why=why):
+            return connections.Master(False, False, why)
+
+        reaching = SimpleNamespace(ready=_ready, targets=targets, ensure=ensure)
+        reached, failed = asyncio.run(login.reach(run, host, reaching, [a], "claude", "claude"))
+        told = runner.ended_at_once("a", "203.0.113.20", why)
+        assert told and failed == {"id-a": f"a was not signed in: {told}. aw login a --only claude signs it in later."}
+        assert reached == [] and "Permission denied" not in failed["id-a"], failed
 
 
 def _reaching(monkeypatch, provider) -> None:

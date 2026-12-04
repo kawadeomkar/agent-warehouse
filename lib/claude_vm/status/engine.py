@@ -400,6 +400,12 @@ def _hop_words(name: str, hop: Record, address: str, verdict: Part | None) -> tu
     return f"it answered a forward through {label}, but not the read", ""
 
 
+def _unfiled(said: object) -> str:
+    """The address ssh wanted a host key of and has none filed under, in its own words; "" for any other failure."""
+    found = re.search(r"No \S+ host key is known for (\S+) and you have requested strict checking", str(said or ""))
+    return found[1] if found else ""
+
+
 def _login_hint(hop: Record, said: object) -> str:
     """Where to look when the hop's login failed, by what ssh said: the host's key, which status never takes, or the
     login itself, tried by hand with the hop's own port and key."""
@@ -699,9 +705,15 @@ class Run:
         held = routes.hop_held(hop, "yes", preexec_fn=proc.unheld)
         if held["ok"]:
             return True
+        wanted = _unfiled(held["said"])
         self.settings.update(
-            hop_said=f"ssh could not log in to {hop['label']}, the VMs' hop: {routes.ssh_said(held['said'], 80)}",
-            hop_hint=_login_hint(hop, held["said"]),
+            hop_said=f"no SSH host key of {hop['label']}, the VMs' hop, is filed under {wanted}, the address ssh dials"
+            if wanted
+            else f"ssh could not log in to {hop['label']}, the VMs' hop: {routes.ssh_said(held['said'], 80)}",
+            hop_hint=f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint: status"
+            " files none"
+            if wanted
+            else _login_hint(hop, held["said"]),
         )
         return False
 

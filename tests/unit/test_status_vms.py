@@ -1196,6 +1196,40 @@ exec "$here/ssh.stand-in" "$@"
 """
 
 
+UNFILED_OPEN = """#!/bin/sh
+here=$(dirname "$0")
+echo "$*" >> "$here/opens"
+case " $* " in *" -N "*)
+    echo "No ED25519 host key is known for {address} and you have requested strict checking." >&2
+    echo "Host key verification failed." >&2; exit 255 ;; esac
+exec "$here/ssh.stand-in" "$@"
+"""
+
+
+def test_a_hop_whose_key_is_not_filed_under_the_address_ssh_dials_says_that_address_and_files_none(
+    tmp_path, fleet, through
+):
+    """Card B19's G (experiment 67): the hop's key filed under another name than the one ssh dials is said with that
+    address and the line that files it, never "Host key verification failed" alone; status still asks for the key
+    filed (StrictHostKeyChecking=yes) and files none."""
+    hop, named = through
+    (hop / "ssh").rename(hop / "ssh.stand-in")
+    (hop / "ssh").write_text(UNFILED_OPEN.format(address=HOP_ADDRESS))
+    (hop / "ssh").chmod(0o755)
+    report, model = _status_run(tmp_path, fleet, *named, settings=ROUTED)
+    assert report["rc"] == 0, report["stderr"][-2000:]
+    (line,) = [it for it in _proxmox_items(model) if "the VMs' hop" in it["text"]]
+    assert line["text"].startswith(
+        f"no SSH host key of pve (root@{HOP_ADDRESS}), the VMs' hop, is filed under {HOP_ADDRESS}, the address ssh"
+        " dials"
+    ), line
+    assert line["command"] == (
+        f"ssh root@{HOP_ADDRESS} by hand files it, once you have checked its fingerprint: status files none"
+    ), line
+    opens = (hop / "opens").read_text().splitlines()
+    assert opens and all("StrictHostKeyChecking=yes" in each for each in opens), opens
+
+
 @pytest.mark.parametrize("delay", [0, 2])
 def test_the_hop_s_line_is_in_the_report_however_late_its_login_fails(tmp_path, fleet, through, delay):
     # The login is made by the first VM that takes the hop, on a thread of the pool, and failed after the fleet was

@@ -355,6 +355,10 @@ class Route:
             await self.ready()
         return connections.first_use(self.run.job, target)
 
+    async def take(self, target: runner.Target) -> connections.Master:
+        """A first use's one login (Connections.take): ok where it ran and took the key, else said, why not."""
+        return await self.connections.take(self.run.job, target)
+
     async def ensure(self, target: runner.Target) -> connections.Master | None:
         """target's master made sure of before anything rides it (Connections.ensure), never for a first use: once its
         key is filed. None where it takes no shared connection; a Master, its `ok` false and `said` why, where none
