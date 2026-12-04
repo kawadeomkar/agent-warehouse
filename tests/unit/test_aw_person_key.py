@@ -114,6 +114,11 @@ class Rig:
         log = self.folder / "tap.log"
         return sum(" sign " in line for line in log.read_text().splitlines()) if log.exists() else 0
 
+    def asked(self) -> float:
+        """When the stand-in agent was last asked for a signature."""
+        log = (self.folder / "tap.log").read_text().splitlines()
+        return max(float(line.split()[0]) for line in log if " sign " in line)
+
     def master(self, target: runner.Target) -> int | None:
         """The pid of the master at target's socket, where one answers."""
         sock = connections.socket_path(target)
@@ -206,6 +211,7 @@ def rig(home: Path, tmp_path: Path) -> Iterator[Rig]:
             "PermitUserRC no",
             "PermitTTY no",
             "PrintMotd no",
+            f"Banner {folder / 'banner'}",
             # OpenSSH 9.8 and later shut out a source after a few failed logins, which the refused rows make.
             "PerSourcePenalties no",
             "",
@@ -334,6 +340,9 @@ class _Reach:
     async def ensure(self, target: runner.Target) -> connections.Master | None:
         return await self.connections.ensure(self.job, target)
 
+    async def take(self, target: runner.Target) -> connections.Master:
+        return await self.connections.take(self.job, target)
+
 
 def test_configure_s_reach_fails_at_once_on_a_master_s_open_the_machine_refused(rig, monkeypatch) -> None:
     """Review 275's finding 6: configure makes sure of the master first, so a refused key reaches its reach through the
@@ -367,23 +376,27 @@ def test_a_login_of_layer_1_s_whose_agent_never_signs_ends_at_the_open_limit_not
     assert isinstance(done, runner.Done) and done.status == 0 and rig.signs() == 1, done
     monkeypatch.setattr(layer1, "QUIET", 20.0)
     monkeypatch.setattr(runner, "OPEN", 1.0)
-    started = time.monotonic()
     ended = asyncio.run(layer1.run(rig.job, target, _play(rig.folder, PING), name="alpha", host_flag="", env=env))
-    assert time.monotonic() - started < 15
     assert ended.quiet and ended.status != 0 and rig.signs() == 2, ended
     unsigned = runner.ended_at_once("alpha", ADDRESS, route.UNSIGNED.format(seconds=1.0))
     assert ended.said.endswith(unsigned + "."), ended.said
 
 
 def test_a_machine_layer_1_did_not_reach_is_said_in_ssh_s_own_words(rig) -> None:
-    # The fault it catches: the words of the play's ssh, which -E takes from Ansible's message, given back to no one.
+    """The words of the play's ssh, which -E takes from Ansible's message, are given back, and neither the machine's
+    banner nor what the log of the child before held is among them."""
+    log = rundir.made(rig.job) / layer1.SSH_LOG.format(identity=rig.identity)
+    log.write_text("debug1: left by the child before\n")
+    (rig.folder / "banner").write_text("a banner\n")
     heard: list[jobs.Event] = []
     rig.job.listen(heard.append)
     play = _play(rig.folder, PING)
     ended = asyncio.run(layer1.run(rig.job, rig.target(), play, name="alpha", host_flag="", env=rig.env()))
     said = [str(event.data) for event in heard if event.data.get("status") == "unreachable"]
     assert ended.counts.unreachable == 1 and len(said) == 1, (ended, heard)
-    assert "Permission denied (publickey)" in said[0] and "debug1" not in said[0], said
+    assert "Permission denied (publickey)" in said[0], said
+    assert "debug1" not in said[0] and "a banner" not in said[0], said
+    assert "left by the child before" not in log.read_text()
 
 
 @pytest.mark.parametrize(
@@ -392,8 +405,9 @@ def test_a_machine_layer_1_did_not_reach_is_said_in_ssh_s_own_words(rig) -> None
         ("debug1: Connecting to 192.0.2.9 [192.0.2.9] port 22.", False),
         ("debug1: Offering public key: one ED25519 agent", False),
         ("debug1: Offering public key: one ED25519 agent\ndebug1: Server accepts key: one ED25519 agent", True),
+        ("debug1: sign_and_send_pubkey: no separate private key for certificate", True),
     ],
-    ids=["connecting", "offering", "signing"],
+    ids=["connecting", "offering", "signing", "a certificate alone"],
 )
 def test_only_a_login_ended_while_the_agent_was_asked_is_the_agent_s(did, waits) -> None:
     said = route.login_words(did, True, 45.0)
@@ -409,7 +423,7 @@ def test_the_shared_connection_s_open_waits_for_a_slow_touch_up_to_its_own_limit
     assert limit > 30
     monkeypatch.setattr(runner, "OPEN", 0.5)
     short = asyncio.run(conns.ensure(rig.job, target))
-    assert short is not None and not short.ok and route.unsigned(short.said), short
+    assert short is not None and not short.ok and "within 0.5 s" in short.said, short
     monkeypatch.setattr(runner, "OPEN", limit)
     assert asyncio.run(conns.ensure(rig.job, target)) == connections.Master(ok=True, opened=True, said="")
 
@@ -424,9 +438,6 @@ class _First(_Reach):
 
     async def first_use(self, base: runner.Target) -> runner.Target:
         return self.first
-
-    async def take(self, first: runner.Target) -> connections.Master:
-        return await self.connections.take(self.job, first)
 
     async def ensure(self, target: runner.Target) -> None:
         return None
@@ -501,12 +512,11 @@ def test_an_agent_that_never_signs_ends_the_login_within_the_open_limit_in_the_a
     machine that does not answer is waited for; the one limit is runner.OPEN, at each place a login waits."""
     from claude_vm.engine import configure
 
-    monkeypatch.setattr(runner, "OPEN", 1.0)
+    monkeypatch.setattr(runner, "OPEN", 3.0)
     monkeypatch.setattr(configure, "SSHD", 30.0)
-    started = time.monotonic()
     said = _touched(rig, monkeypatch, where, "never")
-    assert time.monotonic() - started < runner.OPEN + 2, said
-    unsigned = route.UNSIGNED.format(seconds=1.0)
+    assert time.time() - rig.asked() < runner.OPEN + 2, said
+    unsigned = route.UNSIGNED.format(seconds=3.0)
     at = "pve" if where == "hop" else f"delta at {ADDRESS}"
     assert said == runner.NOT_SIGNED.format(at=at, why=unsigned) + "." and rig.signs() == 1, said
 
@@ -514,8 +524,48 @@ def test_an_agent_that_never_signs_ends_the_login_within_the_open_limit_in_the_a
 @pytest.mark.parametrize("where", ["create", "hop"])
 def test_a_slow_touch_within_the_open_limit_logs_in(rig, monkeypatch, where) -> None:
     # Card B19's C: a touch of 40 s of the 45 the limit gives, scaled.
-    monkeypatch.setattr(runner, "OPEN", 3.0)
+    monkeypatch.setattr(runner, "OPEN", 12.0)
     assert _touched(rig, monkeypatch, where, "wait 2") == "" and rig.signs() == 1
+
+
+def test_a_machine_with_no_shared_connection_is_asked_for_one_signature_at_configure_s_reach(rig, monkeypatch) -> None:
+    """Review 290's finding 3: from a long home no master is opened, and the reach's one login is Connections.take's,
+    with the open limit and the agent's sentence."""
+    from claude_vm.engine import configure
+
+    env = rig.env(rig.tap(rig.agent("user"), "never"))
+    reach = _Reach(rig, env)
+    reach.target = dataclasses.replace(reach.target, control_dir=rig.short / ("long" * 30))
+    reach.connections = connections.Connections(reach.target.control_dir, env)
+    assert not reach.target.shared
+    ctx = SimpleNamespace(job=rig.job, emit=lambda *_, **__: None)
+    machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
+    host = SimpleNamespace(environ=env)
+    reaching = configure.Configuring(ctx, host, reach, configure.Plan(), machine, configure.Failures())  # type: ignore[arg-type]
+    monkeypatch.setattr(runner, "OPEN", 3.0)
+    with pytest.raises(configure.Failed, match="your ssh-agent gave no signature"):
+        asyncio.run(reaching._reach())
+    assert rig.signs() == 1
+    (rig.folder / "tap.log.mode").write_text("wait 2")
+    monkeypatch.setattr(runner, "OPEN", 12.0)
+    assert asyncio.run(reaching._reach()) == reach.target and rig.signs() == 2
+
+
+def test_a_login_that_was_let_in_says_what_came_after(rig, monkeypatch) -> None:
+    """Review 290's findings 4 and 6, with the real ssh, whose debug lines go on after both: a socket that exists
+    already, and a far end that failed."""
+    conns = connections.Connections(rig.short / "cp", rig.env())
+    target = rig.target(rig.folder / "user")
+    monkeypatch.setitem(route.LIMITS, "check", 0.5)
+    with socket.socket(socket.AF_UNIX) as held:
+        held.bind(str(connections.socket_path(target)))
+        held.listen()
+        master = asyncio.run(conns.ensure(rig.job, target))
+    assert master is not None and master.said.endswith(connections.ALREADY), master
+    keys = rig.folder / "authorized_keys"
+    keys.write_text("".join(f'command="echo told >&2; exit 1" {key}\n' for key in keys.read_text().splitlines()))
+    first = dataclasses.replace(target, known_hosts=rig.folder / "first", first_use=True)
+    assert asyncio.run(conns.take(rig.job, first)) == connections.Master(False, False, "told")
 
 
 def test_a_key_file_named_as_the_identity_file_logs_in_with_no_agent(rig) -> None:

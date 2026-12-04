@@ -764,9 +764,13 @@ def hop_stop(
 # §16.6
 SIGNS = "DEBUG1"
 _DEBUG = "debug1: "
-_SIGNING = tuple(
-    _DEBUG + words for words in ("Server accepts key", "Next authentication method: publickey", "get_agent_identities")
+_SIGNING = (
+    f"{_DEBUG}Next authentication method: publickey",
+    f"{_DEBUG}get_agent_identities",
+    f"{_DEBUG}Server accepts key",
+    f"{_DEBUG}sign_and_send_pubkey",
 )
+_COUNTED = (_DEBUG, "Authenticated to ", "Transferred: ", "Bytes per second: ")
 UNSIGNED = "your ssh-agent gave no signature for its key within {seconds:g} s"
 _UNSIGNED = re.compile(re.escape(UNSIGNED).replace(re.escape("{seconds:g}"), r"[0-9.e+]+"))
 
@@ -778,13 +782,19 @@ def signing(said: str) -> bool:
 
 
 def login_words(said: str, killed: bool, seconds: float) -> str:
-    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, else ssh's own words, after
-    the last of its debug lines, which leave a machine's banner out."""
+    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, else the words after ssh's
+    last debug line, else those said once it was let in; never a machine's banner, which comes before."""
     if killed and signing(said):
         return UNSIGNED.format(seconds=seconds)
     lines = said.splitlines()
-    last = max((at for at, line in enumerate(lines) if line.startswith(_DEBUG)), default=-1)
-    return "\n".join(lines[last + 1 :]).strip()
+    for mark in (_DEBUG, "Authenticated to "):
+        last = max((at for at, line in enumerate(lines) if line.startswith(mark)), default=None)
+        if last is None and mark != _DEBUG:
+            break
+        after = lines[0 if last is None else last + 1 :]
+        if words := "\n".join(line for line in after if not line.startswith(_COUNTED)).strip():
+            return words
+    return ""
 
 
 def unsigned(said: object) -> bool:

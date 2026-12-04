@@ -356,7 +356,7 @@ class Route:
         return connections.first_use(self.run.job, target)
 
     async def take(self, target: runner.Target) -> connections.Master:
-        """A first use's one login (Connections.take): ok where it ran and took the key, else said, why not."""
+        """The one login of a first use, or of a machine ensure answered None for (Connections.take)."""
         return await self.connections.take(self.run.job, target)
 
     async def ensure(self, target: runner.Target) -> connections.Master | None:

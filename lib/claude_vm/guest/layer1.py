@@ -196,8 +196,8 @@ CHILD_MARKER = "AGENT_WAREHOUSE_LAYER1"
 ENDS = 20
 QUIET = 3600.0
 QUIET_SAID = (
-    "{name}: layer 1 heard nothing of its play for {seconds:g} s, so its child was ended: a login waiting on your"
-    " ssh-agent for a touch or a confirmation nobody gave waits that long, as does a task that hangs on the machine."
+    "{name}: layer 1 heard nothing of its play for {seconds:g} s, so its child was ended, as a task that hangs on the"
+    " machine is."
 )
 SSH_LOG = "layer1-ssh-{identity}.log"
 LOOK = 0.5

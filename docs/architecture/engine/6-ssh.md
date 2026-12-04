@@ -331,10 +331,11 @@ target)` makes sure of a machine's master before anything rides it, and refuses 
 check`; where nothing answers, a socket file nothing listens at removed (never one whose check ran out its time), and
 the master opened once, the runner's options with `ControlMaster=yes` and `ControlPersist` in place of
 `ControlMaster=no`, `LogLevel` at `route.SIGNS`, and `-N`, ended where `ssh` says the socket exists already, else at
-`runner.OPEN` (45 s: past `ssh`'s own 30 s to connect, since the open is the run's one login to the machine and
-may wait on the person's agent for a touch or a confirmation); then checked once more. `take(job, target)` is a first
-use's one login, `true` run on a connection of its own at `route.SIGNS` within `OPEN`, a `Master` whose `said` says why
-it failed; it opens no master. Each answers a
+`runner.OPEN` (45 s: past `ssh`'s own 30 s to connect, since the open is the run's one login to the machine and may wait
+on the person's agent for a touch or a confirmation); then checked once more. `take(job, target)` is the one login of a
+first use, and of a machine that takes no shared connection at configure's reach: `true` run on a connection of its own
+at `route.SIGNS` within `OPEN`, a `Master` whose `said` says why it failed; it opens no master.
+Each answers a
 `Master(ok, opened, said)`, `ok` where a master answers at the socket, or `None` where no master is used, and none is
 made sure of: a machine that takes no shared connection, and the hop where the route is direct. Never for a first use:
 a master opened before the key is filed would carry later runs with no key checked. `first_use(job, target)`

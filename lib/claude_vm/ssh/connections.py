@@ -572,11 +572,11 @@ class Connections:
         return Master(False, False, said)
 
     async def take(self, job: Job, target: runner.Target) -> Master:
-        """A first use's one login, on a connection of its own, `true` run there within runner.OPEN: ok where it ran,
-        else said, why not. No master is opened (opened false)."""
+        """The one login of a first use, or of a machine that takes no shared connection (ensure's None): `true` run on
+        a connection of its own within runner.OPEN; ok where it ran, else said, why not. No master is opened."""
         self._own(target)
-        if not target.first_use:
-            raise runner.Refused("a key is taken by a first use's Target (first_use)")
+        if target.shared and not target.first_use:
+            raise runner.Refused("a machine that takes a shared connection logs in by its master's open (ensure)")
         command = shlex.join(runner.bounded(["true"], runner.OPEN))
         place = ["-l", target.account, "-p", str(target.port), "--", target.address]
         ended = await self._child(job, [target.ssh, *_signs(runner.options(target)), *place, command], runner.OPEN)

@@ -705,13 +705,13 @@ class Run:
         held = routes.hop_held(hop, "yes", preexec_fn=proc.unheld)
         if held["ok"]:
             return True
-        wanted = _unfiled(held["said"])
+        wanted = _unfiled(held["said"]) if hop.get("pinned") else ""
         self.settings.update(
-            hop_said=f"no SSH host key of {hop['label']}, the VMs' hop, is filed under {wanted}, the address ssh dials"
+            hop_said=f"no SSH host key is filed under {wanted}, where ssh looks for the VMs' hop's, {hop['label']}"
             if wanted
             else f"ssh could not log in to {hop['label']}, the VMs' hop: {routes.ssh_said(held['said'], 80)}",
-            hop_hint=f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint: status"
-            " files none"
+            hop_hint=f"{routes.hop_login_line(hop)} by hand files it, once you have checked its fingerprint, as does"
+            " any run that configures: status files none"
             if wanted
             else _login_hint(hop, held["said"]),
         )
