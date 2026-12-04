@@ -182,17 +182,23 @@ named `<label>-build-<key>`, its notes one line naming
 the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; every reader of the pool leaves it out (16.5's `image_vm`) from its first record to its golden's, and in the moments
 before and after, when one may name it, still no command reaches it, since the fleet gives an address only to a VM it owns; its first write is the build's record
 (`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
-golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
+golden's size, its start and its address from its guest agent, held against the address every other running member reports
+(`fleet.address`): one a sibling reports too is refused before any login. `bake` runs `guest/image.py`'s build steps and its
 generalise play on it over the run's route, each event
 that names it the run's own, of no machine (`Job.apart`), so that the deploy's summary counts its own VMs. Its host key
 is taken as a new VM's is (`create.let_in`), but into the run's scratch file alone, where every later connection checks it strictly: it is
 never filed in the product's known-hosts file. Then its shared connection is made sure of, which every step rides: the scrub
-deletes the keys a new login would need, so a machine that takes none (a long home) is not baked. It is ended with the bake, however
+deletes the keys a new login would need, so a machine that takes none is not baked; a home so long that none can is
+told before the clone (`Route.shares`). **Nothing is done to a machine that is not the build VM**: the address is what a
+guest says, and the scrub deletes a person's logins and keys. So the first command on that connection, which every later
+step rides, reads the machine's own SMBIOS UUID as root (`/sys/class/dmi/id/product_uuid`) and holds it to the one Proxmox's
+configuration gives the build VM (`_proved`); another, or one that cannot be read, ends the bake there, and the build VM
+is deleted. The connection is ended with the bake, however
 that ends (`let_go`, 16.6); then it is shut down,
 what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
 read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
-and says so (a second Ctrl-C, which cuts that deletion, names the build VM it may have left), a running one stopped first (its stop followed for 2 minutes, sent once more where the file lock refused
+and says so (a build that is cancelled names its build VM before that deletion begins, since the run may end before it does), a running one stopped first (its stop followed for 2 minutes, sent once more where the file lock refused
 it) and owned again from a read after the stop, since Proxmox refuses to delete a running VM. A stale build VM that
 runs is stopped the same way on its way to its deletion, as today's `golden_collect` stops it, through its `aged`
 `Owned` (16.5), the one image's that may be stopped, the stop holding the digest its age was judged on, then judged

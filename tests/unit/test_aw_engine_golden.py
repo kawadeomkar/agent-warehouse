@@ -22,6 +22,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -29,7 +30,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from aw_machine import machine, target
+from aw_machine import filed, interfaces, machine, ssh_stand_in, target
 from harness import ENGINE_POOL, REPO, _pve, _pve_requests, engine_grant, engine_token, fake_fleet
 from pki import proxmox_pki
 from test_aw_deploy import Links, _ended
@@ -941,12 +942,114 @@ def test_no_golden_is_built_for_a_vm_whose_configure_failed_or_where_the_goldens
 OPEN = connections.Master(True, True, "")
 
 
+class _Route:
+    """The run's route to a build VM reached as the stand-in machine at build: a master that opened or did not, and each
+    Target let go."""
+
+    def __init__(self, build: runner.Target, master: connections.Master | None = OPEN) -> None:
+        self.build, self.master = build, master
+        self.gone: list[runner.Target] = []
+
+    def shares(self, account):
+        return True
+
+    async def targets(self, found):
+        return [self.build]
+
+    async def first_use(self, reached):
+        return reached
+
+    async def take(self, first):
+        return OPEN
+
+    def checked(self, first):
+        return first
+
+    async def ensure(self, reached):
+        return self.master
+
+    async def let_go(self, reached):
+        self.gone.append(reached)
+
+
+@contextlib.contextmanager
+def _job(where):
+    job = jobs.create(paths.jobs_dir(where), "deploy", "deploy alpha", "pve", [], {"kind": "terminal"}, True)
+    rundir.make(job)
+    try:
+        yield job
+    finally:
+        rundir.remove(job)
+        jobs.drop(job)
+
+
+@pytest.mark.parametrize("shown", ["another's", "unreadable"])
+def test_a_machine_that_is_not_the_build_vm_has_nothing_done_to_it(
+    shown, lab, where, tmp_path, monkeypatch, engine_guard
+) -> None:
+    """Review 293, 1: the real bake, at an address where a person's machine answers: its UUID is asked, by its own
+    stand-in sudo, and nothing else, and the build VM is deleted."""
+    root, stepped = tmp_path / "machines", []
+    theirs = machine(root, "theirs", login=True)
+    filed(theirs)
+    engine_guard.first_on_path(ssh_stand_in(root, [theirs]))
+    if shown == "another's":
+        (tmp_path / "product_uuid").write_text(theirs.uuid + "\n")
+    monkeypatch.setattr(golden, "PRODUCT_UUID", str(tmp_path / "product_uuid"))
+    monkeypatch.setattr(golden, "SUDO", "sudo")
+
+    async def steps(*given):
+        stepped.append(given)
+
+    monkeypatch.setattr(golden, "_steps", steps)
+    before = sorted(path.relative_to(theirs.home) for path in theirs.home.rglob("*"))
+    lab.host.environ = dict(os.environ)
+    want = golden.wanted([_select(lab)])
+    assert want is not None and before
+    with _job(where) as job:
+        run, route = _Run(), _Route(target(theirs))
+        run.job = job
+        built = asyncio.run(golden.build(run, lab.host, route, want, at=lambda: NOW))  # type: ignore[arg-type]
+    assert stepped == [] and built.made is None and golden.ANOTHER in built.said[0], built.said
+    assert theirs.address not in str(built.said) and "is deleted" in built.said[1]
+    assert lab.named(PREFIX, BUILD_PREFIX) == [] and route.gone == [target(theirs)]
+    assert len(theirs.calls()) == len(theirs.sudo_calls()) == 1 and "product_uuid" in str(theirs.calls())
+    assert sorted(path.relative_to(theirs.home) for path in theirs.home.rglob("*")) == before
+
+
+def test_a_build_vm_that_reports_a_running_vm_s_address_is_never_reached(lab, monkeypatch) -> None:
+    """Review 293, 1: alpha's, held against it before any login."""
+    start, reached, alpha = Proxmox.start, [], "192.0.2.60"
+
+    def started(client, owned, *given):
+        mac = proxmox.net_mac(lab.config(owned.vmid)["net0"])
+        _pve(lab.base, "PUT", "fake/agent-answer", vmid=owned.vmid, result=json.dumps(interfaces(mac, alpha)))
+        return start(client, owned, *given)
+
+    async def bake():
+        reached.append(alpha)
+
+    theirs = engine_record.Record(kind="vm", uuid=proxmox.smbios_uuid(lab.config(9010)), stage="finished")
+    _pve(lab.base, "PUT", "nodes/pve/qemu/9010/config", description=block.render("", theirs.fields()))
+    monkeypatch.setattr(Proxmox, "start", started)
+    built = _build(lab, monkeypatch, _select(lab), bake)
+    assert reached == [] and "report one address" in built.said[0] and ".." not in built.said[0], built.said
+    assert lab.named(PREFIX, BUILD_PREFIX) == []
+
+
+def test_a_computer_whose_build_vm_could_take_no_shared_connection_clones_none(lab) -> None:
+    want, route = golden.wanted([_select(lab)]), SimpleNamespace(shares=lambda account: False)
+    assert want is not None
+    built = asyncio.run(golden.build(_Run(), lab.host, route, want, at=lambda: NOW))  # type: ignore[arg-type]
+    assert golden.UNSHARED in built.said[0] and lab.writes() == []
+
+
 @pytest.mark.parametrize(
     ("master", "unreachable", "why"),
     [
         (OPEN, 0, "Scrub: a login is left"),
         (OPEN, 1, "its system layer did not run whole: the build VM stopped answering"),
-        (None, 0, "it takes no shared connection"),
+        (None, 0, "can take no shared connection"),
         (connections.Master(False, False, "no answer within 45 s"), 0, "could not be reached: no answer within 45 s"),
     ],
 )
@@ -971,26 +1074,11 @@ def test_a_bake_s_events_are_the_run_s_and_add_no_machine_to_the_deploy_s_summar
         async def apply(self, ctx, state):
             return True
 
-    class Route:
-        async def targets(self, found):
-            return [build]
+    async def proved(*given):
+        pass
 
-        async def first_use(self, reached):
-            return reached
-
-        async def take(self, first):
-            return OPEN
-
-        def checked(self, first):
-            return first
-
-        async def ensure(self, reached):
-            return master
-
-        async def let_go(self, reached):
-            let_go.append(reached)
-
-    let_go: list[runner.Target] = []
+    route = _Route(build, master)
+    monkeypatch.setattr(golden, "_proved", proved)
 
     async def played(job, at, play, variables_file=None, *, name, **more):
         scrubs = play == image.GENERALIZE
@@ -1011,16 +1099,17 @@ def test_a_bake_s_events_are_the_run_s_and_add_no_machine_to_the_deploy_s_summar
         job.emit("stage", "agent-warehouse-00000000-0000-4000-8000-00000000000a", "provision", name="alpha")
         job.emit("stage", None, deploy.GOLDEN)
         with pytest.raises(golden.Failed, match=why):
-            asyncio.run(golden.bake(ctx, host, Route(), vm, DIGEST))  # type: ignore[arg-type]
+            asyncio.run(golden.bake(ctx, host, route, vm, DIGEST))  # type: ignore[arg-type]
     finally:
         rundir.remove(job)
         jobs.drop(job)
     assert [seen.name(each) for each in seen.machines] == ["alpha"] and not seen.failures
-    assert let_go == [build]
+    assert route.gone == [build]
 
 
 def test_a_build_cut_again_as_its_vm_is_deleted_names_the_vm_it_may_have_left(lab, monkeypatch) -> None:
-    """Experiment 64, case 3: the second of two Ctrl-Cs cancels the deletion the first began."""
+    """Experiment 64, case 3: the second of two Ctrl-Cs cancels the deletion the first began; the build's own failure is
+    still said."""
 
     async def cut(building):
         task = asyncio.current_task()
@@ -1034,7 +1123,36 @@ def test_a_build_cut_again_as_its_vm_is_deleted_names_the_vm_it_may_have_left(la
     monkeypatch.setattr(golden._Building, "_discard", cut)
     built = _build(lab, monkeypatch, _select(lab), failing)
     [left] = lab.named(BUILD_PREFIX)
-    assert built.said == (golden.STOPPED, f"Its build VM, {left['name']}, may be left.")
+    failed, named = built.said
+    assert "its system layer did not run whole" in failed and named == golden.LEFT.format(name=left["name"])
+
+
+def test_a_cancelled_build_names_its_vm_before_the_deletion_it_may_not_end(lab, monkeypatch) -> None:
+    """Review 293, 3: the run waits a few seconds for the deletion, and then ends."""
+    said: list[str] = []
+
+    async def discard(building):
+        said.extend(text for kind, _, text, _ in building.ctx.events if kind == "report")
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(golden._Building, "_discard", discard)
+    _, run, _ = _deploy(lab, monkeypatch, "alpha-two", _stopped)
+    [left] = lab.named(BUILD_PREFIX)
+    assert said[-1:] == [golden.CUT.format(name=left["name"])], run.events
+    assert [text for kind, _, text, _ in run.events if kind == "report"][-1] == golden.STOPPED
+
+
+def test_a_deploy_stopped_by_a_signal_collects_no_image(lab, monkeypatch) -> None:
+    """Review 293, 2: a SIGTERM, a SIGHUP and a run's limit set the run's stop, never its Ctrl-C."""
+    collected: list[object] = []
+
+    def stopped(run) -> None:
+        run.stopping.set()
+        raise golden.Failed("its system layer did not run whole")
+
+    monkeypatch.setattr(golden, "collect", collected.append)
+    _, run, _ = _deploy(lab, monkeypatch, "alpha-two", stopped)
+    assert collected == [], run.events
 
 
 def _fails(run) -> None:
