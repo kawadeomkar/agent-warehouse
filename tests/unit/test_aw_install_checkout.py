@@ -12,8 +12,8 @@ that says it is below 3.13, given as PYTHON or found as python3, is refused by i
 install's sentence; one that says 3.13 goes on; tools/aw
 refuses a real interpreter below the floor before it imports anything of the checkout's. install writes the bytecode
 (X69's finding 2): uv is given UV_COMPILE_BYTECODE, and every module of the checkout's lib/claude_vm has a current .pyc
-after it; tools/bytecode.py names a module that does not compile in one line, and the launcher's step fails on it before
-the hook. The launcher's two fixes of
+after it; tools/bytecode.py names a module that does not compile in one line, and the launcher's step fails on it once
+the hook is in place. The launcher's two fixes of
 review/code/H20.md: a relative XDG_DATA_HOME names the checkout's environment, never the working folder's; and a copy of
 the launcher outside its checkout says so in one sentence.
 """
@@ -759,6 +759,10 @@ def test_bytecode_compiles_every_module_under_its_folder_to_what_an_import_reads
         (folder / name).write_text(f"NAME = {name!r}\n")
     assert load_module(REPO / "tools" / "bytecode.py", register=False).failed(folder) is None
     assert uncompiled(folder) == []
+    (folder / "a.py").write_text("NAME = 'another, of another size'\n")
+    assert uncompiled(folder) == ["a.py"]
+    assert load_module(REPO / "tools" / "bytecode.py", register=False).failed(folder) is None
+    assert uncompiled(folder) == []
 
 
 # A module that does not compile, beside tools/bytecode.py's other road: a .pyc it cannot write (OSError).
@@ -785,7 +789,7 @@ def test_bytecode_names_the_first_module_that_does_not_compile_in_one_line(tmp_p
     assert "\n" not in line
 
 
-def test_install_env_fails_naming_a_module_that_does_not_compile_before_the_hook(home, tmp_path) -> None:
+def test_install_env_fails_naming_a_module_that_does_not_compile_once_the_hook_is_in_place(home, tmp_path) -> None:
     checkout = _checkout(tmp_path, "broken", program="stand-in")
     (checkout / "lib" / "claude_vm").mkdir(parents=True)
     broken = checkout / "lib" / "claude_vm" / "broken.py"
@@ -795,4 +799,4 @@ def test_install_env_fails_naming_a_module_that_does_not_compile_before_the_hook
     assert result.returncode == 1, result.stderr
     named = f"error: lib/claude_vm/broken.py does not compile: {compile_error(broken)}"
     assert result.stderr.splitlines() == ["uv stand-in says on stderr: sync", named]
-    assert len(_uv_runs(tmp_path)) == 1 and not (checkout / ".git" / "hooks" / "pre-commit").exists()
+    assert len(_uv_runs(tmp_path)) == 1 and os.access(checkout / ".git" / "hooks" / "pre-commit", os.X_OK)
