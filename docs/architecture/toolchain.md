@@ -3,7 +3,8 @@
 Everything is pinned in `pyproject.toml`, locked with every package it pulls in (version and hash) in
 `uv.lock`, and lives in the project's environment, which `tools/env-run` decides: a virtualenv of yours when
 you bring one (`PYTHON=`, or `python3` as the shell finds it in the checkout when that is a virtualenv), and
-otherwise the checkout's own. `just install` runs `uv sync --locked`, which refuses a lock that no longer
+otherwise the checkout's own. The launcher `aw` tells the same answer itself for an activated virtualenv, starting no
+Python for it ([16.3](engine/3-cli.md#163-cli--the-aw-program)). `just install` runs `uv sync --locked`, which refuses a lock that no longer
 matches `pyproject.toml`: into one of yours `--inexact`, with Python downloads off, so the versions the lock
 pins go in and nothing else of the environment is removed; into the checkout's own, which the first run
 makes, `--managed-python --python 3.14` (`managed_python`, which the launcher `aw` and CI's setup action name too,

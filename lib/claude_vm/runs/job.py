@@ -51,7 +51,6 @@ import fcntl
 import json
 import os
 import re
-import secrets
 import shutil
 import stat
 import time
@@ -186,6 +185,8 @@ def _word(value: object) -> bool:
 def stand_in() -> str:
     """A new stand-in key, for a machine a run is about to make: the key its events name until a `join` event joins it
     to the identity its clone gives it. Its first event carries the name a person chose (`name=`)."""
+    import secrets
+
     return f"making:{secrets.token_hex(8)}"
 
 
@@ -637,6 +638,8 @@ def create(
     name a person chose for each of machines, by its identity, which the record's `names` keeps beside the joins', so
     that `logs` and an agent say a machine by its name; a name for no machine given is refused. Every value is checked
     before anything is made."""
+    import secrets
+
     from claude_vm.fleet import files, paths
 
     if not isinstance(verb, str) or not verb:
