@@ -35,7 +35,7 @@ from string import Formatter
 
 import harness
 import pytest
-from aw_kit import aw_at_a_terminal, on_path, run_aw, run_launcher
+from aw_kit import aw_at_a_terminal, ctrl_c_as_the_read_begins, on_path, run_aw, run_launcher
 from harness import REPO, repo_files, repo_texts
 
 from claude_vm.cli import before, dispatch, habits, parse
@@ -561,6 +561,16 @@ def _refused(*words: str) -> str:
     with pytest.raises(parse.Refused) as refused:
         _values(*words)
     return refused.value.sentence
+
+
+def test_a_ctrl_c_due_as_the_typed_answer_s_read_begins_ends_it_at_once() -> None:
+    """Review 247's medium: deploy's question where no menu is drawn was read by readline, so a Ctrl-C whose handler was
+    due as the read began waited for an Enter. It is read by tui/typed.py's read, and raises at once."""
+    reading = parse.read(["deploy", "alpha", "configure"])
+    verb = VERBS[reading.verb]
+    values, _ = habits.names(verb, reading.values)
+    asked = ctrl_c_as_the_read_begins(lambda stdin: habits.stage(verb, values, stdin, io.StringIO(), {}))
+    assert asked == (KeyboardInterrupt, False)
 
 
 def test_the_question_names_each_answer_s_command_line_as_the_printer_writes_it() -> None:

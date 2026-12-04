@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 JOBS = "jobs"
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
+CODE = "AGENT_WAREHOUSE_MCP_CODE"
 RUNNING = ("running", "cancelling")
 SUCCEEDED = "succeeded"
 POLL = 0.5
@@ -40,6 +41,11 @@ CANCEL_FOLLOWED = 45
 RUN_TOOLS = ("deploy", "login", "code", "install", "init")
 GATED_TOOLS = ("install", "init", "destroy", "settings_set")
 BUSY = "A run whose machines another run holds is refused at once, naming that run, which jobs lists."
+FOREIGN = (
+    "This server did not start this run, so it was not handed the code: only the agents' server that started a run is."
+    " The wait ends when the code expires; the user ends the run sooner at a terminal, {cancel}, and a login once it"
+    " has ended gives a fresh code."
+)
 CAP = "agents_vm_cap"
 CAP_LINE = Line("settings", {"name": CAP, "value": PLACEHOLDER})
 DESCRIBED = {
@@ -100,6 +106,45 @@ def logged(record: jobs.Record, since: int, ended: bool = False) -> tuple[str, i
     whole = data if ended or (not cut and len(data) >= MOST) else data[:cut]
     text = whole.decode("utf-8", "replace")
     return text if text.endswith("\n") or not text else text + "\n", since + len(whole)
+
+
+def handed_over(server: Any, job: jobs.Job, waiting: dict[str, object]) -> str:
+    """The line with a sign-in's code job's run wrote for waiting on the descriptor this server handed it, where waiting
+    says it was handed one: the newest, a run's waits coming one at a time; every line read once, an older one's wait
+    over. The descriptor closed once the run has closed its end."""
+    descriptor = server.backend.handed.get(job.id)
+    said = b""
+    while descriptor is not None:
+        try:
+            chunk = os.read(descriptor, MOST)
+        except BlockingIOError:
+            break
+        if not chunk:
+            dropped(server, job.id)
+            break
+        said += chunk
+    lines = [line.strip() for line in said.decode("utf-8", "replace").splitlines() if line.strip()]
+    return lines[-1] if lines and waiting.get("handed") is True else ""
+
+
+def dropped(server: Any, job_id: str) -> None:
+    """The descriptor this server handed job_id's run closed, whatever it still holds left unread."""
+    descriptor = server.backend.handed.pop(job_id, None)
+    if descriptor is not None:
+        os.close(descriptor)
+
+
+def swept(server: Any) -> None:
+    """The descriptor this server handed each run that, as its job's state says, runs no more, closed (dropped); one
+    whose state cannot be read is kept."""
+    for job_id in list(server.backend.handed):
+        try:
+            job = jobs.find(jobs_dir(server), job_id)
+            state = None if job is None else jobs.state(job)
+        except OSError:
+            continue
+        if state not in RUNNING:
+            dropped(server, job_id)
 
 
 def named(record: jobs.Record, key: object) -> str:
@@ -236,9 +281,9 @@ def branch_refusal(server: Any) -> str:
     )
 
 
-def _child(server: Any, argv: list[str], env: dict[str, str], out: int) -> Any:
+def _child(server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_fds: tuple[int, ...] = ()) -> Any:
     """argv started as one of the server's children: in a session of its own, standard input /dev/null, the signals
-    at their defaults, its standard output and error out."""
+    at their defaults, its standard output and error out, and pass_fds, where given, at their numbers."""
     import subprocess
 
     from claude_vm.mcp.jobs import default_signals
@@ -252,6 +297,7 @@ def _child(server: Any, argv: list[str], env: dict[str, str], out: int) -> Any:
         stderr=out,
         start_new_session=True,
         preexec_fn=default_signals,
+        pass_fds=pass_fds,
     )
 
 
@@ -284,15 +330,34 @@ async def asked(server: Any, argv: list[str]) -> tuple[int, str, str]:
 
 
 async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job:
-    """The job aw <verb> --detach started, once the run holds its locks, its starter this server by its ID. Read in a
-    thread, which reads on past a call that ends: a person's stop meanwhile is the starter's Ctrl-C, which ends a run
-    not yet under way, and aw cancel for one it said; any other end of the call leaves the run."""
+    """The job aw <verb> --detach started, once the run holds its locks, its starter this server by its ID, handed the
+    write end of a pipe whose read end this server keeps for it (handed_over). Read in a thread, which reads on past a
+    call that ends: a person's stop meanwhile is the starter's Ctrl-C, which ends a run not yet under way, and aw cancel
+    for one it said; any other end of the call leaves the run. The descriptors of runs that have ended are closed first
+    (swept)."""
+    swept(server)
+    reading, writing = os.pipe()
+    try:
+        try:
+            job = await _started(server, tool, argv, ctx, pass_fds=(writing,))
+        finally:
+            os.close(writing)
+    except BaseException:
+        os.close(reading)
+        raise
+    os.set_blocking(reading, False)
+    server.backend.handed[job.id] = reading
+    return job
+
+
+async def _started(server: Any, tool: str, argv: list[str], ctx: Any, *, pass_fds: tuple[int, ...]) -> jobs.Job:
     import asyncio
     import subprocess
 
     from mcp.server.mcpserver.exceptions import ToolError
 
-    process = _child(server, argv, {**server.env(), SERVER: server.backend.server_id}, subprocess.PIPE)
+    given = {**server.env(), SERVER: server.backend.server_id, CODE: str(pass_fds[0])}
+    process = _child(server, argv, given, subprocess.PIPE, pass_fds=pass_fds)
     held = threading.Lock()
     kept: dict[str, Any] = {}
 
@@ -349,13 +414,20 @@ def _next_call(job: jobs.Job, since: int) -> str:
     return f'job(id="{job.id}", since={since})'
 
 
-def waits(server: Any, job: jobs.Job, record: jobs.Record, waiting: dict[str, object], since: int) -> str:
-    """A call's result at a wait for the person: what it waits for, and how to follow the run past it."""
+def waits(
+    server: Any, job: jobs.Job, record: jobs.Record, waiting: dict[str, object], since: int, code: str = ""
+) -> str:
+    """A call's result at a wait for the person: what it waits for, the line with a sign-in's code the run handed this
+    server for it (handed_over), or why there is none where the run handed another server its code, and how to follow
+    the run past it."""
+    if not code and waiting.get("handed") is True and not mine(record, server.backend.server_id):
+        code = printer.said(FOREIGN, {"cancel": Line("cancel", {"job": job.id})})
     where = " in the browser" if waiting.get("page") else ""
     machine = named(record, waiting.get("machine"))
     first = f"{_head(server, record)}: waiting for the user{where} ({machine}), job {job.id}"
+    said = "\n".join(part for part in (str(waiting.get("text")), code) if part)
     body = (
-        f"{waiting.get('text')}\n\nThe run goes on. Tell the user now what it waits for, then call "
+        f"{said}\n\nThe run goes on. Tell the user now what it waits for, then call "
         f"{_next_call(job, since)} to follow it to its next wait or its end."
     )
     return text_result(first, body)
@@ -413,11 +485,12 @@ async def follow(
 ) -> str:
     """job followed from byte since of its log, each line it adds sent as progress, to its first wait for the person
     this server has not said, its end, or wait_seconds. A person's stop of the call stops a run this server started;
-    any other end of the call leaves it."""
+    any other end of the call leaves it. The descriptors of runs that have ended are closed first (swept)."""
     import asyncio
 
     from mcp.server.mcpserver.exceptions import ToolError
 
+    swept(server)
     began = last = time.monotonic()
     count, at = 0, since
     lines: list[str] = []
@@ -435,14 +508,16 @@ async def follow(
             if text:
                 continue
             if state is None:
+                dropped(server, job.id)
                 raise ToolError(f"job {job.id} is gone: its folder was removed")
             if state not in RUNNING:
+                dropped(server, job.id)
                 return ended(server, job, record, state, lines, fine)
             waiting = awaited(record)
             seen = server.backend.said_waits
             if waiting is not None and (job.id, waiting.get("since")) not in seen:
                 seen.add((job.id, waiting.get("since")))
-                return waits(server, job, record, waiting, at)
+                return waits(server, job, record, waiting, at, handed_over(server, job, waiting))
             now = time.monotonic()
             if wait_seconds is not None and now - began >= wait_seconds:
                 first = f"{_head(server, record)}: still running, job {job.id}"

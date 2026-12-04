@@ -496,13 +496,24 @@ start `aw <verb> --detach` with the call's words as a child of the server's (sta
 its own, the signals at their defaults, today's allow list), `--attended` as today's server works it out, and one
 variable more, `AGENT_WAREHOUSE_MCP_SERVER`: the server's own ID, sixteen hex digits `Program` makes at the server's
 start, which the run takes out of its environment and writes as its job's starter, `{"kind": "mcp", "server": <id>}`
-(16.8's detached run). No person's command line gives it: `--detach` at a terminal writes `detach`. The starter says the
-job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s `jobs/`: each
-line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait for the person
-that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or `wait_seconds`.
-A wait returns the job's ID and the offset to go on from, `job(id, since)`, past the wait's own line, which the text
-log holds before the record names the wait (16.8's events); the end returns what the log said in the
-call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the call's error. A
+(16.8's detached run). No person's command line gives it: `--detach` at a terminal writes `detach`. The child is also
+handed the write end of a pipe at its number, named in `AGENT_WAREHOUSE_MCP_CODE` (`pass_fds`), whose read end the
+server keeps for that job (`Program.handed`): the one way a GitHub device flow's one-time code leaves the run (card I8,
+16.4's `providers`, 16.8's `handed`) but, under `login_desktop`, the clipboard, never its record, its `waiting`, its
+text log, an event or a command line. The
+starter says the job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s
+`jobs/`: each line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait
+for the person that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or
+`wait_seconds`. A wait returns the job's ID and the offset to go on from, `job(id, since)`, past the wait's own line,
+which the text log holds before the record names the wait (16.8's events), and, where the wait says `handed` (GitHub's
+wait for the code the run wrote on that pipe), the newest line the pipe holds (`handed_over`) beside the wait's text, as
+today's `login` result gives the code, through `visible_text`'s note: a run's sign-ins wait one at a time, each line is
+written before its wait is named, and every line is read once, so an older line, whose wait ended unseen, is dropped and
+never shown at another. Where the run's starter is another server, or this one before a restart, the wait says that
+this server was not handed the code and how the run ends sooner (`FOREIGN`). The end returns what the log said in the
+call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the call's error, and
+the pipe's read end is closed, whatever it holds left unread; each start or follow of a run first closes the read end of
+every run whose job's state says it runs no more (`swept`), so that a run no call followed to its end holds none. A
 person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a run this server started by `aw cancel
 <job>` run as a child and left to end it, and a stop before the job is said is the starter's Ctrl-C; any other end of
 the call leaves the run, which outlives the call and the server. `jobs` is `aw logs`'s list, and `job` follows any job

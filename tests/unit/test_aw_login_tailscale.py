@@ -8,7 +8,9 @@ tailscale_login_auto_start is off, Enter going only where Claude's was signed in
 to ask at; with nobody to answer, nothing started and the state's line left. Against F30's stand-ins, whose tailscale
 is tests/molecule/fake_tailscale.sh, and the fake's notes: `aw login delta --only tailscale` in this process (the
 markers' folder is no setting a process takes) joins a stand-in VM by the fake's page and records the join, the store's
-key never on the provider's Context. The decisions and the record's writes are held with the web login swapped.
+key never on the provider's Context, which is told only whether one is filed. The decisions and the record's writes
+are held with the web login swapped, record.write stood in: a login seen, by the web login or by the state of a named
+run, added to the record by configure's one writer of the join field (card G12c), never clearing a join recorded.
 """
 
 from __future__ import annotations
@@ -28,8 +30,9 @@ from pki import proxmox_pki
 from test_aw_configure import _provisioned
 from test_aw_create import Made, _making, _open
 from test_aw_signin_tailscale import LATE, _calls, _joined, _settings, _ups
+from test_tailscale import NODE
 
-from claude_vm.engine import fleet, login, record, signin_tailscale
+from claude_vm.engine import configure, fleet, login, record, signin_tailscale
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest.layer2 import step, tailscale
 from claude_vm.guest.signin import tailscale as web
@@ -39,7 +42,11 @@ from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
 
 CANARY = "tskey-auth-g12b-canary"
+CLIENT = "tskey-client-g42-canary"
 HELD = "{0}: Tailscale's sign-in was not started, since {1}: aw login {0} --only tailscale starts it."
+RECORD = record.Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="finished", name="delta")
+HOST = SimpleNamespace(client="client")
+SIGNED = {"nodekey": NODE, "state": "Running"}
 
 
 @pytest.fixture
@@ -65,15 +72,33 @@ def quick(monkeypatch, tmp_path) -> None:
 
 
 @pytest.fixture
+def written(monkeypatch) -> SimpleNamespace:
+    """record.write stood in: the record at write time (now, RECORD at first), and what each write's change gave (made,
+    None where nothing would be sent); the client "refusing" refuses."""
+    kept = SimpleNamespace(now=RECORD, made=[])
+
+    def write(client, owned, change):
+        assert owned == "owned", owned
+        if client == "refusing":
+            raise OSError("the notes would pass 8192 characters")
+        kept.made.append(change(kept.now))
+        return kept.made[-1]
+
+    monkeypatch.setattr(record, "write", write)
+    return kept
+
+
+@pytest.fixture
 def stood(tmp_path, engine_guard, quick):
-    """A maker of stand-in machines by name, each signed out of the role's Tailscale, approved at its second read."""
+    """A maker of stand-in machines by name, each signed out of the role's Tailscale, approved at its second read, or
+    in the state given."""
     root = tmp_path / "machines"
     made: list[Machine] = []
     engine_guard.first_on_path(ssh_stand_in(root, made))
 
-    def make(*names: str) -> dict[str, Machine]:
+    def make(*names: str, **state: object) -> dict[str, Machine]:
         for name in names:
-            one = machine(root, name, ts=LATE)
+            one = machine(root, name, **{"ts": LATE, **state})
             filed(one)
             (one.root_home / ".tailscale-fake").symlink_to(one.home / ".tailscale-fake")
             made.append(one)
@@ -111,7 +136,7 @@ def _run(job) -> SimpleNamespace:
 def _target(job, run, made: Machine, vm=None, **over: object) -> login.Target:
     settings = {**_settings(made), "host_flag": "", tailscale.SECRET: Secret(CANARY), **over}
     ctx = step.Context(job, target(made), made.identity, settings, dict(os.environ), run.cancelled, become_exe="sudo")
-    held = vm or SimpleNamespace(name=made.name, vmid=9001, record=None, owned=None)
+    held = vm or SimpleNamespace(name=made.name, vmid=9001, record=None, owned="owned")
     return login.Target(made.name, made.identity, ctx, run, "", held)
 
 
@@ -136,11 +161,11 @@ def _reports(heard, machine: str) -> list[str]:
 
 
 def test_the_web_login_starts_by_itself_where_claude_s_was_answered_or_not_wanted_never_where_it_was_skipped(
-    job, heard, stood
+    job, heard, stood, written
 ) -> None:
     made = stood("typed", "quiet", "skipped")
     run = _run(job)
-    provider = signin_tailscale.Tailscale()
+    provider = signin_tailscale.Tailscale(HOST)
     targets = [_target(job, run, made[name]) for name in made]
     queue = _queue(run, [Claude({"typed": login.SIGNED_IN, "skipped": login.SKIPPED}), provider], targets)
     assert {name: len(_ups(each)) for name, each in made.items()} == {"typed": 1, "quiet": 1, "skipped": 0}
@@ -153,20 +178,24 @@ def test_the_web_login_starts_by_itself_where_claude_s_was_answered_or_not_wante
     assert _next(heard, made["typed"].identity) == "" and queue.raised() == {}
     assert not any("auth-key" in call for each in made.values() for call in _calls(each))
     assert all(tailscale.SECRET not in provider.context(each).settings for each in targets)
+    assert [each.joined for each in written.made] == [("tailscale",)] * 2
 
 
 def test_with_nobody_to_answer_no_web_login_starts_and_the_state_s_line_is_left(job, heard, stood) -> None:
+    """The step says why and what to do: run it at a terminal (card G12c)."""
     made = stood("alpha")["alpha"]
     run = _run(job)
-    queue = _queue(run, [signin_tailscale.Tailscale()], [_target(job, run, made)], answers=False)
+    queue = _queue(run, [signin_tailscale.Tailscale(HOST)], [_target(job, run, made)], answers=False)
     assert _ups(made) == [] and queue.facts[made.identity].ended["tailscale"] == login.SKIPPED
     left = _next(heard, made.identity)
     assert left is not None and "aw login alpha --only tailscale" in left, left
     assert _reports(heard, made.identity) == [left]
+    skipped = [each.data for each in heard if each.kind == "step" and each.data.get("outcome") == "skipped"]
+    assert [each["why"] for each in skipped] == ["nobody to ask: run it at a terminal"] == [login.NOBODY]
 
 
 def test_each_machine_is_decided_by_its_own_facts_and_asked_first_where_auto_start_is_off(
-    job, heard, tmp_path, monkeypatch
+    job, heard, tmp_path, monkeypatch, written
 ) -> None:
     """Rows: name, Claude's end (None: not asked this run), whether the state wants a sign-in, auto start, a terminal,
     the answer typed, and what follows: the web login run, the end, the question asked (here: Enter goes)."""
@@ -183,7 +212,7 @@ def test_each_machine_is_decided_by_its_own_facts_and_asked_first_where_auto_sta
         ("signedin", login.SIGNED_IN, False, True, True, "", None, None, None),
     ]
     run = _run(job)
-    provider = signin_tailscale.Tailscale()
+    provider = signin_tailscale.Tailscale(HOST)
     attended: list[str] = []
     asked: list[tuple[str, str]] = []
     terminal = {"at": 0}
@@ -231,40 +260,49 @@ def test_each_machine_is_decided_by_its_own_facts_and_asked_first_where_auto_sta
     assert _next(heard, "id-waiting") == "waiting: not signed in to Tailscale yet"
 
 
-def test_a_login_seen_is_written_to_the_record_as_configure_writes_it_and_a_write_that_fails_fails_the_machine(
-    job, heard, tmp_path, monkeypatch
+def test_a_login_seen_is_added_to_the_record_by_configure_s_writer_never_clearing_one_and_a_failed_write_fails_it(
+    job, heard, tmp_path, monkeypatch, written
 ) -> None:
+    """Written by configure.record_joined where the record read lacks the join; a join another run recorded is kept:
+    nothing seen writes nothing, and the record at write time is merged with, never replaced by the machine's word (a
+    VPN beside Tailscale a stand-in's, since the record's format names Tailscale alone). _record asserts the run's host
+    and the VM's Owned. A write that fails fails the machine with the line that records it."""
     run = _run(job)
     seen = {"now": True}
-    writes: list[record.Record | None] = []
-    held = record.Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="finished", name="delta")
+    called: list[tuple[str, ...]] = []
+    joined = configure.record_joined
 
     async def attend(ctx: step.Context) -> bool:
         return seen["now"]
 
-    def write(client, owned, change):
-        if client == "refusing":
-            raise OSError("the notes would pass 8192 characters")
-        writes.append(change(held))
-        assert change(dataclasses.replace(held, joined=("tailscale",))) is None
-        return writes[-1]
+    def spied(client, owned, vpns, **fields) -> None:
+        called.append(tuple(vpns))
+        joined(client, owned, vpns, **fields)
 
     monkeypatch.setattr(web, "attend", attend)
-    monkeypatch.setattr(record, "write", write)
+    monkeypatch.setattr(configure, "record_joined", spied)
     made = machine(tmp_path / "machines", "delta")
 
-    def ended(client: str, owned: object, joined: tuple[str, ...], *, stop: bool = False) -> login.Ended:
-        vm = SimpleNamespace(name="delta", vmid=9001, record=dataclasses.replace(held, joined=joined), owned=owned)
+    def ended(read: tuple[str, ...], *, client: str = "client", owned: object = "owned", stop=False) -> login.Ended:
+        vm = SimpleNamespace(name="delta", vmid=9001, record=dataclasses.replace(RECORD, joined=read), owned=owned)
         each = _target(job, run, made, vm)
         if stop:
             run.cancelled.set()
         return asyncio.run(signin_tailscale.Tailscale(SimpleNamespace(client=client)).attend(each))
 
-    assert ended("client", "owned", ()) == login.Ended(login.SIGNED_IN)
-    assert [each.joined for each in writes if each is not None] == [("tailscale",)]
-    assert ended("client", "owned", ("tailscale",)) == login.Ended(login.SIGNED_IN) and len(writes) == 1
-    assert ended("client", None, ()) == login.Ended(login.SIGNED_IN) and len(writes) == 1
-    refused = ended("refusing", "owned", ())
+    assert ended(()) == login.Ended(login.SIGNED_IN)
+    assert [each.joined for each in written.made] == [("tailscale",)] and called == [("tailscale",)]
+    assert ended(("tailscale",)) == login.Ended(login.SIGNED_IN) and len(written.made) == 1
+    written.now = dataclasses.replace(RECORD, joined=("tailscale",))
+    assert ended(()) == login.Ended(login.SIGNED_IN) and written.made[1:] == [None]
+    other = SimpleNamespace(joined=("other",))
+    assert configure.kept_joined(other, ("tailscale",)) == ("other", "tailscale")
+    written.now = RECORD
+    with pytest.raises(AssertionError):
+        ended((), owned=None)
+    with pytest.raises(AssertionError):
+        asyncio.run(signin_tailscale.Tailscale().attend(_target(job, run, made)))
+    refused = ended((), client="refusing")
     said = (
         "delta has had a Tailscale login, but its record could not say so: the notes would pass 8192 characters."
         " aw deploy delta --tags tailscale records it."
@@ -272,10 +310,86 @@ def test_a_login_seen_is_written_to_the_record_as_configure_writes_it_and_a_writ
     assert refused == login.Ended(login.FAILED, said)
     assert _reports(heard, made.identity) == [said]
     assert _next(heard, made.identity) == "aw deploy delta --tags tailscale"
-    assert ended("client", "owned", (), stop=True) == login.Ended(login.STOPPED) and len(writes) == 2
+    assert ended((), stop=True) == login.Ended(login.STOPPED) and len(written.made) == 3
     run.cancelled.clear()
     seen["now"] = False
-    assert ended("client", "owned", ()) == login.Ended(login.NOT_WANTED) and len(writes) == 2
+    assert ended(("tailscale",)) == login.Ended(login.NOT_WANTED) and len(written.made) == 3
+    assert ended(()) == login.Ended(login.NOT_WANTED) and len(written.made) == 3
+
+
+def test_the_keyless_state_is_told_whether_the_key_is_filed_so_a_vm_that_joined_before_is_told_it_is_held_back(
+    job, heard, stood
+) -> None:
+    """A VM whose record says it joined, signed out, method auto: with a key filed its line says the key is not sent
+    again, as configure's does, never that it joins it on the next configure; with none filed it names no key (G42);
+    the Context holds a flag, not the key."""
+    made = stood("joined")["joined"]
+    run = _run(job)
+    provider = signin_tailscale.Tailscale(HOST)
+    said: dict[bool, str] = {}
+    for kept in (True, False):
+        each = _target(job, run, made, tailscale_joined_before=True, **({} if kept else {tailscale.SECRET: None}))
+        settings = provider.context(each).settings
+        assert settings[tailscale.FILED] is kept and tailscale.SECRET not in settings
+        said[kept] = asyncio.run(provider.state(each)).said
+    assert "vault_tailscale_auth_key is not sent again to a VM that joined before" in said[True], said
+    assert "joins it on the next" not in said[True] and "vault_tailscale_auth_key" not in said[False], said
+    assert CANARY not in " ".join(event.text for event in heard)
+
+
+def test_the_keyless_state_says_an_oauth_client_s_secret_with_no_tags_is_refused_never_that_it_joins(
+    job, heard, stood
+) -> None:
+    """A VM that never joined, method auto, no tailscale_advertise_tags: with an OAuth client's secret filed its line
+    says configure refuses it, as configure does and aw status says, never that the key joins it on the next configure;
+    a key that would be sent keeps its line. The Context holds the key's kind as a flag, never the key (review 255,
+    3)."""
+    made = stood("fresh")["fresh"]
+    run = _run(job)
+    provider = signin_tailscale.Tailscale(HOST)
+    said: dict[str, str] = {}
+    for key in (CANARY, CLIENT):
+        each = _target(job, run, made, **{tailscale.SECRET: Secret(key)})
+        settings = provider.context(each).settings
+        assert settings[tailscale.FILED_CLIENT] is (key == CLIENT) and tailscale.SECRET not in settings
+        said[key] = asyncio.run(provider.state(each)).said
+    assert "vault_tailscale_auth_key joins it on the next aw deploy --only configure" in said[CANARY], said
+    assert "an OAuth client secret needs the tags it may apply in tailscale_advertise_tags" in said[CLIENT], said
+    assert "joins it on the next" not in said[CLIENT], said
+    told = " ".join(event.text for event in heard)
+    assert CANARY not in told and CLIENT not in told
+
+
+def test_a_named_login_of_a_machine_signed_in_records_the_join_it_finds_and_a_bare_one_writes_nothing(
+    job, heard, stood, written
+) -> None:
+    """2.x recorded every login it found: so does a named run's state, by configure's writer, where the record read
+    lacks the join (card G12c); a failed write fails the machine as a failure to record, with the deploy line that
+    records it, as attend's does, never as a failed sign-in (review 250, 4)."""
+    made = stood("signed", ts={**SIGNED, "prefs-hostname": "signed"}, marker=NODE)["signed"]
+    key = made.identity
+    run = _run(job)
+
+    def vm(read: tuple[str, ...], owned: object = "owned") -> SimpleNamespace:
+        return SimpleNamespace(name="signed", vmid=9001, record=dataclasses.replace(RECORD, joined=read), owned=owned)
+
+    queue = _queue(run, [signin_tailscale.Tailscale(HOST)], [_target(job, run, made, vm(()))])
+    assert [each.joined for each in written.made] == [("tailscale",)]
+    assert queue.facts[key].ended["tailscale"] == login.NOT_WANTED and queue.raised() == {} and _ups(made) == []
+    _queue(run, [signin_tailscale.Tailscale(HOST)], [_target(job, run, made, vm(("tailscale",)))])
+    bare = login.Queue(run, SimpleNamespace(ready=_ready), (signin_tailscale.Tailscale(HOST),), False, False)
+    asyncio.run(bare.report([_target(job, run, made, vm((), None))]))
+    assert len(written.made) == 1 and bare.raised() == {}
+    failing = signin_tailscale.Tailscale(SimpleNamespace(client="refusing"))
+    queue = _queue(run, [failing], [_target(job, run, made, vm(()))])
+    assert queue.raised() == {
+        key: [
+            "signed has had a Tailscale login, but its record could not say so: the notes would pass 8192 characters."
+            " aw deploy signed --tags tailscale records it."
+        ]
+    }
+    assert _next(heard, key) == "aw deploy signed --tags tailscale"
+    assert queue.facts[key].ended["tailscale"] == login.FAILED
 
 
 @pytest.fixture

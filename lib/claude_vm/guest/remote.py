@@ -414,19 +414,26 @@ def _outcome(
 async def _let_in(held: runner.Held, wait: float, started: Callable[[str], bool]) -> bool:
     """Whether the line started takes came within wait seconds of the password's: sudo ran the program with it. Each
     line before it is a shell's at login, read and dropped."""
-    import asyncio
-
     lines = held.lines()
     assert isinstance(lines, AsyncGenerator)
     until = time.monotonic() + wait
     try:
-        while (left := until - time.monotonic()) > 0:
-            if started(await asyncio.wait_for(anext(lines), left)):
-                return True
+        # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+        return await _came(lines, until, started)
     except (TimeoutError, StopAsyncIteration):
         pass
     finally:
         await lines.aclose()
+    return False
+
+
+async def _came(lines: AsyncGenerator[str], until: float, started: Callable[[str], bool]) -> bool:
+    """Whether a line of lines that started takes came before until (time.monotonic's), each before it dropped."""
+    import asyncio
+
+    while (left := until - time.monotonic()) > 0:
+        if started(await asyncio.wait_for(anext(lines), left)):
+            return True
     return False
 
 

@@ -16,6 +16,7 @@ import tokenize
 from pathlib import Path
 
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
+NEW_FILES = ("secret.py", "tui/typed.py")
 TODAY = ("playbooks/", "roles/", "lib/", "filter_plugins/", "callback_plugins/", "inventory/", "tools/")
 EXEMPT = re.compile(r"(?:.*\.example|(?:.*/)?(?:defaults/main|vars/main|argument_specs)\.yml)\Z")
 COUNTS = "tests/unit/comments.json"
@@ -59,7 +60,7 @@ def is_new(path: str) -> bool:
     """Whether a checkout's file, by its path from the top, is the new engine's."""
     parts = path.split("/")
     if parts[:2] == ["lib", "claude_vm"] and len(parts) > 2:
-        return parts[2] in NEW or parts[2] == "secret.py"
+        return parts[2] in NEW or "/".join(parts[2:]) in NEW_FILES
     return path.startswith("tools/aw") or path == "tools/comments"
 
 

@@ -1,7 +1,8 @@
 """A run's line on a machine, its record's job (card G22; docs/architecture/engine.md §16.4): `this(job)` the line of
 this run, `take` it written where a deploy begins to change a VM, by machine_claims' rule, and `give_back` it cleared
 at that VM's end; `stand_back` the same rule for a run that writes no line (destroy, code); `again` the run's own line
-with --take-over, and `said` the sentence for another computer's line met."""
+with --take-over, `rerun` it without, the line a failure says to run again, with `given_again` the sentence naming the
+settings it leaves out; and `said` the sentence for another computer's line met."""
 
 from __future__ import annotations
 
@@ -25,7 +26,21 @@ if TYPE_CHECKING:
     from ..pve.ownership import Owned
     from ..runs.job import Job
 
-__all__ = ["INFORM", "REFUSE", "Claim", "Claimed", "again", "give_back", "given", "said", "stand_back", "take", "this"]
+__all__ = [
+    "INFORM",
+    "REFUSE",
+    "Claim",
+    "Claimed",
+    "again",
+    "give_back",
+    "given",
+    "given_again",
+    "rerun",
+    "said",
+    "stand_back",
+    "take",
+    "this",
+]
 
 RULES = ("inform", "refuse")
 INFORM, REFUSE = RULES
@@ -47,6 +62,7 @@ GOES_ON = (
 )
 PASSED = "{name}: {met} is recorded on it, and --take-over goes on past it"
 GIVEN_AGAIN = "; give it its --set values again: {settings}"
+SET_AGAIN = " That line leaves out this run's --set values: give them again ({settings})."
 UNASKED = ("names", "name", "host", "set")
 
 
@@ -132,8 +148,21 @@ def again(verb: str, asked: Mapping[str, object], host_flag: str | None, **fixed
     """The run's own line, its options as asked but its names, which fixed gives, with --take-over: the line a
     refusal offers. A value asked as nothing (None, False, "", empty) is left out, and so is --set, whose values the
     printer never prints."""
-    kept = {key: value for key, value in asked.items() if key not in UNASKED and not _nothing(value)}
-    return Line(verb, {**kept, **fixed, "take_over": True}, host_flag=host_flag)
+    return rerun(verb, asked, host_flag, **fixed, take_over=True)
+
+
+def rerun(verb: str, asked: Mapping[str, object], host_flag: str | None, **fixed: object) -> Line:
+    """The run's own line as again makes it, with no --take-over but where fixed gives it: the line a failure says to
+    run again."""
+    kept = {key: value for key, value in asked.items() if key not in (*UNASKED, "take_over") and not _nothing(value)}
+    return Line(verb, {**kept, **fixed}, host_flag=host_flag)
+
+
+def given_again(text: str, asked: Mapping[str, object]) -> str:
+    """text, a sentence that names a line of rerun's, and the sentence naming the settings the run's --set gave
+    (given, machine_claims among them), which that line leaves out, where it gave any."""
+    settings = given(asked, over=False)
+    return text + SET_AGAIN.format(settings=", ".join(settings)) if settings else text
 
 
 def _nothing(value: object) -> bool:

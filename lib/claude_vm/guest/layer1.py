@@ -96,6 +96,7 @@ from claude_vm.secret import Secret
 from claude_vm.ssh import hostkeys, runner
 
 if TYPE_CHECKING:
+    import asyncio
     from asyncio.subprocess import Process
 
     from claude_vm.runs.job import Job
@@ -182,10 +183,11 @@ EVENTS_VARIABLE = "AGENT_WAREHOUSE_EVENTS"
 VERBOSITY_VARIABLE = "ANSIBLE_VERBOSITY"
 
 # How much of what the child printed comes back: its last 64 KiB, from a line's start, where Ansible says why it
-# stopped. And how long the events pipe is read once the child has ended: a task worker it left behind holds the pipe's
-# write end.
+# stopped. How long the events pipe is read once the child has ended: a task worker it left behind holds the pipe's
+# write end, and is ended by the mark each child carries, its own.
 MOST = 64 * 1024
 EVENTS_GRACE = 1.0
+CHILD_MARKER = "AGENT_WAREHOUSE_LAYER1"
 
 # The test-only connections, and the host variables a test's connection may give: its kind, where it reaches, the
 # interpreter there, the module's folder there, and become with the stand-in's own sudo.
@@ -231,15 +233,17 @@ class NoKey(Refused):
 
 @dataclasses.dataclass(frozen=True)
 class Ended:
-    """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes of what it printed
-    on its standard output and error, from a line's start, every secret of the run's redaction list struck from it and
-    made plain; and the counts its events gave (guest/events.py's Counts). said is Ansible's own words of the machine's
-    run, many lines, a machine's data: the run's text log takes it, and a person's screen only line by line, never whole
-    (one_line)."""
+    """How the child ended: its exit status (negative, the signal that ended it); the last MOST bytes it printed, from a
+    line's start, secrets struck and made plain (said: Ansible's words, a machine's data, said line by line, one_line);
+    the counts its events gave (guest/events.py's Counts); left, the pids that carried its mark, ended where the events
+    pipe was still held after the grace (_left); and running, where it was held a grace after that too: something it
+    started may still run here."""
 
     status: int
     said: str
     counts: events.Counts
+    left: tuple[int, ...] = ()
+    running: bool = False
 
 
 # ---------------------------------------------------------------- what is held before anything starts ----
@@ -600,6 +604,26 @@ async def _serve(path: Path, declared: Mapping[str, Secret]):
     return server
 
 
+async def _left(heeding: asyncio.Future[events.Counts], mark: str) -> tuple[tuple[int, ...], bool]:
+    """Where the events pipe is still held after the grace, the child gone: every process that carries the child's mark
+    ended (proc.carrying, proc.end_left), and whether the pipe is still held a grace after, so something may still run
+    that this system could not find. The pids ended, and that."""
+    import asyncio
+
+    from claude_vm import proc
+
+    try:
+        found = await asyncio.to_thread(proc.carrying, CHILD_MARKER, mark)
+    except proc.Blind:
+        found = None
+    ended = tuple(await asyncio.to_thread(proc.end_left, found)) if found else ()
+    try:
+        await asyncio.wait_for(asyncio.shield(heeding), EVENTS_GRACE)
+    except TimeoutError:
+        return ended, True
+    return ended, False
+
+
 def _said(printed: IO[bytes], heard: events.Heard) -> str:
     """The last MOST bytes the child printed, from the first line's start among them where they are not all of it,
     so that no secret on one line is cut in two before it is struck; struck and plain as an event's strings are."""
@@ -768,6 +792,7 @@ async def _child(
     loop = asyncio.get_running_loop()
     reading, writing = os.pipe()
     pipe = process = transport = server = folder = None
+    mark = os.urandom(8).hex()
     asking = directory / f"{SOCKET_PREFIX}{os.urandom(8).hex()}{SOCKET_SUFFIX}"
     tasks: list[asyncio.Future[events.Counts] | asyncio.Future[int]] = []
     try:
@@ -775,6 +800,7 @@ async def _child(
             asking, folder = _short(job, asking)
             server = await _serve(asking, {BECOME: become})
         given = environment(env, config, writing, verbosity, None if server is None else asking)
+        given[CHILD_MARKER] = mark
         with tempfile.TemporaryFile() as printed:
             # The events pipe's write end goes over through start's descriptors: no other is handed. The child works in
             # the run's directory, never the caller's folder, where Ansible looks for a task file a relative path names.
@@ -787,7 +813,7 @@ async def _child(
                 printed,
                 printed,
                 children.ANSIBLE,
-                (writing,),
+                pass_fds=(writing,),
                 cwd=directory,
             )
             os.close(writing)
@@ -800,17 +826,21 @@ async def _child(
             tasks += [heeding, waiting]
             if started is not None:
                 started(process)
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait((heeding, waiting), return_when=asyncio.FIRST_COMPLETED)
             if heeding.done() and not waiting.done():
                 # A listener's failure ends the child, in the finally below, and is raised; a pipe at its end, read
                 # whole, lets the child end in its own time.
                 heeding.result()
             await waiting
-            with contextlib.suppress(TimeoutError):
+            remains: tuple[int, ...] = ()
+            running = False
+            try:
                 await asyncio.wait_for(asyncio.shield(heeding), EVENTS_GRACE)
+            except TimeoutError:
+                remains, running = await _left(heeding, mark)
             status = process.returncode
             assert status is not None
-            return Ended(status, _said(printed, heard), heard.counts), heard
+            return Ended(status, _said(printed, heard), heard.counts, remains, running), heard
     finally:
         # The pipe's reading and the wait for the child, where the call ends before them.
         unfinished = [task for task in tasks if not task.done()]

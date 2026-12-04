@@ -157,9 +157,11 @@ def asked(layout: hosts.Layout, name: str) -> int | None:
     refusal = _unremovable(layout, name)
     if refusal is not None:
         return _refused(refusal)
+    from claude_vm.tui import typed
+
     print(said(ASK, {"folder": f"{layout.hosts_rel}/{name}", "name": name}), end="", file=sys.stderr, flush=True)
     try:
-        answer = sys.stdin.readline().rstrip("\n")
+        answer = typed.read(sys.stdin).rstrip("\n")
     except KeyboardInterrupt:
         print(f"\n{NOT_DELETED}", file=sys.stderr)
         return EXITS["cancelled"]

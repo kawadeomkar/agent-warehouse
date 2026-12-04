@@ -1,7 +1,7 @@
 """One HTTPS transport for every request of the new engine, and the proxy it is handed (lib/claude_vm/vendors/
 transport.py and proxy.py; docs/architecture/engine.md §16.7).
 
-Every request goes to TLS servers this test starts in its own process, on loopback: a ThreadingHTTPServer wrapped in
+Every request goes to TLS servers this test starts in its own process, on loopback: a ThreadingServer wrapped in
 TLS with the CA and the node's certificate tests/unit/pki.py makes, as tests/unit/test_proxmox_trust.py's _serve does,
 whose handlers answer, redirect, drop a connection, drip or wait, and keep every request they were asked; and a
 stand-in CONNECT proxy, on loopback too, which keeps what it was asked and every byte it carried, or answers the CONNECT
@@ -43,6 +43,7 @@ from pathlib import Path
 import pytest
 from harness import REPO, repo_files
 from pki import proxmox_pki
+from servers import ThreadingServer
 from test_aw_layout import NEW
 
 from claude_vm.secret import Secret
@@ -135,7 +136,7 @@ class Asked:
 Behave = Callable[[http.server.BaseHTTPRequestHandler, Asked, int], None]
 
 
-class _Server(http.server.ThreadingHTTPServer):
+class _Server(ThreadingServer):
     def handle_error(self, request, client_address) -> None:
         pass  # a client that went first, as a test makes it: nothing to print
 
@@ -200,7 +201,7 @@ def serve(pki):
     """start(behave) starts a TLS server on loopback with the node's certificate: .url, and .asked, every request."""
     servers = []
 
-    def start(behave: Behave | None = None) -> http.server.ThreadingHTTPServer:
+    def start(behave: Behave | None = None) -> _Server:
         server = _Server(("127.0.0.1", 0), _Handler)
         server.asked, server.lock, server.behave = [], threading.Lock(), behave or answer()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

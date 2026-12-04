@@ -171,6 +171,7 @@ class Program:
         self._made: dict[str, mcp_backend.Tool] | None = None
         self.server_id = secrets.token_hex(8)
         self.said_waits: set[tuple[str, object]] = set()
+        self.handed: dict[str, int] = {}
 
     def made(self) -> dict[str, mcp_backend.Tool]:
         """The table's tools, by name, made once."""

@@ -32,13 +32,13 @@ from test_aw_clones import _there
 from test_aw_configure import _provisioned
 from test_aw_destroy import CSI, WINDOW
 
-from claude_vm.engine import configure, login, routes, signin_github
+from claude_vm.engine import configure, fleet, login, routes, signin_github
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.layer2.clones import Clones
 from claude_vm.guest.layer2.github import GitHubAuth
 from claude_vm.guest.signin import github as device
-from claude_vm.runs import ask
+from claude_vm.runs import ask, detached
 from claude_vm.runs import job as jobs
 
 api = test_aw_clones.api
@@ -85,7 +85,8 @@ def _said(heard: list[jobs.Event], machine: str) -> list[tuple[str, str]]:
 def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
     """Today's playbooks/vars/sign_in.yml: started where Claude was not asked, or auto_start is on and Claude's sign-in
     was not skipped; held back where it was skipped; with auto_start off, Enter starts it where Claude signed in, y
-    elsewhere. The work after is configure's github_projects steps."""
+    elsewhere, a failed Claude sign-in too, where today a code entered and refused takes Enter (§16.4 says the one
+    case). The work after is configure's github_projects steps."""
     rows = [
         (None, True, signin_github.GO),
         (None, False, signin_github.GO),
@@ -126,6 +127,9 @@ class _Attended:
         self.calls.append({"ctx": ctx, "fleet": fleet, "run": run, "show": show})
         if isinstance(self.ends, BaseException):
             raise self.ends
+        if self.ends == "cancel":
+            run.cancelled.set()
+            raise asyncio.CancelledError
         if self.ends == "stop":
             run.cancelled.set()
             return device.Signin(ctx.machine, "cancelled")
@@ -196,14 +200,21 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
     job, heard, monkeypatch
 ) -> None:
     """F18's failure kept in its own words where it names the machine, else said with the line that signs it in later;
-    a Ctrl-C at the question (the run's stop, a cancel) is not caught here, so the queue ends the run (130)."""
+    a Ctrl-C at the question, or inside F18's flow (the eleventh's question, the wait), the run's stop and a cancel, is
+    not caught here, so the queue ends the run (130)."""
     expired = "a: the GitHub sign-in did not complete. The code expired after fifteen minutes. aw login a gives one."
     ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=step.Failed(expired))
     assert ended == login.Ended(login.FAILED, expired)
     ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=step.Failed("login_desktop is true or false"))
     broke = f"a: GitHub's sign-in failed: login_desktop is true or false. {LINE} signs it in later."
     assert ended == login.Ended(login.FAILED, broke)
-    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE)]
+    ended, *_ = _attend(job, monkeypatch, signin_github.GO, ends=detached.Unhanded(detached.UNHANDED))
+    gone = f"a: GitHub's sign-in failed: {detached.UNHANDED} {LINE} signs it in later."
+    assert ended == login.Ended(login.FAILED, gone)
+    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE), (gone, LINE)]
+    with pytest.raises(asyncio.CancelledError):
+        _attend(job, monkeypatch, signin_github.GO, ends="cancel")
+    assert _said(heard, "id-a") == [(expired, LINE), (broke, LINE), (gone, LINE)]
 
     async def stopped(run, question, default, choices, *, machine):
         run.cancelled.set()
@@ -220,36 +231,51 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
         asyncio.run(provider.attend(one))
 
 
+def _member(name: str, running: bool, *, address: str = "", unread: str = "", runs_unread: str = "", said: str = ""):
+    return SimpleNamespace(
+        name=name,
+        said=said or f"{name} (VMID 9000)",
+        running=running,
+        address=address,
+        unread=unread,
+        runs_unread=runs_unread,
+    )
+
+
 def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to_the_flow(job, monkeypatch) -> None:
     """F27's fleet, as F45 takes it: a machine reached by its runner Target, asked of the route one machine at a time;
     a running one with no address by NO_ADDRESS's sentence, one the route refuses by its refusal; one whose
-    configuration or state was not read by that sentence, though it reads as stopped (review 242, 1); a stopped one
-    None; one with no name by its target.said, each counted once, UNNAMED where it runs. A member the read left out by
-    name is keyed by its name and VMID: its line where it runs, None where it is stopped, its sentence where it or its
-    state was not read. The route's Unusable stops the read."""
+    configuration or state was not read by that sentence (review 242, 1); one whose record alone was not read by it
+    where it runs, None where Proxmox says it is stopped (review 244, 4); a stopped one None; one with no name by its
+    target.said, UNNAMED where it runs; a member the read left out by its said; the other hosts' (review 244, 1), each
+    VM by its name and VMID, two of one name two logins, their host's reason said once (review 250, 1 and 5)."""
     hidden = "the token may not read the configuration of hidden (VMID 9015), a member of the pool: it is never changed"
     twice = "Left out: twin, each the name of more than one VM of the pool aw-fleet, and a VM is found by its name."
     dark = "whether dark runs could not be read (Proxmox answered 500: refused)"
+    scrawl = "the record of VM 9020 cannot be read: it is never changed or deleted"
     vms = [
-        SimpleNamespace(name="on", running=True, address="192.0.2.1", unread="", state_unread=""),
-        SimpleNamespace(name="off", running=False, address="", unread="", state_unread=""),
-        SimpleNamespace(name="new", running=True, address="", unread="", state_unread=""),
-        SimpleNamespace(name="odd", running=True, address="192.0.2.2", unread="", state_unread=""),
-        SimpleNamespace(name="hidden", running=False, address="", unread=hidden, state_unread=""),
-        SimpleNamespace(name="dark", running=False, address="", unread="", state_unread=dark),
-        SimpleNamespace(
-            name="", said="the VM with no name (VMID 9017)", running=False, address="", unread="", state_unread=""
-        ),
-        SimpleNamespace(
-            name="", said="the VM with no name (VMID 9018)", running=True, address="", unread="", state_unread=""
-        ),
+        _member("on", True, address="192.0.2.1"),
+        _member("off", False),
+        _member("new", True),
+        _member("odd", True, address="192.0.2.2"),
+        _member("hidden", False, unread=hidden, runs_unread=hidden),
+        _member("dark", False, runs_unread=dark),
+        _member("scrawled", False, unread=scrawl),
+        _member("scrawling", True, address="192.0.2.3", unread=scrawl),
+        _member("", False, said="the VM with no name (VMID 9017)"),
+        _member("", True, said="the VM with no name (VMID 9018)"),
     ]
     left = (
-        (SimpleNamespace(said="twin (VMID 9013)", running=True, unread="", state_unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9014)", running=False, unread="", state_unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9016)", running=False, unread=hidden, state_unread=""), twice),
-        (SimpleNamespace(said="twin (VMID 9019)", running=False, unread="", state_unread=dark), twice),
+        (_member("twin", True, said="twin (VMID 9013)"), twice),
+        (_member("twin", False, said="twin (VMID 9014)"), twice),
+        (_member("twin", False, said="twin (VMID 9016)", unread=hidden, runs_unread=hidden), twice),
+        (_member("twin", False, said="twin (VMID 9019)", runs_unread=dark), twice),
+        (_member("twin", False, said="twin (VMID 9021)", unread=scrawl), twice),
     )
+    unlisted = "mini did not answer: the connection timed out"
+    running = (("nuc", "delta (VMID 9031)"), ("nuc", "delta (VMID 9032)"), ("nuc", "the VM with no name (VMID 9030)"))
+    elsewhere = fleet.Elsewhere(running, (("mini", unlisted),))
+    monkeypatch.setattr(signin_github.fleet, "elsewhere", lambda host: elsewhere)
     reads, asked, reached = [], [], SimpleNamespace(identity="on")
 
     def requested(host, names, *, change):
@@ -276,14 +302,30 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
         "odd": "odd's vm_ssh_options name UserKnownHostsFile, which only the product sets.",
         "hidden": hidden,
         "dark": dark,
+        "scrawled": None,
+        "scrawling": scrawl,
         "the VM with no name (VMID 9017)": None,
         "the VM with no name (VMID 9018)": signin_github.UNNAMED,
         "twin (VMID 9013)": twice,
         "twin (VMID 9014)": None,
         "twin (VMID 9016)": hidden,
         "twin (VMID 9019)": dark,
+        "twin (VMID 9021)": None,
+        "delta (VMID 9031) on nuc": signin_github.ELSEWHERE.format(host="nuc"),
+        "delta (VMID 9032) on nuc": signin_github.ELSEWHERE.format(host="nuc"),
+        "the VM with no name (VMID 9030) on nuc": signin_github.ELSEWHERE.format(host="nuc"),
+        "mini's machines": signin_github.UNLISTED.format(host="mini", why=unlisted),
     }
-    assert asyncio.run(provider.counted()) is pool and reads == [((), False)] and asked == [["on"], ["odd"]]
+    found = asyncio.run(device.count(job, {key: pool[key] for key in pool if key != "on"}, env={}))
+    line = device.counted(found)
+    assert "not mini's machines: mini could not be read, so which of its machines run is not known: mini did" in line
+    assert (
+        "not delta (VMID 9031) on nuc, delta (VMID 9032) on nuc, the VM with no name (VMID 9030) on nuc: nuc is another"
+        " host of the fleet, and this run does not read the gh of its machines;"
+    ) in line
+    assert line.count("nuc is another host") == 1 and found.number == len(found.unread) + 1 == 14, found
+    assert asyncio.run(provider.counted()) is pool and reads == [((), False)]
+    assert asked == [["on"], ["odd"]]
     attended = _Attended()
     monkeypatch.setattr(device, "attend", attended)
     monkeypatch.setattr(device, "at_terminal", lambda job: True)
@@ -302,6 +344,29 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
 
 
 # ------------------------------------------------------------------ on stand-in machines ----
+
+
+def test_the_work_after_runs_on_every_machine_signed_in_at_once(job, monkeypatch) -> None:
+    """after's steps begin on each machine before either's end: each stand-in waits until both have begun, so steps run
+    one machine after another would fail the first (card G12c)."""
+    begun: list[str] = []
+    both = asyncio.Event()
+
+    async def run_steps(ctx, steps) -> step.Ran:
+        begun.append(ctx.machine)
+        if len(begun) == 2:
+            both.set()
+        await asyncio.wait_for(both.wait(), 2.0)
+        return step.Ran("succeeded")
+
+    monkeypatch.setattr(step, "run_steps", run_steps)
+    run = _run(job)
+    targets = [
+        login.Target(name, f"id-{name}", SimpleNamespace(job=job, machine=f"id-{name}"), run, "", SimpleNamespace())
+        for name in ("a", "b")
+    ]
+    assert asyncio.run(signin_github.GitHub().after(targets)) == {}
+    assert sorted(begun) == ["id-a", "id-b"]
 
 
 @pytest.fixture

@@ -31,6 +31,7 @@ back; and end_under ends what is under a process, never the process, nor what it
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -41,6 +42,7 @@ import signal
 import subprocess
 import sys
 import time
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -646,7 +648,7 @@ async def raising(ctx):
         elif way in ("late-interrupt", "late-both"):
             raise KeyboardInterrupt
         else:
-            raise SystemExit(3)
+            raise SystemExit(0 if way == "late-exit-after-2" else 3)
 
 
 async def leftover(ctx):
@@ -694,7 +696,7 @@ async def closes(ctx, said):
     if way in ("late-cancel", "late-both"):
         KEPT.append(asyncio.ensure_future(leftover(ctx)))
     say(said)
-    return 0
+    return 2 if way == "late-exit-after-2" else 0
 
 
 def staged(ctx):
@@ -788,7 +790,7 @@ async def body(ctx):
         return await stopping(ctx, said)
     if way.startswith("thread-child"):
         return await thread_child(ctx, said)
-    if way in ("close-generator", "late-interrupt", "late-exit", "late-cancel", "late-both"):
+    if way in ("close-generator", "late-interrupt", "late-exit", "late-exit-after-2", "late-cancel", "late-both"):
         return await closes(ctx, said)
     if way == "close-held":
         return await swallows_and_holds(ctx, said)
@@ -2030,16 +2032,18 @@ LATE = [
     ("late-cancel", ("succeeded", 0, "done")),
     # Only this one catches the last of two late ends kept over the first, or a late end out of the watch's end.
     ("late-both", ("failed", 4, "exit 4")),
+    # Only this one catches a late end read over a failure the body returned: SystemExit(0) recorded succeeded, exit 0.
+    ("late-exit-after-2", ("failed", 2, "exit 2")),
 ]
 
 
 @pytest.mark.parametrize(("way", "ended"), LATE)
 def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, ended, home, jobs_dir, tmp_path) -> None:
-    """Reviews 232's 2 and 237's 1 to 3: a body's own KeyboardInterrupt or SystemExit, raised as the loop closes (an
-    asynchronous generator's finally, a task left behind), or its cancel of the close's own wait, skipped the record
-    and the job read lost; then the record kept the body's return while the process ended as the late end asked. The
-    record is written, the first late end read as _outcome reads the body's own raise, the other step still run, and
-    the process ends with the record's exit, as `aw job` and the shell both read it."""
+    """Reviews 232's 2, 237's 1 to 3 and 245's 1: a body's own KeyboardInterrupt or SystemExit raised as the loop
+    closes (a generator's finally, a task left behind), or its cancel of the close's wait, skipped the record; then the
+    record and the process read two ends; then a late end hid a failure the body returned. The record is written, the
+    first late end read as the body's own raise only over a body that returned 0, the other step still run, and the
+    process ends with the record's exit, as `aw job` and the shell both read it."""
     with _run(home, tmp_path, jobs_dir, way, 60) as (process, said):
         process.wait(timeout=90)
     assert (tmp_path / "late").is_file()
@@ -2047,6 +2051,42 @@ def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, ended, 
     job = jobs.find(jobs_dir, said["job"])
     assert job is not None and jobs.state(job) == ended[0]
     assert (_ended_as(jobs_dir, said), process.returncode) == (ended, ended[1]), (tmp_path / "err").read_text()
+
+
+def test_a_watch_whose_look_failed_still_wakes_the_loop_every_poll(monkeypatch) -> None:
+    """Review 247's low 5: a run's question hears a Ctrl-C due as the loop's wait begins at the loop's next wake, the
+    watch's every ASKING_POLL; a look that failed ended the watch, and with it that bound. It is said once and not
+    made again, and the watch goes on sleeping ASKING_POLL at a time, each wake counted (review 253's 2)."""
+    looks: list[object] = []
+    polls: list[float] = []
+    real_sleep = asyncio.sleep
+
+    def failing(job: object) -> list:
+        looks.append(job)
+        raise OSError("no process table")
+
+    async def sleeping(delay: float, *args: object) -> object:
+        if delay == attached.ASKING_POLL:
+            polls.append(delay)
+        return await real_sleep(delay, *args)
+
+    monkeypatch.setattr(attached.children, "asking", failing)
+    monkeypatch.setattr(attached, "ASKING_POLL", 0.01)
+    monkeypatch.setattr(asyncio, "sleep", sleeping)
+    ladder = types.SimpleNamespace(job="the job", asked=set(), blind=[])
+
+    async def watched() -> bool:
+        watching = asyncio.ensure_future(attached._Ladder.watch(ladder))
+        await real_sleep(0.1)
+        ended = watching.done()
+        watching.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watching
+        return ended
+
+    assert asyncio.run(watched()) is False
+    assert looks == ["the job"] and len(polls) >= 4, polls
+    assert ladder.blind == ["a child stopped at the terminal could not be looked for: no process table"]
 
 
 def test_a_loop_left_marked_running_at_the_close_is_still_closed(home, jobs_dir, tmp_path) -> None:
@@ -2268,6 +2308,28 @@ def test_end_under_ends_what_was_remembered_by_its_start_and_never_another_at_it
         harness._end(root)
         bystander.kill()
         bystander.wait()
+
+
+def test_end_under_with_nothing_remembered_reads_the_table_before_it_signals_anything(tmp_path) -> None:
+    # Review 248, 2: the middle of the tree ended first would send its grandchild, in a session of its own, to PID 1,
+    # where a table read after it finds it under nothing. Read first, the whole tree is ended with no snapshot.
+    pids = tmp_path / "pids"
+    root = subprocess.Popen([sys.executable, "-I", "-c", NESTS, HOLDS, str(pids)], process_group=0)
+    found: list[int] = []
+    try:
+        _until(lambda: pids.is_file() and len(pids.read_text().split()) == 2, "the pids written")
+        found = [int(each) for each in pids.read_text().split()]
+        middle, grandchild = found
+        assert os.getsid(grandchild) == grandchild != os.getsid(middle)
+        assert sorted(proc.end_under(root.pid)) == sorted(found)
+        _until(lambda: _ended(middle) and _ended(grandchild), "the middle and its grandchild ended")
+        found = []
+        assert root.poll() is None
+    finally:
+        for each in found:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(each, signal.SIGKILL)
+        harness._end(root)
 
 
 # A child that starts two of its own: one in a session of its own that starts NESTS's shape under it, as a child meant

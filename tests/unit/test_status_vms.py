@@ -44,7 +44,7 @@ from harness import (
 from test_route import _end, _until_gone
 from test_status import PROMISED_KEYS, S, T, _status_run, status_command, status_root
 from test_status_work import _commit, _git
-from test_tailscale import DPKG_QUERY, NODE, _joined
+from test_tailscale import DPKG_QUERY, KEYS, NODE, _joined
 
 from claude_vm.editors.model import ProcessMatch
 from claude_vm.editors.registry import editor_servers
@@ -578,6 +578,7 @@ STATES = {
     "ts-expired": {"ts": {"expired": NODE}, "marker": NODE},
     "ts-expired-by-hand": {"ts": {"expired": "3" * 64}, "marker": "9" * 64},
     "ts-signed-out": {"ts": {}},
+    "ts-signed-out-keyed": {"ts": {}, "key": KEYS["good"]},
     "ts-page": {"ts": {"state": "NeedsLogin", "authurl": "https://login.tailscale.com/a/abc"}},
     "ts-starting": {"ts": {**_joined("ts-starting"), "starting": ""}, "marker": NODE},
     "ts-stopped": {"ts": {**_joined("ts-stopped"), "state": "Stopped"}, "marker": NODE},
@@ -617,6 +618,8 @@ def _state_vms(root: Path) -> dict:
             (home / "dpkg-status").unlink()
         if case.get("no_marker"):
             (home / "markers" / "tailscale-installed").unlink()
+        if case.get("key"):
+            hosts[name]["tailscale_auth_key"] = case["key"]
         if case.get("gh_marker"):
             state = home / ".config" / "agent-warehouse"
             state.mkdir(parents=True)
@@ -661,6 +664,21 @@ def test_the_engine_says_of_each_state_what_the_roles_say(said_both_ways, state)
     engine, roles = said_both_ways[state]
     assert engine["tailscale"] == roles["role_tailscale"]
     assert engine["github"] == roles["role_github"]
+
+
+def test_a_vm_never_joined_is_told_the_key_joins_it_only_where_one_is_filed(said_both_ways) -> None:
+    """Under auto, signed out and never joined: with no key filed the line names the web login alone, never the key;
+    with one filed, the key (card G42). Each held equal to the roles' own by the test above."""
+    bare, keyed = (said_both_ways[name][0]["tailscale"] for name in ("ts-signed-out", "ts-signed-out-keyed"))
+    assert bare["case"] == "NeedsLogin" and bare["left"], bare
+    assert bare["line"] == (
+        "Tailscale is installed but not signed in. just login ts-signed-out --only tailscale signs it in from your"
+        " browser."
+    )
+    assert keyed["case"] == "would-join" and keyed["line"].startswith(
+        "Tailscale would join with vault_tailscale_auth_key; check mode sends nothing."
+    ), keyed
+    assert KEYS["good"] not in json.dumps(said_both_ways["ts-signed-out-keyed"])
 
 
 def test_the_states_held_equal_are_as_various_as_the_lines() -> None:

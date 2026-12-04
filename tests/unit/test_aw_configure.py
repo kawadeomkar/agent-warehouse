@@ -206,7 +206,7 @@ def test_a_stopped_vm_is_left_stopped_and_never_reached(made) -> None:
     ran = _aw(made, "delta", "--only", "configure")
     _ok(ran)
     assert 'VM "delta" (VMID 9001) is stopped, so it was left as it is and not configured' in _said(ran)
-    assert "aw deploy delta --only provision --start" in _said(ran)
+    assert "or run aw deploy delta --start, which starts it and finishes its deploy" in _said(ran)
     assert made.status(vmid) == "stopped" and made.writes(sent) == [] and len(machine.calls()) == calls
 
 
@@ -650,6 +650,12 @@ def test_a_stopped_vm_is_started_first_where_the_plan_says(made, job, heard, swa
     [(vmid, machine)] = _provisioned(made, "delta").values()
     swapped.machines[machine.identity] = machine
     _pve(made.base, "POST", f"nodes/pve/qemu/{vmid}/status/stop")
+    _pve(made.base, "PUT", "fake/refuse", suffix=f"qemu/{vmid}/status/current", methods="GET")
+    [done] = _configured(("delta",), configure.Plan.read(None, True), job)
+    [(_, why, _)] = _ends(heard)
+    assert done.outcome == "failed" and why.startswith("delta was not configured: whether delta runs could not be read")
+    assert why.endswith("; aw deploy delta --only configure tries it again.") and made.status(vmid) == "stopped", why
+    heard.clear()
     [done] = _configured(("delta",), configure.Plan.read(), job)
     assert done.outcome == "left stopped" and made.status(vmid) == "stopped" and swapped.calls == []
     assert _fed(heard).outcomes[machine.identity].outcome == "succeeded"

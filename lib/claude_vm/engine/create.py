@@ -11,8 +11,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
    (guest/system.py's unserved).
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
-   sentence says why, and the card that builds the template (E13). Nor is one with no cloud-init drive, which a VM's
-   user and keys reach it by: its configuration read once, as today's custom template check reads one.
+   sentence says why, and the `deploy --only template` line that builds it, or says why it cannot. Nor is one with no
+   cloud-init drive, which a VM's user and keys reach it by: its configuration read once, as today's custom template
+   check reads one.
 3. Under the short section `nextid-<host>`, the next free VMID asked and the clone sent onto it, in full, onto the
    fleet's storage, into the pool, with the record's first form as its notes; `template-<host>` held shared until its
    task has ended, so that a rebuild waits for it. A VMID taken - at the call, or in the task, by another run's clone
@@ -86,6 +87,7 @@ from ..vendors.transport import TransportError, Unknown
 from . import claims, fleet, record, report, routes, template
 
 if TYPE_CHECKING:
+    from ..runs import fleet_run
     from ..runs.attached import Context
 
 # The run's one stage and its steps, as the live view draws them: a run declares only what it runs.
@@ -136,10 +138,18 @@ NO_UUID = (
     " under: set an smbios1 UUID on it in Proxmox (the VM's Options), then run {line} again."
 )
 NO_CLOUD_INIT = (
-    'The base template "{name}" ({vmid}) has no cloud-init drive, so a VM cloned from it would boot without its user'
-    " and its keys: no VM is cloned from it. Give it one (qm set {vmid} --ide2 <storage>:cloudinit), or have it rebuilt"
-    " (card E13 builds and rebuilds the template)."
+    'The base template "{name}" ({number}) has no cloud-init drive, so a VM cloned from it would boot without its user'
+    " and its keys: no VM is cloned from it. Give it one (qm set {number} --ide2 <storage>:cloudinit){rebuilt}."
 )
+PROVISIONED = "provisioned"
+REBUILT = ", or remove it in Proxmox (qm destroy {number}) and run {line}, which builds it again"
+UNUSABLE = "{found} No VM is cloned from it: {line} builds it where it is this engine's to build, or says why not."
+FAILED = "failed"
+CHANGED = (
+    "{name}: the base template is not the one this run judged before it waited to clone from it ({why}), so nothing"
+    " was cloned: run {line} again."
+)
+UNREAD_AGAIN = "the template on {host} could not be read again before the clone, so nothing was cloned: {why}"
 LOST = (
     "{name}: Proxmox's answer to its clone at VMID {newid} was lost, and {why}, so whether that clone is there cannot"
     " be told, and nothing more is cloned. Once any clone at VMID {newid} has ended, delete that VM in Proxmox where it"
@@ -171,7 +181,7 @@ NO_RECORD = (
 )
 LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) already exists and is stopped. Re-running does not start a VM that was shut down, so it'
-    " was left as it is, with no address. Start it in Proxmox, or run {line} to have this run start it."
+    " was left as it is, with no address. Start it in Proxmox, or run {line}, which starts it and finishes its deploy."
 )
 
 
@@ -355,7 +365,7 @@ class Making:
     owned: fleet.Owned | None = None
     created: bool = False
     # What the machine's end says where it went well.
-    ended_as: str = "provisioned"
+    ended_as: str = PROVISIONED
     mine: claims.Claim | None = None
     claimed: bool = False
 
@@ -376,11 +386,16 @@ class Making:
     def values(self) -> Mapping[str, object]:
         return {name: value.value for name, value in self.host.values.items()}
 
-    def line(self, **more: object) -> Line:
-        return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
+    def line(self) -> Line:
+        """The run's own line on this VM (claims.rerun), --only provision's where the run's options are not known."""
+        return claims.rerun("deploy", self.plan.asked or {"only": STAGE}, self.host.host_flag, names=[self.name])
+
+    def again(self, sentence: str, fields: Mapping[str, object]) -> str:
+        """sentence filled, which names line(), with the --set values that line leaves out (claims.given_again)."""
+        return claims.given_again(said(sentence, fields), self.plan.asked or {})
 
     def takes_over(self) -> Line:
-        return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
+        return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
 
     async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
@@ -389,37 +404,30 @@ class Making:
 
     # ------------------------------------------------------------ the whole ----
 
-    async def run(self) -> bool:
-        """The VM made or resumed, and said: True where it is provisioned (or left stopped, as asked), False where a
-        step failed, said. A cancellation, and a route that cannot be used, end the run; a stop that ends a wait of the
-        run's own (the guest agent's, a shield not begun), which raises asyncio.CancelledError, ends the VM stopped, its
-        stage kept, as a step the stop ended does."""
+    async def run(self) -> str:
+        """The VM made or resumed, and said, as runs/fleet_run.py's body: what its end says where it went well
+        (provisioned, or left stopped, as asked); Failed where a step failed, said. A stop that ends a wait of the
+        run's own or a step (the guest agent's, a shield not begun, the client's Stopped) raises
+        asyncio.CancelledError: the VM ended stopped, its stage kept, and left for the next run."""
         import asyncio
+
+        from ..runs import fleet_run
 
         self.emit("stage", STAGE, name=self.name)
         try:
             await self._run()
         except asyncio.CancelledError:
-            if not self.ctx.cancelled.is_set():
-                raise
-            self.emit("end", "stopped", outcome="cancelled")
             task = asyncio.current_task()
-            if task is not None and task.cancelling():
-                # The run itself is cancelled (the grace's end, a second Ctrl-C): its end goes on, the VM's said.
+            if not self.ctx.cancelled.is_set() or (task is not None and task.cancelling()):
                 raise
-            return False
+            raise asyncio.CancelledError(fleet_run.STOPPED) from None
         except Failed as failed:
-            why = one_line(failed.sentence, None)
             if self.ctx.cancelled.is_set():
-                # A step the person's stop ended (the client's Stopped): the VM is left for the next run, unfailed.
-                self.emit("end", "stopped", outcome="cancelled")
-                return False
-            self.emit("stage", STAGE, outcome="failed", why=why)
-            self.emit("end", why, outcome="failed")
-            return False
+                raise asyncio.CancelledError(fleet_run.STOPPED) from None
+            self.emit("stage", STAGE, outcome="failed", why=one_line(failed.sentence, None))
+            raise
         self.emit("stage", STAGE, outcome="done")
-        self.emit("end", self.ended_as, outcome="succeeded")
-        return True
+        return self.ended_as
 
     async def _run(self) -> None:
         import asyncio
@@ -435,6 +443,8 @@ class Making:
                 await self._give_back()
 
     async def _made(self) -> None:
+        if self.route.stopped:
+            raise Failed(f"{self.name}: {self.route.stopped}")
         try:
             if self.target is None:
                 await self._clone()
@@ -444,9 +454,6 @@ class Making:
             elif self.target.record is not None and self.target.record.stage == "cloning":
                 await self._adopt()
             await self._converge()
-        except routes.Unusable:
-            # The route cannot be used: the run's stop, never one VM's.
-            raise
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
         except (ProxmoxError, TransportError, fleet.Refused, record.Unreadable, record.TooLong) as error:
@@ -474,6 +481,11 @@ class Making:
             async with contextlib.AsyncExitStack() as shared:
                 async with locks.section(self.ctx, nextid, machine=self.key):
                     await shared.enter_async_context(locks.section(self.ctx, held, shared=True, machine=self.key))
+                    changed = await self.call(judged_again, self.host, source)
+                    if changed is not None:
+                        raise Failed(self.again(CHANGED, {"name": self.name, "why": changed, "line": self.line()}))
+                    if self.route.stopped:
+                        raise Failed(f"{self.name}: {self.route.stopped}")
                     newid = await self.call(client.next_id)
                     # Sent, a clone cannot be undone: a stop waits for its task's end and its record's write, or it
                     # would land in its first form, which no later run may own. Entered once both sections are held,
@@ -598,7 +610,7 @@ class Making:
             )
         target = found[0]
         if not target.identity:
-            raise Failed(said(NO_UUID, {"vm": target.said, "line": self.line()}))
+            raise Failed(self.again(NO_UUID, {"vm": target.said, "line": self.line()}))
         owned = fleet.owned(target, job=self.ctx.job.id, clone=task)
         await self._recorded(owned)
         self.ctx.emit("join", owned.identity, self.key)
@@ -623,7 +635,7 @@ class Making:
         owned = target.owned if target is not None else None
         assert target is not None and owned is not None
         if not target.identity:
-            raise Failed(said(NO_UUID, {"vm": target.said, "line": self.line()}))
+            raise Failed(self.again(NO_UUID, {"vm": target.said, "line": self.line()}))
         report.say(self.ctx, self.key, "vm", f"{target.said} was left in its first form by a run that was lost", "")
         await self._recorded(owned)
         self.owned, self.created = owned, True
@@ -690,7 +702,7 @@ class Making:
             await self.call(record.write, client, owned, lambda now: _with_repos(now, repos))
         running = (await self.call(client.current, target.node, target.vmid)).status == "running"
         if not running and not needs and not self.plan.start:
-            start = self.line(start=True)
+            start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
             filled = {"name": self.name, "vmid": target.vmid, "line": start}
             left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
             report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
@@ -880,6 +892,20 @@ def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:
     return template.cloud_init(config)
 
 
+def judged_again(host: fleet.Host, source: template.Compared) -> str | None:
+    """The source judged again under the shared template section, which a rebuild holds alone (§16.4): None where it
+    is still the usable template judged before, with its cloud-init drive; else why not, in a few words. A read that
+    failed is fleet.Refused (UNREAD_AGAIN), never a change."""
+    values = {name: value.value for name, value in host.values.items()}
+    try:
+        again = template.compare(host.client, values, pool=host.pool, host_flag=host.host_flag)
+    except (ProxmoxError, TransportError) as error:
+        raise fleet.Refused(UNREAD_AGAIN.format(host=host.name, why=fleet.sentence(error))) from None
+    if not again.usable or (again.template_id, again.node) != (source.template_id, source.node):
+        return one_line(again.said(), 200)
+    return None if _has_cloud_init(host, again) else "it has no cloud-init drive"
+
+
 # ---------------------------------------------------------------- the run ----
 
 
@@ -955,11 +981,20 @@ async def _waited(ctx: Context, host: fleet.Host, lost: fleet.Lost) -> None:
 
 
 async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan) -> bool:
-    """`deploy --only provision` on host: each VM of names made or resumed, side by side, every one said. True where
-    every VM was provisioned (or left stopped, as asked); False where one failed, the others gone on. Refused (the
-    route's, the fleet's) for the whole run, before anything is created."""
+    """`deploy --only provision` on host: True where every VM of names was provisioned (or left stopped, as asked);
+    False where one failed, the others gone on (provisioned)."""
+    return FAILED not in (await provisioned(ctx, host, names, plan)).values()
+
+
+async def provisioned(
+    ctx: Context, host: fleet.Host, names: Sequence[str], plan: Plan, *, route: routes.Route | None = None
+) -> dict[str, str]:
+    """Each VM of names made or resumed on host, side by side on runs/fleet_run.py's runner at most run_forks at once,
+    every one said, over route (settled here where None): how each ended, by name (provisioned, left stopped or
+    FAILED). Refused (the route's, the fleet's) for the whole run, before anything is created."""
     import asyncio
 
+    from ..runs import fleet_run
     from ..runs import job as jobs
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
@@ -969,7 +1004,7 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
         requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
-    route = await routes.settle(ctx, host)
+    route = route if route is not None else await routes.settle(ctx, host)
     source = None
     if requested.new:
         values = {name: value.value for name, value in host.values.items()}
@@ -984,15 +1019,25 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
             )
         except (ProxmoxError, TransportError) as error:
             raise fleet.Refused(f"the template on {host.name} could not be read: {fleet.sentence(error)}") from None
+        built = Line("deploy", {"only": template.STAGE}, host_flag=host.host_flag)
         if not source.usable:
-            raise fleet.Refused(f"{source.said()} No VM is cloned from it (card E13 builds and rebuilds the template).")
+            raise fleet.Refused(said(UNUSABLE, {"found": source.said(), "line": built}))
         if not await asyncio.to_thread(_has_cloud_init, host, source):
-            raise fleet.Refused(NO_CLOUD_INIT.format(name=source.name, vmid=source.template_id))
+            number = source.template_id
+            rebuilt = "" if source.custom else said(REBUILT, {"number": number, "line": built})
+            raise fleet.Refused(NO_CLOUD_INIT.format(name=source.name, number=number, rebuilt=rebuilt))
     mine = await asyncio.to_thread(claims.this, ctx.job)
     makings = [
         Making(ctx, host, route, plan, None, target.name, target.identity, target=target, mine=mine)
         for target in requested.targets
     ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine) for name in requested.new]
-    async with asyncio.TaskGroup() as group:
-        tasks = [group.create_task(making.run()) for making in makings]
-    return all(task.result() for task in tasks)
+    keyed = {making.key: making for making in makings}
+    named = {making.key: making.name for making in makings}
+    ended = await fleet_run.each(ctx, list(keyed), lambda key: keyed[key].run(), fleet.forks(host), names=named)
+    return {making.name: _ended(making, ended) for making in makings}
+
+
+def _ended(making: Making, ended: Mapping[str, fleet_run.Ended]) -> str:
+    """How making ended, by the runner's end of it under the key its events name it by at its end."""
+    found = ended.get(making.key)
+    return making.ended_as if found is not None and found.outcome == "succeeded" else FAILED

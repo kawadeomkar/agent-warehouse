@@ -236,7 +236,7 @@ def _typed(fd: int, prompt: str) -> str:
     (tui/live_region.py's change and put_back, as runs/ask.py's hidden answer)."""
     import termios
 
-    from claude_vm.tui import live_region
+    from claude_vm.tui import live_region, typed
 
     found = termios.tcgetattr(fd)
     mode = list(found)
@@ -245,8 +245,7 @@ def _typed(fd: int, prompt: str) -> str:
     got = b""
     try:
         _write(prompt)
-        while not got.endswith(b"\n") and (more := os.read(fd, 4096)):
-            got += more
+        got = typed.line(fd)
     finally:
         with live_region.uninterrupted():
             try:
@@ -503,6 +502,8 @@ def edit(host: str | None) -> int:
     the whole vault, compare-and-swap on the map last read (sealed.write). A line refused is said by its number, and
     a write another command made meanwhile (sealed.Changed) by MEANWHILE, the vault read again; either way the
     document is offered again as left. Refused with no terminal, before anything is read."""
+    from claude_vm.tui import typed
+
     if _terminal() is None:
         return _refused(said(NO_TERMINAL, {"vault": Line("vault", host_flag=host or "")}))
     words = editor.private(editor.command())
@@ -530,7 +531,7 @@ def edit(host: str | None) -> int:
             print(f"error: {each}", file=sys.stderr)
         with _quit_as_ctrl_c():
             _write(question)
-            answer = sys.stdin.readline()
+            answer = typed.read(sys.stdin)
         if not answer or answer.strip().lower() in ("n", "no"):
             print(NOTHING, file=sys.stderr)
             return EXITS["refused"]

@@ -43,6 +43,9 @@ SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED = "signed in", "skipped", "faile
 ENDS = (SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED)
 UNREACHED = "{name} could not be reached, so it was not signed in: {why} {line} signs it in later."
 STOPPED_VM = "{name} is stopped, so it was not signed in: {line} starts it and configures it, then {login} signs it in."
+RUNS_UNREAD = "{name} was not signed in: {why}; {login} tries it again."
+UNNAMED = "{name} was not reached, since a machine is reached by its name."
+NOT_READ = "The sign-ins of {name} were not read: {why}."
 NO_ADDRESS = (
     "{name} is running and reported no address, so there is nothing to connect to: {status} shows the fleet; wait for"
     " its guest agent, then {login} signs it in."
@@ -52,6 +55,7 @@ UNREAD = "{name}: aw could not read how it is signed in to {provider}: {why} {li
 AFTER_BROKE = "{name}: the work after the {provider} sign-in failed: {why} {line} does it again."
 NOT_BEGUN = "not begun: the run is stopping"
 STOPPED_AT = "stopped at its sign-in: the run is stopping"
+NOBODY = "nobody to ask: run it at a terminal"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -70,6 +74,15 @@ class Ended:
 
     end: str
     why: str = ""
+
+
+class Failing(Exception):
+    """A provider's state of a machine read, which fails the machine with its own sentence, said by the provider as
+    attend says an Ended's: the queue neither wraps it in BROKE nor says the state unread."""
+
+    def __init__(self, sentence: str) -> None:
+        super().__init__(sentence)
+        self.sentence = sentence
 
 
 @dataclasses.dataclass
@@ -96,9 +109,10 @@ class Target:
 
 
 class Provider(Protocol):
-    """A sign-in of the queue (§16.4): name, --only's value and its NEXT STEPS matter; state reads one machine, nothing
-    changed; wanted decides from that machine's facts alone; attend signs it in, saying each end itself; after runs
-    the work a sign-in leads to on every machine signed in, at once, giving each failure's sentence by key, said."""
+    """A sign-in of the queue (§16.4): name, --only's value and its NEXT STEPS matter; state reads one machine,
+    nothing changed on it (Failing where it fails the machine, said); wanted decides from that machine's facts alone;
+    attend signs it in, saying each end itself; after runs the work a sign-in leads to on every machine signed in, at
+    once, giving each failure's sentence by key, said."""
 
     name: str
 
@@ -114,11 +128,12 @@ class Provider(Protocol):
 def providers(only: str | None, *, host: fleet.Host | None, route: routes.Route | None) -> tuple[Provider, ...]:
     """The providers a run signs in to, in today's order: --only's one, or every one built, each given the run's host
     and route (None in a test that reaches no fleet)."""
+    from ..runs import detached
     from . import signin_claude, signin_github, signin_tailscale
 
     built: dict[str, Provider] = {
         signin_claude.NAME: signin_claude.Claude(host, route),
-        signin_github.NAME: signin_github.GitHub(host, route),
+        signin_github.NAME: signin_github.GitHub(host, route, detached.handed()),
         signin_tailscale.NAME: signin_tailscale.Tailscale(host, route),
     }
     return tuple(built[name] for name in ORDER if name in built and only in (None, name))
@@ -142,17 +157,22 @@ class Queue:
     def _failed(self, target: Target, sentence: str, *, after: bool = False) -> None:
         (self.late if after else self.failed).setdefault(target.key, []).append(one_line(sentence, None))
 
-    async def _read(self, target: Target, provider: Provider) -> State | None:
-        """provider's state of target read and said, kept in its facts; None, said and failed, where it broke."""
+    async def _read(self, target: Target, provider: Provider) -> State | str:
+        """provider's state of target read and said, kept in its facts; where it broke, or failed the machine
+        (Failing), said and failed, its step's why."""
         key = target.key
         try:
             state = await provider.state(target)
+        except Failing as failing:
+            self._failed(target, failing.sentence)
+            self.facts.setdefault(key, Facts()).ended[provider.name] = FAILED
+            return failing.sentence
         except Exception as error:
             if self.prompts:
                 self._broke(target, provider, error)
             else:
                 self._unread(target, provider, error)
-            return None
+            return "its state could not be read"
         self.facts.setdefault(key, Facts()).states[provider.name] = state
         report.say(self.run, key, provider.name, state.said, state.left)
         return state
@@ -188,8 +208,8 @@ class Queue:
         self._step(target, provider)
         state = await self._read(target, provider)
         facts = self.facts.setdefault(target.key, Facts())
-        if state is None:
-            self._step(target, provider, "failed", "its state could not be read")
+        if isinstance(state, str):
+            self._step(target, provider, "failed", state)
             return
         if not (self.prompts and provider.wanted(target, facts)):
             facts.ended[provider.name] = NOT_WANTED
@@ -197,7 +217,7 @@ class Queue:
             return
         if not self.answers:
             facts.ended[provider.name] = SKIPPED
-            self._step(target, provider, "skipped", "nobody to ask")
+            self._step(target, provider, "skipped", NOBODY)
             return
         try:
             ended = await provider.attend(target)
@@ -272,7 +292,7 @@ class Queue:
             for provider in self.asked:
                 self._step(target, provider)
                 state = await self._read(target, provider)
-                self._step(target, provider, "done" if state is not None else "failed")
+                self._step(target, provider, "done" if isinstance(state, State) else "failed")
 
         async with asyncio.TaskGroup() as group:
             for target in targets:
@@ -309,8 +329,9 @@ async def reach(
     run: Context, host: fleet.Host, route: routes.Route, found: Sequence[fleet.Target], only: str | None, matter: str
 ) -> tuple[list[tuple[fleet.Target, runner.Target]], dict[str, str]]:
     """Each of found reached at once, `true` answered over its connection: those reached, with their runner Target,
-    and the sentence of each that was not (stopped, no address, refused by the route, or no answer), by key, said under
-    matter with NEXT STEPS's line. routes.Unusable is the run's stop."""
+    and the sentence of each that was not (stopped, its state unread, no address, refused by the route, or no answer),
+    by key, said under matter with NEXT STEPS's line; one with no name said by its target.said and passed.
+    routes.Unusable is the run's stop."""
     import asyncio
 
     failed: dict[str, str] = {}
@@ -324,9 +345,17 @@ async def reach(
     await route.ready()
     running: list[fleet.Target] = []
     for target in found:
+        if not target.name:
+            report.say(run, target.identity, matter, UNNAMED.format(name=target.said), "")
+            continue
         login = _again(target.name, only, host.host_flag)
-        if not target.running:
-            values = {"names": [target.name], "only": "configure", "start": True}
+        if target.runs_unread:
+            values = {"name": target.name, "why": one_line(target.runs_unread, 300), "login": login}
+            sentence = said(RUNS_UNREAD, values)
+            report.say(run, target.identity, matter, sentence, _line(login))
+            failed[target.identity] = sentence
+        elif not target.running:
+            values = {"names": [target.name], "start": True}
             start = Line("deploy", values, host_flag=host.host_flag)
             sentence = said(STOPPED_VM, {"name": target.name, "line": start, "login": login})
             report.say(run, target.identity, matter, sentence, _line(start))
@@ -516,15 +545,18 @@ def _joined(*failures: Mapping[str, Sequence[str]]) -> dict[str, list[str]]:
 async def _report(
     run: Context, host: fleet.Host, route: routes.Route, found: Sequence[fleet.Target], only: str | None
 ) -> dict[str, list[str]]:
-    """The bare login's report: every running machine reached and read at once, a stopped one said and passed; one not
-    reached, or whose read broke, failed."""
+    """The bare login's report: every running machine reached and read at once, a stopped one, one whose state was not
+    read and one with no name said and passed; one not reached, or whose read broke, failed."""
     asked = providers(only, host=host, route=route)
     signing = Queue(run, route, asked, False, False)
     matter = asked[0].name if asked else ORDER[0]
     running = [target for target in found if target.running]
     for target in found:
-        if target not in running:
-            report.say(run, target.identity, matter, f"{target.name} is stopped, so its sign-ins were not read.", "")
+        name = target.name or target.said
+        if target.runs_unread:
+            report.say(run, target.identity, matter, NOT_READ.format(name=name, why=target.runs_unread), "")
+        elif not target.running:
+            report.say(run, target.identity, matter, f"{name} is stopped, so its sign-ins were not read.", "")
     reached, unreached = await reach(run, host, route, running, only, matter)
     await signing.report(targets(run, host, reached, False))
     failed = {key: [one_line(sentence, None)] for key, sentence in unreached.items()}

@@ -217,7 +217,17 @@ for no protection more), the events pipe's descriptor
 (`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, and the job's marker; no other `ANSIBLE_*`,
 `PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
-runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Only a test passes
+runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Each child carries
+a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers inherit through their fork
+and what they start through exec. Where the child is gone (a SIGKILL of it alone) and the events pipe is still held once
+`EVENTS_GRACE` is over, every process that carries that mark is ended: `proc.carrying` reads each process's environment
+as at its exec, from `/proc/<pid>/environ` on Linux and from `ps -E` on macOS (the environment after the command, word
+by word, the mark matched as a whole word), each with its start from `proc`'s own table, and `proc.end_left` signals
+each still at that start; their pids are in `Ended.left`. Where the pipe is still held a grace after that (a `ps` that
+takes no `-E` and no `/proc`), `Ended.running` says something may still run, and configure's sentence for the VM says so
+(`LEFT_RUNNING`). The Linux lanes run the `/proc` road and the `ps -E` road through a `ps` that answers as macOS's does
+(`tests/unit/test_processes.py`'s `macos_ps`); macOS's own `ps -E` is run by the macOS engine rows of #310's CI, where
+the same case expects every process of the mark ended. Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
 `community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
 (`test_collections`), named in place of the empty folder. `tests/unit/test_aw_layer1.py` holds it: the configuration
@@ -734,7 +744,10 @@ file and call for every canned key.
 **Tailscale's web login.** `lib/claude_vm/guest/signin/tailscale.py`'s `attend(ctx)` is one attempt at today's
 `web_login.yml` on one machine, for a run that signs machines in one after another to call. It reads the settings by
 the join's `wanted` with `keyless`, so the store's key is never read on this path and the method `key`
-is refused nothing for want of one, and the machine as the join's step does (`layer2/tailscale.py`'s `read`), and starts a sign-in only where `possible(found, wanted)` holds,
+is refused nothing for want of one (whether a key is filed is the run-set flag `tailscale_key_filed`, and whether it is an OAuth client's secret
+`tailscale_key_client`, its kind alone, which the queue's provider sets, so that a line says the key is held back from
+a VM that joined before, names the key as joining a VM only where one is filed, and says a client's secret with no tags
+refused, as configure refuses it), and the machine as the join's step does (`layer2/tailscale.py`'s `read`), and starts a sign-in only where `possible(found, wanted)` holds,
 today's `tailscale_login_possible`: Tailscale chosen, the package and the role's marker there, a settled `NeedsLogin`,
 a method that is not `key`, and no expired login made by hand (`Found.expired_elsewhere`: a node key that is not the
 marker's, with no sign-in of the role's pending), over which `up --reset` would put the role's settings and take the
@@ -805,7 +818,9 @@ cloned after the sign-in.
 one user, one application and one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
 an hour; every sentence below says so. Before a flow starts, once `due` holds, `attend` counts with `count(job, fleet,
 *, env, own)`: `fleet` is the fleet's machines, each by its name with its `Target` where it runs, the reason it has
-none where it runs with none (no address yet, a route that refuses it), and `None` where it is stopped, the machine
+none where it runs with none (no address yet, a route that refuses it), and `None` where it is stopped, with each
+machine of the fleet's other hosts that their listing does not call stopped and each other host that could not be
+listed, by the reason this run does not read it (16.4's `counted`), the machine
 signing in left out (`own`, its key and its name), and the probe's `github` part is read on every running one with a
 `Target` at once (`guest/states.py`'s `document`), gh's kind of login told on the machine from its token's prefix, the
 token never leaving it. Only kind `oauth`, the prefix a device flow gives, counts: never a token pasted by hand, a gh
@@ -815,9 +830,11 @@ another kind (a 403, which a spent rate limit may also give, a 429, a transport'
 gh could not check with GitHub, which `due` leaves and starts no flow over, since a new token would be one
 more of GitHub's ten while the old one may live. A running machine the count could not read is named unread: one
 with no `Target`, named with its reason; one out of reach or whose gh is too old to report; and one whose gh holds a
-login it could not check with GitHub, whose kind the probe does not tell. Every machine unread is counted as a
+login it could not check with GitHub, whose kind the probe does not tell; and one on another host of the fleet, or
+another host whose machines could not be listed, counted as one. Every machine unread is counted as a
 device-flow login (the owner's word of 2026-12-02), so a person is asked whenever an eleventh might end another
-machine's login, and the line names each with why it was not read and says it was counted. The `Count` keeps the
+machine's login, and the line names each with why it was not read, a why several share said once after their
+names, and says it was counted. The `Count` keeps the
 logins, the machines read, those unread (and of them those unchecked and those with no `Target`, with its reason, for
 the line's why) and those stopped. The count reads gh's kind alone, since which account the person will approve is
 not known before the flow, so it takes every account's and every set of scopes' alike, and says so, with stopped

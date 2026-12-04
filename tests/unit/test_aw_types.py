@@ -27,6 +27,7 @@ REUSED = (
     "lib/claude_vm/wire.py",
     "lib/claude_vm/openpgp.py",
     "lib/claude_vm/proc.py",
+    "lib/claude_vm/tui/typed.py",
 )
 HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
 KEYS = {

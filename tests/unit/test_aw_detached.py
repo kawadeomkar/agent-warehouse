@@ -487,12 +487,41 @@ def test_start_detached_s_child_is_unmarked_in_a_session_of_its_own_on_dev_null_
     assert json.loads(said) == {"session": True, "marker": None, "stdin": True, "one pipe": True, "open": []}
 
 
+def test_start_detached_hands_the_server_s_descriptor_alone_at_its_number(tmp_path) -> None:
+    # Card I8: the agents' server's descriptor for the line with a sign-in's code, the one open past the streams.
+    reading, writing = os.pipe()
+    code_read, code_write = os.pipe()
+    try:
+        try:
+            process = children.start_detached(
+                [sys.executable, "-I", "-c", PROBE], dict(os.environ), writing, pass_fds=(code_write,)
+            )
+        finally:
+            os.close(writing)
+        said = b""
+        while chunk := os.read(reading, 65536):
+            said += chunk
+    finally:
+        for fd in (reading, code_read, code_write):
+            os.close(fd)
+    assert process.wait(timeout=60) == 0
+    assert json.loads(said)["open"] == [code_write]
+
+
 def test_start_detached_never_hands_a_lock(tmp_path) -> None:
     made = jobs.create(tmp_path / "jobs", "deploy", "x", None, [], {"kind": "terminal"}, True)
     try:
         [held] = [fd for fd, name in jobs.locks_held().items() if made.id in name]
         with pytest.raises(children.LockRefused, match="never handed a lock"):
             children.start_detached([sys.executable, "-I", "-c", "pass"], dict(os.environ), held)
+        answer = os.open(os.devnull, os.O_WRONLY)
+        try:
+            with pytest.raises(children.LockRefused, match="never handed a lock"):
+                children.start_detached(
+                    [sys.executable, "-I", "-c", "pass"], dict(os.environ), answer, pass_fds=(held,)
+                )
+        finally:
+            os.close(answer)
     finally:
         jobs.drop(made)
 

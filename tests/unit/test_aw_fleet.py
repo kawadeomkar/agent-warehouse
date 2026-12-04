@@ -410,7 +410,7 @@ def test_a_member_the_token_may_not_read_is_said_and_never_changed(fake) -> None
     assert "never changed or deleted" in refused.value.sentence
     # Nothing takes it for gone: a run that changes nothing still has it, unread.
     target = _by_name(_requested(change=False))["beta"]
-    assert target.unread and target.record is None
+    assert target.unread and target.record is None and target.runs_unread == target.unread
 
 
 def test_a_member_whose_state_cannot_be_read_reads_as_not_running_and_says_why(fake) -> None:
@@ -418,6 +418,7 @@ def test_a_member_whose_state_cannot_be_read_reads_as_not_running_and_says_why(f
     beta = _by_name(_requested(change=False))["beta"]
     assert not beta.running and not beta.unread
     assert beta.state_unread.startswith("whether beta runs could not be read ("), beta.state_unread
+    assert beta.runs_unread == beta.state_unread
     assert _by_name(_requested(change=False))["beta"].state_unread == ""
 
 
@@ -427,6 +428,8 @@ def test_an_unreadable_record_is_never_changed(fake) -> None:
     with pytest.raises(fleet.NotOwned) as refused:
         _requested("beta")
     assert "VM 9011's" in refused.value.sentence and "never changed or deleted" in refused.value.sentence
+    beta = _by_name(_requested(change=False))["beta"]
+    assert beta.unread and beta.digest and beta.runs_unread == ""
 
 
 def test_owned_is_the_one_check_and_raises_for_a_target_it_refuses(fake, monkeypatch) -> None:
@@ -823,6 +826,26 @@ def test_a_file_of_certificates_that_cannot_be_used_is_said_on_each_road_never_a
     assert "tls_ca_file" in refused.value.sentence
 
 
+def test_the_other_hosts_give_their_machines_not_stopped_and_a_host_not_read_with_why(fake, nuc) -> None:
+    """GitHub's count of the fleet's other hosts (card G12d): each pool listed once with its host's own token, a
+    stopped VM left out; a host whose listing is refused, or that cannot be opened, named with why, nothing of it
+    counted. Each VM by its name and VMID, so that two of one name are two (review 250, 1 and 3)."""
+    for vmid in (9021, 9022, 9023):
+        _pve_vm(nuc, vmid, "echo", running=True, agent_polls=0)
+        _pve(nuc, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
+    _pve(nuc, "PUT", "fake/unnamed", vmid=9023)
+    running = (("nuc", "echo (VMID 9021)"), ("nuc", "echo (VMID 9022)"), ("nuc", "the VM with no name (VMID 9023)"))
+    with _host() as host:
+        assert fleet.elsewhere(host) == fleet.Elsewhere(running)
+        _pve(nuc, "PUT", "fake/refuse", suffix="pools", methods="GET")
+        [(other, why)] = fleet.elsewhere(host).unread
+        assert other == "nuc" and "refused by the fixture" in why, why
+    _anchorless("nuc")
+    with _host() as host:
+        found = fleet.elsewhere(host)
+    assert found.running == () and [other for other, _ in found.unread] == ["nuc"] and found.unread[0][1], found
+
+
 def test_an_opened_host_s_repr_holds_nothing_of_the_environment(fake, monkeypatch) -> None:
     # A proxy that needs a password is given in HTTPS_PROXY, as every secret a person exported is in the environment.
     mark = "pw-g28-repr-mark"
@@ -944,5 +967,5 @@ def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> 
         node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value in ("vm_label", "tags")
     ]
     assert labels == [] and named == []
-    # A VM's state is read from its own endpoint, in _running alone.
-    assert _reading("status") == {"_running"}
+    # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's.
+    assert _reading("status") == {"_running", "elsewhere"}

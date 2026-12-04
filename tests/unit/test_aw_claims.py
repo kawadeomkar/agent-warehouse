@@ -432,7 +432,11 @@ def test_destroy_goes_on_under_inform_and_says_the_other_run_once(made, tmp_path
 
 
 def test_code_stands_back_under_refuse_and_goes_on_past_with_take_over(made, tmp_path) -> None:
-    _stopped_vm(made)
+    """delta runs, its agent reporting no address, so a run that goes on past the line stops there: a stopped VM is said
+    stopped before any line is read (review 251, finding 2; tests/unit/test_aw_deploy.py)."""
+    made.stand_in("one", FIRST)
+    _ok(made.deploy("delta"))
+    _pve(made.base, "PUT", "fake/agent-answer", vmid=FIRST, result="[]")
     theirs = _theirs(made, tmp_path)
     given = ["--set", "vm_default_name=delta", "--set", "machine_claims=refuse"]
     ran = _run(made, ["code", "delta", "--host", _host(), *given])
@@ -444,7 +448,7 @@ def test_code_stands_back_under_refuse_and_goes_on_past_with_take_over(made, tmp
     assert words == ["code", "delta", "--take-over"], words
     said = _said(_run(made, [*words, "--set", "machine_claims=refuse"]))
     assert f"{theirs.said()} is recorded on it, and --take-over goes on past it" in said
-    assert "is stopped, so there is nothing to connect to" in said and made.record(FIRST).job == theirs.line()
+    assert "is running and reported no address" in said and made.record(FIRST).job == theirs.line()
 
 
 def test_login_stands_back_under_refuse_and_goes_on_past_with_take_over(made, tmp_path) -> None:

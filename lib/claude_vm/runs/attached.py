@@ -63,9 +63,10 @@ daemonises out of the tree, so no end here reaches it, where under a subreaper o
 connection.
 
 The tree is the process table's (claude_vm.proc), read with the interrupts held off, and only to end it: nothing here
-decides a job's state from it. No thread blocks a signal: a process forked from a thread starts with that thread's
-mask, which stays through exec, so a program a call in a thread starts (route.py's `ssh`, a vendor's tool) would never
-take a Ctrl-C, a hangup or a kill. A signal the kernel hands another thread still runs its handler in the run's thread,
+decides a job's state from it. No thread that starts a program blocks a signal (the live region's spinner, which starts
+none, holds the interrupts off, as claude_vm.proc says): a process forked from a thread starts with that thread's mask,
+which stays through exec, so a program a call in a thread starts (route.py's `ssh`, a vendor's tool) would never take a
+Ctrl-C, a hangup or a kill. A signal the kernel hands another thread still runs its handler in the run's thread,
 wherever that is; so while the table is read and what it leads to signalled, and while the run takes its outcome and
 writes its record, the handler only takes note, and each signal noted is handled as it came once that is done
 (`_held`): the hold is real whatever thread is alive, a body's own pool and asyncio's watcher on macOS among them. No
@@ -783,18 +784,19 @@ class _Ladder:
             self.now.set_result(None)
 
     async def watch(self) -> None:
-        """For as long as the loop runs: each child the terminal has stopped for asking a question there
-        (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its tree
-        and its group. A process that made a group of its own under one, which the terminal stops alone, is not looked
-        for: it is no child of this process's for stopped_by to read, and the watch reads no process table. Once only
-        for each; one the loop's look cannot read is said at the end, and the look ends."""
+        """For as long as the loop runs, every ASKING_POLL: each child the terminal has stopped for asking a question
+        there (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its
+        tree and its group, once only for each. A look that fails is said at the end and not made again, and the loop is
+        still woken every ASKING_POLL, so that a handler due as the loop's wait begins runs within it. A process that
+        made a group of its own under one is not looked for: the watch reads no process table (§16.8)."""
         import asyncio
 
         from claude_vm import proc
 
+        looking = True
         while True:
             try:
-                for child, _ in children.asking(self.job):
+                for child, _ in children.asking(self.job) if looking else ():
                     if child in self.asked:
                         continue
                     self.asked.add(child)
@@ -803,7 +805,7 @@ class _Ladder:
                         proc.end(child.pid, signum=signal.SIGKILL, blind=self.blind.append)
             except Exception as error:
                 self.blind.append(f"a child stopped at the terminal could not be looked for: {plain_text(str(error))}")
-                return
+                looking = False
             await asyncio.sleep(ASKING_POLL)
 
     def _unwatch(self) -> None:
@@ -913,18 +915,21 @@ class _Ladder:
         task = self.task
         if task is None or not task.done() or task.cancelled():
             return "failed", 1, "the run's work ended unfinished", None
-        if raised is None and self.late_end is not None:
+        if raised is None:
+            returned = self._returned(task.result())
+            if self.late_end is None or returned[0] != "succeeded":
+                return returned
             # §16.8
             raised = self.late_end
         if isinstance(raised, KeyboardInterrupt):
             return "cancelled", cancelled, BY_CTRL_C, None
-        status: object
         if isinstance(raised, SystemExit):
-            status = raised.code if isinstance(raised.code, int) else 0 if raised.code is None else 1
-        elif raised is not None:
-            return "failed", 1, f"an error the run did not handle: {type(raised).__name__}: {raised}", raised
-        else:
-            status = task.result()
+            return self._returned(raised.code if isinstance(raised.code, int) else 0 if raised.code is None else 1)
+        return "failed", 1, f"an error the run did not handle: {type(raised).__name__}: {raised}", raised
+
+    def _returned(self, status: object) -> tuple[str, int, str, BaseException | None]:
+        """The outcome of a status the body ended with, returned or its SystemExit's code."""
+        cancelled = EXITS["cancelled"]
         if status is None:
             status = 0
         if not isinstance(status, int) or isinstance(status, bool):
@@ -963,7 +968,7 @@ class _Ladder:
     def _closed(self, step: Callable[[], None]) -> None:
         """step, one of the close's before the record: an end at once out of it let go, its end already taken; a body's
         own KeyboardInterrupt or SystemExit out of it kept, the first, which _outcome reads as the body's end where the
-        body returned."""
+        body returned 0 or nothing."""
         # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
         try:
             step()

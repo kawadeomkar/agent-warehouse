@@ -85,7 +85,7 @@ from claude_vm.runs import children
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
-    from asyncio import StreamReader, StreamWriter, Task
+    from asyncio import AbstractEventLoop, StreamReader, StreamWriter, Task
     from asyncio.subprocess import Process
 
     from claude_vm.runs.job import Job
@@ -957,11 +957,17 @@ class _Said:
 
     async def _read(self, stream: StreamReader | None) -> None:
         try:
-            while stream is not None and (chunk := await stream.read(CHUNK)):
-                self._keep(chunk[: max(self._most - len(self._kept), 0)])
+            await self._each(stream)
         finally:
             self._line(len(self._kept), len(self._kept))
             self._given.put_nowait(None)
+
+    async def _each(self, stream: StreamReader | None) -> None:
+        """Each chunk of stream kept, to its end. A loop of its own, never in _read's try, whose back edge CPython 3.13
+        leaves outside the exception table: a raise there would leave next() waiting for good
+        (tests/unit/test_aw_back_edges.py)."""
+        while stream is not None and (chunk := await stream.read(CHUNK)):
+            self._keep(chunk[: max(self._most - len(self._kept), 0)])
 
     def _keep(self, chunk: bytes) -> None:
         self._kept += chunk
@@ -1095,6 +1101,25 @@ async def shown(job: Job, target: Target, env: Mapping[str, str]) -> Result:
     return await _ran(job, shown_argv(target), None, SHOWN, env)
 
 
+async def _read_out(
+    output: _Output, loop: AbstractEventLoop, deadline: float, quiet: float | None
+) -> tuple[bool, bool]:
+    """output read to its end, or till deadline (quiet, where given, while it has said nothing): whether it timed out,
+    and whether it was silent past quiet."""
+    timed_out = silent = False
+    while True:
+        until = deadline if quiet is None or output.spoke else min(deadline, quiet)
+        try:
+            line = await output.next(until - loop.time())
+        except TimeoutError:
+            silent = not output.spoke and quiet is not None and quiet < deadline
+            timed_out = not silent
+            break
+        if line is None:
+            break
+    return timed_out, silent
+
+
 async def _ran(
     job: Job,
     words: list[str],
@@ -1120,17 +1145,8 @@ async def _ran(
         sending = asyncio.ensure_future(_send(process.stdin, stdin))
         saying = _Said(process.stderr, limits.said)
         output = _Output(process.stdout, limits)
-        timed_out = silent = False
-        while True:
-            until = deadline if quiet is None or output.spoke else min(deadline, quiet)
-            try:
-                line = await output.next(until - loop.time())
-            except TimeoutError:
-                silent = not output.spoke and quiet is not None and quiet < deadline
-                timed_out = not silent
-                break
-            if line is None:
-                break
+        # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+        timed_out, silent = await _read_out(output, loop, deadline, quiet)
         if not (timed_out or silent or output.cut):
             try:
                 await _within(process.wait(), deadline - loop.time())

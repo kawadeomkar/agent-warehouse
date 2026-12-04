@@ -755,7 +755,18 @@ VM with a file in `inventory/host_vars/` is rendered as itself.
 options, port and key, BatchMode, the same ControlPersist, or `docker exec` or the local interpreter for a host of the
 inventory that says so. Once a run has ended (`end_all`), every connection still open is killed and none is made:
 each is started and recorded in one step under the lock `end_all` takes, as `route.py`'s ssh is, so that one being
-started as the run ends is waited for and killed with the rest. The script sent is
+started as the run ends is waited for and killed with the rest. `end_all` takes that lock and kills with the
+interrupts held off (`proc.py`'s hold, [§7.10](#710-libclaude_vm--the-controllers-python-as-one-package)), its loop a
+function of its own. A mask is a thread's own, so every thread of the probes' pools holds them off from its start
+(`engine.py`'s `_pool`, `proc.held`), and what such a thread starts, a connection or `route.py`'s `ssh`, takes them
+unblocked (`proc.unheld`): a second Ctrl-C then waits for the hold's end and never lands between the lock's take and
+the end's. `end_all` waits 2 s for the lock at most and ends a copy of the connections whether or not it took it, so
+that a lock an earlier raise left held never hangs the end after it. `hosts.py` starts and stores each host's read,
+and its reader, in one step inside that hold, the reader keeping its mask, and its reads of every host are a function
+its `try` calls, so that its Ctrl-C handler ends the children whatever point the Ctrl-C comes at (CPython 3.14
+leaves a loop's back edge out of the exception table:
+[§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run),
+`tests/unit/test_aw_back_edges.py`). The script sent is
 the probe and the two files of `playbooks/module_utils/` it imports, held in memory under their own names. Root
 through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin.
 The first line of what is sent after a password is a mark the bootstrap looks for, so a `sudo` that asks for none,
@@ -870,7 +881,9 @@ line (`collapsed`), to the screen and the log.
   terminal, `TERM=dumb`, a run with `-v`, which has no engine - goes to Ansible's own prompt. A Ctrl-C at the menu
   raises what `prompt_until` raises, so `pause`'s continue-or-abort follows.
 - **The keys**, read from stdin, never `/dev/tty`, with the terminal's echo, line editing and signal keys off and
-  set back however the menu ends: up and down in both cursor modes, Home and End, a digit for the answer it numbers,
+  set back however the menu ends (the loop that reads them a function of its own, which the `try` that sets them back
+  calls, since CPython 3.14 can leave a loop's back edge out of the `try`'s exception table:
+  [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)): up and down in both cursor modes, Home and End, a digit for the answer it numbers,
   an answer's first letter (`y` and `n` for a yes or no), Enter to choose, Esc to decide later. A long list scrolls
   in a window, the hint saying where the marked answer is; the terminal's size is read at each redraw, since
   `prompt_until` runs in Ansible's results thread, where no SIGWINCH handler can be set.
@@ -952,7 +965,10 @@ is drawn as one run, its parts in turn:
   Ctrl-C ends everything the child started and reads no more of it: its group, and every process the part found
   under the child before the first Ctrl-C went out (`lib/claude_vm/proc.py`, which reads the table `ps`
   prints, each process with its start, so a pid another process has by then is left alone, and leaves out the `ps`
-  itself, which has ended by then), since one in a
+  itself, which has ended by then, with the interrupts held off around one call by `_signal`'s own call, the block
+  inside the `try` that puts the mask back, so that a handler raising in the hold leaves none blocked; the part's
+  poller and the live region's spinner are started inside it and keep its mask, so that a second Ctrl-C reaches no
+  thread but the part's own, as `proc.py` says of every process that takes the hold), since one in a
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
   from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the new engine's
@@ -1696,7 +1712,9 @@ that takes, and runs nothing of Ansible's.
   `Match exec`: each is checked against the door, started and recorded in one step under the lock `end_all` takes, which
   shuts the door under it. Each of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone,
   since it shares their own process group, and one the new engine starts in a process group of its own
-  (`process_group=0`, and `preexec_fn` to put its signals at their defaults) with that group, the program a `Match exec` started with it - one it put in the background too,
+  (`process_group=0`, and `preexec_fn` to put its signals at their defaults, as it starts each child of its own, so
+  that an `ssh` asking at the terminal is stopped by SIGTTIN or SIGTTOU even where the engine was started with them
+  ignored) with that group, the program a `Match exec` started with it - one it put in the background too,
   which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group (`_kill`
   decides by `returncode`, never by `poll()`, which would reap it) (`leading` lists those, which the new engine's run
   watches for a stop at the terminal, [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).

@@ -12,8 +12,9 @@ new engine's code a child process is started only through children.py, the SSH r
 way Python starts one, the standard library's own in platform among them; close_fds is never turned off; no process is
 forked without an exec (a forked child keeps every lock the run holds, since a descriptor that is not inheritable is
 closed only at an exec); pass_fds and set_inheritable(..., True), and every other way to make a descriptor inheritable,
-appear only in children.start; and every module of runs/ that takes a kernel lock is one children.HOLDERS reads, so that
-its locks are refused too.
+appear only in children.start and where HANDING names the agents' server's descriptor for a sign-in's code and layer
+1's events pipe, each function there that takes one taking it as pass_fds by its name alone; and every
+module of runs/ that takes a kernel lock is one children.HOLDERS reads, so that its locks are refused too.
 """
 
 from __future__ import annotations
@@ -144,7 +145,7 @@ def _probe(
             PIPE,
             PIPE,
             kind,
-            pass_fds,
+            pass_fds=pass_fds,
         )
         out, err = await asyncio.wait_for(process.communicate(), 60)
         assert process.returncode == 0, err.decode(errors="replace")
@@ -352,7 +353,7 @@ def test_a_child_is_never_handed_a_lock_and_nothing_starts(made, nothing_starts,
                     streams["stdout"],
                     streams["stderr"],
                     children.ANSIBLE,
-                    handed,
+                    pass_fds=handed,
                 )
             )
     finally:
@@ -646,6 +647,11 @@ def test_a_guard_is_never_handed_a_lock_nor_anything_but_a_descriptor(tmp_path) 
         [held] = [fd for fd, name in jobs.locks_held().items() if made.id in name]
         with pytest.raises(children.LockRefused, match="never handed a lock"):
             children.start_guard([sys.executable, "-I", "-c", "pass"], dict(os.environ), held)
+        # Review 254, 1: a lock in pass_fds, which outlive or start_guard could give, refused where each starts.
+        with pytest.raises(children.LockRefused, match="never handed a lock"):
+            children._in_a_session(
+                [sys.executable, "-I", "-c", "pass"], dict(os.environ), subprocess.DEVNULL, pass_fds=(held,)
+            )
         for wrong in (True, -1, "3"):
             with pytest.raises(TypeError, match="read end"):
                 children.start_guard(
@@ -1506,10 +1512,9 @@ def _hands_over(text: str) -> list[tuple[int, str]]:
             and not (node.args and isinstance(node.args[-1], ast.Constant) and node.args[-1].value is False)
         ):
             found.append((node.lineno, "set_inheritable"))
-        elif isinstance(node, ast.Dict) and any(
-            isinstance(key, ast.Constant) and key.value == "pass_fds" for key in node.keys
-        ):
-            found.append((node.lineno, "pass_fds in a mapping"))
+        elif isinstance(node, ast.Constant) and node.value == "pass_fds":
+            # A mapping's key, a subscript's, setdefault's or getattr's: a pass_fds spread into a starter with **.
+            found.append((node.lineno, "'pass_fds'"))
         elif (
             isinstance(node, ast.Call)
             and getattr(node.func, "attr", getattr(node.func, "id", "")) == "dup2"
@@ -1532,15 +1537,30 @@ def _hands_over(text: str) -> list[tuple[int, str]]:
     return found
 
 
-def _in_start(text: str) -> range:
-    """The lines of children.py's own start."""
-    [start] = [
+# Where a descriptor is handed to a child on purpose, by module and function: children.start's pass_fds; and the
+# descriptor the agents' server hands the run it starts for the line with a sign-in's code (card I8), from the pipe the
+# server's started makes, through _started and _child to its starter, and by the starter's detach through
+# start_detached's pass_fds to _in_a_session, which refuses a lock's (card I8a). Each that takes a descriptor to hand on
+# takes it as pass_fds, by its name alone (card I8b), so that a pass_fds given by outlive or start_guard, or by a new
+# caller of start_detached, _started or _child, is one this scan finds; detach takes none, but hands on what handing
+# finds in its env, a pipe's write end, which _in_a_session refuses were it a lock's.
+HANDING = {
+    "lib/claude_vm/runs/children.py": ("start", "_in_a_session", "start_detached"),
+    "lib/claude_vm/runs/detached.py": ("detach",),
+    "lib/claude_vm/cli/mcp_runs.py": ("_child", "_started", "started"),
+    "lib/claude_vm/guest/layer1.py": ("_child",),
+}
+
+
+def _in_start(text: str, names: tuple[str, ...] = ("start",)) -> set[int]:
+    """The lines of the module-level functions of text named names, each found once."""
+    found = [
         node
         for node in ast.parse(text).body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "start"
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in names
     ]
-    assert start.end_lineno is not None
-    return range(start.lineno, start.end_lineno + 1)
+    assert sorted(node.name for node in found) == sorted(names), names
+    return {line for node in found for line in range(node.lineno, (node.end_lineno or node.lineno) + 1)}
 
 
 def _rel(path: Path) -> str:
@@ -1568,17 +1588,27 @@ def test_no_process_is_forked_without_an_exec() -> None:
     assert found == {}, "a process is forked only to exec at once, as children.start's does"
 
 
-def test_pass_fds_and_set_inheritable_appear_only_in_children_start() -> None:
+def test_pass_fds_and_set_inheritable_appear_only_where_handing_names() -> None:
     found: dict[str, list] = {}
     for path in _code():
         text = path.read_text()
-        allowed = _in_start(text) if _rel(path) == "lib/claude_vm/runs/children.py" else range(0)
+        allowed = _in_start(text, HANDING[_rel(path)]) if _rel(path) in HANDING else set()
         if outside := [where for where in _hands_over(text) if where[0] not in allowed]:
             found[_rel(path)] = outside
-    assert found == {}, "a descriptor is handed to a child on purpose only through children.start's pass_fds"
-    # And there, it is: the scan sees start's own.
-    children_py = REPO / "lib" / "claude_vm" / "runs" / "children.py"
-    assert _hands_over(children_py.read_text())
+    assert found == {}, "a descriptor is handed to a child on purpose only where HANDING names"
+    # And there, it is: the scan sees each function's own; and one that takes pass_fds takes it by its name alone, so
+    # that no caller hands a descriptor by its place among the arguments, unseen (review 256, 1).
+    for name, functions in HANDING.items():
+        text = (REPO / name).read_text()
+        for function in functions:
+            assert any(where[0] in _in_start(text, (function,)) for where in _hands_over(text)), (name, function)
+        positional = [
+            node.name
+            for node in ast.parse(text).body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and "pass_fds" in [arg.arg for arg in (*node.args.posonlyargs, *node.args.args)]
+        ]
+        assert positional == [], (name, positional)
 
 
 def test_what_a_forked_child_runs_before_its_exec_is_two_calls_of_signal_s_and_nothing_else() -> None:
@@ -1753,7 +1783,7 @@ def test_the_scan_sees_close_fds_turned_off(source, found) -> None:
         ("os.set_inheritable(fd, True)", [(1, "set_inheritable")]),
         ("os.set_inheritable(fd, flag)", [(1, "set_inheritable")]),
         ("sock.set_inheritable(True)", [(1, "set_inheritable")]),
-        ("subprocess.Popen(['x'], **{'pass_fds': (3,)})", [(1, "pass_fds in a mapping")]),
+        ("subprocess.Popen(['x'], **{'pass_fds': (3,)})", [(1, "'pass_fds'")]),
         ("os.dup2(lock, 9)", [(1, "dup2")]),
         ("os.dup2(lock, 9, inheritable=True)", [(1, "dup2")]),
         ("os.dup2(null, fd, inheritable=os.get_inheritable(lock))", [(1, "dup2")]),

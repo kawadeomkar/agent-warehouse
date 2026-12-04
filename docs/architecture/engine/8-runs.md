@@ -88,7 +88,8 @@ that finds a wait in the record finds its line in the text log already, so an of
 own line. The run remembers an event (a machine's end among them, which an end at once reads to end each machine left
 unended) only once the record has kept it, so an end at once that cuts the record's write leaves the machine to that
 end; and a machine whose end the record holds is given no second by it, so the record loses no machine's end
-and never has one replaced. A listener's error is raised over the record's own where both fail, the write's its
+and never has one replaced. A machine that begins a stage after its end (a whole deploy's VM, from its provision to its
+configure) has that end taken back, from the run and the record, so the next end is its own. A listener's error is raised over the record's own where both fail, the write's its
 cause. Only the process that made a job emits its events, listens to them or drops
 it.
 
@@ -229,7 +230,10 @@ tree meanwhile is ended too (`proc.end_under`, which spares the run's group and 
 every group in the tree, a shell's too, and `proc.end_left` never signals a tree's root), and last the run by the
 SIGINT's rule, its group where it leads one and its process alone where it does not, sent whatever came before it; the
 cancel's own SIGINT, SIGTERM and SIGHUP (`proc.HELD`) are held from before the SIGSTOP until after that SIGKILL, so that
-no end of the cancel leaves the run stopped for good, holding its locks; the lock still held says the pid is the run's.
+no end of the cancel leaves the run stopped for good, holding its locks (blocked and put back by `_signal`'s own call,
+the block inside the `try` that puts the mask back and no loop in that `try`'s own frame, whose backward jump Python
+3.14's exception table can leave out, as `proc.py`'s own holds are, so that a handler raising anywhere in the hold
+leaves none of them blocked; `tests/unit/test_aw_signal_holds.py`); the lock still held says the pid is the run's.
 Then it waits `SETTLE` more for the lock: a SIGKILL from outside the run cannot know what it meant to outlive it, so it
 is kept for a run whose handler cannot run. A run that ignores SIGINT ends so, and so does a run a person stopped
 (SIGSTOP, a Ctrl-Z), which takes no signal but SIGKILL until it is continued: each then reads `lost`. A Ctrl-C of the
@@ -244,7 +248,7 @@ to outlive its run. Only the process that made a job marks a child with it, and 
 it inherited (a run started from an agent's job, or from a terminal of an editor a run opened) is unset by the launcher
 and taken out of the program's environment at its start (16.3), so the children a run starts outside `start` - the
 `ssh` that `route.py` runs for the hop and `ssh -G`, the `ps` that `proc.py` runs for the tree - carry none.
-`start(job, argv, own, env, stdin, stdout, stderr, kind, pass_fds=(), cwd=None)` is the one way the engine starts a
+`start(job, argv, own, env, stdin, stdout, stderr, kind, *, pass_fds=(), cwd=None)` is the one way the engine starts a
 child that ends with its run, the SSH runner's `ssh` children among them, a coroutine over asyncio's own, in the folder
 `cwd` names, an absolute path (a relative one is refused before anything starts), or else where the run is:
 
@@ -282,10 +286,12 @@ their defaults, its standard streams `/dev/null` and nothing else open; entered 
 waits for it nor ends it; and left out, with what is under it, of every tree the ladder remembers and ends
 (`outliving()`). It is started by `subprocess` itself, never through asyncio, whose transport kills a child it still
 holds once the transport is closed or collected. Nothing ends it; a caller that wants its status polls it. **A detached
-run** is `start_detached(argv, env, answer)`'s, the one child started before any job exists, by the starter of
+run** is `start_detached(argv, env, answer, *, pass_fds=())`'s, the one child started before any job exists, by the starter of
 `--detach` (`detached.py`, below): unmarked, since it makes its own job and marks its own children, in a session of its
 own, its standard input `/dev/null`, the signals at their defaults, its standard output and error both `answer`, the
-pipe its starter reads, and nothing else open, a lock's descriptor refused by the lock's name before anything starts;
+pipe its starter reads, and nothing else open but `pass_fds`, the agents' server's descriptor where the starter was
+handed one, at its number (given on to `_in_a_session`, which starts it, `outlive`'s child and a guard, and refuses
+a lock's descriptor among its standard streams and `pass_fds` by the lock's name before anything starts);
 entered in no registry, since it is no child of a run's. **A guard** is `start_guard(argv, env, end)`'s, a child that
 outlives its starter however that ends, SIGKILL included: unmarked, in a session of its own, so that no terminal stops
 it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
@@ -322,8 +328,13 @@ in `pydoc`, `imaplib.IMAP4_stream`'s command, `ensurepip` and `venv`, and a modu
 name among them (the standard library's starts it lists, not every one there is); `close_fds` is never anything but `True`; no process is forked
 without an exec (`os.fork`,
 `os.forkpty`, `pty.fork`, `posix`'s, a `fork` start method or context, or one named by a variable), since a forked child
-keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only in `start`, and nothing
-else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
+keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
+`HANDING` names (`start`, `_in_a_session` and `start_detached` here, `detached.py`'s `detach`, the agents' server's
+`started`, `_started` and `_child` in `cli/mcp_runs.py`, layer 1's `_child` in `guest/layer1.py`), and a function there
+that takes a descriptor to hand on takes it as `pass_fds` by its name alone, so that a `pass_fds` that `outlive` or
+`start_guard` gave, or a new caller of `start`, `start_detached` or the server's `_started` or `_child` gave, would be
+found, and one set as a string, a mapping's key, a subscript or `setdefault`'s, is found too; `detach` takes none, but
+hands on what `handing` finds in its environment, a pipe's write end, never a lock; and nothing else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
 forked child runs before its exec to `signal`'s two calls.
 
 **This computer's own ID: `computer.py`.** `own(state)` gives the ID the state folder keeps in `computer`, sixteen hex
@@ -526,7 +537,7 @@ gives the verb (`lock_sets.locks_for` over the draft's `values`, which are alway
 whose directory cannot be made, drops its job, as a run that never began, and where the drop leaves the record the refusal's sentence, or the
 error's note, says where. From before the job is made until the ladder's handlers are set, the signals the ladder takes
 are held off and then given to it, so that a Ctrl-C, a hangup or a kill in that window ends the run as the ladder says,
-never leaving a job that reads `lost`; a ladder that cannot be built (its loop not made) drops its job and removes its
+never leaving a job that reads `lost` (held as the cancel's hold is, above, so that a raise in it leaves none blocked); a ladder that cannot be built (its loop not made) drops its job and removes its
 directory the same way. `attached.run` runs the body, a coroutine function, in the command's own process on one
 `asyncio` loop, and gives it a `Context`: the job, for the SSH runner and `children.start`; `cancelled`, an event a
 workflow checks between its steps or waits on; `stopping`, a `threading.Event` set with it and whenever the run is to
@@ -544,7 +555,7 @@ stays ignored. The ladder:
 | SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131 | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
 | An error the body did not handle | the tree ended | `failed`, the error | the error raised again |
 | The body returns | what it still holds of its children ended | `succeeded` for 0, `cancelled` for 130, else `failed` with the status, or `declined` with the status and why where the body said so by `decline(why)` (destroy's no): an exit status alone never makes it | exits with the status |
-| The body's own end at the loop's close, once it has returned: a KeyboardInterrupt or SystemExit out of an asynchronous generator's `finally` or a task it left behind | the close's other step still run | the first such end read as the body's own raise of it is: `cancelled`, `Ctrl-C`, exit 130 for a KeyboardInterrupt; for a SystemExit, its code as the status the body returns | exits with the record's exit, a call's thread still running or not |
+| The body's own end at the loop's close, once it has returned: a KeyboardInterrupt or SystemExit out of an asynchronous generator's `finally` or a task it left behind | the close's other step still run | where the body returned 0 or nothing, the first such end read as the body's own raise of it is: `cancelled`, `Ctrl-C`, exit 130 for a KeyboardInterrupt; for a SystemExit, its code as the status the body returns. Where it returned any other status, that status's end, as the row above, the late end dropped | exits with the record's exit, a call's thread still running or not |
 | SIGKILL | nothing | none: the job reads `lost` once its lock is free | killed |
 | A detached run's limit (`limit`, below) | as SIGTERM: the tree ended with SIGTERM, what ignores it killed after `SETTLE`, the body cancelled; a line says the limit came. Where a stop was asked first (a Ctrl-C's, a cancel's), its grace ends there instead, and the stop stays the run's end | `failed`, `the deadline: run_detached_limit's <limit> came`, exit 2; each machine begun and not ended `failed` at its stage | exits 2, as a failed run does |
 
@@ -646,20 +657,21 @@ with the status. A line the printer would not write, its `Unwritten`, which `cli
 `main.py` says it, in one line, the code's own fault (`printer.own_fault`), never a traceback, and the status is 1
 (16.2, 16.3).
 
-**No thread blocks a signal.** A process forked from a thread starts with that thread's signal mask, which stays through
-`exec`, so a program a call in a thread starts with `subprocess` - `route.py`'s `ssh`, the hop's shared master among
-them, which outlives the run, or a vendor's tool - would take no Ctrl-C, hangup or kill with SIGINT, SIGTERM or SIGHUP
-blocked. So each of the executor's calls runs with no signal blocked, whatever its maker held (a thread starts with its
-maker's mask, which the run's thread blocks while it holds the interrupts), and so does every program it starts;
-`children.start` and `outlive` clear the mask in their children all the same. A signal the kernel hands another thread
-still runs its handler in the run's thread, wherever that is; so while the run reads the process table and signals what
-it leads to, and while it takes its outcome and writes its record, it holds the interrupts off (`_held`): blocked in the
-run's thread, and the handler, which a signal handed another thread still runs there, only takes note; once the
-outermost hold ends, each signal noted is handled as it came, and a hold inside another hands on nothing. The hold is
-real whatever thread is alive, a body's own pool and asyncio's watcher thread on macOS among them. No hold runs the
-loop: the close's loop, which ends the watch and closes the body's generators, runs unheld, so no code of the body's
-runs with the interrupts blocked and nothing it starts takes them so; a second Ctrl-C there ends the tree, and a SIGTERM
-or SIGHUP is what the run dies of, as anywhere else.
+**No thread that starts a program blocks a signal.** (The live region's spinner, which starts none, holds the interrupts
+off from its start, as `proc.py` says.) A process forked from a thread starts with that thread's signal mask, which
+stays through `exec`, so a program a call in a thread starts with `subprocess` - `route.py`'s `ssh`, the hop's shared
+master among them, which outlives the run, or a vendor's tool - would take no Ctrl-C, hangup or kill with SIGINT,
+SIGTERM or SIGHUP blocked. So each of the executor's calls runs with no signal blocked, whatever its maker held (a
+thread starts with its maker's mask, which the run's thread blocks while it holds the interrupts), and so does every
+program it starts; `children.start` and `outlive` clear the mask in their children all the same. A signal the kernel
+hands another thread still runs its handler in the run's thread, wherever that is; so while the run reads the process
+table and signals what it leads to, and while it takes its outcome and writes its record, it holds the interrupts off
+(`_held`): blocked in the run's thread, and the handler, which a signal handed another thread still runs there, only
+takes note; once the outermost hold ends, each signal noted is handled as it came, and a hold inside another hands on
+nothing. The hold is real whatever thread is alive, a body's own pool and asyncio's watcher thread on macOS among them.
+No hold runs the loop: the close's loop, which ends the watch and closes the body's generators, runs unheld, so no code
+of the body's runs with the interrupts blocked and nothing it starts takes them so; a second Ctrl-C there ends the tree,
+and a SIGTERM or SIGHUP is what the run dies of, as anywhere else.
 
 **A question.** `typed(fd)` reads what the person types on the loop (`add_reader`), never in a thread, which would hold
 the process as above: a line in a terminal's cooked mode, a key in raw mode. It reads from a terminal, a pipe or a
@@ -673,7 +685,14 @@ first Ctrl-C ends the run there, its read raising `asyncio.CancelledError` as th
 ends the run with 130 rather than leaving it to wait for an answer through the grace; the line that the run is stopping
 then begins on a line of its own. A prompt that reads the terminal raw, where Ctrl-C is a byte, sends the run SIGINT for
 it. No question is begun once the run is stopping, and one descriptor is read for one question at a time. The run's
-questions, a line, a menu or a hidden answer, are built on it.
+questions, a line, a menu or a hidden answer, are built on it. The ladder's handlers are `signal.signal`'s and the loop
+has no wakeup, so a Ctrl-C whose handler is due as the loop's wait begins runs at the loop's next wake: the watch's,
+every `ASKING_POLL` (0.2 s) while the run lives, its look for a child the terminal stopped ended by an error or not (a
+look that fails is said at the end and not made again). A verb that is no run (`aw vault`, `aw host --remove`,
+`aw settings edit`, deploy's question where no menu is drawn) reads its answer with `tui/typed.py`'s `read`, through its
+`line` at a terminal, in the main thread with Python's own Ctrl-C armed: it waits in a select of `STEP` (0.05 s), again
+till the line comes, so that a Ctrl-C due as a wait begins, which a `readline` would take only once a line was typed, is
+taken within it. It sets no wakeup and opens no descriptor, so a raise anywhere in it leaves nothing behind.
 
 **What Python and asyncio say.** While the ladder runs, an `Abandoned` that Python drops where it cannot raise one (a
 fork's hook) is dropped unsaid (`sys.unraisablehook`, Python's own again once the run has returned), since the run's
@@ -689,7 +708,27 @@ marked running, its close skipped: the drive's next `run_until_complete` was ref
 running"), then the loop's close, and the run exited 1 with no summary and no end in its record, a Ctrl-Z there
 followed by `kill %1` or a `Ctrl-\` there among the ways in (C45). So the drive (`_drive`) closes a loop a raise left
 marked running as `run_forever` would have (`_run_forever_cleanup`) before it runs it again;
-`tests/unit/test_aw_attached.py`'s ways out of a run hold it with a `run_forever` whose close a raise skips.
+`tests/unit/test_aw_attached.py`'s ways out of a run hold it with a `run_forever` whose close a raise skips. The
+product's own cleanups are kept off such an edge (C56): a loop whose frame a `try`'s `except` or `finally` or a `with`'s
+exit holds, where a raise there would leave something behind (a lock held, a child running, the token's delete line
+unsaid, a terminal raw), is a function of its own that the `try` calls, so that a raise in it comes out at the call,
+which the table covers (`engine/init.py`'s `_ran_of` in the y's phase, `ssh/runner.py`'s `_read_out`, and the others).
+Python 3.13, the floor CI runs, has a hole of its own: it leaves out the back edge of a `while <cond>:` loop, an `else`
+or none, which 3.14 covers, so `route.py`'s `_run`, `ssh/connections.py`'s `_child`, `runs/ask.py`'s `_line` and the
+others whose cleanup such a loop held have it in a function of their own too (`_watched`, `_typed`).
+`tests/unit/test_aw_back_edges.py` scans every code object of `lib/claude_vm/` for a backward jump the table leaves out
+whose loop such a handler covers, a comprehension's own handler handing on to it included, and names each place that
+leaves nothing behind with why (a handler that catches no `KeyboardInterrupt`, a descriptor the process's end closes, a
+thread of its own, the machine's helper, `runs.run`'s hold of `TAKEN`), with how many on 3.13.17 and on 3.14.9; on any
+Python a place more fails, and a place fewer fails on the patch release a count was read on and is said on any other (a
+later patch may cover an edge).
+The sweep of `tests/unit/raises.py` holds the three places where a raise left most behind: `status/reach.py`'s
+`end_all`, now inside `proc.py`'s hold, `status/hosts.py`'s reads of every host, and the y's phase of init. Since a mask
+is a thread's own, a process of today's code whose main thread takes `proc.py`'s hold (`just status`, the parts' engine)
+starts every other thread with the interrupts held off and keeps them so (status's pools and readers, the parts' poller,
+the live region's spinner), and a program such a thread starts unblocks them before its `exec` (`proc.unheld`). The run
+here takes `proc.py`'s hold too, but its threads that start a program block nothing, as said above: its ladder's
+`_held` holds whatever thread a signal is handed to.
 
 **An end at once in the run's thread.** The ladder raises its `Abandoned` wherever the run's thread is when its handler
 runs, and on 3.14 a `with` calls its `__enter__` at a point where Python runs one, before the `with`'s exit is armed
@@ -717,16 +756,19 @@ the `try` that catches the raise, and an end at once out of the close's end of t
 go there, so the other still runs and the run is always recorded, its exit the one its outcome gives. A body's own
 KeyboardInterrupt or SystemExit out of either (an asynchronous generator's `finally` as the loop closes, a task it left
 behind as the watch's end runs the loop) is kept, the first of them, the other step still run, and, where the body
-returned, read as the body's own raise of it would be: the record says it, and the process ends with the record's exit,
-where a call is still in a thread too, so `aw job` and the shell read one exit. A body's raise or an end the run took
-first stays the run's end over it. A body's cancel of the close's own wait (a `finally` that cancels every task) is
+returned 0 or nothing, read as the body's own raise of it would be: the record says it, and the process ends with the
+record's exit, where a call is still in a thread too, so `aw job` and the shell read one exit. A failure the body
+returned, as its own raise or an end the run took first, stays the run's end over it, so a late `SystemExit(0)` never
+records a failed run `succeeded`, nor a late KeyboardInterrupt a Ctrl-C nobody typed.
+A body's cancel of the close's own wait (a `finally` that cancels every task) is
 let go as an error there is: the loop is closed and the run recorded. `tests/unit/test_aw_whole.py` raises in each of these at each point where Python runs a handler, one point a
 call (`tests/unit/raises.py`), and holds that nothing is left held, the mask and the handlers put back, and the raise
 come out; `tests/unit/test_aw_attached.py` holds it at a pseudo-terminal with, for each lock, a stand-in whose
 `__enter__` takes it and then sends the second Ctrl-C, with a SIGTERM in the drive's clean of a loop left marked
 running, with an `Abandoned` out of each step of the close before the record, and with a body's own KeyboardInterrupt
-and SystemExit in an asynchronous generator's `finally` at the loop's close, a cancel of every task there, and a
-SystemExit out of the watch's end before a KeyboardInterrupt out of the loop's close.
+and SystemExit in an asynchronous generator's `finally` at the loop's close, a `SystemExit(0)` there after a body that
+returned 2, a cancel of every task there, and a SystemExit out of the watch's end before a KeyboardInterrupt out of the
+loop's close.
 
 `tests/unit/test_aw_attached.py` holds it, with runs in child processes whose bodies start four stand-in Ansible
 children (one that ends on SIGINT, one that ignores it, one with a grandchild in a session of its own, one that records
@@ -788,7 +830,13 @@ own limit.
   `runs.run` as any run does, which reads `running()`: the job is made with the starter `starter()` gives and
   `attached` false, whatever the verb gave: `detach`, or `{"kind": "mcp", "server": <id>}` where the agents' server
   named itself in `AGENT_WAREHOUSE_MCP_SERVER`, a job's ID's sixteen hex digits, which `begin()` takes out of the
-  environment, so that no child of the run carries it and a value of another form is no server's; its locks are taken by the run itself
+  environment, so that no child of the run carries it and a value of another form is no server's; where that server
+  also named `AGENT_WAREHOUSE_MCP_CODE`, the write end of a pipe it holds the read end of, which the starter hands on
+  where it is one (`handing`: a pipe's write end open past the standard streams, with a server named) and drops from
+  the run's environment otherwise, `begin()` takes it out too, closes it to every child and makes it non-blocking, and
+  `handed()` is then the run's one writer of a line on it (16.4's GitHub `show`), `Unhanded` where it does not take the
+  line whole (the server gone), and GitHub's wait for it says `handed` in the record: the one-time code goes nowhere
+else, but under `login_desktop` to the clipboard (card I8); its locks are taken by the run itself
   (C6), so a second run on its machine is refused while it lives and proceeds once it has ended; its text log is opened
   (16.8's text log: `LOG_DIR`'s, or the job's own folder where `LOG_DIR` is empty or the verb gave none), the prune's
   lines said before it, on the pipe; and then `under_way(job)` writes `started <id>` on a line of its own (a newline
@@ -831,6 +879,8 @@ bound of one, for the sign-ins, and `status` gives the run's exit status from th
 succeeded, 130 where those that did not were all cancelled, else 1, a machine failed or `declined` (C38's outcome, a
 person's answer, which exits 1 as a run declined does) or one it does not know. Whether layer 1 over a fleet is one
 Ansible child a machine or one child over every machine, and the bound's default, are experiment 62's (C18).
+`deploy`'s provision and configure run their VMs on it (`create.provisioned`, `configure.configure`, 16.4), the bound
+read by `engine/fleet.py`'s `forks`.
 `tests/unit/test_aw_fleet_run.py` holds it: thirty machines never more than twenty at once and every free turn taken,
 and a bound given as five holds five; one that fails leaves twenty-nine done, none of them cut short, and the run
 failed; a cancel lets no machine begin, those under way finishing, at a real Ctrl-C too, the run's record then

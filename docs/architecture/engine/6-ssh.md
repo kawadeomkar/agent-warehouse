@@ -239,8 +239,12 @@ holds that machine's lock. And `-O exit` is never sent, which would cut another 
 group of their own (`process_group=0`, which today's callers do not pass), so that a terminal's first Ctrl-C, which the
 run takes as "finish the step", never kills one and has its silence read as an answer, each with every signal at its
 default and none blocked, as `children.start` starts a run's child (`preexec_fn=children._default_signals`, which
-today's callers do not pass either), so that a run under `nohup` or a shell's `&`, which ignores SIGHUP or SIGINT, still
-ends a hop with the ladder's signal to its group, not only with the SIGKILL after `SETTLE`, and `route`, `ensure_hop` and
+today's callers do not pass either), so that a hop that asks at the terminal is stopped there and read as asking
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) even where the run was started
+with SIGTTIN or SIGTTOU ignored, rather than failing its read or turning the echo off under the run, and so that it
+starts as every other child of the run does. No end of a run sends a hop's group a signal the run ignores, since the
+run takes only a signal it does not ignore and ends a hop with SIGTERM, SIGKILL or the signal it took: the reset is
+not for that. And `route`, `ensure_hop` and
 `held` are coroutines that run it off the event loop, so that the run takes the Ctrl-C at once and its other tasks go on
 while one of them waits on its `ssh`. Each `ssh` route.py
 starts, the `ssh -G` of `route_settle` and `ssh_shown` too, is checked against the door, started and recorded in one

@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from ..guest.layer2 import step
 from ..guest.signin import github as device
+from ..runs import detached
 from ..schema import printer
 from ..schema.printer import said
 from ..schema.words import Line
@@ -34,6 +35,8 @@ NO_ONE = (
 ANSWERED_NO = "{name}: GitHub's sign-in was skipped, as answered: {login} starts it."
 BROKE = "{name}: GitHub's sign-in failed: {why} {login} signs it in later."
 UNNAMED = "it runs with no name, and a machine is reached by its name, so it could not be read."
+ELSEWHERE = "{host} is another host of the fleet, and this run does not read the gh of its machines"
+UNLISTED = "{host} could not be read, so which of its machines run is not known: {why}"
 LATE = "{name} is signed in to GitHub, but configuring its repositories failed: {why} {deploy} does it again."
 
 
@@ -130,7 +133,7 @@ class GitHub:
             return self._left(target, NO_ONE)
         try:
             found = await device.attend(target.ctx, fleet=await self.counted(), run=target.run, show=self.show)
-        except step.Failed as failed:
+        except (step.Failed, detached.Unhanded) as failed:
             why = one_line(str(failed), None)
             if not why.startswith((f"{target.name}: ", f"gh on {target.name} ")):
                 why = said(BROKE, {"name": target.name, "why": login.full_stop(why), "login": _login(target)})
@@ -145,8 +148,9 @@ class GitHub:
     async def counted(self) -> Mapping[str, runner.Target | str | None]:
         """Every machine of the pool by name (one with none by its target.said), as GitHub's count takes it: its runner
         Target asked of the route one machine at a time, the sentence of why a running one has none (no address yet, the
-        route's refusal), the sentence of why it or its state was not read, None where it is stopped; a member the read
-        left out under its target.said, its line where it runs; read once a run, {} with no host."""
+        route's refusal), why whether it runs or its record was not read, None where it is stopped; a member the read
+        left out under its target.said; each other host's machine not stopped, ELSEWHERE, and one whose listing was not
+        read, UNLISTED, each counted as unread; read once a run, {} with no host."""
         import asyncio
 
         if self.pool is not None:
@@ -155,13 +159,16 @@ class GitHub:
             return {}
         host, route = self.host, self.route
         requested = await asyncio.to_thread(fleet.requested, host, (), change=False)
+        others = await asyncio.to_thread(fleet.elsewhere, host)
         pool: dict[str, runner.Target | str | None] = {}
         for each in requested.targets:
             key = each.name or each.said
-            if each.unread or each.state_unread:
-                pool[key] = each.unread or each.state_unread
+            if each.runs_unread:
+                pool[key] = each.runs_unread
             elif not each.running:
                 pool[key] = None
+            elif each.unread:
+                pool[key] = each.unread
             elif not each.name:
                 pool[key] = UNNAMED
             elif not each.address:
@@ -179,7 +186,11 @@ class GitHub:
                 except routes.Refused as refused:
                     pool[key] = refused.sentence
         for each, why in requested.left:
-            pool[each.said] = each.unread or each.state_unread or (why if each.running else None)
+            pool[each.said] = each.runs_unread or ((each.unread or why) if each.running else None)
+        for other, name in others.running:
+            pool[f"{name} on {other}"] = ELSEWHERE.format(host=other)
+        for other, why in others.unread:
+            pool[f"{other}'s machines"] = UNLISTED.format(host=other, why=why)
         self.pool = pool
         return pool
 

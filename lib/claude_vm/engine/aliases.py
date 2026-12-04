@@ -417,16 +417,22 @@ async def _validated(job: Job, rules: Rules, text: str, names: Sequence[str]) ->
     # path_for holds the job to this process's own and to a run with its directory; the file is mkstemp's.
     check = await asyncio.to_thread(_scratch, rundir.path_for(job, SCRATCH).parent, text)
     try:
-        for name in names:
-            ok, _, err = await shown(job, rules, check, name)
-            if not ok:
-                said_back = one_line(err.replace(str(check), "the managed SSH config").strip(), 300) or "nothing"
-                raise Refused(
-                    f"The alias of {name} failed to validate (ssh -G said: {said_back}), so the managed SSH config was"
-                    " left as it was. Look at claude_ssh_options."
-                )
+        # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+        await _each_shown(job, rules, check, names)
     finally:
         await asyncio.to_thread(check.unlink, missing_ok=True)
+
+
+async def _each_shown(job: Job, rules: Rules, check: Path, names: Sequence[str]) -> None:
+    """Each alias in names read by the real ssh from the config check: Refused at the first ssh refuses."""
+    for name in names:
+        ok, _, err = await shown(job, rules, check, name)
+        if not ok:
+            said_back = one_line(err.replace(str(check), "the managed SSH config").strip(), 300) or "nothing"
+            raise Refused(
+                f"The alias of {name} failed to validate (ssh -G said: {said_back}), so the managed SSH config was"
+                " left as it was. Look at claude_ssh_options."
+            )
 
 
 async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules) -> Written:

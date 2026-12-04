@@ -1,7 +1,8 @@
-"""Tailscale, the sign-in queue's last provider (card G12b; docs/architecture/engine.md §16.4): its state read as the
-join reads it (guest/layer2/tailscale.py), on a Context without the store's key, its web login wanted by that machine's
-facts and attended through guest/signin/tailscale.py (card F19), and a login seen there, or a sign-in under way,
-written to the VM's record by configure's plan of members (configure.joined), never read back from the machine."""
+"""Tailscale, the sign-in queue's last provider (cards G12b, G12c; docs/architecture/engine.md §16.4): its state read
+as the join reads it (guest/layer2/tailscale.py), on a Context without the store's key, its web login wanted by that
+machine's facts and attended through guest/signin/tailscale.py (card F19), and a login seen, by the state or there, or a
+sign-in under way, written to the VM's record by configure's plan of members and writer (configure.joined and
+record_joined), never read back from the machine."""
 
 from __future__ import annotations
 
@@ -14,8 +15,9 @@ from ..guest.signin import tailscale as web
 from ..schema import printer
 from ..schema.printer import said
 from ..schema.words import Line
+from ..secret import Secret
 from ..text import one_line
-from . import configure, fleet, login, record, report, routes, signin_claude
+from . import configure, fleet, login, report, routes, signin_claude
 
 NAME = tailscale.CHOSEN
 AUTO_START = "tailscale_login_auto_start"
@@ -58,13 +60,19 @@ class Tailscale:
         self.asks: dict[str, bool] = {}
 
     def context(self, target: login.Target) -> step.Context:
-        """target's step Context without the store's Tailscale key, which a sign-in never sends."""
+        """target's step Context without the store's Tailscale key, which a sign-in never sends, told whether one is
+        filed (tailscale.FILED) and whether it is an OAuth client's (tailscale.FILED_CLIENT), its kind alone."""
+        held = target.ctx.settings.get(tailscale.SECRET)
         settings = {name: value for name, value in target.ctx.settings.items() if name != tailscale.SECRET}
+        settings[tailscale.FILED] = isinstance(held, Secret)
+        settings[tailscale.FILED_CLIENT] = tailscale.client_filed(target.ctx.settings)
         return dataclasses.replace(target.ctx, settings=settings)
 
     async def state(self, target: login.Target) -> login.State:
-        """How target is on Tailscale, as the join reports it, nothing changed and nothing read where Tailscale is not
-        chosen: wanted where the web login would sign it in (guest/signin/tailscale.py's possible)."""
+        """How target is on Tailscale, as the join reports it, nothing changed on it and nothing read where Tailscale is
+        not chosen: wanted where the web login would sign it in (guest/signin/tailscale.py's possible). A login it finds
+        is written to the record where the run's read gave an Owned (a named run); login.Failing, UNRECORDED said,
+        where that failed."""
         ctx = self.context(target)
         want = tailscale.wanted(ctx, keyless=True)
         if not want.chosen:
@@ -73,6 +81,10 @@ class Tailscale:
         if not found.installed:
             return login.State(False, *web.nothing(want))
         said_, left = tailscale.reported(found, want, tailscale.Joined())
+        if found.login_seen and target.vm.owned is not None:
+            why = await self._record(target)
+            if why:
+                raise login.Failing(self._unrecorded(target, why))
         self.read[target.key] = Read(found.no_login and not found.auth_url, left)
         return login.State(web.possible(found, want), said_, left)
 
@@ -118,38 +130,35 @@ class Tailscale:
             if answer.strip().lower() not in GOES[here]:
                 return login.Ended(login.SKIPPED)
         seen = await web.attend(ctx)
-        unrecorded = await self._record(target) if seen else ""
-        if unrecorded:
-            return login.Ended(login.FAILED, unrecorded)
+        why = await self._record(target) if seen else ""
+        if why:
+            return login.Ended(login.FAILED, self._unrecorded(target, why))
         if ctx.cancelled.is_set():
             return login.Ended(login.STOPPED)
         return login.Ended(login.SIGNED_IN if seen else login.NOT_WANTED)
 
     async def _record(self, target: login.Target) -> str:
-        """target's record naming Tailscale, as configure's plan of members has it once a login was seen, written where
-        it changes (record.write, under its Owned): the sentence said where the write failed, "" otherwise."""
+        """target's record naming Tailscale, as configure's plan of members has it once a login was seen, written by
+        configure's writer under its Owned where the record read lacks it: why the write failed, "" otherwise."""
         import asyncio
 
         vm, host = target.vm, self.host
+        assert host is not None and vm.owned is not None, "a record is written with the run's host, under its Owned"
         vpns = configure.joined(vm, True)
-        if host is None or vm.owned is None or (vm.record is not None and tuple(vm.record.joined) == vpns):
+        if vm.record is not None and tuple(vm.record.joined) == vpns:
             return ""
-
-        def change(now: record.Record | None) -> record.Record | None:
-            if now is None:
-                return None
-            kept = configure.kept_joined(now, vpns)
-            return None if kept == tuple(now.joined) else dataclasses.replace(now, joined=kept)
-
         try:
-            await asyncio.to_thread(record.write, host.client, vm.owned, change)
+            await asyncio.to_thread(configure.record_joined, host.client, vm.owned, vpns)
         except Exception as error:
-            deploy = Line("deploy", {"names": [target.name], "tags": NAME}, host_flag=target.host_flag)
-            why = login.full_stop(one_line(str(error), None) or type(error).__name__)
-            sentence = said(UNRECORDED, {"name": target.name, "why": why, "deploy": deploy})
-            report.say(target.ctx.job, target.key, NAME, sentence, _line(deploy))
-            return sentence
+            return login.full_stop(one_line(str(error), None) or type(error).__name__)
         return ""
+
+    def _unrecorded(self, target: login.Target, why: str) -> str:
+        """UNRECORDED, said with the deploy line that records the login: its sentence."""
+        deploy = Line("deploy", {"names": [target.name], "tags": NAME}, host_flag=target.host_flag)
+        sentence = said(UNRECORDED, {"name": target.name, "why": why, "deploy": deploy})
+        report.say(target.ctx.job, target.key, NAME, sentence, _line(deploy))
+        return sentence
 
     async def after(self, targets: Sequence[login.Target]) -> dict[str, str]:
         """No work follows a Tailscale sign-in: no failure, by key."""

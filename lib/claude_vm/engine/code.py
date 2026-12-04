@@ -111,6 +111,7 @@ DECLARED = Declared(
 # The NEXT STEPS matter of the window, and of a VM a deploy left stopped.
 MATTER = "editor"
 STOPPED_MATTER = "vm"
+RUNS_UNREAD = "Not opening {name}: {why}; {again} tries it again."
 # The helpers any editor's task runs, every one the plan may name: the shared one (code.yml's code_shared_helpers), then
 # the family's that starts its terminal (its vars file's code_helpers, its module's HELPERS), held to both by the test.
 SHARED_HELPERS = ("claude-start.sh",)
@@ -370,8 +371,10 @@ class Opening:
     """One window's run: the VM found, reached, its folder settled, its alias written, the editor's plan made and
     applied, and the window opened, each a step of the run's editor stage."""
 
-    def __init__(self, ctx: Context, host: fleet.Host, asked: Asked, key: str) -> None:
-        self.ctx, self.host, self.asked, self.key = ctx, host, asked, key
+    def __init__(
+        self, ctx: Context, host: fleet.Host, asked: Asked, key: str, route: routes.Route | None = None
+    ) -> None:
+        self.ctx, self.host, self.asked, self.key, self.route = ctx, host, asked, key, route
         self.editor = EDITORS[key]
         self.settings = _values(host.values)
         self.machine: str | None = None
@@ -421,8 +424,7 @@ class Opening:
         return claims.again("code", asked, self.host.host_flag, name=self.asked.name)
 
     def start(self) -> Line:
-        return Line("deploy", {"names": [self.asked.name], "only": "provision", "start": True},
-                    host_flag=self.host.host_flag)  # fmt: skip
+        return Line("deploy", {"names": [self.asked.name], "start": True}, host_flag=self.host.host_flag)
 
     def step(self, key: str, outcome: str | None = None, why: str = "") -> None:
         """A step of the editor stage begun, or ended so, for the VM (the run's own before it is found)."""
@@ -559,7 +561,9 @@ class Opening:
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
-        await self._stand_back(target)
+        if target.runs_unread:
+            values = {"name": name, "why": one_line(target.runs_unread, None), "again": self.again()}
+            raise Failed(said(RUNS_UNREAD, values))
         if not target.running:
             raise Failed(
                 said(
@@ -569,6 +573,7 @@ class Opening:
                 ),
                 matter=STOPPED_MATTER,
             )
+        await self._stand_back(target)
         if not target.address:
             raise Failed(
                 said(
@@ -590,7 +595,7 @@ class Opening:
         (its workspace still empty), where the editor reaches the VM (the alias's HostName) and the home ("" unread)."""
         self.step("reach")
         try:
-            route = await routes.settle(self.ctx, self.host)
+            route = self.route if self.route is not None else await routes.settle(self.ctx, self.host)
             [reached] = await route.targets([target])
             await route.ensure(reached)
         except routes.Refused as refused:
@@ -1025,19 +1030,28 @@ def notes_text(values: Mapping[str, object]) -> str:
     return environment.from_string(NOTES_TEMPLATE.read_text(), globals={"lookup": lookup}).render(values)
 
 
-async def window(ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False) -> bool:
-    """asked's VM opened in the editor, its editor stage run: True once the window opened. Failed for what stopped it,
-    said by the stage's end; inside deploy (in_deploy) said instead with the line that opens it later, and False, the
-    stage skipped and nothing else stopped."""
+async def window(
+    ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False, route: routes.Route | None = None
+) -> bool:
+    """asked's VM opened in the editor, its editor stage run, over route (settled where None): True once the window
+    opened. Failed for what stopped it, said by the stage's end; inside deploy (in_deploy) said instead with the line
+    that opens it later, and False, the stage skipped and nothing else stopped."""
     try:
-        opening = Opening(ctx, host, asked, before(asked, _values(host.values)))
+        opening = Opening(ctx, host, asked, before(asked, _values(host.values)), route)
     except Failed as failed:
         if not in_deploy:
             raise
         report.say(ctx, None, MATTER, failed.sentence, "")
         return False
     try:
-        await opening.run()
+        try:
+            await opening.run()
+        except (ProxmoxError, TransportError) as error:
+            raise Failed(f"{host.name} could not be read: {fleet.sentence(error)}", refused=False) from None
+        except OSError as error:
+            if not in_deploy:
+                raise
+            raise Failed(f"{asked.name}: {one_line(str(error), None)}", refused=False) from None
     except Failed as failed:
         why = one_line(failed.sentence, None)
         if in_deploy:
@@ -1062,10 +1076,6 @@ async def window(ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: boo
             return False
         opening.failed(why)
         raise
-    except (ProxmoxError, TransportError) as error:
-        failed = Failed(f"{host.name} could not be read: {fleet.sentence(error)}", refused=False)
-        opening.failed(failed.sentence)
-        raise failed from None
     ctx.emit("stage", opening.machine, STAGE, outcome="done")
     ctx.emit("end", opening.machine, "opened", outcome="succeeded")
     return True

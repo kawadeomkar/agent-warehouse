@@ -1050,10 +1050,9 @@ def test_route_py_s_ssh_starts_with_every_signal_at_its_default_whatever_the_run
     home, tmp_path, short_dir, stand_in, made, addresses
 ) -> None:
     """Each of route.py's ssh the engine starts - route's and held's ssh -G, the forward, the hop's check, open and
-    stop - with every signal at its default and none blocked, as children.start starts a run's child: a run under nohup
-    or a shell's & ignores SIGHUP or SIGINT, and a hop that kept them ignored would outlive the ladder's signals to its
-    group until the SIGKILL after SETTLE. Here the run ignores both and its thread holds SIGQUIT; a SIGINT to the held
-    check's group ends it within 2 s, where its own limit, 5 s, would end it otherwise (card C51)."""
+    stop - with every signal at its default and none blocked, as children.start starts a run's child (cards C51, C54).
+    Here the run ignores SIGHUP and SIGINT and its thread holds SIGQUIT. The SIGINT to the held check's group, ending
+    it within 2 s where its own 5 s limit would, holds that parity: no end of a run sends a hop a signal it ignores."""
     _config(home, f"Host {HOST}\n  HostName {TAILNET}\n")
     conns = connections.Connections(short_dir, dict(os.environ))
     host = _host(short_dir)

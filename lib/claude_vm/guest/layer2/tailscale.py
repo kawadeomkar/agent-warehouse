@@ -34,7 +34,16 @@ ROWS = (
 )
 OPTIONS = {"tailscale_marker_dir": "/var/lib/agent-warehouse"}
 SECRET = "tailscale_auth_key"
-RUN_SET = {"vm_name": None, "host_flag": "", "tailscale_joined_before": None, "tailscale_sign_in_follows": False}
+FILED = "tailscale_key_filed"
+FILED_CLIENT = "tailscale_key_client"
+RUN_SET = {
+    "vm_name": None,
+    "host_flag": "",
+    "tailscale_joined_before": None,
+    "tailscale_sign_in_follows": False,
+    "tailscale_key_filed": False,
+    "tailscale_key_client": False,
+}
 CHOSEN = "tailscale"
 METHODS = ("auto", "key", "web")
 INSTALLED = "tailscale-installed"
@@ -108,7 +117,8 @@ def failure(result: runner.Result) -> str:
 class Wanted:
     """The settings as the step reads them: whether Tailscale is chosen, the method, the key (None where none is set)
     and whether it is an OAuth client's, the node's settings, the markers' folder, whether the VM had a login before
-    and whether a sign-in follows in this run, and the lines' words."""
+    and whether a sign-in follows in this run, the lines' words, and whether the store holds a key (filed), which a
+    sign-in, reading none, is told with the key's kind (client)."""
 
     chosen: bool
     method: str
@@ -129,11 +139,12 @@ class Wanted:
     configure_command: str
     login_command: str
     reconfigure_command: str
+    filed: bool = False
 
     @property
     def key_wanted(self) -> bool:
-        """Whether the method takes the key: auto or key, with one set."""
-        return self.method != "web" and self.key is not None
+        """Whether the method takes the key: auto or key, with one set (read, or filed where it was not read)."""
+        return self.method != "web" and (self.key is not None or self.filed)
 
     @property
     def refused_locally(self) -> bool:
@@ -156,6 +167,12 @@ class Wanted:
         if self.server:
             flags.append(f"--login-server={self.server}")
         return [*flags, *self.up_args]
+
+
+def client_filed(settings: Mapping[str, object]) -> bool:
+    """Whether the store's key in settings is an OAuth client's secret (CLIENT's prefix), as _key reads it: its kind
+    alone, the value never kept."""
+    return isinstance(settings.get(SECRET), Secret) and _key(settings)[1]
 
 
 def _key(settings: Mapping[str, object]) -> tuple[Secret | None, bool]:
@@ -199,11 +216,12 @@ def _words(ctx: Context, name: str) -> tuple[str, ...]:
 def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
     """The settings, held: a method of none of METHODS, a machine name that is no DNS label and the method key with no
     key refused by name, where Tailscale is chosen, before anything is read. keyless: the store's key never read, nor
-    the method key refused for want of one, for a sign-in, which sends no key."""
+    the method key refused for want of one, for a sign-in, which sends no key; whether one is filed, and an OAuth
+    client's, is FILED's and FILED_CLIENT's."""
     name = _setting(ctx, "vm_name")
     if not isinstance(name, str) or not name or name.splitlines() != [name]:
         raise Failed("vm_name is the machine's name, one line")
-    held, client = (None, False) if keyless else _key(ctx.settings)
+    held, client = (None, _flag(ctx, FILED_CLIENT)) if keyless else _key(ctx.settings)
     if held is not None:
         # §16.10
         ctx.job.redact(held)
@@ -252,6 +270,7 @@ def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
         reconfigure_command=printer.line(
             "deploy", {"names": [name], "only": "configure"}, refused=False, host_flag=host
         ),
+        filed=_flag(ctx, FILED) if keyless else held is not None,
     )
 
 
@@ -546,6 +565,8 @@ def facts(found: Found, want: Wanted, joined: Joined, *, set_cmd: Sequence[str] 
         "configure_command": want.configure_command,
         "login_command": want.login_command,
         "reconfigure_command": want.reconfigure_command,
+        "key_name": SECRET,
+        "vault_command": printer.line("vault", {"name": SECRET}, refused=False),
     }
 
 

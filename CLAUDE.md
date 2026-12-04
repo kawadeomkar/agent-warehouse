@@ -602,10 +602,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       cannot import it kills Ansible's results thread on the prompt and hangs the run. The engine's hook
       (`engine.choosing`) asks it under `Display`'s lock, reads stdin, never `/dev/tty`, and hands anything else to
       Ansible's own prompt; a hidden question never carries its answers.
-    - The new engine asks each question through `lib/claude_vm/runs/ask.py`, one at a time, its default taken where
-      no terminal is the run's, never from `/dev/tty`, `getpass` or a thread, a hidden answer a `Secret`; what was
-      typed and not read is thrown away, never left for the shell, and a Ctrl-C or a Ctrl-Z puts the terminal's
-      settings back as found, the region's too (`tests/unit/test_aw_ask.py`,
+    - The new engine asks each question of a run through `lib/claude_vm/runs/ask.py` (a verb that is no run reads its
+      line through `lib/claude_vm/tui/typed.py`, never `readline` or `input` at a terminal), one at a time, its
+      default taken where no terminal is the run's, never from `/dev/tty`, `getpass` or a thread, a hidden answer a
+      `Secret`; what was typed and not read is thrown away, never left for the shell, and a Ctrl-C or a Ctrl-Z puts
+      the terminal's settings back as found, the region's too (`tests/unit/test_aw_ask.py`,
       [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
     - What the callbacks, engines and tools share is one package, `claude_vm` in `lib/`, imported, never loaded
       by path ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package)),

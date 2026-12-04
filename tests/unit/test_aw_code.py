@@ -390,7 +390,7 @@ def test_inside_deploy_a_window_that_failed_is_said_with_the_code_line_and_stops
         (
             "delta is stopped.",
             code.STOPPED_MATTER,
-            "To start it and finish the deploy: aw deploy delta --only provision --start",
+            "To start it and finish the deploy: aw deploy delta --start",
         ),
     ):
         monkeypatch.setattr(code.Opening, "run", failing(sentence, matter))
@@ -669,12 +669,31 @@ def test_a_link_inside_code_s_directory_stops_every_write_of_the_window(made, tm
     assert [each for each in editors.started() if each[1] != "--version"] == []
 
 
+def test_a_vm_whose_state_was_not_read_is_refused_with_why_never_as_stopped(monkeypatch) -> None:
+    """A target whose state was not read (fleet.Target.runs_unread) is refused with that why before the stopped check,
+    in process: the refusal's road through aw code is the stopped one's, below (card G12d, review 250, 6)."""
+    why = "whether delta runs could not be read (Proxmox answered 500: refused)"
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None, runs_unread=why, running=False)
+    found = SimpleNamespace(said=(), targets=(target,))
+    monkeypatch.setattr(code.fleet, "requested", lambda host, names, *, change: found)
+    monkeypatch.setattr(code.fleet, "refusal", lambda target: "")
+    opening = _opening(code.Asked("delta", editor="zed"), {})
+
+    async def stood_back(target: object) -> None:
+        return None
+
+    opening._stand_back = stood_back  # type: ignore[method-assign]
+    with pytest.raises(code.Failed) as failed:
+        asyncio.run(opening.find())
+    assert failed.value.sentence == f"Not opening delta: {why}; aw code delta --editor zed tries it again."
+
+
 def test_a_stopped_vm_is_refused_with_the_line_that_starts_it_and_never_reached(made, tmp_path) -> None:
     machine = _ready(made)
     _pve(made.base, "POST", f"nodes/pve/qemu/{FIRST}/status/stop")
     since = len(machine.calls())
     said = _refused_before_any_write(made, machine, Editors(tmp_path / "e", extension=True), "delta", "--editor", "zed")
-    assert "delta is stopped, so there is nothing to connect to: aw deploy delta --only provision --start" in said
+    assert "delta is stopped, so there is nothing to connect to: aw deploy delta --start" in said
     assert "run this again, aw code delta --editor zed." in said and len(machine.calls()) == since
 
 

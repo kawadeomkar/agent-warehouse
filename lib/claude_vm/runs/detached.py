@@ -28,7 +28,9 @@ job's own folder where LOG_DIR is empty, which nobody could follow otherwise), a
 <id>` on its standard output and points its standard output and error at that log, or /dev/null where there is none.
 From there it runs with no terminal: it asks nothing (runs/ask.py), and signs in and opens pages only where
 `--attended 1` was given. A starter that has gone by then is no reason to stop: the run outlives it, the terminal and
-an MCP server.
+an MCP server. Where that server also named, in CODE, the write end of a pipe it holds the read end of, which the
+starter hands on (`handing`), `begin` takes it out of the environment too and `handed` gives the run its one writer of
+the line with a sign-in's code, the one way that code leaves a run the server started (card I8).
 
 The limit is the setting run_detached_limit, in minutes (120 by default, 0 for none), which a verb gives runs.run as
 seconds (`limit_of`), counted by the run itself on the monotonic clock from its ladder's start (runs/attached.py): at
@@ -43,10 +45,11 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import signal
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol, TextIO
 
 from claude_vm.runs import children
@@ -88,15 +91,63 @@ class _Started(Protocol):
 _RUNNING = False
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
 _SERVER: str | None = None
+CODE = "AGENT_WAREHOUSE_MCP_CODE"
+_DESCRIPTOR = re.compile(r"[1-9][0-9]{0,5}")
+_HANDED: int | None = None
+UNHANDED = "the agents' server that started this run is gone, so no one could be given its code."
+
+
+class Unhanded(Exception):
+    """A line for the agents' server that its descriptor did not take whole: its reader is gone."""
+
+
+def handing(env: Mapping[str, str]) -> int | None:
+    """The descriptor env's CODE names, where its SERVER names an agents' server too: the write end of a pipe open in
+    this process, past the standard streams, by its number; else None."""
+    import fcntl
+    import stat
+
+    given = env.get(CODE, "")
+    if not (patterns.full("job_id", env.get(SERVER, "")) and _DESCRIPTOR.fullmatch(given) and int(given) > 2):
+        return None
+    try:
+        found, flags = os.fstat(int(given)), fcntl.fcntl(int(given), fcntl.F_GETFL)
+    except OSError:
+        return None
+    writes = flags & (os.O_WRONLY | os.O_RDWR) == os.O_WRONLY
+    return int(given) if stat.S_ISFIFO(found.st_mode) and writes else None
 
 
 def begin() -> None:
     """This process is a detached run: runs.run makes its job detached and says when it is under way. The agents'
-    server's ID, where SERVER gives one, is taken out of the environment and kept for `starter`."""
-    global _RUNNING, _SERVER
+    server's ID, where SERVER gives one, and the descriptor it handed, where CODE names one (handing), are taken out of
+    the environment and kept for `starter` and `handed`, the descriptor closed to every child."""
+    global _RUNNING, _SERVER, _HANDED
     _RUNNING = True
     given = os.environ.pop(SERVER, None)
     _SERVER = given if given is not None and patterns.full("job_id", given) else None
+    _HANDED = handing({SERVER: _SERVER or "", CODE: os.environ.pop(CODE, "")})
+    if _HANDED is not None:
+        os.set_inheritable(_HANDED, False)
+        os.set_blocking(_HANDED, False)
+
+
+def handed() -> Callable[[str], None] | None:
+    """The writer of one line to the agents' server on the descriptor it handed this run (begin), or None where it
+    handed none: a line the descriptor does not take whole raises Unhanded."""
+    descriptor = _HANDED
+    if descriptor is None:
+        return None
+
+    def show(line: str) -> None:
+        view = memoryview(f"{line}\n".encode())
+        try:
+            while view:
+                view = view[os.write(descriptor, view) :]
+        except OSError:
+            raise Unhanded(UNHANDED) from None
+
+    return show
 
 
 def running() -> bool:
@@ -163,16 +214,20 @@ def detach(
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
-    """argv started as a detached run (children.start_detached), read until it says it is under way, within seconds:
-    then its job's ID and the lines that follow and stop it printed on out, and 0; each line it says before that said
-    again on err; a run that ended first, its status (1 where it said nothing and ended otherwise); none in time, the
-    run ended with its tree, said, and 1; a Ctrl-C meanwhile, the same, and 130."""
+    """argv started as a detached run (children.start_detached), handed the descriptor handing finds in env, read until
+    it says it is under way, within seconds: then its job's ID and the lines that follow and stop it printed on out,
+    and 0; each line it says before that said again on err; a run that ended first, its status (1 where it said
+    nothing and ended otherwise); none in time, the run ended with its tree, said, and 1; a Ctrl-C meanwhile, the
+    same, and 130."""
     said = sys.stdout if out is None else out
     told = sys.stderr if err is None else err
+    handed_on = handing(env)
+    if handed_on is None:
+        env = {name: value for name, value in env.items() if name != CODE}
     reading, writing = os.pipe()
     try:
         try:
-            process = children.start_detached(argv, env, writing)
+            process = children.start_detached(argv, env, writing, pass_fds=() if handed_on is None else (handed_on,))
         finally:
             os.close(writing)
         try:
