@@ -968,7 +968,7 @@ class _Route:
     def riding(self, reached):
         return reached
 
-    async def ensure(self, reached):
+    async def ensure(self, reached, persist):
         return self.master
 
     async def let_go(self, reached):
