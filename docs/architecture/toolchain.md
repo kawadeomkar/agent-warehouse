@@ -7,7 +7,12 @@ otherwise the checkout's own. `just install` runs `uv sync --locked`, which refu
 matches `pyproject.toml`: into one of yours `--inexact`, with Python downloads off, so the versions the lock
 pins go in and nothing else of the environment is removed; into the checkout's own, which the first run
 makes, `--managed-python --python 3.14` (`managed_python`, which the launcher `aw` and CI's setup action name too,
-held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly the lock's. The floor is
+held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly the lock's. Either sync writes the
+bytecode of what it installs (`UV_COMPILE_BYTECODE`), and then `tools/bytecode.py`, run by the environment's Python,
+compiles the checkout's `lib/claude_vm`, which the environment's packages do not hold, failing the install on a module
+that does not compile, named on one line: so no command after an install pays for compiling, the first run after a
+pull no more than any other (experiment X69: with no bytecode, four of `aw`'s quick reads were over their tenth of a
+second). The floor is
 `pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` and ansible-core 2.22 need: `just install`
 refuses a virtualenv of yours below it before uv starts, in one sentence that names the floor and the two ways out -
 a virtualenv of 3.13 or later, or none, so that the checkout's own is made - and `tools/env-run --bin` and a tool's run

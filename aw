@@ -16,7 +16,9 @@
 # for aw install --lock, which writes uv.lock and needs no environment; and for --install-env, the one word of the
 # launcher's own, which aw install's run passes it as a child that carries its job's marker (AGENT_WAREHOUSE_JOB). It
 # never installs into a virtualenv of your own unasked: where one lacks the packages, the program names aw install.
-# No Galaxy collection is installed (the engine needs none), and a virtualenv of yours below Python 3.13,
+# It writes the bytecode of the environment (uv's UV_COMPILE_BYTECODE) and of the checkout's lib/claude_vm
+# (tools/bytecode.py, by the environment's Python), so that no read after it compiles (§16.3). No Galaxy
+# collection is installed (the engine needs none), and a virtualenv of yours below Python 3.13,
 # pyproject.toml's floor, is refused before uv starts, in just install's sentence. Where aw on PATH is not this launcher, it says in one line
 # how to put it there, making the folder ~/.local/bin where it is missing, and writes nothing outside the checkout.
 #
@@ -122,7 +124,8 @@ pick() {
 # install's one home, from the checkout's top: with --lock uv.lock written again after a pin is edited, installing
 # nothing; else the locked packages into the environment tools/env-run finds - one of yours --inexact, with no
 # download, after tools/stale_scripts.py names the packages whose commands start another Python; the checkout's own
-# exactly the lock's, on a Python uv downloads - then git's pre-commit hook.
+# exactly the lock's, on a Python uv downloads - each with its bytecode, and lib/claude_vm compiled; then git's
+# pre-commit hook.
 install_env() {
   cd "$checkout"
   command -v "$uv" >/dev/null 2>&1 || {
@@ -152,15 +155,22 @@ install_env() {
     reinstall=$("$python" -I tools/stale_scripts.py)
     # $reinstall is words: --reinstall-package <name>, for each.
     # shellcheck disable=SC2086
-    UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" "$uv" sync --locked --inexact --python "$python" $reinstall
+    UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" "$uv" sync --locked --inexact --python "$python" $reinstall
     [ -z "$reinstall" ] || "$python" -I tools/stale_scripts.py --check
     ;;
   *)
     venv=${python%/bin/python}
     printf '%s\n' "Installing into this checkout's own environment, $venv: PYTHON is unset and python3 is no virtualenv."
-    UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python"
+    UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python"
+    if ! [ -x "$python" ]; then
+      printf '%s\n' "error: uv made no Python at $python: run $(program) install again, and read what it says" >&2
+      exit 1
+    fi
     ;;
   esac
+  # The checkout's own code, which the environment's packages do not hold, compiled by the Python that reads it; a
+  # module that does not compile fails the install, named on one line.
+  "$python" -I tools/bytecode.py lib/claude_vm
   # The git hook names no environment (tools/git-hook), so each worktree commits through its own. Another tool's hook
   # moves aside to pre-commit.legacy, which the hook runs first; a core.hooksPath folder, which may be every
   # repository's, is left alone.
@@ -234,10 +244,6 @@ managed)
       printf '%s\n' "This checkout has no Python environment yet: it is made first, from uv.lock, as $(program) install makes it." >&2
     fi
     (install_env) >&2
-    if ! [ -x "$python" ]; then
-      printf '%s\n' "error: uv made no Python at $python: run $(program) install again, and read what it says" >&2
-      exit 1
-    fi
   fi
   ;;
 *)

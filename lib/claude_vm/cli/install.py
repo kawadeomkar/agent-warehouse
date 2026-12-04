@@ -861,8 +861,9 @@ class _Steps:
         return isinstance(ran, tuple) and ran[0] == 0
 
     async def synced(self, folder: Path, groups: list[str]) -> int | None:
-        """The release's own environment, synced from its lock by its real path, its STAMP taken away first and
-        written once the sync has finished; None where it is, else the status."""
+        """The release's own environment, synced from its lock by its real path with its bytecode, and the release's
+        lib/claude_vm compiled by its own tools/bytecode.py and Python; its STAMP taken away first and written once
+        both have finished. None where it is, else the status."""
         from claude_vm.cli import release
 
         real = Path(os.path.realpath(folder))
@@ -870,6 +871,7 @@ class _Steps:
         stamp.unlink(missing_ok=True)
         env = {
             **release.cleaned(self.environ),
+            "UV_COMPILE_BYTECODE": "1",
             "UV_PROJECT_ENVIRONMENT": str(real / ENVIRONMENT),
             "UV_PYTHON_DOWNLOADS": "automatic",
         }
@@ -880,6 +882,14 @@ class _Steps:
             return EXITS["cancelled"]
         if status != 0:
             self.refuse(f"uv sync of {real} ended with exit {status}.")
+            return EXITS["failed"]
+        python = str(real / ENVIRONMENT / "bin" / "python")
+        argv = [python, "-I", str(real / "tools" / "bytecode.py"), str(real / "lib" / "claude_vm")]
+        status = await _relayed(self.ctx, argv, real, release.cleaned(self.environ), self.away)
+        if status is None:
+            return EXITS["cancelled"]
+        if status != 0:
+            self.refuse(f"{real}'s bytecode was not written: tools/bytecode.py ended with exit {status}.")
             return EXITS["failed"]
         stamp.write_text(f"{folder.name}\n")
         return None

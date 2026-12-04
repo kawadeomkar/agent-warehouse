@@ -857,7 +857,7 @@ def _checkout(where: Path, name: str, *, program: str = "stand-in") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py"):
+    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -1287,8 +1287,8 @@ def test_every_line_the_launcher_says_holds_a_path_and_the_program_as_they_are(h
         f"error: no {checkout / 'uv'}: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it"
         " with UV=",
     ]
-    # A uv that makes no environment: the second sentence, the environment by its path, the hook, the line that puts aw
-    # on PATH and the third sentence.
+    # A uv that makes no environment: the second sentence, the environment by its path, and the third sentence, at
+    # once: nothing is compiled and no hook put in place.
     makes_nothing = tmp_path / "makes-nothing" / "uv"
     makes_nothing.parent.mkdir()
     makes_nothing.write_text("#!/bin/sh\nexit 0\n")
@@ -1298,14 +1298,12 @@ def test_every_line_the_launcher_says_holds_a_path_and_the_program_as_they_are(h
     assert nothing.stderr.splitlines() == [
         made_first,
         installing,
-        "Installed git's pre-commit hook.",
-        on_path_hint,
         f"error: uv made no Python at {venv}/bin/python: run {program} install again, and read what it says",
     ]
-    # The stand-in uv makes it: the same lines but the hook's, now in place, and then the program runs.
+    # The stand-in uv makes it: the same lines, the hook and the line that puts aw on PATH, and then the program runs.
     made = run_launcher("status", home=home, launcher=checkout / "aw", **_managed(tmp_path))
     assert made.returncode == 0, made.stderr
-    assert made.stderr.splitlines() == [made_first, installing, on_path_hint]
+    assert made.stderr.splitlines() == [made_first, installing, "Installed git's pre-commit hook.", on_path_hint]
     assert _ran(made)["argv"][1:] == ["status"]
     # A Python named by a path in that folder that cannot be run.
     python = str(checkout / "no-python")
