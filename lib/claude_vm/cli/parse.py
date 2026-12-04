@@ -75,10 +75,25 @@ class _Unreadable(Exception):
     """argparse's own error, which only reaches a person as the project's sentence."""
 
 
+class _Unshown(argparse.HelpFormatter):
+    """The formatter argparse makes to check an option as it is added: aw prints none of its text, so it has no colour,
+    whose module 3.14's loads (§16.3)."""
+
+    def _set_color(self, *_: object, **__: object) -> None:
+        pass
+
+
 class _Parser(argparse.ArgumentParser):
     def __init__(self, prog: str) -> None:
         if sys.version_info >= (3, 14):
-            super().__init__(prog=prog, allow_abbrev=False, add_help=False, exit_on_error=False, color=False)
+            super().__init__(
+                prog=prog,
+                allow_abbrev=False,
+                add_help=False,
+                exit_on_error=False,
+                color=False,
+                formatter_class=_Unshown,
+            )
         else:
             super().__init__(prog=prog, allow_abbrev=False, add_help=False, exit_on_error=False)
         # Read where a word is parsed, which is where the rule is needed. An option string is tested as it is added by
