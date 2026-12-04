@@ -954,11 +954,12 @@ MAKERS = frozenset({"machine", "proxmox_host", "Target", "Hop"})
 # What gives a machine's Target its route, called on any object: the run's connections, and target_for, which marks it.
 GIVERS = frozenset({"target_for", "Connections"})
 # A Target's fields a replace may change only in ssh/connections.py: the route's - its hop, the person's options, the
-# mark and what it was decided from - and a first use's. A replace that names none of them changes no route: address is
-# left out, since other records of the engine's have one (a fleet's Target, a host's fields), and the runner refuses a
-# Target whose address, account, port or ssh program changed since the route marked it (runner.Target.routed_from), by
-# whatever spelling (test_the_runner_connects_to_no_target_changed_since_the_route_marked_it).
-CHANGES = frozenset({"hop", "given", "routed_as", "routed_from", "first_use", "known_hosts"})
+# mark and what it was decided from - a first use's, and whether it only rides its shared connection. A replace that
+# names none of them changes no route: address is left out, since other records of the engine's have one (a fleet's
+# Target, a host's fields), and the runner refuses a Target whose address, account, port or ssh program changed since
+# the route marked it (runner.Target.routed_from), by whatever spelling
+# (test_the_runner_connects_to_no_target_changed_since_the_route_marked_it).
+CHANGES = frozenset({"hop", "given", "routed_as", "routed_from", "first_use", "known_hosts", "rides"})
 # The route's mark and what it was decided from, which only connections.target_for sets.
 MARKS = frozenset({"routed_as", "routed_from"})
 # Each road a module of the new engine's takes as its own, by its file under lib/claude_vm/, the road and the function
@@ -968,6 +969,7 @@ OWN_ROADS = {
     ("ssh/connections.py", "replace", "target_for"): "the person's options, the hop and the route's mark it gives",
     ("ssh/connections.py", "replace", "first_use"): "a machine's Target made a first use, its mark carried",
     ("ssh/connections.py", "replace", "checked"): "a golden's build VM past its first use, its mark carried",
+    ("ssh/connections.py", "replace", "riding"): "a golden's build VM that only rides its master, its mark carried",
     ("ssh/connections.py", "mark", "target_for"): "the one place a machine's Target is marked with its route",
     ("engine/routes.py", "maker", "host_target"): "the Proxmox host's own Target, for the hop and for root SSH",
     ("engine/routes.py", "maker", "targets"): "each machine's Target, unmarked, for target_for to give it its route",

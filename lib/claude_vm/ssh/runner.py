@@ -119,6 +119,7 @@ START_SECONDS = 20
 # to its errors (the hop's ssh keeps INFO, which route.py reads).
 FIRST = ("ControlMaster=no", "BatchMode=yes", "ForwardX11=no", "PermitLocalCommand=no")
 MACHINE_FIRST = ("GlobalKnownHostsFile=/dev/null",)  # §16.6
+NO_LOGIN = "ProxyCommand=false"  # §16.6
 THEN = (
     f"ConnectTimeout={CONNECT_SECONDS}",
     "ServerAliveInterval=15",
@@ -256,7 +257,8 @@ class Target:
     a machine's Target no route has marked, which the runner makes no command line of (options), and for the host.
     `routed_from` is what the route decided the mark from (decided_from, as target_for read it), given with the mark and
     carried with it: a Target whose fields of ROUTED_FROM are no longer those is refused as it is made, and again where
-    a command line is made of one changed by other means; () unmarked."""
+    a command line is made of one changed by other means; () unmarked. `rides`: the shared connection alone carries its
+    commands, and one that is lost fails them, with no login made again (§16.6)."""
 
     identity: str | None
     address: str
@@ -268,6 +270,7 @@ class Target:
     hop: Hop | None = None
     given: tuple[tuple[str, str], ...] = ()
     first_use: bool = False
+    rides: bool = False
     ssh: str = SSH_PROGRAM
     routed_as: str = ""
     routed_from: tuple[tuple[str, object], ...] = dataclasses.field(default=(), repr=False)
@@ -423,6 +426,7 @@ def _host_refusal(target: Target) -> None:
         or target.hop is not None
         or target.given
         or target.first_use
+        or target.rides
         or target.routed_as
         or target.routed_from
     ):
@@ -625,12 +629,13 @@ def _pinned(target: Target, forward: bool) -> list[str]:
 
 def options(target: Target, forward: bool = False) -> list[str]:
     """Every option of target's connection, in the order ssh is given them: the product's, then the hop's, then the
-    person's. A forward's is a connection of its own (ControlPath=none) that fails where a port cannot be bound and
-    keeps its forwards whatever a person's ClearAllForwardings says; so is a first use's, which a master that still
-    lives for the identity and the address would otherwise carry, so that ssh wrote no key into its scratch file; and
-    so is every connection of a machine whose socket's path would be too long (Target.shared). The Proxmox host's
-    connections ride the hop's, and past its socket's length each logs in alone, as a machine's does. A machine's
-    Target is one the route marked (_routed)."""
+    person's; before them all, for one that only rides, the ProxyCommand that fails, which ssh takes over any later jump
+    and runs only where no shared connection answers. A forward's is a connection of its own (ControlPath=none) that
+    fails where a port cannot be bound and keeps its forwards whatever a person's ClearAllForwardings says; so is a
+    first use's, which a master that still lives for the identity and the address would otherwise carry, so that ssh
+    wrote no key into its scratch file; and so is every connection of a machine whose socket's path would be too long
+    (Target.shared). The Proxmox host's connections ride the hop's, and past its socket's length each logs in alone, as
+    a machine's does. A machine's Target is one the route marked (_routed)."""
     if target.is_host:
         # What made the Target a host's is held again: one whose identity was set to None in place after it was made
         # a machine's would otherwise skip the route's mark and dial by its first use.
@@ -642,6 +647,8 @@ def options(target: Target, forward: bool = False) -> list[str]:
         socket = f"{target.control_dir}/{_control_name(target)}-%r-%p"
         words = shlex.split(checks.vm_ssh_args(target.identity, target.known_hosts))
         words += [word for option in MACHINE_FIRST for word in ("-o", option)]
+        if target.rides:
+            words = ["-o", NO_LOGIN, *words]
     alone = forward or target.first_use or not target.shared
     words += ["-o", "ControlPath=none" if alone else f"ControlPath={socket}"]
     words += _pinned(target, forward)

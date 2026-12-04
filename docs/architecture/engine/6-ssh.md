@@ -275,7 +275,11 @@ configure before it reaches a VM and before each layer-1 child, so that a killed
 after its last client (`60s` for a machine, today's), and two runs never ride one machine's master at once, since each
 holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
 `route.hop_stop`, for the hop, and `Connections.let_go`, for a golden's build VM ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), which
-no other run reaches and no later one rides: its master ends once its last session has, its socket gone at once. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
+no other run reaches and no later one rides: its master ends once its last session has, its socket gone at once.
+A Target that `rides` (`connections.riding`, the build VM's alone, once it is proved) carries `ProxyCommand=false`
+before every other option, so ssh takes it over the hop's `ProxyCommand` and a person's own jump, and runs it only
+where no shared connection answers: a lost master fails the command, and no login is made again. It is the product's
+option, not one of `vm_ssh_options`, which a person may still give a `ProxyCommand` in. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
 group of their own (`process_group=0`, which today's callers do not pass), so that a terminal's first Ctrl-C, which the
 run takes as "finish the step", never kills one and has its silence read as an answer, each with every signal at its
 default and none blocked, as `children.start` starts a run's child (`preexec_fn=children._default_signals`, which
