@@ -46,6 +46,7 @@ import pytest
 from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
+from test_aw_install_checkout import compile_error, uncompiled
 
 from claude_vm import proc
 from claude_vm.cli import help as helps
@@ -60,7 +61,7 @@ from claude_vm.schema.words import EXITS
 PRINCIPAL = "releases@agent-warehouse"
 # The words a release's sync gives uv: its lock, a uv-managed CPython 3.14, the mcp group alone of the groups.
 SYNC = ["sync", "--locked", "--managed-python", "--python", "3.14", "--no-default-groups"]
-TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py")
+TOOLS = ("env-run", "aw", "git-hook", "stale_scripts.py", "bytecode.py")
 QUIET_SOURCE = (("receive.autogc", "false"), ("maintenance.auto", "false"), ("gc.auto", "0"))
 # What the stand-in uv lists of CPython 3.14 (X20a's JSON): 3.14.9 known by its download, and 3.14.7 installed, whose
 # path _uv fills in; a free-threaded build, which is no patch of the default variant.
@@ -171,6 +172,7 @@ def _uv(where: Path) -> Path:
         f'echo "UV_PROJECT_ENVIRONMENT=${{UV_PROJECT_ENVIRONMENT:-}}" >> "{folder}/uv.env"\n'
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{folder}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{folder}/uv.env"\n'
+        f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" >> "{folder}/uv.env"\n'
         f'echo "PATH=$PATH" >> "{folder}/uv.more"\n'
         f'echo "GIT_DIR=${{GIT_DIR-unset}}" >> "{folder}/uv.more"\n'
         'if [ -n "${UV_STAND_IN_FAIL:-}" ]; then exit 2; fi\n'
@@ -206,7 +208,7 @@ def _uv_python(world: World) -> list[list[str]]:
 def _uv_env(world: World) -> list[list[str]]:
     record = world.uv / "uv.env"
     lines = record.read_text().splitlines() if record.exists() else []
-    return [lines[at : at + 3] for at in range(0, len(lines), 3)]
+    return [lines[at : at + 4] for at in range(0, len(lines), 4)]
 
 
 @pytest.fixture
@@ -347,7 +349,10 @@ def _installed_first(world: World) -> None:
     assert len(launcher.read_text().splitlines()) == 3
     assert (folder / ".venv" / install.STAMP).read_text() == "v1.0.0\n"
     assert _uv_runs(world) == [[*SYNC, "--group", "mcp"]]
-    assert _uv_env(world) == [[f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]]
+    given = [f"UV_PROJECT_ENVIRONMENT={real}/.venv", "UV_PYTHON_DOWNLOADS=automatic", f"PWD={real}"]
+    assert _uv_env(world) == [[*given, "UV_COMPILE_BYTECODE=1"]]
+    # The release's own code compiled by its own Python, as uv compiled its environment's (X69's finding 2).
+    assert uncompiled(real / "lib" / "claude_vm") == []
     assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
     # Step 6, once the release is switched: uv's newest patch of 3.14, and what changed said.
     assert _uv_python(world) == [["python", "upgrade", "3.14"]]
@@ -628,6 +633,22 @@ def test_a_kept_release_is_never_fetched_again_and_a_failed_sync_leaves_nothing(
     assert _current(world) == "releases/v1.0.0"
     for version in ("v1.0.0", "v1.1.0"):
         assert json.loads((world.data / "releases" / version / "release.json").read_text())["version"] == version
+
+
+def test_a_release_whose_code_does_not_compile_is_not_installed_naming_the_module(world) -> None:
+    _installed_first(world)
+    broken = world.work / "lib" / "claude_vm" / "broken.py"
+    broken.write_text("def broken(:\n")
+    _release(world, "v1.2.0", world.owner, world.owner)
+    failed = _installed(world, "install")
+    assert failed.returncode == EXITS["failed"], failed.stderr
+    real = Path(os.path.realpath(world.data)) / "releases" / "v1.2.0"
+    assert failed.stderr.splitlines()[-2:] == [
+        f"error: {real}/lib/claude_vm/broken.py does not compile: {compile_error(broken)}",
+        f"error: {real}'s bytecode was not written: tools/bytecode.py ended with exit 1.",
+    ], failed.stderr
+    assert not (world.data / "releases" / "v1.2.0").exists() and _staged(world, "v1.2.0") == []
+    assert _current(world) == "releases/v1.0.0"
 
 
 def test_with_no_version_only_a_release_newer_than_the_running_one_is_installed(world) -> None:

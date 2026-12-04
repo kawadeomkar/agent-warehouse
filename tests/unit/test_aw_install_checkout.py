@@ -10,7 +10,10 @@ of the installed program's four options is refused in a checkout in one sentence
 release), and an installed program's --newer as not built yet; a failing uv fails the run with EXITS' failed. A Python
 that says it is below 3.13, given as PYTHON or found as python3, is refused by install_env before uv starts, in just
 install's sentence; one that says 3.13 goes on; tools/aw
-refuses a real interpreter below the floor before it imports anything of the checkout's. The launcher's two fixes of
+refuses a real interpreter below the floor before it imports anything of the checkout's. install writes the bytecode
+(X69's finding 2): uv is given UV_COMPILE_BYTECODE, and every module of the checkout's lib/claude_vm has a current .pyc
+after it; tools/bytecode.py names a module that does not compile in one line, and the launcher's step fails on it before
+the hook. The launcher's two fixes of
 review/code/H20.md: a relative XDG_DATA_HOME names the checkout's environment, never the working folder's; and a copy of
 the launcher outside its checkout says so in one sentence.
 """
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -36,7 +40,7 @@ from pathlib import Path
 import harness
 import pytest
 from aw_kit import LAUNCHER, environment, run_launcher
-from harness import GIT_ENV, REPO
+from harness import GIT_ENV, REPO, load_module
 
 from claude_vm.cli import install, main
 from claude_vm.fleet import paths, record
@@ -95,7 +99,7 @@ def _checkout(where: Path, name: str, *, program: str = "real") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py"):
+    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -119,6 +123,7 @@ def _uv(where: Path) -> dict[str, str]:
         f'echo "UV_PYTHON_DOWNLOADS=${{UV_PYTHON_DOWNLOADS:-}}" >> "{where}/uv.env"\n'
         f'echo "AGENT_WAREHOUSE_JOB=${{AGENT_WAREHOUSE_JOB:-}}" >> "{where}/uv.env"\n'
         f'echo "PWD=$(pwd -P)" >> "{where}/uv.env"\n'
+        f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" >> "{where}/uv.env"\n'
         'echo "uv stand-in: $1"\n'
         'echo "uv stand-in says on stderr: $1" >&2\n'
         'exit "${UV_STAND_IN_EXIT:-0}"\n'
@@ -135,7 +140,26 @@ def _uv_runs(where: Path) -> list[list[str]]:
 
 def _uv_env(where: Path) -> list[str]:
     """The variables the first run of uv was given, and the folder it ran in."""
-    return (where / "uv.env").read_text().splitlines()[:4]
+    return (where / "uv.env").read_text().splitlines()[:5]
+
+
+def uncompiled(folder: Path) -> list[str]:
+    """Each module under folder with no .pyc beside it that this Python would read at its import as it is: the magic
+    number, invalidated by timestamp, the source's mtime and size (importlib.util.cache_from_source's path)."""
+    stale = []
+    for source in sorted(folder.rglob("*.py")):
+        cached = Path(importlib.util.cache_from_source(str(source)))
+        header = cached.read_bytes()[:16] if cached.is_file() else b""
+        stat = source.stat()
+        current = (
+            importlib.util.MAGIC_NUMBER
+            + (0).to_bytes(4, "little")
+            + (int(stat.st_mtime) & 0xFFFFFFFF).to_bytes(4, "little")
+            + (stat.st_size & 0xFFFFFFFF).to_bytes(4, "little")
+        )
+        if header != current:
+            stale.append(str(source.relative_to(folder)))
+    return stale
 
 
 def _no_virtualenv(where: Path) -> Path:
@@ -221,8 +245,11 @@ def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_
     else:
         assert ran == ["sync", "--locked", "--managed-python", "--python", MANAGED]
         given = [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
-    # The child carries the job's marker (runs/children.py), as the launcher's --install-env asks.
-    assert _uv_env(tmp_path) == [*given, f"AGENT_WAREHOUSE_JOB={made.id}", f"PWD={checkout}"]
+    # The child carries the job's marker (runs/children.py), as the launcher's --install-env asks; uv writes the
+    # environment's bytecode, and the checkout's own code is compiled by the environment's Python.
+    marked = f"AGENT_WAREHOUSE_JOB={made.id}"
+    assert _uv_env(tmp_path) == [*given, marked, f"PWD={checkout}", "UV_COMPILE_BYTECODE=1"]
+    assert uncompiled(checkout / "lib" / "claude_vm") == []
     hook = checkout / ".git" / "hooks" / "pre-commit"
     assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes() and os.access(hook, os.X_OK)
     # The child's lines on the stream it said them on, the hint to link aw among them.
@@ -711,3 +738,61 @@ def test_a_copy_of_the_launcher_outside_its_checkout_says_so_in_one_sentence(hom
         result = run_launcher(*words, home=home, launcher=copy, cwd=tmp_path)
         assert (result.returncode, result.stdout) == (1, "")
         assert result.stderr == COPIED.format(launcher=folder.resolve() / "aw") + "\n"
+
+
+# ---------------------------------------------------------------- the bytecode ----
+
+
+def compile_error(path: Path) -> str:
+    """What the compiler says of the module at path, as tools/bytecode.py names it."""
+    try:
+        compile(path.read_bytes(), str(path), "exec", dont_inherit=True)
+    except SyntaxError as error:
+        return f"{type(error).__name__}: {error}"
+    raise AssertionError(f"{path} compiles")
+
+
+def test_bytecode_compiles_every_module_under_its_folder_to_what_an_import_reads(tmp_path) -> None:
+    folder = tmp_path / "claude_vm"
+    (folder / "cli").mkdir(parents=True)
+    for name in ("__init__.py", "a.py", "cli/__init__.py", "cli/b.py"):
+        (folder / name).write_text(f"NAME = {name!r}\n")
+    assert load_module(REPO / "tools" / "bytecode.py", register=False).failed(folder) is None
+    assert uncompiled(folder) == []
+
+
+# A module that does not compile, beside tools/bytecode.py's other road: a .pyc it cannot write (OSError).
+BROKEN = {"a syntax error": b"def b(:\n"}
+
+
+@pytest.mark.parametrize("fault", [*BROKEN, "no folder for its .pyc"])
+def test_bytecode_names_the_first_module_that_does_not_compile_in_one_line(tmp_path, fault) -> None:
+    folder = tmp_path / "claude_vm"
+    folder.mkdir()
+    (folder / "a.py").write_text("A = 1\n")
+    broken = folder / "b.py"
+    broken.write_bytes(BROKEN.get(fault, b"B = 1\n"))
+    (folder / "c.py").write_text("C = 1\n")
+    if fault not in BROKEN:
+        (folder / "__pycache__").write_text("a file where its folder would be\n")
+    line = load_module(REPO / "tools" / "bytecode.py", register=False).failed(folder)
+    if fault in BROKEN:
+        assert line == f"error: {broken} does not compile: {compile_error(broken)}"
+        # The modules before it compiled, none after it.
+        assert uncompiled(folder) == ["b.py", "c.py"]
+    else:
+        assert line is not None and line.startswith(f"error: {folder / 'a.py'} was not compiled: [Errno "), line
+    assert "\n" not in line
+
+
+def test_install_env_fails_naming_a_module_that_does_not_compile_before_the_hook(home, tmp_path) -> None:
+    checkout = _checkout(tmp_path, "broken", program="stand-in")
+    (checkout / "lib" / "claude_vm").mkdir(parents=True)
+    broken = checkout / "lib" / "claude_vm" / "broken.py"
+    broken.write_text("def broken(:\n")
+    env = {"PYTHON": sys.executable, **_uv(tmp_path), "AGENT_WAREHOUSE_JOB": JOB, **NO_GIT_CONFIG}
+    result = run_launcher("--install-env", home=home, launcher=checkout / "aw", env=env)
+    assert result.returncode == 1, result.stderr
+    named = f"error: lib/claude_vm/broken.py does not compile: {compile_error(broken)}"
+    assert result.stderr.splitlines() == ["uv stand-in says on stderr: sync", named]
+    assert len(_uv_runs(tmp_path)) == 1 and not (checkout / ".git" / "hooks" / "pre-commit").exists()
