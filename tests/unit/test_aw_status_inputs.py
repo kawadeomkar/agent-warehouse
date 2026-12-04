@@ -207,6 +207,7 @@ def _new(where: paths.Home, machines: list[str]) -> dict:
     # host's flag where the fleet has one host (tests/unit/test_aw_status_pool.py holds each in a report).
     printed = config["fleet"]["settings"].pop("lines")
     assert printed == status_inputs.lines("") and all(line.startswith("aw ") for line in printed.values())
+    assert config["fleet"]["settings"].pop("ways") == status_inputs.ways(HOST, "")
     return json.loads(json.dumps(config, sort_keys=True, default=str))
 
 

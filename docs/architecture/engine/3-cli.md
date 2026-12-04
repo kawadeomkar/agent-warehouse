@@ -417,7 +417,7 @@ ssh options open no shared
 connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
 of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
 (`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
-a refusal is said before the engine starts, and the run then ends as a read that failed (3). The engine's `run` takes
+a refusal is said before the engine starts, and exits 1, as the parser's does (16.2). The engine's `run` takes
 the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
 of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
 one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
@@ -428,7 +428,9 @@ The engine takes the reader of the fleet as a parameter beside the loader, today
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
 status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
 name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
-`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand. The fleet is the pool's
+`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand; and where today's words
+name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too (where Proxmox
+was not read, by the reason: `PROXMOX_WAYS`). The fleet is the pool's
 members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
 (`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
 `ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never

@@ -27,6 +27,8 @@ from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 from test_status import status_command, status_root
 
+from claude_vm.schema.words import EXITS
+
 # A run of aw status's handler in a Python of its own, from the fleet the test made: the call awaited by the wait named
 # by argv[2] made to last ten seconds, and a Ctrl-C sent, as interrupt_main sends one, once the main thread is seen
 # waiting there on a lock - read_fleet's line the same 0.3 s apart, below reach_each for an answer; for a probe, once
@@ -206,13 +208,13 @@ def test_aw_status_given_names_reads_those_vms_alone(made, home, tmp_path, names
     assert sorted(vm["name"] for vm in json.loads(ran.stdout)["vms"]) == sorted(names)
 
 
-def test_a_word_refused_ends_the_run_as_a_read_that_failed_before_anything_is_sent(made, home, tmp_path) -> None:
+def test_a_word_refused_exits_as_a_refusal_before_anything_is_sent(made, home, tmp_path) -> None:
     calls = tmp_path / "fake" / "pve" / "calls.log"
     before = calls.read_bytes()
     checkout = _checkout(tmp_path / "made", {"status": "cli.status:main"})
     words = ("status", "--set", "vm_cores=unit-test-given")
     ran = run_launcher(*words, home=home, launcher=checkout / "aw", first_on_path=(refusing_ssh(home),))
-    assert ran.returncode == 3, ran.stderr[-2000:]
+    assert ran.returncode == EXITS["refused"], ran.stderr[-2000:]
     assert ran.stderr.startswith("error: ") and "vm_cores" in ran.stderr
     assert "unit-test-given" not in ran.stderr + ran.stdout
     assert ran.stdout == ""
