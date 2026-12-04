@@ -860,6 +860,7 @@ def write(
             raise Refused(changed)
         # A host not set up: what it would hold is held first, so that a refusal makes no folder.
         _target({}, change, held, None, path, name)
+    record_held(layout.home)
     _folders(layout, folder)
     _unlinked(folder)
     with locks.short(paths.state(layout.home), path):

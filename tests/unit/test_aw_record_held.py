@@ -200,24 +200,37 @@ def test_help_version_install_a_refused_run_and_a_computer_with_no_record_raise_
     assert _sums(where.root) == before
 
 
-def test_a_raise_that_cannot_be_written_refuses_a_read_in_one_sentence_naming_fleet_json(
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes a folder of mode 0555")
+def test_a_raise_that_cannot_be_written_refuses_a_read_in_one_sentence_naming_the_folder_that_failed(
     monkeypatch, capsys, home
 ) -> None:
-    """Review 282, 4: a fleet's folder this user cannot write; the read is refused, never run under older numbers."""
-    if os.geteuid() == 0:
-        pytest.skip("root writes a folder of mode 0555")
+    """Review 282, 4, and 283, 1: the state's locks/ alone, then the fleet's folder, this user cannot write; the read is
+    refused, never run under older numbers, naming the folder that failed."""
     monkeypatch.setattr(record, "KNOWN", _known(2))
     where = _fleet(dict(_known(1)))
-    folder = paths.fleet_dir(where)
-    before = _sums(folder)
-    folder.chmod(0o555)
+    for folder in (paths.locks_dir(where), paths.fleet_dir(where)):
+        before = _sums(paths.fleet_dir(where))
+        folder.chmod(0o555)
+        try:
+            status, err = _aw(capsys, "settings", "vm_cores", "--json")
+        finally:
+            folder.chmod(0o755)
+        filled = {"file": record.path(where), "why": "Permission denied", "folder": folder}
+        assert (status, err) == (EXITS["refused"], [record.UNRAISED.format_map(filled)]), folder
+        assert _sums(paths.fleet_dir(where)) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file of mode 000")
+def test_a_record_this_user_cannot_read_refuses_each_road_s_verb_in_one_sentence(capsys, home) -> None:
+    """Review 283, 2: a fleet.json of mode 000 is said, never a PermissionError's traceback."""
+    where = _fleet(dict(record.KNOWN))
+    record.path(where).chmod(0)
+    said = record.UNREAD.format_map({"file": record.path(where), "why": "Permission denied"})
     try:
-        status, err = _aw(capsys, "settings", "vm_cores", "--json")
+        for words in REFUSED:
+            assert _aw(capsys, *words) == (EXITS["refused"], [said]), words
     finally:
-        folder.chmod(0o755)
-    filled = {"file": record.path(where), "why": "Permission denied", "folder": folder}
-    assert (status, err) == (EXITS["refused"], [record.UNRAISED.format_map(filled)])
-    assert _sums(folder) == before
+        record.path(where).chmod(0o600)
 
 
 def test_a_raise_between_the_check_and_the_write_refuses_the_write_of_the_settings_and_of_the_hosts(
@@ -244,7 +257,17 @@ def test_a_raise_between_the_check_and_the_write_refuses_the_write_of_the_settin
     layout = hosts.Layout(where)
     for name in ("lab", "lab2"):
         hosts.write(layout, name, hosts.MISSING, change=lambda raw: raw.update(HOST_FIELDS))
+    # Review 283, 6: a host's own settings file.
+    record.raised(where, _known(1, settings=2))
+    with pytest.raises(overrides.Refused, match="its settings in format 2"):
+        setting(where, "proxmox_storage", "after", "lab", overrides.MISSING)
+    assert not (layout.hosts_dir / "lab" / "settings.yml").exists()
+    record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": dict(record.KNOWN)}))
     record.raised(where, _known(1, hosts=2))
+    # Review 283, 3: a host not set up yet gets no folder.
+    with pytest.raises(hosts.Refused, match="its hosts in format 2"):
+        hosts.write(layout, "lab3", hosts.MISSING, change=lambda raw: raw.update(HOST_FIELDS))
+    assert not (layout.hosts_dir / "lab3").exists()
     lab = layout.hosts_dir / "lab"
     kept = {path.name: path.read_bytes() for path in lab.iterdir()}
     with pytest.raises(hosts.Refused, match="its hosts in format 2"):
