@@ -77,9 +77,9 @@ nothing, and a write or a job in the checkout's own fleet or the installed progr
 reached: `AGENT_WAREHOUSE_HOME` naming the program's own home, as the agents' server sets it for every child, is no
 other fleet (`fleet/paths.py`'s `own`, by the file system's identity), so an agent's `settings_set` carries no
 warning of it. Then every verb but `help` is refused where the fleet's record numbers a store above what this program
-reads, or cannot be read, but `install`, the way to a newer program; and where no store is above, a lower record is
-raised to this program's numbers (`fleet/record.py`'s `raised`, 16.9). A refusal is one line on standard error and exit
-status 1.
+reads, or cannot be read; and where no store is above, a lower record is raised to this program's numbers
+(`fleet/record.py`'s `raised`, 16.9). `install` neither checks nor raises (16.9). A refusal is one line on standard
+error and exit status 1.
 
 **Help: `help.py`, and the command reference: `reference.py`.** `help` is a verb of the table whose handler is
 `help.py`'s `main`, so `aw help` runs as any verb does, and `aw` alone is `aw help`. It prints two levels, as

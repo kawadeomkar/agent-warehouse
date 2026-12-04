@@ -1283,8 +1283,7 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     """--rollback after a first install alone is refused. Then v1.2.0, whose record.py reads more than v1.0.0's: a
     rollback to v1.0.0 with its files changed is refused as any kept release is; with the vault in format 2, which
     only v1.2.0 reads, it is refused, and so are --version back and a rollback with current gone, each by asking v1.0.0;
-    with no fleet's record it switches as kept, with no network, no sync and no step 6, and names the line back (a
-    record in format 1 is raised by v1.2.0's own run before it goes back: test_aw_record_held.py)."""
+    in format 1 it switches as kept, with no network, no sync and no step 6, and names the line back."""
     _installed_first(world)
     releases, kept = world.data / "releases", world.data / "releases" / "v1.0.0"
     alone = _installed(world, "install", "--rollback")
@@ -1325,7 +1324,7 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert gone.stderr.splitlines()[-1] == raised, gone.stderr
     assert not (world.data / "current").is_symlink()
     (world.data / "current.aside").rename(world.data / "current")
-    record.path(paths.home(REPO)).unlink()
+    _fleet_record(1)
     world.source.rename(world.top / "gone.git")
     back = _installed(world, "install", "--rollback")
     assert back.returncode == EXITS["done"], back.stderr
@@ -1335,6 +1334,21 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert f"The release before, in {left}, is kept: aw install --version v1.2.0 goes back to it." in said, back.stdout
     assert _current(world) == "releases/v1.0.0"
     assert len(_uv_runs(world)) == syncs and _uv_python(world)[asked:] == []
+
+
+def test_a_newer_release_s_first_command_goes_back_and_leaves_a_lower_record_as_it_was(world) -> None:
+    """install neither checks nor raises the fleet's record (§16.9): with a fleet in format 1, v1.2.0 installed over
+    it, whose record.py reads the vault up to format 2, goes back to v1.0.0 with --rollback as its first command, and
+    fleet.json is byte for byte as it was."""
+    _installed_first(world)
+    _fleet_record(1)
+    kept = record.path(paths.home(REPO)).read_bytes()
+    _raised_kept(world)
+    assert _installed(world, "install").returncode == EXITS["done"] and _current(world) == "releases/v1.2.0"
+    back = _installed(world, "install", "--rollback")
+    assert back.returncode == EXITS["done"], back.stderr
+    assert _current(world) == "releases/v1.0.0"
+    assert record.path(paths.home(REPO)).read_bytes() == kept
 
 
 def test_a_run_cancelled_while_the_older_release_says_what_it_reads_switches_nothing(world) -> None:
