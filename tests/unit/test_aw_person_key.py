@@ -9,7 +9,8 @@ which never ends that connection, rides it with every later task. A refused key 
 and ends configure's reach at the master's open. An agent that never signs ends configure's reach, create's first use
 and the hop's open within runner.OPEN, in the agent's own sentence (card B19), and a slow touch within it passes;
 a login of layer 1's that waits on an agent that answered once and never again ends at the same limit, never at
-layer 1's QUIET; and a key named as the Target's identity file logs in with no agent at all.
+layer 1's QUIET; and a key named as the Target's identity file logs in with no agent at all. A golden's bake (card E18b)
+runs whole on a machine whose keys its scrub deletes.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -566,6 +568,73 @@ def test_a_login_that_was_let_in_says_what_came_after(rig, monkeypatch) -> None:
     keys.write_text("".join(f'command="echo told >&2; exit 1" {key}\n' for key in keys.read_text().splitlines()))
     first = dataclasses.replace(target, known_hosts=rig.folder / "first", first_use=True)
     assert asyncio.run(conns.take(rig.job, first)) == connections.Master(False, False, "told")
+
+
+class _Build:
+    """The run's route to a golden's build VM: the rig's Target, no key of it filed, over the real Connections; and the
+    pid of the master a bake opened."""
+
+    def __init__(self, rig: Rig, env: dict[str, str]) -> None:
+        self.rig, self.connections = rig, connections.Connections(rig.short / "cp", env)
+        self.target = dataclasses.replace(rig.target(rig.folder / "user"), known_hosts=rig.folder / "product")
+        self.pid: int | None = None
+
+    async def targets(self, machines: list) -> list[runner.Target]:
+        return [self.target]
+
+    async def first_use(self, target: runner.Target) -> runner.Target:
+        return connections.first_use(self.rig.job, target)
+
+    async def take(self, target: runner.Target) -> connections.Master:
+        return await self.connections.take(self.rig.job, target)
+
+    def checked(self, first: runner.Target) -> runner.Target:
+        return connections.checked(first)
+
+    async def ensure(self, target: runner.Target) -> connections.Master | None:
+        master = await self.connections.ensure(self.rig.job, target)
+        self.pid = self.rig.master(target)
+        return master
+
+    async def let_go(self, target: runner.Target) -> None:
+        await self.connections.let_go(self.rig.job, target)
+
+
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection_and_no_key(rig, monkeypatch) -> None:
+    """Card E18b (experiment 64): the build VM's key taken at first use and then checked strictly, which layer 1 asks;
+    one shared connection that the scrub's later tasks ride; and nothing of the build VM left on this computer."""
+    from claude_vm.engine import golden
+    from claude_vm.fleet import overrides
+    from claude_vm.guest import image, system
+
+    keys, (baked, scrub) = rig.folder / "authorized_keys", (rig.folder / "baked", rig.folder / "scrub")
+    baked.mkdir()
+    scrub.mkdir()
+    delete = {"name": "Delete the keys", "ansible.builtin.file": {"path": str(keys), "state": "absent"}}
+    plays = {_play(baked, PING): system.NAMES, _play(scrub, delete, PING): image.GENERALIZE_NAMES}
+    monkeypatch.setattr(layer1, "PLAY_NAMES", plays)
+    monkeypatch.setattr(image, "GENERALIZE", scrub / "play.yml")
+    steps = SimpleNamespace(play=baked / "play.yml", tags=(), layer2=())
+    monkeypatch.setattr(image, "build_steps", lambda: steps)
+    env, where = rig.env(), paths.home(REPO)
+    values = overrides.resolve(where, None, overrides.run_values((), secrets=()))
+    host = SimpleNamespace(values=dict(values), secrets={}, tokens={}, password=None, environ=env, host_flag="")
+    ctx, build = SimpleNamespace(job=rig.job, cancelled=threading.Event()), _Build(rig, env)
+    vm = SimpleNamespace(name="agent-warehouse-build-dddddddddddd", identity=rig.identity)
+    asyncio.run(golden.bake(ctx, host, build, vm, "d" * 64))  # type: ignore[arg-type]
+    again = connections.Connections(rig.short / "cp", env).ensure(rig.job, rig.target(rig.folder / "user"))
+    refused = asyncio.run(again)
+    assert refused is not None and runner.key_refused(refused.said), refused
+    assert not build.target.known_hosts.exists() and not connections.socket_path(build.target).exists()
+    _until(lambda: build.pid is not None and _gone(build.pid), 5)
 
 
 def test_a_key_file_named_as_the_identity_file_logs_in_with_no_agent(rig) -> None:

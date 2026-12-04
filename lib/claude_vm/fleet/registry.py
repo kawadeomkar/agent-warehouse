@@ -321,10 +321,10 @@ ROWS: tuple[Row, ...] = (
         "proxmox_template",
         "Build a golden template for new VMs, with the toolchain already installed, and clone them from it: "
         "configure, which still runs every task, then finds most of its work done. A deploy that finds none clones "
-        "the template above, as without this, and then builds one once its VMs are ready and its editor open, about "
-        "two minutes more for the run, while code and login are refused on the VMs it is built from. A later deploy "
-        "that finds one has its VMs ready about a minute sooner, however many it creates. A golden is used for a week. "
-        "false clones the template above, and golden templates already made are deleted as they age.",
+        "the template above, as without this, and then builds one once its VMs are ready and its editor open, "
+        "measured at 2:40 to 3:21 more for the run, while code and login are refused on the VMs it is built from. A "
+        "later deploy that finds one has its VMs ready sooner, measured at 1:38, however many it creates. A golden is "
+        "used for a week. false clones the template above, and golden templates already made are deleted as they age.",
     ),
     _fleet(
         "proxmox_nic",

@@ -956,6 +956,7 @@ OWN_ROADS = {
     ("ssh/connections.py", "maker", "target_for"): "the hop's ProxyCommand it gives a machine, a runner.Hop",
     ("ssh/connections.py", "replace", "target_for"): "the person's options, the hop and the route's mark it gives",
     ("ssh/connections.py", "replace", "first_use"): "a machine's Target made a first use, its mark carried",
+    ("ssh/connections.py", "replace", "checked"): "a golden's build VM past its first use, its mark carried",
     ("ssh/connections.py", "mark", "target_for"): "the one place a machine's Target is marked with its route",
     ("engine/routes.py", "maker", "host_target"): "the Proxmox host's own Target, for the hop and for root SSH",
     ("engine/routes.py", "maker", "targets"): "each machine's Target, unmarked, for target_for to give it its route",
