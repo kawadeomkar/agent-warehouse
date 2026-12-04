@@ -273,10 +273,12 @@ def test_each_place_in_its_order_the_earlier_winning(home: Path, tmp_path: Path,
 PASSPHRASE = "made-up-passphrase-0000"
 NAMED = "the command vault_key_command names"
 # The stand-ins of a person's command, each a program of the test's own: {argv} is the file each records its words
-# in, {key} the file whose key it prints, {pid} where one that leaves a process writes that process's ID.
+# in, {key} the file whose key it prints, {pid} where one that leaves a process writes that process's ID. Its session
+# is asked of Python, a child in the same session: macOS's ps has no keyword for it.
 COMMANDS = {
     "x-kept": (
-        '#!/bin/sh\nprintf "%s\\n" "$@" > {argv}\necho $$ >> {argv}\nps -o sid= -p $$ >> {argv}\n'
+        '#!/bin/sh\nprintf "%s\\n" "$@" > {argv}\necho $$ >> {argv}\n'
+        "'{python}' -I -c 'import os; print(os.getsid(0))' >> {argv}\n"
         "read -r line && exit 9\ncat {key}\n"
     ),
     "x-said": "#!/bin/sh\necho 'x: the stand-in keychain is locked' >&2\nexit 1\n",
@@ -288,9 +290,11 @@ COMMANDS = {
     "x-killed": "#!/bin/sh\nkill -TERM $$\n",
     "x-hang": "#!/bin/sh\nsleep 3600 &\necho $! > {pid}\nwait\n",
     "x-hang-child": "#!/bin/sh\nsleep 3600 &\necho $! > {pid}\nexit 0\n",
+    # Its echo off before its question, as a passphrase prompt turns it: macOS's bash 3.2 prints read -s's prompt
+    # first, and an answer typed at once was echoed.
     "x-ask": (
         "#!/bin/bash\nstty -a | grep -qw -- -echo && echo x-echo-off >&2\n"
-        'read -r -s -p "x passphrase: " answer || exit 2\necho >&2\n'
+        'stty -echo\nprintf "x passphrase: " >&2\nread -r answer || exit 2\nstty echo\necho >&2\n'
         f'[ "$answer" = "{PASSPHRASE}" ] || exit 3\ncat {{key}}\n'
     ),
     "x-signals": '#!/bin/bash\necho $$ > {pid}\n[ -t 0 ] && stty -echo\nkill -"$1" $PPID\nexec sleep 3600\n',
@@ -306,7 +310,7 @@ def _commands(tmp_path: Path, key: Path, another: Secret | None = None) -> Path:
     """The folder of the command's stand-ins, under the test's own directory."""
     folder = tmp_path / "commands"
     folder.mkdir(exist_ok=True)
-    fields = {"argv": tmp_path / "argv", "key": key, "pid": tmp_path / "pid", "another": ""}
+    fields = {"argv": tmp_path / "argv", "key": key, "pid": tmp_path / "pid", "another": "", "python": sys.executable}
     if another is not None:
         fields["another"] = another.reveal()
     for name, text in COMMANDS.items():
