@@ -31,6 +31,8 @@ from collections.abc import Iterable
 
 # Held off while a tree is read and signalled: one of them arriving then would abandon the end half way.
 HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+# The table as ps lists it, after the pid ps runs as, which the shell's exec keeps: the one line _table leaves out.
+OWN_PS = 'echo "$$" && exec ps -axo pid=,ppid=,lstart='
 
 
 class Blind(OSError):
@@ -38,16 +40,20 @@ class Blind(OSError):
 
 
 def _table() -> dict[int, tuple[int, str]]:
-    """Every process by pid, with its parent's and its start, as ps lists them now."""
+    """Every process by pid, with its parent's and its start, as ps lists them now; never the ps that read them, which
+    has ended by then and whose pid another process may take."""
     try:
-        out = subprocess.run(["ps", "-axo", "pid=,ppid=,lstart="], capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(["sh", "-c", OWN_PS], capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise Blind(f"the process table could not be read ({error}): the group ended, what left it not") from error
+    own, _, out = out.partition("\n")
     table = {}
     for line in out.splitlines():
         fields = line.split(None, 2)
         if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
             table[int(fields[0])] = (int(fields[1]), fields[2].strip())
+    if own.strip().isdigit():
+        table.pop(int(own), None)
     return table
 
 

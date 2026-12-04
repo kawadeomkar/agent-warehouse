@@ -16,9 +16,10 @@ written on the VM, and every command the VM was sent one of the module's; VS Cod
 installed where it lacks it and never again, the person's settings read and never written; and each refusal before
 anything is written - a stopped VM with the line that starts it, code's directory inside a checkout, a folder that is
 not there with the projects there, the managed file off, more than one name and a --project that is not one folder -
-with no write on the VM, no alias and no editor started. Every run here has claude_sessions_sync off (OFF): the handoff
-is test_aw_handoff.py's. At a terminal (test_code_live.py's cases, which stays as it is for today's `just code`): the
-window drawn by its steps with its VM, and opened; and a VM that is not there, said under the step it failed in.
+with no write on the VM, no alias and no editor started. Every run here has claude_sessions_sync and the carry's
+switches off (OFF): the handoff is test_aw_handoff.py's, the carry test_aw_carry.py's. At a terminal
+(test_code_live.py's cases, which stays as it is for today's `just code`): the window drawn by its steps with its VM,
+and opened; and a VM that is not there, said under the step it failed in.
 """
 
 from __future__ import annotations
@@ -36,19 +37,19 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from aw_kit import aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, Machine
+from aw_machine import SSH_FOLDER, Machine, unbounded
 from harness import REPO, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
 
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
-from claude_vm.engine import aliases, code
+from claude_vm.engine import aliases, carry, code
 from claude_vm.ssh import runner
 
 CODE_PY = REPO / "lib" / "claude_vm" / "engine" / "code.py"
 WINDOW = (200, 40)
-OFF = ("--set", "claude_sessions_sync=false")
+OFF = tuple(word for name in ("claude_sessions_sync", *carry.SWITCHES.values()) for word in ("--set", f"{name}=false"))
 # Zed's version line, as the real one says it.
 ZED_SAYS = "Zed 1.26.2 - /Applications/Zed.app"
 # An editor's command: each call one line of the log, its name and its words split by tabs, then what it answers.
@@ -452,7 +453,7 @@ def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
     for call in machine.calls()[since:]:
         if call["outcome"] != "ran":
             continue
-        words = shlex.split(call["argv"][-1])
+        words = shlex.split(unbounded(call["argv"][-1]))
         if words[:2] == list(code.READS["home"]):
             found.append(("home", words[2:]))
         elif words[:2] == ["sh", "-c"] and words[2] in scripts and words[3] == "sh":

@@ -51,6 +51,7 @@ import ssl
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import urllib.parse
@@ -522,6 +523,23 @@ def _default_signals() -> None:
     """In a child, before it starts: the interrupts back to their defaults, whatever the run's launcher ignored."""
     for signum in INTERRUPTS:
         signal.signal(signum, signal.SIG_DFL)
+
+
+def pytest_command(folder: Path, *words: str) -> list[str]:
+    """The command line of a pytest a test starts, the one way a test starts one: this Python's, with no cache and
+    --basetemp a new folder made in folder, the test's own, then words. Raises ValueError, naming what it refuses, for
+    a folder in the checkout, or words that name a --basetemp, an @file of words or the cache."""
+    plugins = [word[2:].lstrip("=") for word in words if word.startswith("-p") and word != "-p"]
+    plugins += [after for word, after in zip(words, words[1:], strict=False) if word == "-p"]
+    taken = [word for word in words if word == "--basetemp" or word.startswith(("--basetemp=", "@"))]
+    taken += [plugin for plugin in plugins if "cacheprovider" in plugin and not plugin.startswith("no:")]
+    if taken:
+        raise ValueError(f"a child pytest takes no words of its own for its folder or its cache: {taken}")
+    if Path(folder).resolve().is_relative_to(REPO.resolve()):
+        raise ValueError(f"a child pytest's folder is its test's own, never {folder}, in the checkout")
+    temp = tempfile.mkdtemp(prefix="basetemp-", dir=folder)
+    blocked = ["-p", "no:cacheprovider", "-p", "no:_pytest.cacheprovider"]
+    return [sys.executable, "-m", "pytest", *blocked, "--basetemp", temp, *words]
 
 
 def _drain(master: int, deadline: float) -> bytes:

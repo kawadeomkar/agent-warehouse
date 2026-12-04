@@ -7,6 +7,7 @@ build, which a workflow awaits; standard library, fleet/, pve/, engine/record.py
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -44,6 +45,7 @@ BUILD_NUMBER = 1
 MAX_AGE = 604800
 COLLECT_AGE = 1209600
 FRESH = 1800
+BAKING = 1500
 OPTIONS: Mapping[str, object] = {
     "proxmox_template_golden_disk_size": "12G",
     "proxmox_template_golden_cores": 2,
@@ -260,12 +262,11 @@ def _delete(
 ) -> None:
     """owned deleted, stopped first where it runs (running, its target's read), its stop followed for STOPPING seconds
     and sent once more where the file lock refused it, then owned again from a read after it (again): Proxmox refuses
-    to delete a running VM. With no again, an aged() Owned's, which stops nothing, a running one is Failed, nothing
-    sent."""
+    to delete a running VM. With no again, a golden's, which is never stopped, a running one is Failed, nothing sent."""
     client = host.client
     if running:
         if again is None:
-            raise Failed("it runs, and an image its age deletes is never stopped (pve/ownership.py's aged)")
+            raise Failed("it runs, and only a build VM is stopped on the way to its deletion")
         for attempt in (1, 2):
             try:
                 client.follow(client.stop(owned), STOPPING)
@@ -322,6 +323,21 @@ def leftovers(host: Any, key: str, *, at: str | None = None) -> Collected:
     return _deleted(host, images, found["stale"], busy=found["busy"])
 
 
+def _now(host: Any, target: fleet.Target) -> tuple[fleet.Target, fleet.Owned] | None:
+    """The image of this engine's at target's place in host's pool, read now, with the Owned aged() made of it."""
+    return {each.vmid: (each, made) for each, made in _images(host)}.get(target.vmid)
+
+
+def _stopped(host: Any, target: fleet.Target, owned: fleet.Owned) -> fleet.Owned:
+    """owned, a build VM its age deletes, aged() again from a read of the pool after its stop: Failed where that read
+    finds no build VM of its UUID, its name and its record at its place."""
+    read = _now(host, target)
+    judged = (owned.uuid, target.name, target.record)
+    if read is None or read[0].template or (read[1].uuid, read[0].name, read[0].record) != judged:
+        raise Failed("it changed, or left the pool, once stopped, and is judged again before it is deleted")
+    return read[1]
+
+
 def _deleted(
     host: Any, images: Sequence[tuple[fleet.Target, fleet.Owned]], stale: Sequence[str], *, busy: bool = False
 ) -> Collected:
@@ -330,11 +346,13 @@ def _deleted(
         if str(target.vmid) not in stale:
             continue
         try:
-            again = {each.vmid: made for each, made in _images(host)}.get(target.vmid)
-            if again is None or (again.uuid, again.digest) != (owned.uuid, owned.digest):
+            read = _now(host, target)
+            if read is None or (read[1].uuid, read[1].digest) != (owned.uuid, owned.digest):
                 said.append(f"{target.said} was not deleted: it changed, or left the pool, since its age was judged")
                 continue
-            _delete(host, again, target.running)
+            fresh, again = read
+            stopped = None if fresh.template else functools.partial(_stopped, host, fresh, again)
+            _delete(host, again, fresh.running, stopped)
         except (Failed, fleet.Refused, ProxmoxError, TransportError) as error:
             said.append(f"{target.said} was not deleted: {one_line(fleet.sentence(error), 300)}")
             continue
@@ -387,6 +405,7 @@ class _Building:
     task: Task | None = None
     landed: bool = False
     owned: fleet.Owned | None = None
+    since: float = 0.0
 
     async def call(self, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         import asyncio
@@ -432,6 +451,7 @@ class _Building:
                     continue
                 owned = await self._own()
                 job = self.ctx.job.id
+                self.since = _clock()
                 made = record.Record(kind=BUILD, uuid=owned.uuid, job=job, key=self.want.key, built=self.at())
                 await self.call(record.image, self.client, owned, made)
             return
@@ -473,6 +493,25 @@ class _Building:
             self.client, owned.node, owned.vmid, config.mac, agent.DEADLINE, self.ctx.cancelled
         )
         return dataclasses.replace(await self._target(), address=address)
+
+    async def _baked(self) -> str:
+        """The build after its clone, given up past BAKING seconds from its record's stamp (§16.4): the golden's
+        name."""
+        import asyncio
+
+        bound = asyncio.timeout_at(self.since + BAKING)
+        try:
+            async with bound:
+                machine = await self._up()
+                await bake(self.ctx, self.host, self.route, machine, self.want.key)
+                return await self._golden()
+        except TimeoutError:
+            if not bound.expired():
+                raise
+            raise Failed(
+                f"it was not made a template within {BAKING // 60} minutes of its clone, so it is given up before"
+                " another run would take its build VM for one left over"
+            ) from None
 
     async def _golden(self) -> str:
         owned = self.owned
@@ -557,9 +596,7 @@ class _Building:
             if room:
                 return Built(None, "", (*found.said, f"No golden template of key {key} is built: {room}."))
             await self._clone()
-            machine = await self._up()
-            await bake(self.ctx, self.host, self.route, machine, self.want.key)
-            name = await self._golden()
+            name = await self._baked()
         except BaseException as error:
             discarded = await self._discard()
             if not isinstance(error, Exception):
@@ -570,6 +607,13 @@ class _Building:
             return Built(None, "", (*found.said, line, *((discarded,) if discarded else ())))
         line = f"The golden template {name} is made: the next VMs of its key clone it, the toolchain already on it."
         return Built(self.task.vmid if self.task else None, name, (*found.said, line))
+
+
+def _clock() -> float:
+    """The running loop's own time, which asyncio.timeout_at reads."""
+    import asyncio
+
+    return asyncio.get_running_loop().time()
 
 
 def _notes(made: record.Record) -> str:

@@ -34,9 +34,12 @@ from claude_vm.fleet import hosts, paths
 from claude_vm.guest import export
 from claude_vm.hosts.model import Request
 from claude_vm.pve import agent
+from claude_vm.pve.client import TaskTimedOut
 from claude_vm.runs import children, model, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
+from claude_vm.ssh import runner
+from claude_vm.vendors.transport import Unknown
 
 SERVICE = "claude-remote-control"
 UNITS = (f"{SERVICE}.path", f"{SERVICE}.service")
@@ -189,6 +192,10 @@ def _ends(heard: list[jobs.Event]) -> list[tuple[str | None, str, object]]:
     return [(event.machine, _flat(event.text), event.data.get("outcome")) for event in heard if event.kind == "end"]
 
 
+def _remote_control_next(heard: list[jobs.Event]) -> list[str]:
+    return [event.text for event in heard if event.kind == "next" and event.data.get("matter") == "remote_control"]
+
+
 def _status(fake: Fake, vmid: int) -> str:
     return _pve(fake.base, "GET", f"nodes/pve/qemu/{vmid}/status/current")["data"]["status"]
 
@@ -253,7 +260,8 @@ def test_a_save_that_fails_keeps_the_vm_and_resumes_remote_control(fake, stand, 
     assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running" and fake.writes(written) == []
     [(_, text, outcome)] = _ends(heard)
     assert outcome == "failed" and text.startswith(f"{KEPT} - its Claude Code sessions could not be saved ("), text
-    assert "Run aw destroy alpha again once that is fixed, or set destroy_save_sessions: false" in text, text
+    again = "Run aw destroy alpha --confirm alpha again once that is fixed, or set destroy_save_sessions: false"
+    assert again in text, text
     assert _systemctl(alpha) == [
         ("stop", UNITS[0], True),
         ("stop", UNITS[1], True),
@@ -321,7 +329,8 @@ def test_a_ctrl_c_the_save_would_outlast_ends_it_at_once_and_stops_the_vm_again(
     fake, stand, job, heard, tmp_path, monkeypatch, during
 ):
     """Review 109b's q1 and q2: a reach of 60 s, or an export of 60 s, outlasts the run's 30 s grace; each is raced
-    against the Ctrl-C, its ssh ended, Remote Control started again where it was paused, and the VM stopped again."""
+    against the Ctrl-C, its ssh ended, and the VM stopped again; then Remote Control, paused, is never started again
+    (review 169): the VM, stopped, gets it back at its next boot."""
     gamma = stand.on(GAMMA, "gamma")
     _sessions(gamma.home)
     kept: list = []
@@ -348,7 +357,7 @@ def test_a_ctrl_c_the_save_would_outlast_ends_it_at_once_and_stops_the_vm_again(
     assert _status(fake, GAMMA) == "stopped" and GAMMA in fake.listed() and children.live(job) == []
     assert "Stopped gamma again, as this run found it: started for the save" in _reports(heard)
     if during == "export":
-        assert _systemctl(gamma)[-2:] == [("start", UNITS[1], True), ("start", UNITS[0], True)]
+        assert _systemctl(gamma) == [("stop", UNITS[0], True), ("stop", UNITS[1], True)], _systemctl(gamma)
 
 
 def test_a_body_the_run_ends_at_once_still_stops_again_the_vm_it_started(
@@ -591,3 +600,291 @@ def test_the_default_folder_is_a_checkout_s_own_or_the_installed_program_s_data_
     assert destroy.sessions_root(release, environ) == data / "sessions"
     given = {**unset, "destroy_sessions_dir": SimpleNamespace(value="/srv/saved")}
     assert destroy._saving(given, environ)[0] == Path("/srv/saved")
+
+
+ENDED_STOP = (
+    "Could not stop gamma again, which this run started for the save or the release (the run was ended before it)"
+)
+NOT_RESUMED = "Could not start Remote Control again on gamma, paused by this run for the save or the release"
+
+
+@pytest.mark.parametrize("how", ["a ctrl-c, then ended", "kept, then ended", "at once, a slow read"])
+def test_a_body_ended_at_the_stop_again_s_read_says_the_vm_running_and_remote_control_paused(
+    fake, stand, job, heard, tmp_path, monkeypatch, how
+):
+    """Review 171's high: the run ended while the stop again reads the VM it started (a second Ctrl-C after a first at
+    the export, a signal in a kept VM's stop again, or the at-once path given a read slower than its seconds): the VM
+    is left running with Remote Control paused, and both are said, with the configure that starts Remote Control."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    armed: list = []
+    real_call = destroy._call
+
+    async def calling(function, *args, **kwargs):
+        if armed and getattr(function, "__name__", "") == "current":
+            if how != "at once, a slow read":
+                kept[1].cancel()
+            await asyncio.sleep(60)
+        return await real_call(function, *args, **kwargs)
+
+    real_save = export.save
+
+    async def save(*args, **kwargs):
+        armed.append(True)
+        if how == "kept, then ended":
+            return await real_save(*args, **kwargs)
+        if how == "a ctrl-c, then ended":
+            kept[0].cancelled.set()
+        else:
+            kept[1].cancel()
+        await asyncio.sleep(60)
+
+    if how == "kept, then ended":
+        _sends(gamma, b"no archive at all\n")
+    monkeypatch.setattr(destroy, "_call", calling)
+    monkeypatch.setattr(export, "save", save)
+    began = time.monotonic()
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == "cancelled at once", _ends(heard)
+    assert time.monotonic() - began < 25
+    assert _status(fake, GAMMA) == "running" and ("stop", UNITS[1], True) in _systemctl(gamma), _systemctl(gamma)
+    assert not [each for each in _systemctl(gamma) if each[0] == "start"], _systemctl(gamma)
+    said = _reports(heard)
+    assert ENDED_STOP in said and f"{NOT_RESUMED} (the run was ended before it)" in said, said
+    assert _remote_control_next(heard) == ["aw deploy gamma --only configure"], _remote_control_next(heard)
+
+
+def test_a_stop_again_whose_end_is_not_known_is_never_followed_by_a_resume_but_said(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """Review 171's medium (probe D): the stop again sent and its end not read (its deadline passed): the VM may be
+    stopped, so Remote Control is not started again on it; said, with the configure."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    _sends(gamma, b"no archive at all\n")
+    armed: list = []
+    real_call = destroy._call
+    real_save = export.save
+
+    async def calling(function, *args, **kwargs):
+        done = await real_call(function, *args, **kwargs)
+        if armed and getattr(function, "__name__", "") == "follow":
+            raise TaskTimedOut(args[0], 600.0)
+        return done
+
+    async def save(*args, **kwargs):
+        armed.append(True)
+        return await real_save(*args, **kwargs)
+
+    monkeypatch.setattr(destroy, "_call", calling)
+    monkeypatch.setattr(export, "save", save)
+    assert _destroyed(("gamma",), job, sessions=tmp_path / "saved") == EXITS["failed"], _ends(heard)
+    assert _status(fake, GAMMA) == "stopped" and not [each for each in _systemctl(gamma) if each[0] == "start"]
+    said = _reports(heard)
+    assert "Could not stop gamma again, which this run started for the save or the release (" in said, said
+    assert f"{NOT_RESUMED} ({destroy.STOP_UNKNOWN}): run aw deploy gamma --only configure to start it." in said, said
+    assert _remote_control_next(heard) == ["aw deploy gamma --only configure"], _remote_control_next(heard)
+
+
+def test_a_body_ended_in_the_pause_of_a_vm_this_run_started_stops_it_again_and_asks_no_configure(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """Review 171's low (probe F): what the pause stopped is not known, but the VM is stopped again, so it gets Remote
+    Control back at its next boot: nothing of Remote Control is said, and no configure asked for."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    real = runner.run
+
+    async def ending(job, target, words, *rest, **kwargs):
+        if destroy.PAUSE_UNITS in words:
+            kept[1].cancel()
+            await asyncio.sleep(60)
+        return await real(job, target, words, *rest, **kwargs)
+
+    monkeypatch.setattr(runner, "run", ending)
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == "cancelled at once", _ends(heard)
+    assert _status(fake, GAMMA) == "stopped"
+    said = _reports(heard)
+    assert "Stopped gamma again, as this run found it" in said and NOT_RESUMED not in said, said
+    assert _remote_control_next(heard) == []
+
+
+def _posts(fake: Fake, written: int) -> list[str]:
+    return [entry["path"].rpartition("/")[2] for entry in fake.writes(written) if entry["method"] == "POST"]
+
+
+@pytest.mark.parametrize("start", ["ends", "runs on"])
+@pytest.mark.parametrize("ended", ["ctrl-c", "at once"])
+def test_a_run_ended_while_the_start_it_sent_runs_stops_the_vm_again_or_says_it_running(
+    fake, stand, job, heard, tmp_path, monkeypatch, ended, start
+):
+    """Review 174's high: a Ctrl-C, or the at-once end, while the start's task of a VM this run started still runs
+    (Proxmox says it stopped until that task ends): the task is followed to its end before the VM is read, and the
+    stop sent; or, where it does not end in time, the VM said left running."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    timers: list[threading.Timer] = []
+    real_call = destroy._call
+
+    def end() -> None:
+        _pve(fake.base, "PUT", "fake/task-polls", polls=0)
+        _pve(fake.base, "PUT", "fake/task-end")
+
+    async def calling(function, *args, **kwargs):
+        done = await real_call(function, *args, **kwargs)
+        if getattr(function, "__name__", "") == "start" and not timers:
+            timers.append(threading.Timer(1.0 if start == "ends" else 8.0, end))
+            timers[0].start()
+            if ended == "at once":
+                kept[1].cancel()
+                return done
+            kept[0].cancelled.set()
+            kept[0].stopping.set()
+            if start == "runs on":
+                asyncio.get_running_loop().call_later(3.0, kept[1].cancel)
+        return done
+
+    monkeypatch.setattr(destroy, "_call", calling)
+    _pve(fake.base, "PUT", "fake/task-polls", polls=10**6)
+    written = len(fake.writes())
+    try:
+        result = _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved")
+    finally:
+        timers[0].join()
+    said = _reports(heard)
+    if start == "ends":
+        assert result == ("cancelled at once" if ended == "at once" else EXITS["cancelled"]), _ends(heard)
+        assert _posts(fake, written) == ["start", "stop"] and _status(fake, GAMMA) == "stopped", said
+        assert "Stopped gamma again, as this run found it" in said, said
+    else:
+        assert result == "cancelled at once", _ends(heard)
+        assert _posts(fake, written) == ["start"] and _status(fake, GAMMA) == "running"
+        assert ENDED_STOP in said and NOT_RESUMED not in said, said
+
+
+def test_a_start_whose_end_is_still_not_known_says_the_vm_may_run(fake, stand, job, heard, tmp_path, monkeypatch):
+    """The start's task past its deadline, followed again by the stop again and still not ended: the VM read stopped
+    may yet run, so it is said, with the way to stop it by hand."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    real_call = destroy._call
+
+    async def calling(function, *args, **kwargs):
+        if getattr(function, "__name__", "") == "follow" and args[0].kind == "start":
+            raise TaskTimedOut(args[0], 600.0)
+        return await real_call(function, *args, **kwargs)
+
+    monkeypatch.setattr(destroy, "_call", calling)
+    _pve(fake.base, "PUT", "fake/task-polls", polls=10**6)
+    written = len(fake.writes())
+    try:
+        assert _destroyed(("gamma",), job, sessions=tmp_path / "saved") == EXITS["failed"], _ends(heard)
+        assert _posts(fake, written) == ["start"] and _status(fake, GAMMA) == "stopped"
+    finally:
+        _pve(fake.base, "PUT", "fake/task-polls", polls=0)
+        _pve(fake.base, "PUT", "fake/task-end")
+    said = _reports(heard)
+    assert "Could not stop gamma again, which this run started for the save or the release (" in said, said
+    assert "Stopped gamma again" not in said, said
+
+
+def test_a_stop_again_sent_then_cut_says_nothing_of_the_vm_or_remote_control(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """Review 174's medium: the run ended once the stop again was sent, while it is followed: the VM is being
+    stopped, so neither it nor Remote Control is said left, and no configure is asked for."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    _sends(gamma, b"no archive at all\n")
+    kept: list = []
+    armed: list = []
+    real_call = destroy._call
+    real_save = export.save
+
+    async def calling(function, *args, **kwargs):
+        if armed and getattr(function, "__name__", "") == "follow":
+            kept[1].cancel()
+            await asyncio.sleep(60)
+        return await real_call(function, *args, **kwargs)
+
+    async def save(*args, **kwargs):
+        armed.append(True)
+        return await real_save(*args, **kwargs)
+
+    monkeypatch.setattr(destroy, "_call", calling)
+    monkeypatch.setattr(export, "save", save)
+    written = len(fake.writes())
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == "cancelled at once", _ends(heard)
+    assert _posts(fake, written) == ["start", "stop"]
+    said = _reports(heard)
+    assert "Could not stop gamma again" not in said and NOT_RESUMED not in said, said
+    assert _remote_control_next(heard) == []
+
+
+def test_a_pause_ended_then_a_stop_again_cut_at_its_read_says_remote_control_too(
+    fake, stand, job, heard, tmp_path, monkeypatch
+):
+    """Review 174's medium: the run ended during the pause (what it stopped not known, no unit recorded), then the
+    stop again cut at its read: the VM is said left running, and Remote Control with the configure that starts it."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    armed: list = []
+    real = runner.run
+    real_call = destroy._call
+
+    async def ending(job, target, words, *rest, **kwargs):
+        if destroy.PAUSE_UNITS in words:
+            armed.append(True)
+            kept[1].cancel()
+            await asyncio.sleep(60)
+        return await real(job, target, words, *rest, **kwargs)
+
+    async def calling(function, *args, **kwargs):
+        if armed and getattr(function, "__name__", "") == "current":
+            await asyncio.sleep(10)
+        return await real_call(function, *args, **kwargs)
+
+    monkeypatch.setattr(runner, "run", ending)
+    monkeypatch.setattr(destroy, "_call", calling)
+    assert _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved") == "cancelled at once", _ends(heard)
+    assert _status(fake, GAMMA) == "running"
+    said = _reports(heard)
+    assert ENDED_STOP in said and f"{NOT_RESUMED} (the run was ended before it)" in said, said
+    assert _remote_control_next(heard) == ["aw deploy gamma --only configure"], _remote_control_next(heard)
+
+
+@pytest.mark.parametrize("how", ["cancelled in its call", "unanswered"])
+def test_a_start_with_no_task_back_says_the_vm_may_run(fake, stand, job, heard, tmp_path, monkeypatch, how):
+    """Review 178's medium: a start with no task back, the run ended at once while its call ran, or its request sent
+    and answered by none: there is nothing to follow, so the VM read stopped may yet run; said."""
+    gamma = stand.on(GAMMA, "gamma")
+    _sessions(gamma.home)
+    kept: list = []
+    real_call = destroy._call
+
+    async def calling(function, *args, **kwargs):
+        if getattr(function, "__name__", "") == "start":
+            if how == "cancelled in its call":
+                kept[1].cancel()
+                await asyncio.sleep(60)
+            await real_call(function, *args, **kwargs)
+            raise Unknown("the start was sent and no answer came")
+        return await real_call(function, *args, **kwargs)
+
+    monkeypatch.setattr(destroy, "_call", calling)
+    _pve(fake.base, "PUT", "fake/task-polls", polls=10**6)
+    written = len(fake.writes())
+    try:
+        ended = _destroyed(("gamma",), job, kept=kept, sessions=tmp_path / "saved")
+        assert ended == ("cancelled at once" if how == "cancelled in its call" else EXITS["failed"]), _ends(heard)
+        assert _status(fake, GAMMA) == "stopped"
+    finally:
+        _pve(fake.base, "PUT", "fake/task-polls", polls=0)
+        _pve(fake.base, "PUT", "fake/task-end")
+    assert _posts(fake, written) == ([] if how == "cancelled in its call" else ["start"])
+    said = _reports(heard)
+    assert f"save or the release ({destroy.START_UNKNOWN}): stop it in the Proxmox web interface." in said, said
+    assert "Stopped gamma again" not in said, said

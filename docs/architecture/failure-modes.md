@@ -191,6 +191,20 @@ It reaches configure and never the build, which cannot see that group. A VM clon
 it was published with, and fails by name when its own differs, since a golden keeps what such an option would leave
 out. Set the option in `local.yml`, or as the VM's host var, which clones the base instead.
 
+## A stopped run's step goes on on the machine
+
+`sshd` sends a command no signal when the `ssh` here ends, since a session has no terminal (`RequestTTY=no`): a run
+stopped by Ctrl-C, a closed window, a kill or `kill -9` ends everything it started on this computer, and the command an
+`ssh` step was running goes on on the machine, under the shared master's session or, once the connection has gone,
+under init; so does the Ansible task in flight, though no later task begins (experiment 37, on Linux and on macOS). The
+runner bounds each command at its far end by its own limit, `timeout <seconds>`, as a forward's far end is a `sleep` for
+its deadline ([§16.6](engine/6-ssh.md#166-ssh--the-runner-over-openssh)), and the line a stopped run says names a step
+under way on a machine as one that may still finish there
+([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). After `kill -9` the play itself
+runs on to the end of its task in flight while the run's locks are already free, so a second run may take the machine
+meanwhile (some 18 seconds in C16's trials): no ladder can close that, since nothing of the killed run is left to act;
+only a lock the play holds itself, for as long as it lives, would.
+
 ## There is deliberately no `LIMIT`
 
 `--limit` is applied before the plays run, and these VMs only

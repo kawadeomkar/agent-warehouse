@@ -40,6 +40,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -165,9 +166,29 @@ def test_a_command_run_through_the_runner_lands_in_its_machine_and_in_no_other(t
     # The call is the machine's alone: the runner's words as they were given, and the job's marker among the names of
     # the variables it was started with.
     [call] = alpha.calls()
-    assert call["argv"] == runner.argv(target(alpha), command)[1:] and call["outcome"] == "ran"
+    assert call["argv"] == runner.argv(target(alpha), runner.bounded(command, runner.LIMITS.seconds))[1:]
+    assert call["outcome"] == "ran"
     assert children.MARKER in call["env"]
     assert beta.calls() == [] and unrouted(folder) == []
+
+
+def test_a_command_s_far_end_bound_ends_it_there_as_coreutils_timeout_does(two, made) -> None:
+    # The runner's far end is `timeout <seconds> <command>` (experiment 37): the stand-in's ends the command at its
+    # bound with 124, and passes on a status, a signal and a command it cannot start as GNU timeout does.
+    alpha, *_ = two
+    began = time.monotonic()
+    ended = subprocess.run([str(alpha.bin / "timeout"), "1", "sleep", "30"], capture_output=True, timeout=30)
+    assert ended.returncode == 124 and time.monotonic() - began < 10
+    assert subprocess.run([str(alpha.bin / "timeout"), "5", "sh", "-c", "exit 3"]).returncode == 3
+    assert subprocess.run([str(alpha.bin / "timeout"), "5", "sh", "-c", "kill -TERM $$"]).returncode == -15
+    assert subprocess.run([str(alpha.bin / "timeout"), "5", "/nonexistent/aw-none"]).returncode == 127
+    assert subprocess.run([str(alpha.bin / "timeout"), "x", "true"], capture_output=True).returncode == 125
+    limits = runner.Limits(seconds=5, silent=None)
+    ran = asyncio.run(
+        runner.run(made, target(alpha), ["sh", "-c", "echo here; exit 3"], None, limits, dict(os.environ))
+    )
+    assert ran == runner.Done(3, ("here",), ""), ran
+    assert alpha.calls()[-1]["argv"][-1] == "timeout 5 sh -c 'echo here; exit 3'"
 
 
 def test_after_a_run_only_the_machine_s_own_directory_has_changed(two, made, tmp_path) -> None:

@@ -948,7 +948,8 @@ is drawn as one run, its parts in turn:
   the pipe to its end, so the child's last words reach the log, marks its task stopped (`■`) and exits 130; a second
   Ctrl-C ends everything the child started and reads no more of it: its group, and every process the part found
   under the child before the first Ctrl-C went out (`lib/claude_vm/proc.py`, which reads the table `ps`
-  prints, each process with its start, so a pid another process has by then is left alone), since one in a
+  prints, each process with its start, so a pid another process has by then is left alone, and leaves out the `ps`
+  itself, which has ended by then), since one in a
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
   from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the new engine's
@@ -1507,8 +1508,8 @@ host. `hosts/current` names the current host; `hosts/` is git-ignored and refuse
   host, each is refused in every file a run reads. The kind's always-written settings (for Proxmox, the node,
   storage, bridge, API user, token ID, port, certificate checking and template VMID) are refused missing from the
   host's `local.yml`, naming `just init --host`; and a setting of one network (`vm_ipconfig`, `vm_nameservers`,
-  `proxmox_template_custom`, `claude_ssh_host_domain`) the shared `local.yml` sets and the host's does not is refused,
-  naming the line to add.
+  `proxmox_template_custom`, `claude_ssh_host_domain`, `vm_ssh_route`) the shared `local.yml` sets and the host's
+  does not is refused, naming the line to add.
 - **The other hosts stay protected.** With one host in each run's inventory, two guards would lose sight of the
   others: `claude_vm_inventory_hosts` and `claude_vm_inventory_addresses` add `claude_hosts_other`, so no VM is named
   after another host and no alias takes its address. Destroy forgets no VM's key, and never one by an address.

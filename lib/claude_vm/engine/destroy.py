@@ -18,7 +18,9 @@ refused), as today's destroy takes its prompt's default.
    target the fleet does not own are refused before anything is asked; so is the run while any member of the pool
    cannot be read (whole), since one unread may carry a target's UUID. `destroy_allow_unrecorded` lifts the one refusal
    of a member with no record (pve/ownership.py's `unrecorded`), said for each such VM before the question; never a
-   template, a VM outside the pool, one whose record names another UUID or one with no SMBIOS UUID.
+   template, a VM outside the pool, one whose record names another UUID or one with no SMBIOS UUID. Under
+   `machine_claims: refuse` a VM whose record names another computer's run is refused too, with the run's own line and
+   `--take-over`, which goes on past it; under inform it is said (engine/claims.py's `stand_back`, card G22).
 2. The question, today's: a CONFIRM DELETION block that names the VMs, by the names Proxmox gives them, each made one
    line, their disks, and the host where the fleet has more than one, then `Type yes to continue`, whose safe answer is
    "" (no). `yes` takes it, and today's `true`, in any case; under `destroy_confirm: names`, the stricter opt-in, the
@@ -57,14 +59,14 @@ from .. import route as hop_words
 from ..fleet import hosts, overrides, paths, registry, sealed
 from ..guest import bundle, remote
 from ..hosts import model
-from ..pve.client import FILE, Locked, ProxmoxError, TaskFailed
+from ..pve.client import FILE, Locked, ProxmoxError, Stopped, TaskFailed
 from ..runs.stages import Declared, Stage, Step
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import banner, one_line
 from ..vendors.transport import TransportError, Unknown
-from . import aliases, confirm, fleet, release, report, routes
+from . import aliases, claims, confirm, fleet, release, report, routes
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -130,7 +132,7 @@ for unit in "$2.path" "$2.service"; do
   systemctl stop "$unit" && printf '%s\\n' "$unit"
 done
 """
-RESUME_UNITS = 'set -u\nfor unit in "$@"; do systemctl start "$unit"; done\n'
+RESUME_UNITS = 'set -u\nfailed=0\nfor unit in "$@"; do systemctl start "$unit" || failed=1; done\nexit "$failed"\n'
 UNSAVED = "Claude Code sessions: not saved, nor its auto memory, if it had any: {why}."
 OFF = "Claude Code sessions: not saved (destroy_save_sessions: false)."
 KEY_CHANGED = (
@@ -139,16 +141,19 @@ KEY_CHANGED = (
 )
 KEPT_UNSAVED = (
     "kept, neither released nor deleted - its Claude Code sessions could not be saved ({why}). Run {line} again once"
-    " that is fixed, or set destroy_save_sessions: false to delete it without them."
+    " that is fixed, or set destroy_save_sessions: false to delete it without them.{given}"
 )
 KEPT_UNRELEASED = (
     "kept, neither released nor deleted - it could not be released ({why}). Run {line} again once that is fixed, or"
-    " set destroy_release: false to delete it unreleased."
+    " set destroy_release: false to delete it unreleased.{given}"
 )
+NOT_DELETED = "not deleted - {why}, so it is still there: run {line} again once that is fixed.{given}"
+STOOD = "not deleted - {why}."
+SET_AGAIN = " Give that line its --set values again: {settings}."
 KEPT_ROAD = (
     "kept, neither released nor deleted - {why}. {status} says what the host reports for it; run {line} again once it"
     " answers, or set destroy_release: false and destroy_save_sessions: false, which delete it as it is, neither"
-    " released nor saved."
+    " released nor saved.{given}"
 )
 STOPPED_AGAIN = (
     "Stopped {name} again, as this run found it: started for the save or the release, the run then failed before it"
@@ -158,6 +163,14 @@ NOT_STOPPED_AGAIN = (
     "Could not stop {name} again, which this run started for the save or the release ({why}): stop it in the Proxmox"
     " web interface."
 )
+NOT_RESUMED = (
+    "Could not start Remote Control again on {name}, paused by this run for the save or the release ({why}): run"
+    " {line} to start it."
+)
+PAUSE_CUT = "its pause outlasted the run's stop by {seconds:g} s, so what it stopped is not known"
+ENDED = "the run was ended before it"
+STOP_UNKNOWN = "its stop's end could not be read, so whether it still runs is not known"
+START_UNKNOWN = "its start may have been sent and its answer was not read, so it may run once that start ends"
 
 
 class Failed(Exception):
@@ -166,6 +179,15 @@ class Failed(Exception):
     def __init__(self, sentence: str) -> None:
         super().__init__(sentence)
         self.sentence = sentence
+
+
+class Stood(Failed):
+    """One VM stood back from another computer's line at the read its deletion is held to: the refusal, which names
+    over, the one VM's own line with --take-over, and is said alone."""
+
+    def __init__(self, sentence: str, over: Line) -> None:
+        super().__init__(sentence)
+        self.over = over
 
 
 class Kept(Exception):
@@ -177,11 +199,36 @@ class Kept(Exception):
         self.sentence, self.road = sentence, road
 
 
+@dataclasses.dataclass
+class Paused:
+    """Remote Control's units this run's pause stopped on a VM, in that order, and why what is left of them is not
+    known, where it is not: started again, or said, on an end that keeps the VM running (§16.4)."""
+
+    units: list[str] = dataclasses.field(default_factory=list)
+    unknown: str = ""
+
+    def forget(self) -> None:
+        self.units.clear()
+        self.unknown = ""
+
+
+@dataclasses.dataclass
+class Started:
+    """A VM this run started for its save or its release, its start's task, and whether that start was, or may have
+    been, sent and its end not read (unread): followed to its end then before the VM is read again (§16.4)."""
+
+    owned: fleet.Owned
+    task: Any = None
+    unread: bool = False
+
+
 @dataclasses.dataclass(frozen=True)
 class How:
     """What a run's deletion was asked: --confirm's names, what the question takes, destroy_allow_unrecorded, the host
     the question names ("" where the fleet has one), the save: whether (destroy_save_sessions), into which folder
-    (sessions) and how much at most (destroy_sessions_max_size in bytes); and whether each VM is released (release)."""
+    (sessions) and how much at most (destroy_sessions_max_size in bytes); whether each VM is released (release); and
+    machine_claims' rule, --take-over, the line that takes over and the settings --set gave, which it leaves out
+    (claims.stand_back, claims.given), and all of them (named), which a VM's own line run again leaves out."""
 
     confirmed: str = ""
     takes: str = "yes"
@@ -191,6 +238,11 @@ class How:
     sessions: Path | None = None
     most: int = 0
     release: bool = False
+    rule: str = claims.INFORM
+    take_over: bool = False
+    over: Line | None = None
+    given: tuple[str, ...] = ()
+    named: tuple[str, ...] = ()
 
 
 def declared(how: How) -> Declared:
@@ -307,6 +359,11 @@ def destroy(run: Any, **values: object) -> int:
         sessions=folder,
         most=most,
         release=settings["destroy_release"].value is not False,
+        rule=str(settings["machine_claims"].value),
+        take_over=values.get("take_over") is True,
+        over=claims.again("destroy", values, host_name if many else "", names=list(chosen)),
+        given=claims.given({"set": list(words)}),
+        named=claims.given({"set": list(words)}, over=False),
     )
 
     from .. import runs
@@ -368,6 +425,16 @@ def destroy(run: Any, **values: object) -> int:
 # ---------------------------------------------------------------- the run ----
 
 
+def _its(how: How, name: str, host_flag: str, take_over: bool) -> Line:
+    """name's own line, as the run was asked: --confirm where it was given, and --take-over where take_over."""
+    values: dict[str, object] = {"names": [name]}
+    if how.confirmed:
+        values["confirm"] = name
+    if take_over:
+        values["take_over"] = True
+    return Line("destroy", values, host_flag=host_flag)
+
+
 async def _call(function, *args, **kwargs):
     import asyncio
 
@@ -383,7 +450,7 @@ def _read(host: fleet.Host, names: Sequence[str], how: How, addresses: bool | No
 
 async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How) -> int:
     """The deletion of names on host, as the module says (steps 1 to 3): the exit status. fleet.Refused, said by the
-    handler, for a refusal before anything was asked."""
+    handler, for a refusal before anything was deleted: before the question, or once it was answered."""
     from ..runs import ask
 
     ctx.emit("stage", None, CHECK)
@@ -391,6 +458,9 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
     for said_line in found.said:
         report.say(ctx, None, MATTER, said_line, "")
     targets = found.targets
+    mine = await _call(claims.this, ctx.job)
+    met: set[str] = set()
+    _stood_back(ctx, targets, how, mine, met)
     for target in targets:
         if target.record is None:
             report.say(
@@ -414,6 +484,7 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
             report.say(ctx, None, MATTER, DECLINED + why, "")
             ctx.decline(DECLINED + why)
             return EXITS["refused"]
+        _stood_back(ctx, (await _call(_read, host, names, how)).targets, how, mine, met)
     ctx.emit("stage", None, CHECK, outcome="done")
     import asyncio
 
@@ -425,11 +496,32 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
         except routes.Refused as refused:
             reach = one_line(refused.sentence, None)
     async with asyncio.TaskGroup() as group:
-        tasks = [group.create_task(_one(ctx, host, target, how, reach, found.names)) for target in targets]
+        tasks = [group.create_task(_one(ctx, host, target, how, reach, found.names, (mine, met))) for target in targets]
     ends = [task.result() for task in tasks]
     if ctx.cancelled.is_set():
         return EXITS["cancelled"]
     return EXITS["done"] if all(end == "deleted" for end in ends) else EXITS["failed"]
+
+
+def _stood_back(
+    ctx: Context, targets: Sequence[fleet.Target], how: How, mine: claims.Claim, met: set[str], one: Line | None = None
+) -> None:
+    """Another computer's line on each of targets met by machine_claims' rule (claims.stand_back): said once, or
+    refused with the line that takes over and the settings it leaves out: the run's (fleet.Refused), or where one, the
+    line of one VM alone, is given, that one's (Stood), its siblings deleted or not."""
+    over = one or how.over
+    over = over or Line("destroy", {"names": [target.name for target in targets], "take_over": True}, host_flag="")
+    for target in targets:
+        try:
+            sentence = claims.stand_back(target.name, target.record, mine, how.rule, how.take_over, over)
+        except claims.Claimed as claimed:
+            said_ = claims.said(target.name, claimed.met, how.rule, False, over, writes=False, settings=how.given)
+            if one is None:
+                raise fleet.Refused(said_) from None
+            raise Stood(said_.removeprefix(f"{target.name}: "), one) from None
+        if sentence and sentence not in met:
+            met.add(sentence)
+            report.say(ctx, None, MATTER, sentence, "")
 
 
 def _warned(ctx: Context, key: str, status: object) -> None:
@@ -441,11 +533,13 @@ def _warned(ctx: Context, key: str, status: object) -> None:
         report.say(ctx, key, MATTER, ended + (f": {lines}" if lines else ""), "")
 
 
-async def _stop(ctx: Context, host: fleet.Host, owned: fleet.Owned, key: str) -> None:
+async def _stop(ctx: Context, host: fleet.Host, owned: fleet.Owned, key: str, paused: Paused) -> None:
     """owned stopped, as pulling its power would, its task followed with the run's stopping event: sent once more where
-    Proxmox's file lock of its configuration refused it, as a stop sent seconds after a start may meet (X6)."""
+    Proxmox's file lock of its configuration refused it, as a stop sent seconds after a start may meet (X6). A stop
+    whose end is not known marks paused so (_unsure)."""
     client = host.client
     for attempt in (1, 2):
+        task = None
         try:
             task = await _call(client.stop, owned)
             _warned(ctx, key, await _call(client.follow, task, None, ctx.stopping))
@@ -453,6 +547,17 @@ async def _stop(ctx: Context, host: fleet.Host, owned: fleet.Owned, key: str) ->
         except Locked as locked:
             if locked.lock != FILE or attempt == 2:
                 raise
+        except (ProxmoxError, TransportError) as error:
+            _unsure(paused, error, task)
+            raise
+
+
+def _unsure(paused: Paused, error: Exception, task: object) -> None:
+    """paused marked not known where a stop's end is not (TaskTimedOut, a poll's error, a POST answered by none):
+    never resumed then, but said (§16.4)."""
+    unknown = task is not None or isinstance(error, Unknown)
+    if paused.units and unknown and not isinstance(error, (TaskFailed, Locked, Stopped)):
+        paused.unknown = STOP_UNKNOWN
 
 
 def _again(host: fleet.Host, target: fleet.Target, how: How, after: str = "its stop", addresses: bool = False):
@@ -482,15 +587,18 @@ def gone(host: fleet.Host, owned: fleet.Owned) -> bool:
     return config.identity != owned.uuid
 
 
-async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reach=None, others=()) -> str:
+async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reach=None, others=(), seen=None) -> str:
     """One VM's deletion, said in one line: deleted, failed, kept by its save, or cancelled where the run stopped before
     its deletion was sent. With how.save its sessions are saved first and with how.release it is released then, through
-    reach (routes.Route, or why none); others, the pool's names, which its Tailscale device may be another VM's by."""
+    reach (routes.Route, or why none); others, the pool's names, which its Tailscale device may be another VM's by;
+    seen, the run's Claim and the sentences said, which the read the deletion is held to is checked by (_stood_back)."""
     import asyncio
 
     key, name, client = target.identity, target.name, host.client
-    again = Line("destroy", {"names": [name]}, host_flag=host.host_flag)
-    started: list[fleet.Owned] = []
+    again = _its(how, name, host.host_flag, how.take_over)
+    started: list[Started] = []
+    paused = Paused()
+    reached: runner.Target | str | None = None
 
     def step(which: str, outcome: str | None = None, why: str = "", stage: str = DELETE) -> None:
         extra: dict[str, object] = {"stage": stage}
@@ -517,29 +625,36 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
                 if ctx.cancelled.is_set():
                     raise Failed(f"the run was stopped {before}")
                 step(START_STEP, stage=first)
-                started.append(owned)
-                target = await _started(ctx, host, target, how)
+                started.append(Started(owned))
+                target = await _started(ctx, host, target, how, started[-1])
                 step(START_STEP, "done", stage=first)
             reached, sudo = await _ready(ctx, host, target, reach, bool(started), step, first, before)
-            paused: list[str] | None = None
             if how.save:
-                line_said, paused = await _save(ctx, host, target, how, reached, sudo, step)
+                line_said = await _save(ctx, host, target, how, reached, sudo, step, paused)
                 report.say(ctx, key, MATTER, line_said, "")
                 ctx.emit("stage", key, SAVE, outcome="done")
             if how.release:
                 if how.save:
                     at = RELEASE
                     ctx.emit("stage", key, RELEASE, name=name)
-                left_line = await _release(ctx, host, target, reached, sudo, paused, others, step)
+                left_line = await _release(ctx, host, target, reached, sudo, paused, not how.save, others, step)
                 ctx.emit("stage", key, RELEASE, outcome="done")
             owned, running, at = target.owned or owned, True, DELETE
             ctx.emit("stage", key, DELETE, name=name)
         if running:
             step(STOP_STEP)
-            await _stop(ctx, host, owned, key)
+            try:
+                await _stop(ctx, host, owned, key, paused)
+            except (Stopped, asyncio.CancelledError):
+                paused.forget()
+                raise
             started.clear()
+            paused.forget()
             step(STOP_STEP, "done")
-            owned = (await _call(_again, host, target, how)).owned or owned
+            now = await _call(_again, host, target, how)
+            if seen is not None:
+                _stood_back(ctx, (now,), how, *seen, one=_its(how, name, host.host_flag, True))
+            owned = now.owned or owned
         if ctx.cancelled.is_set():
             raise Failed("the run was stopped before its deletion was sent")
         step(DELETE_STEP)
@@ -569,19 +684,22 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
             forgotten = await aliases.forget(ctx, host, target, MATTER)
         step(DELETE_STEP, "done")
     except asyncio.CancelledError:
-        await _stopped_at_once(ctx, host, started, key, name)
+        await _as_found_at_once(ctx, host, target, reached, paused, started)
         raise
     except Kept as kept:
-        await _stopped_again(ctx, host, started, key, name)
-        return _kept(ctx, host, key, name, kept, at)
+        await _as_found(ctx, host, target, reached, paused, started)
+        return _kept(ctx, host, key, name, kept, at, again, how.named)
+    except Stood as stood:
+        await _as_found(ctx, host, target, reached, paused, started)
+        return _not_deleted(ctx, key, stood.sentence, stood.over, at, told=True)
     except Failed as failed:
-        await _stopped_again(ctx, host, started, key, name)
-        return _not_deleted(ctx, key, failed.sentence, again, at)
+        await _as_found(ctx, host, target, reached, paused, started)
+        return _not_deleted(ctx, key, failed.sentence, again, at, how.named)
     except (ProxmoxError, TransportError, fleet.Refused) as error:
-        await _stopped_again(ctx, host, started, key, name)
+        await _as_found(ctx, host, target, reached, paused, started)
         what = {SAVE: "its save", RELEASE: "its release"}.get(at, "its deletion")
         why = f"{what} failed ({one_line(fleet.sentence(error), None).rstrip('.')})"
-        return _not_deleted(ctx, key, why, again, at)
+        return _not_deleted(ctx, key, why, again, at, how.named)
     ctx.emit("stage", key, DELETE, outcome="done")
     ctx.emit("stage", key, aliases.STAGE)
     ctx.emit("stage", key, aliases.STAGE, outcome=forgotten)
@@ -593,16 +711,22 @@ async def _one(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, r
     return "deleted"
 
 
-async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: How) -> fleet.Target:
+async def _started(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, start: Started) -> fleet.Target:
     """A stopped target started for its save, its task followed, its address waited for, and read again: the Target
-    from that read, held to the VM confirmed and owned again (_again)."""
+    from that read, held to the VM confirmed and owned again (_again). A start whose end was not read is marked so in
+    start, its task kept."""
     import asyncio
 
     from ..pve import agent
 
     client, owned = host.client, target.owned
-    task = await _call(client.start, owned, ctx.stopping)
-    await _call(client.follow, task, None, ctx.stopping)
+    try:
+        start.task = await _call(client.start, owned, ctx.stopping)
+        await _call(client.follow, start.task, None, ctx.stopping)
+    except (ProxmoxError, TransportError, asyncio.CancelledError) as error:
+        sent = start.task is not None or isinstance(error, (Unknown, asyncio.CancelledError))
+        start.unread = sent and not isinstance(error, (TaskFailed, Locked))
+        raise
     if target.mac:
         try:
             await agent.wait_for_address(client, target.node, target.vmid, target.mac, agent.DEADLINE, ctx.cancelled)
@@ -634,68 +758,137 @@ async def _raced(ctx: Context, work, what: str):
     return task.result()
 
 
-async def _resumed(ctx: Context, reached: runner.Target, paused: list[str], env: dict) -> None:
-    """Remote Control's units started again on a VM kept, in reverse, held to RESUMED seconds once the run is
-    stopping: a resume that fails fails nothing."""
-    import asyncio
-    import contextlib
-
-    resume = [*_root(), "/bin/sh", "-c", RESUME_UNITS, "resume", *reversed(paused)]
-    with contextlib.suppress(TimeoutError):
-        await asyncio.wait_for(
-            runner.run(ctx.job, reached, resume, None, QUICK, env), RESUMED if ctx.cancelled.is_set() else None
-        )
+async def _as_found(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused, started) -> None:
+    """A VM kept left as this run found it (§16.4): stopped again where this run started it (_stopped_again), then
+    Remote Control started again where paused (_resumed), or said where whether it runs is not known."""
+    if await _stopped_again(ctx, host, target, paused, started):
+        paused.forget()
+    await _resumed(ctx, host, target, reached, paused)
 
 
-async def _stopped_at_once(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> None:
-    """_stopped_again where the run ends its body at once (its grace over, or a signal), within the SETTLE seconds
-    it waits for the body: the stop sent, its end not always waited for."""
+async def _as_found_at_once(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused, started) -> None:
+    """_as_found where the run ends its body at once (its grace over, or a signal), within the SETTLE seconds it
+    waits for the body: each sent, its end not always waited for."""
     import asyncio
     import contextlib
 
     from ..runs import attached
 
     with contextlib.suppress(TimeoutError, asyncio.CancelledError):
-        await asyncio.wait_for(_stopped_again(ctx, host, started, key, name), attached.SETTLE - 1)
+        await asyncio.wait_for(_as_found(ctx, host, target, reached, paused, started), attached.SETTLE - 1)
 
 
-async def _stopped_again(ctx: Context, host: fleet.Host, started: list, key: str, name: str) -> None:
+async def _resumed(ctx: Context, host: fleet.Host, target: fleet.Target, reached, paused: Paused) -> None:
+    """The units paused started again, in reverse, and forgotten; held to RESUMED seconds once the run is stopping. A
+    resume that fails fails nothing, and is said with the configure that starts Remote Control; so is paused.unknown."""
+    import asyncio
+
+    from ..guest.layer2 import tailscale as ts_step
+
+    unknown, units = paused.unknown, list(paused.units)
+    paused.forget()
+    if unknown:
+        _not_resumed(ctx, host, target, unknown)
+        return
+    if not units or not isinstance(reached, runner.Target):
+        return
+    resume = [*_root(), "/bin/sh", "-c", RESUME_UNITS, "resume", *reversed(units)]
+    try:
+        ran = await asyncio.wait_for(
+            runner.run(ctx.job, reached, resume, None, QUICK, dict(host.environ)),
+            RESUMED if ctx.cancelled.is_set() else None,
+        )
+    except TimeoutError:
+        _not_resumed(ctx, host, target, f"it took longer than {RESUMED:g} s")
+        return
+    except asyncio.CancelledError:
+        _not_resumed(ctx, host, target, ENDED)
+        raise
+    if not (isinstance(ran, runner.Done) and ran.status == 0):
+        _not_resumed(ctx, host, target, ts_step.failure(ran).rstrip("."))
+
+
+def _not_resumed(ctx: Context, host: fleet.Host, target: fleet.Target, why: str) -> None:
+    configure = Line("deploy", {"names": [target.name], "only": "configure"}, host_flag=host.host_flag)
+    text = said(NOT_RESUMED, {"name": target.name, "why": why, "line": configure})
+    left = line(configure.verb, configure.values, refused=False, host_flag=configure.host_flag)
+    report.say(ctx, target.identity, MATTER, text, "", also={"remote_control": left})
+
+
+async def _stopped_again(ctx: Context, host: fleet.Host, target: fleet.Target, paused: Paused, started: list) -> bool:
     """A VM this run started for its save and did not stop stopped again, as the run found it, and said: best effort,
     its failure said with the way to stop it by hand. In the run's shield, but once the run is stopping, which the
-    shield refuses, without it, within the grace."""
+    shield refuses, without it, within the grace. Whether the VM is now known stopped; a run ended before the stop
+    was sent says both it and Remote Control, paused, left (§16.4)."""
+    import asyncio
     import contextlib
 
     if not started:
-        return
-    owned = started.pop()
+        return False
+    start = started.pop()
+    owned, key, name = start.owned, target.identity, target.name
     reason = f"the stop of {name}, which this run started"
     held = contextlib.nullcontext() if ctx.cancelled.is_set() else ctx.shield(reason)
+    begun, task, lost = False, None, ""
     try:
         async with held:
+            if start.unread:
+                lost = await _start_ended(host, start)
             current = await _call(host.client.current, owned.node, owned.vmid)
             if current.status != RUNNING:
-                return
+                if lost:
+                    report.say(ctx, key, MATTER, NOT_STOPPED_AGAIN.format(name=name, why=lost), "")
+                return not lost
+            begun = True
             task = await _call(host.client.stop, owned)
             await _call(host.client.follow, task, None, None)
+    except asyncio.CancelledError:
+        if not begun:
+            report.say(ctx, key, MATTER, NOT_STOPPED_AGAIN.format(name=name, why=ENDED), "")
+            if paused.units or paused.unknown:
+                _not_resumed(ctx, host, target, ENDED)
+        paused.forget()
+        raise
     except (ProxmoxError, TransportError) as error:
         why = one_line(fleet.sentence(error), 300).rstrip(".")
         report.say(ctx, key, MATTER, NOT_STOPPED_AGAIN.format(name=name, why=why), "")
-        return
+        _unsure(paused, error, task)
+        return False
     report.say(ctx, key, MATTER, STOPPED_AGAIN.format(name=name), "")
+    return True
 
 
-def _kept(ctx: Context, host: fleet.Host, key: str, name: str, kept: Kept, stage: str = SAVE) -> str:
+async def _start_ended(host: fleet.Host, start: Started) -> str:
+    """start's task, whose end the run did not read, followed to it within the run's grace, with no stopping event:
+    "", or why its end is still not known, the VM read stopped then perhaps about to run (§16.4)."""
+    from ..runs import attached
+
+    if start.task is None:
+        return START_UNKNOWN
+    try:
+        await _call(host.client.follow, start.task, float(attached.STOP_GRACE), None)
+    except (TaskFailed, Locked):
+        pass
+    except (ProxmoxError, TransportError) as error:
+        return one_line(fleet.sentence(error), 300).rstrip(".")
+    start.unread = False
+    return ""
+
+
+def _kept(
+    ctx: Context, host: fleet.Host, key: str, name: str, kept: Kept, stage: str, again: Line, settings: Sequence[str]
+) -> str:
     """The VM's one line where its save or its road kept it, neither released nor deleted, in stage, and its end:
-    failed, or cancelled as _not_deleted says one where the run was stopped."""
-    again = Line("destroy", {"names": [name]}, host_flag=host.host_flag)
+    failed, or cancelled as _not_deleted says one where the run was stopped; again and settings as _not_deleted's."""
     if ctx.cancelled.is_set():
-        return _not_deleted(ctx, key, kept.sentence.rstrip("."), again, stage)
+        return _not_deleted(ctx, key, kept.sentence.rstrip("."), again, stage, settings)
+    fields = {"why": kept.sentence.rstrip("."), "line": again, "given": _given_again(settings)}
     if kept.road:
         status = Line("status", {"names": [name]}, host_flag=host.host_flag)
-        text = said(KEPT_ROAD, {"why": kept.sentence.rstrip("."), "status": status, "line": again})
+        text = said(KEPT_ROAD, {**fields, "status": status})
     else:
         unsaved = KEPT_UNRELEASED if stage == RELEASE else KEPT_UNSAVED
-        text = said(unsaved, {"why": kept.sentence.rstrip("."), "line": again})
+        text = said(unsaved, fields)
     ctx.emit("stage", key, stage, outcome="failed", why=text)
     ctx.emit("end", key, text, outcome="failed")
     return "failed"
@@ -720,18 +913,17 @@ async def _ready(ctx: Context, host: fleet.Host, target: fleet.Target, reach, st
     return reached, f"sudo on it failed ({said_by})"
 
 
-async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reached, sudo: str, step):
-    """target's sessions saved into how.sessions, as its user, Remote Control paused for it where sudo works: the
-    sessions line to say, and the units the pause stopped. Kept where the save fails."""
+async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, reached, sudo: str, step, paused):
+    """target's sessions saved into how.sessions, as its user, Remote Control paused for it where sudo works, the
+    units stopped added to paused: the sessions line to say. Kept where the save fails."""
     from ..guest import export
 
     if isinstance(reached, str):
-        return UNSAVED.format(why=reached.rstrip(".")), None
+        return UNSAVED.format(why=reached.rstrip("."))
     env = dict(host.environ)
-    paused: list[str] = []
     if not sudo:
         step(PAUSE_STEP, stage=SAVE)
-        paused = await _paused(ctx, host, reached, target.name, env)
+        await _paused(ctx, host, reached, env, paused)
         step(PAUSE_STEP, "done", stage=SAVE)
     step(SAVE_STEP, stage=SAVE)
     import time
@@ -750,24 +942,19 @@ async def _save(ctx: Context, host: fleet.Host, target: fleet.Target, how: How, 
         env=env,
         python=PYTHON,
     )
-    try:
-        saved = await _raced(ctx, saving, BEFORE_SAVED)
-    except Failed:
-        if paused:
-            await _resumed(ctx, reached, paused, env)
-        raise
+    saved = await _raced(ctx, saving, BEFORE_SAVED)
     if isinstance(saved, export.NotSaved):
-        if paused:
-            await _resumed(ctx, reached, paused, env)
         raise Kept(saved.why)
     step(SAVE_STEP, "done", stage=SAVE)
-    return _saved_line(saved), paused
+    return _saved_line(saved)
 
 
-async def _release(ctx: Context, host: fleet.Host, target: fleet.Target, reached, sudo: str, paused, others, step):
-    """target released from Claude Code, gh and Tailscale (engine/release.py), each step caught, and said with what is
-    left of it, or unreleased where it could not be reached or sudo on it failed: its NEXT STEPS line ("" where nothing
-    is left). Raises Failed alone, where the run was stopped."""
+async def _release(
+    ctx: Context, host: fleet.Host, target: fleet.Target, reached, sudo: str, paused, pause: bool, others, step
+):
+    """target released from Claude Code, gh and Tailscale (engine/release.py), each step caught and its work made
+    when it runs, Remote Control paused first where pause; said with what is left, or unreleased where unreached or
+    sudo failed: its NEXT STEPS line ("" where nothing is left). Raises Failed alone, where the run was stopped."""
     key, name, api = target.identity, target.name, _api(host)
     hostname = _hostname(host, name)
     if isinstance(reached, str) or sudo:
@@ -776,22 +963,22 @@ async def _release(ctx: Context, host: fleet.Host, target: fleet.Target, reached
         report.say(ctx, key, MATTER, unreleased, "")
         return unreleased
     env = dict(host.environ)
-    if paused is None:
+    if pause:
         step(PAUSE_STEP, stage=RELEASE)
-        paused = await _paused(ctx, host, reached, name, env, BEFORE_RELEASED)
+        await _paused(ctx, host, reached, env, paused, BEFORE_RELEASED)
         step(PAUSE_STEP, "done", stage=RELEASE)
     machine = release.Machine(ctx.job, reached, env, tuple(_root()), name, hostname)
     vault = host.secrets.get("github_token")
     listed = [each for each in (*others, *_elsewhere(host)) if each and each != name]
     steps = (
-        (CLAUDE_STEP, release.CLAUDE, release.claude(machine, paused, _service(host), _method(host))),
-        (GITHUB_STEP, release.GITHUB, release.github(machine, vault)),
-        (TAILSCALE_STEP, release.TAILSCALE, release.tailscale(machine, api, list(dict.fromkeys(listed)))),
+        (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, _service(host), _method(host))),
+        (GITHUB_STEP, release.GITHUB, lambda: release.github(machine, vault)),
+        (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, list(dict.fromkeys(listed)))),
     )
     done = []
     for each, part, work in steps:
         step(each, stage=RELEASE)
-        done.append(await _raced(ctx, release.caught(part, work), BEFORE_RELEASED))
+        done.append(await _raced(ctx, release.caught(part, work()), BEFORE_RELEASED))
         step(each, "done", stage=RELEASE)
     sentence, kept = release.said(done)
     report.say(ctx, key, MATTER, sentence, "")
@@ -853,13 +1040,41 @@ def _service(host: fleet.Host) -> str:
 
 
 async def _paused(
-    ctx: Context, host: fleet.Host, reached: runner.Target, name: str, env: dict, before: str = BEFORE_SAVED
-) -> list[str]:
-    """Remote Control's path unit and service stopped as root, each where it is active: the units stopped, in that
-    order; none where the stop could not be run (§16.4: a pause that fails fails nothing)."""
+    ctx: Context, host: fleet.Host, reached: runner.Target, env: dict, paused: Paused, before: str = BEFORE_SAVED
+) -> None:
+    """Remote Control's path unit and service stopped as root, each where it is active, those stopped added to paused,
+    in that order; none where the stop could not be run (§16.4: a pause that fails fails nothing). Once the run is
+    stopping, the pause is waited for RESUMED seconds more; where what it stopped is not known, paused says why."""
+    import asyncio
+
     service = _service(host)
     pause = [*_root(), "/bin/sh", "-c", PAUSE_UNITS, "pause", UNITS, service]
-    ran = await _raced(ctx, runner.run(ctx.job, reached, pause, None, QUICK, env), before)
+    work = asyncio.ensure_future(runner.run(ctx.job, reached, pause, None, QUICK, env))
+    try:
+        ran = await _raced(ctx, asyncio.shield(work), before)
+    except Failed as stopped:
+        try:
+            ran = await asyncio.wait_for(work, RESUMED)
+        except TimeoutError:
+            paused.unknown = PAUSE_CUT.format(seconds=RESUMED)
+            raise stopped from None
+        except asyncio.CancelledError:
+            paused.unknown = ENDED
+            raise
+        paused.units.extend(_stopped_units(ran, service))
+        raise
+    except asyncio.CancelledError:
+        work.cancel()
+        await asyncio.wait({work})
+        if work.cancelled() or work.exception() is not None:
+            paused.unknown = ENDED
+        else:
+            paused.units.extend(_stopped_units(work.result(), service))
+        raise
+    paused.units.extend(_stopped_units(ran, service))
+
+
+def _stopped_units(ran: runner.Result, service: str) -> list[str]:
     if not isinstance(ran, runner.Done):
         return []
     return [unit for unit in ran.lines if unit in (f"{service}.path", f"{service}.service")]
@@ -955,12 +1170,17 @@ async def _answer(ctx: Context, host: fleet.Host, reach, reached: runner.Target)
     return getattr(result, "said", "") or "it did not answer"
 
 
-def _not_deleted(ctx: Context, key: str, why: str, again: Line, stage: str = DELETE) -> str:
-    """The VM's one line where it was not deleted, and its end: cancelled where the run was stopped, else failed."""
-    text = said(
-        "not deleted - {why}, so it is still there: run {line} again once that is fixed.",
-        {"why": why, "line": again},
-    )
+def _given_again(settings: Sequence[str]) -> str:
+    """The sentence that names settings, the --set a VM's own line leaves out, by name alone: "" where none."""
+    return SET_AGAIN.format(settings=", ".join(settings)) if settings else ""
+
+
+def _not_deleted(
+    ctx: Context, key: str, why: str, again: Line, stage: str = DELETE, settings: Sequence[str] = (), told: bool = False
+) -> str:
+    """The VM's one line where it was not deleted, and its end: cancelled where the run was stopped, else failed.
+    again, its own line as the run was asked (_its), said with settings by name alone; told: why names its line."""
+    text = said(STOOD if told else NOT_DELETED, {"why": why, "line": again, "given": _given_again(settings)})
     if ctx.cancelled.is_set():
         report.say(ctx, key, MATTER, text, line(again.verb, again.values, refused=False, host_flag=again.host_flag))
         ctx.emit("end", key, "stopped", outcome="cancelled")

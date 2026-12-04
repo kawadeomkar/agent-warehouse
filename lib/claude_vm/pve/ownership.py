@@ -55,7 +55,9 @@ record naming its own UUID and the run's job, for the build's writes, its stop a
 and `aged(member)`, an image of this engine's whose age alone may delete it: a golden, a template whose record is a
 golden's, or a build VM a run left, whose record is a build's or a golden's, each naming its own UUID and carrying it
 alone. Its age is its caller's to judge, by today's `golden_collectable` and `build_leftovers`, from the same read, and
-the deletion holds the digest of that read. `built_refusal` and `aged_refusal` say why not. A template's record is read
+the deletion holds the digest of that read; an aged Owned of a VM that is no template, a build VM a run left, which may
+run, is stopped too on the way to its deletion, the stop holding that digest as the deletion does, and a golden's never
+(`Owned.template`). `built_refusal` and `aged_refusal` say why not. A template's record is read
 as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template first.
 
 Plain code: the standard library, and of the package pve/record.py's rules and pve/answers.py's records of what was read
@@ -135,9 +137,9 @@ class Member:
     SMBIOS UUID as its configuration gives it ("" for none) and that configuration's digest ("" where it was not read);
     its kind (vm, a Proxmox VM) and whether it is a template; why its configuration or record could not be read (""
     where they were); what its record names - its kind ("" where its notes hold no record of this engine's), its UUID,
-    stage and job; the VMIDs of the other members that carry its UUID; and its notes where they hold no record (built()
-    alone reads them). Whether a reader made it (Member.read) is its mark, which no constructor takes and a copy's
-    change leaves unset: owned() and building() ask it."""
+    stage and the job its job line names; the VMIDs of the other members that carry its UUID; and its notes where they
+    hold no record (built() alone reads them). Whether a reader made it (Member.read) is its mark, which no constructor
+    takes and a copy's change leaves unset: owned() and building() ask it."""
 
     name: str
     node: str
@@ -192,7 +194,7 @@ class Member:
             recorded=str(fields.get("kind") or ""),
             record_uuid=str(fields.get("uuid") or ""),
             stage=str(fields.get("stage") or ""),
-            job=str(fields.get("job") or ""),
+            job=block.job_of(fields.get("job")),
             twins=twins,
             notes=str(config.description or "") if found is None and not unread else "",
         )
@@ -208,14 +210,16 @@ class Member:
 @dataclasses.dataclass(frozen=True, init=False)
 class Owned:
     """A VM a change may be made on, which owned() makes, or built() or aged() for a golden image's: its name, node,
-    VMID, SMBIOS UUID, the digest of the configuration its check passed it on, and road, the one that made it. Every
-    write of a VM's takes one; the record's and the label's an owned() one alone, an aged() one deletion alone."""
+    VMID, SMBIOS UUID, the digest of the configuration its check passed it on, whether it is a template, and road, the
+    one that made it. Every write of a VM's takes one; the record's and the label's an owned() one alone, an aged() one
+    a deletion alone, and a stop on the way to it where it is no template (a build VM a run left)."""
 
     name: str
     node: str
     vmid: int
     uuid: str
     digest: str
+    template: bool
     _road: str
 
     def __init__(self, *made: object, **given: object) -> None:
@@ -229,6 +233,7 @@ class Owned:
             ("vmid", member.vmid),
             ("uuid", member.uuid),
             ("digest", member.digest),
+            ("template", member.template),
         ):
             object.__setattr__(self, field, value)
 

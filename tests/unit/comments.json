@@ -22,7 +22,7 @@
   "lib/claude_vm/engine/confirm.py": 3,
   "lib/claude_vm/engine/controller_writes.py": 2,
   "lib/claude_vm/engine/create.py": 34,
-  "lib/claude_vm/engine/deploy.py": 13,
+  "lib/claude_vm/engine/deploy.py": 12,
   "lib/claude_vm/engine/destroy.py": 15,
   "lib/claude_vm/engine/fleet.py": 24,
   "lib/claude_vm/engine/init.py": 127,

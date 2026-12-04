@@ -19,7 +19,7 @@ fleet's folders (`fleet/files.py`).
 | Field of `job.json` | Holds |
 |---|---|
 | `id`, `verb`, `command` | The job's ID, the verb, and the command as typed, with no secret |
-| `inputs` | The run's resolved inputs, a typed `--set` value among them |
+| `inputs` | The run's resolved inputs, a typed `--set` value among them; a deploy's `names`, the VMs it was given, as given |
 | `starter` | What started it: `{"kind": "terminal"}`, `{"kind": "detach"}`, or `{"kind": "mcp", "server": <id>}`, that server's own ID |
 | `host`, `machines` | The host the run is on, and the machines it names, by identity |
 | `making` | The machines it is making that have no identity yet, each by its stand-in key with the name a person chose, until its join |
@@ -290,6 +290,12 @@ keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)`
 else makes a descriptor inheritable (`os.dup2`, `F_SETFD`, `F_DUPFD`, `os.pipe2`). A syntax-tree test holds what a
 forked child runs before its exec to `signal`'s two calls.
 
+**This computer's own ID: `computer.py`.** `own(state)` gives the ID the state folder keeps in `computer`, sixteen hex
+digits, made and written there (`fleet/files.py`) under its folder's lock where it keeps none, so that two runs that
+begin at once keep one; `read(state)` gives it, "" where none is kept, and writes nothing, which is how `status` reads
+it. A file of that name that holds no ID is refused, for a person to remove. It names this computer on each line a run
+leaves on a machine (16.4's `claims.py`); a cleanup that removes the state folder makes the next run's ID another.
+
 **A run's short-lived directory: `rundir.py`.** A run's generated files, the layer-1 child's configuration, its
 inventory and its variables, go in one directory of the run's own, and so does a machine's first use's scratch
 known-hosts file (`ssh/connections.py`). `make(job)` makes it with `tempfile.mkdtemp` under the per-user temporary
@@ -448,7 +454,7 @@ stays ignored. The ladder:
 
 | The end | What happens | The record | The process |
 |---|---|---|---|
-| Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished; a question up ended there. Once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, today's MCP jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C` | exits 130 |
+| Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished, and that a step under way on a machine may still finish there; a question up ended there. Where an Ansible child ran at the Ctrl-C, once none lives and no shield is up, the rest of the tree (an `ssh` step, a forward, a held child) is ended, since none holds anything a graceful end would save, and the body goes on to its own end (a run with no Ansible child, such as `install`'s `uv`, is left to its body's own stop of what it started); once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, today's MCP jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C` | exits 130 |
 | Ctrl-C, twice | the tree ended at once from the signal's handler itself, then `Abandoned`, a `KeyboardInterrupt`, raised there while the loop runs, so that a step stuck in it cannot hold the end. One that comes once the body has ended, as a person's second soon after the first finds it at a wait the stop ends at once and sends nothing for (the guest agent's, `tests/unit/test_aw_create.py`), ends what is left of the tree and nothing more: the run's end is the first Ctrl-C's, each machine's its own | `cancelled`, `Ctrl-C twice`; `Ctrl-C` where the body had ended first | exits 130 |
 | SIGHUP or SIGTERM | the tree ended with that signal from the handler, as above; what ignores it is killed after five seconds (`SETTLE`), after a Ctrl-C too, never at the Ctrl-C's grace | `cancelled`, the signal's name, exit 128 and its number, over a Ctrl-C that came first | its handler put back to the default, and dies of it |
 | SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131 | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
@@ -483,9 +489,24 @@ a second Ctrl-C during an open ends that open, and the master it was making. A c
 (`children.outliving`, the editor, a page's opener) is left out of both, of what is remembered and of what is ended,
 with what is under it: no end of the run reaches it. No child subreaper and no systemd scope are adopted, since under a
 subreaper one run's end would cut another run's connection through the host. The ladder is built against stand-ins;
-experiment 37 tries it with real children, through the trials of `tests/unit/test_aw_trials.py` (which try the locks
-with several processes too, for experiment 40), and if a foreground run cannot end its tree by itself, `runs.run` is where a
-small watcher would go.
+experiment 37 tried it with a real Ansible child mid-task, a real `ssh` step and a forward, on Linux and on macOS, and
+the trials of `tests/unit/test_aw_trials.py` try the built run the same way (and the locks with several processes, for
+experiment 40). The ladder ends everything it started on the computer at every end but `kill -9`, so no watcher and no
+supervisor stands beside it. What it does not end is a far end: the task in flight runs to its end on the machine (no
+later task begins), an `ssh` step's command until its own limit ends it there
+([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), a forward's `sleep` likewise. A closed window sends SIGHUP twice
+under zsh, the kernel's and the shell's, a few milliseconds apart, and once under bash 3.2; the second is taken as
+nothing. `proc`'s table never lists the `ps` that read it, which has ended by the time the table is read and whose pid
+another process may have.
+
+**The handler imports nothing, and takes note of an end before it does anything else.** A signal's handler runs in the
+run's thread between two of its steps, wherever it is, an import among them: a SIGTERM that came while the watch first
+imported `route.py` once ran the handler inside that import, its read of the tree imported `route.py` again, found it
+half made and failed, and the run, whose body waited on a call in a thread, never ended (C16's trials; 39 of 200 such
+ends in C17's probe on a lane). So the modules the handler runs (`proc` and `route`) are imported as the ladder is
+made, before any handler is set; an end at once sets what it ends by and schedules the run's wake
+before it reads the tree; and a tree that cannot be read or ended is said at the run's end, never raised out of the
+handler.
 
 **A child the terminal stopped.** While the run lives it looks, every 0.2 seconds, for a child the terminal has stopped
 (`children.asking`): one in a group of its own, `route.py`'s `ssh` among them, that asked a question at the terminal,

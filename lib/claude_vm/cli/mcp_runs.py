@@ -1,5 +1,5 @@
-"""The agents' server's tools that change something, over the program: each starts aw <verb> --detach as a child and
-follows the job's record and text log, and jobs, job and cancel reach the state folder's jobs (engine.md §16.3).
+"""The agents' server's tools that change something, over the program: each run aw <verb> --detach followed by its
+job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (engine.md §16.3).
 
 Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
 """
@@ -7,11 +7,13 @@ Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess 
 import contextlib
 import json
 import os
+import re
 import signal
 import threading
 import time
+from collections.abc import Collection
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from claude_vm.cli import mcp_backend
 from claude_vm.mcp import cancels
@@ -19,7 +21,7 @@ from claude_vm.mcp.results import error_result, text_result
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
-from claude_vm.schema.words import Line
+from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
 
 JOBS = "jobs"
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
@@ -33,8 +35,10 @@ MOST = 1 << 20
 STARTING = 600
 CANCEL_FOLLOWED = 45
 RUN_TOOLS = ("deploy", "login", "code", "install", "init")
-GATED_TOOLS = ("install", "init")
+GATED_TOOLS = ("install", "init", "destroy", "settings_set")
 BUSY = "A run whose machines another run holds is refused at once, naming that run, which jobs lists."
+CAP = "agents_vm_cap"
+CAP_LINE = Line("settings", {"name": CAP, "value": PLACEHOLDER})
 DESCRIBED = {
     "deploy": "Minutes, longer with a template build. Say first that pages will open in the user's browser to "
     "approve. Name every VM to create: there is no default VM here. A VM for a repository X: status first, and if a "
@@ -42,13 +46,17 @@ DESCRIBED = {
     "deploy(names=[name], repos=X) so that it clones X alone, then code(name, project=X). Size a new VM with cores, "
     "memory and disk in place of the settings - read status(only='capacity') first - and never ask for one the node "
     "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
-    f"{BUSY}",
+    f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. {BUSY}",
     "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
     "code": "To move this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then "
     f"stop working here, where it would diverge. {BUSY}",
     "install": f"The Python environment every run and this server use, from uv.lock. {BUSY}",
     "init": "With the values given, asking nothing, and never a secret: the vault, the token's secret and the "
     f"Tailscale key stay the user's, at a terminal. {BUSY}",
+    "destroy": "The user confirms twice: Claude Code's prompt, then a dialog showing what each VM holds, where they "
+    f"type its code and the names; never type it for them. {BUSY}",
+    "settings_set": "Only the VMs' size, the editor, which repositories are cloned, a run's switches and the VMs' "
+    "tools; the user confirms twice, as for destroy. Anything else is the user's, at a terminal.",
     "jobs": "",
     "job": "",
     "cancel": "Only a run this server started: it ends as Ctrl-C ends it at a terminal.",
@@ -123,6 +131,78 @@ def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced
             {"made": Line("deploy", {"names": names}, host_flag="")},
         )
     return ""
+
+
+def taken(names: list[str]) -> list[str]:
+    """The VMs' names a deploy given names runs on, as the run takes them (cli/habits.py's names), each once."""
+    from claude_vm.cli import habits
+
+    out, _ = habits.names(VERBS["deploy"], {"names": names})
+    return list(dict.fromkeys(out.get("names") or []))
+
+
+def under_way(records: list[dict], host: str) -> set[str]:
+    """The names, exactly as given, that the running deploys agents started on host ("" any host) were asked for (the
+    record's inputs) or are making."""
+    named: set[str] = set()
+    for record in records:
+        starter = record.get("starter")
+        if record.get("verb") != "deploy" or not isinstance(starter, dict) or starter.get("kind") != "mcp":
+            continue
+        if host and record.get("host") not in (None, host):
+            continue
+        made = record.get("making")
+        named |= {str(name) for name in (made.values() if isinstance(made, dict) else ())}
+        inputs = record.get("inputs")
+        asked = inputs.get("names") if isinstance(inputs, dict) else None
+        named |= {str(name) for name in (asked if isinstance(asked, list) else ())}
+    return named
+
+
+def cap_refusal(report: object, names: list[str], cap: int, host: str, going: Collection[str] = ()) -> str:
+    """Why a deploy that may create names (as taken gives them) goes no further under the cap, or "": report is aw
+    status --json --only vms of host, "" the current one, whose marked rows count one by one with going (under_way's:
+    each name no row has exactly, once), and each name no row and no run under way has exactly, no name folded to lower
+    case. A report with no VMs' list refuses, saying why."""
+    where = f"the host {host}" if host else "the current host"
+    shown = report if isinstance(report, dict) else {}
+    proxmox = shown.get("proxmox")
+    unread = proxmox.get("unread") if isinstance(proxmox, dict) else "no report was read"
+    rows = shown.get("vms")
+    if unread or not isinstance(rows, list):
+        return printer.said(
+            "deploy may create a VM on {where}, and {status} could not read it to count the VMs agents' runs made "
+            "there ({cap}): {why}. Only a deploy that may create a VM on {where} is refused.",
+            {
+                "where": where,
+                "status": Line("status", {"json": True, "only": "vms"}, host_flag=host),
+                "cap": CAP,
+                "why": unread or "it listed no VMs",
+            },
+        )
+    rows = [row for row in rows if isinstance(row, dict)]
+    there = {str(row.get("name")) for row in rows}
+    coming = {name for name in going if name not in there}
+    made = sum(1 for row in rows if row.get("made_by_agent") is True) + len(coming)
+    new = [name for name in names if name not in there and name not in coming]
+    if not new or made + len(new) <= cap:
+        return ""
+    return printer.said(
+        "deploy would create {new} on {where}, where agents' runs made {made} of the VMs there now or are making them, "
+        "and {cap} is {most}: refused, and nothing was started. A person may raise it at a terminal, {raise_it}, or "
+        "destroy one of those VMs; no agent may change it.",
+        {"new": ", ".join(new), "where": where, "made": made, "cap": CAP, "most": cap, "raise_it": CAP_LINE},
+    )
+
+
+def current_host(listed: object) -> str:
+    """The current host's name in aw host --json's list, "" where it names none."""
+    if not isinstance(listed, dict):
+        return ""
+    found = listed.get("current_host")
+    hosts = listed.get("hosts") if isinstance(listed.get("hosts"), list) else []
+    named = [row.get("name") for row in hosts if isinstance(row, dict) and row.get("current")]
+    return found if isinstance(found, str) and found else named[0] if named and isinstance(named[0], str) else ""
 
 
 def branch_refusal(server: Any) -> str:
@@ -360,32 +440,94 @@ async def follow(
 
 
 def tools(server: Any) -> list:
-    """The run tools, each with the table's schema, and jobs, job and cancel."""
-    from mcp.server.mcpserver import Context
+    """The run tools, each with the table's schema, destroy and settings_set behind their dialog, and jobs, job and
+    cancel."""
+    import asyncio
+
+    from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.server.mcpserver.tools.base import Tool
+    from mcp_types import CallToolResult
 
+    from claude_vm.mcp import confirm
     from claude_vm.mcp import server as today
 
     made = {tool.name: tool for tool in mcp_backend.tools()}
+    cap_held = asyncio.Lock()
 
-    def command(tool: str, arguments: dict[str, Any]) -> list[str]:
+    def command(tool: str, arguments: dict[str, Any], given: dict[str, str] | None = None) -> list[str]:
         try:
-            return server.backend.command(server, tool, arguments)
+            return server.backend.command(server, tool, arguments, given)
         except ValueError as error:
             raise ToolError(str(error)) from error
 
-    def ready(tool: str, ctx: Context) -> Any:
+    def gated(tool: str, ctx: Context, terminal: Line | None = None) -> Any:
         config = server.check(vault=False)
         if tool in GATED_TOOLS:
-            terminal = printer.line(mcp_backend.runs()[tool], {}, refused=True, host_flag="")
-            refusal = today.client_refusal(ctx, tool, terminal)
+            line = terminal or Line(mcp_backend.runs()[tool], host_flag="")
+            refusal = today.client_refusal(ctx, tool, printer.said("{line}", {"line": line}))
             if refusal:
                 raise ToolError(refusal)
+        return config
+
+    def ready(tool: str, ctx: Context, terminal: Line | None = None) -> Any:
+        config = gated(tool, ctx, terminal)
         refusal = branch_refusal(server)
         if refusal:
             raise ToolError(refusal)
         return config
+
+    async def hosts_for(names: list[str], host: str = "") -> dict:
+        """aw host --json asked which host a run naming names, and host where given, reaches; the call's error where
+        it cannot say."""
+        named = ",".join(name.replace("_", "-") for name in names)
+        values = {"json": True, "for_": named} | ({"host": host} if host else {})
+        words = printer.argv("host", values, refused=False, host_flag="")
+        rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+        try:
+            listed = json.loads(out) if rc == 0 else None
+        except ValueError:
+            listed = None
+        if not isinstance(listed, dict):
+            first = f"{server.head()} · {server.backend.said('hosts')}: exit {rc}"
+            raise ToolError(error_result(first, err + out))
+        return listed
+
+    async def read(verb: str, values: dict[str, Any], host_flag: str | None, exits: tuple[int, ...]) -> Any:
+        """aw <verb> --json's document, run as a read of the server's; its error the call's, where it said none."""
+        words = printer.argv(verb, values, refused=False, host_flag=host_flag)
+        rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
+        with contextlib.suppress(ValueError):
+            if rc in exits:
+                return json.loads(out)
+        raise ToolError(error_result(f"{server.head()} · {server.backend.said(verb)}: exit {rc}", err + out))
+
+    async def capped(names: list[str], host: str, named: str) -> str:
+        """cap_refusal of a deploy that may create names on host, "" the current one, under the cap settings says;
+        named, the host's name its jobs record, "" where it is not known."""
+        shown = await read("settings", {"name": CAP, "json": True}, None, (0,))
+        rows = shown.get("settings") if isinstance(shown, dict) else None
+        cap = rows[0].get("value") if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+        if type(cap) is not int or cap < 0:
+            raise ToolError(
+                printer.said(
+                    "error: {cap} could not be read as a whole number ({settings} says it), so no deploy that may "
+                    "create a VM is started",
+                    {"cap": CAP, "settings": Line("settings", {"name": CAP})},
+                )
+            )
+        if cap == 0:
+            return ""
+        from claude_vm.cli.parse import Refused
+
+        try:
+            wanted = taken(names)
+        except Refused as refused:
+            return str(refused)
+        records = [job.read() for job in jobs.listed(jobs_dir(server)) if jobs.state(job) in RUNNING]
+        values = {"json": True, "only": "vms"} | ({"host": host} if host else {})
+        report = await read("status", values, None if host else "", (0, 1, 2))
+        return cap_refusal(report, wanted, cap, host, under_way(records, named))
 
     async def run(tool: str, argv: list[str], wait_seconds: int | None, ctx: Context) -> str:
         job = await started(server, tool, argv, ctx)
@@ -409,23 +551,22 @@ def tools(server: Any) -> list:
         arguments = {"names": names or [], "only": only, "check": check, "tags": tags, "start": start}
         arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "host": host}
         argv = command("deploy", arguments)
-        unplaced = False
+        unplaced, listed = False, None
         if names and not host and not check and only in ("", "provision"):
-            named = ",".join(name.replace("_", "-") for name in names)
-            words = printer.argv("host", {"json": True, "for_": named}, refused=False, host_flag="")
-            rc, out, err = await asked(server, [server.backend.registered.program, *words[1:]])
-            try:
-                listed = json.loads(out) if rc == 0 else None
-            except ValueError:
-                listed = None
-            if not isinstance(listed, dict):
-                first = f"{server.head()} · {server.backend.said('hosts')}: exit {rc}"
-                raise ToolError(error_result(first, err + out))
+            listed = await hosts_for(names)
             unplaced = today.many_hosts(listed) and bool((listed.get("where") or {}).get("unplaced"))
         refusal = deploy_refusal(names or [], only, check, host, unplaced)
         if refusal:
             raise ToolError(refusal)
-        return await run("deploy", argv, wait_seconds, ctx)
+        if not names or check or only not in ("", "provision"):
+            return await run("deploy", argv, wait_seconds, ctx)
+        on = host or (today.run_host(listed) if listed else "")
+        async with cap_held:
+            refusal = await capped(names, on, on or current_host(listed))
+            if refusal:
+                raise ToolError(refusal)
+            job = await started(server, "deploy", argv, ctx)
+        return await follow(server, ctx, job, 0, wait_seconds)
 
     async def login(
         ctx: Context, names: list[str] | None = None, host: str = "", only: str = "", wait_seconds: int | None = None
@@ -474,6 +615,103 @@ def tools(server: Any) -> list:
         arguments |= {"github_user": github_user, "storage": storage, "bridge": bridge, "tailscale": tailscale}
         arguments |= {"certificate": certificate, "check": check, "pool": pool}
         return await run("init", command("init", arguments), wait_seconds, ctx)
+
+    async def destroyed(ctx: Context, names: list[str] | None, host: str) -> tuple[list[str], str, Line]:
+        """The VMs named, hyphenated, the host the run reaches, and the line that deletes them at a terminal: once the
+        call's words, the client and the branch guard pass, before anything is asked."""
+        named = [name.replace("_", "-") for name in names or []]
+        server.check(vault=False)
+        if not named:
+            raise ToolError("destroy deletes the VMs named, and none were: name them")
+        command("destroy", {"names": named, "host": host}, {"confirm": ",".join(named)})
+        terminal = Line("destroy", {"names": named, "host": host}, host_flag="")
+        ready("destroy", ctx, terminal)
+        return named, today.run_host(await hosts_for(named, host)), terminal
+
+    def destroy_code(named: list[str], where: str) -> str:
+        return f"{confirm.code('destroy', *([where] if where else []), *named)} {' '.join(named)}"
+
+    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit:
+        named, where, _ = await destroyed(ctx, names, host)
+        arguments = {"names": named, "only": "vms,work", "host": where or host}
+        report, _ = await server.report("status", arguments, {0, 1, 2})
+        return Elicit(confirm.destroy_message(named, report, destroy_code(named, where), where), today.Typed)
+
+    async def destroy(
+        ctx: Context,
+        answer: Annotated[ElicitationResult[today.Typed], Resolve(ask_destroy)],
+        names: list[str] | None = None,
+        host: str = "",
+        wait_seconds: int | None = None,
+    ) -> str:
+        named, where, terminal = await destroyed(ctx, names, host)
+        refused = today.answered(answer, destroy_code(named, where))
+        if refused:
+            said = {"why": refused, "line": terminal}
+            raise ToolError(printer.said("Nothing was deleted: {why}. At a terminal: {line}", said))
+        argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
+        return await run("destroy", argv, wait_seconds, ctx)
+
+    def setting_asked(ctx: Context, name: str, value: str, reset: bool, host: str) -> Line:
+        """The line that changes name at a terminal, once the call's words and the client pass."""
+        server.check(vault=False)
+        command("settings_set", {"name": name, "value": value, "reset": reset, "host": host})
+        if not name:
+            raise ToolError("settings_set changes the one setting named, and none was: name it")
+        if bool(value) == bool(reset):
+            raise ToolError("settings_set takes a value, or reset to put the default back: one of the two")
+        terminal = Line("settings", {"name": name, "value": PLACEHOLDER})
+        gated("settings_set", ctx, terminal)
+        return terminal
+
+    def setting_code(name: str, value: str, reset: bool, host: str) -> str:
+        return f"{confirm.code('settings_set', name, value, str(reset), *([host] if host else []))} {name}"
+
+    async def ask_setting(ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = "") -> Elicit:
+        terminal = setting_asked(ctx, name, value, reset, host)
+        report, _ = await server.report("settings", {"name": name, "host": host}, {0})
+        rows = report.get("settings")
+        row = rows[0] if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict) else {}
+        one = (report.get("target") or {}).get("kind") == "variable" and row.get("name") == name
+        agent = row.get("agent") if one else None
+        if not isinstance(agent, dict):
+            raise ToolError(f"settings_set changes one setting, and {name} is none: settings lists them")
+        if agent.get("may") is not True:
+            raise ToolError(str(agent.get("why")))
+        rule = agent.get("values")
+        if value and isinstance(rule, dict) and not re.fullmatch(str(rule.get("pattern")), value):
+            said = {"name": name, "said": rule.get("said"), "line": terminal}
+            raise ToolError(
+                printer.said(
+                    "{name} takes {said} from an agent: any other value is the user's to give, at a terminal: {line}",
+                    said,
+                )
+            )
+        current = json.dumps(row["value"]) if row.get("kind") == "value" and row.get("value") is not None else ""
+        typed = setting_code(name, value, reset, host)
+        said = confirm.setting_message(name, current, "" if reset else value, typed, str(agent.get("file")))
+        return Elicit(said, today.Typed)
+
+    async def settings_set(
+        ctx: Context,
+        answer: Annotated[ElicitationResult[today.Typed], Resolve(ask_setting)],
+        name: str = "",
+        value: str = "",
+        reset: bool = False,
+        host: str = "",
+    ) -> CallToolResult:
+        terminal = setting_asked(ctx, name, value, reset, host)
+        refused = today.answered(answer, setting_code(name, value, reset, host))
+        if refused:
+            said = {"why": refused, "line": terminal}
+            raise ToolError(printer.said("Nothing was changed: {why}. At a terminal: {line}", said))
+        return await server.json_tool(
+            "settings_set",
+            {"name": name, "value": value, "reset": reset, "host": host},
+            keep=("wrote", "reset", "now"),
+            narrow=printer.said("the setting was written; {line} reads it", {"line": Line("settings", {"name": name})}),
+            ok={0},
+        )
 
     async def listed(what: str) -> str:
         """aw logs's list: the program's refusal, of a jobs store newer than it reads among them, the call's error."""
@@ -533,13 +771,17 @@ def tools(server: Any) -> list:
         (code, "code"),
         (install, "install"),
         (init, "init"),
+        (destroy, "destroy"),
+        (settings_set, "settings_set"),
         (jobs_, "jobs"),
         (job, "job"),
         (cancel, "cancel"),
     ):
-        annotations = today.CHANGES if name in (*RUN_TOOLS, "cancel") else today.READ_ONLY
+        annotations = today.CHANGES if name in (*RUN_TOOLS, "cancel", "settings_set") else today.READ_ONLY
+        annotations = today.DELETES if name == "destroy" else annotations
         meta = today.GATED if name in GATED_TOOLS else None
-        tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=False)
+        structured = None if name == "settings_set" else False
+        tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=structured)
         extra = DESCRIBED[name]
         described = f"{made[name].description.rstrip('.')}. {extra}" if extra else made[name].description
         built.append(tool.model_copy(update={"parameters": made[name].schema, "description": described}))

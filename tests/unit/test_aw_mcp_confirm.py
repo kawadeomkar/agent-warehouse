@@ -1,0 +1,328 @@
+"""destroy and settings_set keep today's two gates over the program, and init and install the first
+(lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine.md §16.3).
+
+The four carry requiresUserInteraction, Claude Code's own prompt, which no hook of the calling project answers, and run
+only for Claude Code 2.1.309 or later. destroy and settings_set then ask in a dialog, a resolved first answer that shows
+what is at stake and wants a code with the names, since a project's Elicitation hook can answer a dialog: a decline, a
+cancel, a generic hook's answer, other words - nothing runs. The settings an agent may ask for are the settings table's
+column agent, today's ALLOWED, read through aw settings <name> --json by the program the server runs, which says why
+not for every other name: the server holds no list of its own, and loads nothing of fleet/ (test_aw_mcp_server.py).
+
+test_mcp_confirm.py's cases, carried against test_aw_mcp_jobs.py's stand-in aw, with a stand-in status that prints
+REPORT; its settings verb is the program's own, writing the test's own fleet.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import pytest
+from harness import REPO
+from test_aw_mcp_jobs import CLAUDE_CODE, SERVER, STANDIN, World, made_world
+
+from claude_vm.cli import mcp_runs
+from claude_vm.fleet import overrides, passthrough, paths, registry, settings_verb
+from claude_vm.mcp import confirm
+from claude_vm.schema import printer
+from claude_vm.schema.words import PLACEHOLDER, Line
+
+REPORT = {
+    "exit": 0,
+    "vms": [
+        {
+            "name": "alpha",
+            "vmid": 105,
+            "node": "pve",
+            "status": "running",
+            "vcpus": 4,
+            "maxmem": 8 * 1024**3,
+            "maxdisk": 32 * 1024**3,
+            "work": {"repositories": [{"name": "demo", "commits_on_no_remote": 2, "branches_on_no_remote": 1}]},
+        }
+    ],
+}
+# The stand-in's status: the report alone, whatever it is asked.
+STATUS = r"""
+def status(run, **values):
+    note("status")
+    print(json.dumps(@REPORT@))
+    return 0
+
+
+words.VERBS["status"] = dataclasses.replace(words.VERBS["status"], handler="standin:status")
+seen = dispatch._load
+dispatch._load = lambda named: status if named == "standin:status" else seen(named)
+given_host = host
+
+
+def host(run, **values):
+    # As the host verb reads its JSON with a host given: that host is where the run goes.
+    if not values.get("host"):
+        return given_host(run, **values)
+    note("host", server=os.environ.get(SERVER))
+    print(json.dumps(json.loads((CONTROL / "host.json").read_text()) | {"where": {"host": values["host"]}}))
+    return 0
+"""
+GATED = ("destroy", "settings_set", "init", "install")
+# The rows the card names that no agent may change, each a row of the table.
+NEW_ROWS = (
+    "agents_vm_cap",
+    "run_detached_limit",
+    "run_lock",
+    "machine_claims",
+    "vault_key_file",
+    "vault_key_command",
+    "run_forks",
+    "tls_ca_file",
+    "vm_ssh_route",
+    "vm_label",
+    "destroy_confirm",
+    "vm_first_boot_upgrade",
+)
+
+
+@pytest.fixture
+def world(home: Path, tmp_path: Path):
+    last = STANDIN.rindex("sys.exit(")
+    standin = STANDIN[:last] + STATUS.replace("@REPORT@", repr(REPORT)) + STANDIN[last:]
+    with made_world(tmp_path, home, standin) as made:
+        yield made
+
+
+async def _session(world: World, steps, answer, client: tuple[str, str]):
+    """One client, its dialogs answered by answer(message) -> (action, content), or none where answer is None: the
+    tools listed, what each dialog said, and each call's result."""
+    from mcp import Client, StdioServerParameters
+    from mcp_types import ElicitResult, Implementation
+
+    asked: list[str] = []
+
+    async def elicit(context, params):
+        asked.append(params.message)
+        action, content = answer(params.message)
+        return ElicitResult(action=action, content=content)
+
+    params = StdioServerParameters(command=sys.executable, args=["-I", str(SERVER), *world.args()], env=world.env())
+    info = Implementation(name=client[0], version=client[1])
+    callback = elicit if answer is not None else None
+    async with Client(params, client_info=info, elicitation_callback=callback) as session:
+        listed = await session.list_tools()
+        results = [await asyncio.wait_for(session.call_tool(name, arguments), 60) for name, arguments in steps]
+    return {tool.name: tool for tool in listed.tools}, asked, results
+
+
+def _talk(world: World, steps, answer=None, client: tuple[str, str] = CLAUDE_CODE):
+    return asyncio.run(asyncio.wait_for(_session(world, steps, answer, client), 170))
+
+
+def _typed(message: str) -> str:
+    return re.search(r"type: (.+)$", message, re.MULTILINE).group(1)
+
+
+def _accept(message: str) -> tuple[str, dict]:
+    return "accept", {"confirm": _typed(message)}
+
+
+def _text(result) -> str:
+    return "".join(part.text for part in result.content if getattr(part, "text", None))
+
+
+def _said(line: Line) -> str:
+    return printer.said("{line}", {"line": line})
+
+
+def _started(world: World, verb: str) -> list[list[str]]:
+    """The command lines that started a run of verb: aw <verb> --detach."""
+    return [each["argv"] for each in world.notes("program") if verb in each["argv"] and "--detach" in each["argv"]]
+
+
+def _settings_file() -> Path:
+    return overrides.files(paths.home(REPO), None)[0]
+
+
+def _read() -> settings_verb.Read:
+    return settings_verb.Read(paths.home(REPO), None, False, dict(os.environ))
+
+
+def test_the_four_gated_tools_carry_claude_code_s_prompt_and_init_takes_no_secret(world) -> None:
+    tools, _, _ = _talk(world, [])
+    for name in GATED:
+        assert (tools[name].meta or {}).get("anthropic/requiresUserInteraction") is True, name
+    assert set(GATED) == set(mcp_runs.GATED_TOOLS)
+    assert tools["destroy"].annotations.destructive_hint is True
+    assert tools["destroy"].input_schema["required"] == ["names"]
+    assert "confirm" not in tools["destroy"].input_schema["properties"]
+    assert not {"token_secret_file", "print_commands", "no_prompt"} & set(tools["init"].input_schema["properties"])
+    assert world.notes("program") == []
+
+
+def test_init_asks_nothing_makes_nothing_on_proxmox_and_is_given_no_secret(world) -> None:
+    (result,) = _talk(world, [("init", {"github_user": "someone"})])[2]
+    assert not result.is_error, _text(result)
+    (started,) = _started(world, "init")
+    assert "--no-prompt" in started and "--detach" in started
+    assert not [word for word in started if "secret" in word or "print-commands" in word], started
+
+
+def test_destroy_runs_with_confirm_only_once_the_person_typed_the_code_and_the_names(world) -> None:
+    _, asked, (result,) = _talk(world, [("destroy", {"names": ["alpha"]})], _accept)
+    (message,) = asked
+    assert message.startswith("This deletes alpha and their disks on Proxmox.")
+    assert message.splitlines()[1].startswith("To delete, type: ")
+    assert "- alpha: VM 105 on pve, running, 4 cores, 8 GiB memory, 32 GiB disk" in message
+    assert "    demo: 2 commits on 1 branch, on this VM alone" in message
+    assert re.fullmatch(f"[{confirm.ALPHABET}]{{4}} alpha", _typed(message)), message
+    assert not result.is_error and ": succeeded" in _text(result), _text(result)
+    (started,) = _started(world, "destroy")
+    assert started[started.index("--confirm") + 1] == "alpha" and "--detach" in started
+    assert [each["verb"] for each in world.notes("run")] == ["destroy"]
+
+
+def test_with_two_hosts_the_dialog_names_the_host_its_code_carries_it_and_the_run_reaches_it(world) -> None:
+    """aw host --json --for alpha puts alpha on attic, where no host is given: the same names on another host are
+    another question, with another code, and a run where no host was given is given the one its dialog named."""
+    placed = {"hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}]}
+    (world.control / "host.json").write_text(json.dumps(placed | {"where": {"host": "attic"}}))
+    said = "This deletes alpha and their disks on the Proxmox host {}. It cannot be undone."
+
+    def answer(message: str) -> tuple[str, dict | None]:
+        return ("decline", None) if message.startswith(said.format("lab")) else _accept(message)
+
+    steps = [("destroy", {"names": ["alpha"], "host": "lab"}), ("destroy", {"names": ["alpha"]})]
+    _, asked, (declined, result) = _talk(world, steps, answer)
+    lab, attic = asked
+    assert lab.startswith(said.format("lab")) and attic.startswith(said.format("attic")), asked
+    assert declined.is_error and "Nothing was deleted" in _text(declined), _text(declined)
+    assert _typed(attic) != _typed(lab) and _typed(attic).endswith(" alpha"), asked
+    assert not result.is_error and ": succeeded" in _text(result), _text(result)
+    (started,) = _started(world, "destroy")
+    assert started[started.index("--host") + 1] == "attic" and started[started.index("--confirm") + 1] == "alpha"
+    assert [each["verb"] for each in world.notes("run")] == ["destroy"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda m: ("decline", None),
+        lambda m: ("cancel", None),
+        lambda m: ("accept", {"confirm": "alpha"}),
+        lambda m: ("accept", {"confirm": _typed(m).replace("alpha", "beta")}),
+        lambda m: ("accept", {"confirm": "ZZZZ alpha"}),
+    ],
+    ids=["decline", "cancel", "a hook's names alone", "other names", "a wrong code"],
+)
+def test_nothing_is_deleted_without_exactly_what_the_dialog_asked(world, answer) -> None:
+    """A generic hook that accepts every dialog with the names, as one could be written, gives no code."""
+    _, asked, (result,) = _talk(world, [("destroy", {"names": ["alpha"]})], answer)
+    text = _text(result)
+    assert asked and result.is_error and "Nothing was deleted" in text, text
+    assert _said(Line("destroy", {"names": ["alpha"]}, host_flag="")) in text, text
+    assert not _started(world, "destroy")
+    assert world.notes("run") == []
+
+
+@pytest.mark.parametrize(
+    "client", [("claude-ai", "1.0"), ("claude-code", "2.1.308")], ids=["another client", "an older Claude Code"]
+)
+def test_no_other_client_is_asked_anything_and_nothing_runs(world, client) -> None:
+    steps = [("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "4"})]
+    _, asked, results = _talk(world, steps, _accept, client)
+    lines = (Line("destroy", {"names": ["alpha"]}, host_flag=""), Line("settings", {"name": "vm_cores", "value": "4"}))
+    for result, line in zip(results, lines, strict=True):
+        text = _text(result)
+        assert result.is_error and f"this client is {client[0]} {client[1]}" in text, text
+        assert f"Ask the user to run it at a terminal: {_said(line)}" in text, text
+    assert asked == [] and world.notes("program") == []
+
+
+def test_a_headless_client_with_no_dialog_deletes_nothing(world) -> None:
+    """Claude Code with no dialog to show: the SDK's client answers that it has none, and the call fails."""
+    try:
+        _, _, (result,) = _talk(world, [("destroy", {"names": ["alpha"]})], None)
+    except Exception:
+        result = None
+    assert result is None or result.is_error
+    assert not _started(world, "destroy") and world.notes("run") == []
+
+
+def test_settings_set_changes_an_allowed_setting_once_confirmed(world) -> None:
+    _, asked, (result,) = _talk(world, [("settings_set", {"name": "vm_cores", "value": "4"})], _accept)
+    (message,) = asked
+    now = json.dumps(registry.row("vm_cores").default)
+    file = _read().where[overrides.FLEET]
+    assert message.startswith(f"This changes vm_cores in {file}, for every run from now on: now {now}, new 4.")
+    assert re.fullmatch(f"[{confirm.ALPHABET}]{{4}} vm_cores", _typed(message)), message
+    assert not result.is_error, _text(result)
+    assert "vm_cores: 4" in _settings_file().read_text()
+
+
+def test_settings_set_writes_nothing_without_exactly_what_the_dialog_asked(world) -> None:
+    _, asked, (result,) = _talk(
+        world, [("settings_set", {"name": "vm_cores", "value": "4"})], lambda m: ("accept", {"confirm": "vm_cores"})
+    )
+    text = _text(result)
+    assert asked and result.is_error and "Nothing was changed" in text, text
+    assert _said(Line("settings", {"name": "vm_cores", "value": PLACEHOLDER})) in text, text
+    assert not _settings_file().exists()
+
+
+def test_a_setting_outside_the_column_is_refused_naming_aw_settings_and_nothing_is_asked(world) -> None:
+    """The card's new rows, a role's option passed through by its name (D17: some a role runs as root), today's
+    refused settings, a secret's row, a group and a vault's name: each refused before any dialog, nothing written."""
+    option = next(each.name for each in passthrough.options() if each.refused is None)
+    terminal = (*NEW_ROWS, option, "claude_ssh_options", "proxmox_storage", "vm_ssh_public_keys")
+    steps = [("settings_set", {"name": name, "value": "x"}) for name in (*terminal, "claude_code_settings")]
+    steps += [("settings_set", {"name": name, "value": "x"}) for name in ("tailscale", "github_token")]
+    _, asked, results = _talk(world, steps, _accept)
+    assert asked == [] and not _settings_file().exists()
+    for name, result in zip(terminal, results, strict=False):
+        text = _text(result)
+        row, why, _where = settings_verb.settable(name)
+        if row is None:
+            assert result.is_error and why in text, (name, text)
+            continue
+        assert result.is_error and "is not a setting an agent may change" in text, (name, text)
+        assert _said(Line("settings", {"name": name, "value": PLACEHOLDER})) in text, (name, text)
+    secret, group, vault = (_text(result) for result in results[len(terminal) :])
+    assert "may hold a secret" in secret and "settings_set changes one setting" in group, (secret, group)
+    assert _said(Line("vault", {"name": "github_token"})) in vault, vault
+
+
+def test_claude_code_s_version_is_a_version_and_never_another_package(world) -> None:
+    values = ("npm:other-package", "github:someone/pkg", "https://example.com/pkg.tgz", "2.1.319 || x")
+    steps = [("settings_set", {"name": "claude_code_version", "value": value}) for value in values]
+    steps.append(("settings_set", {"name": "claude_code_version", "value": "2.1.319"}))
+    _, asked, results = _talk(world, steps, _accept)
+    for value, result in zip(values, results, strict=False):
+        text = _text(result)
+        assert result.is_error and "stable, latest or a version" in text and value not in text, text
+    assert len(asked) == 1 and not results[-1].is_error, _text(results[-1])
+    assert "claude_code_version: 2.1.319" in _settings_file().read_text()
+
+
+def test_the_rows_an_agent_may_ask_for_are_today_s_allowed_and_no_other_name(home) -> None:
+    paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
+    read = _read()
+    allowed = {each.name for each in registry.rows() if read.agent(each.name)["may"]}
+    assert allowed == set(confirm.ALLOWED)
+    rule = read.agent("claude_code_version")["values"]
+    pattern, said = confirm.VALUES["claude_code_version"]
+    assert rule == {"pattern": pattern.pattern, "said": said}
+    assert all(read.agent(name)["file"] for name in allowed)
+
+
+def test_a_role_s_option_passed_through_by_its_name_is_never_an_agent_s(home) -> None:
+    """D17's options are marked no agent's, and settings_set reads the mark through the settings verb's own lookup,
+    which finds an option where the table has no row."""
+    paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
+    read = _read()
+    options = [each.name for each in passthrough.options() if each.refused is None]
+    assert options
+    for name in options:
+        found = read.agent(name)
+        assert found["may"] is False and "is not a setting an agent may change" in found["why"], name

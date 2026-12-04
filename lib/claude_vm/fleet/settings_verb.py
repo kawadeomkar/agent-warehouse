@@ -116,6 +116,11 @@ JUMP = "the hop's account is set on the Proxmox host's own entry in its host.yml
 HOST_FIELD = "is a field of the host's own host.yml"
 INTERNAL = "is no setting: it is internal to the project"
 FOR_ONE_RUN = "is given for one run alone, with --set: no file keeps it"
+# §16.3
+AGENT_REFUSED = (
+    "{name} is not a setting an agent may change: where credentials go, what runs on the machines or reaches this "
+    "computer, and who reaches the machines stay the user's. Ask the user to run it at a terminal: {set}"
+)
 # What a write says: a value that would put a secret in the clear, a vault it cannot hold the value against, the
 # shell's history, a value already written, and how the file is written.
 IN_THE_CLEAR = "that value is a secret the vault holds, so {name} would hold it in the clear: not written"
@@ -338,11 +343,24 @@ class Read:
         self.open_vault()
         return rows + [self.vault_row(each) for each in secrets.ROWS]
 
+    def agent(self, name: str) -> dict[str, Any]:
+        """Whether an agent may ask to change name, as the agents' server reads it (§16.3): the file a write changes and
+        the rule of the values it may give, or why not, said as settable's refusal or AGENT_REFUSED."""
+        row, why, where = settable(name)
+        if row is not None and row.agent:
+            rule = None if row.values is None else {"pattern": row.values.pattern, "said": row.values.said}
+            return {"may": True, "why": None, "file": self.where[row.home], "values": rule}
+        if row is None:
+            return {"may": False, "why": _why_not(self, name, why, where), "file": None, "values": None}
+        refused = said(AGENT_REFUSED, {"name": name, "set": Line("settings", {"name": name, "value": PLACEHOLDER})})
+        return {"may": False, "why": refused, "file": None, "values": None}
+
     def one(self, name: str) -> dict[str, Any] | None:
-        """One name's row, with what it does and its default; None for a name that is neither."""
+        """One name's row, with what it does, its default, and whether an agent may ask to change it; None for a name
+        that is neither."""
         each = _row_named(name)
         if each is not None:
-            found = self.row(each) | {"description": each.description}
+            found = self.row(each) | {"description": each.description, "agent": self.agent(name)}
             if callable(each.default):
                 found["default"] = None
                 found["default_said"] = text.one_line(inspect.getdoc(each.default) or "", 400)
@@ -354,7 +372,7 @@ class Read:
         except KeyError:
             option = None
         if option is not None:
-            found = self.option(option) | {"description": option.description}
+            found = self.option(option) | {"description": option.description, "agent": self.agent(name)}
             has, default = passthrough.default(option)
             if has and found["kind"] != "secret":
                 found["default"] = default
@@ -362,7 +380,8 @@ class Read:
         listed = secrets.row(name)
         if listed is not None:
             # A name of the vault's: whether it is set is --all's to say, which opens the vault.
-            return self.vault_row(listed) | {"description": listed.description, "secret": None}
+            agent = self.agent(name)
+            return self.vault_row(listed) | {"description": listed.description, "secret": None, "agent": agent}
         return None
 
 

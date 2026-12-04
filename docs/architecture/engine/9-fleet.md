@@ -24,7 +24,8 @@ nothing until `init` runs in it, which is the isolation the checkout guard keeps
 Under the home, `client.yml` is the computer's own settings and never travels, and `fleet/` is what a person copies to
 a second computer: `hosts/<name>/`, `settings.yml`, `machines.yml`, `vault.age` and `fleet.json`. `OWN` names the four
 names at the top, `client.yml`, `fleet`, `state` and `vault-key`, and `BENEATH_STATE` the names beneath the state
-folder that `jobs_dir`, `locks_dir`, `logs_dir` and `status_cache` return: `jobs`, `locks`, `logs` and `status`.
+folder that `jobs_dir`, `locks_dir`, `logs_dir`, `status_cache` and `computer_file` return: `jobs`, `locks`, `logs`,
+`status` and `computer`, this computer's own ID (`runs/computer.py`, 16.4's `claims.py`).
 `control_dir()` is the one shared control directory of every SSH connection, Ansible's `~/.ansible/cp`, which today's
 hop and `just status` use, and the same for every fleet on the computer.
 
@@ -421,7 +422,12 @@ a value; the check of every printed value against every decrypted secret that to
 the reads. `--all` alone opens the vault, with the key `vaultkey.open` finds from `vault_key_file` and
 `vault_key_command`, to read which names it holds, and says in one note where it cannot; no read writes, starts a child
 or imports Ansible. `--json` prints today's keys (`target`, `changed_only`, `settings`, `notes`; each row every key of
-today's, `home` added, and each row of `--all` its `section`, its group).
+today's, `home` added, and each row of `--all` its `section`, its group). A read of one name adds `agent`, what the
+agents' server asks before its dialog ([§16.3](3-cli.md#163-cli--the-aw-program)): `may`, `true` exactly where `settable`
+takes the name and its row, or the row `passthrough.row` reads an option passed through by, is marked `agent`; where it
+may, `file`, the file a write changes, and `values`, the row's rule as `pattern` and `said`; where it may not, `why`, the
+sentence the agent is told: `settable`'s refusal as a write says it, or else `AGENT_REFUSED`, one sentence that names
+the line that changes it at a terminal. No list of names is kept beside the table's column.
 
 The writes change one setting in the file that is its home, through `overrides.set` and `overrides.unset`,
 compare-and-swap on the digest `overrides.read` gave at the start, under the file's short lock those take and no lock of

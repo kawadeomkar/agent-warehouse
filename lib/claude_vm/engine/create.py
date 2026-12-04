@@ -78,7 +78,7 @@ from ..secret import Secret
 from ..ssh import hostkeys, runner
 from ..text import one_line
 from ..vendors.transport import TransportError, Unknown
-from . import fleet, record, report, routes, template
+from . import claims, fleet, record, report, routes, template
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -192,13 +192,16 @@ class Size:
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
-    """What the run asks of each VM: its size, its own repositories, whether a stopped VM is started, and whether an
-    agent's run makes it."""
+    """What the run asks of each VM: its size, its own repositories, whether a stopped VM is started, whether an
+    agent's run makes it, --take-over (claims.take), and the run's options as asked, which its take-over line
+    repeats (claims.again)."""
 
     size: Size = Size()
     repos: tuple[str, ...] = ()
     start: bool = False
     made_by_agent: bool = False
+    take_over: bool = False
+    asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
 
 
 # ---------------------------------------------------------------- the one decision, and the settings call ----
@@ -301,8 +304,8 @@ def _short(config: VmConfig, size: Size) -> bool:
 @dataclasses.dataclass(eq=False)
 class Making:
     """One VM's provision in one run: the run's context, the host and the route, what the run asks, the template it
-    clones from where it creates, the VM's name, and the key its events name it by (a stand-in until its identity is
-    known)."""
+    clones from where it creates, the VM's name, the key its events name it by (a stand-in until its identity is
+    known), and the run's line on it (claims.this), which its first form carries."""
 
     ctx: Context
     host: fleet.Host
@@ -316,6 +319,8 @@ class Making:
     created: bool = False
     # What the machine's end says where it went well.
     ended_as: str = "provisioned"
+    mine: claims.Claim | None = None
+    claimed: bool = False
 
     # ------------------------------------------------------------ saying it ----
 
@@ -336,6 +341,9 @@ class Making:
 
     def line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
+
+    def takes_over(self) -> Line:
+        return claims.again("deploy", {"only": STAGE, **self.plan.asked}, self.host.host_flag, names=[self.name])
 
     async def call(self, function, *args, **kwargs):
         import asyncio
@@ -377,6 +385,19 @@ class Making:
         return True
 
     async def _run(self) -> None:
+        import asyncio
+
+        cut = False
+        try:
+            await self._made()
+        except asyncio.CancelledError:
+            cut = True
+            raise
+        finally:
+            if not cut:
+                await self._give_back()
+
+    async def _made(self) -> None:
         try:
             if self.target is None:
                 await self._clone()
@@ -399,8 +420,9 @@ class Making:
     async def _clone(self) -> None:
         source = self.source
         assert source is not None and source.template_id is not None
-        client, job = self.host.client, self.ctx.job.id
-        first = record.Record(kind=fleet.KIND, name=self.name, stage="cloning", job=job)
+        client, mine = self.host.client, self.mine
+        assert mine is not None
+        first = record.Record(kind=fleet.KIND, name=self.name, stage="cloning", job=mine.line())
         notes = block.render("", first.fields())
         storage = str(self.values["proxmox_storage"] or "") or None
         nextid = lock_sets.section_name(lock_sets.NEXTID, self.host.name)
@@ -488,7 +510,7 @@ class Making:
                 raise Failed(f"{self.name}: VMID {newid} is still being cloned, and its clone's answer was lost")
             await asyncio.sleep(PAUSE)
         fields = block.parse(config.description) or {}
-        if fields.get("job") == self.ctx.job.id and block.first_form(fields):
+        if block.job_of(fields.get("job")) == self.ctx.job.id and block.first_form(fields):
             raise Failed(
                 f"{self.name}'s clone landed at VMID {newid}, but Proxmox's answer to it was lost, so this run has no"
                 " task to own it by: delete that VM in Proxmox, then run this again"
@@ -513,7 +535,8 @@ class Making:
         target = found[0]
         if not target.identity:
             raise Failed(said(NO_UUID, {"vm": target.said, "line": self.line()}))
-        owned = fleet.owned(target, job=self.ctx.job.id, clone=task)
+        owned, mine = fleet.owned(target, job=self.ctx.job.id, clone=task), self.mine
+        assert mine is not None
         made = record.Record(
             kind=fleet.KIND,
             uuid=owned.uuid,
@@ -521,9 +544,10 @@ class Making:
             stage="unfinished",
             repositories=self.plan.repos or None,
             made_by_agent=self.plan.made_by_agent,
-            job=self.ctx.job.id,
+            job=mine.line(),
         )
         await self.call(record.write, self.host.client, owned, lambda _: made)
+        self.claimed = True
         await self.call(record.label, self.host.client, owned, str(self.values["vm_label"]))
         self.ctx.emit("join", owned.identity, self.key)
         self.key, self.owned, self.created = owned.identity, owned, True
@@ -566,20 +590,21 @@ class Making:
         assert owned is not None
         self.owned = owned
         if needs:
+            await self._claim()
             await self._configure(owned, found, size, config)
         elif repos and found is not None and set(repos) - set(found.repositories or ()):
+            await self._claim()
             await self.call(record.write, client, owned, lambda now: _with_repos(now, repos))
         running = (await self.call(client.current, target.node, target.vmid)).status == "running"
-        if not running and not needs:
-            if not self.plan.start:
-                start = self.line(start=True)
-                filled = {"name": self.name, "vmid": target.vmid, "line": start}
-                left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
-                report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
-                self.ended_as = "left stopped"
-                return
-            await self._start(owned)
-        elif not running:
+        if not running and not needs and not self.plan.start:
+            start = self.line(start=True)
+            filled = {"name": self.name, "vmid": target.vmid, "line": start}
+            left = printer.line(start.verb, start.values, refused=False, host_flag=start.host_flag)
+            report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
+            self.ended_as = "left stopped"
+            return
+        if not running:
+            await self._claim()
             await self._start(owned)
         address = await self._address()
         if needs:
@@ -707,7 +732,38 @@ class Making:
         def change(now: record.Record | None) -> record.Record | None:
             return None if now is None or now.keyed else dataclasses.replace(now, keyed=True)
 
+        await self._claim()
         await self.call(record.write, self.host.client, owned, change)
+
+    async def _claim(self) -> None:
+        """The run's line written on the VM, once, before the first change of a VM this run did not clone, by
+        machine_claims' rule (claims.take), and another computer's line met said; Failed where the rule stands it
+        back."""
+        owned, mine = self.owned, self.mine
+        assert owned is not None and mine is not None
+        if self.claimed:
+            return
+        rule, over = str(self.values["machine_claims"]), self.plan.take_over
+        try:
+            met = await self.call(claims.take, self.host.client, owned, mine, rule, over)
+        except claims.Claimed as claimed:
+            settings = claims.given(self.plan.asked)
+            sentence = claims.said(self.name, claimed.met, rule, over, self.takes_over(), settings=settings)
+            raise Failed(sentence) from None
+        self.claimed = met is None or over
+        if met is not None:
+            report.say(self.ctx, self.key, "vm", claims.said(self.name, met, rule, over, self.takes_over()), "")
+
+    async def _give_back(self) -> None:
+        """The run's line cleared from the VM (claims.give_back), but after a stop, which sends nothing more."""
+        owned, mine = self.owned, self.mine
+        if not self.claimed or self.ctx.cancelled.is_set() or owned is None or mine is None:
+            return
+        try:
+            await self.call(claims.give_back, self.host.client, owned, mine)
+        except (ProxmoxError, TransportError, record.Unreadable, record.TooLong, ValueError) as error:
+            text = f"{self.name}: this run's line was left in its record: {fleet.sentence(error)}"
+            report.say(self.ctx, self.key, "vm", text, "")
 
 
 def _with_repos(now: record.Record | None, repos: Sequence[str]) -> record.Record | None:
@@ -760,10 +816,11 @@ async def provision(ctx: Context, host: fleet.Host, names: Sequence[str], plan: 
             raise fleet.Refused(f"{source.said()} No VM is cloned from it (card E13 builds and rebuilds the template).")
         if not await asyncio.to_thread(_has_cloud_init, host, source):
             raise fleet.Refused(NO_CLOUD_INIT.format(name=source.name, vmid=source.template_id))
+    mine = await asyncio.to_thread(claims.this, ctx.job)
     makings = [
-        Making(ctx, host, route, plan, None, target.name, target.identity, target=target)
+        Making(ctx, host, route, plan, None, target.name, target.identity, target=target, mine=mine)
         for target in requested.targets
-    ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in()) for name in requested.new]
+    ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine) for name in requested.new]
     async with asyncio.TaskGroup() as group:
         tasks = [group.create_task(making.run()) for making in makings]
     return all(task.result() for task in tasks)

@@ -111,7 +111,7 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   which would take the VMID out of each of them, is sent only where a caller asks for it. Each write of a VM the fleet
   has - its configuration's, a resize, a start, a shutdown, a stop, a deletion - takes the VM as an `Owned`, which the
   one check alone makes (`ownership.py`, below; and for a golden image's, `built` and `aged`, an `aged` one taken by a
-  deletion alone), and refuses anything else, a target a read gave above all, before
+  deletion alone, and by a stop on the way to it where it is no template), and refuses anything else, a target a read gave above all, before
   anything is sent; a clone, which makes a VM from a template at a VMID none holds, does not. Each holds the VM at the
   `Owned`'s VMID to the `Owned`, since between the read ownership was decided on and the write that VMID can be another
   VM's (a VM deleted and another cloned there): `write_config` sends the `Owned`'s own digest (below); `edit_config`,
@@ -345,9 +345,11 @@ writes, its stop and its deletion where the build fails; and `aged(member)`, an 
 alone may delete, a template whose record is a golden's or a VM whose record is a build's or a golden's, each naming
 its own UUID and carrying it alone; `built_refusal` and `aged_refusal` say why not. Each `Owned` carries the road that
 made it (`Owned.road`): `engine/record.py`'s `write` and `label` take an `owned` one alone and its `image` a `built` one
-alone, and the client takes an `aged` one for `delete` alone, so no image's `Owned` is written as a VM of the fleet's,
-nor an old golden changed. The age is judged by the caller,
-from the same read, whose digest the deletion holds. `Member.read` reads a template's record too, which these alone
+alone, and the client takes an `aged` one for `delete`, and for `stop` alone besides where it is no template (`Owned.template`),
+a build VM a run left, which may run and which Proxmox refuses to delete running: so no image's `Owned` is written as a
+VM of the fleet's, no old golden is changed or stopped, and the one other VM an `aged` `Owned` is made of, a build VM,
+is stopped only on its way to its deletion (`engine/golden.py`'s `_delete`, the one stop golden's code sends). The age is judged by the
+caller, from the same read, whose digest the deletion holds, and the stop too. `Member.read` reads a template's record too, which these alone
 read: `refusal` and `build_refusal` refuse a template first.
 `tests/unit/test_aw_ownership.py` holds each refusal, a record judged alike whichever reader read it, the records the
 typed reader refuses among them, the first form owned by its run's job and clone's task alone, an `Owned` made by

@@ -15,30 +15,31 @@ files it; a home on the VM (the password database's, read as its account) or a p
 Claude terminal on; a folder that is not there, said with what the projects directory holds; and `code`'s own
 directory that is a link or has one on the way below the projects directory, resolves outside it (`RESOLVED`), or is
 inside a checkout (a `.git` in any folder from the first below the projects directory down to it), wherever
-anything goes into it. The schema refuses more than one name and a `--project` that is not one folder name before the
-handler runs (schema/rules.py's `code.2` and `check.project.2`).
+anything goes into it; and, with `claude_settings_sync` on, a `claude_settings_sync_keys` that names a setting code
+never carries (engine/carry.py's `refused`), before anything is read. The schema refuses more than one name and a
+`--project` that is not one folder name before the handler runs (schema/rules.py's `code.2` and `check.project.2`).
 
-**Then, in order**: the session handoff's reads (engine/handoff.py), which with `--session` settle the folder; the
-alias refreshed (`aliases.one`); the editor found on this computer, by its row's commands on
-PATH (each asked `--version` where the row says what it must answer, the first that does taken), and for the family
-that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the one write here
-beyond the alias) and its settings read, never written, so that the plan says whether `task.allowAutomaticTasks` will
-ask; for a plan that writes a task file, its first line read for the marker - and the plan made, and refused where it
-refuses; then the writes on the VM, as its account, every one in `code`'s own directory: that directory where anything
-goes into it (0755 where new, one that exists keeping its mode); the handoff's copies; the session notes where they are
-on (`editor_session_notes`, with the Claude terminal or for an editor whose window runs no task), those there read for
-their live section, kept as it is, the rest rendered from vm_session.md.j2 by jinja2 alone with `aw` the program
-(`PRODUCT`, the product's name as text, as controller_writes.py's list says it: files read on the VM later, never this
-run's lines) (`notes_text`), written as `session/<name>-session.md` (0600, its directory 0700 where new); the plan's
-directories (as code's own), the helpers it names (files of playbooks/files/, copied unchanged, 0644) and the plan's
-files, each written only where its bytes or its mode differ, into a file beside it then renamed into place; then the
-window, the registry's command, started to outlive the run
+**Then, in order**: the session handoff's reads (engine/handoff.py), which with `--session` settle the folder, and the
+carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); the editor found on this computer, by its
+row's commands on PATH (each asked `--version` where the row says what it must answer, the first that does taken), and
+for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
+one write here beyond the alias) and its settings read, never written, so that the plan says whether
+`task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
+plan made, and refused where it refuses; then the writes on the VM, as its account, every one in `code`'s own directory:
+that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
+then the carry's; the session notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor
+whose window runs no task), those there read for their live section, kept as it is, the rest rendered from
+vm_session.md.j2 by jinja2 alone with `aw` the program (`PRODUCT`, the product's name as text, as controller_writes.py's
+list says it: files read on the VM later, never this run's lines) (`notes_text`), written as `session/<name>-session.md`
+(0600, its directory 0700 where new); the plan's directories (as code's own), the helpers it names (files of
+playbooks/files/, copied unchanged, 0644) and the plan's files, each written only where its bytes or its mode differ,
+into a file beside it then renamed into place; then the window, the registry's command, started to outlive the run
 (runs/children.py's `outlive`), and what the plan says of it reported. Nothing sets a trust, answers an editor's or
 Claude Code's security question, or writes a setting of an editor's.
 
 Every command run on the VM is one of `READS` or `WRITES`, by name, each a fixed script or program given its values as
 arguments (tests/unit/test_aw_code.py holds it, from what the stand-in machine was sent); every command run here is one
-of `HERE`'s, the window's aside; the handoff's are its own. The carry (G18a) is not written here.
+of `HERE`'s, the window's aside; the handoff's and the carry's are their own.
 
 **Inside `deploy`** (`window(..., in_deploy=True)`, which card G10 composes into the chain) every failure of the window
 is said with the `code` line that opens it later - for a VM found stopped, the deploy that starts it - and stops
@@ -76,7 +77,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
-from . import aliases, controller_writes, fleet, handoff, report, routes
+from . import aliases, carry, claims, controller_writes, fleet, handoff, report, routes
 from .configure import home_of
 
 if TYPE_CHECKING:
@@ -234,12 +235,14 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
-    key ("" for the editor setting's) and --session's ID ("" without)."""
+    key ("" for the editor setting's), --session's ID ("" without), --take-over and the settings --set gave."""
 
     name: str
     project: str = ""
     editor: str = ""
     session: str = ""
+    take_over: bool = False
+    given: tuple[str, ...] = ()
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:
@@ -265,9 +268,12 @@ def editor_of(asked: Asked, settings: Mapping[str, object]) -> str:
 
 
 def before(asked: Asked, settings: Mapping[str, object]) -> str:
-    """What is refused before anything is read: the editor (editor_of) and the managed SSH file switched off. The
-    editor's key."""
+    """What is refused before anything is read: the editor (editor_of), the managed SSH file switched off and a setting
+    to carry that is never carried (carry.refused). The editor's key."""
     key = editor_of(asked, settings)
+    never = carry.refused(settings)
+    if never:
+        raise Failed(never)
     if settings.get("claude_ssh_config") is False:
         raise Failed(
             "claude_ssh_config is false, so this project keeps no SSH alias for the VM and has nothing to hand"
@@ -373,12 +379,31 @@ class Opening:
         self.reached: runner.Target | None = None
         self.project = asked.project
         self.handoff = handoff.Handoff(self, asked.session)
+        self.carry = carry.Carry(self)
 
     # ------------------------------------------------------------ what is said ----
 
     @property
     def editor_name(self) -> str:
         return str(self.editor["name"])
+
+    async def _stand_back(self, target: fleet.Target) -> None:
+        """Another computer's line on the VM met by machine_claims' rule (claims.stand_back): said, or Failed."""
+        import asyncio
+
+        try:
+            mine = await asyncio.to_thread(claims.this, self.ctx.job)
+        except fleet.Refused as refused:
+            raise Failed(refused.sentence) from None
+        rule, over, line = str(self.settings["machine_claims"]), self.asked.take_over, self.takes_over()
+        try:
+            met = claims.stand_back(self.asked.name, target.record, mine, rule, over, line)
+        except claims.Claimed as claimed:
+            settings = self.asked.given
+            sentence = claims.said(self.asked.name, claimed.met, rule, over, line, writes=False, settings=settings)
+            raise Failed(sentence) from None
+        if met:
+            report.say(self.ctx, self.machine, MATTER, met, "")
 
     def again(self) -> Line:
         """The code line that opens this window again: its --project, and --editor where it is not the setting's."""
@@ -388,6 +413,11 @@ class Opening:
         if self.asked.editor and self.asked.editor != str(self.settings.get("editor") or ""):
             values["editor"] = self.asked.editor
         return Line("code", values, host_flag=self.host.host_flag)
+
+    def takes_over(self) -> Line:
+        """The run's own line with --take-over: what machine_claims: refuse offers (claims.again)."""
+        asked = {"project": self.asked.project, "editor": self.asked.editor, "session": self.asked.session}
+        return claims.again("code", asked, self.host.host_flag, name=self.asked.name)
 
     def start(self) -> Line:
         return Line("deploy", {"names": [self.asked.name], "only": "provision", "start": True},
@@ -528,6 +558,7 @@ class Opening:
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
+        await self._stand_back(target)
         if not target.running:
             raise Failed(
                 said(
@@ -568,7 +599,7 @@ class Opening:
         alias = aliases.Alias(target.name, target.address, target.user, target.identity)
         where = aliases.hostname(alias, rules)
         home = ""
-        if not str(self.settings.get("vm_projects_dir") or "") or self.handoff.on:
+        if not str(self.settings.get("vm_projects_dir") or "") or self.handoff.on or self.carry.on:
             done = await self.read("home", [target.user], where)
             if done.status != 0:
                 raise self.ssh_failed(done, where)
@@ -577,15 +608,20 @@ class Opening:
         return route, rules, alias, where, home
 
     async def read_sessions(self, home: str) -> None:
-        """The handoff's reads, refused where it refuses: with --session, its checkout becomes the folder."""
+        """The handoff's reads, refused where it refuses: with --session, its checkout becomes the folder. Then the
+        carry's."""
         self.step("read-sessions")
-        if self.handoff.on:
+        if self.handoff.on or self.carry.on:
             terminal = self.settings.get("editor_claude_terminal") is not False
             root = sessions.projects_dir(self.settings.get("vm_projects_dir"), home)
             files_dir = sessions.just_code_dir(root, self.settings.get("editor_files_dir") or "")
             try:
-                cap = self.handoff.before(terminal, bool(self.editor.get("window_tasks")))
-                self.project = await self.handoff.read(home, root, files_dir, self.asked.project, cap) or self.project
+                if self.handoff.on:
+                    cap = self.handoff.before(terminal, bool(self.editor.get("window_tasks")))
+                    found = await self.handoff.read(home, root, files_dir, self.asked.project, cap)
+                    self.project = found or self.project
+                if self.carry.on:
+                    await self.carry.read(home, root, files_dir)
             except handoff.Stopped as stopped:
                 raise Failed(stopped.sentence, refused=stopped.refused) from None
         self.step("read-sessions", "done")
@@ -609,7 +645,8 @@ class Opening:
         notes_on = self.settings.get("editor_session_notes") is not False
         notes = (terminal or not self.editor.get("window_tasks")) and notes_on
         writes = (terminal and claude == "started") or task_written or notes or bool(self.handoff.plan.get("sessions"))
-        sessions_on = self.handoff.on
+        writes = writes or self.carry.writes
+        sessions_on = self.handoff.on or self.carry.on
         if not _plain_absolute(root):
             raise Failed(
                 f'vm_projects_dir is a path on the VM, and must be one plain absolute one, not "{plain_text(root)}":'
@@ -868,15 +905,17 @@ class Opening:
             await asyncio.sleep(0.05)
         if process.returncode not in (None, 0):
             raise Failed(f"`{launch[0]}` ended with exit {process.returncode}, so no window opened.", refused=False)
-        text = " ".join(each for each in (*plan["report"], self.handoff.said(), *plan["report_end"]) if each).strip()
+        parts = (*plan["report"], self.handoff.said(), self.carry.said(), *plan["report_end"])
+        text = " ".join(each for each in parts if each).strip()
         report.say(self.ctx, self.machine, MATTER, text, "")
         self.step("window", "done")
 
     async def copy_sessions(self) -> None:
-        """The handoff's writes: the copies, and with --session the checkout's fast-forward."""
+        """The handoff's writes: the copies, and with --session the checkout's fast-forward. Then the carry's."""
         self.step("copy-sessions")
         try:
             await self.handoff.write(lambda text: report.say(self.ctx, self.machine, MATTER, text, ""))
+            await self.carry.write()
         except handoff.Stopped as stopped:
             raise Failed(stopped.sentence, refused=stopped.refused) from None
         self.step("copy-sessions", "done")
@@ -1038,9 +1077,10 @@ def run(given: Any, **values: object) -> int:
     run, under the VM's lock. The exit status: 0 once the window opened, 1 for a
     refusal before anything was written, 2 for a failure after, 130 for a run a person cancelled."""
     environ = dict(os.environ)
-    asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
-                  str(values.get("session") or ""))  # fmt: skip
     words = tuple(str(word) for word in getattr(given, "set", ()) or ())
+    asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
+                  str(values.get("session") or ""), values.get("take_over") is True,
+                  claims.given({"set": list(words)}))  # fmt: skip
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)

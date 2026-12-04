@@ -45,7 +45,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import environment, searched_for
-from aw_machine import Machine, filed, machine, ssh_stand_in, target
+from aw_machine import Machine, filed, machine, ssh_stand_in, target, unbounded
 from harness import REPO, _executable
 from test_status_vms import CASES, EDITORS
 
@@ -456,7 +456,10 @@ def test_a_python3_that_does_not_run_the_bootstrap_is_refused(tmp_path, engine_g
 def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_guard, job) -> None:
     alpha = _reached(tmp_path, engine_guard)
     answer = _helper(job, alpha, "nosuch", stdin=b"\nnever said = (\n")
-    verbs = "claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, probe"
+    verbs = (
+        "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
+        " git_checkouts_info, probe"
+    )
     assert answer == remote.Answer(2, (), f'helper: no verb "nosuch": the verbs are {verbs}'), answer
 
 
@@ -531,7 +534,10 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
         as_root=True,
         password=remote.Password(lambda: Secret(RIGHT)),
     )
-    verbs = "claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, probe"
+    verbs = (
+        "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
+        " git_checkouts_info, probe"
+    )
     assert answer == remote.Answer(2, (), f'helper: no verb "canary-verb": the verbs are {verbs}'), answer
     # Two connections: sudo -n, refused for want of the password, then -S with it.
     calls = alpha.calls()
@@ -543,8 +549,11 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
     assert [word for word in words if any(canary in word for canary in canaries)] == [], words
     assert searched_for(canaries, alpha.directory) == []
     # The command line is the machine's interpreter given the bootstrap, as root by sudo in the C locale, alone.
-    assert calls[0]["argv"][-1] == runner.argv(target(alpha), remote.command("python3", "sudo"))[-1]
-    assert calls[1]["argv"][-1] == runner.argv(target(alpha), remote.command("python3", "sudo", password=True))[-1]
+    assert unbounded(calls[0]["argv"][-1]) == runner.argv(target(alpha), remote.command("python3", "sudo"))[-1]
+    assert (
+        unbounded(calls[1]["argv"][-1])
+        == runner.argv(target(alpha), remote.command("python3", "sudo", password=True))[-1]
+    )
 
 
 def test_a_secret_never_follows_the_helper_as_its_input(tmp_path, engine_guard, job) -> None:

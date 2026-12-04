@@ -35,6 +35,7 @@ from test_status import status_command, status_root
 
 from claude_vm.cli import parse, status_inputs, status_pool
 from claude_vm.fleet import overrides, paths
+from claude_vm.pve import record as block
 from claude_vm.schema.words import VERBS
 from claude_vm.status import model
 
@@ -57,6 +58,7 @@ DIFFERENT = {
     "title": "names the moment each run read at",
     "known_at": "aw's document alone has it: the run's own time, a control VM's age of what it shows",
     "unapplied": "aw's rows alone have it: an unapplied change, not known while the record keeps no digest (F28)",
+    "made_by_agent": "aw's rows alone have it: the record's mark that an agent's run made the VM (I5)",
     "tags": "the tags taken off for aw status, which reads none",
     "uptime": "grows between the two runs",
     "created_ago": "grows between the two runs",
@@ -341,17 +343,20 @@ def test_two_members_that_carry_one_uuid_are_each_refused_as_twins(made, home, t
         assert said and said[0]["level"] == "problem" and f"with VMID {other}" in said[0]["text"], report["attention"]
 
 
-def test_a_record_s_job_that_is_no_job_id_is_a_problem_line_and_never_ends_the_run(made, home, tmp_path) -> None:
-    # Anyone who may set gamma's notes may write its record's job: one that is no job's ID names no logs line.
-    recorded(made.base, (9012,), job="not-a-job")
+def test_a_record_s_job_that_is_no_job_line_is_its_record_unread_and_never_ends_the_run(made, home, tmp_path) -> None:
+    # Anyone who may set gamma's notes may write its record's job: one that is no job line (pve/record.py's JOB, card
+    # G22) is a record neither reader reads, said as the engine says it, and the VM is never changed.
+    recorded(made.base, (9012,))
+    notes = _pve(made.base, "GET", "nodes/pve/qemu/9012/config")["data"]["description"]
+    planted = notes.replace(block.END, f"job: not-a-job\n{block.END}")
+    _pve(made.base, "PUT", "nodes/pve/qemu/9012/config", description=planted)
     ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
     report = _report(ran)
-    # Never 3, a failed run: 0 or 1 by the fleet's own lines, or 2 where the one unread line is DOWN's (a node down).
-    unread = {item["vm"] for item in report["attention"] if item["level"] == "unread"}
-    assert ran.returncode == report["exit"] and (ran.returncode in (0, 1) or unread == {f"VMID {v}" for v in DOWN})
-    [item] = [item for item in report["attention"] if item["vm"] == "gamma" and "no job's ID" in item["text"]]
-    assert item["level"] == "problem" and "not-a-job" in item["text"] and not item["command"]
-    assert [vm["name"] for vm in report["vms"]] == LISTED
+    # Never 3, a failed run: 0, 1 or 2 by the fleet's own lines.
+    assert ran.returncode == report["exit"] and ran.returncode in (0, 1, 2)
+    [item] = [item for item in report["attention"] if item["vm"] == "gamma"]
+    assert item["level"] == "problem" and "job is a job's ID" in item["text"] and not item["command"]
+    assert [vm["name"] for vm in report["vms"]] == [name for name in LISTED if name != "gamma"]
 
 
 def test_a_template_that_carries_a_vm_s_uuid_makes_it_a_twin_as_the_engine_does(made, home, tmp_path) -> None:
@@ -377,6 +382,17 @@ def test_a_job_another_computer_left_on_a_vm_is_said_with_its_logs_line(made, ho
     report = _report(_aw(made, home, tmp_path, "--json", "--only", "vms"))
     [item] = [item for item in report["attention"] if item["vm"] == "gamma" and job in item["text"]]
     assert "a run on another computer left" in item["text"]
+    assert f"aw logs {job}" in item["command"] and item["level"] == "todo"
+
+
+def test_another_computer_s_run_on_a_vm_is_said_as_a_run_from_it_since_its_start(made, home, tmp_path) -> None:
+    # Card G22: the line a run of another computer leaves on gamma, its computer's ID none of this state folder's.
+    job = "0123456789abcdef"
+    line = f"{job} from laptop.local (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-29T10:00:00Z"
+    recorded(made.base, (9012,), job=line)
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "vms"))
+    [item] = [item for item in report["attention"] if item["vm"] == "gamma" and job in item["text"]]
+    assert item["text"].startswith("a run from laptop.local since 2026-11-29T10:00:00Z is changing it")
     assert f"aw logs {job}" in item["command"] and item["level"] == "todo"
 
 

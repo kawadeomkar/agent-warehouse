@@ -3,9 +3,15 @@
 waits.
 
 test_mcp_jobs.py's cases and the run cases of test_mcp_server.py, carried against a stand-in aw (STANDIN: tools/aw's
-own main, each changing verb's handler a scripted run through runs.run, host's a canned list, logs and cancel the
-program's own), driven over stdio by the SDK's own client as Claude Code drives it. What the stand-in run does is told
-by files in the test's control folder, since a run's environment is the server's allow list.
+own main, each changing verb's handler a scripted run through runs.run, host's a canned list, settings' --json read
+of agents_vm_cap the program's own with the value canned, none, unless the control folder's settings.json is taken away
+(every other settings the program's own), logs and cancel the program's own, a verb's own handler
+ending no sooner than the moment its control file slow-<verb> holds; a scripted run made no sooner than slow-start's
+moment, after it tells the runs held to go where go-at-start is there, on the host run-host names, else pve, a deploy
+keeping its names in its inputs as the engine's does), driven over stdio by the SDK's own client as Claude Code
+drives it.
+What the stand-in run does is told by files in the test's control folder, since a run's environment is the server's
+allow list.
 
 What it holds: a deploy returns its job's ID at the record's wait for the person, and job reads on from the offset it
 returned to the run's end, its outcome, each machine's and NEXT STEPS; the run's starter is this server, by an ID no
@@ -74,7 +80,7 @@ CANCEL_WITHIN = 90
 FOLLOW = re.compile(r'job\(id="([0-9a-f]{16})", since=([0-9]+)\)')
 
 STANDIN = r"""
-import asyncio, dataclasses, json, os, sys, time
+import asyncio, contextlib, dataclasses, io, json, os, sys, time
 sys.path.insert(0, @LIB@)
 from pathlib import Path
 from claude_vm import runs
@@ -142,9 +148,15 @@ def handler(verb):
             ctx.job.emit("end", IDENTITY, "provisioned", outcome="failed" if failed else "succeeded")
             return 1 if failed else 0
 
+        on = (CONTROL / "run-host").read_text().strip() if (CONTROL / "run-host").exists() else "pve"
+        if (CONTROL / "go-at-start").exists():
+            (CONTROL / "go").touch()
+        if (CONTROL / "slow-start").exists():
+            time.sleep(max(0.0, float((CONTROL / "slow-start").read_text()) - time.time()))
         draft = runs.Draft(
-            paths.jobs_dir(home), verb, f"standin {verb} {name}", "pve", [IDENTITY], {"kind": "terminal"}, True,
-            values=values, lock_machines=[("pve", each) for each in names], names={IDENTITY: name},
+            paths.jobs_dir(home), verb, f"standin {verb} {name}", on, [IDENTITY], {"kind": "terminal"}, True,
+            inputs={"names": list(names)} if verb == "deploy" else None, values=values,
+            lock_machines=[(on, each) for each in names], names={IDENTITY: name},
             logs=textlog.logs(home, run),
         )
         return runs.run(draft, body)
@@ -166,10 +178,39 @@ words.VERBS["host"] = dataclasses.replace(words.VERBS["host"], handler="standin:
 real = dispatch._load
 
 
+def settings(run, **values):
+    found = real(words.VERBS["settings"].handler)
+    if values.get("name") != "agents_vm_cap" or values.get("value") is not None or not values.get("json"):
+        return found(run, **values)
+    shown = io.StringIO()
+    with contextlib.redirect_stdout(shown):
+        done = found(run, **values)
+    said = json.loads(shown.getvalue())
+    for row in said.get("settings") or []:
+        row["value"] = json.loads((CONTROL / "settings.json").read_text())["settings"][0]["value"]
+    print(json.dumps(said))
+    return done
+
+
 def load(named):
     if named == "standin:host":
         return host
-    return handler(named.partition(":")[2]) if named.startswith("standin:") else real(named)
+    if named == words.VERBS["settings"].handler and (CONTROL / "settings.json").exists():
+        return settings
+    if named.startswith("standin:"):
+        return handler(named.partition(":")[2])
+    found = real(named)
+    slow = CONTROL / f"slow-{next((verb for verb, row in words.VERBS.items() if row.handler == named), '')}"
+    if not slow.exists():
+        return found
+
+    def slowed(*args, **values):
+        done = found(*args, **values)
+        sys.stdout.flush()
+        time.sleep(max(0.0, float(slow.read_text()) - time.time()))
+        return done
+
+    return slowed
 
 
 dispatch._load = load
@@ -235,8 +276,16 @@ class World:
 
 @pytest.fixture
 def world(home: Path, tmp_path: Path):
+    with made_world(tmp_path, home) as made:
+        yield made
+
+
+@contextlib.contextmanager
+def made_world(tmp_path: Path, home: Path, standin: str = STANDIN) -> Iterator[World]:
+    """A checkout on main, the control folder and the stand-in aw, standin's text; every run the test left ended after
+    it (test_aw_mcp_confirm.py's adds a stand-in status)."""
     fleet = paths.home(REPO)
-    paths.fleet_dir(fleet).mkdir(parents=True)
+    paths.fleet_dir(fleet).mkdir(parents=True, exist_ok=True)
     checkout = tmp_path / "checkout"
     (checkout / "lib" / "claude_vm").mkdir(parents=True)
     (checkout / "justfile").write_text("# a checkout's justfile\n")
@@ -246,6 +295,7 @@ def world(home: Path, tmp_path: Path):
         subprocess.run(["git", *args], cwd=checkout, env=env, check=True, capture_output=True)
     control = tmp_path / "control"
     (control / "runs").mkdir(parents=True)
+    (control / "settings.json").write_text(json.dumps({"settings": [{"name": "agents_vm_cap", "value": 0}]}))
     (tmp_path / "bin").mkdir()
     reached = tmp_path / "bin" / "reached"
     reached.write_text("#!/bin/sh\nexit 1\n")
@@ -259,7 +309,7 @@ def world(home: Path, tmp_path: Path):
         "@ONE_HOST@": repr(ONE_HOST),
         "@NEXT@": repr(NEXT),
     }
-    text = STANDIN
+    text = standin
     for mark, value in filled.items():
         text = text.replace(mark, value)
     program.write_text(f"#!{sys.executable} -I\n{text}")

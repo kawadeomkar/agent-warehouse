@@ -5,21 +5,24 @@ privileges.
 The cases of tests/unit/test_golden_play.py carried: a new VM with none of its key gets one built, the build VM never
 left and never carrying the label, the golden holding nothing a clone would take as its own; a second VM of the key
 clones it; a VM that exists, or is too small, gets none; a base with a larger disk keeps it; a build of the key another
-run has under way leaves the VM on the base, one of another key is left alone, and one a run cut short is deleted; a
-template step or a write that fails, or a bake that fails, deletes what the build made and says so, never raising; a
-node with no room builds none; an image option holding a secret names the option alone; goldens past the collection
-age are deleted, never the base or a VM. And the card's own: a golden and a build VM with no record of this engine's,
-older than every limit, are left with nothing but GETs sent for them; the roads of pve/ownership.py a build takes.
+run has under way leaves the VM on the base, one of another key is left alone, and one a run cut short is deleted,
+stopped first where it runs, as no other image is (card E18a); a template step or a write that fails, or a bake that
+fails, deletes what the build made and says so, never raising; a node with no room builds none; an image option
+holding a secret names the option alone; goldens past the collection age are deleted, never the base or a VM. And the
+card's own: a golden and a build VM with no record of this engine's, older than every limit, are left with nothing but
+GETs sent for them; the roads of pve/ownership.py a build takes.
 The bake itself, which reaches the build VM over SSH, is a stand-in here, as today's claude_vm_golden_image false skips
 it; experiment 64 runs it whole.
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import contextlib
 import dataclasses
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -36,12 +39,12 @@ from claude_vm.fleet.overrides import Value
 from claude_vm.guest import image
 from claude_vm.pve import ownership, pin, privileges
 from claude_vm.pve import record as block
-from claude_vm.pve.client import FILE, Locked, Proxmox, TaskFailed, TaskTimedOut, Token
+from claude_vm.pve.client import FILE, Changed, Locked, Proxmox, TaskFailed, TaskTimedOut, Token
 from claude_vm.secret import Secret
 
 EACH_WORKER = {"pki"}
-JOB = "20261128T120000-golden-run"
-ANOTHER_JOB = "20261128T115900-another-run"
+JOB = "2026112812000001"
+ANOTHER_JOB = "2026112811590002"
 NOW = "2026-11-28T12:00:00Z"
 JUST_NOW = "2026-11-28T11:59:00Z"
 LONG_AGO = "2026-11-01T00:00:00Z"
@@ -271,16 +274,103 @@ def test_a_build_vm_a_run_cut_short_left_is_deleted_and_nothing_else(lab, monkey
     assert 9201 not in lab.vms() and 9202 in lab.vms()
 
 
-def test_a_build_vm_a_run_cut_short_left_running_is_left_and_said_with_nothing_sent(lab, monkeypatch) -> None:
-    """Proxmox refuses to delete a running VM (experiment 6, power/start-then-shutdown), and aged()'s Owned stops
-    nothing: the stale build VM is left, said, and no stop or deletion is sent."""
+def _left_running(lab: Lab, vmid: int = 9201, notes: str | dict | None = None) -> None:
     left = {"kind": "build", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "0" * 64, "built": LONG_AGO}
-    lab.plant(9201, BUILD_PREFIX + "0" * 12, left, tags="agent-warehouse-build")
-    _pve(lab.base, "POST", "nodes/pve/qemu/9201/status/start")
-    before = lab.writes()
+    lab.plant(vmid, BUILD_PREFIX + str(vmid)[-1] * 12, left if notes is None else notes, tags="agent-warehouse-build")
+    _pve(lab.base, "POST", f"nodes/pve/qemu/{vmid}/status/start")
+
+
+def test_a_build_vm_a_run_cut_short_left_running_is_stopped_then_deleted(lab, monkeypatch) -> None:
+    """Proxmox refuses to delete a running VM (experiment 6, power/start-then-shutdown), as today's golden_collect
+    stops each stale build VM first: an aged() Owned of a build VM is stopped on the way to its deletion, nothing else
+    sent."""
+    _left_running(lab)
+    before = len(lab.writes())
     found = golden.leftovers(lab.host, "", at=NOW)
-    assert found.deleted == () and 9201 in lab.vms() and lab.writes() == before
-    assert any("was not deleted: it runs" in line for line in found.said), found.said
+    assert found.deleted == (9201,) and 9201 not in lab.vms(), found.said
+    sent = lab.writes()[before:]
+    assert [method for method, _ in sent] == ["POST", "DELETE"] and sent[0][1].endswith("/9201/status/stop"), sent
+
+
+def test_a_stale_build_vm_whose_stop_changed_its_configuration_is_aged_again_and_deleted(lab, monkeypatch) -> None:
+    """A stop applies a VM's pending changes, so the digest its age was judged on is gone: aged() again from a read
+    after the stop, it is deleted, where the first Owned would be refused as changed."""
+    sent = Proxmox.stop
+
+    def stopping(self: Proxmox, vm: fleet.Owned) -> object:
+        task = sent(self, vm)
+        _pve(lab.base, "PUT", f"nodes/pve/qemu/{vm.vmid}/config", cores=3)
+        return task
+
+    _left_running(lab)
+    monkeypatch.setattr(Proxmox, "stop", stopping)
+    found = golden.leftovers(lab.host, "", at=NOW)
+    assert found.deleted == (9201,) and 9201 not in lab.vms(), found.said
+
+
+def test_a_stale_build_vm_whose_record_changed_once_stopped_is_left_and_said(lab, monkeypatch) -> None:
+    """Judged again whole after its stop: a build VM whose record is no longer the one its age was judged by (a run
+    that took it up since) is not deleted, and the run says so."""
+    sent = Proxmox.stop
+
+    def taken(self: Proxmox, vm: fleet.Owned) -> object:
+        task = sent(self, vm)
+        uuid = lab.config(vm.vmid)["smbios1"].removeprefix("uuid=")
+        fresh = {"kind": "build", "uuid": uuid, "job": JOB, "key": "0" * 64, "built": NOW}
+        _pve(lab.base, "PUT", f"nodes/pve/qemu/{vm.vmid}/config", description=block.render("", fresh))
+        return task
+
+    _left_running(lab)
+    monkeypatch.setattr(Proxmox, "stop", taken)
+    found = golden.leftovers(lab.host, "", at=NOW)
+    assert found.deleted == () and 9201 in lab.vms()
+    assert any("was not deleted: it changed, or left the pool, once stopped" in line for line in found.said), found.said
+
+
+def test_a_stale_build_vm_renamed_once_stopped_is_left_and_said(lab, monkeypatch) -> None:
+    """The name build_leftovers chose it by is judged again after its stop, as its record is: a person who renamed it
+    while it stopped, to keep it, keeps it, and the run says so."""
+    sent = Proxmox.stop
+
+    def renamed(self: Proxmox, vm: fleet.Owned) -> object:
+        task = sent(self, vm)
+        _pve(lab.base, "PUT", f"nodes/pve/qemu/{vm.vmid}/config", name="keep-me")
+        return task
+
+    _left_running(lab)
+    monkeypatch.setattr(Proxmox, "stop", renamed)
+    found = golden.leftovers(lab.host, "", at=NOW)
+    assert found.deleted == () and 9201 in lab.vms()
+    assert any("was not deleted: it changed, or left the pool, once stopped" in line for line in found.said), found.said
+
+
+def test_a_build_past_its_bound_gives_itself_up_before_another_run_would_take_it_for_left_over(
+    lab, monkeypatch
+) -> None:
+    """A build VM older than FRESH is another run's to take for left over, stopped and deleted, so a build is bounded
+    to BAKING seconds from its record's stamp, its stop's bound beside it within FRESH: past it the build gives itself
+    up, deletes its build VM and says so, and none older than FRESH is a live one."""
+    assert golden.BAKING + golden.STOPPING < golden.FRESH
+
+    async def slow():
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(golden, "BAKING", 1.0)
+    built = _build(lab, monkeypatch, _select(lab), bake=slow)
+    assert built.made is None and any("was not made a template within" in line for line in built.said), built.said
+    assert any(line.endswith("is deleted.") for line in built.said), built.said
+    assert not lab.named(PREFIX, BUILD_PREFIX)
+
+
+def test_a_running_vm_that_is_no_build_vm_of_this_engine_s_is_never_stopped(lab, monkeypatch) -> None:
+    """Only an aged() Owned of a build VM is stopped: a running VM named for a build whose record is a fleet VM's,
+    today's build record or none, past every age, is left with nothing but GETs sent for it."""
+    _left_running(lab, 9211, {"kind": "vm", "uuid": "{uuid}", "stage": "finished", "job": ANOTHER_JOB})
+    _left_running(lab, 9212, proxmox.build_record({"key": DIGEST, "started": "2020-01-01T00:00:00Z"}))
+    _left_running(lab, 9213, "")
+    found = golden.leftovers(lab.host, "", at=NOW)
+    assert found == golden.Collected() and lab.writes() == []
+    assert all(lab.vms()[vmid]["status"] == "running" for vmid in (9211, 9212, 9213))
 
 
 def test_a_build_of_another_key_another_run_has_under_way_is_left_alone(lab, monkeypatch) -> None:
@@ -429,9 +519,9 @@ def test_a_golden_already_gone_when_it_is_deleted_fails_nothing(lab, monkeypatch
     lab.plant(9300, PREFIX + "e" * 12, old, template=True)
     deleting = golden._delete
 
-    def gone_first(host, owned, running):
+    def gone_first(host, owned, running, again=None):
         _pve(lab.base, "DELETE", f"nodes/pve/qemu/{owned.vmid}")
-        deleting(host, owned, running)
+        deleting(host, owned, running, again)
 
     monkeypatch.setattr(golden, "_delete", gone_first)
     found = golden.collect(lab.host, at=NOW)
@@ -530,27 +620,43 @@ def test_a_person_s_vm_at_the_lost_clone_s_vmid_is_never_deleted(lab, monkeypatc
     assert any("(VMID 9001) was not deleted" in line for line in built.said), built.said
 
 
-def test_an_aged_owned_is_deleted_and_never_written_and_a_built_one_never_writes_a_fleet_s_record(lab) -> None:
-    """aged()'s Owned is taken by the client's delete alone, so no old golden is changed through it; built()'s by
-    engine/record.py's image alone, never its write or its label, so no build VM is made a VM of the fleet's."""
+def _writes(client: Proxmox, owned: fleet.Owned) -> tuple[Callable[[], object], ...]:
+    return (
+        lambda: client.write_config(owned, {"cores": 7}),
+        lambda: client.edit_config(owned, lambda _: {"cores": 7}),
+        lambda: client.resize(owned, "scsi0", "+1G"),
+        lambda: client.start(owned),
+        lambda: client.shutdown(owned),
+        lambda: engine_record.write(client, owned, lambda found: found),
+        lambda: engine_record.label(client, owned, "agent-warehouse"),
+    )
+
+
+def test_an_aged_owned_is_deleted_or_a_build_vm_s_stopped_and_a_built_one_never_writes_a_fleet_s_record(lab) -> None:
+    """aged()'s Owned is taken by the client's delete, and by its stop where it is no template, a build VM a run left,
+    whose stop holds the digest its age was judged on as the deletion does: no old golden is stopped or changed through
+    it, and no build VM written. built()'s by engine/record.py's image alone, never its write or its label, so no build
+    VM is made a VM of the fleet's."""
     old = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": "e" * 64, "built": LONG_AGO, "build": "1"}
     lab.plant(9300, PREFIX + "e" * 12, old, template=True)
+    _left_running(lab)
     client = lab.host.client
-    aged = fleet.aged(next(each for each in fleet.members(lab.host) if each.vmid == 9300))
+    members = {each.vmid: each for each in fleet.members(lab.host)}
+    aged, stale = fleet.aged(members[9300]), fleet.aged(members[9201])
     before = lab.writes()
-    for write in (
-        lambda: client.write_config(aged, {"cores": 7}),
-        lambda: client.edit_config(aged, lambda _: {"cores": 7}),
-        lambda: client.resize(aged, "scsi0", "+1G"),
-        lambda: client.start(aged),
-        lambda: client.shutdown(aged),
-        lambda: client.stop(aged),
-        lambda: engine_record.write(client, aged, lambda found: found),
-        lambda: engine_record.label(client, aged, "agent-warehouse"),
-    ):
+    for write in (*_writes(client, aged), *_writes(client, stale)):
         with pytest.raises(TypeError):
             write()
-    assert lab.writes() == before
+    with pytest.raises(TypeError, match="stopped first only where it is a build VM"):
+        client.stop(aged)
+    assert aged.template and not stale.template and lab.writes() == before
+    _pve(lab.base, "PUT", "nodes/pve/qemu/9201/config", cores=5)
+    with pytest.raises(Changed, match="stop takes no digest"):
+        client.stop(stale)
+    assert lab.writes() == before and lab.vms()[9201]["status"] == "running"
+    stale = fleet.aged(next(each for each in fleet.members(lab.host) if each.vmid == 9201))
+    client.follow(client.stop(stale))
+    assert lab.vms()[9201]["status"] == "stopped"
     clone = client.clone(
         "pve", 9000, 9401, BUILD_PREFIX + "b" * 12, ENGINE_POOL, description=ownership.build_notes(JOB)
     )
@@ -584,8 +690,8 @@ def test_each_deletion_of_an_old_golden_reads_the_pool_again(lab, monkeypatch) -
     lab.plant(9301, PREFIX + "f" * 12, {**old, "key": "f" * 64}, template=True)
     deleting = golden._delete
 
-    def then_leaves(host, owned, running):
-        deleting(host, owned, running)
+    def then_leaves(host, owned, running, again=None):
+        deleting(host, owned, running, again)
         _pve(lab.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9301", delete=1)
 
     monkeypatch.setattr(golden, "_delete", then_leaves)
@@ -701,3 +807,32 @@ def test_nothing_of_engine_but_golden_py_builds_or_collects_one_yet() -> None:
         and any(f"golden.{name}(" in path.read_text() for name in ("build", "collect", "leftovers"))
     ]
     assert calling == []
+
+
+def test_an_aged_owned_is_stopped_only_on_the_way_to_its_deletion() -> None:
+    """aged() is reached from engine/fleet.py, which passes it through, and golden.py alone, whose one stop is
+    _delete's, which deletes after it, in whichever form a client's method is reached (called, or handed to
+    _Building.call): no other road stops an image its age judged. And no sentence golden.py fails with names a module
+    (review 150's 5)."""
+    lib = REPO / "lib" / "claude_vm"
+
+    def named(tree: ast.AST, name: str) -> bool:
+        return any(
+            getattr(node, "attr", getattr(node, "id", None)) == name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute | ast.Name)
+        )
+
+    trees = {str(path.relative_to(lib)): ast.parse(path.read_text()) for path in sorted(lib.rglob("*.py"))}
+    assert [name for name, tree in trees.items() if named(tree, "aged")] == ["engine/fleet.py", "engine/golden.py"]
+    kinds = (ast.FunctionDef, ast.AsyncFunctionDef)
+    functions = [each for each in ast.walk(trees["engine/golden.py"]) if isinstance(each, kinds)]
+    stopping = [function.name for function in functions if named(function, "stop")]
+    assert stopping == ["_delete"] and named(next(f for f in functions if f.name == "_delete"), "delete")
+    failing = [
+        node
+        for node in ast.walk(trees["engine/golden.py"])
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Failed"
+    ]
+    said = [each.value for node in failing for each in ast.walk(node) if isinstance(each, ast.Constant)]
+    assert failing and [each for each in said if ".py" in str(each)] == []

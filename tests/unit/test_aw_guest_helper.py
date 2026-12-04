@@ -43,7 +43,7 @@ from pathlib import Path
 
 import pytest
 import tomllib
-from aw_machine import filed, machine, ssh_stand_in, target
+from aw_machine import filed, machine, ssh_stand_in, target, unbounded
 from harness import REPO
 from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
@@ -91,7 +91,10 @@ STARTERS = (
 # network. On a lane: docker pull python:3.10-slim.
 FLOOR = (3, 10)
 IMAGE = "python:3.10-slim"
-VERBS_SAID = "the verbs are claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, probe"
+VERBS_SAID = (
+    "the verbs are claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones,"
+    " export, git_checkouts_info, probe"
+)
 # ruff's rules that would write the helper's folder past FLOOR, which lib/**'s py313 would otherwise apply there.
 PAST_THE_FLOOR = {"UP017", "B905"}
 
@@ -596,7 +599,8 @@ def test_the_script_sent_through_the_runner_prints_today_s_document(tmp_path, en
     assert document["user"]["claude"]["login"] is True and document["user"]["github"]["kind"] == "pat", document
     # The verb and what it was asked travel inside the script: the line ssh was given holds the bootstrap alone.
     first = alpha.calls()[0]
-    assert first["argv"] == runner.argv(target(alpha), bundle.command(python))[1:]
+    given = runner.argv(target(alpha), bundle.command(python))[1:]
+    assert [*first["argv"][:-1], unbounded(first["argv"][-1])] == given
     assert not [word for word in first["argv"] if "probe" in word or str(alpha.system) in word], first["argv"]
 
 

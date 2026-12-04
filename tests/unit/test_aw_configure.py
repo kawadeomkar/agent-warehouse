@@ -37,6 +37,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import tempfile
 import threading
@@ -52,11 +53,13 @@ from fleet_fixture import ROUTE
 from harness import REPO, _pve
 from live_kit import ESCAPES
 from pki import proxmox_pki
+from test_aw_claims import _theirs
 from test_aw_create import FIRST, SECOND, Made, _making, _ok, _open
 from test_aw_create import _ends as _job_ends
 from test_aw_routes import _set
 
-from claude_vm.engine import configure, deploy, fleet, routes
+from claude_vm.cli import parse
+from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.guest import layer1, system
@@ -409,7 +412,9 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert (done.home, done.workspace) == (str(machine.home), f"{machine.home}/projects")
     # Every part ran, so the stage is finished, in one write, its digest still empty; no line says a part was not run.
     assert not [line for line in _reports(heard) if "were not run" in line], _reports(heard)
-    assert len(made.writes(sent)) == 1 and made.record(vmid).stage == "finished" and made.record(vmid).converged == ""
+    # Between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
+    assert len(made.writes(sent)) == 3 and made.record(vmid).stage == "finished" and made.record(vmid).converged == ""
+    assert made.record(vmid).job == ""
     # Every connection to it by its identity, its key checked strictly in the product's file, with the person's own
     # options.
     words = [call["argv"] for call in machine.calls()[calls:] if call["outcome"] == "ran"]
@@ -479,6 +484,44 @@ def test_tags_common_runs_that_part_alone_and_tags_with_no_names_finds_every_vm(
     assert not (echo.home / TOUCHED.format(part="common")).exists()
 
 
+def _plan_of(words: list[str]) -> configure.Plan:
+    """The configure plan deploy's handler makes of words typed after aw, as the one check reads them."""
+    values = parse.read(words).values
+    values = {**values, "set": list(values.get("set") or ())}
+    plan = configure.Plan.read(
+        values.get("tags"), values.get("start"), values.get("remove_key"), values.get("take_over")
+    )
+    return dataclasses.replace(plan, asked=values)
+
+
+def test_a_configure_stood_back_under_refuse_prints_its_own_tags_and_its_line_takes_it_over(
+    made, job, heard, swapped, tmp_path, monkeypatch
+) -> None:
+    """Card G22 (review 147, finding 5): under machine_claims: refuse, a configure of --tags common that meets another
+    computer's line fails with nothing run, and the line it prints is its own, --tags and all, with --take-over: run,
+    it runs common alone and clears the line."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    _theirs(made, tmp_path)
+    given = configure.Configuring.values
+    monkeypatch.setattr(
+        configure.Configuring, "values", property(lambda self: {**given.fget(self), "machine_claims": claims.REFUSE})
+    )
+    asked = ["deploy", "delta", "--only", "configure", "--tags", "common", "--set", "proxmox_vm_force_update=true"]
+    [done] = _configured(("delta",), _plan_of(asked), job)
+    [(_, why, outcome)] = _ends(heard)
+    assert done.outcome == "failed" and outcome == "failed" and "so this run stands back" in why, why
+    assert why.endswith("; give it its --set values again: proxmox_vm_force_update") and "=true" not in why, why
+    assert not [part for part in system.PARTS if (machine.home / TOUCHED.format(part=part)).exists()]
+    [printed] = re.findall(r"left the line behind, (aw deploy \S.*?) takes it over", why)
+    words = shlex.split(printed)[1:]
+    assert words == ["deploy", "delta", "--only", "configure", "--tags", "common", "--take-over"], words
+    heard.clear()
+    [done] = _configured(("delta",), _plan_of(words), job)
+    assert done.outcome == "succeeded" and made.record(vmid).job == ""
+    assert [part for part in system.PARTS if (machine.home / TOUCHED.format(part=part)).exists()] == ["common"]
+
+
 def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_engine_s_lines(
     made, job, heard, swapped
 ) -> None:
@@ -501,7 +544,8 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert outcome == "failed" and why == 'delta: the task "Check the disk" failed: delta: the disk is full', why
     assert machine.identity not in why
     assert _fed(heard).outcomes[machine.identity].outcome == "failed"
-    assert made.writes(sent) == []
+    # The run's line on it and its clearing alone (card G22: tests/unit/test_aw_claims.py).
+    assert len(made.writes(sent)) == 2 and made.record(vmid).job == "" and made.record(vmid).stage != "finished"
     # cloud-init's failure, in this engine's lines: no just, no ANSIBLE_ARGS.
     heard.clear()
     swapped.write(
@@ -563,7 +607,8 @@ def test_a_stopped_vm_is_started_first_where_the_plan_says(made, job, heard, swa
     [done] = _configured(("delta",), configure.Plan.read(None, True), job)
     assert done.outcome == "succeeded" and made.status(vmid) == "running"
     written = [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)]
-    assert written == [["status", "start"], [str(vmid), "config"]]
+    # The start, after the run's line on it, and the record written, then cleared (card G22).
+    assert written == [[str(vmid), "config"], ["status", "start"], [str(vmid), "config"], [str(vmid), "config"]]
 
 
 def test_a_stop_during_the_agent_s_wait_of_a_vm_it_starts_ends_that_vm_stopped(made, job, heard, swapped) -> None:

@@ -9,13 +9,12 @@ from __future__ import annotations
 import ast
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from harness import pytest_command
 
 REPO = Path(__file__).resolve().parents[2]
-PYTEST = Path(sys.executable).with_name("pytest")
 
 
 # Made once for the module: its tests read the three shards of 3, each a collection of the whole suite. Every test
@@ -24,14 +23,13 @@ _COLLECTED: dict[tuple[str, ...], list[str]] = {}
 
 
 def _collected(tmp_path: Path, *args: str) -> list[str]:
-    """The node IDs a run of tests/unit with args would run, collected once, the first time with a temporary folder in
+    """The node IDs a run of tests/unit with args would run, collected once, the first time by a pytest started in
     tmp_path, the test's own."""
     if args not in _COLLECTED:
         # Nothing of this run's own pytest, an xdist worker's included.
         env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
         result = subprocess.run(
-            [str(PYTEST), "-p", "no:cacheprovider", "-o", "addopts=", "--basetemp", str(tmp_path / "basetemp")]
-            + ["--collect-only", "-q", "tests/unit", *args],
+            pytest_command(tmp_path, "-o", "addopts=", "--collect-only", "-q", "tests/unit", *args),
             cwd=REPO,
             env=env,
             capture_output=True,

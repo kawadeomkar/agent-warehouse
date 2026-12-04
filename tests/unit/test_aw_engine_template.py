@@ -1689,7 +1689,7 @@ def test_a_run_with_no_terminal_and_no_root_ssh_refuses_before_anything_is_creat
     # Nothing was created: the fake saw no write, and root SSH was asked once, in batch mode, to run nothing.
     assert deploying.writes() == [] and deploying.sent()
     asked = deploying.asked()
-    assert len(asked) == 1 and asked[0][-1] == "true" and "BatchMode=yes" in asked[0], asked
+    assert len(asked) == 1 and asked[0][-1] == "timeout 30 true" and "BatchMode=yes" in asked[0], asked
     # NEXT STEPS' line is the command the sentence ends with, the printer's whole line (G6, review 77), and the run
     # held the fleet's lock alone, exclusively: it names no machine.
     record = deploying.record()

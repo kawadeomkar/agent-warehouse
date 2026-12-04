@@ -74,6 +74,8 @@ DISPATCHER = "helper"
 # the probe's script, which `just status`'s rule holds to reads, carries no writer.
 OWN = {"clones": ("clones.py", "clones"), "export": ("export.py", "export")}
 MODULES = {
+    "claude_config_info": ("agent_warehouse",),
+    "claude_config_carry": ("agent_warehouse",),
     "claude_sessions_info": ("agent_warehouse",),
     "claude_sessions_copy": ("agent_warehouse",),
     "git_checkouts_info": ("agent_warehouse", "git_checkouts"),

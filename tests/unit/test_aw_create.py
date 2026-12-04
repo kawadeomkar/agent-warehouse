@@ -335,7 +335,6 @@ def test_a_size_is_read_by_one_reader_into_its_capital_form(home) -> None:
     [
         ({"names": ["delta"]}, "G10", "aw deploy --only provision"),
         ({"check": True}, "G20", "aw deploy --check"),
-        ({"only": "provision", "take_over": True}, "L25", "deploy's --take-over"),
     ],
 )
 def test_each_stage_and_option_not_built_yet_is_refused_naming_its_card(values, card, shown) -> None:
@@ -542,6 +541,7 @@ def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(ma
         time.sleep(0.2)
     record = job.read()
     assert record["starter"] == {"kind": "mcp", "server": server}, record
+    assert record["inputs"] == {"names": ["delta"]}, record
     assert record.get("outcome") == "succeeded", (record, Path(record["log"]).read_text()[-3000:])
     assert made.record(FIRST).made_by_agent is True
 
@@ -563,7 +563,8 @@ def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(mad
             None,
             False,
         )
-        assert len(found.job) == 16
+        # The run's line on it, cleared at its end (card G22: tests/unit/test_aw_claims.py).
+        assert found.job == ""
         # Its label, and today's settings: the cloud-init user, this computer's key, DHCP, the start at boot, the
         # agent, the settings' cores and memory; the disk grown to vm_disk_size; no password, which the vault lacks.
         assert "agent-warehouse" in proxmox.proxmox_tags(config.get("tags", ""))
@@ -669,7 +670,8 @@ def test_a_clone_whose_answer_was_lost_is_sent_once_under_either_scope(request, 
                 emit=lambda *_, **__: None,
                 shield=_open,
             )
-            making = create.Making(ctx, host, None, create.Plan(), source, "delta", "stand-in")
+            mine = block.Claim(JOB)
+            making = create.Making(ctx, host, None, create.Plan(), source, "delta", "stand-in", mine=mine)
             if fixture == "made":
                 ending.start()
             with pytest.raises(create.Failed) as failed:
@@ -998,7 +1000,9 @@ def test_a_stopped_vm_is_left_stopped_unless_start_is_given(made) -> None:
     sent = len(made.sent())
     _ok(made.deploy("delta", "--start"))
     assert made.status(FIRST) == "running"
-    assert [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)] == [["status", "start"]]
+    # The start, between the run's line written on the VM and cleared (card G22: tests/unit/test_aw_claims.py).
+    written = [entry["path"].rsplit("/", 2)[-2:] for entry in made.writes(sent)]
+    assert written == [[f"{FIRST}", "config"], ["status", "start"], [f"{FIRST}", "config"]], written
 
 
 def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_repair(made) -> None:

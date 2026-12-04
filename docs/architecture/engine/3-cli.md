@@ -170,6 +170,39 @@ nothing but what the child writes (the environment and the checkout's hook) and 
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
 
+**A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
+under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.
+`verify(job, tree, tag, signers, env)` checks one: the tag, held first to the `release` pattern, is read as
+`refs/tags/<tag>`, so that no branch or other ref of that name stands in for it. git chooses the verifier from the
+signature's armour, never from `gpg.format`, which it reads only when signing: an SSH block goes to `gpg.ssh.program`
+with the allowed-signers file, an OpenPGP block to `gpg.openpgp.program` or `gpg.program`, an X.509 block to
+`gpg.x509.program`, each of which the person's `~/.gitconfig`, an include or the tree's configuration may name, and
+the signers file plays no part in the last two. So every git the check runs is given, with `-c`, which wins over every
+file: `gpg.ssh.allowedSignersFile` the signers file, `gpg.ssh.program` `ssh-keygen` (which git runs as
+`ssh-keygen -Y verify` under git's namespace, `git`), and `gpg.program`, `gpg.openpgp.program` and `gpg.x509.program`
+`/usr/bin/false`, which reads nothing and passes nothing. And before git is asked to verify, `git cat-file tag` reads
+the tag's object, and a tag whose signature block (the last armoured block, as git finds it) does not open with
+`-----BEGIN SSH SIGNATURE-----` is refused in a sentence of its own, an unsigned tag among them. Then `git verify-tag
+-v` checks it in the tree. Each child is the run's (`runs/children.py`, in a group of its own, on `/dev/null`), within
+`SECONDS`, past which its group is killed; each is handed the run's environment without any `GIT_` variable, so that no
+`GIT_DIR` points it at another repository and no `GIT_CONFIG_PARAMETERS` undoes its settings, and with `PATH` cut to
+its absolute entries (`os.defpath` where none is left): a child runs in the tree, where an empty or relative entry
+(a leading `:`, `bin`) would find the tree's own `git`, or git the tree's own `ssh-keygen`, and the pins name a program,
+not its file. The check still trusts the tree's own `.git/config` beyond the pins: one that makes the tree a partial
+clone has `git cat-file` fetch a missing object through a command of the config's choosing. What holds is that the
+person's own git wrote that file, never the release: in both of H14's trees, the clone `install` makes of a release's
+tag and the checkout the person cloned for a first install's `--from .`. It returns nothing where
+git passes the tag and the tag's own object names it `<tag>`, and otherwise one refusing sentence, git's own words and
+every value it names (the tree's and the signers file's paths, the name the tag's object gives) through
+`text.one_line`: a lightweight tag, an unsigned one, a key the file does not name, a line whose `namespaces` leaves out
+`git`, one whose `valid-after` is still to come or whose `valid-before` has passed. git checks those two dates at the
+tag's own date, which its signer writes, so a key is retired by taking its line out of the signers file a later
+release carries, never by `valid-before` alone. A signed tag under another tag's name (an older release offered as a
+newer one) is refused by its object's name. The tracked `release_signers` at the checkout's top is the file a release
+is checked against, one allowed-signers line a key, each allowing `git`; it holds no key line until the owner's is
+entered (H14). `tests/unit/test_aw_release_signature.py` holds it, with Ed25519 keys and repositories the test makes,
+the system's own `git` and `ssh-keygen`, and a stand-in verifier that calls any OpenPGP or X.509 signature good.
+
 `tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that
 none says a value or has a usage block, a negative number by 3.13's rule and `argparse`'s two exceptions each held to
 its pattern, `--detach`, `default_vm`, `RunWords`, in `run_words` and in the program, the
@@ -250,9 +283,12 @@ members, never a tag: each one's configuration is read before a VM is drawn and 
 part; a member on a node that is down cannot be read, so it is never judged and never a VM of the report, only one
 "unread" line; a member the rule refuses is a line of its own (one with no record says it is not this fleet's, never
 changed, and gives the `destroy` line that deletes it under `destroy_allow_unrecorded`), and one whose configuration the
-token may not read is not read. A record's job that is no job's ID is a problem line, never a `logs` line. Its record
-gives what today's tags gave: its stage, its own repositories, whether it joined the tailnet, whether it was made with a
-size of its own; an unapplied change is shown "not known" while the record keeps no digest to compare, and the template
+token may not read is not read. A record's job that is no job's line (`pve/record.py`'s `JOB`, 16.4's `claims.py`)
+leaves the record unread, a problem line, never a `logs` line; another computer's run on a VM is said as a run from
+that computer since its start, with the `logs` line to run there. Its record gives what today's tags gave: its stage,
+its own repositories, whether it joined the tailnet, whether it was made with a size of its own, and whether an agent's
+run made it, each JSON row's `made_by_agent`; an unapplied change is shown "not known" while the record keeps no digest
+to compare, and the template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
 none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
 has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw
@@ -292,7 +328,8 @@ is a job), and in `given` those the server works out for each call (`--confirm`'
 (an empty one is the server's fault, `TypeError`, since `--confirm=` with no names would reach the default VM), the only
 words before the verb, since `aw` reads its settings from the fleet's files. A call is refused with `Refused`, before any
 child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set`,
-`-v`, `--take-over`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
+`-v`, `--take-over`, `logs --follow`, which would wait until the job ends, and the rest), before `given` is looked at,
+so a `destroy` call that names `confirm` hears the table's sentence; a verb's word that starts with
 `-`, which `aw` would read as an option, while an option's value that does is written `--long=value`, one word; then
 what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings
 tools give, so neither opens an editor on the person's screen), so that the printer's words that the program is at fault are never
@@ -364,5 +401,50 @@ that follows it on. Before any child starts, the refusals of today's server hold
 guard (`main` with no tracked change, unless `aw mcp --any-branch`; none for a release, a clone of its tag, told by
 its `release.json` as `fleet/paths.py`'s `kind` tells it, 16.4), a change to what the server runs, `deploy`'s names
 and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
-`init`'s human gate. `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
+`init`'s human gate. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
+default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
+call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts, one by one,
+the rows whose `made_by_agent` is true (two names that differ only in case are two VMs, as the engine finds and makes a
+VM by its exact name): the mark the create writes in the VM's record from a job whose starter is a server's. The mark
+lands only after the clone, so the count also takes, from the state folder's records, each name the running deploys
+agents started on that host were asked for (the record's `inputs`, which `engine/deploy.py` writes before the run says
+its job) or are making (`making`) that no row has exactly, each once and none folded to lower case (`under_way`): one
+run asked for `Eta` and `eta` makes both under one lock, and a second run's `eta` beside a first's `Eta`, counted too,
+is one its lock would refuse anyway. The records are read before the VMs, so that a run that marks its VM and ends
+between the two reads is counted in one of them; and one lock of the server process's is held from the cap's reads until
+the run has said its job, so that calls to that server made at once, or one after another while a run goes on, each see
+the runs before them. The names are taken as the run takes them (`cli/habits.py`'s `names`: a word split at its commas,
+`_` read as `-`, each once), and each one no row and no run under way has exactly is one the run would create; where the
+count and those pass the cap the call is refused with the count, the cap and the setting's name, asking no one and
+starting nothing. The count is Proxmox's, so pruning the job folders leaves it, a VM destroyed lowers it, and one whose
+notes a person edited so that the mark is gone is a person's; it is the named host's alone, so another host that does
+not answer stops nothing, and a host whose VMs cannot be read refuses only a deploy that may create a VM there, saying
+why. A cap that is not a whole number refuses, naming the `aw settings` line that shows it. The setting is one no agent
+may change (its row's `agent` is false). Known limits: the lock is one server's, so two sessions' servers called within
+the same seconds may each read the count before either run is made, a lock in the state folder being for later; a marked
+VM on a node that is down is not read, so it is not counted until the node is back; another computer's runs under way
+are not in this state folder; and the cap guards the tools alone: an agent with a shell runs `aw deploy` as the person.
+`tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
 with each changing verb's handler a scripted run through `runs.run`.
+
+**The two gates: `destroy` and `settings_set`.** Today's two gates, over the program (`mcp/confirm.py`'s code and
+messages, `mcp/server.py`'s `client_refusal`, `answered` and `Typed`, reused as they are). `destroy`, `settings_set`,
+`init` and `install` (`GATED_TOOLS`) carry `anthropic/requiresUserInteraction`, Claude Code's own prompt, which no hook
+of the calling project answers, and run only for Claude Code 2.1.309 or later; any other client is refused, with the
+line that runs it at a terminal. `destroy` and `settings_set` then ask in a dialog, a resolved first answer (`Resolve`)
+that shows what is at stake and wants a code with the names, since a project's `Elicitation` hook can answer a dialog;
+the body that starts the change runs only with that answer in hand, and a decline, a cancel or other words change
+nothing, said with the line for a terminal. `destroy`'s dialog names the VMs, hyphenated, with what each holds (`aw
+status --json --only vms,work`) and, with more than one host, the host `aw host --json --for` says the run reaches, which
+its code holds; the body starts `aw destroy <names> --confirm=<names> --detach` against that host and follows its job
+as every run tool does. A machine another run holds is the run's own refusal, said at once (16.8): no lock is read before
+the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
+(16.9): the read's `agent` says whether an agent may ask for it, the table's column `agent`, today's `ALLOWED`, and
+nothing else, so a name outside it is refused before any dialog with the program's own sentence, which names `aw
+settings <name> --value <value>` at a terminal; a value outside the row's `values` (`claude_code_version`: a channel or
+a release) is refused, never said back. The dialog says the file the read names and the value now; the body runs `aw
+settings <name> --value <value> --json` (or `--reset`). The server keeps no list of settings of its own, and loads
+nothing of `fleet/`: the program it runs answers for the table it holds. `init` asks nothing and makes nothing on
+Proxmox (`--no-prompt`, fixed), and takes no secret or secret's file (`--token-secret-file` and `--print-commands`
+refused by the table). `tests/unit/test_aw_mcp_confirm.py` holds it, with `test_mcp_confirm.py`'s cases carried.

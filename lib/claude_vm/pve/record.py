@@ -33,15 +33,15 @@ given, and `render` refuses what it could not: a value on more than one line or 
 that is no name, a kind or a stage that is no word of the format's, a flag that is not `yes`.
 
 Every field's value is held to its form here, by both: the UUID to the form Proxmox gives a VM's (lower case,
-8-4-4-4-12), the name, the size and the job to the command line's patterns (schema/patterns.py), a template's build to a
-whole number from 1, the digests to SHA-256's hex, its image's URL to an http or https URL, its packages to Debian's
-names, a golden's or a build's key to SHA-256's hex and when it was built (a build VM's when its build began, a golden's
-when it was made) to a time in UTC (`STAMP`, today's records' form), and the VPNs to today's mark of one
-(vpn/model.py's, which a test holds VPN equal to), each list naming each of its items once. So `parse` refuses,
-Unreadable, every value engine/record.py's typed Record refuses, and status, which reads a record by `parse` alone,
-judges what the engine judges (card G28). The rules across fields - a VM's record names its stage, and every record but
-a VM's first form names its UUID (`first_form`, `NO_UUID`) - are each reader's judge's: pve/ownership.py's one check and
-pve/template.py's judge hold them, and the typed Record holds them for the engine.
+8-4-4-4-12), the name and the size to the command line's patterns (schema/patterns.py), the job to its line (`JOB`, read
+by `claim`), a template's build to a whole number from 1, the digests to SHA-256's hex, its image's URL to an http or
+https URL, its packages to Debian's names, a golden's or a build's key to SHA-256's hex and when it was built (a build
+VM's when its build began, a golden's when it was made) to a time in UTC (`STAMP`, today's records' form), and the VPNs
+to today's mark of one (vpn/model.py's, which a test holds VPN equal to), each list naming each of its items once. So
+`parse` refuses, Unreadable, every value engine/record.py's typed Record refuses, and status, which reads a record by
+`parse` alone, judges what the engine judges (card G28). The rules across fields - a VM's record names its stage, and
+every record but a VM's first form names its UUID (`first_form`, `NO_UUID`) - are each reader's judge's:
+pve/ownership.py's one check and pve/template.py's judge hold them, and the typed Record holds them for the engine.
 
 A VM's notes hold at most MOST characters, Proxmox's bound on a configuration's description, counted in characters and
 not bytes, shared with whatever a person typed there (experiment 6, on Proxmox VE 9.2.21): `render` refuses notes past
@@ -54,11 +54,12 @@ writes through these two functions. Standard library only, and of the package te
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 
-from ..schema.patterns import full
+from ..schema.patterns import PATTERNS, full
 from ..text import one_line
 
 # The format this engine writes, and every format it reads. Before the engine's first release a field added to FIELDS
@@ -127,6 +128,13 @@ URL = re.compile(r"https?://\S{1,2040}")
 # A package put into a template's image: a Debian package's name (Debian Policy, 5.6.1), lower case.
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,99}")
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+# §16.4
+COMPUTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+JOB = re.compile(
+    rf"(?P<job>{PATTERNS['job_id'].text})"
+    rf"(?: from (?P<computer>{COMPUTER.pattern}) \(computer (?P<id>[0-9a-f]{{16}})\),"
+    rf" pid (?P<pid>[1-9][0-9]{{0,9}}), since (?P<since>{STAMP.pattern}))?"
+)
 # A VPN a login of which was seen on a VM: today's mark of one, vpn/model.py's MARK, which a test holds this equal to
 # (that module is not this one's to import: status reads a record with the standard library alone).
 VPN = re.compile(r"tailscale")
@@ -164,6 +172,10 @@ class Copy(Unreadable):
         )
 
 
+JOB_FORM = (
+    "the record's job is a job's ID, with the run's computer, pid and start after it: 3f9a0c1e7b2d4a58 from laptop"
+    " (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-29T10:00:00Z"
+)
 # Why a record that names no UUID is refused, whichever reader reads it: only a VM's first form names none (first_form).
 NO_UUID = "a record names the UUID of the VM it is written for, but a VM's first form, at the stage cloning"
 
@@ -182,6 +194,46 @@ def copied(fields: Mapping[str, str | tuple[str, ...]], identity: str) -> bool:
     be told from a copy of one by this: a record of any other kind or stage that names none is refused (first_form)."""
     uuid = fields.get("uuid")
     return isinstance(uuid, str) and bool(uuid) and uuid.lower() != (identity or "").lower()
+
+
+@dataclasses.dataclass(frozen=True)
+class Claim:
+    """A record's job line (JOB): the job's ID and, for a run on the VM, its computer's name and own ID, its pid and
+    when it started; `line` is the line, `said` the run as a sentence names it."""
+
+    job: str
+    computer: str = ""
+    computer_id: str = ""
+    pid: int = 0
+    since: str = ""
+
+    def line(self) -> str:
+        if not self.computer:
+            return self.job
+        return f"{self.job} from {self.computer} (computer {self.computer_id}), pid {self.pid}, since {self.since}"
+
+    def said(self) -> str:
+        if not self.computer:
+            return f"a run of job {self.job}"
+        return f"a run from {self.computer} since {self.since}"
+
+
+def claim(value: str | tuple[str, ...] | None) -> Claim | None:
+    """The job line a record's job field holds, None where it holds none: ValueError where it is not of JOB's form."""
+    if not value:
+        return None
+    found = JOB.fullmatch(value) if isinstance(value, str) else None
+    if found is None:
+        raise ValueError(JOB_FORM)
+    if found["computer"] is None:
+        return Claim(found["job"])
+    return Claim(found["job"], found["computer"], found["id"], int(found["pid"]), found["since"])
+
+
+def job_of(value: str | tuple[str, ...] | None) -> str:
+    """The job's ID a record's job field names, "" where it names none: ValueError as claim raises it."""
+    found = claim(value)
+    return "" if found is None else found.job
 
 
 class TooLong(ValueError):
@@ -255,8 +307,8 @@ def _form(field: str, text: str) -> str:
         return "the record's built is a time in UTC, as 2026-11-09T12:00:00Z"
     if field == "image_url" and text and not URL.fullmatch(text):
         return "the record's image_url is an http or https URL"
-    if field == "job" and text and not full("text", text):
-        return "the record's job is one line of text"
+    if field == "job" and text and not JOB.fullmatch(text):
+        return JOB_FORM
     return ""
 
 

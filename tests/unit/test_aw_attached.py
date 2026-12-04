@@ -90,6 +90,19 @@ RECORDS = (
     "while True:\n"
     "    time.sleep(1)\n"
 )
+# An Ansible child that finishes its task at a SIGINT, as a playbook does: two seconds on, it writes when it ended into
+# the file it is given, with .ended added, and exits.
+FINISHES = (
+    "import os, signal, sys, time\n"
+    "def finish(signum, frame):\n"
+    "    time.sleep(2)\n"
+    "    open(sys.argv[1] + '.part', 'w').write(repr(time.time()))\n"
+    "    os.rename(sys.argv[1] + '.part', sys.argv[1] + '.ended')\n"
+    "    sys.exit(0)\n"
+    "signal.signal(signal.SIGINT, finish)\n"
+    "print('ready', flush=True)\n"
+    "time.sleep(120)\n"
+)
 PIPE, DEVNULL = asyncio.subprocess.PIPE, asyncio.subprocess.DEVNULL
 # A page's opener, meant to outlive the run: it writes its pid, its session and the job's marker it carries into the
 # file its environment names - never its command line, which the test's look for what a run left reads - then waits.
@@ -226,6 +239,80 @@ if way == "ladder-callback":
         raise RuntimeError("the ladder's own callback failed")
 
     attached._Ladder.stop = failing_stop
+if way == "imports":
+    # Every module the ladder's handler asks for, by name, and those of them not yet imported when the ladder set the
+    # handler, written to the file imported once each handler returns.
+    import builtins
+
+    import claude_vm
+
+    # Imported again by whatever asks for them first: the ladder, or its handler.
+    for name in ("route", "proc"):
+        sys.modules.pop("claude_vm." + name)
+        delattr(claude_vm, name)
+    installed, asked, inside = set(), [], [0]
+    real_signal, real_import, handled = signal.signal, builtins.__import__, attached._Ladder.signalled
+
+    def installing(signum, handler):
+        if isinstance(getattr(handler, "__self__", None), attached._Ladder) and not installed:
+            installed.update(sys.modules)
+        return real_signal(signum, handler)
+
+    def importing(name, globals=None, locals=None, fromlist=(), level=0):
+        asked.extend([name, *(f"{name}.{each}" for each in fromlist or ())])
+        return real_import(name, globals, locals, fromlist, level)
+
+    def watched_handler(self, signum, frame):
+        inside[0] += 1
+        builtins.__import__ = importing
+        try:
+            return handled(self, signum, frame)
+        finally:
+            inside[0] -= 1
+            if not inside[0]:
+                builtins.__import__ = real_import
+                late = sorted({name for name in asked if name in sys.modules and name not in installed})
+                mark(folder / "imported", json.dumps(late))
+
+    setattr(watched_handler, attached.live_region.DISCARDS, True)
+    signal.signal, attached._Ladder.signalled = installing, watched_handler
+if way == "unendable":
+    # The tree cannot be ended: what the handler of an end at once calls fails.
+    def unendable(*given, **named):
+        raise RuntimeError("no tree")
+
+    proc.end_under = unendable
+if way == "signal-in-import":
+    # route.py imported again, and a SIGTERM sent to the run itself as its module begins to run: the handler then runs
+    # inside that import, as C16's trials met it when the run's watch first imported route.py.
+    import importlib.abc, importlib.util
+
+    import claude_vm
+
+    sys.modules.pop("claude_vm.route")
+    del claude_vm.route
+
+    class Signalling(importlib.abc.MetaPathFinder):
+        def find_spec(self, name, path, target=None):
+            if name != "claude_vm.route":
+                return None
+            sys.meta_path.remove(self)
+            spec = importlib.util.find_spec(name)
+            loader = spec.loader
+
+            class Loader(importlib.abc.Loader):
+                def create_module(self, spec):
+                    return loader.create_module(spec)
+
+                def exec_module(self, module):
+                    mark(folder / "importing", repr(time.time()))
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    loader.exec_module(module)
+
+            spec.loader = Loader()
+            return spec
+
+    sys.meta_path.insert(0, Signalling())
 if way == "no-loop":
 
     def failing():
@@ -495,6 +582,24 @@ async def body(ctx):
         say(said)
         await ctx.cancelled.wait()
         return 0
+    if way in ("unendable", "signal-in-import"):
+        say(said)
+        await asyncio.to_thread(blocked)
+    if way == "after-ansible":
+        # An Ansible child that finishes its task at the Ctrl-C, beside an ssh step that would wait out the grace.
+        started = []
+        for name, code, own, kind in (
+            ("finishes", FINISHES, children.SESSION, children.ANSIBLE),
+            ("step", IGNORES, children.GROUP, children.SSH),
+        ):
+            argv = [sys.executable, "-I", "-c", code, str(folder / name)]
+            process = await children.start(ctx.job, argv, own, dict(os.environ), DEVNULL, PIPE, DEVNULL, kind)
+            await asyncio.wait_for(process.stdout.readline(), 60)
+            said[name] = process.pid
+            started.append(process)
+        say(said)
+        await asyncio.gather(*(process.wait() for process in started))
+        return 130 if ctx.cancelled.is_set() else 0
     for name, code in (("ends", ENDS), ("ignores", IGNORES)):
         said[name] = await ready(ctx, code, name)
     process = await stand_in(ctx, holds, "holds", DEVNULL)
@@ -631,6 +736,8 @@ WATCHED = re.compile(rb'\{"echo": (true|false), "status": (-?\d+)\}')
 STOPPING = b"aw: stopping"
 # How long what a run started may take to be gone once the run has ended: a kill's own end, and its reaping.
 GONE = 3
+# How far apart a closed window's two hangups come, the kernel's and the shell's (X37, section 5 item 3).
+HANGUPS_APART = 0.008
 
 
 class Way(NamedTuple):
@@ -655,6 +762,9 @@ WAYS = {
     "Ctrl-C once": Way("waits", (signal.SIGINT,), 2, "cancelled", 130, "Ctrl-C", 130, INT),
     "Ctrl-C twice": Way("waits", (signal.SIGINT, signal.SIGINT), 60, "cancelled", 130, "Ctrl-C twice", 130, INT),
     "SIGHUP": Way("waits", (signal.SIGHUP,), 60, "cancelled", 129, "SIGHUP", -signal.SIGHUP, HUP),
+    # A closed window: the kernel's hangup and the shell's, 8 ms apart, as zsh passes its own on (X37); bash 3.2 sends
+    # the one above.
+    "SIGHUP twice": Way("waits", (signal.SIGHUP, signal.SIGHUP), 60, "cancelled", 129, "SIGHUP", -signal.SIGHUP, HUP),
     "SIGTERM": Way("waits", (signal.SIGTERM,), 60, "cancelled", 143, "SIGTERM", -signal.SIGTERM, TERM),
     # A Ctrl-\ is taken as a SIGTERM is: the tree ended with SIGTERM, never SIGQUIT, whose default writes a core.
     "SIGQUIT": Way("waits", (signal.SIGQUIT,), 60, "cancelled", 131, "SIGQUIT", -signal.SIGQUIT, TERM),
@@ -807,10 +917,13 @@ def _run(
 
 def _send(process: subprocess.Popen, sent: tuple[int, ...], err: Path) -> None:
     """Each signal to the run, the next once the run has taken the one before: a second Ctrl-C once it says it is
-    stopping. Each lands while the run waits and nothing forks."""
+    stopping, a second hangup HANGUPS_APART after the first, as a closed window sends it. Each lands while the run waits
+    and nothing forks."""
     for at, signum in enumerate(sent):
-        if at:
+        if at and sent[at - 1] == signal.SIGINT:
             _until(lambda: STOPPING in err.read_bytes(), "the run's first Ctrl-C taken")
+        elif at:
+            time.sleep(HANGUPS_APART)
         os.kill(process.pid, signum)
 
 
@@ -930,6 +1043,28 @@ def test_ctrl_c_once_lets_the_body_stop_and_gives_what_ignores_it_the_grace(home
     assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C")
     err = (tmp_path / "err").read_text()
     assert "aw: stopping: what the run started has 6.0 s to end" in err, err
+    # The task in flight on a machine is not ended by a stop here, and the line says it may finish there (X37).
+    assert "a step under way on a machine may still finish there" in err, err
+
+
+def test_ctrl_c_once_ends_the_rest_of_the_tree_within_a_second_of_its_last_ansible_child(
+    home, jobs_dir, tmp_path
+) -> None:
+    """X37: the grace is Ansible's, to finish its task; an ssh step or a forward holds nothing a graceful end would
+    save, so once no Ansible child lives the rest of the tree is ended, never held to the whole grace."""
+    with _run(home, tmp_path, jobs_dir, "after-ansible", attached.STOP_GRACE) as (process, said):
+        os.kill(process.pid, signal.SIGINT)
+        _until(lambda: STOPPING in (tmp_path / "err").read_bytes(), "the run's first Ctrl-C taken")
+        time.sleep(1)
+        # The Ansible child still finishes its task: the ssh step is not ended before it.
+        assert not (tmp_path / "finishes.ended").exists()
+        assert not _ended(said["step"])
+        process.wait(timeout=attached.STOP_GRACE / 2)
+    finished = float((tmp_path / "finishes.ended").read_text())
+    record = _record(jobs_dir, said)
+    assert (record["outcome"], record["exit"], record["why"]) == ("cancelled", 130, "Ctrl-C")
+    assert record["ended"] - finished < 1, (record["ended"], finished)
+    assert process.returncode == 130
 
 
 def test_a_stop_already_recorded_is_kept_over_the_ctrl_c_s(home, jobs_dir, tmp_path) -> None:
@@ -1105,6 +1240,57 @@ def test_a_call_still_in_a_thread_holds_the_process_no_longer_than_the_ladder_ta
     if given.body == "thread-error":
         # Said as Python says an error it ends on, though the process ended at once.
         assert "RuntimeError: the body's own error" in (tmp_path / "err").read_text()
+
+
+def test_what_the_handler_runs_is_imported_before_it_is_set(home, jobs_dir, tmp_path) -> None:
+    """C16's defect, found by its trials and kept by C17 (8 of 60 ends on a lane; 39 of 200 and 16 of 100 in C17's
+    probe): a SIGTERM or SIGHUP that came while the run's watch first imported route.py ran the handler inside that
+    import, the handler's read of the tree imported route.py again, found it half made, and failed before it took
+    note of the end, so a run whose body waited never ended. What the handler runs is imported before it is set."""
+    with _run(home, tmp_path, jobs_dir, "imports", 60) as (process, said):
+        os.kill(process.pid, signal.SIGTERM)
+        process.wait(timeout=90)
+    assert json.loads((tmp_path / "imported").read_text()) == []
+    assert process.returncode == -signal.SIGTERM
+    assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
+
+
+def test_a_sigterm_inside_an_import_of_what_the_handler_runs_ends_the_run(home, jobs_dir, tmp_path) -> None:
+    """The same defect met on purpose: the run sends itself a SIGTERM as route.py's module begins to run, the body
+    waiting on a call in a thread. The run ends of it within the ladder's settle, its record cancelled."""
+    with open(tmp_path / "out", "wb") as out, open(tmp_path / "err", "wb") as err:
+        process = subprocess.Popen(
+            _argv(tmp_path, jobs_dir, "signal-in-import", 60),
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=err,
+            env=_env(home, tmp_path),
+            preexec_fn=harness._default_signals,  # only signal, safe beside xdist's thread
+        )
+    try:
+        process.wait(timeout=2 * attached.SETTLE)
+    except subprocess.TimeoutExpired:
+        harness._end(process)
+        pytest.fail(f"the run never ended:\n{(tmp_path / 'err').read_text()}")
+    finally:
+        _end_left(tmp_path)
+    assert (tmp_path / "importing").is_file()
+    assert process.returncode == -signal.SIGTERM, (tmp_path / "err").read_text()
+    [job] = [found for found in (jobs.find(jobs_dir, each.name) for each in jobs_dir.iterdir()) if found]
+    record = job.read()
+    assert (record["outcome"], record["exit"], record["why"]) == ("cancelled", 143, "SIGTERM")
+
+
+def test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run(home, jobs_dir, tmp_path) -> None:
+    """An end at once takes note of itself before it ends the tree, and a tree that cannot be read or ended is said at
+    the run's end: the handler that failed there half way never woke the run (C16's defect)."""
+    with _run(home, tmp_path, jobs_dir, "unendable", 60) as (process, said):
+        _until(lambda: (tmp_path / "calling").is_file(), "the body's call in a thread")
+        os.kill(process.pid, signal.SIGTERM)
+        process.wait(timeout=2 * attached.SETTLE)
+    assert process.returncode == -signal.SIGTERM
+    assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
+    assert "aw: the run's tree could not be ended: RuntimeError: no tree" in (tmp_path / "err").read_text()
 
 
 # The signals sent while the first Ctrl-C's read of the table is slow, each once the one before has had its handler,

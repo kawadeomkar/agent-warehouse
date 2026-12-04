@@ -50,13 +50,14 @@ machine.
 Every string a result holds is made plain (`text.plain_text`).
 
 Ending the local `ssh` - a breach, a cancel, `end` - never ends the command on the machine: with no terminal on the
-session, `sshd` sends it no signal, so a command that neither reads nor writes goes on. A caller whose command changes
-something bounds it on the machine (`timeout`) or reads its state again. An exit status of 255 is `ssh`'s own failure,
-or the command's own 255, or a signal that ended the command, which `ssh` cannot pass on: `Unreachable` keeps the lines
-the command printed, and cannot say which it was. A command that ran and printed nothing reads as a machine never
-reached, and one that printed may go on after a connection lost, so `Unreachable` never says that a command did not
-run: a caller whose command changes something, above all one that must run once, reads the machine's state again before
-it tries the machine again.
+session, `sshd` sends it no signal, so a command that neither reads nor writes goes on. So `run` bounds each command at
+its far end by its own limit, and `hold` by its deadline where it has one: `timeout` for those seconds, rounded up, so
+that the local end, ended first, is the one the caller sees, and the far end ends where nothing here can end it. An exit
+status of 255 is `ssh`'s own failure, or the command's own 255, or a signal that ended the command, which `ssh` cannot
+pass on: `Unreachable` keeps the lines the command printed, and cannot say which it was. A command that ran and printed
+nothing reads as a machine never reached, and one that printed may go on after a connection lost, so `Unreachable` never
+says that a command did not run: a caller whose command changes something, above all one that must run once, reads the
+machine's state again before it tries the machine again.
 
 A secret reaches a child only on its standard input: a `Secret` is revealed in `_bytes` alone, never in a word or a
 variable. Only the address is a value a machine supplied, held to one IPv4 address; nothing else of a machine's reaches
@@ -669,6 +670,15 @@ def shown_argv(target: Target) -> list[str]:
     return [target.ssh, "-G", *options(target), *_place(target)]
 
 
+def bounded(command: Sequence[str], seconds: float) -> list[str]:
+    """command bounded at its far end: `timeout` for seconds, rounded up, then command, which is held first; seconds a
+    finite number more than 0."""
+    _command(command)
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not 0 < seconds < math.inf:
+        raise Refused("a far end's bound is a number of seconds, more than 0")
+    return ["timeout", str(math.ceil(seconds)), *command]
+
+
 def _far_end(seconds: object) -> list[str]:
     """What a forward runs at its far end: sleep for seconds, rounded up, so that the local end, ended at seconds, ends
     it first, and the far end ends it where nothing here can."""
@@ -1032,11 +1042,13 @@ async def run(
     env: Mapping[str, str],
     started: Callable[[Process], None] | None = None,
 ) -> Result:
-    """command run on target as a child of job's run, under limits: started through children.start in a process group
-    of its own with env and the job's marker, entered in the run's registry as an ssh child; started(process) called;
-    stdin written, drained and closed; its standard output read a line at a time; on a breach its group killed. Every
-    value is held before anything starts."""
-    return await _ran(job, argv(target, command), stdin, limits, env, started)
+    """command run on target as a child of job's run, under limits, its far end bounded by limits.seconds (bounded):
+    started through children.start in a process group of its own with env and the job's marker, entered in the run's
+    registry as an ssh child; started(process) called; stdin written, drained and closed; its standard output read a
+    line at a time; on a breach its group killed. Every value is held before anything starts."""
+    if not isinstance(limits, Limits):
+        raise Refused("limits is a Limits")
+    return await _ran(job, argv(target, bounded(command, limits.seconds)), stdin, limits, env, started)
 
 
 async def shown(job: Job, target: Target, env: Mapping[str, str]) -> Result:
@@ -1224,6 +1236,13 @@ class Held:
         return _result(self.process, self._output, said, timed_out=self._timed_out)
 
 
+def _deadline(deadline: object) -> None:
+    if deadline is not None and (
+        not isinstance(deadline, (int, float)) or isinstance(deadline, bool) or not 0 < deadline < math.inf
+    ):
+        raise Refused("a held child's deadline is a finite number of seconds, more than 0, or none")
+
+
 async def _held(
     job: Job,
     words: list[str],
@@ -1237,8 +1256,7 @@ async def _held(
 
     if not isinstance(limits, Limits):
         raise Refused("limits is a Limits")
-    if deadline is not None and (not isinstance(deadline, (int, float)) or isinstance(deadline, bool) or deadline <= 0):
-        raise Refused("a held child's deadline is a number of seconds, more than 0, or none")
+    _deadline(deadline)
     pipe = asyncio.subprocess.PIPE
     process = await children.start(job, words, children.GROUP, env, stdin, pipe, pipe, children.SSH)
     try:
@@ -1262,10 +1280,12 @@ async def hold(
 ) -> Held:
     """command started on target as run starts it, and held: its standard input open for a line written later, its
     output read while it runs under limits' bounds for a line and the whole, ended at deadline seconds (the caller's),
-    or by the caller, or at the run's end."""
+    its far end bounded by them (bounded), or by the caller, or at the run's end."""
     import asyncio
 
-    return await _held(job, argv(target, command), asyncio.subprocess.PIPE, limits, env, started, deadline)
+    _deadline(deadline)
+    words = argv(target, command if deadline is None else bounded(command, deadline))
+    return await _held(job, words, asyncio.subprocess.PIPE, limits, env, started, deadline)
 
 
 async def forward(

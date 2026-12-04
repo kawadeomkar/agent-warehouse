@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
-from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes
+from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes, pytest_command
 
 processes = _processes()
 
@@ -266,6 +266,26 @@ def test_a_table_that_cannot_be_read_is_said_and_the_group_still_ended(tmp_path,
     _until(lambda: not _alive(grandchild), "the grandchild gone")
 
 
+# A process with no child of its own reads the tree under it: the ps that read the table is the one process it could
+# list, and never does; the table holds every other process, this one's parent among them.
+OWN_TABLE = (
+    "import json, os, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from claude_vm import proc\n"
+    "found = [proc.descendants(os.getpid()) for _ in range(20)]\n"
+    "table = proc._table()\n"
+    "print(json.dumps({'found': found, 'parent': os.getppid() in table, 'own': os.getpid() in table}))\n"
+)
+
+
+def test_descendants_never_lists_the_ps_that_read_the_table(tmp_path):
+    # C16's trials found it under a run's own tree, which then ended by a pid another process might have had by then.
+    out = subprocess.run(
+        [sys.executable, "-I", "-c", OWN_TABLE, str(REPO / "lib")], capture_output=True, text=True, check=True
+    ).stdout
+    assert out.strip() == f'{{"found": {[[]] * 20}, "parent": true, "own": true}}', out
+
+
 def test_the_handler_raises_once_and_lets_a_second_signal_go(tmp_path):
     import interrupts
 
@@ -308,18 +328,7 @@ def test_a_pytest_process_ended_by_a_kill_or_a_hangup_ends_its_run_whole(tmp_pat
     env = dict(os.environ, PYTHONPATH=str(REPO / "tests" / "unit"))
     process = subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-p",
-            "no:cacheprovider",
-            "-c",
-            str(REPO / "pyproject.toml"),
-            "--rootdir",
-            str(REPO),
-            "--basetemp",
-            str(tmp_path / "basetemp"),
-            "-q",
+            *pytest_command(tmp_path, "-c", str(REPO / "pyproject.toml"), "--rootdir", str(REPO), "-q"),
             *(["-n", str(workers)] if workers else []),
             str(suite),
         ],

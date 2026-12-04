@@ -32,8 +32,8 @@ and a sequence of calls is its own to make: none of them is this module's.
 
 A write of a VM the fleet has - its configuration's, a resize, a start, a shutdown, a stop, a deletion - is made on an
 Owned (pve/ownership.py), which the one check alone makes (and, for a golden image's, built and aged: an aged one is
-deleted and never written), and on nothing else: a target a read gave, a configuration or a VMID is a TypeError,
-before anything is sent. Each holds the VM at the Owned's VMID to the Owned, since between the
+deleted, a build VM's stopped first, and never written), and on nothing else: a target a read gave, a configuration or
+a VMID is a TypeError, before anything is sent. Each holds the VM at the Owned's VMID to the Owned, since between the
 read ownership was decided on and the write that VMID can be another VM's (a VM deleted and another cloned there):
 write_config sends the Owned's own digest, so that Proxmox writes nothing, in the call itself, where the configuration
 is no longer the one the decision was made on, another VM's above all; every other first reads the configuration and
@@ -264,8 +264,8 @@ class DigestMismatch(ProxmoxError):
 
 class Changed(ProxmoxError):
     """The VM at an Owned's VMID is not the one ownership was decided on: another VM's SMBIOS UUID is there (its VMID
-    taken again), or, before a deletion, its configuration changed since the read the Owned was made from. Nothing was
-    sent; the workflow reads the fleet again, and changes nothing on a VM it no longer owns."""
+    taken again), or, before a deletion or an aged() one's stop, its configuration changed since the read the Owned was
+    made from. Nothing was sent; the workflow reads the fleet again, and changes nothing on a VM it no longer owns."""
 
     def __init__(self, vmid: int, why: str) -> None:
         self.vmid = vmid
@@ -486,18 +486,19 @@ def _vmid(vmid: int) -> int:
     return vmid
 
 
-def _owned(vm: Owned, *, deleting: bool = False) -> tuple[str, int]:
+def _owned(vm: Owned, *, deleting: bool = False, stopping: bool = False) -> tuple[str, int]:
     """The node and VMID of vm, where it is an Owned, which pve/ownership.py's owned, built and aged alone make, an
-    aged() one for a deletion alone (deleting): TypeError for anything else, a target a read gave, a configuration or a
-    VMID among them, before anything is sent."""
+    aged() one for a deletion alone (deleting), or a stop (stopping) where it is no template, a build VM a run left:
+    TypeError for anything else, a target a read gave, a configuration or a VMID among them, before anything is sent."""
     if not isinstance(vm, Owned):
         raise TypeError(
             "a VM is written to only as an Owned, which the one check alone makes (pve/ownership.py's owned): never a"
             " target a read gave, a configuration or a VMID"
         )
-    if vm.road == "aged" and not deleting:
+    if vm.road == "aged" and not (deleting or (stopping and not vm.template)):
         raise TypeError(
-            f"{vm.said} was judged an image its age may delete (pve/ownership.py's aged): it is deleted, never written"
+            f"{vm.said} was judged an image its age may delete (pve/ownership.py's aged): it is deleted, never written,"
+            " and stopped first only where it is a build VM, no template"
         )
     return _node(vm.node), _vmid(vm.vmid)
 
@@ -1069,9 +1070,10 @@ class Proxmox:
 
     def stop(self, vm: Owned) -> Task:
         """POST vm, an Owned, stopped at once, as pulling its power would: the Task. Held to vm's SMBIOS UUID first, as
-        start is."""
-        node, vmid = _owned(vm)
-        self._held(vm, node, vmid)
+        start is; an aged() one, a build VM a run left on its way to its deletion, to the digest its age was judged on
+        too, as a deletion is: Changed, nothing sent, where its configuration changed since."""
+        node, vmid = _owned(vm, stopping=True)
+        self._held(vm, node, vmid, undone="stop" if vm.road == "aged" else "")
         return answers.task(self._send("POST", f"nodes/{node}/qemu/{vmid}/status/stop", vmid), node, "stop", vmid)
 
     def to_template(self, vm: Building) -> Task:
