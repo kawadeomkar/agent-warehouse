@@ -74,6 +74,8 @@ HELD = "f5a-canned-held-by-ansible"
 TAKEN = "f5a-canned-taken-as-no-log"
 BECOME = "f5a-canned-become-password"
 IN_PROCESS = "f5a-canned-in-process"
+HALF = "f47-canned-half"
+QUOTED_HELD = HALF + "q\"\\\u00e9'"
 # A module beside a play whose one argument is no_log, as ansible.builtin.user's password is: Ansible registers what it
 # receives.
 TAKES = """#!/usr/bin/python
@@ -903,8 +905,8 @@ def test_a_listener_that_fails_ends_the_child_with_its_tree_and_its_error_is_rai
 def _held_play(folder: Path, made_machine: Machine) -> Path:
     """A play that gives Ansible a secret three ways and names each in a play's or a task's name, a message and an
     exception: HELD through register_secret, TAKEN as a module's no_log argument, and BECOME as the become password,
-    the run's own lookup's (aw_secret, which the inventory names it by); then fails without no_log and with it, quoting
-    all three."""
+    the run's own lookup's (aw_secret, which the inventory names it by); then fails with a list of QUOTED_HELD, and
+    without no_log and with it, quoting the first three."""
     _raises_beside(folder)
     (folder / "library").mkdir(parents=True, exist_ok=True)
     (folder / "library" / "aw_takes.py").write_text(TAKES)
@@ -920,6 +922,8 @@ def _held_play(folder: Path, made_machine: Machine) -> Path:
                     "vars": {
                         "held": "{{ '" + HELD + "' | register_secret }}",
                         "taken": TAKEN,
+                        "canned": QUOTED_HELD,
+                        "quoted": "{{ canned | register_secret }}",
                     },
                     "tasks": [
                         {"name": "takes it", "aw_takes": {"token": "{{ taken }}"}},
@@ -929,6 +933,11 @@ def _held_play(folder: Path, made_machine: Machine) -> Path:
                         {
                             "name": "names {{ ansible_become_password }}",
                             "ansible.builtin.debug": {"msg": "says {{ ansible_become_password }}"},
+                        },
+                        {
+                            "name": "fails with a list",
+                            "ansible.builtin.fail": {"msg": ["{{ quoted }}"]},
+                            "ignore_errors": True,
                         },
                         {"name": "raises them", "aw_raise": {"say": every}, "ignore_errors": True},
                         {
@@ -970,13 +979,19 @@ def test_a_name_templated_from_what_ansible_holds_secret_reaches_emit_and_the_te
     assert [(event.data["task"], event.data["message"]) for event in said] == [(f"names {mask}", f"says {mask}")] * 3
     [raised] = [event for event in heard if event.data.get("status") == "failed" and event.text == "raises them"]
     assert f"{mask} {mask} {mask}" in raised.data["message"] and f"{mask} {mask} {mask}" in raised.data["exception"]
+    [listed] = [event for event in heard if event.data.get("status") == "failed" and event.text == "fails with a list"]
+    assert listed.data["message"] == f'["{mask}"]'
+    assert listed.data["exception"] == f"Task failed.\nAction failed.\n{mask}"
     [hidden] = [event for event in heard if event.data.get("status") == "failed" and event.text == "raises them hidden"]
     assert hidden.data.get("censored") is True and not {"message", "exception"} & set(hidden.data)
     written = log.path.read_text()
     assert f"names {mask}" in written and f"says {mask}" in written
     dumped = _dumped(heard, tmp_path / "events.json")
-    assert searched_for([HELD, TAKEN, BECOME], dumped, log.path, tmp_path / "text.log", made.folder) == []
-    assert not [secret for secret in (HELD, TAKEN, BECOME) if secret in ended.said], ended.said
+    directory = rundir.made(made)
+    assert directory is not None
+    every = (HELD, TAKEN, BECOME, HALF)
+    assert searched_for(every, dumped, log.path, tmp_path / "text.log", made.folder, directory) == []
+    assert not [secret for secret in every if secret in ended.said], ended.said
 
 
 def test_what_ansible_holds_secret_is_masked_on_the_pipe_as_the_child_wrote_it(made, root, tmp_path) -> None:
@@ -986,12 +1001,38 @@ def test_what_ansible_holds_secret_is_masked_on_the_pipe_as_the_child_wrote_it(m
     raw = Raw(made, alpha, _held_play(tmp_path, alpha), tmp_path, become=BECOME)
     assert raw.read() is True
     assert raw.ended() == 0, raw.printed.read_text()
-    assert not [secret for secret in (HELD, TAKEN, BECOME) if secret.encode() in raw.data]
+    assert not [secret for secret in (HELD, TAKEN, BECOME, HALF) if secret.encode() in raw.data]
     mask = _callback_module().MASK
     names = [line.get("task") or line.get("name") for line in raw.lines() if line["event"] in ("play", "task")]
     assert names.count(f"names {mask}") == 3 and f"plays {mask}" in names, names
     printed = raw.printed.read_text()
     assert not [secret for secret in (HELD, TAKEN, BECOME) if secret in printed]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [QUOTED_HELD, 'f47-"in\\side\\', 'f47-"line\nbreak', "f47-'\"\x1b\x7f", 'f47-"\u200b\\\U000e0001'],
+    ids=["both quotes", "a last backslash", "a line break", "a control character", "past the first plane"],
+)
+def test_a_line_that_quotes_a_secret_as_repr_does_is_the_mask_and_the_others_stay(value) -> None:
+    """mask_secrets() knows a secret as it is and as JSON escapes it alone, and an exception's text quotes a message
+    that is a list through repr. The lines beside it, an escape of no secret's among them, are as they were."""
+    from ansible.module_utils import secrets as ansible_secrets
+
+    callback = _callback_module()
+    beside = f"Action failed on {['f47 plain', chr(92), chr(39) + chr(34)]}."
+    said = f"{beside}\n{[value]}\n{beside}"
+    assert callback.masked(said) == said
+    ansible_secrets.register_secret(value)
+    assert callback.masked(said) == f"{beside}\n{callback.MASK}\n{beside}"
+
+
+def test_a_secret_that_is_a_letter_of_the_mask_s_own_leaves_the_words_beside_it(monkeypatch) -> None:
+    callback = _callback_module()
+    monkeypatch.setattr(
+        callback, "mask_secrets", lambda text, mask_placeholder="-": text.replace("E", mask_placeholder)
+    )
+    assert callback.masked("says E") == f"says {callback.MASK}"
 
 
 def _callback_module():
