@@ -42,6 +42,10 @@ STEP = 0.05
 LAST_LINE = 200
 NEW, OLD = ".new", ".old"
 NAMED = "the command vault_key_command names"
+WHERE_ASKED = (
+    "where it asked, a dialog may wait on the screen after it has ended, and in a session with no screen of its own,"
+    " as over SSH, a keychain is often locked for that session"
+)
 ROTATE_VARIABLE = (
     "error: {variable} names the file the vault's key is read from here, and a key named there is not changed from"
     " here: unset it for {rotate}; nothing was changed"
@@ -379,15 +383,16 @@ def _failed(status: int, err: bytes | None) -> str:
         return f"error: {NAMED} failed ({_ended(status)}): nothing else is tried"
     return (
         f"error: {NAMED} printed no key and ended with {_ended(status)}, saying nothing, as a keyring's command does"
-        " for an item it does not hold or a keyring locked with nobody to unlock it: nothing else is tried"
+        f" for an item it does not hold or a keyring locked with nobody to unlock it ({WHERE_ASKED}): nothing else is"
+        " tried"
     )
 
 
 def _gave_no_key(limit: float) -> str:
     return (
         f"error: {NAMED} gave no key within {limit:g} s, and was ended with everything it started: a command that waits"
-        " for a person has nobody to answer it here, and the key file vault_key_file names opens the vault with nobody"
-        " there; nothing else is tried"
+        f" for a person has nobody to answer it here ({WHERE_ASKED}), and the key file vault_key_file names opens the"
+        " vault with nobody there; nothing else is tried"
     )
 
 

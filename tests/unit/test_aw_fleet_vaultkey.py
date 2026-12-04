@@ -282,7 +282,8 @@ COMMANDS = {
         "read -r line && exit 9\ncat {key}\n"
     ),
     "x-said": "#!/bin/sh\necho 'x: the stand-in keychain is locked' >&2\nexit 1\n",
-    "x-silent": "#!/bin/sh\nexit 1\n",
+    # Exits as macOS's security does over SSH, its keychain locked for that session (X44a, F3).
+    "x-silent": "#!/bin/sh\nexit 36\n",
     "x-empty": "#!/bin/sh\nexit 0\n",
     "x-not-a-key": f"#!/bin/sh\necho {NOT_A_KEY}\n",
     "x-another": "#!/bin/sh\necho {another}\n",
@@ -339,12 +340,15 @@ def test_a_command_s_output_is_the_key_with_no_terminal_in_a_session_of_its_own(
         # Each case starts its stand-in and takes a road of its own through _ran and _from_command, named by the fault
         # that only it catches. Its standard error's last line said: _failed given no standard error.
         ("x-said", vaultkey.Failed, f"error: {NAMED} failed (exit 1: x: the stand-in keychain is locked)"),
-        # Nothing said: the keyring's sentence lost, or standard error not read with no terminal.
+        # Nothing said: the keyring's sentence lost, its clause of where the question went lost, or standard error not
+        # read with no terminal.
         (
             "x-silent",
             vaultkey.Failed,
-            f"error: {NAMED} printed no key and ended with exit 1, saying nothing, as a keyring's command does for an"
-            " item it does not hold or a keyring locked with nobody to unlock it",
+            f"error: {NAMED} printed no key and ended with exit 36, saying nothing, as a keyring's command does for an"
+            " item it does not hold or a keyring locked with nobody to unlock it (where it asked, a dialog may wait on"
+            " the screen after it has ended, and in a session with no screen of its own, as over SSH, a keychain is"
+            " often locked for that session): nothing else is tried",
         ),
         # Exit 0 and nothing printed: an empty output handed to the age key's check.
         ("x-empty", vaultkey.Failed, f"error: {NAMED} printed nothing, so there is no key"),
@@ -395,8 +399,9 @@ def test_a_command_that_gives_no_key_is_ended_at_its_limit_with_all_it_started(
     took = time.monotonic() - began
     assert _refused(refused, seen) == (
         f"error: {NAMED} gave no key within 0.3 s, and was ended with everything it started: a command that waits for a"
-        " person has nobody to answer it here, and the key file vault_key_file names opens the vault with nobody"
-        " there; nothing else is tried"
+        " person has nobody to answer it here (where it asked, a dialog may wait on the screen after it has ended, and"
+        " in a session with no screen of its own, as over SSH, a keychain is often locked for that session), and the"
+        " key file vault_key_file names opens the vault with nobody there; nothing else is tried"
     )
     assert 0.3 <= took < 5, took
     assert _gone(int((tmp_path / "pid").read_text()))

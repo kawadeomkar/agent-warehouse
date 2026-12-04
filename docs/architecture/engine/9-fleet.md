@@ -517,7 +517,23 @@ its bech32 alphabet, 160 bits of its data (a command traced with `sh -x` writes 
 an item named `age-key` or a 16-digit key ID among them, are said; it said nothing and exited non-zero,
 said as a keyring's command does for an item it does not hold or a keyring locked with nobody to unlock it
 (`secret-tool lookup`'s exit 1); it printed nothing, or more than a key is. Nothing after it is tried. The key, the
-command's words and its output are in no sentence, argument or log.
+command's words and its output are in no sentence, argument or log. The sentence at the limit and the one for a
+command that said nothing carry one clause of where its question may have gone (`WHERE_ASKED`, the same on every
+system and naming no vendor): a dialog on the screen, which outlives the command, and, in a session with no screen of
+its own (over SSH), a keychain locked for that session.
+
+**A Mac's login keychain** (experiment X44a, on macOS 27). `security find-generic-password -w` reads an item with no
+question only where the item's access list names `security`, which `security add-generic-password` gives the item it
+makes; then a run with a terminal, with none, detached or the agents' server's, gets the key at once, the screen locked
+or the Mac woken from sleep too. Otherwise, or with the keychain locked, the question is `SecurityAgent`'s dialog on
+the screen, never at the terminal: the terminal shows nothing until the limit ends the command, and the dialog stays
+there, behind a lock screen too, after the command and all it started are ended. A dialog still there after a run
+ended at its limit is denied: "Always Allow" on it puts `security` on the item's list, and every process that runs
+`security` then reads the key with no question. Over SSH the login keychain is locked for that session, whatever the
+screen's state: `security` exits 36 at once with nothing on standard error, so the sentence carries `exit 36` and the
+clause; there, `security unlock-keychain` in that session first, or the key in `vault_key_file`. The guide that
+shows a keychain's command, [the first deploy's](../../getting-started/first-deploy.md) as card K15 writes it for
+the new engine, says this too.
 
 **`rotate`: the vault sealed to a new key.** `vault --rotate` calls it holding the fleet's lock exclusively
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)'s `exclusive`), so that it is refused
@@ -608,12 +624,16 @@ The writes change one setting in the file that is its home, through `overrides.s
 compare-and-swap on the digest `overrides.read` gave at the start, under the file's short lock those take and no lock of
 a run, as today's `just settings` takes none; `--host` names the host whose file a host's row is written in, and a
 fleet's row says that it is the fleet's. What a name can be written as is one function, `settable`: a name the vault
-holds (its closed list, or today's `vault_` names), the host's address and the other fields of its `host.yml` (today's
-`ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a secret, set through a
-row, made from each machine's name, set by a run), an internal value of today's defaults, a row that may hold a secret,
-one given for one run alone (`--set`) and one that is each machine's own are refused with today's sentence, which names
-`aw vault` where today's named `just vault`, and says a name back only where it is one the program knows. A value is
-typed by `overrides.typed`; before that and after it, a value that holds a secret the vault holds is refused, said to
+holds (its closed list, or today's `vault_` names: a `vault_` name is looked up in the table first, so the table's two
+rows of the vault's key, `vault_key_file`, a path, and `vault_key_command`, a list of words, are this computer's
+settings in `client.yml`, set and reset as any other and held to their types, while an agent is still refused them,
+`AGENT_REFUSED`; every other `vault_` name is the vault's), the host's address and the other fields of its
+`host.yml` (today's `ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a
+secret, set through a row, made from each machine's name, set by a run), an internal value of today's defaults, a row
+that may hold a secret, one given for one run alone (`--set`) and one that is each machine's own are refused with
+today's sentence, which names `aw vault` where today's named `just vault`, and says a name back only where it is one
+the program knows. A value is typed by `overrides.typed`; before that and after it, a value that holds a secret the
+vault holds is refused, said to
 be one where it is one and to hold one otherwise, and with `--value`, which the shell's history keeps whatever is
 refused, the sentence says so and names `aw vault <name>` as the way to put a secret; looked for
 by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
