@@ -420,12 +420,11 @@ defaults under the fleet's `settings.yml`, the host's own file and `client.yml`,
 of them all, and the host's `host.yml`, its anchor and the vault's secrets. What `--set` gives is typed by
 `fleet/overrides.py`'s `run_values` before any file is read, so a name that is no setting's, a secret's row and a value
 of the wrong type are each refused first, never said back, and once the vault is open a value that is one of its
-secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks; its token's secret is read from the vault
-at each run and goes into the API's one header, and its certificate is always checked: against the anchor the host
-keeps, else this computer's certificates. That header is the one the new engine writes outside the Proxmox client,
-for today's engine's reader, whose GETs alone, with no redirect followed, are every read aw status makes. Status's own
-ssh options open no shared
-connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
+secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks, and its API is read by the client every other verb opens it with
+(`fleet/opened.py`'s `client_for`, 16.5): the token goes on no connection whose certificate was not held to what the
+host keeps, and a host held to its own certificate is read at an address that certificate does not name. Its `read`
+alone is called, so every request aw status makes is a GET, and one that takes longer than 10 seconds is no answer.
+Status's own ssh options open no shared connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
 of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
 (`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
 a refusal is said before the engine starts, and exits 1, as the parser's does (16.2). The engine's `run` takes
@@ -440,8 +439,10 @@ program its own messages name, `just` unless given, so `tools/status` passes not
 status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
 name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
 `printed_line`, each VM's name put in its place), so that no line of aw's is written by hand; and where today's words
-name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too (where Proxmox
-was not read, by the reason: `PROXMOX_WAYS`). The fleet is the pool's
+name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
+was not read, the way on is the one whose key came with the reason (`engine.py`'s `Run.unread`): the reader's own, of
+the client's error, or the engine's, never one told by the reason's words. A disk smaller than `vm_disk_size` is no
+difference to apply: no run resizes a VM's disk, which `engine/create.py` sizes at its making alone. The fleet is the pool's
 members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
 (`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
 `ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never
@@ -465,7 +466,7 @@ the node's other VMs are shown empty and one line says so. Every line a report s
 JSON document gains `known_at`, the run's own time.
 `tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as `tools/status` on the same VMs, one
 fleet by its tags and the other by its pool and records, but for the commands, `known_at` and `unapplied`; GETs alone;
-each new line; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
+each new line; each way on by its key; a host held to its kept certificate; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
 JSON or the log.
 
 `tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,

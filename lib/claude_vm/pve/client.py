@@ -909,15 +909,15 @@ class Proxmox:
             raise ValueError("an ACL path is / or its parts, each a name Proxmox gives")
         return answers.permissions(self._get("access/permissions", {"path": path}), path)
 
-    def read(self, path: str, query: Mapping[str, str] | None = None) -> Read:
-        """GET any other path below the API, with query, for the reads status adds (a VM's history, its pending
-        changes, a running VM's system and file systems as its guest agent reports them, a storage's disks): its data
-        as sent, frozen."""
+    def read(self, path: str, query: Mapping[str, str] | None = None, deadline: float | None = None) -> Read:
+        """GET any path below the API, with query, within deadline seconds where given, for status, whose every read it
+        is (a VM's history, its pending changes, a running VM's system and file systems as its guest agent reports
+        them, a storage's disks among them): its data as sent, frozen."""
         if not isinstance(path, str) or not READ_PATH.fullmatch(path):
             raise ValueError("a path below the API is its parts, each a name, an ID or a UPID")
         if query is not None and not all(isinstance(k, str) and isinstance(v, str) for k, v in query.items()):
             raise TypeError("a read's query is names and values, each a str")
-        return answers.read(self._get(path, query), path)
+        return answers.read(self._get(path, query, deadline), path)
 
     # ------------------------------------------------------------------------------------------- the guest agent ----
 

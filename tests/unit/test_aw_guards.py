@@ -71,7 +71,7 @@ REVEALS: dict[str, str] = {
     " its host, so that init never writes over it; and a hidden answer typed at init's question, held to its kind in"
     " _kind_of alone and wrapped again at once (card E5): never sent on, written or said",
     "lib/claude_vm/cli/status_inputs.py": "aw status's settings, handed to today's status engine as its own were: the"
-    " token's secret in the API's one header (_fleet), the VM user's sudo password, read when the"
+    " VM user's sudo password, read when the"
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"

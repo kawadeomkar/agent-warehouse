@@ -332,8 +332,8 @@ def test_the_keyless_state_is_told_whether_the_key_is_filed_so_a_vm_that_joined_
         settings = provider.context(each).settings
         assert settings[tailscale.FILED] is kept and tailscale.SECRET not in settings
         said[kept] = asyncio.run(provider.state(each)).said
-    assert "vault_tailscale_auth_key is not sent again to a VM that joined before" in said[True], said
-    assert "joins it on the next" not in said[True] and "vault_tailscale_auth_key" not in said[False], said
+    assert "; tailscale_auth_key is not sent again to a VM that joined before" in said[True], said
+    assert "joins it on the next" not in said[True] and "tailscale_auth_key" not in said[False], said
     assert CANARY not in " ".join(event.text for event in heard)
 
 
@@ -353,7 +353,7 @@ def test_the_keyless_state_says_an_oauth_client_s_secret_with_no_tags_is_refused
         settings = provider.context(each).settings
         assert settings[tailscale.FILED_CLIENT] is (key == CLIENT) and tailscale.SECRET not in settings
         said[key] = asyncio.run(provider.state(each)).said
-    assert "vault_tailscale_auth_key joins it on the next aw deploy --only configure" in said[CANARY], said
+    assert "; tailscale_auth_key joins it on the next aw deploy --only configure" in said[CANARY], said
     assert "an OAuth client secret needs the tags it may apply in tailscale_advertise_tags" in said[CLIENT], said
     assert "joins it on the next" not in said[CLIENT], said
     told = " ".join(event.text for event in heard)
