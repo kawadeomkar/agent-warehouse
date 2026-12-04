@@ -46,13 +46,14 @@ WHERE_ASKED = (
     "where it asked, a dialog may wait on the screen after it has ended, and in a session with no screen of its own,"
     " as over SSH, a keychain is often locked for that session"
 )
+RESET = Line("settings", {"name": "vault_key_command", "reset": True})
 ROTATE_VARIABLE = (
     "error: {variable} names the file the vault's key is read from here, and a key named there is not changed from"
     " here: unset it for {rotate}; nothing was changed"
 )
 ROTATE_COMMAND = (
     "error: the vault's key comes from the command vault_key_command names, and is yours to change where that command"
-    " reads it: put the key it prints in {file} (vault_key_file) and take vault_key_command out of client.yml, then"
+    " reads it: put the key it prints in {file} (vault_key_file) and run {reset} to take the command out, then"
     " {rotate} makes a new key there, which you put where your command reads it; nothing was changed"
 )
 ROTATE_OLD = (
@@ -371,7 +372,7 @@ def _failed(status: int, err: bytes | None) -> str:
     nothing; its words above it at a terminal."""
     if err is None:
         return (
-            f"error: {NAMED} failed ({_ended(status)}), and what it said is above ({WHERE_ASKED}): nothing else is"
+            f"error: {NAMED} failed ({_ended(status)}), and anything it said is above ({WHERE_ASKED}): nothing else is"
             " tried"
         )
     last = _last(err)
@@ -626,7 +627,8 @@ def _nothing(where: paths.Home, file: Path) -> str:
 def _unmade(found: Source, file: Path) -> str:
     """The sentence for a fleet with no vault yet where the place that exists is the variable's file or a command."""
     if found.place == COMMAND:
-        named, undo, nothing = "vault_key_command names a command", "take it out of client.yml", "nothing is run"
+        undo = said("{reset} takes it out", {"reset": RESET})
+        named, nothing = "vault_key_command names a command", "nothing is run"
     else:
         named, undo, nothing = f"{VARIABLE} names {_shown(found.path)}", f"unset {VARIABLE}", "nothing is read"
     return f"error: {named}, and the fleet has no vault yet: " + said(
@@ -811,7 +813,8 @@ def rotatable(
         raise Failed(said(ROTATE_VARIABLE, {"variable": VARIABLE, "rotate": rotating}))
     found = source(where, key_file=key_file, key_command=key_command, environ=env)
     if found is not None and found.place == COMMAND:
-        raise Failed(said(ROTATE_COMMAND, {"file": _shown(place(where, key_file, environ=env)), "rotate": rotating}))
+        file = _shown(place(where, key_file, environ=env))
+        raise Failed(said(ROTATE_COMMAND, {"file": file, "reset": RESET, "rotate": rotating}))
     if found is None or found.path is None:
         return
     old = _beside(found.path, OLD)

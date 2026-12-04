@@ -532,10 +532,12 @@ def test_a_file_the_reader_refuses_is_never_written_over(capsys) -> None:
     _refused(capsys, where, "", name="vm_cores", value="8")
 
 
-def test_a_vault_that_cannot_be_opened_refuses_the_write(capsys) -> None:
+@pytest.mark.parametrize(("name", "value"), [("vm_cores", "8"), ("tls_ca_file", "/etc/ssl/a-company.pem")])
+def test_a_vault_that_cannot_be_opened_refuses_the_write(capsys, name, value) -> None:
+    # A row of client.yml too: the key's two rows alone are written with the vault shut.
     where = _fleet()
     paths.key_file(where).unlink()
-    _refused(capsys, where, settings_verb.VAULT_SHUT, name="vm_cores", value="8")
+    _refused(capsys, where, settings_verb.VAULT_SHUT, name=name, value=value)
 
 
 def _option() -> str:
@@ -586,7 +588,7 @@ KEY_ROWS = ("vault_key_file", "vault_key_command")
 )
 def test_the_vault_s_key_rows_are_settings_and_every_other_vault_name_is_the_vault_s(name, home, why) -> None:
     """settable reads the table before the vault_ prefix's rule (X69, finding 1): the vault's key, a path or a list of
-    words, is no secret and is this computer's to set; every other vault_ name stays refused as the vault's, a name the
+    words, is this computer's to set; every other vault_ name stays refused as the vault's, a name the
     vault holds first."""
     row, said, where = settings_verb.settable(name)
     assert (None if row is None else row.home, said, where) == (home, why, "" if home else settings_verb.VAULT)
@@ -595,6 +597,7 @@ def test_the_vault_s_key_rows_are_settings_and_every_other_vault_name_is_the_vau
 def test_the_table_s_rows_that_start_vault_are_the_key_s_two() -> None:
     # A row named vault_ is written as any other once settable reads the table first: one more is a choice to hold here.
     assert {each.name for each in registry.rows() if each.name.startswith("vault_")} == set(KEY_ROWS)
+    assert settings_verb.KEY_ROWS == KEY_ROWS
 
 
 @pytest.mark.parametrize(
@@ -607,8 +610,8 @@ def test_the_table_s_rows_that_start_vault_are_the_key_s_two() -> None:
 def test_the_vault_s_key_settings_are_written_in_client_yml_and_read_by_the_key_s_opener(
     capsys, name, given, kept
 ) -> None:
-    # The key's place is wrong, so the vault does not open: the two rows are held to their types alone, never against
-    # the vault's secrets, since a person sets them exactly then (the coordinator's ruling of 2026-12-04).
+    # The key's place is wrong, so the vault does not open: the two rows are written all the same, since a person sets
+    # them exactly then.
     where = _fleet()
     paths.key_file(where).unlink()
     before = _files(where)
@@ -862,6 +865,118 @@ def test_a_secret_in_the_document_is_refused_by_its_line_and_no_writes_nothing(c
     err = _refused(capsys, where, "nothing was written", name="edit")
     assert "error: line 1: that value is a secret the vault holds" in err
     assert made == []
+
+
+# An age key made up, spelt as no scan of the repository takes for one.
+AGE_KEY = vaultkey.KEY_START + "Q" * 58
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("vault_key_command", AGE_KEY),
+        ("vault_key_command", f'["printkey", "{AGE_KEY.lower()}"]'),
+        ("vault_key_command", '["\\x41' + AGE_KEY[1:] + '"]'),
+        ("vault_key_file", f"/srv/keys/{AGE_KEY}"),
+    ],
+    ids=["a word alone", "a word in small letters", "spelt with YAML's escapes", "in a path"],
+)
+def test_an_age_key_is_never_written_as_a_key_s_row_nor_said(capsys, name, value) -> None:
+    # The fleet's own key typed where its command goes would be in client.yml in the clear (review 284, 1).
+    err = _refused(capsys, _fleet(), "holds an age key", name=name, value=value)
+    assert AGE_KEY[4:].lower() not in err.lower() and "your shell's history may keep it" in err
+
+
+def test_a_key_s_row_is_held_against_a_vault_its_key_s_file_opens_and_runs_no_command(capsys, tmp_path) -> None:
+    where = _fleet()
+    holding = json.dumps(["sh", "-c", f"reader --token {GITHUB}"])
+    _refused(capsys, where, "holds a secret the vault holds", name="vault_key_command", value=holding)
+    mark = tmp_path / "ran"
+    program = tmp_path / "x-key"
+    program.write_text(f"#!/bin/sh\n: > {mark}\nexit 1\n")
+    program.chmod(0o700)
+    digest = overrides.read(where, "lab").client.digest
+    overrides.set(where, "vault_key_command", [str(program)], "lab", digest)
+    status, _out, err = _settings(capsys, name="vault_key_file", value="/srv/keys/aw-vault-key")
+    assert status == EXITS["done"] and not mark.exists(), err
+
+
+def test_a_key_file_in_the_fleet_s_folder_is_refused_and_not_said(capsys) -> None:
+    where = _fleet()
+    given = str(paths.fleet_dir(where) / "a-key-there")
+    err = _refused(capsys, where, "never kept in", name="vault_key_file", value=given)
+    assert "a-key-there" not in err
+
+
+def test_edit_refuses_an_age_key_by_its_line_and_never_says_it(capsys, monkeypatch, tmp_path) -> None:
+    where = _fleet()
+    _editor(tmp_path, monkeypatch, [("", f"vault_key_command: {AGE_KEY}\n")])
+    monkeypatch.setattr("sys.stdin", _Terminal("n\n"))
+    err = _refused(capsys, where, "error: line 1: that value holds an age key", name="edit")
+    assert AGE_KEY not in err
+
+
+def test_edit_opens_the_vault_once_and_anew_after_a_refusal(capsys, monkeypatch, tmp_path) -> None:
+    """Review 284, 4 and 7: two changed lines ask for the key once, and a key put right before the document is offered
+    again opens the vault then."""
+    where = _fleet()
+    two = [("\nvm_cores: 4\n", "\nvm_cores: 6\n"), ("\ntailscale_ssh: true\n", "\ntailscale_ssh: false\n")]
+    _editor(tmp_path, monkeypatch, two, [])
+    monkeypatch.setattr("sys.stdin", _Terminal(""))
+    key = paths.key_file(where)
+    held, opened, real = key.read_bytes(), [], vaultkey.open
+    monkeypatch.setattr(vaultkey, "open", lambda *args, **given: (opened.append(1), real(*args, **given))[1])
+    key.unlink()
+
+    def put_back() -> bool:
+        key.write_bytes(held)
+        key.chmod(0o600)
+        return True
+
+    monkeypatch.setattr(settings_verb, "_again", put_back)
+    status, _out, err = _settings(capsys, name="edit")
+    assert status == EXITS["done"] and err.count(settings_verb.VAULT_SHUT) == 2, err
+    assert len(opened) == 2 and _literals(_fleet_file(where))["vm_cores"] == 6
+
+
+@pytest.mark.parametrize("at", ["the key's command", "the question"])
+def test_a_stop_after_the_editor_leaves_no_document_and_writes_nothing(capsys, monkeypatch, tmp_path, at) -> None:
+    """Review 284, 3: what was typed is in a file while the key's command runs or the question waits, so a SIGTERM there
+    is raised once, the file deleted."""
+    where = _fleet()
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(documents))
+    if at == "the question":
+        paths.key_file(where).unlink()
+
+        def asked() -> bool:
+            os.kill(os.getpid(), signal.SIGTERM)
+            return False
+
+        monkeypatch.setattr(settings_verb, "_again", asked)
+    else:
+        program = tmp_path / "x-key"
+        program.write_text("#!/bin/sh\nkill -TERM $PPID\nexec sleep 20\n")
+        program.chmod(0o700)
+        digest = overrides.read(where, "lab").client.digest
+        overrides.set(where, "vault_key_command", [str(program)], "lab", digest)
+    _editor(tmp_path, monkeypatch, [("\nvm_cores: 4\n", "\nvm_cores: 6\n")])
+    monkeypatch.setattr("sys.stdin", _Terminal("n\n"))
+    before = _files(where)
+
+    def unheld(_number: int, _frame: object) -> None:
+        left.extend(documents.rglob("settings.yml"))
+        raise RuntimeError("the stop was not held")
+
+    left: list[Path] = []
+    found = signal.signal(signal.SIGTERM, unheld)
+    try:
+        status, _out, err = _settings(capsys, name="edit")
+    finally:
+        signal.signal(signal.SIGTERM, found)
+    assert (status, left, list(documents.iterdir()), _files(where)) == (EXITS["cancelled"], [], [], before), err
+    assert editor.STOPPED in err
 
 
 def test_edit_writes_a_key_s_row_with_the_vault_shut_and_refuses_another_row_by_its_line(
