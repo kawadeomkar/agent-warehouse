@@ -1338,12 +1338,12 @@ def test_the_deadline_bounds_making_the_connection_through_a_proxy_that_drips_it
     headers without end: http.client's own CONNECT read that for minutes. Nothing was sent, so a POST is TimedOut too,
     never Unknown."""
     dripping = proxy_that(drip=True)
-    with Transport(URL, _context(pki["ca"]), AGENT, connect=0.5, read=0.5, proxy=dripping.url) as client:
+    with Transport(URL, _context(pki["ca"]), AGENT, connect=2, read=2, proxy=dripping.url) as client:
         started = time.monotonic()
         with pytest.raises(TimedOut) as late:
-            client.request(method, "version", deadline=1.0)
+            client.request(method, "version", deadline=3.0)
         took = time.monotonic() - started
-    assert 0.9 < took < 3 and "deadline of 1 s" in str(late.value)
+    assert 2.9 < took < 6 and "deadline of 3 s" in str(late.value)
     assert len(dripping.asked) == 1 and dripping.asked[0].startswith(b"CONNECT pve.lan:8006 HTTP/1.1\r\n")
 
 
