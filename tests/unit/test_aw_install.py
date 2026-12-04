@@ -1283,7 +1283,8 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     """--rollback after a first install alone is refused. Then v1.2.0, whose record.py reads more than v1.0.0's: a
     rollback to v1.0.0 with its files changed is refused as any kept release is; with the vault in format 2, which
     only v1.2.0 reads, it is refused, and so are --version back and a rollback with current gone, each by asking v1.0.0;
-    in format 1 it switches as kept, with no network, no sync and no step 6, and names the line back."""
+    with no fleet's record it switches as kept, with no network, no sync and no step 6, and names the line back (a
+    record in format 1 is raised by v1.2.0's own run before it goes back: test_aw_record_held.py)."""
     _installed_first(world)
     releases, kept = world.data / "releases", world.data / "releases" / "v1.0.0"
     alone = _installed(world, "install", "--rollback")
@@ -1324,7 +1325,7 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert gone.stderr.splitlines()[-1] == raised, gone.stderr
     assert not (world.data / "current").is_symlink()
     (world.data / "current.aside").rename(world.data / "current")
-    _fleet_record(1)
+    record.path(paths.home(REPO)).unlink()
     world.source.rename(world.top / "gone.git")
     back = _installed(world, "install", "--rollback")
     assert back.returncode == EXITS["done"], back.stderr

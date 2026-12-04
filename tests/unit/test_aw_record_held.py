@@ -1,0 +1,224 @@
+"""Every store is held to the fleet's record, and a newer program raises it on its first run (lib/claude_vm/cli/
+dispatch.py, fleet/record.py's `raised`; docs/architecture/engine.md §16.9).
+
+X48b found an older program, or a checkout one version behind, writing a run's job, the fleet's lock and the settings
+of a fleet a newer program had raised, since only the vault and the list of jobs read `fleet.json`'s numbers, and
+nothing raising the record of a fleet that exists. So the dispatch, before any handler reads a fleet's file or makes a
+job or a lock, refuses every verb but `help` (and `--version`, which `main` answers first) where a store is above what
+this program reads, in `refuse_newer`'s one sentence, the fleet's files, jobs and locks left byte for byte: a store at
+a time, each verb in this process with `KNOWN` patched, and once through tools/aw. `install` passes, the way to a newer
+program (its own road is test_aw_install_checkout.py's). Where nothing is above, a lower record is raised to the
+program's numbers: once in this process, the older program then refused, and once through tools/aw as a newer program
+(aw_kit's `run_aw_knowing`). `help`, `--version`, a refused run and a computer with no record raise nothing, and the
+refusal says the way out of the program that runs: a checkout's pull, the installed program's install, else the release.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+from pathlib import Path
+from types import MappingProxyType
+
+import pytest
+from aw_kit import run_aw, run_aw_knowing
+from harness import REPO
+
+from claude_vm.cli import install, main
+from claude_vm.fleet import paths, record
+from claude_vm.fleet.record import FleetRecord
+from claude_vm.schema.words import EXITS
+
+FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+AW = str(REPO / "tools" / "aw")
+JOB = "0123456789abcdef"
+# One verb of each road a store is read or written by, and a changing verb: each refused before its handler.
+REFUSED = (
+    ("settings", "vm_cores", "--json"),
+    ("settings", "vm_cores", "--value", "5"),
+    ("settings", "vm_cores", "--reset"),
+    ("host",),
+    ("logs",),
+    ("vault", "--list"),
+    ("init", "--print-commands", "--address", "127.0.0.1"),
+    ("login", "alpha"),
+)
+
+
+def _known(number: int, **stores: int) -> MappingProxyType:
+    return MappingProxyType({**dict.fromkeys(record.STORES, number), **stores})
+
+
+def _fleet(stores: dict[str, int]) -> paths.Home:
+    """The test's fleet, as a fleet keeps it: fleet.json numbering stores, a setting, a job and the fleet's lock."""
+    where = paths.home(REPO)
+    folder = paths.fleet_dir(where)
+    folder.mkdir(parents=True)
+    record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    (folder / "settings.yml").write_text("vm_cores: 7\n")
+    (paths.jobs_dir(where) / JOB).mkdir(parents=True)
+    (paths.jobs_dir(where) / JOB / "job.json").write_text(json.dumps({"verb": "deploy"}))
+    paths.locks_dir(where).mkdir(parents=True)
+    (paths.locks_dir(where) / "fleet").write_text(json.dumps({"job": JOB}) + "\n")
+    return where
+
+
+def _sums(root: Path) -> dict[str, tuple[int, str]]:
+    """Every file and folder under root by its path: its mode, and its content's SHA-256 (a link's text)."""
+    found = {}
+    for folder, names, files in os.walk(root):
+        for name in [*names, *files]:
+            path = Path(folder) / name
+            mode = path.lstat().st_mode
+            if path.is_symlink():
+                data = os.readlink(path).encode()
+            else:
+                data = path.read_bytes() if path.is_file() else b""
+            found[str(path.relative_to(root))] = (mode, hashlib.sha256(data).hexdigest())
+    return found
+
+
+def _aw(capsys, *words: str) -> tuple[int, list[str]]:
+    """aw with words in this process: its status, and what it said on standard error but the line of which fleet it
+    drives (the test's own home, by the variable)."""
+    status = main.main([AW, *words])
+    err = capsys.readouterr().err.splitlines()
+    return status, [line for line in err if not line.startswith("aw drives the fleet in ")]
+
+
+def _neither(monkeypatch, tmp_path) -> Path:
+    """The program as neither a checkout nor a release, which says the release's way out."""
+    folder = tmp_path / "neither"
+    folder.mkdir()
+    monkeypatch.setattr(record, "PROGRAM_ROOT", folder)
+    return folder
+
+
+# ---------------------------------------------------------------- the check ----
+
+
+@pytest.mark.parametrize("store", record.STORES)
+def test_every_verb_is_refused_before_its_handler_where_one_store_is_above_what_it_reads(
+    monkeypatch, capsys, home, tmp_path, store
+) -> None:
+    _neither(monkeypatch, tmp_path)
+    monkeypatch.setattr(record, "KNOWN", _known(2))
+    where = _fleet(dict(_known(2, **{store: 3})))
+    before = _sums(where.root)
+    said = (
+        f"error: this fleet keeps its {store} in format 3, where this program reads 2 at most: run the release of"
+        " agent-warehouse that wrote it, or a newer one"
+    )
+    for words in REFUSED:
+        assert _aw(capsys, *words) == (EXITS["refused"], [said]), words
+        assert _sums(where.root) == before, words
+    # install passes the check, the way to a newer program: here refused by its own handler, a program of no kind.
+    monkeypatch.setattr(install, "PROGRAM_ROOT", tmp_path / "neither")
+    status, err = _aw(capsys, "install")
+    assert status == EXITS["refused"] and err[0].startswith(f"error: {tmp_path / 'neither'} is neither"), err
+    assert _sums(where.root) == before
+
+
+def test_a_fleet_at_the_program_s_own_numbers_runs_as_before_and_its_record_is_kept(monkeypatch, capsys, home) -> None:
+    monkeypatch.setattr(record, "KNOWN", _known(2))
+    where = _fleet(dict(_known(2)))
+    kept = record.path(where).read_bytes()
+    status, err = _aw(capsys, "settings", "vm_cores", "--json")
+    assert (status, err) == (EXITS["done"], [])
+    assert record.path(where).read_bytes() == kept
+
+
+def test_an_unreadable_record_is_refused_by_its_path_for_every_verb(capsys, home) -> None:
+    where = _fleet(dict(record.KNOWN))
+    record.path(where).write_text('{"format": 1}\n')
+    before = _sums(where.root)
+    said = f"error: {record.path(where)} is not a fleet's record: its fleet is no fleet's ID, a lowercase UUID"
+    assert _aw(capsys, "settings", "vm_cores", "--json") == (EXITS["refused"], [said])
+    assert _sums(where.root) == before
+
+
+# ---------------------------------------------------------------- the raise ----
+
+
+def test_a_newer_program_s_first_run_raises_the_record_and_the_older_is_then_refused(
+    monkeypatch, capsys, home, tmp_path
+) -> None:
+    _neither(monkeypatch, tmp_path)
+    older = record.KNOWN
+    where = _fleet({**dict(older), "control": 4})
+    monkeypatch.setattr(record, "KNOWN", _known(2))
+    # A read, the newer program's first run against the fleet.
+    assert _aw(capsys, "settings", "vm_cores", "--json")[0] == EXITS["done"]
+    # Every store raised, and a later release's store kept.
+    assert record.read(where) == FleetRecord(1, FLEET, {**_known(2), "control": 4})
+    monkeypatch.setattr(record, "KNOWN", older)
+    said = (
+        "error: this fleet keeps its vault in format 2, where this program reads 1 at most, its settings in format 2,"
+        " where this program reads 1 at most, its hosts in format 2, where this program reads 1 at most and its jobs"
+        " in format 2, where this program reads 1 at most: run the release of agent-warehouse that wrote them, or a"
+        " newer one"
+    )
+    assert _aw(capsys, "logs") == (EXITS["refused"], [said])
+
+
+def test_help_version_a_refused_run_and_a_computer_with_no_record_raise_nothing(monkeypatch, capsys, home) -> None:
+    where = _fleet(dict(record.KNOWN))
+    monkeypatch.setattr(record, "KNOWN", _known(1, vault=2))
+    before = _sums(where.root)
+    for words in (("help",), ("--version",), ()):
+        assert _aw(capsys, *words) == (EXITS["done"], []), words
+    assert _sums(where.root) == before
+    # A store above what the program reads beside one below: refused, and the lower one not raised.
+    record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": dict(_known(1, settings=2))}))
+    before = _sums(where.root)
+    assert _aw(capsys, "settings", "vm_cores", "--json")[0] == EXITS["refused"]
+    assert record.raised(where) is None
+    assert _sums(where.root) == before
+    shutil.rmtree(paths.fleet_dir(where))
+    before = _sums(where.root)
+    assert _aw(capsys, "settings", "vm_cores", "--json")[0] == EXITS["done"]
+    assert _sums(where.root) == before
+
+
+# ---------------------------------------------------------------- the way out ----
+
+
+def test_the_refusal_says_the_way_out_of_the_program_that_runs(monkeypatch, tmp_path) -> None:
+    found = FleetRecord(1, FLEET, _known(1, settings=2))
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    release = tmp_path / paths.NAME / "releases" / "v3.0.1"
+    release.mkdir(parents=True)
+    (release / "release.json").write_text("{}")
+    head = "error: this fleet keeps its settings in format 2, where this program reads 1 at most: "
+    ways = {
+        checkout: "pull this checkout (git pull) to the commit that wrote it, or a later one",
+        release: "run aw install for the newest release, or aw install --version <version> for the one that wrote it",
+        tmp_path: "run the release of agent-warehouse that wrote it, or a newer one",
+    }
+    for program, way in ways.items():
+        monkeypatch.setattr(record, "PROGRAM_ROOT", program)
+        assert record.refuse_newer(found, record.KNOWN) == head + way, program
+
+
+# ---------------------------------------------------------------- through tools/aw ----
+
+
+def test_tools_aw_refuses_an_older_program_and_leaves_every_file_of_the_fleet(home) -> None:
+    where = _fleet(dict(_known(1, settings=2)))
+    before = _sums(where.root)
+    result = run_aw("settings", "vm_cores", "--reset", home=home)
+    sentence = record.refuse_newer(record.read(where), record.KNOWN)
+    assert (result.returncode, result.stdout) == (EXITS["refused"], ""), result.stderr
+    assert sentence in result.stderr.splitlines(), result.stderr
+    assert _sums(where.root) == before
+
+
+def test_tools_aw_as_a_newer_program_raises_the_record_on_a_read(home) -> None:
+    where = _fleet(dict(record.KNOWN))
+    result = run_aw_knowing(_known(2), "settings", "vm_cores", "--json", home=home)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert record.read(where) == FleetRecord(1, FLEET, _known(2))

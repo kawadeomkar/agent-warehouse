@@ -337,6 +337,26 @@ reads what is there under `fleet.json`'s short lock first: it never writes over 
 never changes, over one it cannot read or a newer one, or a record that would lower or drop a store's number, since no
 program undoes the format a newer one wrote; so of two writers neither undoes the other.
 
+**Who holds a fleet's record, and who raises it.** The dispatch does both, for every verb but `help`, which reads the
+table alone, and `--version`, which `main` answers before any verb (16.3), once the home is worked out and before a
+handler reads a fleet's file or makes a job or a lock. It reads `fleet.json` where there is one and refuses with
+`refuse_newer(record, KNOWN)`'s one sentence where any store is above what this program reads, and with `read`'s where
+the record cannot be read, so an older program, a kept older release run by its path among them, reads and writes none
+of a newer one's stores, the settings, the hosts, a run's job and the fleet's lock as much as the vault. `install` alone
+passes, since it is the way to the newer program; going back (`--rollback`, `--version` to an older release) keeps
+`_Steps.formats`' refusal (16.3), and where the jobs store is above what it reads it holds the fleet's lock and writes
+no job of its own (16.3). Then, where no store is above, it raises a lower record to this program's numbers,
+`raised(where)`: `KNOWN` written over every lower store and `FORMAT` over the file's own, read again under
+`fleet.json`'s short lock, a store a later release adds kept. So a newer program's first run against a fleet, a read
+among them, raises its record, and from then every older form is refused for the whole fleet in one sentence: no store
+is ever raised by its writer alone, and a fleet an older release made is held from the newer's first run. A run the
+dispatch refuses raises nothing, and a computer with no `fleet.json` gets none (`init` writes the first,
+`first(fleet)`). The vault's own check (`sealed.py`'s `_number`) and the list of jobs' (`runs/listing.py`) stay, for a
+caller outside the dispatch. The refusal says the way out of the program that runs (`paths.kind`): in a checkout, pull
+it (`git pull`) to the commit that wrote the store, or a later one; in the installed program, `aw install` for the
+newest release, or `aw install --version <version>` for the one that wrote it; else the release that wrote it.
+`tests/unit/test_aw_record_held.py` holds it.
+
 **The pool's mark: `mark.py`.** The pool's comment carries one mark, `agent-warehouse fleet=<id> controller=none`: the
 fleet's ID and whether the fleet has a control VM, `none` or its ID. It names the fleet and its mode, never a computer,
 so a second computer that holds the fleet's folder is not refused; only an administrator of the host writes the comment,

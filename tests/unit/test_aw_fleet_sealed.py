@@ -646,7 +646,11 @@ def test_a_put_holds_its_name_and_its_value_and_writes_nothing_it_refuses(
 # ---------------------------------------------------------------- the format's one number ----
 
 
-def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(fleet, key: Secret, seen) -> None:
+def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(
+    fleet, key: Secret, seen, monkeypatch, tmp_path
+) -> None:
+    # A program that is neither a checkout nor a release says the release's way out (test_aw_record_held.py's own).
+    monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
     sealed.create(fleet, key)
     before = sealed.path(fleet).read_bytes()
     record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 2}))
