@@ -55,6 +55,7 @@ DOCUMENTATION = """
 import functools
 import json
 import os
+import re
 import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Concatenate, override
@@ -82,6 +83,7 @@ WARNINGS_MOST = 20
 CHAIN_MOST = 10
 MASK = "$REDACTED$"
 MASKING = "mask_secrets"
+ESCAPE = re.compile(r"\\(?:[\\'nrt]|x[0-9a-f]{2}|u[0-9a-f]{4}|U00(?:0[0-9a-f]|10)[0-9a-f]{4})")
 OWN = ("event", "hook", "error", "hosts")
 _UNMASKED: list[str] = []
 
@@ -93,11 +95,19 @@ def _whole(fd: int, data: memoryview) -> None:
         data = data[os.write(fd, data) :]
 
 
+def _quotes(line: str) -> bool:
+    """Whether line holds a registered secret in the form repr gives it, which mask_secrets() does not know."""
+    read = ESCAPE.sub(lambda found: found[0].encode().decode("unicode_escape"), line)
+    return read != line and mask_secrets(read) != read
+
+
 def masked(text: str) -> str:
-    """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK; MASK alone
-    where the masking fails, the error's type kept in _UNMASKED for the callback to say."""
+    """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK, and a line
+    that quotes one in repr's form MASK whole; MASK alone where the masking fails, the error's type kept in _UNMASKED
+    for the callback to say."""
     try:
-        return mask_secrets(text, mask_placeholder=MASK)
+        said = mask_secrets(text, mask_placeholder=MASK)
+        return "\n".join(MASK if _quotes(line) else line for line in said.split("\n"))
     except Exception as error:
         _UNMASKED.append(type(error).__name__)
         return MASK

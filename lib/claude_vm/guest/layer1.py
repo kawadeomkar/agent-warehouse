@@ -6,8 +6,8 @@ architecture/engine.md §16.10).
 configuration, `layer1.cfg`, and an inventory of one host, `inventory-<identity>.yml`, so that a run over several
 machines starts one child a machine, each with an inventory of its own. The configuration names the stdout callback
 (`CALLBACK`) and no other, one fork, facts kept under `ansible_facts`, pipelining, the `yaml` inventory plugin alone,
-the roles of this checkout or release (`ROLES`), Ansible's local temporary files in the run's directory, and every
-folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
+the roles of this checkout or release (`ROLES`), Ansible's home and local temporary files in the run's directory, and
+every folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
 filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - never
 today's filter_plugins/, whose filters reach out from this computer - and its one lookup, `LOOKUPS`' aw_secret), and an
 empty folder of the run's directory
@@ -109,6 +109,7 @@ if TYPE_CHECKING:
 # there: one of each for a run, whatever its machines.
 CONFIG = "layer1.cfg"
 LOCAL_TMP = "ansible-local"
+ANSIBLE_HOME = "ansible-home"
 # An inventory's name in the run's directory, before the machine's identity: one for each machine of the run.
 INVENTORY_PREFIX = "inventory-"
 INVENTORY_SUFFIX = ".yml"
@@ -453,6 +454,7 @@ def configuration_text(directory: Path, collections: Path | None = None) -> str:
             "forks = 1",
             "inject_facts_as_vars = false",
             f"roles_path = {_ini(ROLES, 'the roles path')}",
+            f"home = {_ini(directory / ANSIBLE_HOME, 'the home of Ansible')}",
             f"local_tmp = {_ini(directory / LOCAL_TMP, 'the local temporary folder')}",
             "",
             "[inventory]",
