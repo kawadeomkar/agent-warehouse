@@ -626,7 +626,8 @@ agents' server asks before its dialog ([§16.3](3-cli.md#163-cli--the-aw-program
 takes the name and its row, or the row `passthrough.row` reads an option passed through by, is marked `agent`; where it
 may, `file`, the file a write changes, and `values`, the row's rule as `pattern` and `said`; where it may not, `why`, the
 sentence the agent is told: `settable`'s refusal as a write says it, or else `AGENT_REFUSED`, one sentence that names
-the line that changes it at a terminal. No list of names is kept beside the table's column.
+the line that changes it at a terminal. Where a line changes a host's own setting or secret and the fleet has several
+hosts, it names the host read (`_host_flag`), as the row's own `change` does. No list of names is kept beside the table's column.
 
 The writes change one setting in the file that is its home, through `overrides.set` and `overrides.unset`,
 compare-and-swap on the digest `overrides.read` gave at the start, under the file's short lock those take and no lock of
