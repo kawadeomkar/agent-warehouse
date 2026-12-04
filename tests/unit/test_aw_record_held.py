@@ -28,11 +28,12 @@ from aw_kit import run_aw, run_aw_knowing
 from harness import REPO
 
 from claude_vm.cli import install, main
-from claude_vm.fleet import paths, record
+from claude_vm.fleet import host_verb, hosts, overrides, paths, record
 from claude_vm.fleet.record import FleetRecord
 from claude_vm.schema.words import EXITS
 
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+HOST_FIELDS = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
 AW = str(REPO / "tools" / "aw")
 JOB = "0123456789abcdef"
 # One verb of each road a store is read or written by, and a changing verb: each refused before its handler.
@@ -101,7 +102,7 @@ def _neither(monkeypatch, tmp_path) -> Path:
 
 
 @pytest.mark.parametrize("store", record.STORES)
-def test_every_verb_is_refused_before_its_handler_where_one_store_is_above_what_it_reads(
+def test_each_road_s_verb_is_refused_before_its_handler_where_one_store_is_above_what_it_reads(
     monkeypatch, capsys, home, tmp_path, store
 ) -> None:
     _neither(monkeypatch, tmp_path)
@@ -131,12 +132,23 @@ def test_a_fleet_at_the_program_s_own_numbers_runs_as_before_and_its_record_is_k
     assert record.path(where).read_bytes() == kept
 
 
-def test_an_unreadable_record_is_refused_by_its_path_for_every_verb(capsys, home) -> None:
+def test_an_unreadable_record_refuses_each_road_s_verb_with_the_way_back_and_install_and_help_still_run(
+    monkeypatch, capsys, home, tmp_path
+) -> None:
+    """Review 282, 7: install and help are the two roads a person has left with a record that cannot be read."""
     where = _fleet(dict(record.KNOWN))
     record.path(where).write_text('{"format": 1}\n')
     before = _sums(where.root)
-    said = f"error: {record.path(where)} is not a fleet's record: its fleet is no fleet's ID, a lowercase UUID"
-    assert _aw(capsys, "settings", "vm_cores", "--json") == (EXITS["refused"], [said])
+    said = (
+        f"error: {record.path(where)} is not a fleet's record: its fleet is no fleet's ID, a lowercase UUID; restore it"
+        " from your copy of the fleet's folder"
+    )
+    for words in REFUSED:
+        assert _aw(capsys, *words) == (EXITS["refused"], [said]), words
+    assert _aw(capsys, "help")[0] == EXITS["done"]
+    monkeypatch.setattr(install, "PROGRAM_ROOT", _neither(monkeypatch, tmp_path))
+    status, err = _aw(capsys, "install")
+    assert status == EXITS["refused"] and err[0].startswith(f"error: {tmp_path / 'neither'} is neither"), err
     assert _sums(where.root) == before
 
 
@@ -186,6 +198,61 @@ def test_help_version_install_a_refused_run_and_a_computer_with_no_record_raise_
     before = _sums(where.root)
     assert _aw(capsys, "settings", "vm_cores", "--json")[0] == EXITS["done"]
     assert _sums(where.root) == before
+
+
+def test_a_raise_that_cannot_be_written_refuses_a_read_in_one_sentence_naming_fleet_json(
+    monkeypatch, capsys, home
+) -> None:
+    """Review 282, 4: a fleet's folder this user cannot write; the read is refused, never run under older numbers."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes a folder of mode 0555")
+    monkeypatch.setattr(record, "KNOWN", _known(2))
+    where = _fleet(dict(_known(1)))
+    folder = paths.fleet_dir(where)
+    before = _sums(folder)
+    folder.chmod(0o555)
+    try:
+        status, err = _aw(capsys, "settings", "vm_cores", "--json")
+    finally:
+        folder.chmod(0o755)
+    filled = {"file": record.path(where), "why": "Permission denied", "folder": folder}
+    assert (status, err) == (EXITS["refused"], [record.UNRAISED.format_map(filled)])
+    assert _sums(folder) == before
+
+
+def test_a_raise_between_the_check_and_the_write_refuses_the_write_of_the_settings_and_of_the_hosts(
+    monkeypatch, capsys, home, tmp_path
+) -> None:
+    """Review 282, 3: a newer program raises the record after an older one's dispatch checked it; each writer of the
+    settings and the hosts reads it again under its own short lock, and writes nothing (§16.9)."""
+    _neither(monkeypatch, tmp_path)
+    where = _fleet(dict(record.KNOWN))
+    settings = paths.fleet_dir(where) / "settings.yml"
+    setting = overrides.set
+
+    def raised_first(*args, **values):
+        record.raised(where, _known(1, settings=2))
+        return setting(*args, **values)
+
+    monkeypatch.setattr(overrides, "set", raised_first)
+    said = "error: this fleet keeps its {} in format 2, where this program reads 1 at most: run the release of"
+    said += " agent-warehouse that wrote it, or a newer one"
+    assert _aw(capsys, "settings", "vm_cores", "--value", "5") == (EXITS["refused"], [said.format("settings")])
+    assert settings.read_text() == "vm_cores: 7\n"
+    assert record.read(where).stores["settings"] == 2
+    record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": dict(record.KNOWN)}))
+    layout = hosts.Layout(where)
+    for name in ("lab", "lab2"):
+        hosts.write(layout, name, hosts.MISSING, change=lambda raw: raw.update(HOST_FIELDS))
+    record.raised(where, _known(1, hosts=2))
+    lab = layout.hosts_dir / "lab"
+    kept = {path.name: path.read_bytes() for path in lab.iterdir()}
+    with pytest.raises(hosts.Refused, match="its hosts in format 2"):
+        hosts.write(layout, "lab", layout.state("lab").digest, change=lambda raw: raw.update(api_port=8443))
+    assert {path.name: path.read_bytes() for path in lab.iterdir()} == kept
+    assert host_verb.removal(layout, "lab2") == EXITS["refused"]
+    assert capsys.readouterr().err.splitlines() == [said.format("hosts")]
+    assert (layout.hosts_dir / "lab2" / hosts.HOST_FILE).exists()
 
 
 # ---------------------------------------------------------------- the way out ----

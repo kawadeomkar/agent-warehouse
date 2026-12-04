@@ -416,7 +416,8 @@ starting or ending: try again". The fleet's lock held shared, refused to a run t
 holder: runs on machines of this fleet are under way, and `aw logs` lists them.
 
 `exclusive(state, command)` is for a verb that is no run but must have the fleet to itself for one write, `host <name>`
-and `vault --rotate`: it takes the fleet's lock exclusively without waiting, writes the command as typed in place of a
+and `vault --rotate`, and for the whole of an `install` that writes no job into the fleet, since the fleet keeps its
+jobs in another format than the program writes (16.3, 16.9): it takes the fleet's lock exclusively without waiting, writes the command as typed in place of a
 job's ID, for a person who reads the file, refuses with `Held` where any run holds the fleet's lock, and lets it go at
 the block's end. A refusal never names that command: the record stays after the write ends, and the fleet's lock is
 also held for microseconds by holders that write no record of their own (the probe of `changing_run_lives`, a run in the

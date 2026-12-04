@@ -181,11 +181,13 @@ a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--ne
 they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
 `aw install`; a checkout given `--from`, and an installed program, are the next paragraph's. It installs no Galaxy
 collection, writes nothing but what the child writes (the environment and the checkout's hook) and the run's job, and
-imports `runs/` and `asyncio` inside the handler alone. Where the fleet's record numbers the jobs above what this
-program reads, or is itself newer (16.9), `install`, here and in the installed program alike, writes no job of its
-own: it says so in one line, holds the fleet's lock exclusively (`runs/locks.py`'s `exclusive`), and runs with its job
-in a folder of its own outside the fleet, removed at its end, and no text log; a detached one is refused, since a
-detached run is followed by its job.
+imports `runs/` and `asyncio` inside the handler alone. Where the fleet's record numbers the jobs in another format
+than this program writes, lower or higher, or is itself newer (16.9), `install`, here and in the installed program
+alike, writes no job of its own: it says so in one line, holds the fleet's lock exclusively (`runs/locks.py`'s
+`exclusive`), and runs with its job in a folder of its own outside the fleet and no text log. The run removes that
+folder at its end as it removes its own directory (`runs.Draft`'s `own_dir`, after the record's end), a SIGTERM's, a
+SIGHUP's and a `Ctrl-\`'s end included; a SIGKILL, which no process answers, leaves it in the temporary directory.
+A detached one is refused, since a detached run is followed by its job.
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
 

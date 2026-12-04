@@ -400,8 +400,9 @@ def installed(run: Any, found: str, **values: object) -> int:
 
 
 def _unrecorded(home: paths.Home) -> str | None:
-    """What fleet.json keeps newer than this program writes of the jobs, the store a run's job goes in: its jobs, or
-    fleet.json itself; None where it keeps neither, there is none, or it cannot be read (§16.9)."""
+    """What fleet.json keeps other than this program writes of the jobs, the store a run's job goes in: its jobs in
+    another format, lower or higher, or fleet.json itself newer; None where it keeps neither, there is none, or it
+    cannot be read (§16.9)."""
     from claude_vm.fleet import record
 
     try:
@@ -410,15 +411,16 @@ def _unrecorded(home: paths.Home) -> str | None:
         return f"its record ({record.FILE}) in a format newer than this program reads"
     except record.Refused:
         return None
-    if found is None or found.stores["jobs"] <= record.KNOWN["jobs"]:
+    if found is None or found.stores["jobs"] == record.KNOWN["jobs"]:
         return None
-    return f"its jobs in format {found.stores['jobs']}, where this program reads {record.KNOWN['jobs']} at most"
+    return f"its jobs in format {found.stores['jobs']}, where this program writes {record.KNOWN['jobs']}"
 
 
 def _ran(draft: Any, body: Body, home: paths.Home, away: bool) -> int:
-    """draft's run (runs.run); where the fleet's jobs are newer than this program writes (_unrecorded), its body under
-    the fleet's lock alone (locks.exclusive), said in one line, its job in a folder of its own outside the fleet,
-    removed at its end, and no log; a detached one refused, since a detached run is followed by its job (§16.9)."""
+    """draft's run (runs.run); where the fleet's jobs are in another format than this program writes (_unrecorded),
+    its body under the fleet's lock alone (locks.exclusive), said in one line, its job in a folder of its own outside
+    the fleet, which the run removes at its end (runs.Draft's own_dir), and no log; a detached one refused, since a
+    detached run is followed by its job (§16.9)."""
     from claude_vm import runs
 
     kept = _unrecorded(home)
@@ -434,7 +436,7 @@ def _ran(draft: Any, body: Body, home: paths.Home, away: bool) -> int:
     own = Path(tempfile.mkdtemp(prefix="aw-install-"))
     try:
         with locks.exclusive(paths.state(home), draft.command):
-            return runs.run(replace(draft, jobs_dir=own / paths.JOBS, logs=None), body)
+            return runs.run(replace(draft, jobs_dir=own / paths.JOBS, logs=None, own_dir=own), body)
     finally:
         shutil.rmtree(own, ignore_errors=True)
 

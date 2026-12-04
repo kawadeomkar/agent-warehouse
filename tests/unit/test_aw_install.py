@@ -1270,12 +1270,14 @@ def _fleet_record(vault: int) -> None:
     where.write_text(json.dumps({"format": record.FORMAT, "fleet": str(uuid.uuid4()), "stores": stores}) + "\n")
 
 
-def _raised_kept(world: World) -> None:
-    """v1.2.0 published, whose fleet/record.py reads the vault up to format 2, where v1.0.0's and v1.1.0's read 1."""
+def _raised_kept(world: World, *, jobs: bool = False) -> None:
+    """v1.2.0 published, whose fleet/record.py reads the vault up to format 2, where v1.0.0's and v1.1.0's read 1; with
+    jobs, it writes its jobs in format 2 as well."""
     found = world.work / "lib" / "claude_vm" / "fleet" / "record.py"
     text = found.read_text()
-    assert text.count('MappingProxyType({"vault": 1,') == 1
-    found.write_text(text.replace('MappingProxyType({"vault": 1,', 'MappingProxyType({"vault": 2,'))
+    assert text.count('MappingProxyType({"vault": 1,') == 1 and text.count('"jobs": 1})') == 1
+    text = text.replace('MappingProxyType({"vault": 1,', 'MappingProxyType({"vault": 2,')
+    found.write_text(text.replace('"jobs": 1})', '"jobs": 2})') if jobs else text)
     _release(world, "v1.2.0", world.owner, world.owner)
 
 
@@ -1338,17 +1340,21 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
 
 def test_a_newer_release_s_first_command_goes_back_and_leaves_a_lower_record_as_it_was(world) -> None:
     """install neither checks nor raises the fleet's record (§16.9): with a fleet in format 1, v1.2.0 installed over
-    it, whose record.py reads the vault up to format 2, goes back to v1.0.0 with --rollback as its first command, and
-    fleet.json is byte for byte as it was."""
+    it, whose record.py reads the vault and writes its jobs in format 2, goes back to v1.0.0 with --rollback as its
+    first command, and fleet.json is byte for byte as it was. Review 282, 1: v1.2.0 writes no job into the jobs the
+    record numbers 1, which v1.0.0 would read as its own."""
     _installed_first(world)
     _fleet_record(1)
     kept = record.path(paths.home(REPO)).read_bytes()
-    _raised_kept(world)
+    _raised_kept(world, jobs=True)
     assert _installed(world, "install").returncode == EXITS["done"] and _current(world) == "releases/v1.2.0"
+    made = sorted(each.id for each in _jobs())
     back = _installed(world, "install", "--rollback")
     assert back.returncode == EXITS["done"], back.stderr
     assert _current(world) == "releases/v1.0.0"
     assert record.path(paths.home(REPO)).read_bytes() == kept
+    assert sorted(each.id for each in _jobs()) == made
+    assert "this fleet keeps its jobs in format 1, where this program writes 2" in back.stderr, back.stderr
 
 
 def test_a_run_cancelled_while_the_older_release_says_what_it_reads_switches_nothing(world) -> None:

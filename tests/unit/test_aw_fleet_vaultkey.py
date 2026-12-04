@@ -1213,6 +1213,30 @@ def test_rotate_refuses_where_another_fleet_is_seen_to_open_its_vault_with_the_k
     assert _plain_map(fleet, _saw(seen, Secret(file.read_text().strip()))) == {}
 
 
+def test_rotate_refuses_where_another_fleet_keeps_its_settings_newer_than_it_reads_naming_that_home(
+    home: Path, fleet, made: Secret, seen
+) -> None:
+    """Review 282, 5: another fleet's settings, where its vault_key_file is said, are read only once its record says
+    this program reads them (§16.9); its settings newer, or fleet.json itself, and the rotation is refused, naming it;
+    at this program's numbers, its own key file seen to be another, it goes ahead."""
+    other = paths.home(REPO, {**_env(home), paths.VARIABLE: str(home / ".config/agent-warehouse")})
+    record.write(other, record.FleetRecord(1, "7a2b3c4d-5e6f-4a70-8b8c-9d0e1f2a3b4c", {**record.KNOWN, "settings": 2}))
+    sealed.create(other, made)
+    said = (
+        f"error: the fleet at {other.root} keeps its settings in a format newer than this program reads, so whether its"
+        " vault opens with this key file too cannot be seen: run aw vault --rotate with the release that wrote them, or"
+        " a newer one; nothing was changed"
+    )
+    for text in ("", '{"format": 2}\n'):
+        if text:
+            record.path(other).write_text(text)
+        with pytest.raises(vaultkey.Failed) as refused:
+            vaultkey.rotatable(fleet, key_file="", key_command=(), environ=_env(home))
+        assert _refused(refused, seen) == said
+    record.path(other).write_text(record._text(record.first("7a2b3c4d-5e6f-4a70-8b8c-9d0e1f2a3b4c")))
+    assert vaultkey.rotatable(fleet, key_file="", key_command=(), environ=_env(home)) is None
+
+
 def test_a_fleet_that_shares_the_key_file_is_seen_in_a_checkout_and_told_where_its_key_went_unseen(
     home: Path, tmp_path: Path, fleet, made: Secret, capfd, seen
 ) -> None:
