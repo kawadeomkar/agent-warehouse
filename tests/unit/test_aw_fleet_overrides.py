@@ -31,7 +31,7 @@ from harness import REPO
 from test_aw_fleet_paths import FLEET_HOME_LINES, FLEET_HOME_REFUSED
 from test_aw_keys import NEW_ENGINE
 
-from claude_vm.fleet import overrides, paths, registry
+from claude_vm.fleet import overrides, paths, registry, secrets
 from claude_vm.fleet.overrides import Refused, Value
 from claude_vm.hosts.kinds import KINDS
 from claude_vm.secret import Secret
@@ -58,6 +58,8 @@ REPLACES = {
     " _renamed alone, under the vault's short lock, once the vault is sealed to it"
     " (tests/unit/test_aw_fleet_vaultkey.py)",
 }
+# An age key made up, spelt as no scan of the repository takes for one.
+AGE_KEY = secrets.KEY_START + "Q" * 58
 # A proxy's user and password, made up, which no refusal may say; and the sentence network_proxy is refused in for them.
 PROXY_USER = "proxyuser"
 PROXY_PASSWORD = "made-up-made-up-0000"
@@ -765,6 +767,26 @@ def test_set_refuses_a_value_that_holds_a_secret_the_vault_holds_and_never_says_
     assert FAKE_SECRET not in str(refused.value)
     # Taken where the vault holds no such secret, and the empty secret strikes nothing.
     assert overrides.run_values([text], secrets=[Secret(""), Secret("made-up-made-up-0000")])
+
+
+@pytest.mark.parametrize("key", [AGE_KEY, AGE_KEY.lower()])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "vm_searchdomain={key}",
+        "github_projects=[mine]  # {key}",
+        'vm_extra_packages=["\\x{first:x}{rest}"]',
+    ],
+)
+def test_set_refuses_a_value_that_holds_a_whole_age_key_and_never_says_it(text: str, key: str) -> None:
+    """Proxmox keeps a searchdomain, and the run's record every value: whoever reads either would open the vault."""
+    with pytest.raises(Refused) as refused:
+        overrides.run_values([text.format(key=key, first=ord(key[0]), rest=key[1:])], secrets=())
+    name = text.partition("=")[0]
+    assert str(refused.value) == (
+        f"that value of {name} holds an age key, as the vault's own is, which the run's record would keep: not used"
+    )
+    assert overrides.run_values(["vm_searchdomain=age-secret-key-1.example"], secrets=())
 
 
 def test_every_caller_of_run_values_names_the_vault_s_secrets() -> None:

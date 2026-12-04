@@ -730,7 +730,7 @@ def _hunted(read: Read) -> _Hunted:
         for entry, value in opened.items()
         if secrets.parsed(entry)[0].name not in IDENTIFIERS and len(value.reveal().strip()) >= LEAST
     )
-    return _Hunted(held, (Secret(key.reveal()[len(vaultkey.KEY_START) :]),))
+    return _Hunted(held, (Secret(key.reveal()[len(secrets.KEY_START) :]),))
 
 
 def _by_command(read: Read) -> bool:
@@ -776,10 +776,8 @@ class _Hunt:
 
 def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str], held: _Hunted) -> None:
     """_InTheClear where texts hold a secret the vault holds, saying "is" where one of whole is one, else "holds";
-    _HoldsAKey where they hold an age key (vaultkey.typed_in) or the data of the vault's own."""
-    from claude_vm.fleet import vaultkey
-
-    if vaultkey.typed_in(texts) or overrides.holds_a_secret(texts, held.key):
+    _HoldsAKey where they hold an age key (secrets.typed_in) or the data of the vault's own."""
+    if secrets.typed_in(texts) or overrides.holds_a_secret(texts, held.key):
         takes = KEY_ROWS_TAKE if row.name in KEY_ROWS else ""
         raise _HoldsAKey(KEY_IN_THE_CLEAR.format(name=row.name) + takes)
     if overrides.holds_a_secret(texts, held.secrets):

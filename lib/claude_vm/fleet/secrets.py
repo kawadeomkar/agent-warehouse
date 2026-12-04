@@ -18,7 +18,8 @@ Standard library only, with the patterns and the settings table's `ValueRule`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -56,10 +57,19 @@ AT = "@"
 SCOPES = ("global", "host")
 # The longest name a refusal says back, where it has the shape of a secret's name.
 SAID_MOST = 64
+KEY_START = "AGE-SECRET-KEY-1"
+KEY_DATA = "[qpzry9x8gf2tvdw0s3jn54khce6mua7l]"
+KEY_TYPED = re.compile(KEY_START + KEY_DATA + "{16}", re.IGNORECASE)
 
 
 class Refused(ValueError):
     """A name or an owner the vault does not keep: the sentence says why, and never a value."""
+
+
+def typed_in(texts: Iterable[str]) -> bool:
+    """Whether one of texts holds an age key, in any case: its start and some of its data, so that a name like one is
+    none."""
+    return any(KEY_TYPED.search(each) is not None for each in texts)
 
 
 @dataclass(frozen=True)

@@ -232,32 +232,44 @@ def _contents(found: Path, text: bytes, number: int) -> dict[str, Secret]:
     return found_map
 
 
-def _opened(where: paths.Home, identity: Identity, number: int | None = None) -> dict[str, Secret] | None:
-    """The map in the vault at where, opened with identity; None where there is no vault. Where number is not given,
-    the file is looked for before fleet.json's number is read: with no vault there is nothing to refuse."""
-    found = path(where)
+def _data(found: Path) -> bytes | None:
+    """What found holds, read no further than a byte past MOST; None where there is no vault."""
     try:
         with open(found, "rb") as stream:
-            data = stream.read(MOST + 1)
+            return stream.read(MOST + 1)
     except FileNotFoundError:
         return None
     except IsADirectoryError:
         raise Unreadable(f"error: {_said(found)} is not a vault: it is a folder") from None
-    if number is None:
-        number = _number(where)
+
+
+def _decrypted(found: Path, data: bytes, identity: Identity) -> bytes:
+    """The plaintext of data, found's; NotOpened where identity does not decrypt it, Unreadable where it is no age
+    file a vault would be."""
     if len(data) > MOST:
         raise Unreadable(f"error: {_said(found)} is not a vault: it is larger than one is")
     if not data.startswith(ARMOR):
         raise Unreadable(f"error: {_said(found)} is not a vault: it is not an armored age file")
     pyrage = age()
     try:
-        text = pyrage.decrypt(data, [identity])
+        return pyrage.decrypt(data, [identity])
     except pyrage.DecryptError:
         raise NotOpened(
             f"error: {_said(found)} does not open with this key: it is sealed to another key, or it was changed after"
             " it was written, so nothing is read or written"
         ) from None
-    return _contents(found, text, number)
+
+
+def _opened(where: paths.Home, identity: Identity, number: int | None = None) -> dict[str, Secret] | None:
+    """The map in the vault at where, opened with identity; None where there is no vault. Where number is not given,
+    the file is looked for before fleet.json's number is read: with no vault there is nothing to refuse."""
+    found = path(where)
+    data = _data(found)
+    if data is None:
+        return None
+    if number is None:
+        number = _number(where)
+    return _contents(found, _decrypted(found, data, identity), number)
 
 
 def _plaintext(map_: Mapping[str, Secret], number: int) -> bytes:
@@ -333,14 +345,17 @@ def read(where: paths.Home, key: Secret) -> dict[str, Secret] | None:
 
 
 def opens(where: paths.Home, key: Secret) -> bool:
-    """Whether key opens the vault at where, whatever number fleet.json gives it now, which a newer program may have
-    raised since the vault was read; False where there is none."""
+    """Whether key decrypts the vault at where, whatever it holds and whatever fleet.json numbers it, which a newer
+    program may have changed since it was read; False where there is none."""
+    found = path(where)
     try:
-        return _opened(where, _identity(key), record.KNOWN["vault"]) is not None
-    except Newer:
-        return True
+        data = _data(found)
+        if data is None:
+            return False
+        _decrypted(found, data, _identity(key))
     except Refused:
         return False
+    return True
 
 
 def _same(found: Mapping[str, Secret], expect: Mapping[str, Secret]) -> bool:
