@@ -563,6 +563,14 @@ UNREAD: dict[str, tuple[Exception, dict]] = {
         client.Unverified("unable to get local issuer certificate", 20),
         {"msg": "Request failed: certificate verify failed: unable to get local issuer certificate"},
     ),
+    "proxmox_expired": (
+        client.Unverified("certificate has expired", client.EXPIRED),
+        {"msg": "Request failed: certificate verify failed: certificate has expired"},
+    ),
+    "proxmox_clock": (
+        client.Unverified("certificate is not yet valid", client.NOT_YET_VALID),
+        {"msg": "Request failed: certificate verify failed: certificate is not yet valid"},
+    ),
     "proxmox_privileges": (client.Denied(403, "GET nodes/pve/qemu/9010/config"), {"status": 403}),
 }
 # What each way on says on aw's road, in words of this test's own, by its key in status_inputs.ways. {on} is the host's
@@ -575,7 +583,9 @@ SAYS = {
     "proxmox_address": "check the address in fleet/hosts/nuc/host.yml",
     "proxmox_token": "aw vault token --host nuc puts a wrong secret right",
     "proxmox_privileges": "aw init --host nuc at a terminal",
-    "proxmox_misnamed": "in fleet/hosts/nuc/host.yml, a name or address its certificate holds",
+    "proxmox_misnamed": "or have aw init --host nuc keep the node's own certificate as the host's anchor",
+    "proxmox_expired": "renew it on the Proxmox host",
+    "proxmox_clock": "if this computer's clock is behind, set it right",
     "proxmox_certificate": "aw init --host nuc reads the host's own",
 }
 

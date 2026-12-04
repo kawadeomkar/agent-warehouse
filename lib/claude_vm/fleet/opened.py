@@ -4,9 +4,10 @@
 `connect(home, reached)` opens the host a run is against (hosts.py's `reach` chose it): `fleet.json`'s record, the vault
 opened with its key as vaultkey.py finds it, the host's token's secret from it, and one client (pve/client.py) pinned as
 the host keeps its anchor (pve/pin.py's `kept`), through the proxy the setting `network_proxy` gives. It sends nothing;
-a `Host` closes its client. `client_for` makes another host's client the same way, for a run that asks the fleet's other
-hosts. Where the host's files say no client that can be made - its address, its anchor, the file of certificates
-`tls_ca_file` names (vendors/trust.py's `Unusable`), its proxy - it is `Refused`, in one sentence, never a traceback.
+a `Host` closes its client. `client_for` makes a host's client the same way: status's, and another host's for a run that
+asks the fleet's other hosts. Where the host's files say no client that can be made - its address, its anchor, the file
+of certificates `tls_ca_file` names (vendors/trust.py's `Unusable`), its proxy - it is `Refused`, in one sentence, never
+a traceback.
 
 A `Host` keeps what the route to its machines is settled from (engine/routes.py): the fleet's home, host.yml as it was
 read and the run's values, read-only. It keeps the environment its settings were read from, the fleet's hosts read from
@@ -166,9 +167,9 @@ def client_for(
         pinned = pin.kept(anchor, fields.fingerprint if anchor is not None else "", ca_file or None)
         through = proxy.choose(proxy_setting, environ, url)
         token = Token(f"{fields.token_user}!{fields.token_id}", secret)
+        return Proxmox(url, pinned, token, through)
     except (ValueError, OSError, Unusable) as error:
         raise Refused(f"{name}'s API cannot be reached as its files say: {sentence(error)}") from None
-    return Proxmox(url, pinned, token, through)
 
 
 def _named_hosts(layout: hosts.Layout) -> tuple[tuple[str, ...], tuple[str, ...]]:

@@ -659,6 +659,26 @@ class _SlowVersion:
         raise TimedOut("no answer within the call's deadline")
 
 
+class _SilentReads:
+    """A transport that answers /version, and every other request only once its call's deadline has passed."""
+
+    def request(self, method, path, deadline=None, **kwargs) -> Answer:
+        if path == "version":
+            return VERSION
+        time.sleep(deadline if deadline is not None else 5.0)
+        raise TimedOut("no answer within the call's deadline")
+
+
+def test_a_read_given_a_deadline_ends_within_it(pki) -> None:
+    """status's reads (cli/status_pool.py's GET_SECONDS): a host that never answers holds a report no longer."""
+    client = Proxmox("https://127.0.0.1:9", pin.kept(pki["ca"]), Token(f"{ENGINE_USER}!{ENGINE_TOKEN}", Secret(CANARY)))
+    client._transport = _SilentReads()
+    start = time.monotonic()
+    with pytest.raises(TimedOut):
+        client.read("nodes/pve/qemu/9010/pending", deadline=1.0)
+    assert time.monotonic() - start < 1.5
+
+
 def test_two_first_calls_at_once_each_ask_the_version_within_their_own_deadline(pki) -> None:
     """review/code/B22.md 6: a new client's first two calls at once, two VMs' first polls, each held to a second. Each
     ends within its own second, never waiting for the other's request first, and each asks the version itself."""

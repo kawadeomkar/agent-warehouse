@@ -283,7 +283,7 @@ class Fleet:
 
     def judged(self, settings: dict[str, object]) -> template.Compared:
         """What status says (card G16), which may not import the engine: pve/template.py's judgement alone, given the
-        listing and the template's configuration as read (status makes the same answers from its own client's reads,
+        listing and the template's configuration as read (status makes the same answers from its reads by the client,
         by pve/answers.py's parsers) and the record's fields as pve/record.py's plain parse gives them, as they are:
         never engine/record.py's read, and nothing checked of them first."""
         base = judging.Base.of(settings, pool=ENGINE_POOL, host_flag="")
@@ -645,7 +645,7 @@ def test_through_the_plain_reader_a_copy_of_another_vm_s_record_is_refused_as_co
 
 def test_the_judgement_imports_nothing_of_the_engine_nor_the_client(home) -> None:
     # So that status may import it (card G15's boundary keeps claude_vm.engine, pydantic, ansible and the MCP SDK out of
-    # aw status, and status reads through a client of its own).
+    # aw status, which reads through fleet/opened.py's client_for alone).
     module = "claude_vm.pve.template"
     added = imports_of(module=module, home=home) - imports_of(module="claude_vm", home=home)
     assert module in added, sorted(added)
