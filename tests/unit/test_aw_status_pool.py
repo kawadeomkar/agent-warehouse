@@ -24,6 +24,7 @@ import shlex
 import subprocess
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,12 +35,13 @@ from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
-from test_status import status_command, status_root
+from test_status import ED25519, status_command, status_root
 from test_status_vms import CASES
 
 from claude_vm import proxmox, trust
 from claude_vm.cli import parse, status_inputs, status_pool
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hosts, mark, overrides, paths
+from claude_vm.fleet import record as fleet_record
 from claude_vm.pve import client, privileges
 from claude_vm.pve import record as block
 from claude_vm.schema.words import EXITS, VERBS
@@ -59,6 +61,8 @@ AGENT_READ = re.compile(r"/nodes/pve/qemu/(\d+)/agent/(get-osinfo|get-fsinfo)\Z"
 LONG = "a-checkout-at-a-long-path-" * 4
 # The sections read through the API alone: no VM is dialled, so the two reports are the API's reads alone.
 API_ONLY = "vms,storage,capacity"
+# A fleet's ID, the one the pool's mark is held to, and another's.
+FLEET, ANOTHER = (f"{each * 8}-{each * 4}-4{each * 3}-8{each * 3}-{each * 12}" for each in "12")
 # What differs between tools/status's report and aw status's, by key, each with why: dropped from both before they are
 # compared.
 DIFFERENT = {
@@ -529,6 +533,61 @@ def test_a_machine_s_sign_ins_system_and_work_are_read_by_status_s_own_probe(mad
     assert [call["outcome"] for call in alpha.sudo_calls()] == ["ran"], alpha.sudo_calls()
 
 
+def test_a_claude_code_npm_installed_is_found_by_status_s_own_probe(made, home, tmp_path) -> None:
+    alpha = machine(tmp_path / "machines", "alpha", login=True)
+    package = alpha.directory / "lib" / "node_modules" / "@anthropic-ai" / "claude-code"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text('{"version": "2.1.400"}')
+    (alpha.bin / "claude").unlink()
+    (alpha.bin / "claude").symlink_to(package / "cli.js")
+    planted(made.base, 9010, alpha)
+    recorded(made.base, (9010,))
+    filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
+    words = ("alpha", "--json", "--only", "sign-ins", "--set", "claude_code_install_method=npm")
+    report = _report(_aw(made, home, tmp_path, *words, first=ssh_stand_in(tmp_path / "ssh", [alpha])))
+    claude = report["vms"][0]["ssh"]["claude"]
+    assert claude["installed"] and claude["version"] == "2.1.400", claude
+    assert not [item for item in report["attention"] if "Claude Code is not installed" in item["text"]]
+
+
+def test_a_vm_s_ssh_keys_are_compared_whole_on_aw_s_road(made, home, tmp_path) -> None:
+    # X50's fault 3: two keys, or one RSA key, were cut before they were compared, so they never matched.
+    keys = [f"{ED25519}{'a' * 43} dev@mac", f"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ{'c' * 500} dev@laptop"]
+    for vmid, has in ((9010, keys), (9011, keys[:1])):
+        sent = urllib.parse.quote("\n".join(has), safe="")
+        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=sent)
+    words = ("--json", "--only", "vms", "--set", f"vm_ssh_public_keys={json.dumps(keys)}")
+    report = _report(_aw(made, home, tmp_path, *words))
+    drift = {vm["name"]: vm["drift"]["cloud_init"] for vm in report["vms"][:2]}
+    assert "SSH keys" not in drift["alpha"] and "SSH keys" in drift["beta"], drift
+
+
+def test_a_vm_whose_key_was_filed_on_another_computer_is_told_how_this_one_takes_it(tmp_path) -> None:
+    # X50's fault 1: the provision line it named refuses a VM whose record says its key was filed.
+    reader = status_pool.Pool(_given(tmp_path))
+    reader.read[9010] = status_pool._Read({"vmid": 9010, "name": "alpha"}, {"keyed": block.YES})
+    said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-x")
+    assert len(said) <= model.FIELD_LIMIT and "filed before" in said, said
+    assert "--only provision" not in way and f"{tmp_path}/known_hosts" in way and "agent-warehouse-x" in way, way
+
+
+def test_a_pool_s_mark_that_refuses_this_computer_s_changes_is_a_problem_said(tmp_path) -> None:
+    # X25's fault 4: every change was refused, and status said nothing is wrong.
+    for comment, said in (
+        (mark.Mark(FLEET, mark.NONE).line, ""),
+        ("", "carries no mark of a fleet"),
+        (mark.Mark(ANOTHER, mark.NONE).line, "names another fleet"),
+        (mark.Mark(FLEET, ANOTHER).line, "this fleet has a control VM"),
+        (mark.Mark(FLEET, mark.NONE).line * 2, "mark"),
+    ):
+        reader = status_pool.Pool(_given(tmp_path))
+        answer = {"status": 200, "json": {"data": [{"comment": comment, "members": []}]}}
+        api = SimpleNamespace(later=lambda asked, answer=answer: answer)
+        assert reader.members(None, api, [], lambda future: future) == []
+        assert [item["level"] for item in reader.said] == (["problem"] if said else []), comment
+        assert all(said in item["text"] and "error" not in item["text"] for item in reader.said), reader.said
+
+
 # ------------------------------------------------------------------------------------------ the refusals ----
 
 
@@ -757,6 +816,7 @@ def _given(tmp_path: Path) -> dict:
     base = template.Base("agent-warehouse-template", 9000, "pve", ENGINE_POOL, False, line)
     return {
         "client": None,
+        "fleet": fleet_record.first(FLEET),
         "host": HOST,
         "host_flag": "",
         "pool": ENGINE_POOL,

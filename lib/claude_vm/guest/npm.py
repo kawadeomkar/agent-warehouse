@@ -1,9 +1,8 @@
 """Claude Code as npm installs it: the package, the read of npm's global list, and the version that list gives
 (docs/architecture/engine.md §16.10).
 
-Layer 2's install (layer2/claude_install.py) reads the list as root, as today's install_npm.yml does, and states.py
-reads it as the machine's account for status, so that a machine whose `claude_code_install_method` is npm says the
-Claude Code npm installed, where the probe reads only the native launcher. Standard library only.
+Layer 2's install (layer2/claude_install.py) reads the list as root, as today's install_npm.yml does. Standard library
+only.
 """
 
 from __future__ import annotations

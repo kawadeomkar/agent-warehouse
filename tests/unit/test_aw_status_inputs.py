@@ -552,4 +552,4 @@ def test_claude_code_s_method_and_unit_are_the_options_a_person_set(made) -> Non
     given = status_inputs.Opts(set=("claude_code_install_method=npm", "claude_code_remote_control_service=rc-alpha"))
     vm = status_inputs.load(where, None, given, environ=os.environ)["vm"]
     assert (vm["claude"]["method"], vm["claude"]["unit"]) == ("npm", "rc-alpha")
-    assert vm["asked"]["claude"] == {"unit": "rc-alpha"}
+    assert vm["asked"]["claude"] == {"unit": "rc-alpha", "npm": True}

@@ -163,3 +163,11 @@ def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
     if mark.controller != NONE:
         return _controlled(mark)
     return None
+
+
+def refusal(comment: str, record: FleetRecord) -> str | None:
+    """may_change's answer for a pool's comment, a comment that cannot be read refused in its own sentence."""
+    try:
+        return may_change(parse(comment), record)
+    except Refused as error:
+        return str(error)

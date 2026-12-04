@@ -38,6 +38,7 @@ from typing import Any, Final
 from claude_vm.editors.registry import editor_servers
 from claude_vm.fleet import hosts, overrides, paths, registry, sealed, secrets, vaultkey
 from claude_vm.fleet import opened as opened_hosts
+from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import claude_settings, remote_control
 from claude_vm.hosts import model
@@ -380,7 +381,7 @@ def _vm(
                 "timeout": SYSTEM_TIMEOUT,
                 "editors": editor_servers(EDITORS),
             },
-            "claude": {"unit": str(unit)},
+            "claude": {"unit": str(unit), **({"npm": True} if claude_method == "npm" else {})},
             "github": {"marker": GH_MARKER, "marker_1x": ""},
             "work": {"dir": projects},
             "tailscale": {
@@ -566,7 +567,8 @@ def load(
         opened = sealed.read(fleet, key) or {}
         control_dir = str(paths.control_dir(environ))
         known_hosts = str(paths.user_home(environ).joinpath(*hosts.ALIASES).parent / KNOWN_HOSTS)
-    except (overrides.Refused, paths.Refused, sealed.Refused, hosts.Refused) as error:
+        ours = fleet_record.read(fleet)
+    except (overrides.Refused, paths.Refused, sealed.Refused, hosts.Refused, fleet_record.Refused) as error:
         raise Refused(_words(error)) from None
     # Once the vault is open: a value given for this run is never one of its secrets.
     if opts.set:
@@ -614,7 +616,7 @@ def load(
         "inventory": {},
         "run": {"names": list(names), "only": opts.only},
         "password": password_of,
-        "pool": _pool(fleet, name, host_named, values, known_hosts, client),
+        "pool": {**_pool(fleet, name, host_named, values, known_hosts, client), "fleet": ours},
     }
 
 
