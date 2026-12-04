@@ -908,9 +908,9 @@ line that answers it, exit 1. In the run, the live view made first:
   after the question (`routes.settle`; one that cannot be used keeps every VM, said, and starts none). A stopped VM is
   started for it (`start`, followed, its address waited for) and owned again through `_again`, as after a stop; whether
   it runs is read from its own endpoint, never the listing, which lags. Reached: `true` over the route, a VM this run
-  started waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in
-  this engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
-  forward's verdict decides, as below. Its sudo is asked in a step of its own (`true` as root); where it works Remote
+  started waited for up to `SSHD` (180 s), but not past a login that no wait changes: a host key the product's
+  known-hosts file does not hold, said in this engine's sentence rather than ssh's banner, a key refused or not signed
+  with. Its sudo is asked in a step of its own (`true` as root); where it works Remote
   Control's path unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails
   fails nothing. **Every root command of destroy's** - the sudo step, the pause, the release's and the resume - goes
   through `remote.run_as_root` (section 16.10) with one `remote.Password` for the VM in the run, made from the vault's
@@ -939,30 +939,26 @@ line that answers it, exit 1. In the run, the live view made first:
   Then `guest/export.py`'s `save`, as the machine's user, into
   `<destroy_sessions_dir>/<name>-<YYYYmmdd-HHMMSS>` (0700, files 0600, `sessions.json` beside them; nothing of the VM's
   changed), at most `destroy_sessions_max_size`, said in one line: how many saved, started and continued there, the auto
-  memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted,
-  with `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer
-  cannot make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control
-  directory, an ssh that would not go through the hop), said with that refusal; and one whose `sshd` answered, or the
-  hop's, where this computer's side did not sign: no signature of the person's `ssh-agent`'s, a refused one, no key to
-  offer, or a key taken and the login not let in (`route.unsigned`,
-  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), at the first such login, a VM this run started included, told
-  what to do with the key; and one whose connection ended once its `sshd` took the key (`route.cut`), after the wait
-  for a VM this run started. With no hop and a jump of the person's own (`Route.jumped`: a `ProxyJump` or a
-  `ProxyCommand`, theirs or `vm_ssh_options`'), a reach that ended before the VM's `sshd` spoke keeps it too, at once,
-  unless the jump says it reached no `sshd` there (`open failed: connect failed: ...`, and one connection ended, not a
-  second jump's). A master's open hides a jump's words, so they are read from one login alone (`Connections.take`). A
-  VM kept before it was reached names both settings while the release is on, since the release needs the reach too:
-  `destroy_release: false` and `destroy_save_sessions: false`. A VM that does not answer is deleted, said unsaved,
-  with what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is what fails
-  (`route.py`'s `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`)
-  `prohibited`, `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once
-  a run (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and
-  that is not deleted is stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the
-  shield refuses. A Ctrl-C ends at once the save's tries of `true`, its sudo, its pause and its export, each raced
-  against the run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused
-  and the VM runs, for 10 s at most; a body the run cancels, at its grace's end or at a signal, sends that stop, then
-  that resume, within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced:
-  each is held to its own limit.
+  memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted, with
+  `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer cannot
+  make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control directory, an ssh
+  that would not go through the hop), said with that refusal.
+  **A VM whose `sshd` answered and whose login failed is kept, whatever the reason** (the owner's word): its words are
+  never read to choose. Only one where no `sshd` answered is deleted, said unsaved, with what `route.py`'s
+  `vm_gone_said` adds. An `sshd` answered where a login heard it (`Master.spoke`,
+  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)). Where none did, through the host, a forward of its own
+  (`Route.verdict`) decides: `refused` or `silent` lets the VM go; `prohibited`, `failed` or `stalled`, the road's
+  fault, keeps it; and so does `answered`, where the hop's connection, told `-O stop` and made again once a run
+  (`Route.made_again`), does not reach it either. Behind a jump of the person's own (`Route.jumped`), the VM goes only
+  where the jump says it reached no `sshd` there (`open failed: connect failed: ...`); a master's open hides a jump's
+  words, so one login alone hears them (`Connections.take`), once the wait has ended. A VM kept before it was reached
+  names every setting that is on and needs the reach, `destroy_release: false` and `destroy_save_sessions: false`: with
+  both off it is deleted as it is. A VM this run started and that is
+  not deleted is stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the shield
+  refuses. A Ctrl-C ends at once the save's tries of `true`, its sudo, its pause and its export, each raced against the
+  run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused and the VM
+  runs, for 10 s at most; a body the run cancels, at its grace's end or at a signal, sends that stop, then that resume,
+  within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced: each is held to its own limit.
 - **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
   have: one route, one reach, one sudo step and one `Password` serve both). A release never stops the deletion: each step is caught
@@ -1024,8 +1020,8 @@ part way, kept with Remote Control resumed; one whose connection the route refus
 every VM kept and none started; a stopped VM started for it and stopped again, the listing's lag on, and at a Ctrl-C
 during its start or its sshd's wait, under a shield that refuses as the run's does, at a Ctrl-C a reach or an export of
 60 s would outlast the grace by, and where the run ends its body at once; a VM unreached under `direct` deleted unsaved,
-and under `host` deleted or kept by the hop's forward; the road's table, a changed host key never waited for, and
-through the hop decided by the forward, and the folder and size refused before anything is sent.
+and under `host` deleted or kept by the hop's forward; a login the agent never signs, kept, then deleted with both
+settings off; the table of every end of the reach, and the folder and size refused before anything is sent.
 `tests/unit/test_aw_release.py` holds the release on those stand-ins and the fake Tailscale API over TLS: a VM signed in
 to all three released and deleted, the credential never in a command line; each release failing alone, the deletion
 going on; each step's read lost, timed out or exiting 1, said could not be read and left; a device named as another

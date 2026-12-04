@@ -173,39 +173,34 @@ run ends its child's group too.
   that failed, but not the other way: a connection lost after the line was printed and before it arrived reads as one
   never made, so a second try would be no safer, while every command line would grow a word of the login shell's and
   `Silent` would bound the login alone; so there is none.
-- **A login the machine answered and that no wait changes fails at once, a refused key at a first boot after a grace; a
-  machine that does not answer is waited for.** `ssh` says `Permission denied (<ways>)` only once the machine's `sshd`
-  has answered, its host key checked, and let no key in, which no wait changes; `runner.key_refused(said)`
-  reads that. A key the machine accepted waits on the person's agent for its signature, a touch or a confirmation, and
-  `ssh` says nothing of that wait at `ERROR` or `VERBOSE`. So every login of the engine's own (a master's open,
-  create's first use and the hop's open) runs at `route.SIGNS` (`DEBUG1`). There, its last line while it waits is the
-  key accepted or the agent asked (`route.signing`), and one ended at its limit there says `route.UNSIGNED`'s words.
-  `ssh` asks for a signature only once the `sshd` takes the key, so a login that took a key and was not let in is the
-  person's side too: `route.DECLINED`'s words for a signing that failed (`signing failed for`, whatever its reason),
-  `route.UNLET`'s for a key file locked by a passphrase or a second factor, of which `ssh` says nothing more. So is a
-  login whose `ssh` had no key to offer (no agent, an empty, a locked or a gone one): `route.NO_KEY`'s.
-  `route.unsigned` reads the four. A connection that ended once the key was taken, with no refusal, says
-  `route.CUT`'s, and is waited for, as a machine still booting ends one. All are read from the last login of the log,
-  after its `SSH2_MSG_SERVICE_ACCEPT`: a jump's or the hop's own `ssh` writes into the same log before it, and its
-  refused first key says nothing of the machine. Any other failure says `ssh`'s own words after its last debug line,
-  the machine's banner left out (`route.login_words`). `runner.ended_at_once(name, address, why)` is the sentence for
-  either: `NOT_SIGNED`'s for no signature, given or refused, and `ADD_KEY`'s for a key not signed with or not there,
-  which name this computer's side, never the machine, and `KEY_NOT_TAKEN`'s for a refused key; `aw login` says the
-  same. No signature ends configure's reach and create's first use at once, and keeps a VM that destroy was reaching
-  ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). For a refused key, two waits for a machine's
-  `sshd` - configure's reach and destroy's reach before its save, which meet a machine whose keys are on its disk
-  already - end at the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the
-  person's `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first use (step 8) meets a first boot,
-  where a base whose `sshd` answers before cloud-init has written the account's keys refuses a key it takes seconds
-  later: it tries again for `GRACE` (60 s) from the first refusal, then says the same sentence. A refused connection
-  and a time-out before the `sshd` answered are a machine still booting, and are waited for as before. Through the
-  hop, configure's reach and create's first use read the machine's own refusal as they do directly: configure's at the
-  first, create's after its grace. Destroy's reach through the hop is decided by the forward's verdict and the try
-  made after it, never by the first try's words, which may be the hop's, but for no signature. Every login has a
-  bound, so that one waiting on the agent for a touch or a confirmation nobody gives ends with a sentence. Each runner
-  call's is its `Limits`. One touch has one limit, `runner.OPEN` (45 s): a master's open, create's first use
-  (`connections.take`) and the hop's open (`route.LIMITS["open"]` given as `OPEN`). A login of layer 1's child has the
-  same `OPEN`, apart from a task's silence, which `layer1.QUIET` bounds
+- **A login the machine answered and that no wait changes fails at once, a refused key at a first boot after a grace;
+  a machine that does not answer is waited for.** `ssh` says `Permission denied (<ways>)` only once the machine's
+  `sshd` has answered, its host key checked, and let no key in: no agent, an agent whose socket is gone, a key locked
+  with no agent to ask, or one the account does not list; and `Too many authentication failures` where an agent's
+  other keys met its limit. No wait changes these. `runner.key_refused(said)` reads them. A key the machine accepted
+  waits on the person's agent for its signature, a touch or a confirmation, and `ssh` says nothing of that wait at
+  `ERROR` or `VERBOSE`. So every login of the engine's own (a master's open, create's first use and the hop's open)
+  runs at `route.SIGNS` (`DEBUG1`). There, its last line while it waits is the key accepted or the agent asked
+  (`route.signing`), and one ended at its limit there says `route.UNSIGNED`'s words; one denied after a signing that
+  failed, as where the agent refuses, says `route.DECLINED`'s. `route.unsigned` reads both. Any other failure says
+  `ssh`'s own words after its last debug line, the machine's banner left out (`route.login_words`).
+  `runner.ended_at_once(name, address, why)` is the sentence for either: `NOT_SIGNED`'s for no signature, which names
+  the person's side, never the machine, and `KEY_NOT_TAKEN`'s for a refused key; `aw login` says the same. No
+  signature ends configure's reach and create's first use at once. For a refused key, two waits for a machine's `sshd`
+  (configure's reach, and destroy's before its save), which meet a machine whose keys are on its disk already, end at
+  the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the person's
+  `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first use (step 8) meets a first boot, where a
+  base whose `sshd` answers before cloud-init has written the account's keys refuses a key it takes seconds later: it
+  tries again for `GRACE` (60 s) from the first refusal, then says the same sentence. A refused connection and a
+  time-out before the `sshd` answered are a machine still booting, and are waited for as before. Through the hop,
+  configure's reach and create's first use read the machine's own refusal as they do directly: configure's at the
+  first, create's after its grace. These words say how long destroy's reach waits, never whether the VM is kept: that
+  is whether its `sshd` spoke (`route.spoke`, a login's `Master.spoke`: `Remote protocol version`, or a line it sends
+  before that as it takes no login), as [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb) has it. Every
+  login has a bound, so that one waiting on the agent for a touch or a confirmation nobody gives ends with a sentence.
+  Each runner call's is its `Limits`. One touch has one limit, `runner.OPEN` (45 s): a master's open, create's first
+  use (`connections.take`) and the hop's open (`route.LIMITS["open"]` given as `OPEN`). A login of layer 1's child has
+  the same `OPEN`, apart from a task's silence, which `layer1.QUIET` bounds
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 - **Which agent a run uses.** A run's logins ask the agent its environment's `SSH_AUTH_SOCK` names, or the one the
   person's `IdentityAgent` names. A detached run is started with the environment of the session that started it
