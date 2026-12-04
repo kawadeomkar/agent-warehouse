@@ -5,7 +5,9 @@
 asked - `system`, `claude`, `github`, `work`, `tailscale`, by the names each has in the probe's answer - and returns
 what today's `lib/claude_vm/status/found.py` makes of it (`ssh_found`), the parts not asked left out: so that a
 layer-2 step and status say each state by one definition, today's, which `tests/unit/test_status_vms.py` holds equal
-to the roles' own tasks. `settings` is one machine's, in the shape status keeps (status/settings.py's `VM`, the
+to the roles' own tasks, but for one: GitHub's refusal, which layer 2 and the sign-in take from `HTTP 401` alone
+(guest/layer2/github.py's REFUSED), while status still reads today's rule, `HTTP 40[13]` (found.py's `unchecked`),
+until the cutover (card K28). `settings` is one machine's, in the shape status keeps (status/settings.py's `VM`, the
 probe's ask under `asked`).
 
 The probe runs as root only where a part root reads is asked (Tailscale's): then through `sudo`, by remote.py's rule,

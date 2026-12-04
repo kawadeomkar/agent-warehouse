@@ -10,7 +10,9 @@ a question show; a line offered as the command to run holds none. A line the pri
 which only the code asks it for, is said by `main.py` as a refusal is, in the printer's sentence and with the words
 that it is the program's own fault, and exits 1, wherever it is raised, a handler's run included: where the run ends
 the process at once with a call still in a thread, so that the error never reaches `main`, the run says it in the same
-line (16.8). Never a traceback.
+line (16.8). Never a traceback. `aw --version` says what runs: in an installed program (`fleet/paths.py`'s `kind`) "aw
+v3.0.0, installed in `<folder>`, on Python 3.14.9", the release's tag and its folder's real path, and in a checkout "aw
+from the checkout `<folder>`, on Python 3.14.9", the interpreter's version from `sys.version_info`.
 It imports `schema/` and what it needs to answer at once. It imports `engine/` only inside the function that dispatches
 a verb that changes something, so a refusal, help or a read never loads it. It never imports Ansible, which the engine
 only ever runs as a child, nor `control/` or pydantic. `tools/aw` imports it, and so does the agents' server's own entry
@@ -247,9 +249,35 @@ is left a checkout. An `origin` that names a user or a password (an SSH address'
 sentence that does not say it, since `release.json` and the run's log would keep it; and where `current` names a release
 no older than the clone's, it is refused, and the sentence names the installed program's launcher, `~/.local/bin/aw`,
 and `aw install --version` of it, which goes back. The sentences that say to run a first install again name `install
---from .`. `--from` names the tree of the `aw` that runs and no other, takes no `--version` or `--lock`, and is refused
-to the installed program; `--newer` and `--rollback` are refused as not built (H15). A fleet's home inside the data
-folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install` replaces the one and a cleanup
+--from .`. `--from` names the tree of the `aw` that runs and no other, takes no `--version`, `--lock`, `--newer` or
+`--rollback`, and is refused to the installed program, as `--lock` is, a checkout's. **Step 6, the interpreter:** an
+install that ends done, a first install, an update, a release kept or `--version`'s, and one with nothing newer to
+install, then runs `uv python upgrade 3.14`, with nothing of the release's (`cleaned`'s environment, the data folder as
+its working folder), and says what changed from what uv said ("Installed Python 3.14.9", or "already on the latest
+supported patch release"); a nonzero exit (offline, a proxy) or a uv that does not start is one sentence on standard
+error and no failed install: the release is installed and the interpreter as it was. Both environments, a release's and
+a checkout's, are made by a minor request (`--python 3.14`), so they name uv's minor link and follow the upgrade with
+nothing synced again (X20a). It waits for no run, since an upgrade changes no running job, and nothing in the product
+removes a patch (`uv python uninstall`), now or as a later pruning: a run reads its patch's standard library for its
+life (16.8), and every checkout and the installed program of the account stand on uv's one folder, which no fleet's lock
+covers; the person removes an old patch with `uv python uninstall 3.14.<n>` when nothing runs. **`--newer`** changes
+nothing and takes no other option of the installed program's: one line of the newest release among the repository's
+tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
+there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
+which need no network: the installed version is the listed CPython 3.14 entry whose `path` (read from the working
+folder, as uv prints it) is the interpreter `find` resolves to, its age the build tag in the first line of `BUILD` in
+its install folder, and the newest known the highest patch listed, its age the tag in its download's URL, an entry
+with a `url` and no `path` being known and not installed; the line says what this uv knows, not what exists ("the
+newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and `--newer` exits 1.
+**`--rollback`** takes no other option either: it goes back to the newest whole release kept in `releases/` that is
+older than the one `current` names, as semver orders them, checked and made ready as any kept release is, and switches
+`current` to it under the fleet's lock and the releases' own, with no network; with none kept it is refused. Before a
+switch to an older release, `--rollback`'s or `--version`'s, the fleet's record (`fleet.json`, 16.9) is read where one
+is kept, and the older release's own Python is asked what it reads (`fleet/record.py`'s `FORMAT` and `KNOWN`, from its
+`lib/`); where the record keeps `fleet.json` or a store in a format above what it reads, the switch is refused in one
+sentence naming each, and the release that runs stays installed. A
+fleet's home inside the data folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install`
+replaces the one and a cleanup
 removes the other. `tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare
 repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case, the
 person's git config sending hooks into the tree among them; and `tests/unit/test_aw_release_signers.py` holds the

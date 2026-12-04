@@ -294,7 +294,7 @@ their defaults and nothing else open, a lock's descriptor refused; in no registr
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine
-starts there, and `start` never starts), each as a child of kind `ssh`: the children of this process a question at the
+starts there with its signals at their defaults, as `start` puts them, and `start` never starts), each as a child of kind `ssh`: the children of this process a question at the
 terminal can stop. `asking(job)` gives those of them that the terminal has stopped, with the signal: SIGTTIN, for a
 child in a group of its own, or of its group (the `ssh` of a person's own `ProxyJump`, which `BatchMode` does not
 reach), that read the terminal to ask a question there, a passphrase or a second factor, or `git`'s or `sudo`'s; or
@@ -418,9 +418,18 @@ shield was there to outlast. The lock is let go when the
 block ends, however it ends, a block that raises among them. **The sections nest one way: `nextid` outside
 `template`** (the next free VMID taken, then the template's section shared around the clone inside it), never the
 other way round: they have no time limit, and two runs that nested them in opposite orders would each wait for the
-other until a person stopped one. **Two tasks of one run in one section go one after the other**, shared or not: a
-section takes an in-process lock for its name before its file's lock, so the file's lock only ever stands between
-processes (below); a task that enters a section it already holds waits for itself, with no limit but the run's stop. It
+other until a person stopped one. **A process enters a section by one entry of its own** before its file's lock, so
+the file's lock only ever stands between processes (below): its shared entries share one hold, the first opening the
+file and taking its lock shared, each later one counted in, by the same descriptor, and the last one out closing it;
+an exclusive entry waits for the count to reach 0, and a shared one for an exclusive entry, or for a first one still
+waiting for another run. So two tasks of one run go through a section one after the other where either is exclusive,
+and side by side where both are shared: the clones of one run from one template go side by side, and no clone waits
+for another of its run inside `nextid`, where every other run's create on the host would wait as long. A clone waits
+inside `nextid` only for a build of the template, which holds it exclusively: another run's, in the sections' order; a
+run's own template stage, `deploy`'s first link, ends before its first clone. A task that enters a section it already
+holds counts in where both entries are shared, and otherwise waits for itself, with no limit but the run's stop. A wait
+behind another run's lock says "waiting for another run to leave" the section, and one behind an entry of its own
+process, another task's or its own, "waiting for this run to leave" it. It
 waits by trying again every 20 ms, since a thread blocked in `flock` cannot be
 cancelled, so the sections keep no queue: a stream of clones can keep a template's build waiting, which the sections'
 shortness makes acceptable.
@@ -448,9 +457,10 @@ returns without an error and holds nothing. Between processes every lock held, a
 nothing differed from Linux. So three rules hold on every system, each with its test: **a process never opens a lock
 file it holds a second time** (the files it holds are kept by their identity, read by a `stat`, never an open: a probe
 of one, `changing_run_lives` and `job.py`'s `lock_held` and `state` on its own job among them, answers from what it
-holds, a second take of one is refused, and its holder's record is read through the descriptor that holds it); **one
-task of a run in a section at a time** (its in-process lock, above); and **no short write locks a folder** (`short`,
-above). On NFS a lock call can also stall for the server's grace period after its lock service restarts, `LOCK_NB`
+holds, a second take of one is refused, and its holder's record is read through the descriptor that holds it); **a
+section's entry in the process before its file's lock** (one entry, its shared tasks counted in, above); and **no
+short write locks a folder** (`short`, above).
+On NFS a lock call can also stall for the server's grace period after its lock service restarts, `LOCK_NB`
 included (X40a's c01, inferred from its timing): "nothing waits" holds once the server is in step.
 `tests/unit/test_aw_locks.py` holds it,
 each run a child process of the test: two runs on two machines go side by side, a second on one machine is refused
@@ -458,7 +468,10 @@ naming the first, a run that makes `alpha` and one that configures it take one l
 twenty runs at once on one machine let exactly one through, two runs over the same two machines given in opposite
 orders never both refuse, a holder killed with SIGKILL holds nothing, the sections wait, end their wait on a stop, clear
 only their own and are let go when their block raises, two tasks of one run go through a section one after the other
-(under a `flock` that takes a held file again, as macOS's NFS does), a lock the test's process holds is never opened
+exclusively and side by side shared, a build of the run waiting for both clones and a clone for the build, the last
+clone out letting the lock go (under a `flock` that takes a held file again, as macOS's NFS does), two clones of one
+run in create's own clone follow side by side while another run finds `nextid` free,
+a lock the test's process holds is never opened
 again by a probe, a read or a second take, each short write waits while another process holds its short lock, two
 writers under one, in two processes or two threads, keep both changes, and `take` of twenty machines beside 400 lock
 files stays under a tenth of a second; with scans that no module of the new engine calls `store.locked`, that the module
@@ -477,14 +490,15 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 
 | Verb | Kind |
 |---|---|
-| `login`, `code`, `destroy` | `machines` |
+| `code`, `destroy` | `machines` |
 | `init` (every mode), `install` | `fleet` |
 | `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as today's one lock refuses it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
 | `vault` | `words`: `--rotate`, `fleet`, so that no run writes the vault under the key it read before a rotation; the list, a put, a removal and the editor, `none` |
+| `login` | `words`: names, `machines`; none, the report, which reads every machine and writes on none, `none` |
 | `status`, `logs`, `settings` (a read or a write), `help`, `cancel`, `mcp` | `none` |
 
-The one job of kind `none`, `deploy --check`, writes nothing on a machine or in the fleet's files (the other verbs of
+The jobs of kind `none`, `deploy --check` and a bare `login`, write nothing on a machine or in the fleet's files (the other verbs of
 that kind are no jobs, and a `settings` write is a short write under its short lock): it holds neither a machine's
 lock nor the fleet's, so a run that holds them is not kept from it. So `--check` takes neither
 `--take-over` nor `--remove-key`, each of which writes on a machine (16.2's `deploy.13`), as it takes no `--only`.
@@ -530,6 +544,7 @@ stays ignored. The ladder:
 | SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131 | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
 | An error the body did not handle | the tree ended | `failed`, the error | the error raised again |
 | The body returns | what it still holds of its children ended | `succeeded` for 0, `cancelled` for 130, else `failed` with the status, or `declined` with the status and why where the body said so by `decline(why)` (destroy's no): an exit status alone never makes it | exits with the status |
+| The body's own end at the loop's close, once it has returned: a KeyboardInterrupt or SystemExit out of an asynchronous generator's `finally` or a task it left behind | the close's other step still run | the first such end read as the body's own raise of it is: `cancelled`, `Ctrl-C`, exit 130 for a KeyboardInterrupt; for a SystemExit, its code as the status the body returns | exits with the record's exit, a call's thread still running or not |
 | SIGKILL | nothing | none: the job reads `lost` once its lock is free | killed |
 | A detached run's limit (`limit`, below) | as SIGTERM: the tree ended with SIGTERM, what ignores it killed after `SETTLE`, the body cancelled; a line says the limit came. Where a stop was asked first (a Ctrl-C's, a cancel's), its grace ends there instead, and the stop stays the run's end | `failed`, `the deadline: run_detached_limit's <limit> came`, exit 2; each machine begun and not ended `failed` at its stage | exits 2, as a failed run does |
 
@@ -667,13 +682,51 @@ left - a task destroyed pending, a callback a cut left half done, a body's own c
 run's text log takes them once there is one). An error of the ladder's own callbacks, a Ctrl-C's stop, the grace's end
 or the wake, is never handed it: each says its own at once, in one line of `aw`'s own. Work that will not take its
 cancel, still pending once the run has settled, gets one line of `aw`'s own. CPython skips the `finally` around a
-`while` loop when a signal's handler raises at the loop's backward jump (on 3.14 for a loop that ends `if ...: break`,
-asyncio's `run_forever` among them; on 3.13 for `while <condition>:`), so an `Abandoned` raised there left the loop
+loop when a signal's handler raises at the loop's backward jump (on 3.14 for a loop, a `for` as a `while`, whose body
+ends in an `if`, the jump from its false branch, asyncio's `run_forever` among them; on 3.13 for `while <condition>:`
+too), so an `Abandoned` raised there left the loop
 marked running, its close skipped: the drive's next `run_until_complete` was refused ("This event loop is already
 running"), then the loop's close, and the run exited 1 with no summary and no end in its record, a Ctrl-Z there
 followed by `kill %1` or a `Ctrl-\` there among the ways in (C45). So the drive (`_drive`) closes a loop a raise left
 marked running as `run_forever` would have (`_run_forever_cleanup`) before it runs it again;
 `tests/unit/test_aw_attached.py`'s ways out of a run hold it with a `run_forever` whose close a raise skips.
+
+**An end at once in the run's thread.** The ladder raises its `Abandoned` wherever the run's thread is when its handler
+runs, and on 3.14 a `with` calls its `__enter__` at a point where Python runs one, before the `with`'s exit is armed
+(3.13's `BEFORE_WITH` has no such point): a lock taken there was never given back, its next take waited for good, and a
+second Ctrl-C there left the run hung, its terminal raw and no end in its record (`TextLog._write`, a record write's
+short lock, a section, the run's `stopping` event). So the run's thread takes every lock of its own that is not
+reentrant inside the hold (`runs/whole.py`): the ladder's handler hands its `Abandoned` to `HOLD.end_at_once`, which
+raises it at once outside a hold and inside one keeps it for the outermost hold's end, once what the hold holds is let
+go; a hold in another thread holds nothing, since no handler runs there. The text log's lock, a call's hand-over to its
+thread (`_Threads.submit`'s guard and count), a short lock (its in-process lock, its file's descriptor and `flock`,
+through the caller's whole `with`), a section's entry and its descriptor's open and `flock`, and the `stopping` event's
+lock, set at a first Ctrl-C's stop and at an end at once's wake, are taken so, and a shared entry's count; a section
+gives all back with no call before the descriptor's `os.close`, its count lowered, deletions and tests alone, where
+Python runs no handler, its entry one of this process's in `_ENTERED` by its file's real path. Two reentrant locks are
+taken outside the hold: the display's (`runs/live.py`) and a call's `Future`'s condition, which asyncio takes as it
+hands a call to its thread. One an end at once leaves held, the run's thread takes again, so its end is still written;
+it blocks only other threads, the spinner, a daemon never joined, and a call's thread, which the run's end leaves to
+`_end_now`'s exit once the record is written. A hold around them would wrap every take of the display's, the region's
+among them, and asyncio's own hand-over, and buy nothing the run's end waits on. The ladder's own hold counts itself
+before it blocks the signals and puts the mask back before it counts itself out. The terminal's hold
+(`tui/live_region.py`'s `uninterrupted`) notes each handler before it swaps it, in a loop that ends in no `if`, and puts
+them back in a loop run again while one is left. A second end at once while the drive closes the loop is taken as the
+first is: the close closes a loop a raise left marked running before it closes it, the drive cleans a stale mark inside
+the `try` that catches the raise, and an end at once out of the close's end of the watch or of the loop's close is let
+go there, so the other still runs and the run is always recorded, its exit the one its outcome gives. A body's own
+KeyboardInterrupt or SystemExit out of either (an asynchronous generator's `finally` as the loop closes, a task it left
+behind as the watch's end runs the loop) is kept, the first of them, the other step still run, and, where the body
+returned, read as the body's own raise of it would be: the record says it, and the process ends with the record's exit,
+where a call is still in a thread too, so `aw job` and the shell read one exit. A body's raise or an end the run took
+first stays the run's end over it. A body's cancel of the close's own wait (a `finally` that cancels every task) is
+let go as an error there is: the loop is closed and the run recorded. `tests/unit/test_aw_whole.py` raises in each of these at each point where Python runs a handler, one point a
+call (`tests/unit/raises.py`), and holds that nothing is left held, the mask and the handlers put back, and the raise
+come out; `tests/unit/test_aw_attached.py` holds it at a pseudo-terminal with, for each lock, a stand-in whose
+`__enter__` takes it and then sends the second Ctrl-C, with a SIGTERM in the drive's clean of a loop left marked
+running, with an `Abandoned` out of each step of the close before the record, and with a body's own KeyboardInterrupt
+and SystemExit in an asynchronous generator's `finally` at the loop's close, a cancel of every task there, and a
+SystemExit out of the watch's end before a KeyboardInterrupt out of the loop's close.
 
 `tests/unit/test_aw_attached.py` holds it, with runs in child processes whose bodies start four stand-in Ansible
 children (one that ends on SIGINT, one that ignores it, one with a grandchild in a session of its own, one that records
@@ -723,7 +776,11 @@ own limit.
   before it is under way is said again on the starter's standard error as it came, made plain, so that a refusal at its
   locks (which leaves no job), a refusal of its handler's and a line the printer would not write are all said; the line
   `started <job id>` ends the read, and the starter prints the job's ID, then `aw logs <id> --follow` and
-  `aw cancel <id>`, each a whole line of the printer's printed by itself, and exits 0. A run that ends before it is
+  `aw cancel <id>`, each a whole line of the printer's printed by itself, and exits 0. The run is started by
+  `sys.executable`, the environment's `bin/python`, which names uv's minor link of 3.14, so it runs on the patch the
+  link names then and keeps it for its life; a Python child it starts later takes the patch the link names then, so
+  after `uv python upgrade 3.14` (16.3, `install`'s step 6) one run may span two patches of 3.14, which is safe, one set
+  of packages and one ABI, and never across a patch's removal, which nothing in the product does (X20a). A run that ends before it is
   under way ends the starter with its own status, 1 where it said nothing and ended otherwise; with no `started` in
   time, or at a Ctrl-C of the starter's, the run is ended with everything under it (`proc.end`, never its group
   alone), and the starter says so and exits 1, or 130.
@@ -828,7 +885,7 @@ own in a stage or a step reads every machine's part where that began before the 
 events came in, so a machine that has ended takes no part in a stage begun after it; its own begin while that part runs
 takes the part's start, so its time in the stage goes on. A stage that ended reads failed for a machine where a step of
 it failed for that machine, and for the run where one did for any: the failure wins, as today's. A wait for the person
-is one with no section (a short section's wait, `locks.section`'s, is for another run); a wait also ends when its
+is one with no section (a short section's wait, `locks.section`'s, is never for the person); a wait also ends when its
 machine ends, at the cancel (`cancel(now)`, when a person stops the run: nobody is asked any more) and at the run's end.
 So a clear of one machine's wait, or of a wait with no section, never ends another machine's or a section's, where the
 job's record keeps one wait for the whole run. No count of tasks is guessed: a stage or a step is done when its event
@@ -1022,7 +1079,8 @@ whose `NOFLSH` keeps it at a Ctrl-C, and the menu's words above it are written o
 is a key (`choose.asked`'s `above`); the change back is made with the run's signals held off till it is made
 (`live_region.put_back`, inside `uninterrupted`), so that a second Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z or a `Ctrl-\`
 ends or stops the run once it is made, never half way, and only while the run is the terminal's foreground, SIGTTOU held
-off, while the question's mode
+off (`live_region._unstopped`, held and put back by the C call itself, so that a handler raising anywhere in the hold
+leaves no signal blocked in the thread for the programs it starts after), while the question's mode
 is made at once, where a run in the background waits for the terminal (SIGTTOU), as a question needs it. A run the
 ladder stopped puts the settings back once more at its end, what is unread discarded. A Ctrl-Z at a question (SIGTSTP,
 at its default) is taken by the terminal's hold as the region's is: the settings put back as found and what was typed

@@ -98,6 +98,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
+from claude_vm.runs.whole import HOLD
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 from claude_vm.text import plain_text
@@ -196,19 +197,23 @@ class _Threads(ThreadPoolExecutor):
     @override
     def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
         future: Future[T] = Future()
-        with self._guard:
-            if self._shut:
-                raise RuntimeError("cannot schedule new futures after shutdown")
-            thread = threading.Thread(
-                target=self._call, args=(future, fn, args, kwargs), name=f"{THREADS}-{next(self._numbers)}", daemon=True
-            )
-            self._calling.add(thread)
-        try:
-            thread.start()
-        except BaseException:
+        with HOLD:  # §16.8
             with self._guard:
-                self._calling.discard(thread)
-            raise
+                if self._shut:
+                    raise RuntimeError("cannot schedule new futures after shutdown")
+                thread = threading.Thread(
+                    target=self._call,
+                    args=(future, fn, args, kwargs),
+                    name=f"{THREADS}-{next(self._numbers)}",
+                    daemon=True,
+                )
+                self._calling.add(thread)
+            try:
+                thread.start()
+            except BaseException:
+                with self._guard:
+                    self._calling.discard(thread)
+                raise
         return future
 
     def _call[T](
@@ -543,6 +548,7 @@ class _Ladder:
         # A detached run's limit, in seconds, and whether the run was stopped at it.
         self.limit: float | None = None
         self.limited = False
+        self.late_end: KeyboardInterrupt | SystemExit | None = None
 
     # ---------------------------------------------------------------- the handler, and what it starts ----
 
@@ -590,7 +596,7 @@ class _Ladder:
             return
         # Only out of the loop: anywhere else the run's own code is about to take note of the end.
         if self.loop.is_running():
-            raise Abandoned(signum)
+            HOLD.end_at_once(Abandoned(signum))
 
     # The hold of the terminal (tui/live_region.py) leaves this handler in place: it throws the keys typed away itself.
     setattr(signalled, live_region.DISCARDS, True)
@@ -615,14 +621,16 @@ class _Ladder:
         handed another thread still runs here, only taking note meanwhile, so that no end begins inside another half
         way. Once the outermost hold ends, each signal noted is handled as it came. Never around the loop: a body's code
         run inside a hold, and what it started, would take the interrupts blocked."""
-        held = signal.pthread_sigmask(signal.SIG_BLOCK, TAKEN)
         self.holding += 1
+        held = None
         try:
+            held = signal.pthread_sigmask(signal.SIG_BLOCK, TAKEN)
             yield
         finally:
             try:
-                # One blocked meanwhile reaches the handler here, which still only takes note.
-                signal.pthread_sigmask(signal.SIG_SETMASK, held)
+                if held is not None:
+                    # One blocked meanwhile reaches the handler here, which still only takes note.
+                    signal.pthread_sigmask(signal.SIG_SETMASK, held)
             finally:
                 self.holding -= 1
             self._take_noted()
@@ -704,7 +712,8 @@ class _Ladder:
         if self.ctx.cancelled.is_set() or self.cut is not None or self.task is None or self.task.done():
             return
         self.ctx.cancelled.set()
-        self.ctx.stopping.set()
+        with HOLD:  # §16.8
+            self.ctx.stopping.set()
         self.remember()
         self._record_stop()
         self._interrupt(self._due())
@@ -768,7 +777,8 @@ class _Ladder:
         self.wake()
 
     def wake(self) -> None:
-        self.ctx.stopping.set()
+        with HOLD:  # §16.8
+            self.ctx.stopping.set()
         if not self.now.done():
             self.now.set_result(None)
 
@@ -804,7 +814,8 @@ class _Ladder:
         if watching is None or watching.done():
             return
         watching.cancel()
-        with contextlib.suppress(Exception):
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        with contextlib.suppress(Exception, asyncio.CancelledError):
             self.loop.run_until_complete(asyncio.wait({watching}, timeout=SETTLE))
 
     # ---------------------------------------------------------------- the run ----
@@ -859,14 +870,20 @@ class _Ladder:
         task = self.loop.create_task(make())
         while True:
             try:
+                # test: tests/unit/test_aw_attached.py::test_a_second_end_at_once_in_the_drive_still_ends_the_run
+                self._unmark()
                 self.loop.run_until_complete(task)
                 return
             except (KeyboardInterrupt, SystemExit):
-                if self.loop.is_running():
-                    # §16.8
-                    self.loop._run_forever_cleanup()  # pyrefly: ignore[missing-attribute]
                 if task.done():
                     task = self.loop.create_task(make())
+
+    def _unmark(self) -> None:
+        """A loop a raise left marked running closed as its own run_forever closes it, its stale mark alone: no frame of
+        the loop is live where this is called."""
+        if self.loop.is_running():
+            # §16.8
+            self.loop._run_forever_cleanup()  # pyrefly: ignore[missing-attribute]
 
     def _left(self) -> None:
         """The body's work still pending once settled - one that would not take its cancel - said in a line of aw's
@@ -896,6 +913,9 @@ class _Ladder:
         task = self.task
         if task is None or not task.done() or task.cancelled():
             return "failed", 1, "the run's work ended unfinished", None
+        if raised is None and self.late_end is not None:
+            # §16.8
+            raised = self.late_end
         if isinstance(raised, KeyboardInterrupt):
             return "cancelled", cancelled, BY_CTRL_C, None
         status: object
@@ -932,10 +952,24 @@ class _Ladder:
         and asyncio's report of it goes to the loop's handler (_unsaid)."""
         import asyncio
 
-        with contextlib.suppress(Exception):
+        # test: tests/unit/test_aw_attached.py::test_a_loop_left_marked_running_at_the_close_is_still_closed
+        self._unmark()
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        with contextlib.suppress(Exception, asyncio.CancelledError):
             closing = self.loop.create_task(self.loop.shutdown_asyncgens())
             self.loop.run_until_complete(asyncio.wait({closing}, timeout=SETTLE))
         self.loop.close()
+
+    def _closed(self, step: Callable[[], None]) -> None:
+        """step, one of the close's before the record: an end at once out of it let go, its end already taken; a body's
+        own KeyboardInterrupt or SystemExit out of it kept, the first, which _outcome reads as the body's end where the
+        body returned."""
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        try:
+            step()
+        except (KeyboardInterrupt, SystemExit) as raised:
+            if not isinstance(raised, Abandoned) and self.late_end is None:
+                self.late_end = raised
 
     def _end(self, outcome: str, status: int, why: str) -> None:
         """The run's directory removed, then its exit record written: the last thing a run does, but for putting the
@@ -998,8 +1032,9 @@ class _Ladder:
                 # The loop's last runs, unheld: what of the body's runs there (a task left pending, a generator's
                 # close) runs with no signal blocked, as everything it starts does, and a signal meanwhile is the
                 # handler's at once, which from here only ends the tree and takes note of what to die of (closing).
-                self._unwatch()
-                self._close_loop()
+                # test: tests/unit/test_aw_attached.py::test_an_end_at_once_in_the_close_still_records_the_run
+                self._closed(self._unwatch)
+                self._closed(self._close_loop)
                 # The record held as a read of the table is: a signal meanwhile, in whichever thread, is noted, then
                 # handled once the record is written, which takes note of what to die of.
                 with self._held():

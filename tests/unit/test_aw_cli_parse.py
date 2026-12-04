@@ -246,6 +246,12 @@ def test_any_word_of_a_verb_that_refuses_every_one_is_refused_by_its_own_rule_in
         ["--attended"],
         [f"--detached-run={TYPED}", "deploy"],
         ["--no-lock", "deploy"],
+        # A value with a bell in it, a second ID after logs', the program's option before status, cancel's job.
+        ["deploy", "--cores", BAD],
+        ["deploy", BAD],
+        ["logs", "0123456789abcdef", TYPED],
+        [f"--attended={TYPED}", "status"],
+        ["cancel", BAD],
     ],
 )
 def test_a_refusal_is_one_sentence_of_the_project_s_that_says_nothing_typed(words: list[str]) -> None:
@@ -472,7 +478,15 @@ def _with_handler(name: str) -> Verb:
     return dataclasses.replace(VERBS[name], handler="engine.test:run")
 
 
-@pytest.mark.parametrize("verb", [verb for verb in VERBS.values() if verb.handler is None], ids=lambda verb: verb.name)
+def _unbuilt(name: str) -> Verb:
+    """name's row with no handler: a verb no card has built, as login was until G12 (review 127)."""
+    return dataclasses.replace(VERBS[name], handler=None)
+
+
+UNBUILT = [verb for verb in VERBS.values() if verb.handler is None] or [_unbuilt("login")]
+
+
+@pytest.mark.parametrize("verb", UNBUILT, ids=lambda verb: verb.name)
 def test_a_verb_no_card_has_built_names_its_card_and_just_only_where_today_has_it(monkeypatch, verb) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
     with pytest.raises(parse.Refused) as refused:
@@ -771,6 +785,7 @@ def test_a_python_that_is_no_virtualenv_s_is_refused_for_every_verb_before_anyth
 
 def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    monkeypatch.setitem(VERBS, "login", _unbuilt("login"))
     assert main([str(REPO / "tools" / "aw"), "login", "my_vm"]) == EXITS["refused"] == 1
     said = capsys.readouterr()
     assert said.out == ""
@@ -782,23 +797,13 @@ def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys)
 
 # ---------------------------------------------------------------- tools/aw and the launcher, as a person runs them ----
 
-REFUSED = [
-    ("deploy", "--core", "8"),
-    ("deploy", "--cores", BAD),
-    ("deploy", BAD),
-    ("deploy", f"--bogus={TYPED}"),
-    ("deploy", f"--check={TYPED}"),
-    ("logs", "0123456789abcdef", TYPED),
-    ("init", TYPED),
-    (TYPED,),
-    (f"--attended={TYPED}", "status"),
-    ("login", "alpha"),
-    ("cancel", BAD),
-]
 
-
-@pytest.mark.parametrize("words", REFUSED, ids=lambda words: " ".join(words).replace("\x07", "^G"))
-def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(home, words) -> None:
+# The parser's refusal through main's one except, a name holding TYPED: a process layer that says the typed words fails
+# it. Every spelling's sentence is held in-process by
+# test: tests/unit/test_aw_cli_parse.py::test_a_refusal_is_one_sentence_of_the_project_s_that_says_nothing_typed
+# and deploy --core 8's through the launcher by test_the_done_lines_are_said_as_the_card_says.
+def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(home) -> None:
+    words = ("login", BAD)
     launched = run_launcher(*words, home=home, cwd=home, first_on_path=(on_path(home),))
     for ran in (run_aw(*words, home=home), launched):
         assert (ran.returncode, ran.stdout) == (1, ""), ran
@@ -807,11 +812,12 @@ def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(ho
 
 
 def test_the_done_lines_are_said_as_the_card_says(home) -> None:
-    # aw on PATH is the launcher, so its sentences name aw, as in this process.
+    # aw on PATH is the launcher, so its sentences name aw, as in this process. Every verb is built since G12, so the
+    # not-built line is a stand-in row's, said in this process.
     path = (on_path(home),)
-    built = run_launcher("login", "alpha", home=home, cwd=REPO, first_on_path=path)
-    card = VERBS["login"].card
-    assert built.stderr == dispatch.not_built(VERBS["login"]) + "\n" and f"(card {card} builds it)" in built.stderr
+    unbuilt = _unbuilt("login")
+    sentence = dispatch.not_built(unbuilt)
+    assert sentence.startswith(f"error: aw login is not built yet (card {unbuilt.card} builds it)"), sentence
     core = run_launcher("deploy", "--core", "8", home=home, cwd=REPO, first_on_path=path)
     assert (core.returncode, core.stderr) == (1, checks.no_option("deploy", "--core") + "\n")
 

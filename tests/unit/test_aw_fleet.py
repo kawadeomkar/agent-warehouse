@@ -41,7 +41,7 @@ import socket
 from pathlib import Path
 
 import pytest
-from fleet_fixture import mark_pool, whole_fleet, with_port
+from fleet_fixture import Template, mark_pool, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
     ENGINE_ROLE,
@@ -96,15 +96,26 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def fake(home, tmp_path, pki):
+def fake(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake: alpha and beta running and gamma stopped, each a member of the pool with a
     record of its own, its tags today's label and nothing more."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
-        made = whole_fleet(home, base, directory, pki)
+        made = whole_fleet(home, base, directory, pki, template=worker_fleet)
         found = Fake(base, directory, made)
         for vmid, name in ((ALPHA, "alpha"), (BETA, "beta"), (GAMMA, "gamma")):
             _join(found, vmid)
@@ -218,6 +229,10 @@ def test_a_vm_named_after_a_host_is_left_out_of_a_fleet_wide_read_and_said(fake)
     found = _requested()
     assert sorted(_by_name(found)) == ["alpha", "beta", "gamma"]
     assert len(found.said) == 1 and found.said[0].startswith("Left out: pve, localhost, members of the pool aw-fleet")
+    assert [(target.said, line) for target, line in found.left] == [
+        ("pve (VMID 9013)", found.said[0]),
+        ("localhost (VMID 9014)", found.said[0]),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -299,6 +314,10 @@ def test_a_name_two_members_carry_is_refused_named_and_left_out_fleet_wide(fake)
         "Left out: delta, each the name of more than one VM of the pool aw-fleet, and a VM is found by its name. Rename"
         " one of each in Proxmox.",
     )
+    assert [(target.said, line) for target, line in found.left] == [
+        ("delta (VMID 9013)", found.said[0]),
+        ("delta (VMID 9014)", found.said[0]),
+    ]
 
 
 # ------------------------------------------------------------------------------------------ what is owned ----
@@ -385,12 +404,21 @@ def test_a_member_the_token_may_not_read_is_said_and_never_changed(fake) -> None
     found = _requested()
     assert sorted(_by_name(found)) == ["alpha", "gamma"]
     assert found.said[0].startswith("Left out: the token may not read the configuration of beta (VMID 9011)")
+    assert [(target.said, line) for target, line in found.left] == [("beta (VMID 9011)", found.said[0])]
     with pytest.raises(fleet.NotOwned) as refused:
         _requested("beta")
     assert "never changed or deleted" in refused.value.sentence
     # Nothing takes it for gone: a run that changes nothing still has it, unread.
     target = _by_name(_requested(change=False))["beta"]
     assert target.unread and target.record is None
+
+
+def test_a_member_whose_state_cannot_be_read_reads_as_not_running_and_says_why(fake) -> None:
+    _pve(fake.base, "PUT", "fake/refuse", suffix=f"qemu/{BETA}/status/current", methods="GET")
+    beta = _by_name(_requested(change=False))["beta"]
+    assert not beta.running and not beta.unread
+    assert beta.state_unread.startswith("whether beta runs could not be read ("), beta.state_unread
+    assert _by_name(_requested(change=False))["beta"].state_unread == ""
 
 
 def test_an_unreadable_record_is_never_changed(fake) -> None:

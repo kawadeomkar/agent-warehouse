@@ -1304,6 +1304,8 @@ NAMED_IN_A_SENTENCE = {
     ("lib/claude_vm/engine/controller_writes.py", ""): "the list of what the engine writes on the computer, data a "
     "person reads as today's playbooks/vars/controller_writes.yml is, names the commands that write and take out each "
     "place: no line to run, so none the printer writes",
+    ("lib/claude_vm/cli/main.py", "version"): "aw --version's line, the program, the release that runs and its folder "
+    "(aw v3.0.0, installed in <folder>), names a version, not a command: no line to run, so none the printer writes",
 }
 # The printer's names of the program: as it was started (program, _program) and its constant (PROGRAM). Only the
 # printer names them: help says the program through the check's command, and main.py hands it on by started_as.

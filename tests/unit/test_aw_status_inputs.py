@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fleet_fixture import HOST, refusing_ssh, whole_fleet
+from fleet_fixture import HOST, Template, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, fake_fleet
 from pki import proxmox_pki
 
@@ -94,14 +94,25 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made(home, tmp_path, pki, engine_guard):
+def made(home, tmp_path, pki, engine_guard, worker_fleet):
     """E4's whole fleet against the fake, its host pve at the fake's own address, its route pinned direct; a refusing
     ssh first on PATH from then on."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
-        fleet = whole_fleet(home, base, directory, pki)
+        fleet = whole_fleet(home, base, directory, pki, template=worker_fleet)
         engine_guard.first_on_path(refusing_ssh(home))
         yield fleet
 

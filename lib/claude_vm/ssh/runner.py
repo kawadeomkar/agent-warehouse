@@ -76,16 +76,16 @@ import shlex
 import signal
 import sys
 import time
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from claude_vm import checks, route, text
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
-    from asyncio import StreamReader, StreamWriter
+    from asyncio import StreamReader, StreamWriter, Task
     from asyncio.subprocess import Process
 
     from claude_vm.runs.job import Job
@@ -562,6 +562,7 @@ def _changed(target: Target) -> list[str]:
     now = decided_from(target)
     if target.routed_from == now:
         return []
+    then: dict[str, object]
     try:
         then = dict(target.routed_from)
     except (TypeError, ValueError):
@@ -834,6 +835,7 @@ def _bytes(given: Input) -> bytes:
         elif isinstance(part, str):
             out += part.encode()
         else:
+            assert isinstance(part, bytes)
             out += part
     return bytes(out)
 
@@ -888,8 +890,8 @@ async def _reaped(process: Process, caught: bool | None = None) -> None:
     if process.returncode is None:
         if caught is None:
             caught = _caught(process)
-        await process.wait()
-        if not caught and process.returncode < 0 and not _alive(process.pid) and _alive(process.pid, group=True):
+        returncode = await process.wait()
+        if not caught and returncode < 0 and not _alive(process.pid) and _alive(process.pid, group=True):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGKILL)
 
@@ -905,7 +907,7 @@ def _alive(pid: int, *, group: bool = False) -> bool:
     return True
 
 
-async def _within(awaitable, seconds: float):
+async def _within[T](awaitable: Awaitable[T], seconds: float) -> T:
     """awaitable's result, or TimeoutError once seconds have passed."""
     import asyncio
 
@@ -1167,7 +1169,7 @@ class Held:
         self._output = _Output(process.stdout, limits)
         self._said = _Said(process.stderr, limits.said)
         self._timed_out = False
-        self._reaping = None
+        self._reaping: Task[None] | None = None
         self._timer = None if deadline is None else loop.call_later(deadline, self._expire)
 
     def _expire(self) -> None:
@@ -1309,6 +1311,7 @@ class Forwarded(Held):
         super().__init__(process, limits, deadline)
         process.stdin = None
 
+    @override
     def _stdin(self, done: str) -> StreamWriter:
         raise Refused(NO_INPUT)
 
@@ -1323,7 +1326,7 @@ def _deadline(deadline: object) -> None:
 async def _held[H: Held](
     job: Job,
     words: list[str],
-    stdin: object,
+    stdin: int,
     limits: Limits,
     env: Mapping[str, str],
     started: Callable[[Process], None] | None,

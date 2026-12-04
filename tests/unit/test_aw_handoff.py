@@ -23,6 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_machine import SSH_FOLDER, Machine, unbounded
+from fleet_fixture import Template
 from harness import REPO, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
@@ -102,9 +103,20 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made(home, tmp_path, pki) -> Iterator[Made]:
-    yield from _making(home, tmp_path, pki, True)
+def made(home, tmp_path, pki, worker_fleet) -> Iterator[Made]:
+    yield from _making(home, tmp_path, pki, True, worker_fleet)
 
 
 @pytest.fixture

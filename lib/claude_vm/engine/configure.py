@@ -189,7 +189,7 @@ class Plan:
         return tuple(part for part in SYSTEM_PARTS if part in self.parts)
 
 
-def layer_2(part: str) -> tuple[steps.Step, ...]:
+def layer_2(part: str) -> tuple[steps.AnyStep, ...]:
     """The steps of a part of layer 2, in the order they run: Claude Code's install, its settings and Remote Control;
     gh's sign-in and the clones; Tailscale's join."""
     from ..guest.layer2 import claude_install, claude_settings, clones, github, remote_control, tailscale
@@ -216,6 +216,11 @@ def joined(target: fleet.Target, seen: bool) -> tuple[str, ...]:
     inputs = MemberInputs(phase="configure", tag=TAG, members=(member,))
     plan = vpns.checked(vpn, inputs, family.plan_members(vpn, inputs))
     return tuple(dict.fromkeys((*marks, *(mark for change in plan.marks for mark in change.add))))
+
+
+def kept_joined(now: record.Record, vpns: Sequence[str]) -> tuple[str, ...]:
+    """The VPNs now's record names with vpns, joined's, added after its own: the record's join field."""
+    return tuple(dict.fromkeys((*now.joined, *vpns)))
 
 
 def stage_after(ran: Sequence[str]) -> str | None:
@@ -268,6 +273,30 @@ class Failures:
 
 
 # ---------------------------------------------------------------- one VM ----
+
+
+def settings_of(host: fleet.Host, target: fleet.Target) -> dict[str, object]:
+    """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings, a row's default made
+    for the machine, the vault's secrets, and the VM's own name, host flag and record's fields (the module's step 6)."""
+    import inspect
+
+    found = {name: value.value for name, value in host.values.items()}
+    for row in registry.rows():
+        value = host.values.get(row.name)
+        default = row.default
+        if not callable(default) or list(inspect.signature(default).parameters) != ["machine"]:
+            continue
+        if value is not None and value.layer == overrides.DEFAULT and value.value is None:
+            found[row.name] = default(machine=target.name)
+    found.update(host.secrets)
+    held = target.record
+    found.update(
+        vm_name=target.name,
+        host_flag=host.host_flag,
+        tailscale_joined_before=held is not None and TAILSCALE in held.joined,
+        vm_repos=None if held is None else held.repositories,
+    )
+    return found
 
 
 @dataclasses.dataclass(eq=False)
@@ -325,25 +354,7 @@ class Configuring:
     @property
     def settings(self) -> dict[str, object]:
         """What layer 2's steps read of this VM: see the module's docstring, step 6."""
-        import inspect
-
-        found = dict(self.values)
-        for row in registry.rows():
-            value = self.host.values.get(row.name)
-            default = row.default
-            if not callable(default) or list(inspect.signature(default).parameters) != ["machine"]:
-                continue
-            if value is not None and value.layer == overrides.DEFAULT and value.value is None:
-                found[row.name] = default(machine=self.name)
-        found.update(self.host.secrets)
-        held = self.target.record
-        found.update(
-            vm_name=self.name,
-            host_flag=self.host.host_flag,
-            tailscale_joined_before=held is not None and TAILSCALE in held.joined,
-            vm_repos=None if held is None else held.repositories,
-        )
-        return found
+        return settings_of(self.host, self.target)
 
     def line(self, **more: object) -> Line:
         return Line("deploy", {"names": [self.name], "only": STAGE, **more}, host_flag=self.host.host_flag)
@@ -660,7 +671,7 @@ class Configuring:
         password = self.sudo_password
         return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
 
-    async def _steps(self, reached: runner.Target, ran: Sequence[steps.Step]) -> None:
+    async def _steps(self, reached: runner.Target, ran: Sequence[steps.AnyStep]) -> None:
         """ran run on the VM in their order: Failed, the VM's own, where one failed."""
         from ..guest.layer2 import step as layer
 
@@ -722,7 +733,7 @@ class Configuring:
             if now is None:
                 return None
             # The converged digest stays empty, and so unwritten: F28 makes one.
-            kept = tuple(dict.fromkeys((*now.joined, *vpns)))
+            kept = kept_joined(now, vpns)
             if (now.stage, now.keyed, now.joined) == (stage, True, kept):
                 return None
             return dataclasses.replace(now, stage=stage, keyed=True, joined=kept)

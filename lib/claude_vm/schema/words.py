@@ -81,8 +81,8 @@ class Option:
     an agent's tool. metavar names what its value is, in lower case, as placeholder writes it (host, for --host <host>;
     name=value, for --set <name>=<value>), None for a flag and a count. until is None, or the card that builds what
     the option does: help and the command reference leave the option out until then, and the parser and the check take
-    it all the same, its verb refusing it (install's options of the installed program, H14's and H15's, which a
-    checkout refuses). value_words and example are what its value may be in words and an example of one, the option's
+    it all the same, its verb refusing it (none is marked now: install's options of the installed program were, until
+    H15). value_words and example are what its value may be in words and an example of one, the option's
     own in place of its pattern's, which help and a refusal say after its help (patterns.py's form), where the pattern
     is shared with values of another kind (init --bridge's vmbr1, not a storage's name): None for the pattern's. Its
     pattern holds the example, which is said only where the pattern shows one, and the words are never wider than the
@@ -236,7 +236,7 @@ NO_TOOL_MCP = "it registers this server: the person's command"
 
 # Why a tool does not take an option, as today's agents' server says it (lib/claude_vm/mcp/recipes.py's LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
-VALUE_LEFT_OUT = "a write into local.yml: settings_set's, after the person confirms"
+VALUE_LEFT_OUT = "a write into a file of settings: settings_set's, after the person confirms"
 ONE_SETTING = "settings_set changes the one setting named"
 CONFIRMED = "the server gives it, the names the person typed in its dialog"
 TOKEN_SECRET_FILE_LEFT_OUT = (
@@ -348,7 +348,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="init",
         group="use",
-        doc="Set up this checkout, then ask for what a first deploy needs",
+        doc="Set up the fleet, then ask for what a first deploy needs",
         words=Words(
             "extra",
             False,
@@ -359,10 +359,8 @@ _VERBS: tuple[Verb, ...] = (
             refused=True,
         ),
         options=(
-            _value("address", "address", "address", "The Proxmox host's address, for its hosts.yml"),
-            _value(
-                "host", "host_name", "host", "Set up another host of this checkout, by its name ({hosts} lists them)"
-            ),
+            _value("address", "address", "address", "The Proxmox host's address, for its host.yml"),
+            _value("host", "host_name", "host", "Set up another host of the fleet, by its name ({hosts} lists them)"),
             _value("token-user", "token_user", "user", "The API token's user, when it is not agent-warehouse@pve"),
             _value(
                 "token-id",
@@ -384,13 +382,13 @@ _VERBS: tuple[Verb, ...] = (
                 "storage",
                 "proxmox_id",
                 "storage",
-                "The storage for VM disks, for local.yml: written when the token can use it there",
+                "The storage for VM disks, for the host's settings: written when the token can use it there",
             ),
             _value(
                 "bridge",
                 "proxmox_id",
                 "bridge",
-                "The bridge the template is built on, for local.yml (before the template exists)",
+                "The bridge the template is built on, for the host's settings (before the template exists)",
                 example="vmbr1",
             ),
             _value(
@@ -398,7 +396,7 @@ _VERBS: tuple[Verb, ...] = (
                 "on_off",
                 "answer",
                 "Answers init's VPN question: on, each VM joins your tailnet; off, none - a VPN of yours that routes "
-                "the LAN, or none at all (vpn in local.yml)",
+                "the LAN, or none at all (vpn in the fleet's settings)",
             ),
             _value(
                 "certificate",
@@ -436,13 +434,14 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="install",
         group="use",
-        doc="Install the locked Python packages and git's pre-commit hook: into your virtualenv, or this checkout's "
-        "own; for the installed program, bring it to a signed release",
+        doc="In a checkout, install the locked Python packages and git's pre-commit hook, into your virtualenv or the "
+        "checkout's own; in the installed program, bring it to a signed release",
         words=None,
         options=(
             _flag(
                 "lock",
-                "Update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from PATH)",
+                "In a checkout, update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from "
+                "PATH)",
                 refused(LOCK_LEFT_OUT),
             ),
             _value(
@@ -457,13 +456,11 @@ _VERBS: tuple[Verb, ...] = (
                 "Say whether a newer release exists, and the interpreter's version and age, changing nothing; refused "
                 "in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H15",
             ),
             _flag(
                 "rollback",
                 "Go back to the release kept before this one; refused in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H15",
             ),
             _value(
                 "without",
@@ -639,7 +636,7 @@ _VERBS: tuple[Verb, ...] = (
                 "session",
                 "session",
                 "Continue one of this machine's Claude Code sessions there, by its ID as /resume lists it: its "
-                "checkout brought to the session's pushed commit, ready for claude --resume",
+                "project brought to the session's pushed commit, ready for claude --resume",
             ),
             TAKE_OVER_PAST,
             SET,
@@ -673,13 +670,14 @@ _VERBS: tuple[Verb, ...] = (
                 "One sign-in: claude (by the browser, then Remote Control), github (the device flow, then the private "
                 "repositories) or tailscale (its web login)",
             ),
+            TAKE_OVER_PAST,
             SET,
             VERBOSE,
         ),
         rules=(),
-        handler=None,
+        handler="engine.login:run",
         card="G12",
-        locks="machines",
+        locks="words",
         changes=True,
         tools=("login",),
     ),
@@ -717,8 +715,8 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="settings",
         group="use",
-        doc="Each setting's value and where it was set, for a role, a variable or all of them; --value sets one in "
-        "local.yml, --reset puts it back",
+        doc="Each setting's value and where it was set, for a role, a variable or all of them; --value sets one in the "
+        "file of settings that is its home, --reset puts it back",
         words=Words(
             "name",
             False,
@@ -731,12 +729,12 @@ _VERBS: tuple[Verb, ...] = (
         options=(
             _flag(
                 "all",
-                "Every setting of local.yml, and which secrets of vault.yml are set",
+                "Every setting, and which of the vault's secrets are set",
                 {"settings": PROPERTY, "settings_set": refused(ONE_SETTING)},
             ),
             _flag(
                 "changed",
-                "Only what local.yml or vault.yml changes from the defaults; alone, all of it",
+                "Only what the files of settings change from the defaults, the vault aside; alone, all of it",
                 {"settings": PROPERTY, "settings_set": refused(ONE_SETTING)},
             ),
             _flag("json", "The report as JSON, alone on standard output", {"settings": JSON, "settings_set": JSON}),
@@ -744,21 +742,21 @@ _VERBS: tuple[Verb, ...] = (
                 "host",
                 "host_name",
                 "host",
-                "That host's values rather than the current host's; beside --value or --reset, its own local.yml is "
-                "the one changed",
+                "That host's values rather than the current host's; beside --value or --reset, its own settings are "
+                "the ones changed for a setting of a host's",
                 {"settings": PROPERTY, "settings_set": PROPERTY},
             ),
             _flag(
                 "reset",
-                "Put the one setting named back to its default: its line out of local.yml, its example's back",
+                "Put the one setting named back to its default: its line out of the file of settings that is its home",
                 {"settings": refused(VALUE_LEFT_OUT), "settings_set": PROPERTY},
             ),
             _value(
                 "value",
                 "text",
                 "value",
-                "Set the one setting named to this value, in local.yml (never a secret: {vault}; an empty value is "
-                "none: --reset)",
+                "Set the one setting named to this value, in the file of settings that is its home: the fleet's, its "
+                "host's or this computer's (never a secret: {vault}; an empty value is none: --reset)",
                 {"settings": refused(VALUE_LEFT_OUT), "settings_set": PROPERTY},
             ),
         ),
@@ -842,7 +840,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="logs",
         group="use",
-        doc="List the run logs in .logs/, newest first",
+        doc="List the jobs and where each one's run log is, newest first",
         words=Words(
             "job",
             False,
@@ -903,8 +901,8 @@ _VERBS: tuple[Verb, ...] = (
         options=(
             _flag(
                 "any-branch",
-                "Let the server run this checkout on any branch, or with tracked changes; without it, main with no "
-                "tracked change only",
+                "In a checkout, let the server run it on any branch, or with tracked changes; without it, main with no "
+                "tracked change only; the installed program always runs its own release",
                 refused(NO_TOOL_MCP),
             ),
             _value(

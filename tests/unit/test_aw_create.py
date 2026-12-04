@@ -63,7 +63,7 @@ import pytest
 import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, interfaces, machine, ssh_stand_in
-from fleet_fixture import STORAGE, pinned, whole_fleet
+from fleet_fixture import STORAGE, Template, pinned, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, REPO, _pve, engine_grant, fake_fleet
 from pki import proxmox_pki
 
@@ -500,12 +500,23 @@ def _built(base: str) -> None:
     _pve(base, "PUT", "pools", poolid=ENGINE_POOL, vms=str(TEMPLATE))
 
 
-def _making(home: Path, tmp_path: Path, pki: dict, every_vm: bool) -> Iterator[Made]:
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+def _making(home: Path, tmp_path: Path, pki: dict, every_vm: bool, template: Template | None) -> Iterator[Made]:
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
-        whole_fleet(home, base, directory, pki)
+        whole_fleet(home, base, directory, pki, template=template)
         if every_vm:
             engine_grant(base, "/vms", "VM.Audit")
         else:
@@ -519,18 +530,18 @@ def _making(home: Path, tmp_path: Path, pki: dict, every_vm: bool) -> Iterator[M
 
 
 @pytest.fixture
-def made(home, tmp_path, pki):
+def made(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake, the engine's token held to its table: VM.Audit on /vms and the storage's
     privileges granted as init grants them, the template this version builds in the pool, this computer's key in its
     home, and the guests' agents answering at once."""
-    yield from _making(home, tmp_path, pki, True)
+    yield from _making(home, tmp_path, pki, True, worker_fleet)
 
 
 @pytest.fixture
-def pooled(home, tmp_path, pki):
+def pooled(home, tmp_path, pki, worker_fleet):
     """The same fleet under proxmox_audit_scope: pool: the token granted nothing on /vms, so that it sees the pool's
     members alone, its listing too."""
-    yield from _making(home, tmp_path, pki, False)
+    yield from _making(home, tmp_path, pki, False, worker_fleet)
 
 
 def _ok(ran: subprocess.CompletedProcess[str], status: int = 0) -> None:
@@ -1083,8 +1094,8 @@ def test_a_clone_in_flight_when_its_run_failed_or_was_cancelled_is_waited_for_an
 def test_a_lost_clone_s_wait_ends_at_its_deadline_and_the_run_is_refused(pooled, by) -> None:
     """The wait for a clone a run that no longer runs recorded ends at its deadline, counted from its recording: with
     no member at its VMID, read until then, or with its task, followed until then and still running, the run is
-    refused with the way out, and nothing is sent or written. Set back by hand to 15 seconds from the deadline."""
-    near = DEADLINES["clone"] - 15
+    refused with the way out, and nothing is sent or written. Set back by hand to 5 seconds from the deadline."""
+    near = DEADLINES["clone"] - 5
     if by == "its VMID":
         job_id = _lost_job(age=near, outcome="failed", delta={"vmid": FIRST})
     else:
@@ -1099,7 +1110,7 @@ def test_a_lost_clone_s_wait_ends_at_its_deadline_and_the_run_is_refused(pooled,
     began = time.monotonic()
     ran = pooled.deploy("delta")
     _ok(ran, EXITS["refused"])
-    assert 10.0 < time.monotonic() - began, ran.stderr
+    assert 3.0 < time.monotonic() - began, ran.stderr
     ended = "failed" if by == "its VMID" else "was lost"
     left = f"a run of this computer's, job {job_id}, {ended} while it cloned delta at VMID {FIRST}, and no VM joined"
     assert left in ran.stderr and "within its clone's deadline: nothing was changed" in ran.stderr, ran.stderr

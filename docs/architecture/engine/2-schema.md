@@ -73,8 +73,8 @@ for `host --for`), its help, the name of what its value is, in lower case (`host
 where its pattern's are of another kind (`value_words` and `example`, none for the pattern's), its fate for an agent's
 tool: a property of the tool's schema, a value the server always gives, or refused with the reason; where two tools run
 one verb (`settings` and `settings_set`), a fate for each; and `until`, the card that builds what it does, which help
-and the command reference leave it out until (`install`'s options of the installed program, H14's and H15's). `BEFORE`
-holds the words given before any verb: `--attended`, and `--detached-run`, which no person types. `--detach` is no row's
+and the command reference leave it out until (none is marked now: `install`'s options of the installed program were,
+until H15). `BEFORE` holds the words given before any verb: `--attended`, and `--detached-run`, which no person types. `--detach` is no row's
 option: the parser gives it, with the one sentence `DETACH`, to every verb whose run is a job, and the agents' server
 starts every such run detached. The words a verb refuses whole (`Words.refused`) have no form in help or in a refusal,
 no row in the command reference, no place in a usage line and no placeholder refusal: the verb's own rule refuses any
@@ -93,8 +93,11 @@ command reference and a line that shows a command's form write it: lower case, i
 
 Today's verbs keep today's words and help, with `aw` where a sentence said `just`, but where a later card changed one:
 `mcp` takes the vault's key file as `--vault-key-file`, `init --host` names a host of the fleet alone, held to the
-pattern of a host's name, and `settings`' word may be `edit`, which opens the settings in your editor. Beside the
-table, `EXITS` names the exit status of every verb but `status` (0 done, 1 refused before anything ran, 2 a run that
+pattern of a host's name, and `settings`' word may be `edit`, which opens the settings in your editor. A sentence is
+said of the fleet, since `aw` runs from a checkout and as the installed program alike: the fleet's settings and its
+vault where today's said local.yml and vault.yml, and the jobs and their logs where it said .logs/; one true of a
+checkout alone says so (in a checkout), and `tests/unit/test_aw_cli_help.py` scans the table for it. Beside the table,
+`EXITS` names the exit status of every verb but `status` (0 done, 1 refused before anything ran, 2 a run that
 began and failed, a machine of it or the whole, 130 cancelled)
 and `STATUS_EXITS` those of `status` (today's 0, 1, 2 and 3, and 3 for a read a person cancelled, as today's `status`
 gives it, in its run of one host and of several); within each, no meaning has two numbers and no number two meanings,

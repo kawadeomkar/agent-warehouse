@@ -831,7 +831,9 @@ good, and runs at exit, Ctrl-C included.
   engine's ladder). For a prompt and at the end the settings are put back exactly as found - at the new engine's
   run's end with `NOFLSH` kept on until its summary and NEXT STEPS are said (`finish(kept=True)`, then
   `release()`). Each change is made only while the process is the terminal's foreground, SIGTTOU held off, so
-  that a run a shell put in the background leaves the shell's settings and is not stopped again by one; and each
+  that a run a shell put in the background leaves the shell's settings and is not stopped again by one (`_unstopped`
+  holds it and puts it back by `_signal`'s own call, with no Python frame between where a handler could raise, so no
+  raise leaves SIGTTOU blocked in the thread); and each
   change back (`put_back`) with a Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z and a `Ctrl-\` held off till it is made
   (`uninterrupted`). A Ctrl-Z while the region or a question holds the terminal, at its default, is the hold's too: the
   region erased, the settings put back as found and what was typed and not read thrown away with them (`TCSAFLUSH`),
@@ -1452,12 +1454,13 @@ host's `group_vars/all/` come second, so they outrank the shared ones. Every pla
 host. `hosts/current` names the current host; `hosts/` is git-ignored and refused by `tests/check_no_local_files.sh`.
 
 - **One core, one adapter.** The rules are a core in `lib/claude_vm/hosts/` that reads and decides and never
-  writes: `layout.py` reads the files into `Host` records; `choose.py` answers which host a run is against, reading
-  no vault, no environment and no password script, and lists the hosts as `just host` shows them; `resolve.py` runs
-  every check a run's host must pass, in their order, the vault check among them (`vault_check`, a decision and the
-  key a check that passed is kept under), and `every`, each host as `just status` reads it; `setup.py` plans
-  `just init --host`, the switch and the removal; `model.py` holds the records, frozen and checked (§7.10). `tools/host`
-  is its one adapter: it reads the arguments into a `Request`, prints what the core decided - shell for a recipe to
+  writes: `layout.py` reads the files into `Host` records; `choose.py` answers which host a run is against, over any
+  layout that has what its `Layout` protocol names, reading no vault, no environment and no password script, and lists
+  the hosts as `just host` shows them; `resolve.py` runs every check a run's host must pass, in their order, the vault
+  check among them (`vault_check`, a decision and the key a check that passed is kept under), and `every`, each
+  host as `just status` reads it; `setup.py` plans `just init --host`, the switch and the removal; `model.py` holds the
+  records, frozen and checked (§7.10). `tools/host` is its one adapter: it reads the arguments into a `Request`,
+  prints what the core decided - shell for a recipe to
   `eval`, JSON, a table - and performs every write, `hosts/current` and `hosts/.checked.json` through `store.py` and
   a host's files `O_EXCL`. It says each note on standard error at one of three moments: a `--host` beside another
   host's VM as soon as the host is chosen, a vault nothing here opens when the check runs, the routing note last, once
@@ -1693,7 +1696,7 @@ that takes, and runs nothing of Ansible's.
   `Match exec`: each is checked against the door, started and recorded in one step under the lock `end_all` takes, which
   shuts the door under it. Each of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone,
   since it shares their own process group, and one the new engine starts in a process group of its own
-  (`process_group=0`) with that group, the program a `Match exec` started with it - one it put in the background too,
+  (`process_group=0`, and `preexec_fn` to put its signals at their defaults) with that group, the program a `Match exec` started with it - one it put in the background too,
   which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group (`_kill`
   decides by `returncode`, never by `poll()`, which would reap it) (`leading` lists those, which the new engine's run
   watches for a stop at the terminal, [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).

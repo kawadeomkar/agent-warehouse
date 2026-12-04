@@ -1,8 +1,8 @@
-"""aw install's handler (cards H18 and H14; docs/architecture/engine.md §16.3), as a run under the fleet's lock.
+"""aw install's handler (cards H18, H14 and H15; docs/architecture/engine.md §16.3), as a run under the fleet's lock.
 
 In a checkout it runs the launcher's `install_env` as one child, the installed program's options refused (H18). For
 the installed program, or a checkout's first install with `--from .`, `installed` brings the installed program to a
-signed release: its tag cloned, checked, its environment synced, the link `current` switched (H14)."""
+signed release and uv's newest patch of 3.14 (H14, H15), says what is newer (--newer) or goes back one (--rollback)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 from urllib.parse import urlsplit
 
+from claude_vm import text
 from claude_vm.fleet import paths
 from claude_vm.schema import patterns
 from claude_vm.schema.printer import as_aw, line, said
@@ -28,15 +29,17 @@ if TYPE_CHECKING:
     from asyncio import StreamReader
     from asyncio.subprocess import Process
 
+    from claude_vm.fleet.record import FleetRecord
     from claude_vm.runs.attached import Context
+    from claude_vm.runs.job import Job
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 SHELL = "/bin/sh"
 INSTALL_ENV = "--install-env"
 INSTALLED = {"version": "--version", "newer": "--newer", "rollback": "--rollback", "without": "--without"}
 INSTALLED_CARDS = "cards H14 and H15"
-NOT_BUILT = {"newer": "--newer", "rollback": "--rollback"}
-NOT_WITH_FROM = {"version": "--version", "lock": "--lock"}
+ALONE = {"newer": "--newer", "rollback": "--rollback"}
+NOT_WITH_FROM = {"version": "--version", "lock": "--lock", **ALONE}
 CHUNK = 64 * 1024
 RELEASE_FILE = "release.json"
 SIGNERS = "release_signers"
@@ -48,6 +51,7 @@ OPTIONAL = "mcp"
 LAUNCHER = (".local", "bin", "aw")
 PINNED = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 SSH_URLS = ("ssh://", "git+ssh://", "ssh+git://")
+AGAIN = Line("install", {})
 
 IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 ({cards}): a checkout gets a newer version with git pull,"
@@ -57,7 +61,14 @@ NEITHER = (
     "error: {root} is neither a checkout of agent-warehouse (a justfile and a .git) nor an installed release"
     " (release.json): {line} has nothing to install"
 )
-NOT_YET = "error: {flags} {are} not built yet (card H15 builds {them})"
+TOGETHER = (
+    "error: {flags} are not taken together: --newer only reads, and --rollback goes back to the release kept before the"
+    " one installed now"
+)
+LOCK_INSTALLED = (
+    "error: --lock is a checkout's, which writes uv.lock after a pin is edited: the installed program fetches its"
+    " releases with their own lock, with {line}"
+)
 FROM_INSTALLED = (
     "error: --from is a first install's, in the clone of a release's tag: the installed program fetches its releases"
     " itself, with {line}"
@@ -84,6 +95,24 @@ OLDER = (
 UNSYNCED = (
     "error: {environment}, the environment of the release installed now, is not whole: run {line} again once uv can"
     " sync it"
+)
+NOTHING_BEFORE = "error: {releases} keeps no whole release older than {named}: there is none to go back to"
+RAISED = "error: this fleet keeps {kept}: going back to {tag} is refused, and {named} stays installed"
+UNREAD = (
+    "error: what {tag} reads of this fleet cannot be told ({why}): going back to it is refused, and {named} stays"
+    " installed"
+)
+NEWER_RELEASE = "{tag} is newer than {running}, which runs: {line} installs it, its signature checked then."
+NO_NEWER = "{running} runs, and {source} has no newer release."
+PATCH_KNOWN = "Python {version}{built}; this uv knows {newest}{newest_built}: {line} upgrades it."
+PATCH_NEWEST = "Python {version}{built}: the newest this uv knows; a newer uv may know a newer patch."
+UPGRADED = "Python {python} is now {version}, by uv; the patch before stays, for the runs that use it."
+ON_THE_NEWEST = "Python {python} is on the newest patch this uv knows."
+UPGRADE_SAID = "uv python upgrade {python} said: {said}."
+NOT_UPGRADED = "Python {python} is as it was: uv python upgrade {python} {ended} ({said}); the release is installed."
+READS = (
+    "import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.fleet import record\n"
+    "print(json.dumps({'format': record.FORMAT, 'stores': dict(record.KNOWN)}))"
 )
 WITH_USER = (
     "{tree}'s origin names a user or a password, which release.json would keep and a run's log would show: set it to"
@@ -164,15 +193,17 @@ def installed(run: Any, found: str, **values: object) -> int:
     """The installed program brought to a signed release, as a run under the fleet's lock and the releases' own: from
     the repository its release.json names (found "installed"), or from the clone the program runs in (found "checkout",
     --from). The release is checked against the release_signers of the program that runs, read first; a kept whole
-    release is switched to, never fetched again. The exit status."""
-    flags = [typed for field, typed in NOT_BUILT.items() if _given(values, field)]
-    if flags:
-        listed, are, them = _listed(flags)
-        return _refused(said(NOT_YET, {"flags": listed, "are": are, "them": them}))
+    release is switched to, never fetched again; --newer reads, and --rollback goes back one. The exit status."""
     first = found == "checkout"
+    newer, rollback = _given(values, "newer"), _given(values, "rollback")
+    flags = [typed for field, typed in INSTALLED.items() if _given(values, field)]
+    if not first and (newer or rollback) and len(flags) > 1:
+        return _refused(said(TOGETHER, {"flags": _listed(flags)[0]}))
     again = Line("install", {"from_": "."} if first else {})
     if not first and _given(values, "from_"):
         return _refused(said(FROM_INSTALLED, {"line": again}))
+    if not first and _given(values, "lock"):
+        return _refused(said(LOCK_INSTALLED, {"line": again}))
     if first:
         flags = [typed for field, typed in NOT_WITH_FROM.items() if _given(values, field)]
         if flags:
@@ -208,10 +239,16 @@ def installed(run: Any, found: str, **values: object) -> int:
     from claude_vm import runs
 
     async def body(ctx: Context) -> int:
+        step = _Steps(ctx, away, environ)
+        status = await _chosen(step)
+        if status != EXITS["done"] or newer or rollback:
+            return status
+        return await step.upgraded(data)
+
+    async def _chosen(step: _Steps) -> int:
         from claude_vm.cli import release
         from claude_vm.runs import locks
 
-        step = _Steps(ctx, away, environ)
         releases = data / paths.RELEASES
         if first:
             chosen = await step.at_head(PROGRAM_ROOT)
@@ -224,6 +261,15 @@ def installed(run: Any, found: str, **values: object) -> int:
                 shown = {"current": current, "running": running, "tree": PROGRAM_ROOT, "tag": tag}
                 back = as_aw(Line("install", {"version": tag}))
                 step.say(said(OLDER, {**shown, "launcher": user.joinpath(*LAUNCHER), "line": back}), err=True)
+                return EXITS["refused"]
+        elif newer:
+            return await step.newer(str(record["repository"]), str(record["version"]), data)
+        elif rollback:
+            repository = source = str(record["repository"])
+            base = _named_by(current) or str(record["version"])
+            tag = older_kept(releases, base)
+            if tag is None:
+                step.say(said(NOTHING_BEFORE, {"releases": releases, "named": base}), err=True)
                 return EXITS["refused"]
         else:
             repository = source = str(record["repository"])
@@ -300,6 +346,11 @@ def installed(run: Any, found: str, **values: object) -> int:
             return EXITS["cancelled"]
         if status is not None:
             return status
+        named = _named_by(current)
+        if named is not None and _newer(named, tag):
+            status = await step.formats(folder, tag, named, home)
+            if status is not None:
+                return status
         before = os.readlink(current) if current.is_symlink() else None
         step.launcher(user, data)
         _switched(data, tag)
@@ -369,6 +420,151 @@ def _kept(releases: Path, wanted: str) -> str | None:
             if not folder.is_symlink() and _record(folder / RELEASE_FILE)["version"] == each:
                 return each
     return None
+
+
+def release_line(tags: Sequence[str], running: str, source: str) -> str:
+    """--newer's line of the release: the newest release among tags, source's, where it is newer than running, else
+    that source has none."""
+    from claude_vm.cli import release
+
+    tag = newest(tags)
+    if tag is not None and _newer(tag, running):
+        return said(NEWER_RELEASE, {"tag": tag, "running": running, "line": AGAIN})
+    return said(NO_NEWER, {"running": running, "source": release.plain(source)})
+
+
+def older_kept(releases: Path, named: str) -> str | None:
+    """The tag of the newest whole release kept in releases that is older than the release named, by `_order`; None
+    where none is."""
+    found = []
+    with contextlib.suppress(OSError):
+        for folder in releases.iterdir():
+            if folder.is_symlink() or not patterns.full("release", folder.name) or not _newer(named, folder.name):
+                continue
+            with contextlib.suppress(ValueError):
+                if _record(folder / RELEASE_FILE)["version"] == folder.name:
+                    found.append(folder.name)
+    return max(found, key=_order, default=None)
+
+
+def raised(kept: FleetRecord, reads: object, tag: str) -> str | None:
+    """Each number of the fleet's record kept above what release tag reads (reads, its answer to READS), said as a
+    list; None where it reads them all, a store it has no number for being none it reads. ValueError where reads is
+    no such answer."""
+    stores = reads.get("stores") if isinstance(reads, dict) else None
+    if not isinstance(reads, dict) or not _number(reads.get("format")) or not isinstance(stores, dict):
+        raise ValueError("its answer names no format of fleet.json and of its stores")
+    if not all(isinstance(name, str) and _number(most) for name, most in stores.items()):
+        raise ValueError("its answer names a store with no format number")
+    found = [(f"its record (fleet.json) in format {kept.format}", reads["format"])]
+    found = found if kept.format > reads["format"] else []
+    for name, number in kept.stores.items():
+        if name in stores and number > stores[name]:
+            found.append((f"its {name} in format {number}", stores[name]))
+    if not found:
+        return None
+    each = [f"{what}, where {tag} reads {most} at most" for what, most in found]
+    return each[0] if len(each) == 1 else ", ".join(each[:-1]) + " and " + each[-1]
+
+
+def _number(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def interpreter_line(found: str, listed: str, cwd: Path) -> str:
+    """--newer's line of the interpreter: the entry of uv python list's JSON (listed) whose path is the interpreter
+    uv python find names (found), paths read from cwd, its version and build; and the newest patch of 3.14 it lists.
+    ValueError where they do not agree."""
+    try:
+        entries = json.loads(listed)
+    except ValueError:
+        entries = None
+    if not isinstance(entries, list):
+        raise ValueError(f"uv python list {MANAGED_PYTHON} answered no list of interpreters") from None
+    patches = [(number, each) for each in entries if isinstance(each, dict) and (number := _patch(each)) is not None]
+    target = os.path.realpath(cwd / found)
+    mine = [(number, each) for number, each in patches if _resolved(cwd, each.get("path")) == target]
+    if not found or not mine:
+        shown = text.one_line(found or "nothing", 200)
+        listing = f"uv python list {MANAGED_PYTHON}"
+        raise ValueError(f"uv python find {MANAGED_PYTHON} names {shown}, which is none of those {listing} lists")
+    number, entry = mine[0]
+    known_number, known = max(patches, key=lambda pair: pair[0])
+    filled = {"version": entry["version"], "built": _built_on(_built(Path(target)))}
+    if known_number <= number:
+        return said(PATCH_NEWEST, filled)
+    built = _built(Path(_resolved(cwd, known.get("path")) or "")) or _built_by(known.get("url"))
+    return said(PATCH_KNOWN, {**filled, "newest": known["version"], "newest_built": _built_on(built), "line": AGAIN})
+
+
+def _patch(entry: dict[str, Any]) -> int | None:
+    """entry's patch of CPython 3.14, from its version; None where it is another interpreter, or a prerelease."""
+    version = entry.get("version")
+    if entry.get("implementation", "cpython") != "cpython" or entry.get("variant", "default") != "default":
+        return None
+    minor, _, patch = version.rpartition(".") if isinstance(version, str) else ("", "", "")
+    return int(patch) if minor == MANAGED_PYTHON and patch.isascii() and patch.isdigit() and len(patch) < 5 else None
+
+
+def _resolved(cwd: Path, path: object) -> str | None:
+    return os.path.realpath(cwd / path) if isinstance(path, str) and path else None
+
+
+def _built(python: Path) -> str | None:
+    """The build tag, YYYYMMDD, in the first line of BUILD in the install folder of the interpreter python; None where
+    there is none."""
+    try:
+        with open(python.parents[1] / "BUILD", encoding="ascii") as stream:
+            tag = stream.readline(64).strip()
+    except (OSError, ValueError, IndexError):
+        return None
+    return tag if len(tag) == 8 and tag.isdigit() else None
+
+
+def _built_by(url: object) -> str | None:
+    """The build tag in the path of a download's URL, the folder of its release; None where it has none."""
+    parts = urlsplit(url).path.split("/") if isinstance(url, str) else []
+    return next((part for part in parts if len(part) == 8 and part.isascii() and part.isdigit()), None)
+
+
+def _built_on(tag: str | None) -> str:
+    return f", built {tag[:4]}-{tag[4:6]}-{tag[6:]}" if tag else ""
+
+
+def upgrade_said(status: int | None, heard: str) -> tuple[bool, str]:
+    """Step 6's sentence from uv python upgrade's exit status (None where it did not start) and what it said, and
+    whether it is said as a fault: a patch installed, the newest already there, or Python 3.14 as it was."""
+    shown = text.one_line(heard.strip(), 600)
+    if status == 0:
+        for uttered in heard.splitlines():
+            words = uttered.split()
+            if words[:2] == ["Installed", "Python"] and len(words) > 2:
+                return False, said(UPGRADED, {"python": MANAGED_PYTHON, "version": text.one_line(words[2], 40)})
+        if "already on the latest supported patch release" in heard:
+            return False, said(ON_THE_NEWEST, {"python": MANAGED_PYTHON})
+        return False, said(UPGRADE_SAID, {"python": MANAGED_PYTHON, "said": shown or "nothing"})
+    ended = "did not start" if status is None else f"ended with exit {status}"
+    return True, said(NOT_UPGRADED, {"python": MANAGED_PYTHON, "ended": ended, "said": shown or "nothing more"})
+
+
+async def interpreter(job: Job, environ: Mapping[str, str], cwd: Path) -> tuple[bool, str]:
+    """--newer's line of the interpreter, from uv python find 3.14 and uv python list 3.14 --output-format json, run
+    in cwd, which need no network; with whether uv answered so, its refusal where it did not."""
+    from claude_vm.cli import release
+
+    answers = []
+    for asked in (("find", MANAGED_PYTHON), ("list", MANAGED_PYTHON, "--output-format", "json")):
+        argv = ["uv", "python", *asked]
+        done = await release.captured(job, argv, str(cwd), environ, " ".join(argv))
+        if isinstance(done, str):
+            return False, f"error: {done}"
+        if done[0] != 0:
+            return False, f"error: {release.refusal(' '.join(argv) + ' said', done[0], done[2])}"
+        answers.append(done[1].decode(errors="replace"))
+    try:
+        return True, interpreter_line(answers[0].strip(), answers[1], cwd)
+    except ValueError as error:
+        return False, f"error: {error}."
 
 
 def newest(tags: Sequence[str]) -> str | None:
@@ -497,15 +693,21 @@ class _Steps:
             return None
         return tag, origin.strip()
 
-    async def tag_of(self, source: str, wanted: str) -> str | None:
-        """The tag of source's newest release, or of the one wanted; None, said, where there is none."""
-        from claude_vm.cli import release
-
+    async def tags(self, source: str) -> list[str] | None:
+        """The tags source lists, by git ls-remote; None, said, where it could not be read."""
         argv = ["git", "ls-remote", "--tags", "--refs", "--", source]
         listed = await self.read(argv, PROGRAM_ROOT, f"The releases of {source}: git ls-remote")
         if listed is None:
             return None
-        tags = [each.split("\t", 1)[1].removeprefix("refs/tags/") for each in listed.splitlines() if "\t" in each]
+        return [each.split("\t", 1)[1].removeprefix("refs/tags/") for each in listed.splitlines() if "\t" in each]
+
+    async def tag_of(self, source: str, wanted: str) -> str | None:
+        """The tag of source's newest release, or of the one wanted; None, said, where there is none."""
+        from claude_vm.cli import release
+
+        tags = await self.tags(source)
+        if tags is None:
+            return None
         tag = named(tags, wanted) if wanted else newest(tags)
         if tag is None:
             which = f"release {wanted}" if wanted else "release"
@@ -609,6 +811,63 @@ class _Steps:
         stamp.write_text(f"{folder.name}\n")
         return None
 
+    async def newer(self, source: str, running: str, cwd: Path) -> int:
+        """--newer: the newest release of source above running, and the interpreter as uv knows it, each said in one
+        line, nothing changed; done where both were read, else refused."""
+        tags = await self.tags(source)
+        if tags is not None:
+            self.say(release_line(tags, running, source))
+        read, sentence = await interpreter(self.ctx.job, self.environ, cwd)
+        self.say(sentence, err=not read)
+        return EXITS["done"] if tags is not None and read else EXITS["refused"]
+
+    async def formats(self, folder: Path, tag: str, named: str, home: paths.Home) -> int | None:
+        """Going back to folder's release, tag, from the release named: refused, said, where the fleet's record keeps a
+        format tag does not read, as its own Python answers READS; None where it reads them all, or none is kept."""
+        from claude_vm.fleet import record
+
+        filled = {"tag": tag, "named": named}
+        try:
+            kept = record.read(home)
+        except (record.Refused, OSError) as error:
+            self.say(said(UNREAD, {**filled, "why": str(error).removeprefix("error: ")}), err=True)
+            return EXITS["refused"]
+        if kept is None:
+            return None
+        real = Path(os.path.realpath(folder))
+        argv = [str(real / ENVIRONMENT / "bin" / "python"), "-I", "-c", READS, str(real / "lib")]
+        answer = await self.read(argv, real, f"What {tag} reads: its Python")
+        try:
+            if answer is None:
+                raise ValueError("its Python did not answer")
+            found = raised(kept, json.loads(answer), tag)
+        except ValueError as error:
+            self.say(said(UNREAD, {**filled, "why": error}), err=True)
+            return EXITS["refused"]
+        if found is not None:
+            self.say(said(RAISED, {**filled, "kept": found}), err=True)
+            return EXITS["refused"]
+        return None
+
+    async def upgraded(self, cwd: Path) -> int:
+        """Step 6: uv's newest patch of CPython 3.14 that it knows, asked for in cwd once the release is installed, its
+        words kept as the run's events, and what changed said in one sentence; uv's refusal, or a sentence that cannot
+        be printed, fails no install. Done, or cancelled."""
+        from claude_vm.cli import release
+
+        heard: list[str] = []
+        argv = ["uv", "python", "upgrade", MANAGED_PYTHON]
+        try:
+            status = await _relayed(self.ctx, argv, cwd, release.cleaned(self.environ), True, heard)
+        except OSError as error:
+            status, heard = -1, [error.strerror or str(error)]
+        if status is None:
+            return EXITS["cancelled"]
+        fault, sentence = upgrade_said(None if status == -1 else status, "\n".join(heard))
+        with contextlib.suppress(OSError):
+            self.say(sentence, err=fault)
+        return EXITS["done"]
+
     def launcher(self, user: Path, data: Path) -> None:
         """The launcher written to ~/.local/bin/aw, where none is or it is this one; said where another is left."""
         path = user.joinpath(*LAUNCHER)
@@ -630,10 +889,12 @@ class _Steps:
         self.say(f"Wrote {path}, which runs the installed program: have {path.parent} on your PATH.")
 
 
-async def _relayed(ctx: Context, argv: list[str], cwd: Path, env: Mapping[str, str], away: bool) -> int | None:
-    """argv run in cwd with env as a child of ctx's run, in a group of its own, each line it says an event of the run
-    and said on its stream where the run is attached; at the run's cancel its group is sent SIGINT (§16.3). Its exit
-    status, None where the run was cancelled."""
+async def _relayed(
+    ctx: Context, argv: list[str], cwd: Path, env: Mapping[str, str], away: bool, heard: list[str] | None = None
+) -> int | None:
+    """argv run in cwd with env as a child of ctx's run, in a group of its own, each line it says an event of the run,
+    said on its stream where the run is attached and kept in heard where given; at the run's cancel its group is sent
+    SIGINT (§16.3). Its exit status, None where the run was cancelled."""
     import asyncio
 
     from claude_vm.runs import children
@@ -654,7 +915,7 @@ async def _relayed(ctx: Context, argv: list[str], cwd: Path, env: Mapping[str, s
     assert process.stdout is not None and process.stderr is not None
     out = None if away else sys.stdout
     err = None if away else sys.stderr
-    relayed = asyncio.gather(_relay(ctx, process.stdout, out), _relay(ctx, process.stderr, err))
+    relayed = asyncio.gather(_relay(ctx, process.stdout, out, heard), _relay(ctx, process.stderr, err, heard))
     ended = asyncio.ensure_future(_ended(process, relayed))
     stopped = asyncio.ensure_future(ctx.cancelled.wait())
     try:
@@ -675,8 +936,8 @@ async def _ended(process: Process, relayed: Awaitable[object]) -> int:
     return await process.wait()
 
 
-async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None) -> None:
-    """Each line stream gives, to its end: an event of the run, and said on shown where there is one."""
+async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None, heard: list[str] | None = None) -> None:
+    """Each line stream gives, to its end: an event of the run, said on shown where there is one, kept in heard."""
     kept = b""
     while True:
         read = await stream.read(CHUNK)
@@ -685,16 +946,18 @@ async def _relay(ctx: Context, stream: StreamReader, shown: TextIO | None) -> No
         kept += read
         *lines, kept = kept.split(b"\n")
         for each in lines:
-            _said(ctx, each, shown)
+            _said(ctx, each, shown, heard)
         while len(kept) >= CHUNK:
-            _said(ctx, kept[:CHUNK], shown)
+            _said(ctx, kept[:CHUNK], shown, heard)
             kept = kept[CHUNK:]
     if kept:
-        _said(ctx, kept, shown)
+        _said(ctx, kept, shown, heard)
 
 
-def _said(ctx: Context, raw: bytes, shown: TextIO | None) -> None:
-    text = raw.decode("utf-8", "replace").rstrip("\r")
-    ctx.emit("report", None, text)
+def _said(ctx: Context, raw: bytes, shown: TextIO | None, heard: list[str] | None = None) -> None:
+    decoded = raw.decode("utf-8", "replace").rstrip("\r")
+    ctx.emit("report", None, decoded)
     if shown is not None:
-        print(text, file=shown, flush=True)
+        print(decoded, file=shown, flush=True)
+    if heard is not None:
+        heard.append(decoded)

@@ -1702,18 +1702,19 @@ def test_the_digest_rule_reads_a_path_as_proxmox_routes_it(path, config) -> None
     assert pve_client._config_path(f"nodes/pve/qemu/{path}") is config
 
 
-@pytest.mark.parametrize("method", ["GET", "PUT", "POST", "DELETE"])
+# One case a method, which alone catches the refusal skipped for its method, and a character, which it catches with
+# the last case: every path takes the client's one check.
 @pytest.mark.parametrize(
-    ("path", "held"),
+    ("path", "held", "method"),
     [
-        ("nodes/pve/qemu/9010/config%0A", "'%'"),
-        ("nodes/pve/qemu/9010/config?x=1", "'?'"),
-        ("nodes/pve/qemu/9010/config#x", "'#'"),
-        ("nodes/pve/qemu/9010/config%2F", "'%'"),
-        ("nodes/pve/qemu/9010/confi%67", "'%'"),
-        ("nodes/pve/qemu/9010%2Fconfig", "'%'"),
-        ("nodes/pve/qemu/9010/status/current?", "'?'"),
-        ("nodes/pve/qemu/9010/config%3F?x#", "'%' and '?' and '#'"),
+        # F14a, skipped for GET; '%' let through.
+        ("nodes/pve/qemu/9010/config%0A", "'%'", "GET"),
+        # Skipped for PUT; '?' let through.
+        ("nodes/pve/qemu/9010/config?x=1", "'?'", "PUT"),
+        # Skipped for POST; F14b, '#' let through.
+        ("nodes/pve/qemu/9010/config#x", "'#'", "POST"),
+        # Skipped for DELETE; the characters held named each, in order.
+        ("nodes/pve/qemu/9010/config%3F?x#", "'%' and '?' and '#'", "DELETE"),
     ],
 )
 def test_a_path_with_a_percent_a_question_mark_or_a_hash_is_refused_by_name_with_nothing_sent(

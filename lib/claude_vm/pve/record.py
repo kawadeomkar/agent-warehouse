@@ -187,7 +187,7 @@ def first_form(fields: Mapping[str, str | tuple[str, ...] | None]) -> bool:
     return fields.get("kind") == "vm" and fields.get("stage") == "cloning"
 
 
-def copied(fields: Mapping[str, str | tuple[str, ...]], identity: str) -> bool:
+def copied(fields: Mapping[str, object], identity: str) -> bool:
     """Whether the record parse gave names a UUID that is not identity, the SMBIOS UUID of the VM whose notes hold it
     ("" for a VM that has none): a copy, which a clone made without a description of its own carries from its source.
     UUIDs are compared without regard to case. A VM's first form at the stage cloning alone names no UUID, and cannot
@@ -273,7 +273,7 @@ def _span(pieces: Sequence[str]) -> tuple[int, int, str] | None:
     return begins[0][0], ends[0], begins[0][1]
 
 
-def _plain(field: str, value: str) -> str:
+def _plain(field: str, value: object) -> str:
     """value, where one line of a block can hold it as it is: one line, no character of NOT_PLAIN, no white space at
     either end; else ValueError, naming the field and never the value."""
     if not isinstance(value, str):

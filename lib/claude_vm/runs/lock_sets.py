@@ -5,7 +5,7 @@ here once (docs/architecture/engine.md §16.8).
 the kind of lock a run of it takes, one of KINDS, which runs.run hands locks.take with the machines the run names:
 
 - `machines`: with names, the fleet's lock shared and each machine's lock exclusively; with none, the fleet's lock
-  exclusively. login, code, destroy and release.
+  exclusively. code, destroy and release.
 - `fleet`: the fleet's lock exclusively, whatever is named. init, in every mode, and install.
 - `none`: no lock of a run. status, logs, settings (a read or a write), help, cancel and mcp, none of which is a job
   (a settings write is a short write under its short lock, below). The one job of this kind, `deploy --check`, writes
@@ -22,6 +22,7 @@ verb's name, from the verb's values as the dispatch hands them (only what was gi
 - `host`: a name (a switch, `host <name>`, or a removal, `host <name> --remove`) takes `fleet`; none (the list, its
   JSON) takes none.
 - `vault`: `--rotate` takes `fleet`; anything else (the list, a put, a removal, the editor) takes none.
+- `login`: names take `machines`; none, a report that reads every machine and writes on none, takes none.
 
 host and vault are no runs (the column `changes`): where their kind is `fleet`, their own handler holds the fleet's lock
 exclusively for its one write through locks.exclusive, so that no run writes the vault under the key it read before a
@@ -36,13 +37,14 @@ that locks.section waits for:
 - `template`: the host's template, exclusively around a build, a rebuild or a collection, and shared around a clone.
 
 A run enters `nextid` outside `template`, never inside it (SECTIONS is in that order): two runs that nested them the
-other way round would each wait for the other, and the sections have no time limit. Nor does a task enter a section it
-already holds: two tasks of one run in one section go one after the other, shared or not, so the second entry waits on
-the first, in the same task, with no limit but the run's stop. The others are each write of the managed SSH config and
-of the known-hosts file, of the overrides and of the vault, under its short lock (locks.short), taken by its owner,
-which is why `settings` and a vault's put take no lock of a run, as today. There is no desk: two runs that sign in at
-once go side by side, since a port held by another run makes Claude's forward fall back to the paste, as today, two
-pages open in two tabs, and a device code copied over another is also printed at the terminal.
+other way round would each wait for the other, and the sections have no time limit. Two tasks of one run in one section
+go one after the other where either is exclusive, and side by side where both are shared, in one hold, so a clone never
+waits inside `nextid` for another clone of its run. A task that enters a section it already holds counts in where both
+entries are shared, and otherwise waits on itself, with no limit but the run's stop. The others are each write of the
+managed SSH config and of the known-hosts file, of the overrides and of the vault, under its short lock (locks.short),
+taken by its owner, which is why `settings` and a vault's put take no lock of a run, as today. There is no desk: two
+runs that sign in at once go side by side, since a port held by another run makes Claude's forward fall back to the
+paste, as today, two pages open in two tabs, and a device code copied over another is also printed at the terminal.
 
 Standard library only, with the table and the patterns: it reads no file and imports nothing of a run.
 """
@@ -94,8 +96,18 @@ def vault(values: Mapping[str, object]) -> str:
     return FLEET if values.get("rotate") is True else NONE
 
 
+def login(values: Mapping[str, object]) -> str:
+    """login's kind: machines where names are given, to sign each in; none for a bare login, a report."""
+    return MACHINES if values.get("names") else NONE
+
+
 # The function of each verb whose column says words, by the verb's name.
-BY_WORDS: dict[str, Callable[[Mapping[str, object]], str]] = {"deploy": deploy, "host": host, "vault": vault}
+BY_WORDS: dict[str, Callable[[Mapping[str, object]], str]] = {
+    "deploy": deploy,
+    "host": host,
+    "vault": vault,
+    "login": login,
+}
 
 
 def locks_for(verb: str, values: Mapping[str, object]) -> str:

@@ -68,7 +68,9 @@ IN_A_CHECKOUT = (
     "error: {flags} {are} the installed program's, after 3.0 (cards H14 and H15): a checkout gets a newer version with"
     " git pull, and then aw install"
 )
-NOT_YET = "error: --newer is not built yet (card H15 builds it)"
+NO_RECORD = (
+    "error: {file} is not a release's record (its version and its repository): it names no version and repository"
+)
 COPIED = (
     "error: {launcher} is a copy of aw outside its checkout, so it finds none of the checkout's tools: link to the aw"
     " at the top of your checkout with ln -s, never copy it"
@@ -403,10 +405,11 @@ def test_an_installed_program_is_install_py_s_installed_and_a_stray_release_json
     monkeypatch, capsys, home, tmp_path
 ) -> None:
     # Told by its release.json before its .git, as a release is a clone of its tag, in the data folder's releases/:
-    # what H15 builds is refused there before any job (tests/unit/test_aw_install.py holds the rest).
+    # its record is read there before any job (tests/unit/test_aw_install.py holds the rest).
     release = _a_checkout(paths.installed()[2] / "releases" / "v3.0.0")
     (release / "release.json").write_text("{}\n")
-    assert _in_process(monkeypatch, capsys, release, "--newer") == (EXITS["refused"], [NOT_YET])
+    said = NO_RECORD.format(file=release / "release.json")
+    assert _in_process(monkeypatch, capsys, release, "--newer") == (EXITS["refused"], [said])
     stray = _a_checkout(tmp_path / "stray")
     (stray / "release.json").write_text("{}\n")
     said = IN_A_CHECKOUT.format(flags="--version", are="is")
@@ -436,8 +439,22 @@ def _floor_of_the_project() -> tuple[int, ...]:
 MAJOR, MINOR = _floor_of_the_project()
 
 
-@pytest.mark.parametrize("version", [f"{MAJOR}.{MINOR - 1}.7", "3.10.14", "3.9.6"])
-@pytest.mark.parametrize("given", ["PYTHON", "python3"])
+# Each case beside the fault of the launcher's floor (aw's case of the version) it catches; the high end's is caught by
+# python3's case too, whose own is its road.
+@pytest.mark.parametrize(
+    ("given", "version"),
+    [
+        # The high end of the "Python 3.1"[0-2] glob, the minor just below the floor.
+        ("PYTHON", f"{MAJOR}.{MINOR - 1}.7"),
+        # The same glob's low end, 3.10.
+        ("PYTHON", "3.10.14"),
+        # F7: the "Python 3."[0-9] glob, a minor of one digit.
+        ("PYTHON", "3.9.6"),
+        # The road of python3 on PATH, PYTHON empty: the floor asked of it, and its sentence naming python3.
+        ("python3", f"{MAJOR}.{MINOR - 1}.7"),
+    ],
+    ids=str,
+)
 def test_install_env_refuses_a_python_below_the_floor_before_uv_starts(home, tmp_path, version, given) -> None:
     checkout = _checkout(tmp_path, "floor", program="stand-in")
     python = _python_reporting(tmp_path, version, "python" if given == "PYTHON" else "python3")

@@ -107,8 +107,10 @@ where every one parses within a second; or more than it may send, in bytes or in
 refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns today's `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
-definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own tasks; `settings` is one machine's in
-the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
+definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own tasks, but for one: GitHub's
+refusal, which layer 2 and the sign-in take from `HTTP 401` alone (`REFUSED`, below), while the new `aw status` still
+reads today's rule, `HTTP 40[13]` (`lib/claude_vm/status/found.py`'s `unchecked`), until the cutover (card K28);
+`settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
 (Tailscale's), and where sudo refuses, as the machine's user once more, within what is left of `limits.seconds`, root's
 part said not read, as today's `just status` does; every other read is the user's, with no `sudo` at all. found.py is
 reused as it stands, one name taken from it, so `states.py` is one of the modules `tests/unit/test_aw_vendor_trust.py`'s
@@ -546,7 +548,10 @@ stage's step is keyed), a `part` (one of a configure's six), `probe(ctx)`, which
 `apply(ctx, state)`, which brings it from that state to its settings and says whether it changed anything (nothing
 where the state is what the settings name, so a second run applies nothing), and `difference(state)`, what `apply`
 would change, what it is about, as it is and as it would be, or none: what F21's `--check --diff` says, with no
-`apply`. A step that cannot go on raises `Failed` with its sentence. The `Context` is one machine's in one run: the job,
+`apply`. A step that cannot go on raises `Failed` with its sentence. A step is a `Step[S]`, `S` the state its probe
+returns and only its own `apply` and `difference` take; a list of steps of different states is one of `AnyStep`,
+`Step[Any]`, since Python has no type for a step of some state, and `run_steps` hands each state only from a step's
+probe to that step. The `Context` is one machine's in one run: the job,
 the route's `Target`, the key its events name it by, the settings by name, the environment of its children and the
 cancel flag, and the run's `Password` (`remote.Password`) where it holds one; `run` is the SSH runner's one bounded call
 on the machine, as its account or as root through its sudo by its path, as `remote.run_as_root` runs it, and `emit` one
@@ -799,21 +804,34 @@ cloned after the sign-in.
 **GitHub's ten.** GitHub documents, and no run here has observed (X15a was put off, O12a), that it keeps ten tokens for
 one user, one application and one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
 an hour; every sentence below says so. Before a flow starts, once `due` holds, `attend` counts with `count(job, fleet,
-*, env)`: `fleet` is the fleet's other machines, each by its name with its `Target` where it runs and `None` where it
-is stopped, and the probe's `github` part is read on every running one at once (`guest/states.py`'s `document`), gh's
-kind of login told on the machine from its token's prefix, the token never leaving it. Only kind `oauth`, the prefix a
-device flow gives, counts: never a token pasted by hand, a gh signed out or a login GitHub refused. A machine whose gh
-could not be read, out of reach or too old to report, is named, and the `Count` keeps the logins, the machines read,
-those unread and those stopped. The probe reads no login's account or scopes, so the count takes every account's and
-every set of scopes' alike, and says so, with stopped machines and the person's own computers left out. `counted`
-makes the sentence, which the line that shows the code and the `waiting` event both end with: sign-in N of the ten;
-at the tenth, that the next one will end one of these logins; past it, that GitHub will end the oldest of the others
-with nothing said on its machine. Past ten the flow starts only on a yes to `runs/ask.py`'s question, asked through
-`run`, the run's Context, with no as its default and Enter's answer; with no terminal, or no `run`, the default is the
-answer, as anywhere else in `aw`, so an agent's job, a script or a detached run never starts it.
-`github_login_auto_start`, the caller's, never skips this question. A sign-in not started gets a report and NEXT STEPS
-naming the two ways on: `aw login <vm> --only github` at a terminal, which asks, or one token for every machine, `aw
-vault github_token` and then `aw deploy <vm> --tags github_projects`; `attend` returns `None`.
+*, env, own)`: `fleet` is the fleet's machines, each by its name with its `Target` where it runs, the reason it has
+none where it runs with none (no address yet, a route that refuses it), and `None` where it is stopped, the machine
+signing in left out (`own`, its key and its name), and the probe's `github` part is read on every running one with a
+`Target` at once (`guest/states.py`'s `document`), gh's kind of login told on the machine from its token's prefix, the
+token never leaving it. Only kind `oauth`, the prefix a device flow gives, counts: never a token pasted by hand, a gh
+signed out or a login GitHub refused. GitHub's refusal is its `HTTP 401` alone, layer 2's `REFUSED`, the one rule
+`Found.refused` and so `due` follow: every other state of a login gh holds that is not `success`, an `error` of
+another kind (a 403, which a spent rate limit may also give, a 429, a transport's error) or `timeout`, is a login
+gh could not check with GitHub, which `due` leaves and starts no flow over, since a new token would be one
+more of GitHub's ten while the old one may live. A running machine the count could not read is named unread: one
+with no `Target`, named with its reason; one out of reach or whose gh is too old to report; and one whose gh holds a
+login it could not check with GitHub, whose kind the probe does not tell. Every machine unread is counted as a
+device-flow login (the owner's word of 2026-12-02), so a person is asked whenever an eleventh might end another
+machine's login, and the line names each with why it was not read and says it was counted. The `Count` keeps the
+logins, the machines read, those unread (and of them those unchecked and those with no `Target`, with its reason, for
+the line's why) and those stopped. The count reads gh's kind alone, since which account the person will approve is
+not known before the flow, so it takes every account's and every set of scopes' alike, and says so, with stopped
+machines and the person's own computers left out. `counted` makes the sentence, which the line that shows the code
+and the `waiting` event both end with: sign-in N of the ten; at the tenth, that the next one will end one of these
+logins; past it, that GitHub will end the oldest of the others with nothing said on its machine, each "may" where
+part of the count is only supposed. Past ten the flow starts only on a yes to `runs/ask.py`'s question, asked through
+`run`, the run's Context, which `attend` requires as it requires `fleet`, with no as its default and Enter's answer;
+with no terminal the default is the answer, as anywhere else in `aw`, so an agent's job, a script or a detached run
+never starts it. `github_login_auto_start`, the caller's, never skips this question. A sign-in not started gets a
+report (`not_started`), the same logins as the line and the machines unread, and NEXT STEPS naming the two ways on:
+`Wanted`'s `login_command` at a terminal, which asks, or one token for every machine, `aw vault github_token`, with
+`aw settings github_auth_method --value auto` where the method is `web` (which never uses a stored token), and then
+`Wanted`'s `configure_command`; `attend` returns `None`.
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
 the test's own.
 

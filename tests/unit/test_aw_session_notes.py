@@ -213,7 +213,8 @@ def pki(tmp_path):
 
 @pytest.fixture
 def made(home, tmp_path, pki) -> Iterator[Made]:
-    yield from _making(home, tmp_path, pki, True)
+    # aw init per test, no worker_fleet (card A49): one test makes a fleet here; a worker's template is an init too
+    yield from _making(home, tmp_path, pki, True, None)
 
 
 def _stand_ins(folder: Path) -> Path:

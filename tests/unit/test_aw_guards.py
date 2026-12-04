@@ -148,6 +148,29 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_tailscale_api.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Tailscale's TLS: it starts nothing and reaches nothing",
     "test_aw_tailscale_api.py::other_pki": "another such authority, of another subject, made the same way",
+    "test_aw_aliases.py::worker_fleet": "a folder of pytest's own for the worker, and nothing in it: the fleet"
+    " fleet_fixture.whole_fleet copies into each test's home is made there by the first test that asks, under that"
+    " test's guard, its fake ended there (card A47): it starts nothing and reaches nothing",
+    "test_aw_create.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_destroy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_init.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_init_checks.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_template.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_fleet.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_mcp_cap.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_routes.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_hosts.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_inputs.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_live.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_pool.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_carry.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_claims.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_code.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_configure.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_configure_parts.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_destroy_save.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_handoff.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_release.py::worker_fleet": "the same folder, for this module's tests, made the same way",
 }
 
 
@@ -1276,7 +1299,8 @@ def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path
 
 def test_run_aw_runs_the_program_and_says_what_it_said(home) -> None:
     ran = run_aw("--version", home=home)
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"aw from the checkout {REPO}\n", "")
+    python = ".".join(str(part) for part in sys.version_info[:3])
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"aw from the checkout {REPO}, on Python {python}\n", "")
     # Isolated, by its absolute path, from the home.
     assert ran.args[:3] == [sys.executable, "-I", str(AW)]
     # Text on its standard input, which today's aw reads none of.
@@ -1372,7 +1396,7 @@ def test_aw_at_a_terminal_runs_the_program_at_a_terminal_of_its_own(home) -> Non
 
 
 def test_imports_of_lists_what_a_run_loaded(home) -> None:
-    loaded = imports_of("--version", home=home)
+    loaded = imports_of("help", home=home)
     assert ENTRY in loaded and "claude_vm.fleet" not in loaded
     assert not {name for name in loaded if name.split(".")[0] in ("ansible", "yaml", "asyncio", "subprocess")}
 

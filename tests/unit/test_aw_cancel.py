@@ -122,13 +122,15 @@ sys.exit(stop.cancel(None, job=job_id))
 # is detached, and its body starts a child meant to outlive it (children.outlive, as aw code's editor), writes its pid
 # to the file and blocks the loop, so the first Ctrl-C, which is the loop's to take, is never taken. Told lingers, it
 # is detached, starts nothing, and takes its Ctrl-C without ending, so that only the ladder's grace or a second ends it.
+# The ladder's grace is its last argument (_run_argv).
 RUN = r"""
 import asyncio, os, subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from claude_vm import runs
-from claude_vm.runs import children
+from claude_vm.runs import attached, children
 jobs_dir, how, pids = sys.argv[2], sys.argv[3], Path(sys.argv[4])
+attached.STOP_GRACE = float(sys.argv[5])
 LEAVES = (
     "import os, subprocess, sys, time\n"
     "left = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True)\n"
@@ -164,6 +166,15 @@ draft = runs.Draft(
 )
 sys.exit(runs.run(draft, body))
 """
+# RUN's grace where a test waits it out: its child is a PROGRAM, never sent the SIGINT, so only the grace's end ends it
+# (A45; the product's own, attached.STOP_GRACE, is held at 30 by test_aw_attached.py).
+GRACE = 3
+
+
+def _run_argv(jobs_dir: Path, how: str, pids: Path, grace: float = GRACE) -> list[str]:
+    return [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), how, str(pids), str(grace)]
+
+
 # What shares a run's process group, as a pipe's other end does at a terminal: it says it was interrupted, if it was.
 PARTNER = r"""
 import signal, sys
@@ -269,7 +280,7 @@ def _stop_of(job: jobs.Job) -> dict:
 def test_a_detached_run_cancelled_from_another_process_ends_cancelled_with_its_origin_and_no_tree_left(
     home, jobs_dir, tmp_path, started
 ) -> None:
-    argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "detached", str(tmp_path / "pids")]
+    argv = _run_argv(jobs_dir, "detached", tmp_path / "pids")
     run = _start(started, argv, stdin=subprocess.DEVNULL, start_new_session=True)
     job_id = _said_id(run)
     job = jobs.find(jobs_dir, job_id)
@@ -296,7 +307,7 @@ def test_a_detached_run_cancelled_from_another_process_ends_cancelled_with_its_o
 def test_a_run_at_a_terminal_cancelled_from_a_second_terminal_exits_130_its_group_interrupted_where_it_leads_it(
     home, jobs_dir, tmp_path, started, leads
 ) -> None:
-    run_argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "attached", str(tmp_path / "pids")]
+    run_argv = _run_argv(jobs_dir, "attached", tmp_path / "pids")
     argv = run_argv if leads else ["/bin/sh", "-c", SHELL, "sh", *run_argv]
     run = _start(started, argv, stdin=subprocess.DEVNULL, process_group=0)
     job_id = _said_id(run)
@@ -530,7 +541,7 @@ def test_a_run_whose_loop_is_blocked_ends_at_its_second_ctrl_c_and_spares_what_i
     # (children.outlive's `outliving`), and writes the run's end. A SIGKILL from cancel, which cannot know what the run
     # meant to outlive it, would end that child too: it is kept for a run whose handler cannot run.
     monkeypatch.setattr(stop, "GRACE", 0)
-    argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "blocks", str(tmp_path / "pids")]
+    argv = _run_argv(jobs_dir, "blocks", tmp_path / "pids")
     run = _start(started, argv, stdin=subprocess.DEVNULL, start_new_session=True)
     job = jobs.Job(jobs_dir / _said_id(run))
     kept = _pids(tmp_path / "pids")[0]
@@ -601,7 +612,8 @@ def test_a_cancel_of_a_job_stopping_already_says_it_ends_it_now(
 ) -> None:
     # Review 114's p4: a run that has taken its Ctrl-C and is still in its grace, cancelled. Its second SIGINT is the
     # ladder's Ctrl-C twice, which ends it at once, and cancel says so rather than a grace the run no longer has.
-    argv = [sys.executable, "-I", "-c", RUN, str(REPO / "lib"), str(jobs_dir), "lingers", str(tmp_path / "pids")]
+    # The product's grace: only the cancel's second Ctrl-C may end the run before the assertions below read it.
+    argv = _run_argv(jobs_dir, "lingers", tmp_path / "pids", attached.STOP_GRACE)
     run = _start(started, argv, stdin=subprocess.DEVNULL, start_new_session=True)
     job = jobs.Job(jobs_dir / _said_id(run))
     os.kill(run.pid, signal.SIGINT)

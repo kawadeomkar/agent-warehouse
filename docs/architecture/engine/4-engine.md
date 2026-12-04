@@ -543,9 +543,10 @@ members with one UUID, both; and a template.
   run then reads the pool's mark by `mark.py`'s rule before anything else. Named, each is the one member of its name: a
   name two members carry is refused, one none carries is `Missing`, or for a deploy that would create, a name to
   create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
-  after a host, one whose name another carries and, changing, one it may not change each left out and said. A deploy
-  that would create refuses a VM of a new name outside the pool wherever the token may read `/vms` (`VM.Audit`), with
-  today's sentence, a clone in flight there said as one, and says where it may not. An entry the listing gives with no
+  after a host, one whose name another carries and, changing, one it may not change each left out and said, and given
+  with the line that says it (`Requested.left`). A deploy that would create refuses a VM of a new name outside the pool
+  wherever the token may read `/vms` (`VM.Audit`), with today's sentence, a clone in flight there said as one, and says
+  where it may not. An entry the listing gives with no
   name, as it lists a guest its node has not reported yet, a clone in flight above all, is read by its own
   configuration first: one of a new name is refused as above, a clone in flight that names no VM yet is refused as one
   that may be of the name, and one that cannot be read (a node that is down) is said and passed; but a clone in flight
@@ -555,7 +556,8 @@ members with one UUID, both; and a template.
   sentence, which names the line that deploys it on that host, and saying and passing a host that does not answer, or
   whose files say no client that can be made.
 - Whether a VM runs is read from its own endpoint, never a listing's status, the cluster's or a pool's, which lags a
-  run's own change. Its address is its guest agent's alone, on its own network card, through `pve/agent.py`'s
+  run's own change; where that read is refused or fails, it reads as not running, said (`Target.state_unread`). Its
+  address is its guest agent's alone, on its own network card, through `pve/agent.py`'s
   `address`, and held against every other running member the fleet owns, whether the read asked for it or not: one that
   reports the same is left without one, both said, so that a VM asked alone is never given its sibling's address; a
   token refused the agent's call ends the read at once.
@@ -1049,9 +1051,10 @@ held to, so a run begun while it saved, released or stopped the VM is met: that 
 refusal alone, whose line names that VM alone (`aw destroy <name> --confirm <name> --take-over`, `--confirm` where the
 run had it), since the others may be deleted by then; a line written
 after that read changes the digest the deletion is held to, and the deletion is refused. Each takes `--take-over`, a row
-of its own in the table, refused to an agent's tool as deploy's is. `login`, which signs a VM in, changes it too: once
-card G12 builds its handler, `stand_back` holds it, with a row of its own. `tests/unit/test_aw_claims.py` holds it with
-two state folders against one fake.
+of its own in the table, refused to an agent's tool as deploy's is. `login`, which signs a VM in, changes it too, and
+`stand_back` holds it as it holds `code`: a VM another computer's line refuses is failed, nothing sent, the others signed
+in, with `--take-over` a row of its own. `tests/unit/test_aw_claims.py` holds it with two state folders against one fake,
+and `tests/unit/test_aw_login.py` login's own.
 
 **The aliases: `aliases.py`.** `aw deploy --only ssh-config` gives each VM named, or every VM of the pool the fleet
 owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse.conf` under the run's home,
@@ -1235,6 +1238,70 @@ part arriving from the test's own Claude Code, a second run writing nothing, eac
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
+
+**The sign-in queue: `login.py`, with Claude and GitHub in it: `signin_claude.py`, `signin_github.py`** (cards G12,
+G12a). `aw login <name>...` reaches
+every machine named at once (`reach`: `true` answered over its connection, the route's hop made sure of first, each
+machine's SSH target asked of the route alone, as configure asks), and a machine stopped, running with no address,
+refused by the route (`routes.Refused`, its `vm_ssh_options` say) or not answering is said, with the line that signs it
+in later, and failed at the end; `routes.Unusable` alone stops the run. Then, one machine
+after another, never two `attend` calls at once, each provider asked (`--only`'s one, else every one built, in today's
+order: Claude, GitHub, Tailscale) reads that machine's state, nothing changed, and says it with NEXT STEPS's line; where
+the provider's `wanted` says a sign-in is wanted there, from that machine's facts alone (`Facts`: each provider's state
+read and how its sign-in ended, kept per machine, never one fact for the run, so that GitHub's and Tailscale's decide
+from Claude's skip or answer on that machine), and a person can answer (a terminal, as `runs/ask.py`'s `terminal`
+decides before the run draws, or the agents' `--attended`), its `attend` signs it in, saying each end itself; with
+nobody to answer it asks nothing and starts nothing, and the state's line stays for NEXT STEPS. A failure, of a read or
+an `attend`, is caught, said with the line that retries it and kept; the run goes on to the machine's next sign-in and
+the next machine. A person's Ctrl-C at a prompt stops the run (130): no machine's turn begins after it and no work
+after the sign-ins runs; a machine that had its turn ends with what it did, the one stopped at its prompt and those
+after it cancelled. Once the last prompt is answered the route's hop is made sure of again, and each provider's `after` runs
+the work a sign-in leads to on every machine it signed in, at once: Claude's is Remote Control's step
+(`guest/layer2/remote_control.py`), whose failure is said with the `aw deploy <name> --tags claude_code` line that
+starts it; an `after` that raises fails its machines, never the run, each said with the `aw deploy <name> --only
+configure` line that does the work again. Each machine's end comes last: failed where anything of it failed, every failure in its why, so that `login`
+exits 2 (EXITS' failed) only once every machine had every turn. `queue(..., in_deploy=True)` is the same queue for
+`deploy` (card G10 composes it), whose `raised()` gives only the work after a sign-in, never a failed sign-in or a
+machine not reached. `aw login` with no name reads every machine the pool holds at once, nothing asked or started, and
+fails a machine it could not reach or whose read broke ("could not read how it is signed in"); it takes no lock (16.8).
+A provider is `Provider`'s shape, made by `providers(only, host=..., route=...)` with the run's host and route, its
+`name` the value of `--only` and its NEXT STEPS matter: `state(target)`, `wanted(target, facts)`, `attend(target)` and
+`after(targets)`, where a `Target` carries the machine's step Context and its `fleet.Target` (`vm`: record and VMID).
+Claude's state is `claude auth status` and settings.json as Remote Control's step reads them (`auth`, `in_the_way`): not
+installed, with the line that installs it; signed out, wanted unless the vault's Anthropic API key makes it needless; signed
+in, said with the account and whether Remote Control can use it. Its `attend` is `guest/signin/claude.py`'s `start` and
+`attend` (16.10). GitHub's (`signin_github.py`, card G12a): its state is gh's as layer 2 reads and reports it
+(`guest/layer2/github.py`), a sign-in wanted where `guest/signin/github.py`'s `due` holds, its line then
+`aw login <name> --only github`. How the device flow goes on a machine is `decided` from that machine's facts alone, as
+today's `playbooks/vars/sign_in.yml` decides: started where Claude was not asked in the run (`--only github`), or where
+`github_login_auto_start` is on and Claude's sign-in there was not skipped; held back, said with the line that starts
+it, where it was skipped; with the setting off, asked first at the terminal, Enter starting it where Claude signed in
+there and y elsewhere, a Ctrl-C at the question ending the run (130). With no terminal to ask at it is not asked, and
+with no one who can be given the code (no terminal that shows it, no caller's `show`, `login_desktop` off) not started;
+each said with its line. Its `attend` is that module's `attend` (16.10), handed the run that asks the eleventh's
+question and the pool for GitHub's ten (`counted`: every machine of the pool by name, its runner Target asked of the
+route one machine at a time, the sentence of why a running one has none (no address yet, the route's refusal, no
+name), the sentence of why its configuration, record or state was not read (`unread`, `state_unread`), since a member
+not read reads as stopped, `None` where it is stopped; a member with no name, and one the read left out by name
+(`Requested.left`), under its name and VMID (`target.said`), each counted once, the line that left it out where it
+runs; read once a run). A caller's `show` (`GitHub(host, route, show)`) takes the line with the code;
+`providers` makes it with none. Its `after` runs configure's `github_projects` steps, gh's step and the clones
+(`guest/layer2/clones.py`), on every machine it signed in, at once, after the last prompt, so that private repositories
+arrive in the same run with the token gh stored at the login; a failure is said with the
+`aw deploy <name> --tags github_projects` line that does it again, and raised inside `deploy` too. A machine signed in
+before the run is not cloned by `login`: configure clones it.
+Tailscale's provider, `signin_tailscale.py` (card G12b), reads each machine on a step Context of
+its own without the store's `tailscale_auth_key`, which a sign-in never sends: its state is the join's report
+(`guest/layer2/tailscale.py`'s `read` and `reported`), wanted where the web login would sign the machine in
+(`guest/signin/tailscale.py`'s `possible`). Its `wanted` decides from that machine's facts: with `--only tailscale`
+the web login starts; after Claude's sign-in, never where that was skipped (said, with the `aw login <name> --only
+tailscale` line, NEXT STEPS's in place of the report's where the machine is merely signed out), by itself where
+`tailscale_login_auto_start` is on, and where it is off asked first, Enter going where Claude's signed the machine
+in and `y` alone elsewhere, nothing started where there is no terminal to ask at. Its `attend` is
+`guest/signin/tailscale.py`'s (16.10); a login seen there, or a sign-in under way, is written to the VM's record as
+configure writes it (`configure.joined` and `kept_joined`, by `record.write` under its Owned), never read back from
+the machine, and a write that fails fails the machine with the `aw deploy <name> --tags tailscale` line that records
+it. No work follows it. Each named VM is held by `claims.stand_back` first, as above.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of

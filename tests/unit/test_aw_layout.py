@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,9 +19,7 @@ from aw_kit import run_aw
 from harness import repo_files, repo_texts
 from test_claude_vm import _core_modules
 
-from claude_vm.cli.dispatch import not_built
 from claude_vm.schema.check import no_such_command
-from claude_vm.schema.words import VERBS
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "lib"
@@ -294,23 +293,23 @@ def test_the_import_cost_test_walks_every_new_subpackage() -> None:
 def test_aw_version_names_this_checkout(tmp_path, home) -> None:
     # From another working directory, by its absolute path, and from the checkout by a relative one: the line names
     # the checkout tools/aw is in, never the directory it was started from.
+    said = f"aw from the checkout {REPO}, on Python {'.'.join(str(part) for part in sys.version_info[:3])}\n"
     for cwd, program in ((tmp_path, AW), (REPO, "tools/aw")):
         result = run_aw("--version", home=home, cwd=cwd, program=program)
-        assert (result.returncode, result.stdout, result.stderr) == (0, f"aw from the checkout {REPO}\n", ""), cwd
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, ""), cwd
 
 
 @pytest.mark.parametrize(
     ("words", "said"),
     [
-        (("login", "alpha"), not_built(VERBS["login"])),
         (("hunter2",), no_such_command()),
     ],
 )
 def test_aw_refuses_what_is_not_built_in_one_sentence_that_repeats_nothing(tmp_path, home, words, said) -> None:
-    # Until a card builds a verb: its parser and dispatch are tests/unit/test_aw_cli_parse.py's.
+    # Every verb is built since G12: the not-built sentence is tests/unit/test_aw_cli_parse.py's, on a stand-in row.
     result = run_aw(*words, home=home, cwd=tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (1, "", said + "\n")
-    assert "alpha" not in said and "hunter2" not in said
+    assert "hunter2" not in said
 
 
 # ---------------------------------------------------------------- the rule between the two engines ----

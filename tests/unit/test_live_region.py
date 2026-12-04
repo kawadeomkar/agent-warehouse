@@ -412,6 +412,85 @@ def test_the_region_turns_the_echo_off_while_it_draws_and_on_for_a_prompt_and_at
         os.close(master)
 
 
+class _Raised(BaseException):
+    """What a handler raises inside the hold of SIGTTOU: nothing there catches it."""
+
+
+def _hold_raised_at(point: int) -> bool | None:
+    """live._unstopped run with a raise at its point-th place where Python runs a handler due - a Python frame's start
+    or resumption ("call") and a C function's return ("c_return"), as sys.setprofile sees them - counted from its own
+    start: whether SIGTTOU was blocked as the raise came out, still in flight; None where it ran through."""
+    seen = 0
+    inside = False
+
+    def profile(frame, event, _arg):
+        nonlocal seen, inside
+        if frame.f_code is live._unstopped.__code__ and event in ("call", "return"):
+            inside = event == "call"
+        if inside and event in ("call", "c_return"):
+            seen += 1
+            if seen == point:
+                inside = False
+                raise _Raised
+
+    sys.setprofile(profile)
+    try:
+        live._unstopped(lambda: None)
+    except _Raised:
+        return signal.SIGTTOU in signal.pthread_sigmask(signal.SIG_BLOCK, ())
+    finally:
+        sys.setprofile(None)
+    return None
+
+
+def test_a_raise_anywhere_in_the_hold_of_sigttou_leaves_the_thread_s_mask_as_found() -> None:
+    """A handler that raises (a Ctrl-C's KeyboardInterrupt) runs wherever Python checks for signals: raised at each
+    such place of the hold in turn, then by a few hundred real signals, none leaves SIGTTOU blocked in the thread,
+    where every program it then starts would keep it held (review/code/C48-C49.md, question 2; card C51). A hold whose
+    put-back is a Python function's (signal.pthread_sigmask) or contextlib's __exit__ leaves it there."""
+    found = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+    swept = {}
+    try:
+        for point in range(1, 100):
+            swept[point] = _hold_raised_at(point)
+            signal.pthread_sigmask(signal.SIG_SETMASK, found)
+            if swept[point] is None:
+                break
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, found)
+    assert len(swept) > 4 and swept.popitem()[1] is None, swept
+    assert [point for point, left in swept.items() if left] == [], swept
+
+    armed = False
+
+    def raising(_signum, _frame):
+        if armed:
+            raise _Raised
+
+    handler = signal.signal(signal.SIGALRM, raising)
+    timer = signal.setitimer(signal.ITIMER_REAL, 0.0002, 0.0002)
+    raised, left = 0, []
+    deadline = time.monotonic() + 30
+    try:
+        while raised < 300 and time.monotonic() < deadline:
+            try:
+                armed = True
+                live._unstopped(lambda: None)
+                armed = False
+            except _Raised:
+                armed = False
+                raised += 1
+                if signal.SIGTTOU in signal.pthread_sigmask(signal.SIG_BLOCK, ()):
+                    left.append(raised)
+                    signal.pthread_sigmask(signal.SIG_SETMASK, found)
+    finally:
+        armed = False
+        signal.setitimer(signal.ITIMER_REAL, *timer)
+        signal.signal(signal.SIGALRM, handler)
+        signal.pthread_sigmask(signal.SIG_SETMASK, found)
+    assert raised >= 300 and left == [], (raised, left)
+
+
 def test_a_change_of_the_echo_a_signal_interrupts_is_made_again_never_taken_for_no_terminal(monkeypatch):
     # TCSADRAIN waits for the output to drain, and a signal whose handler raises nothing - a first Ctrl-C, a hold's
     # note, a resize - ends the wait with EINTR, as termios.error gives it: the terminal is still there, and the echo

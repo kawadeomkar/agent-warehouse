@@ -59,19 +59,20 @@ from claude_vm.runs import job as jobs
 LIB = REPO / "lib"
 
 # A run, in a child process, as a verb makes one: argv is the lib folder, the jobs folder, the body's way, the grace in
-# seconds, the test's folder, whether the body turns the terminal's echo off, and the stand-in of HOLDS's shape. Its
-# body starts the four stand-ins, says what it started as one line of JSON, and then ends its way: waits (and is ended
-# from outside), stops at the Ctrl-C, raises, returns a status, holds a shield across the Ctrl-C, waits on a call in a
-# thread, holds the loop, or asks a question.
+# seconds, the test's folder, whether the body turns the terminal's echo off, the stand-in of HOLDS's shape, and the
+# ladder's settle in seconds (SETTLE). Its body starts the four stand-ins, says what it started as one line of JSON, and
+# then ends its way: waits (and is ended from outside), stops at the Ctrl-C, raises, returns a status, holds a shield
+# across the Ctrl-C, waits on a call in a thread, holds the loop, or asks a question.
 RUN = r"""
 import asyncio, concurrent.futures, json, os, shutil, signal, subprocess, sys, termios, threading, time
-lib, jobs_dir, way, grace, folder, quiet, holds = sys.argv[1:8]
+lib, jobs_dir, way, grace, folder, quiet, holds, settle = sys.argv[1:9]
 sys.path.insert(0, lib)
 from pathlib import Path
 from claude_vm import proc, route, runs
 from claude_vm.runs import attached, children
 
 attached.STOP_GRACE = float(grace)
+attached.SETTLE = int(settle)
 folder = Path(folder)
 ENDS = "import time\nprint('ready', flush=True)\ntime.sleep(120)\n"
 IGNORES = (
@@ -337,6 +338,84 @@ if way.startswith("uncleaned"):
         self._run_forever_cleanup()
 
     base_events.BaseEventLoop.run_forever = uncleaned
+if way == "uncleaned-twice":
+    # A SIGTERM at the first point of the drive's own cleanup of the stale mark, after a Ctrl-C twice left it: a second
+    # end at once that raises out of the drive before the cleanup (review/code/C45.md 2).
+    unmark = attached._Ladder._unmark
+
+    def term_then_unmark(self):
+        stale = self.loop.is_running() and sys._getframe(1).f_code.co_name == "_drive"
+        if stale and not (folder / "termed").exists():
+            mark(folder / "termed", repr(time.time()))
+            signal.raise_signal(signal.SIGTERM)
+        unmark(self)
+
+    attached._Ladder._unmark = term_then_unmark
+if way == "stale-close":
+    # The loop marked running as C45's skipped cleanup leaves it, found by the close whatever left it there.
+    close_loop = attached._Ladder._close_loop
+
+    def stale_then_close(self):
+        self.loop._run_forever_setup()
+        mark(folder / "late", repr(time.time()))
+        close_loop(self)
+
+    attached._Ladder._close_loop = stale_then_close
+if way in ("late-unwatch", "late-close"):
+    # An end at once raised out of a step of the run's close before its record, as a hold's kept Abandoned raises at
+    # the hold's end: the step done, then the raise.
+    step = {"late-unwatch": "_unwatch", "late-close": "_close_loop"}[way]
+    done = getattr(attached._Ladder, step)
+
+    def late(self):
+        done(self)
+        mark(folder / "late", repr(time.time()))
+        raise attached.Abandoned(signal.SIGINT)
+
+    setattr(attached._Ladder, step, late)
+if way.startswith("entry"):
+    # A lock whose entry, once armed, takes the lock and then runs the ladder's handler of a second Ctrl-C there, as
+    # CPython 3.14 runs a pending signal's after a C __enter__ returns and before the with's exit is armed
+    # (review/code/C45.md 1, review/code/C20.md 1). For a section, its descriptor's open does the same.
+    from claude_vm.runs import locks, textlog
+
+    ARMED = threading.Event()
+
+    def second_ctrl_c():
+        if ARMED.is_set():
+            ARMED.clear()
+            mark(folder / "entered", repr(time.time()))
+            signal.raise_signal(signal.SIGINT)
+
+    class Entered:
+        def __init__(self, lock):
+            self.lock = lock
+
+        def __enter__(self):
+            self.lock.acquire()
+            second_ctrl_c()
+
+        def __exit__(self, *raised):
+            self.lock.release()
+
+        def acquire(self, *given, **named):
+            return self.lock.acquire(*given, **named)
+
+        def release(self):
+            self.lock.release()
+
+        def locked(self):
+            return self.lock.locked()
+
+    if way == "entry-section":
+        open_lock = locks._open
+
+        def opened_then_ctrl_c(path, **named):
+            held = open_lock(path, **named)
+            second_ctrl_c()
+            return held
+
+        locks._open = opened_then_ctrl_c
 if way == "no-loop":
 
     def failing():
@@ -552,6 +631,38 @@ async def suspended(ctx):
         await asyncio.sleep(600)
 
 
+async def raising(ctx):
+    # An asynchronous generator the body leaves suspended, whose finally, at the run's close, raises the body's own
+    # KeyboardInterrupt or SystemExit (review/code/C46-D23.md 2), or cancels every task and then awaits, the close's own
+    # wait among them (review/code/C48-C49.md 2), with a mark once it has begun.
+    try:
+        yield
+    finally:
+        mark(folder / "late", repr(time.time()))
+        if way == "late-cancel":
+            for task in asyncio.all_tasks():
+                task.cancel()
+            await asyncio.sleep(0)
+        elif way in ("late-interrupt", "late-both"):
+            raise KeyboardInterrupt
+        else:
+            raise SystemExit(3)
+
+
+async def leftover(ctx):
+    # A task the body leaves behind, which at the loop's first turn once the close has set stopping, as the close's end
+    # of the watch runs the loop, raises the body's own SystemExit(4), before the generator's KeyboardInterrupt at the
+    # loop's close (review/code/C48-C49.md 3), or cancels every task, that end's wait among them (its 2).
+    while not ctx.stopping.is_set():
+        await asyncio.sleep(0)
+    mark(folder / "leftover", repr(time.time()))
+    if way == "late-both":
+        raise SystemExit(4)
+    for task in asyncio.all_tasks():
+        task.cancel()
+    await asyncio.sleep(0)
+
+
 async def held_open(ctx):
     # An asynchronous generator the body leaves suspended, whose finally, at the run's close, waits while the file hold
     # is there, with a mark once it has begun.
@@ -577,9 +688,11 @@ async def swallows_and_holds(ctx, said):
 
 
 async def closes(ctx, said):
-    generator = suspended(ctx)
+    generator = raising(ctx) if way.startswith("late-") else suspended(ctx)
     await generator.__anext__()
     KEPT.append(generator)
+    if way in ("late-cancel", "late-both"):
+        KEPT.append(asyncio.ensure_future(leftover(ctx)))
     say(said)
     return 0
 
@@ -598,6 +711,71 @@ def staged(ctx):
     ctx.emit("end", "beta", "made", outcome="succeeded")
 
 
+ENTERED = []
+
+
+def stopping_entered(ctx):
+    # The lock under the run's stopping event's Condition made a stand-in, and armed.
+    ctx.stopping._cond = threading.Condition(Entered(threading.Lock()))
+    ENTERED.append(ctx.stopping._cond._lock)
+    ARMED.set()
+
+
+async def entering(ctx):
+    # Once the first Ctrl-C is taken, the way's lock is made a stand-in, armed and entered: the text log's, a write of
+    # the record's short lock's, a section's, or the executor's guard as a call is handed to its thread. The stopping
+    # event's is armed before, for the first Ctrl-C's stop to enter, or after, for the grace's end at once to.
+    if way == "entry-stopping":
+        stopping_entered(ctx)
+    await ctx.cancelled.wait()
+    if way == "entry-wake":
+        stopping_entered(ctx)
+    if way == "entry-log":
+        log = textlog.of(ctx.job)
+        log._lock = Entered(log._lock)
+        ENTERED.append(log._lock)
+    if way == "entry-short":
+        key = os.path.realpath(locks._short_path(ctx.job.folder.parent.parent, ctx.job.record))
+        locks._INSIDE[key] = Entered(locks._INSIDE.get(key) or threading.Lock())
+        ENTERED.append(locks._INSIDE[key])
+    if way == "entry-call":
+        threads = asyncio.get_running_loop()._default_executor
+        threads._guard = Entered(threads._guard)
+        ENTERED.append(threads._guard)
+    ARMED.set()
+    if way in ("entry-log", "entry-short"):
+        ctx.emit("waiting", None, "")
+    if way == "entry-section":
+        async with locks.section(ctx, "nextid-pve"):
+            pass
+    if way == "entry-call":
+        await asyncio.to_thread(time.sleep, 0)
+    await asyncio.sleep(600)
+
+
+def left_held():
+    # What the run left held once it has returned: a stand-in's lock, an in-process lock or entry, a descriptor
+    # open on a short lock's file or a section's, or one still known as a lock's.
+    left = [f"the stand-in {at}" for at, each in enumerate(ENTERED) if each.locked()]
+    left += [f"the in-process lock of {name}" for name, each in locks._INSIDE.items() if each.locked()]
+    left += [f"the entry of {name}" for name in locks._ENTERED]
+    left += [f"the descriptor of {name}" for name in locks._IN_BLOCKS.values()]
+    folder_of_locks = Path(jobs_dir).parent / "locks"
+    files = {}
+    for each in folder_of_locks.iterdir() if folder_of_locks.is_dir() else ():
+        if each.name.startswith(("short-", "nextid-")):
+            found = each.stat()
+            files[(found.st_dev, found.st_ino)] = each.name
+    for name in os.listdir("/dev/fd"):
+        try:
+            found = os.fstat(int(name))
+        except (OSError, ValueError):
+            continue
+        if (found.st_dev, found.st_ino) in files:
+            left.append(f"a descriptor open on {files[(found.st_dev, found.st_ino)]}")
+    return left
+
+
 async def body(ctx):
     said = {"job": ctx.job.id, "pid": os.getpid(), "directory": str(ctx.directory)}
     if way.startswith("prompt"):
@@ -610,7 +788,7 @@ async def body(ctx):
         return await stopping(ctx, said)
     if way.startswith("thread-child"):
         return await thread_child(ctx, said)
-    if way == "close-generator":
+    if way in ("close-generator", "late-interrupt", "late-exit", "late-cancel", "late-both"):
         return await closes(ctx, said)
     if way == "close-held":
         return await swallows_and_holds(ctx, said)
@@ -704,6 +882,8 @@ async def body(ctx):
     if way in ("stuck", "staged"):
         staged(ctx)
     say(said)
+    if way.startswith("entry"):
+        return await entering(ctx)
     if way == "error":
         raise RuntimeError("the body's own error")
     if way == "keyboard":
@@ -768,8 +948,11 @@ draft = runs.Draft(
     True,
     values={"names": ["alpha"]},
     lock_machines=[("pve", "alpha")],
+    logs=textlog.Logs(folder / "logs") if way == "entry-log" else None,
 )
 status = runs.run(draft, body)
+if way.startswith("entry"):
+    print(json.dumps({"held": left_held()}), flush=True)
 print(json.dumps({"returned": status, "hook": sys.unraisablehook is sys.__unraisablehook__}), flush=True)
 sys.exit(status)
 """
@@ -788,9 +971,14 @@ REPORT = re.compile(rb'\{"job": "[0-9a-f]{16}"[^}]*\}')
 # What the run's process says once runs.run has returned: its status, and whether Python's own unraisable hook is back.
 RETURNED = re.compile(rb'\{"returned": -?\d+, "hook": (?:true|false)\}')
 WATCHED = re.compile(rb'\{"echo": (true|false), "status": (-?\d+)\}')
+# What a run whose lock's entry ran the ladder's handler left held once it returned (the entry ways).
+LEFT_HELD = re.compile(rb'\{"held": \[[^\]]*\]\}')
 STOPPING = b"aw: stopping"
 # How long what a run started may take to be gone once the run has ended: a kill's own end, and its reaping.
 GONE = 3
+# The ladder's settle in every run of RUN, which the tests' bounds read: short, as the grace is given (A45); the
+# product's own is attached.SETTLE.
+SETTLE = 2
 # How far apart a closed window's two hangups come, the kernel's and the shell's (X37, section 5 item 3).
 HANGUPS_APART = 0.008
 
@@ -890,7 +1078,8 @@ def _returned(out: Path) -> dict | None:
 
 
 def _argv(folder: Path, jobs_dir: Path, way: str, grace: float, quiet: bool = False) -> list[str]:
-    return [sys.executable, "-I", "-c", RUN, str(LIB), str(jobs_dir), way, str(grace), str(folder), "1" * quiet, HOLDS]
+    given = [str(LIB), str(jobs_dir), way, str(grace), str(folder), "1" * quiet, HOLDS, str(SETTLE)]
+    return [sys.executable, "-I", "-c", RUN, *given]
 
 
 def _env(home: Path, folder: Path, first_on_path: tuple[Path, ...] = ()) -> dict[str, str]:
@@ -1210,7 +1399,7 @@ def test_a_sigterm_after_a_ctrl_c_whose_body_has_returned_ends_the_run_as_that_s
         process.wait(timeout=60)
         took = time.monotonic() - sent
     # The recorder, which ends on neither, was killed SETTLE seconds after the SIGTERM, not at the Ctrl-C's grace.
-    assert took < attached.SETTLE + 2 < grace, took
+    assert took < SETTLE + 2 < grace, took
     assert process.returncode == -signal.SIGTERM
     assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
     assert {name for name, _ in _signals(tmp_path)} == {"SIGINT", "SIGTERM"}
@@ -1271,7 +1460,7 @@ def test_a_signal_ignored_on_the_way_in_stays_ignored(home, jobs_dir, tmp_path) 
 def test_the_grace_is_today_s_stop_grace() -> None:
     from claude_vm.mcp import jobs as mcp_jobs
 
-    assert attached.STOP_GRACE == mcp_jobs.STOP_GRACE == 30
+    assert attached.STOP_GRACE == mcp_jobs.STOP_GRACE == 30 and attached.SETTLE == 5
 
 
 # ---------------------------------------------------------------- a call in a thread ----
@@ -1296,7 +1485,7 @@ def test_a_call_still_in_a_thread_holds_the_process_no_longer_than_the_ladder_ta
         process.wait(timeout=90)
         took = time.monotonic() - last
     # The call sleeps for ten minutes: the process waits for the grace where a Ctrl-C once is all, and a step's own end.
-    bound = (given.grace if given.sent == (signal.SIGINT,) else 0) + attached.SETTLE
+    bound = (given.grace if given.sent == (signal.SIGINT,) else 0) + SETTLE
     err = (tmp_path / "err").read_text()
     assert took < bound, (took, err)
     assert process.returncode == given.status, err
@@ -1337,8 +1526,10 @@ def test_a_sigterm_inside_an_import_of_what_the_handler_runs_ends_the_run(home, 
             preexec_fn=harness._default_signals,  # only signal, safe beside xdist's thread
         )
     try:
-        process.wait(timeout=2 * attached.SETTLE)
-    except subprocess.TimeoutExpired:
+        # The settle counted from the SIGTERM, not from the run's start, which a loaded worker may take seconds over.
+        _until(lambda: (tmp_path / "importing").is_file() or process.poll() is not None, "the run's own SIGTERM", 60)
+        process.wait(timeout=2 * SETTLE)
+    except (subprocess.TimeoutExpired, pytest.fail.Exception):
         harness._end(process)
         pytest.fail(f"the run never ended:\n{(tmp_path / 'err').read_text()}")
     finally:
@@ -1356,7 +1547,7 @@ def test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run(home, jobs
     with _run(home, tmp_path, jobs_dir, "unendable", 60) as (process, said):
         _until(lambda: (tmp_path / "calling").is_file(), "the body's call in a thread")
         os.kill(process.pid, signal.SIGTERM)
-        process.wait(timeout=2 * attached.SETTLE)
+        process.wait(timeout=2 * SETTLE)
     assert process.returncode == -signal.SIGTERM
     assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
     assert "aw: the run's tree could not be ended: RuntimeError: no tree" in (tmp_path / "err").read_text()
@@ -1473,7 +1664,7 @@ def test_the_close_runs_the_body_s_generators_unheld_and_for_settle_seconds_at_m
         process.wait(timeout=60)
         took = time.time() - began
     assert json.loads((tmp_path / "closed-mask").read_text()) == []
-    assert took < attached.SETTLE + 2, took
+    assert took < SETTLE + 2, took
     assert process.returncode == 0
     assert _ended_as(jobs_dir, said) == ("succeeded", 0, "done")
     err = (tmp_path / "err").read_text()
@@ -1707,7 +1898,7 @@ def test_work_that_will_not_take_its_cancel_gets_one_line_of_aw_s_own_and_no_rep
     assert process.returncode == 130
     assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
     err = (tmp_path / "err").read_text()
-    assert attached.LEFT.format(settle=attached.SETTLE) in err, err
+    assert attached.LEFT.format(settle=SETTLE) in err, err
     assert "Task was destroyed" not in err, err
 
 
@@ -1759,6 +1950,114 @@ def test_at_a_terminal_the_echo_is_back_after_each_end(way, home, jobs_dir, tmp_
     assert (watched.group(1), int(watched.group(2))) == (b"true", given.status), said
     assert state["said"] is not None and _record(jobs_dir, state["said"])["outcome"] == given.outcome, said
     assert left == []
+
+
+# Each lock the run's thread takes while the ladder can raise, by the way that makes it a stand-in whose entry takes it
+# and then runs the ladder's handler of the second Ctrl-C, as CPython 3.14 runs a pending signal's there.
+ENTRIES = {
+    "the text log's lock": "entry-log",
+    "a record write's short lock": "entry-short",
+    "a section's descriptor": "entry-section",
+    "the executor's guard": "entry-call",
+    "the stopping event's lock, at the first Ctrl-C's stop": "entry-stopping",
+    # The only way whose lock is entered at an end at once's wake (the grace's end, made short), not at the stop.
+    "the stopping event's lock, at an end at once's wake": "entry-wake",
+}
+
+
+@pytest.mark.parametrize("place", ENTRIES)
+def test_an_end_at_once_at_a_lock_s_entry_ends_the_run_and_leaves_nothing_held(place, home, jobs_dir, tmp_path) -> None:
+    # Review 224's high and review 228's: on 3.14 the raise left the text log's lock, or the record's short lock, held,
+    # and the run's end then waited on it for good with its signals held off: no end in the record, the terminal not
+    # put back; or the guard, and the loop's close waited; or a section's descriptor open.
+    state: dict = {"said": None, "sent": False}
+
+    def act(chunk: bytes, output: bytes, master: int, process: subprocess.Popen) -> None:
+        if state["said"] is None:
+            found = REPORT.search(output)
+            if found is None:
+                return
+            state["said"] = json.loads(found.group(0))
+        if not state["sent"]:
+            state["sent"] = True
+            os.write(master, b"\x03")
+
+    grace = 0.2 if ENTRIES[place] == "entry-wake" else 60
+    argv = [sys.executable, "-I", "-c", WATCHES, *_argv(tmp_path, jobs_dir, ENTRIES[place], grace, quiet=True)]
+    try:
+        rc, output = harness._at_a_pseudo_terminal(argv, tmp_path, _env(home, tmp_path), act=act, timeout=90)
+        left = _left(tmp_path)
+    finally:
+        _end_left(tmp_path)
+    watched, held = WATCHED.search(output), LEFT_HELD.search(output)
+    assert rc == 0 and watched is not None and held is not None, output.decode(errors="replace")
+    assert (tmp_path / "entered").is_file()
+    assert (watched.group(1), int(watched.group(2))) == (b"true", 130)
+    assert _ended_as(jobs_dir, state["said"]) == ("cancelled", 130, "Ctrl-C twice")
+    assert json.loads(held.group(0)) == {"held": []}
+    assert left == []
+
+
+def test_a_second_end_at_once_in_the_drive_still_ends_the_run(home, jobs_dir, tmp_path) -> None:
+    # Review 224's 2: a Ctrl-C twice leaves the loop marked running (C45's stand-in), and a SIGTERM taken at the first
+    # point of the drive's cleanup raises out of the drive before it; the run's close still cleans the mark, so its
+    # loop closes, its record says the SIGTERM it dies of, and nothing is left.
+    with _run(home, tmp_path, jobs_dir, "uncleaned-twice", 60) as (process, said):
+        _send(process, (signal.SIGINT, signal.SIGINT), tmp_path / "err")
+        process.wait(timeout=90)
+    assert (tmp_path / "termed").is_file()
+    assert process.returncode == -signal.SIGTERM, (tmp_path / "err").read_text()
+    assert _ended_as(jobs_dir, said) == ("cancelled", 143, "SIGTERM")
+
+
+@pytest.mark.parametrize("way", ["late-unwatch", "late-close"])
+def test_an_end_at_once_in_the_close_still_records_the_run(way, home, jobs_dir, tmp_path) -> None:
+    # An Abandoned out of the close's end of the watch or of the loop's close, before the record: the other step still
+    # runs, and the run still records its end and exits with the status its outcome gives (Ctrl-C twice, 130).
+    with _run(home, tmp_path, jobs_dir, way, 60) as (process, said):
+        _send(process, (signal.SIGINT, signal.SIGINT), tmp_path / "err")
+        process.wait(timeout=90)
+    assert (tmp_path / "late").is_file()
+    assert process.returncode == 130, (tmp_path / "err").read_text()
+    assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
+
+
+# A body's own end at the loop's close, by way: the record's outcome, exit and why, the exit the process's status too.
+LATE = [
+    ("late-interrupt", ("cancelled", 130, "Ctrl-C")),
+    ("late-exit", ("failed", 3, "exit 3")),
+    # Only this one catches either wait of the close cancelled by a body: CancelledError not suppressed, the job lost.
+    ("late-cancel", ("succeeded", 0, "done")),
+    # Only this one catches the last of two late ends kept over the first, or a late end out of the watch's end.
+    ("late-both", ("failed", 4, "exit 4")),
+]
+
+
+@pytest.mark.parametrize(("way", "ended"), LATE)
+def test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run(way, ended, home, jobs_dir, tmp_path) -> None:
+    """Reviews 232's 2 and 237's 1 to 3: a body's own KeyboardInterrupt or SystemExit, raised as the loop closes (an
+    asynchronous generator's finally, a task left behind), or its cancel of the close's own wait, skipped the record
+    and the job read lost; then the record kept the body's return while the process ended as the late end asked. The
+    record is written, the first late end read as _outcome reads the body's own raise, the other step still run, and
+    the process ends with the record's exit, as `aw job` and the shell both read it."""
+    with _run(home, tmp_path, jobs_dir, way, 60) as (process, said):
+        process.wait(timeout=90)
+    assert (tmp_path / "late").is_file()
+    assert (tmp_path / "leftover").is_file() == (way in ("late-cancel", "late-both"))
+    job = jobs.find(jobs_dir, said["job"])
+    assert job is not None and jobs.state(job) == ended[0]
+    assert (_ended_as(jobs_dir, said), process.returncode) == (ended, ended[1]), (tmp_path / "err").read_text()
+
+
+def test_a_loop_left_marked_running_at_the_close_is_still_closed(home, jobs_dir, tmp_path) -> None:
+    # Review 224's 2, in the close: a loop still marked running there is closed as its run_forever would have, so its
+    # close is not refused and the run still records its end.
+    with _run(home, tmp_path, jobs_dir, "stale-close", 60) as (process, said):
+        _send(process, (signal.SIGINT, signal.SIGINT), tmp_path / "err")
+        process.wait(timeout=90)
+    assert (tmp_path / "late").is_file()
+    assert process.returncode == 130, (tmp_path / "err").read_text()
+    assert _ended_as(jobs_dir, said) == ("cancelled", 130, "Ctrl-C twice")
 
 
 # ---------------------------------------------------------------- a child meant to outlive the run ----

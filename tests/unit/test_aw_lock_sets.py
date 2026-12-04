@@ -39,7 +39,6 @@ KINDS_OF = {
     "init": "fleet",
     "install": "fleet",
     "code": "machines",
-    "login": "machines",
     "status": "none",
     "settings": "none",
     "destroy": "machines",
@@ -60,6 +59,10 @@ WORKED_OUT = [
     (["host", "--json"], "none"),
     (["host", "nuc"], "fleet"),
     (["host", "nuc", "--remove"], "fleet"),
+    (["login"], "none"),
+    (["login", "--only", "claude"], "none"),
+    (["login", "alpha"], "machines"),
+    (["login", "alpha", "beta", "--only", "claude"], "machines"),
     (["vault"], "none"),
     (["vault", "alpha"], "none"),
     (["vault", "alpha", "--remove"], "none"),
@@ -127,7 +130,7 @@ def test_every_verb_s_column_is_one_of_four_and_every_words_row_has_its_function
     assert lock_sets.KINDS == locks.KINDS == ("machines", "fleet", "none")
     assert all(verb.locks in words.LOCKS for verb in VERBS.values())
     by_words = {name for name, verb in VERBS.items() if verb.locks == lock_sets.WORDS}
-    assert by_words == set(lock_sets.BY_WORDS) == {"deploy", "host", "vault"}
+    assert by_words == set(lock_sets.BY_WORDS) == {"deploy", "host", "vault", "login"}
     for name, function in lock_sets.BY_WORDS.items():
         assert function is getattr(lock_sets, name) and function.__doc__, name
     # Every verb of WORKED_OUT is one whose column says words, and each comes to each of its kinds somewhere.

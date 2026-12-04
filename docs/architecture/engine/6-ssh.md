@@ -237,7 +237,10 @@ after its last client (`60s` for a machine, today's), and two runs never ride on
 holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
 `route.hop_stop`, for the hop. The route is `route.py`'s, called as it stands, its `ssh` children started in a process
 group of their own (`process_group=0`, which today's callers do not pass), so that a terminal's first Ctrl-C, which the
-run takes as "finish the step", never kills one and has its silence read as an answer, and `route`, `ensure_hop` and
+run takes as "finish the step", never kills one and has its silence read as an answer, each with every signal at its
+default and none blocked, as `children.start` starts a run's child (`preexec_fn=children._default_signals`, which
+today's callers do not pass either), so that a run under `nohup` or a shell's `&`, which ignores SIGHUP or SIGINT, still
+ends a hop with the ladder's signal to its group, not only with the SIGKILL after `SETTLE`, and `route`, `ensure_hop` and
 `held` are coroutines that run it off the event loop, so that the run takes the Ctrl-C at once and its other tasks go on
 while one of them waits on its `ssh`. Each `ssh` route.py
 starts, the `ssh -G` of `route_settle` and `ssh_shown` too, is checked against the door, started and recorded in one
