@@ -181,6 +181,16 @@ def deploy_refusal(names: list[str], only: str, check: bool, host: str, unplaced
     return ""
 
 
+def destroy_line(named: list[str], host: str) -> Line:
+    """The line that deletes named at a terminal: on host, the one given or placed, and on none where host is ""."""
+    return Line("destroy", {"names": named}, host_flag=host)
+
+
+def setting_line(name: str, host: str) -> Line:
+    """The line that sets name at a terminal: host's, where one was given."""
+    return Line("settings", {"name": name, "value": PLACEHOLDER}, host_flag=host)
+
+
 def taken(names: list[str]) -> list[str]:
     """The VMs' names a deploy given names runs on, as the run takes them (cli/habits.py's names), each once."""
     from claude_vm.cli import habits
@@ -710,23 +720,22 @@ def tools(server: Any) -> "list[Tool]":
         arguments |= {"certificate": certificate, "check": check, "pool": pool}
         return await run("init", command("init", arguments), wait_seconds, ctx)
 
-    async def destroyed(ctx: Context, names: list[str] | None, host: str) -> tuple[list[str], str, Line]:
-        """The VMs named, hyphenated, the host the run reaches, and the line that deletes them at a terminal: once the
-        call's words, the client and the branch guard pass, before anything is asked."""
+    async def destroyed(ctx: Context, names: list[str] | None, host: str) -> tuple[list[str], str]:
+        """The VMs named, hyphenated, and the host the run reaches: once the call's words, the client and the branch
+        guard pass, before anything is asked."""
         named = [name.replace("_", "-") for name in names or []]
         server.check(vault=False)
         if not named:
             raise ToolError("destroy deletes the VMs named, and none were: name them")
         command("destroy", {"names": named, "host": host}, {"confirm": ",".join(named)})
-        terminal = Line("destroy", {"names": named, "host": host}, host_flag="")
-        ready("destroy", ctx, terminal)
-        return named, today.run_host(await hosts_for(named, host)), terminal
+        ready("destroy", ctx, destroy_line(named, host))
+        return named, today.run_host(await hosts_for(named, host))
 
     def destroy_code(named: list[str], where: str) -> str:
         return f"{confirm.code('destroy', *([where] if where else []), *named)} {' '.join(named)}"
 
     async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit[today.Typed]:
-        named, where, _ = await destroyed(ctx, names, host)
+        named, where = await destroyed(ctx, names, host)
         arguments = {"names": named, "only": "vms,work", "host": where or host}
         report, _ = await server.report("status", arguments, {0, 1, 2})
         return Elicit(confirm.destroy_message(named, report, destroy_code(named, where), where), today.Typed)
@@ -738,10 +747,10 @@ def tools(server: Any) -> "list[Tool]":
         host: str = "",
         wait_seconds: int | None = None,
     ) -> str:
-        named, where, terminal = await destroyed(ctx, names, host)
+        named, where = await destroyed(ctx, names, host)
         refused = today.answered(answer, destroy_code(named, where))
         if refused:
-            said = {"why": refused, "line": terminal}
+            said = {"why": refused, "line": destroy_line(named, where or host)}
             raise ToolError(printer.said("Nothing was deleted: {why}. At a terminal: {line}", said))
         argv = command("destroy", {"names": named, "host": where or host}, {"confirm": ",".join(named)})
         return await run("destroy", argv, wait_seconds, ctx)
@@ -754,7 +763,7 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("settings_set changes the one setting named, and none was: name it")
         if bool(value) == bool(reset):
             raise ToolError("settings_set takes a value, or reset to put the default back: one of the two")
-        terminal = Line("settings", {"name": name, "value": PLACEHOLDER})
+        terminal = setting_line(name, host)
         gated("settings_set", ctx, terminal)
         return terminal
 
