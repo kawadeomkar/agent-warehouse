@@ -68,9 +68,10 @@ template's ID, what the token may read there (GET /access/permissions, which nee
 listing names a guest there that the judgement reads further, its configuration with the record in its notes, read by
 `read` above, so that a block it cannot read, a copy and a template's record that names no UUID are each refused. It
 judges what it read by `pve/template.py`'s functions (16.5), which say the outcome and its lines; `status`, which may
-not import the engine, judges by the same functions what its own client read, so the two say the same: the judgement
-holds the record to the guest's own UUID whichever reader read it, and each field's form is the reader's. `wanted`,
-`BUILD`, `OPTIONS`, `Compared` and the six outcomes are that module's, given here as the comparison's.
+not import the engine, judges by the same functions what it read through the same client (`fleet/opened.py`'s
+`client_for`, 16.9), so the two say the same: the judgement holds the record to the guest's own UUID whichever reader
+read it, and each field's form is the reader's. `wanted`, `BUILD`, `OPTIONS`, `Compared` and the six outcomes are that
+module's, given here as the comparison's.
 
 `tests/unit/test_aw_engine_template.py` holds it: `wanted` is today's role's under its defaults, and its options are
 the roles' own; against the fake Proxmox under enforcement, with `VM.Audit` on `/vms` and without it, each outcome, each

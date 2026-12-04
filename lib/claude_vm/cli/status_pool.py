@@ -72,6 +72,12 @@ from claude_vm.vendors.transport import TransportError
 LEVELS: Final = ("unread", "problem", "todo")
 EXIT_OF: Final = {"unread": 2, "problem": 1}
 GET_SECONDS: Final = 10.0
+# §16.3
+CERTIFICATE_WAYS: Final = {
+    **dict.fromkeys(pve.MISNAMED, "proxmox_misnamed"),
+    pve.EXPIRED: "proxmox_expired",
+    pve.NOT_YET_VALID: "proxmox_clock",
+}
 # A VM's disks in its configuration: each bus's numbered slots, and the EFI and TPM disks.
 DISK_KEY: Final = re.compile(r"(?:scsi|virtio|sata|ide)[0-9]+|efidisk0|tpmstate0")
 # A disk's storage and size in its configuration's value (local-lvm:vm-9013-disk-0,size=32G): its volume's storage, the
@@ -175,7 +181,7 @@ class Pool:
         except pve.Refused as error:
             return {"status": error.status, "msg": f"HTTP Error {error.status}: {error.reason}"}
         except pve.Unverified as error:
-            way = "proxmox_misnamed" if error.code in pve.MISNAMED else "proxmox_certificate"
+            way = CERTIFICATE_WAYS.get(error.code, "proxmox_certificate")
             why = f"Proxmox's certificate did not verify: {error.reason}"
             return {"msg": error.reason, "unread": why, "way": way}
         except pve.TooOld as error:
