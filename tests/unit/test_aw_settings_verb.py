@@ -606,7 +606,10 @@ def test_the_table_s_rows_that_start_vault_are_the_key_s_two() -> None:
 def test_the_vault_s_key_settings_are_written_in_client_yml_and_read_by_the_key_s_opener(
     capsys, name, given, kept
 ) -> None:
+    # The key's place is wrong, so the vault does not open: the two rows are held to their types alone, never against
+    # the vault's secrets, since a person sets them exactly then (the coordinator's ruling of 2026-12-04).
     where = _fleet()
+    paths.key_file(where).unlink()
     before = _files(where)
     status, out, err = _settings(capsys, name=name, value=given, json=True)
     assert status == EXITS["done"], err
@@ -858,6 +861,24 @@ def test_a_secret_in_the_document_is_refused_by_its_line_and_no_writes_nothing(c
     err = _refused(capsys, where, "nothing was written", name="edit")
     assert "error: line 1: that value is a secret the vault holds" in err
     assert made == []
+
+
+def test_edit_writes_a_key_s_row_with_the_vault_shut_and_refuses_another_row_by_its_line(
+    capsys, monkeypatch, tmp_path
+) -> None:
+    # The vault opens for a changed line of another row alone, and its refusal is that line's: the document offered
+    # again, vm_cores put back, the key's row is written.
+    where = _fleet()
+    paths.key_file(where).unlink()
+    first = [("", "vault_key_file: /srv/keys/aw-vault-key\n"), ("\nvm_cores: 4\n", "\nvm_cores: 6\n")]
+    _editor(tmp_path, monkeypatch, first, [("\nvm_cores: 6\n", "\nvm_cores: 4\n")])
+    monkeypatch.setattr("sys.stdin", _Terminal("\n"))
+    made = _written(monkeypatch)
+    status, _out, err = _settings(capsys, name="edit")
+    assert status == EXITS["done"], err
+    assert f": {settings_verb.VAULT_SHUT} (" in err and "line 1:" not in err, err
+    assert made == [("vault_key_file", "/srv/keys/aw-vault-key")]
+    assert _literals(paths.client_file(where))["vault_key_file"] == "/srv/keys/aw-vault-key"
 
 
 def test_a_ctrl_c_due_as_the_again_question_s_read_begins_ends_it_at_once() -> None:

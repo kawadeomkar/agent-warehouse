@@ -370,7 +370,10 @@ def _failed(status: int, err: bytes | None) -> str:
     withheld where what it said holds a key (_last); as a keyring's command that says nothing where it said
     nothing; its words above it at a terminal."""
     if err is None:
-        return f"error: {NAMED} failed ({_ended(status)}), and what it said is above: nothing else is tried"
+        return (
+            f"error: {NAMED} failed ({_ended(status)}), and what it said is above ({WHERE_ASKED}): nothing else is"
+            " tried"
+        )
     last = _last(err)
     if last is None:
         return (
