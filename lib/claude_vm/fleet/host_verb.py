@@ -182,7 +182,10 @@ def removal(layout: hosts.Layout, name: str) -> int:
     # Under the lock host.yml's one writer takes, so that no write of the host's is under way as its folder goes.
     try:
         with locks.short(paths.state(layout.home), folder / hosts.HOST_FILE):
+            hosts.record_held(layout.home)
             shutil.rmtree(folder)
+    except hosts.Refused as refused:
+        return _refused(str(refused))
     except OSError as error:
         return _refused(said(UNREMOVED, {"folder": shown, "why": error.strerror or type(error).__name__}))
     vault = Line("vault", host_flag=name)

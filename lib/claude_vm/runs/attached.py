@@ -90,6 +90,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
+import shutil
 import signal
 import sys
 import threading
@@ -578,6 +579,7 @@ class _Ladder:
             self.loop.close()
             raise
         self.task: asyncio.Task[int | None] | None = None
+        self.own_dir: Path | None = None
         self.interrupts = 0
         # Why the person's answer ended the run, where the body said so (Context.decline).
         self.declined: str | None = None
@@ -1044,8 +1046,9 @@ class _Ladder:
                 self.late_end = raised
 
     def _end(self, outcome: str, status: int, why: str) -> None:
-        """The run's directory removed, then its exit record written: the last thing a run does, but for putting the
-        terminal's settings back (_put_back) once what the record's end said is on the screen."""
+        """The run's directory removed, then its exit record written, then the folder it owns (own_dir), its job's
+        among them, removed: the last thing a run does, but for putting the terminal's settings back (_put_back) once
+        what the record's end said is on the screen."""
         try:
             if not rundir.remove(self.job):
                 _say(f"aw: the run's directory could not be removed whole (job {self.job.id})")
@@ -1067,6 +1070,8 @@ class _Ladder:
             _say(f"aw: the end of the run could not be written into job {self.job.id}'s record: {error}")
         for said in self.blind:
             _say(f"aw: {said}")
+        if self.own_dir is not None:
+            shutil.rmtree(self.own_dir, ignore_errors=True)
 
     async def _body(self, body: Body) -> int | None:
         return await body(self.ctx)
@@ -1153,7 +1158,9 @@ def _never_began(job: jobs.Job, error: BaseException) -> None:
         error.add_note(left)
 
 
-def run(job: jobs.Job, body: Body, *, mask: Set[int] | None = None, limit: float | None = None) -> int:
+def run(
+    job: jobs.Job, body: Body, *, mask: Set[int] | None = None, limit: float | None = None, own_dir: Path | None = None
+) -> int:
     """body run in this process, on one asyncio loop, with a Context for job, which this process made; ended as the
     ladder says, and its exit status: 0, the status the body returned, or 130 for a run a person cancelled. A run ended
     by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says
@@ -1161,7 +1168,8 @@ def run(job: jobs.Job, body: Body, *, mask: Set[int] | None = None, limit: float
     ladder that cannot be built leaves no job and no directory. The run's thread is the main thread, the only one a
     signal's handler runs in. mask, where it is given, is the signal mask put back once the ladder's handlers are set:
     runs.run's, which held TAKEN off from before the job was made, so that a signal in between is the ladder's to
-    take. limit, a detached run's, is how many seconds it may last, None or 0 for no limit."""
+    take. limit, a detached run's, is how many seconds it may last, None or 0 for no limit. own_dir, a folder the run
+    owns that holds its job (runs.Draft's), is removed once the record says the run's end, as the directory is."""
     if job._held_here() is None:
         raise RuntimeError(f"job {job.id} is not this process's: only the run that made a job runs it")
     try:
@@ -1169,4 +1177,5 @@ def run(job: jobs.Job, body: Body, *, mask: Set[int] | None = None, limit: float
     except BaseException as error:
         _never_began(job, error)
         raise
+    ladder.own_dir = own_dir
     return ladder.run(body, mask, limit)
