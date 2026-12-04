@@ -26,5 +26,5 @@
       - claude_vm_golden_uuid | length > 0
       - claude_vm_golden_machine.stdout | default('') | trim | lower == claude_vm_golden_uuid | lower
     fail_msg: >-
-      The machine at the build VM's address is not the build VM, or could not be shown to be, so nothing was done to it
+      The machine at the build VM's address is not the build VM, or could not be shown to be, so the image stops there
     quiet: true

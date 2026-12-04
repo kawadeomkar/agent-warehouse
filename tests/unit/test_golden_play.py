@@ -432,9 +432,9 @@ def test_a_build_vm_through_a_host_this_run_could_not_use_is_never_cloned(tmp_pa
 
 
 # The ssh to the machine at the build VM's address. It runs nothing: each module sent to it is recorded and answered as
-# done, so the scrub itself may arrive. Which machine answers, each time its UUID is read, is the next line of
-# "answers", the last one staying: "build" is the build VM, as the fake Proxmox made it, anything else the UUID given,
-# and "unreadable" a machine that shows none.
+# done, so the scrub itself may arrive. Which machine answers, each time its UUID is read or a command of the scrub is
+# held to one, is the next word of "answers", the last one staying: "build" is the build VM, as the fake Proxmox made
+# it, anything else the UUID given, and "unreadable" a machine that shows none.
 MACHINE = f"""#!{sys.executable}
 import json, re, sys
 from pathlib import Path
@@ -442,26 +442,32 @@ from pathlib import Path
 here = Path(__file__).parent
 words = sys.argv[-1]
 if "python3" not in words:
-    sys.exit(0 if "-O" in sys.argv else 1)
+    # A module's temporary directory, which copy asks for ahead of time: named, and never made.
+    print("".join(f"{{name}}=/nowhere/{{name}}" for name in re.findall(r"(ansible-tmp-[\\d.-]+)=", words)[:1]))
+    sys.exit(0)
 # Become's word first: Ansible sends the module only once it has seen it.
 print("".join(re.findall("BECOME-SUCCESS-[a-z]+", words)[:1]), flush=True)
 sent = sys.stdin.read()
 module = re.search(r"module_fqn='ansible\\.modules\\.(\\w+)'", sent).group(1)
-read = "/sys/class/dmi/id/product_uuid" in sent
+read = "cat /sys/class/dmi/id/product_uuid" in sent
+held = re.search("GOLDEN_UUID=([0-9A-Fa-f-]*)", words) if "exit 75" in sent else None
 with (here / "ran").open("a") as ran:
-    ran.write(json.dumps("the UUID read" if read else module) + "\\n")
+    ran.write(json.dumps("the UUID read" if read else f"held to {{held.group(1)}}" if held else module) + "\\n")
 answer = {{"changed": True, "rc": 0, "stdout": "", "stderr": "", "files": [], "ping": "pong"}}
+answer["stat"] = {{"exists": True, "isdir": False}}
 if module == "getent":
     answer["ansible_facts"] = {{"getent_passwd": {{"dev": ["x", "1000", "1000", "", "/home/dev", "/bin/bash"]}}}}
 if module == "setup":
     answer["ansible_facts"] = {{"architecture": "x86_64", "virtualization_type": "kvm"}}
-if read:
+if read or held:
     answers = (here / "answers").read_text().split()
     (here / "answers").write_text(" ".join(answers[1:] or answers))
     who = answers[0]
     if who == "build":
         vms = json.loads((here.parent / "pve" / "state.json").read_text()).values()
         (who,) = [vm["config"]["smbios1"][5:] for vm in vms if vm["name"].startswith("{BUILD_PREFIX}")]
+    if held and who != held.group(1):
+        answer.update(rc=75, failed=True, msg="non-zero return code")
     answer.update({{"rc": 1, "stderr": "No such file"}} if who == "unreadable" else {{"stdout": who}})
 print(json.dumps(answer))
 """
@@ -486,7 +492,6 @@ def machine(tmp_path):
             "ansible_ssh_executable": str(folder / "ssh"),
             "ansible_control_path_dir": str(folder / "cp"),
             "claude_vm_golden_image": True,
-            "claude_vm_golden_container": True,
             "env": {"ANSIBLE_PIPELINING": "1", "ANSIBLE_ROLES_PATH": f"{roles}:{REPO / 'roles'}"},
         }
 
@@ -501,7 +506,7 @@ def _machine_ran(tmp_path) -> list[str]:
 def _not_the_build_vm(tmp_path, fake, report) -> None:
     said = list(_messages(report, "Say the image could not be built").values())
     assert len(said) == 1 and "The machine at the build VM's address is not the build VM" in said[0], said
-    assert "so nothing was done to it" in said[0] and _added(report)["ansible_host"] not in said[0], said
+    assert "so the image stops there" in said[0] and _added(report)["ansible_host"] not in said[0], said
     # The build VM went as any failed build's does, and no golden was made of it.
     assert not [vm for vm in _vms(fake) if vm.get("name", "").startswith((PREFIX, BUILD_PREFIX))]
 
@@ -514,20 +519,26 @@ def test_a_machine_that_is_not_the_build_vm_is_only_read_and_the_build_vm_is_del
     _not_the_build_vm(tmp_path, fake, report)
 
 
-def test_a_machine_that_is_another_by_the_scrub_keeps_everything(tmp_path, fake, machine):
-    # A connection made again while the image was put on: two VMs of one template may share an address and a host key.
-    report = _golden(tmp_path, fake, "alpha", **machine("build", ANOTHER))
+@pytest.mark.parametrize("deleting", [False, True])
+def test_a_machine_that_is_another_by_the_scrub_keeps_everything(tmp_path, fake, machine, deleting):
+    # A connection made again while the image was put on, or between the check and the deletion: two VMs of one
+    # template may share an address and a host key.
+    report = _golden(tmp_path, fake, "alpha", **machine("build", *["build"] * deleting, ANOTHER))
     ran = _machine_ran(tmp_path)
-    assert ran.count("the UUID read") == 2 and ran[-1] == "the UUID read" and "getent" not in ran, ran
+    assert ran.count("the UUID read") == 2, ran
+    assert ran[-1].startswith("held to ") if deleting else ran[-1] == "the UUID read", ran
+    assert len([each for each in ran if each.startswith("held to ")]) == deleting, ran
     _not_the_build_vm(tmp_path, fake, report)
 
 
 def test_the_build_vm_itself_is_set_up_scrubbed_and_made_a_golden(tmp_path, fake, machine):
     _golden(tmp_path, fake, "alpha", **machine("build"))
     ran = _machine_ran(tmp_path)
-    # Read before anything else, and again straight before the scrub's first task.
-    assert ran[0] == "the UUID read" and ran[ran.index("getent") - 1] == "the UUID read", ran
-    assert len([vm for vm in _vms(fake) if vm.get("name", "").startswith(PREFIX)]) == 1
+    (made,) = [vm for vm in _vms(fake) if vm.get("name", "").startswith(PREFIX)]
+    held = "held to " + proxmox.smbios_uuid(_config(fake, made["vmid"]))
+    # Read before anything else, and again straight before the first command that deletes, which holds itself to it.
+    assert ran[0] == "the UUID read" and ran[ran.index(held) - 1] == "the UUID read", ran
+    assert ran.count(held) == 3 and ran[-1] == held, ran
     assert not [vm for vm in _vms(fake) if vm.get("name", "").startswith(BUILD_PREFIX)]
 
 

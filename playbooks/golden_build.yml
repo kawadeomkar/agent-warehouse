@@ -231,18 +231,20 @@
         - name: Restart what the image's changes need
           ansible.builtin.meta: flush_handlers
 
-        # Again, straight before the scrub: the image takes minutes, and a
-        # connection made again since may have reached another machine.
-        - name: Hold the machine to being the build VM again
-          ansible.builtin.import_tasks: tasks/golden_identity.yml
-
         - name: Make the build VM a VM of no one
           ansible.builtin.import_tasks: tasks/golden_generalize.yml
       rescue:
         - name: Record why the image was not built
           ansible.builtin.set_fact:
             claude_vm_golden_failure: >-
-              {{ ansible_failed_task.name | default('') }}: {{ ansible_failed_result.msg | default('no reason') | plain_text }}
+              {{ ansible_failed_task.name | default('') }}: {{ claude_vm_golden_another
+                 if ansible_failed_result.rc | default(0) == 75
+                 else ansible_failed_result.msg | default('no reason') | plain_text }}
+          # The scrub's own refusal, in golden_identity.yml's words.
+          vars:
+            claude_vm_golden_another: >-
+              The machine at the build VM's address is not the build VM, or could not be shown to be, so the image stops
+              there
 
     # Built only once the scrub's last step ran: ignore_unreachable keeps a VM
     # that stopped answering in the play, and its rescue never sees that.

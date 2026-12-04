@@ -1508,7 +1508,7 @@ no part in it.
 | `golden.yml`: Read what the new VMs could clone | localhost | the image options every VM shares and their digest; `golden_read`, once for the run; each name added to `claude_vm_golden_pending` |
 | `golden.yml`: Choose each VM's template | those hosts | whether its own options are those; `golden_select`: its key, and a fresh golden of it, or that one is wanted; says which golden it clones, or why the base |
 | `golden_build.yml`: Build the golden template | localhost | `golden_collect`, always; `golden_build` for the key the VMs that want a golden share; adds the build VM as a host, which a role never does |
-| `golden_build.yml`: Set up the build VM | `claude_vm_build` | `tasks/golden_identity.yml`, configure's first steps, the three `image` entry points, `golden_identity.yml` again, `tasks/golden_generalize.yml` |
+| `golden_build.yml`: Set up the build VM | `claude_vm_build` | `tasks/golden_identity.yml`, configure's first steps, the three `image` entry points, `tasks/golden_generalize.yml` |
 | `golden_build.yml`: Make it a template | localhost | `golden_template`, or `golden_discard` for a build that failed |
 
 The two plays on the hosts added take them as `groups['claude_vm_golden_pending']` and `groups['claude_vm_build']`, an
@@ -1540,8 +1540,10 @@ covers the build, and the vault's is never sent to it), and its host key goes in
 **Which machine it is** (`tasks/golden_identity.yml`). The build VM is reached at the address its guest agent reports,
 which a running VM of yours may have too, and the image and its scrub would be that VM's end. So the machine's SMBIOS
 UUID, read as root, must be the one Proxmox gave the build VM (`smbios1` in its config, anew for each clone), before
-anything changes it and again before the scrub, since a connection made again in between may reach another machine.
-Another UUID, or none on either side, is the image failed: the build VM is deleted and the deploy goes on.
+anything changes it and again in the scrub straight before it deletes, since a connection made again in between may
+reach another machine. The scrub's commands that cannot be undone - the identities, `cloud-init clean`, the host keys -
+test it themselves too. Another UUID, or none on either side, is the image failed: the build VM is deleted and the
+deploy goes on. The scrub is in the digest, so the release that brought this rebuilds each golden once.
 
 **The scrub** (`tasks/golden_generalize.yml`, in the digest) first runs what a clone's first boot will, so a baked
 change that breaks it - as masked snapd units did - fails the build and not every deploy from the golden. It stops
