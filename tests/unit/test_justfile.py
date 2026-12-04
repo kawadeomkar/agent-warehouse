@@ -2908,7 +2908,15 @@ UNIT = ["-p", "live_pytest", "tests/unit", "-n", "auto", "--dist", "loadgroup"]
 ENGINE = ["-p", "live_pytest", "tests/unit", "-m", "engine", "-n", "auto", "--dist", "loadgroup"]
 
 
-@pytest.mark.parametrize(("args", "expect"), [(["engine"], [ENGINE]), (["unit", "engine"], [UNIT, ENGINE])])
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        (["engine"], [ENGINE]),
+        (["unit", "engine"], [UNIT, ENGINE]),
+        # One shard of them, as CI's engine job runs its halves.
+        (["engine", "--shard", "2/2"], [[*ENGINE, "--shard", "2/2"]]),
+    ],
+)
 def test_engine_runs_the_new_engine_s_tests_alone_and_nothing_else(tmp_path: Path, args, expect) -> None:
     result = _just("test", *args, settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
@@ -3270,10 +3278,8 @@ def test_a_part_of_the_short_set_that_fails_fails_it(tmp_path: Path, tool: str) 
         (["--shard", "1/2", "--jobs", "2"], "--jobs runs Molecule scenarios side by side, and unit has none"),
         (["molecule", "--jobs", "0"], NOT_MATCHED),
         (["molecule", "--jobs", "12"], NOT_MATCHED),
-        (
-            ["engine", "--shard", "1/2"],
-            "--shard splits the unit tests, which engine is not: just test unit --shard 1/2",
-        ),
+        (["engine", "--shard", "3/2"], "--shard takes I/N with I no more than N (got: [3/2])"),
+        (["engine", "role", "--shard", "1/2"], "--shard splits the unit tests, which role is not: just test unit"),
         (
             ["--role", "common", "engine"],
             "--role narrows the role scenarios, which engine does not run: just test --role common",

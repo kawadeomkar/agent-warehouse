@@ -229,13 +229,15 @@ def test_a_remembered_pid_is_signalled_only_while_the_process_of_that_start_is_a
         bystander.wait()
 
 
-def test_carrying_finds_a_mark_as_macos_s_ps_shows_it_a_whole_word_each_with_its_start(tmp_path, monkeypatch):
-    # Review 262's finding 1, its macOS road: a decoy whose value or name holds the mark's text is never taken for it.
+@pytest.mark.parametrize("road", ["/proc", "ps -E"])
+def test_carrying_finds_a_mark_as_each_system_shows_it_a_whole_word_each_with_its_start(tmp_path, monkeypatch, road):
+    # Review 262's finding 1 and 265's 6: a decoy whose value or name holds the mark's text is never taken for it.
     if not os.path.isfile(processes.ENVIRON.format(pid="self")):
         pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is the road the layer-1 case takes")
     name, value = "AGENT_WAREHOUSE_LAYER1", os.urandom(8).hex()
-    monkeypatch.setattr(processes, "ENVIRON", str(tmp_path / "none" / "{pid}"))
-    monkeypatch.setenv("PATH", f"{macos_ps(tmp_path / 'bin')}{os.pathsep}{os.environ['PATH']}")
+    if road == "ps -E":
+        monkeypatch.setattr(processes, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+        monkeypatch.setenv("PATH", f"{macos_ps(tmp_path / 'bin')}{os.pathsep}{os.environ['PATH']}")
     sleeping = [sys.executable, "-c", "import time; time.sleep(120)"]
     given = ({name: value}, {name: value + "0"}, {"X" + name: value})
     started = [subprocess.Popen(sleeping, env={**os.environ, **each}) for each in given]

@@ -202,7 +202,7 @@ class Written:
     host ({name, origin}), and what became of the Include: added, there, off or none (nothing written)."""
 
     written: tuple[str, ...] = ()
-    left_out: tuple[dict[str, object], ...] = ()
+    left_out: tuple[checks.AliasRefusal, ...] = ()
     theirs: tuple[dict[str, object], ...] = ()
     include: str = "none"
 
@@ -318,7 +318,7 @@ async def shown(job: Job, rules: Rules, config: Path | str, *destination: str) -
 
 def _decided(
     aliases: Sequence[Alias], rules: Rules, kept: list[dict[str, object]]
-) -> tuple[list[Alias], list[dict[str, object]], list[dict[str, object]]]:
+) -> tuple[list[Alias], list[checks.AliasRefusal], list[dict[str, object]]]:
     """Which aliases are written, which are left out ({name, why, unnamed}) and which keep another host's block
     ({name, origin}): named, each of those refuses the write instead."""
     refusals = checks.ssh_alias_refusals([{"name": each.name} for each in aliases], list(rules.reached_by),

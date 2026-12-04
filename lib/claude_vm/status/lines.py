@@ -13,10 +13,17 @@ default, so that what they say does not change, and aw from the new engine, unti
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from ..text import one_line, plain_text
 
+# What a line is said from: a role's report hands it through Ansible's filter (filter_plugins/status.py) as Jinja made
+# each value, and found.py and layer 2 make it; each line reads the facts it names.
+type Facts = Mapping[str, Any]
 
-def github_too_old_said(auth):
+
+def github_too_old_said(auth: object) -> str:
     """What follows gh's own words when it could not report its state: a gh too old for --json, the only one that
     fails it."""
     fix = (
@@ -28,7 +35,7 @@ def github_too_old_said(auth):
     return f"`gh auth status --json` needs gh 2.81.0 or newer. {fix}"
 
 
-def github_login_report(facts):
+def github_login_report(facts: Facts) -> dict[str, object]:
     """How gh is signed in, as {"line", "left"}: the line login_report.yml says, and whether NEXT STEPS records it - a
     gh too old to say where gh is the role's business, a device-flow login without the workflow scope, a sign-out that
     nothing in this run ends. A command that ends the line has no full stop after it: one would be pasted along."""
@@ -100,7 +107,7 @@ TAILSCALE_OPEN = frozenset(
 )
 
 
-def _tailscale_case(facts):
+def _tailscale_case(facts: Facts) -> str:
     """Which of the report's lines applies: a case of its own, else the backend's state."""
     backend, check = facts["backend"], facts["check_mode"]
     needs_login = backend == "NeedsLogin"
@@ -128,7 +135,7 @@ def _tailscale_case(facts):
     return backend
 
 
-def _tailscale_refused(facts):
+def _tailscale_refused(facts: Facts) -> str:
     configure, or_browser = facts["configure_command"], ""
     if facts["auth_method"] != "key":
         or_browser = f", or sign in by the browser: {facts['login_command']}"
@@ -147,7 +154,7 @@ def _tailscale_refused(facts):
     return f"Tailscale did not join with vault_tailscale_auth_key ({said}). {configure} tries again{or_browser}"
 
 
-def _tailscale_expired(facts):
+def _tailscale_expired(facts: Facts) -> str:
     if facts["expired_elsewhere"]:
         return (
             "signed out of Tailscale (its key expired). It was signed in outside this project, so it is left as it"
@@ -163,7 +170,7 @@ def _tailscale_expired(facts):
     )
 
 
-def _vault(facts, program):
+def _vault(facts: Facts, program: str) -> tuple[str, str]:
     """The key's name and the command that files it: the caller's key_name and vault_command, else, for today's just
     alone, its own; ValueError on any other program's road where the caller gives none, as _again's."""
     given = facts.get("vault_command")
@@ -174,7 +181,7 @@ def _vault(facts, program):
     return "vault_tailscale_auth_key", "just vault"
 
 
-def _tailscale_needs_login(facts, program):
+def _tailscale_needs_login(facts: Facts, program: str) -> str:
     """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
     named as joining the VM only where one is filed and the VM never joined."""
     configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
@@ -211,7 +218,7 @@ def _tailscale_needs_login(facts, program):
     return f"Tailscale is installed but not signed in. {login} signs it in from your browser{after}"
 
 
-def _again(facts, program):
+def _again(facts: Facts, program: str) -> str:
     """The command that configures the VM again, for check mode's two lines: the caller's reconfigure_command, else, for
     today's just alone, the line written here. Check mode's alone: just status reads no run in check mode, and names no
     such command. On any other program's road the caller gives it, made by the printer with the host's flag: ValueError
@@ -226,7 +233,7 @@ def _again(facts, program):
     return f"just deploy {facts['name']} --only configure"
 
 
-def _tailscale_line(case, facts, program):
+def _tailscale_line(case: str, facts: Facts, program: str) -> str:
     """One line: how the VM is on Tailscale, and the command that does the next thing where there is one. What the VM
     reports - its name, its tailnet - goes through plain_text, since the VM's user chooses it. The tailnet is said so
     that a login someone else approved first shows by a name the user knows; not under a control server of the user's
@@ -302,7 +309,7 @@ def _tailscale_line(case, facts, program):
     return f"Tailscale is {backend}."
 
 
-def tailscale_report(facts, program="just"):
+def tailscale_report(facts: Facts, program: str = "just") -> dict[str, object]:
     """How the VM is on Tailscale, as {"case", "line", "left"}. ``left`` is whether NEXT STEPS records the line: a page
     waiting, a login expired, a key refused, a node stopped or still connecting, an approval or a sign-in to come, a
     name taken or tags missing; never a node that runs as it should, or a Tailscale this role leaves alone. program is

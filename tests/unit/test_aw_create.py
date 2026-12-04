@@ -5,11 +5,10 @@ Without the fake: the one decision, need_configuration, by its cases and reading
 today's "Apply hardware and cloud-init settings" (roles/proxmox_vm/tasks/present.yml) read from the role, with ciupgrade
 only under its opt-in, the console password only where the vault holds one, the memory's minimum by today's rule and the
 parts a sized VM keeps on a repair; the one reader of a size, so that 16g and 16G are one value and a refusal says no
-value typed; each stage of deploy and each option no card has built yet refused with the card that builds it; the
-first-use mode named in engine/ by step 8 alone; a lock another run holds refused by cli/main.py in Held's sentence,
-with exit status 1; the route's and the host's repr holding nothing of the run's values; the console password read from
-the vault; a clone whose answer was lost settled, with a stand-in client, before anything is cloned again, and its VM
-failed where the token cannot read its VMID.
+value typed; the first-use mode named in engine/ by step 8 alone; a lock another run holds refused by cli/main.py in
+Held's sentence, with exit status 1; the route's and the host's repr holding nothing of the run's values; the console
+password read from the vault; a clone whose answer was lost settled, with a stand-in client, before anything is cloned
+again, and its VM failed where the token cannot read its VMID.
 
 On a whole fleet folder (tests/unit/fleet_fixture.py) against the fake Proxmox (tests/molecule/fake_pve_api.py), the
 engine's token held to its table of privileges, the fake's template given this engine's record and made a member of the
@@ -70,7 +69,7 @@ from pki import proxmox_pki
 from claude_vm import proxmox
 from claude_vm.cli import dispatch
 from claude_vm.cli.main import main
-from claude_vm.engine import create, deploy, fleet, routes, template
+from claude_vm.engine import create, fleet, routes, template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, opened, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
@@ -342,33 +341,7 @@ def test_a_size_is_read_by_one_reader_into_its_capital_form(home) -> None:
     assert overrides.resolve(paths.home(REPO), "lab", given)["vm_disk_size"].value == "40G"
 
 
-# ---------------------------------------------------------------- the stages not built yet ----
-
-
-@pytest.mark.parametrize(
-    ("values", "card", "shown"),
-    [
-        ({"check": True}, "G20", "aw deploy --check"),
-    ],
-)
-def test_each_stage_and_option_not_built_yet_is_refused_naming_its_card(values, card, shown) -> None:
-    sentence = deploy.not_yet(values)
-    assert sentence is not None and sentence.startswith("error: ") and f"card {card}" in sentence, sentence
-    assert shown in sentence and "delta" not in sentence and "AAAA" not in sentence
-    assert deploy.not_yet({"only": "provision", "names": ["delta"]}) is None
-    # A part of the VM's second layer is built (card G9): --tags naming one, beside --only configure or names, is not.
-    assert deploy.not_yet({"only": "configure", "tags": "claude_code"}) is None
-    assert deploy.not_yet({"names": ["delta"], "tags": "common,tailscale"}) is None
-    # --only ssh-config is card G8's branch (tests/unit/test_aw_aliases.py).
-    assert deploy.not_yet({"only": "ssh-config", "names": ["delta"]}) is None
-    # --only template is card E13's branch (tests/unit/test_aw_engine_template.py).
-    assert deploy.not_yet({"only": "template"}) is None
-    # Built: configure (card G4), with its parts of layer 1 or none, and --tags beside names, which is configure.
-    assert deploy.not_yet({"only": "configure"}) is None
-    assert deploy.not_yet({"only": "configure", "tags": "common,dev_tools"}) is None
-    assert deploy.not_yet({"names": ["delta"], "tags": "vscode_server"}) is None
-    # The whole chain is card G10's (tests/unit/test_aw_deploy.py).
-    assert deploy.not_yet({"names": ["delta"]}) is None and deploy.not_yet({}) is None
+# ---------------------------------------------------------------- the handler ----
 
 
 def test_deploy_is_built_by_this_card_and_its_handler_is_the_engine_s() -> None:

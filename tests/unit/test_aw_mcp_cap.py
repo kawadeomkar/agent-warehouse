@@ -27,6 +27,7 @@ from test_aw_mcp_jobs import Raw, _calls, _said, _text, made_world
 from test_aw_status_pool import _agent_reads_decided
 
 from claude_vm.cli import mcp_runs
+from claude_vm.engine import deploy
 from claude_vm.fleet import registry
 from claude_vm.runs import job as jobs
 from claude_vm.runs.locks import MACHINE
@@ -267,6 +268,10 @@ def test_the_runs_under_way_are_an_agent_s_running_deploys_on_the_host() -> None
             "locks": [f"{MACHINE}pve@zeta:x", f"{MACHINE}pve@mu:x"],
         },
     ]
+    # A deploy that may create keeps its names for the count; a dry run and a configure, which create nothing, none.
+    for values in ({"check": True, "names": ["xi"]}, {"only": "configure", "names": ["xi"]}):
+        records.append({"verb": "deploy", "starter": mcp, "host": "pve", "inputs": deploy.inputs(values, ["xi"])})
+    assert deploy.inputs({"names": ["xi"]}, ["xi"]) == {"names": ["xi"]} == deploy.inputs({"only": "provision"}, ["xi"])
     assert mcp_runs.under_way(records, "pve") == {"Eta", "Nu", "nu", "Zeta", "mu"}
     assert mcp_runs.under_way(records, "") == {"Eta", "Nu", "nu", "theta", "Zeta", "mu"}
 

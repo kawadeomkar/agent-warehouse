@@ -192,8 +192,9 @@ lifts its branch guard by the same rule (`cli/mcp_runs.py`'s `released`, which c
 Beside the releases stands the link `current`, which names the release `~/.local/bin/aw` starts: three lines, `current`
 resolved once to its release's real path (`cd -P`), then that release's interpreter (`.venv/bin/python`) on its
 `tools/aw` with `-I`, so that a living run, and every child it starts by `sys.executable` (`ansible-playbook` beside it,
-a detached run), keeps its release when `current` is switched under it. `aw install` there is a run under the fleet's
-lock like the checkout's, so it is refused while any run that changes something lives, and its steps are the run's
+a detached run), keeps its release when `current` is switched under it. `aw install` there (but `--newer`, below) is a
+run under the fleet's lock like the checkout's, so it is refused while any run that changes something lives, and its
+steps are the run's
 children, in order; the releases and `current` are the computer's, not one fleet's, so past the choice of release it
 also holds a lock of their own, an exclusive `flock` of `releases/.lock` (`runs/locks.py`'s `releases`), and is refused
 while another install holds it. The `release_signers` of the program that runs is read before anything else, so nothing
@@ -235,9 +236,15 @@ steps: it marks the release whole. On a refusal, or any step that fails, the sta
 switched. Then the launcher is written where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's
 launcher or a dangling link among them, is left and said), and last `current` is switched by one rename of a link made
 beside it, so that a run killed at any step before leaves the release before running, and a run cancelled at any step
-before (a Ctrl-C during a kept release's check among them) ends `cancelled`, nothing switched; a sentence that cannot be
-printed after the switch fails nothing. The release before is kept, and nothing removes a release's folder yet, which
-the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
+before (a Ctrl-C during a kept release's check, or while an older release is asked what it reads, among them: the
+cancel is read again just before the launcher and the switch) ends `cancelled`, nothing switched; a sentence that
+cannot be printed after the switch fails nothing. The switch is what the run is for (`Context.done`, 16.8): a Ctrl-C
+after it, once or twice, or a closed window (a SIGHUP), during step 6 below among them, stops what is left and leaves the
+run recorded as done, and where one Ctrl-C cut step 6 short a sentence says that the switch stands, as does whatever
+`uv python upgrade` had done by then; a SIGTERM or a SIGQUIT after it is recorded `cancelled`, with the release installed. The release before is kept, and the
+run names it with the line that goes back to it, `aw install --version` of its tag, the printer's; after a first
+install, `--from`'s, the line is the installed program's (`aw` its first word) and the sentence names that program's
+launcher, since the clone's refuses `--version`, or gives no line where `~/.local/bin/aw` is another's file; nothing removes a release's folder yet, which the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
 `PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a release brought. The
 trust in a release tree's `.git/config` rests on git having written it: this run's own `git clone`, and for a first
 install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
@@ -248,7 +255,7 @@ the clone's `release_signers`, and records the clone's `origin` as the repositor
 is left a checkout. An `origin` that names a user or a password (an SSH address's user alone excepted) is refused, in a
 sentence that does not say it, since `release.json` and the run's log would keep it; and where `current` names a release
 no older than the clone's, it is refused, and the sentence names the installed program's launcher, `~/.local/bin/aw`,
-and `aw install --version` of it, which goes back. The sentences that say to run a first install again name `install
+and `aw install --version` of it, which goes back (neither, where another's file is there). The sentences that say to run a first install again name `install
 --from .`. `--from` names the tree of the `aw` that runs and no other, takes no `--version`, `--lock`, `--newer` or
 `--rollback`, and is refused to the installed program, as `--lock` is, a checkout's. **Step 6, the interpreter:** an
 install that ends done, a first install, an update, a release kept or `--version`'s, and one with nothing newer to
@@ -261,7 +268,15 @@ nothing synced again (X20a). It waits for no run, since an upgrade changes no ru
 removes a patch (`uv python uninstall`), now or as a later pruning: a run reads its patch's standard library for its
 life (16.8), and every checkout and the installed program of the account stand on uv's one folder, which no fleet's lock
 covers; the person removes an old patch with `uv python uninstall 3.14.<n>` when nothing runs. **`--newer`** changes
-nothing and takes no other option of the installed program's: one line of the newest release among the repository's
+nothing and takes no other option of the installed program's, nor `--detach`: a read has nothing to detach, and the
+pair is refused as the others are. It is answered before any run (`cli/newer.py`): no lock, no job and no log, so it
+answers while a run holds the fleet; its three children (`git ls-remote`, `uv python find` and `uv python list`) are
+started by `children.start_read` (16.8), unmarked, each in a session of its own on `/dev/null` with the signals at their
+defaults, so that a question one asks at the terminal fails at once in its own words; each is waited for within
+`release.py`'s 60 s, and its tree ended where it does not end in time, at a Ctrl-C, which exits 130, and at a SIGTERM, a
+SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, as a run does; the first of them alone
+is taken, so that the second hangup a closed window sends does not stop the end the first began
+(`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
 tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
 there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
 which need no network: the installed version is the listed CPython 3.14 entry whose `path` (read from the working
@@ -270,11 +285,16 @@ its install folder, and the newest known the highest patch listed, its age the t
 with a `url` and no `path` being known and not installed; the line says what this uv knows, not what exists ("the
 newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and `--newer` exits 1.
 **`--rollback`** takes no other option either: it goes back to the newest whole release kept in `releases/` that is
-older than the one `current` names, as semver orders them, checked and made ready as any kept release is, and switches
+older than the one `current` names (than the release that runs, where `current` names none whole), as semver orders
+them, not to the release installed before, so a second `--rollback` goes further back; the switch names the release
+left and `aw install --version` of it, which returns there, and the help and the refusal of `--newer` and `--rollback`
+together say "the newest release kept older than" this one. It is checked and made ready as any kept release is, and switches
 `current` to it under the fleet's lock and the releases' own, with no network; with none kept it is refused. Before a
-switch to an older release, `--rollback`'s or `--version`'s, the fleet's record (`fleet.json`, 16.9) is read where one
-is kept, and the older release's own Python is asked what it reads (`fleet/record.py`'s `FORMAT` and `KNOWN`, from its
-`lib/`); where the record keeps `fleet.json` or a store in a format above what it reads, the switch is refused in one
+switch to a release older than the one `current` names (than the release that runs, where `current` names none whole),
+`--rollback`'s or `--version`'s, the record of the fleet the run names (`fleet.json`, 16.9) is read where one is kept,
+that fleet's alone: another fleet of the account that a newer release raised is refused by the older release itself
+when it next drives it (`fleet/record.py`'s `refuse_newer`); and the older release's own Python is asked what it
+reads (`fleet/record.py`'s `FORMAT` and `KNOWN`, from its `lib/`); where the record keeps `fleet.json` or a store in a format above what it reads, the switch is refused in one
 sentence naming each, and the release that runs stays installed. A
 fleet's home inside the data folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install`
 replaces the one and a cleanup

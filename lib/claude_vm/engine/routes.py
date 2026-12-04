@@ -35,10 +35,10 @@ and no module of the new engine but this one and ssh/'s own makes a `Target` or 
 changes a `Target`'s route after it was made (tests/unit/test_aw_routes.py holds it, by a scan).
 
 `Route.ready()` makes sure of the hop's shared connection again before a step that reaches many machines at once, and
-after a wait on a person, wherever the login was made: `-O check`, and an open where none answers; it fails no
-machine, since a hop that is gone shows as each machine not answering. The run says once, as its report, how the
-machines are reached through the host, each machine reached by a jump of its own, and each of the connections' notes (a
-socket's path too long for a shared connection). Every `ssh` for the hop itself is route.py's, under its limits, in a
+after a wait on a person or a VM's boot, wherever the login was made: `-O check`, and an open where none answers; it
+fails no machine, since a hop that is gone shows as each machine not answering. The run says once, as its report, how
+the machines are reached through the host, each machine reached by a jump of its own, and each of the connections' notes
+(a socket's path too long for a shared connection). Every `ssh` for the hop itself is route.py's, under its limits, in a
 process group of its own and off the loop; never `-O exit`. `Route.proxy_jump` is the hop as an alias's `ProxyJump`
 names it, only once its login was made: an alias gains it only through a hop that was checked.
 
@@ -342,12 +342,14 @@ class Route:
 
     # ------------------------------------------------------------ a machine's first use ----
 
-    def first_use(self, target: runner.Target) -> runner.Target:
+    async def first_use(self, target: runner.Target) -> runner.Target:
         """target, one targets made, as this run's first use of its machine where the product's known-hosts file holds
         no key under its identity (connections.first_use: a fresh scratch file in the run's directory, taken under the
-        identity, never by address); target as it is where one is filed. Called once a machine a run: the Target it
-        gives is reused for every attempt while the machine's sshd comes up. The caller files the key it took
-        (hostkeys.taken, then hostkeys.file), and only then calls ensure."""
+        identity, never by address); target as it is where one is filed. Called once a machine a run, after its boot,
+        which the hop's master may not have outlived: made sure of first (ready). The Target is reused for every attempt
+        while its sshd comes up; the caller files the key taken (hostkeys.taken, hostkeys.file), then calls ensure."""
+        if target.hop is not None:
+            await self.ready()
         return connections.first_use(self.run.job, target)
 
     async def ensure(self, target: runner.Target) -> connections.Master | None:

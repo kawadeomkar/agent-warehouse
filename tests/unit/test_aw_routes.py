@@ -657,6 +657,22 @@ def test_a_stale_shared_connection_is_made_again_and_making_sure_fails_no_machin
     ]
 
 
+def test_a_first_use_makes_sure_of_the_hop_s_master_first(made_fleet, short, run, stand_ins):
+    # A VM's boot can outlast the master, and no machine's ProxyCommand makes one (review 265's finding 3): a golden
+    # build, whose layer 1 is a first use throughout, would log in to the hop again for every task.
+    _set(ROUTE, "host")
+    hop = route.hop_settings(user="root", host=LOOPBACK, port=22, control_dir=str(short / ".ansible" / "cp"))
+
+    async def body() -> None:
+        found = await _settled(run, short)
+        [at] = await found.targets([_vm(stand_ins.alpha)])
+        os.unlink(hop["socket"])
+        await found.first_use(at)
+
+    asyncio.run(body())
+    assert Path(hop["socket"]).read_text() == "live"
+
+
 def test_the_connections_notes_are_said_once_a_run(made_fleet, run, heard, stand_ins, tmp_path):
     # From a home whose control directory is too long for a socket's path: each connection logs in alone, said once.
     long_home = tmp_path / ("h" * 60)

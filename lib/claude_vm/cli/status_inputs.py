@@ -123,7 +123,7 @@ class Opts:
     """The run's words, as today's engine reads its options: the VMs named, comma-joined; the sections; --json; and the
     folder apt's answers are kept in, "" for none. set is the run's --set words as typed, which load types. The rest are
     today's options that aw status has no word for, each as tools/status has it given none: no child per host (emit), no
-    vault password file, no -e, no --private-key and no -i."""
+    vault file nor its password file, no -e, no --private-key and no -i."""
 
     names: str = ""
     only: str = ""
@@ -131,6 +131,7 @@ class Opts:
     set: tuple[str, ...] = ()
     cache: str = ""
     emit: bool = False
+    vault_file: tuple[str, ...] = ()
     vault_password_file: str = ""
     extra: tuple[str, ...] = ()
     private_key: str = ""
@@ -458,7 +459,8 @@ def _fleet(
 
 def _hop(reached: hosts.Reached, values: Mapping[str, overrides.Value], control_dir: str) -> dict[str, object]:
     """The Proxmox host's own settings, for the hop through it where the VMs are reached through it: host.yml's address,
-    account, port and jump, and this computer's key and ssh for it."""
+    account, port and jump, and this computer's key and ssh for it; pinned, as the new engine's hop is
+    (route.hop_settings)."""
     fields = reached.fields
     return {
         "name": reached.host.name,
@@ -469,6 +471,7 @@ def _hop(reached: hosts.Reached, values: Mapping[str, overrides.Value], control_
         "ssh_executable": values["ssh_executable"].value or runner.SSH_PROGRAM,
         "control_dir": control_dir,
         "jump": fields.jump,
+        "pinned": True,
     }
 
 

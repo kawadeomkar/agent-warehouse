@@ -60,7 +60,7 @@ the VPNs' where they are used.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from .. import sessions
@@ -150,11 +150,6 @@ LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
 ENDED = "{name}: layer 1 ended with exit status {status} before any task failed: {said}"
-LEFT_ENDED = "What its child had started and left running on this computer was ended."
-LEFT_RUNNING = (
-    "Something its child started may still run on this computer: it held layer 1's events once the child had ended,"
-    " and this system shows no process's environment, where the child's mark is, so it was not found to be ended."
-)
 NO_RECAP = (
     "{name}: layer 1 ended well but no event of the product's own callback was heard, so what it did is not known: a"
     " callback plugin named aw_events beside the play or in a role was loaded in its place. Remove it, then run {line}"
@@ -216,13 +211,18 @@ def layer_2(part: str) -> tuple[steps.AnyStep, ...]:
     """The steps of a part of layer 2, in the order they run: Claude Code's install, its settings and Remote Control;
     gh's sign-in and the clones; Tailscale's join."""
     from ..guest.layer2 import claude_install, claude_settings, clones, github, remote_control, tailscale
+    from ..guest.layer2.step import held
 
     if part == "claude_code":
-        return (claude_install.ClaudeInstall(), claude_settings.ClaudeSettings(), remote_control.RemoteControl())
+        return (
+            held(claude_install.ClaudeInstall()),
+            held(claude_settings.ClaudeSettings()),
+            held(remote_control.RemoteControl()),
+        )
     if part == "github_projects":
-        return (github.GitHubAuth(), clones.Clones())
+        return (held(github.GitHubAuth()), held(clones.Clones()))
     if part == TAILSCALE:
-        return (tailscale.VpnJoin(),)
+        return (held(tailscale.VpnJoin()),)
     raise ValueError(f"{part} is no part of layer 2's: one of {', '.join(LAYER_2)}")
 
 
@@ -597,12 +597,14 @@ class Configuring:
     # ------------------------------------------------------------ step 3: reached ----
 
     async def _reach(self) -> runner.Target:
-        """The VM's Target, from the route, its master made sure of and `true` answered over it."""
+        """The VM's Target, from the route, the hop's master and its own made sure of and `true` answered over it."""
         import asyncio
         import time
 
         self.step("reach")
         [reached] = await self.route.targets([self.target])
+        if reached.hop is not None:
+            await self.route.ready()
         end = time.monotonic() + SSHD
         while True:
             master = await self.route.ensure(reached)
@@ -646,19 +648,20 @@ class Configuring:
 
     # ------------------------------------------------------------ step 5: layer 1 ----
 
-    async def _system(self, reached: runner.Target, parts: tuple[str, ...], key: str = "system") -> tuple[str, ...]:
-        """The system play run for parts, its step key: those parts, which ran."""
+    async def _play[T](
+        self, child: Callable[..., Awaitable[T]], reached: runner.Target, parts: tuple[str, ...], key: str
+    ) -> T:
+        """What child, layer 1's run or its check, returns of the system play for parts on the VM, the hop's master made
+        sure of first."""
         from ..runs import rundir
 
-        if not parts:
-            return ()
-        self.step(key)
-        settings = self.host.values
-        document = wiring.role_variables(settings, self.name, parts)
+        document = wiring.role_variables(self.host.values, self.name, parts)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
-        ended = await layer1.run(
+        if reached.hop is not None:
+            await self.route.ready()
+        return await child(
             self.ctx.job,
             reached,
             system.PLAY,
@@ -669,6 +672,13 @@ class Configuring:
             tags=parts,
             become=become,
         )
+
+    async def _system(self, reached: runner.Target, parts: tuple[str, ...], key: str = "system") -> tuple[str, ...]:
+        """The system play run for parts, its step key: those parts, which ran."""
+        if not parts:
+            return ()
+        self.step(key)
+        ended = await self._play(layer1.run, reached, parts, key)
         sentence = self._failed(ended)
         if sentence and self.ctx.cancelled.is_set() and not self._task_failed(ended):
             # The run's own Ctrl-C ended the child (ansible-core's "User interrupted execution", exit 99) or the grace's
@@ -689,16 +699,7 @@ class Configuring:
         return bool(counts.unreachable or counts.failed or self.key in self.failures.found)
 
     def _failed(self, ended: layer1.Ended) -> str:
-        """Why layer 1's run failed the VM, in this engine's words, or "" where it went well; with what its child left
-        behind: ended (layer1.Ended's left), or something that may still run on this computer (its running)."""
-        why = self._why(ended)
-        if why and ended.running:
-            return f"{why} {LEFT_RUNNING}"
-        if why and ended.left:
-            return f"{why} {LEFT_ENDED}"
-        return why
-
-    def _why(self, ended: layer1.Ended) -> str:
+        """Why layer 1's run failed the VM, in this engine's words, or "" where it went well."""
         counts = ended.counts
         task, message = self.failures.found.get(self.key, ("", ""))
         message = one_line(message.replace(self.key, self.name), 600) if message else ""

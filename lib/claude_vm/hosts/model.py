@@ -59,7 +59,9 @@ class Host(Checked):
     first: bool  # the host in inventory/, whose files are the shared ones
     kind: Kind | None = None
     address: str = ""
-    local: dict = field(default_factory=dict)  # its own local.yml as YAML read it (the shared one for the first host)
+    # Its own local.yml as YAML read it (the shared one for the first host). A bare dict, as each dict field of a
+    # record: Checked holds a field to its exact class (§7.10), which a dict with its type arguments is not.
+    local: dict = field(default_factory=dict)  # pyrefly: ignore[implicit-any-type-argument]
     problem: str = ""  # why it cannot be used yet: "" for a host that is set up
     # Its files are its, but it lacks a setting it sets for itself: just settings and just vault may still reach it, to
     # put that right.
@@ -83,7 +85,7 @@ class Host(Checked):
     def hosts_file(self) -> str:
         return SHARED_HOSTS if self.first else f"{self.folder}/hosts.yml"
 
-    def shown(self) -> dict:
+    def shown(self) -> dict[str, object]:
         """What just host shows of it, the kind's settings among it: the values as its own files set them."""
         return {name: self.local.get(name) for _, name in self.kind.shown} if self.kind else {}
 
@@ -174,7 +176,8 @@ class HostRow(Checked):
     name: str
     address: str
     folder: str
-    settings: dict  # the kind's shown settings, as its own files set them
+    # The kind's shown settings, as its own files set them.
+    settings: dict  # §7.10, as Host.local  # pyrefly: ignore[implicit-any-type-argument]
     host_kind: str | None  # a key of KINDS: kind is the document's alone
     first: bool
     current: bool  # current is a boolean wherever it appears; the current host's name is HostList's current_host
@@ -219,7 +222,8 @@ class InitPlan(Checked):
     """What just init does for a host: the files it lacks, made by tools/host, and what its playbooks are pointed at."""
 
     first: bool  # the first host's: the shared files, which the recipe copies from their examples
-    payload: dict  # init_host_json: the files, the vault's name for its token, what it sets for itself
+    # init_host_json: the files, the vault's name for its token, what it sets for itself.
+    payload: dict  # §7.10, as Host.local  # pyrefly: ignore[implicit-any-type-argument]
     files: tuple[NewFile, ...] = ()
     sources: tuple[str, ...] = ()
     settings_files: tuple[str, ...] = ()

@@ -1028,11 +1028,11 @@ def test_the_scan_sees_sshkeys_named_in_a_workflow() -> None:
 def test_remove_key_is_a_configure_s_alone_and_its_fingerprint_is_held() -> None:
     fingerprint = _fingerprint(A)
     for values in ({"only": "provision"}, {"names": ["delta"]}, {"only": "template"}):
-        sentence = deploy.not_yet({**values, "remove_key": fingerprint})
+        sentence = deploy.refusal({**values, "remove_key": fingerprint})
         assert sentence is not None and "--remove-key takes a key off" in sentence and "--only configure" in sentence
         assert fingerprint not in sentence
-    assert deploy.not_yet({"only": "configure", "remove_key": fingerprint}) is None
-    assert deploy.not_yet({"names": ["delta"], "tags": "common", "remove_key": fingerprint}) is None
+    assert deploy.refusal({"only": "configure", "remove_key": fingerprint}) is None
+    assert deploy.refusal({"names": ["delta"], "tags": "common", "remove_key": fingerprint}) is None
     assert configure.Plan.read(None, False, fingerprint).remove_key == fingerprint
     assert configure.Plan.read().remove_key == ""
     with pytest.raises(ValueError, match="ssh-keygen -l prints"):

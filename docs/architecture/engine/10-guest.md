@@ -214,20 +214,24 @@ The environment is an allow list: `PATH`, `HOME`, `LANG` and `SSH_AUTH_SOCK` of 
 naming the configuration, the untrusted-template switch at `ignore`, Ansible's own default pinned (an untrusted template
 is handed back as its text and never rendered; `error` would fail every task that reads a machine's output holding `{{`,
 for no protection more), the events pipe's descriptor
-(`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, and the job's marker; no other `ANSIBLE_*`,
+(`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, the child's own mark
+(`AGENT_WAREHOUSE_LAYER1`) and the job's marker; no other `ANSIBLE_*`,
 `PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
 runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Each child carries
 a mark of its own in its environment (`CHILD_MARKER`, a random value), which its task workers inherit through their fork
-and what they start through exec. Where the child is gone (a SIGKILL of it alone) and the events pipe is still held once
-`EVENTS_GRACE` is over, every process that carries that mark is ended: `proc.carrying` reads each process's environment
-as at its exec, from `/proc/<pid>/environ` on Linux and from `ps -E` on macOS (the environment after the command, word
-by word, the mark matched as a whole word), each with its start from `proc`'s own table, and `proc.end_left` signals
-each still at that start; their pids are in `Ended.left`. Where the pipe is still held a grace after that (a `ps` that
-takes no `-E` and no `/proc`), `Ended.running` says something may still run, and configure's sentence for the VM says so
-(`LEFT_RUNNING`). The Linux lanes run the `/proc` road and the `ps -E` road through a `ps` that answers as macOS's does
-(`tests/unit/test_processes.py`'s `macos_ps`); macOS's own `ps -E` is run by the macOS engine rows of #310's CI, where
-the same case expects every process of the mark ended. Only a test passes
+and what they start through exec. Where a signal ended the child (killed with its task's worker, it leaves the events
+pipe at its end and the task's programs running), or the pipe is still held once `EVENTS_GRACE` is over, every process
+that carries that mark is ended and the mark is read again, until a read finds none (`ENDS` times at most): `proc.carrying` reads each process's environment as at its exec, from `/proc/<pid>/environ`
+on Linux and from `ps -E` on macOS (the environment after the command, word by word), the mark matched as a whole word,
+each with its start from `proc`'s own table, and `proc.end_left` signals each still at that start. Something may still
+run where no read found none (one that showed no environment among them), or the pipe is held a grace after that. The
+run reports either, whether the play went well or not, for every caller (`LEFT_ENDED`, `LEFT_RUNNING`). A call that ends
+before it returns, a hard stop of the run inside the grace among them, ends what carries the mark too, and reports what
+may still run. A process that cleared its environment and left the tree carries no mark and is not found. None of this
+ends the hop's master: a machine's `ProxyCommand` never makes one
+([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh), `tests/unit/test_route.py`). `tests/unit/test_processes.py` holds
+both ways the mark is read, `ps -E` on Linux through a `ps` that answers as macOS's does. Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
 `community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
 (`test_collections`), named in place of the empty folder. `tests/unit/test_aw_layer1.py` holds it: the configuration
@@ -561,7 +565,9 @@ would change, what it is about, as it is and as it would be, or none: what F21's
 `apply`. A step that cannot go on raises `Failed` with its sentence. A step is a `Step[S]`, `S` the state its probe
 returns and only its own `apply` and `difference` take; a list of steps of different states is one of `AnyStep`,
 `Step[Any]`, since Python has no type for a step of some state, and `run_steps` hands each state only from a step's
-probe to that step. The `Context` is one machine's in one run: the job,
+probe to that step. Each step enters such a list through `step.held`, which works out its `S`, so one whose `probe`
+returns what its `apply` or `difference` does not take fails `just lint types` (`tests/unit/test_aw_types.py`).
+The `Context` is one machine's in one run: the job,
 the route's `Target`, the key its events name it by, the settings by name, the environment of its children and the
 cancel flag, and the run's `Password` (`remote.Password`) where it holds one; `run` is the SSH runner's one bounded call
 on the machine, as its account or as root through its sudo by its path, as `remote.run_as_root` runs it, and `emit` one

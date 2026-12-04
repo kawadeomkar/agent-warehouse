@@ -10,10 +10,12 @@ program's `aw install` brings it to the newest release, or --version's, the rele
 release's signers do not allow leaves no folder and the link and the launcher as they were; a run killed between the
 clone and the rename leaves the old release running; a run that holds the fleet's lock refuses it; --from and H15's
 options, and --lock in the installed program, are refused where they do not apply; aw help prints the table's words
-alike in the installed program and in the clone of its tag, a checkout. H15's: --newer says the newer release and the
-interpreter as the stand-in uv knows it, changing nothing; --rollback goes back to the release kept, refused across a
-format the older release does not read; step 6 asks uv for the newest patch, its refusal no failed install; uv is never
-asked to uninstall; aw --version says the release or the checkout, and the interpreter. After every case nothing is
+alike in the installed program and in the clone of its tag, a checkout. H15's and H15a's: --newer says the newer
+release and the interpreter as the stand-in uv knows it, with no run, so while a run holds the fleet, changing nothing;
+--rollback goes back to the newest release kept older, checked as kept, refused across a format the older release
+does not read, as --version back is, and a run cancelled while the older release answers switches nothing; step 6
+asks uv for the newest patch, its refusal no failed install; uv is never asked to uninstall; aw --version says the
+release or the checkout, and the interpreter. After every case nothing is
 written outside the test's homes, and the data folder's vault-key, beside releases/, is byte for byte what it was
 (review/trim-rulings.md, V2-2).
 """
@@ -26,16 +28,18 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import time
+import types
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 import harness
 import pytest
@@ -43,8 +47,11 @@ from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
 
+from claude_vm import proc
 from claude_vm.cli import help as helps
 from claude_vm.cli import install, main, parse
+from claude_vm.cli import newer as reading
+from claude_vm.cli.before import RunWords
 from claude_vm.fleet import paths, record
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
@@ -132,7 +139,7 @@ def _uv(where: Path) -> Path:
     the words it was started with in python.started; with UV_STAND_IN_SLEEP set,
     writes its pid and sleeps first; with UV_STAND_IN_FAIL set, exits 2. Its python words, recorded apart, read a
     stand-in of uv's folder (find, UV_STAND_IN_FIND; list, the file UV_STAND_IN_LIST) or answer as UV_STAND_IN_UPGRADE
-    says (upgrade). Its folder, for first_on_path."""
+    says (upgrade: "waits" writes its pid in upgrade.pid and sleeps). Its folder, for first_on_path."""
     folder = where / "uv-bin"
     folder.mkdir()
     wrapper = f'#!/bin/sh\necho "$0 $*" >> "{folder}/python.started"\nexec "{sys.executable}" "$@"\n'
@@ -154,6 +161,7 @@ def _uv(where: Path) -> Path:
         '    upgrade) case "${UV_STAND_IN_UPGRADE:-}" in\n'
         '      installed) echo "Installed Python 3.14.9 in 886ms" >&2 ;;\n'
         '      offline) echo "error: Failed to install cpython-3.14.9-linux-x86_64-gnu" >&2; exit 1 ;;\n'
+        f'      waits) echo "$$" > "{folder}/upgrade.pid"; sleep 60 ;;\n'
         '      *) echo "Python 3.14 is already on the latest supported patch release" >&2 ;;\n'
         "    esac ;;\n"
         "  esac\n"
@@ -383,7 +391,8 @@ def test_the_installed_program_goes_to_the_newest_release_or_another_and_keeps_t
     assert (world.data / "releases" / "v1.0.0" / "release.json").is_file()
     said = newer.stdout.splitlines()
     assert f"aw is now v1.1.0, in {world.data / 'releases' / 'v1.1.0'}." in said, newer.stdout
-    assert f"The release before, in {world.data / 'releases' / 'v1.0.0'}, is kept." in said, newer.stdout
+    left = world.data / "releases" / "v1.0.0"
+    assert f"The release before, in {left}, is kept: aw install --version v1.0.0 goes back to it." in said, newer.stdout
     assert any(each.startswith("Nothing removes a release's folder yet") for each in said), newer.stdout
     assert _uv_runs(world)[-1] == SYNC
     # Back to the one before, by its version with no v: kept whole, so switched to, fetched and synced by nothing;
@@ -526,9 +535,9 @@ def test_from_newer_and_rollback_are_refused_where_they_do_not_apply(monkeypatch
         (release, "--from", str(release)): "error: --from is a first install's, in the clone of a release's tag: the"
         " installed program fetches its releases itself, with aw install",
         (release, "--newer", "--rollback"): "error: --newer, --rollback are not taken together: --newer only reads, and"
-        " --rollback goes back to the release kept before the one installed now",
+        " --rollback goes back to the newest release kept older than the one installed now",
         (release, "--version", "v3.0.0", "--rollback"): "error: --version, --rollback are not taken together: --newer"
-        " only reads, and --rollback goes back to the release kept before the one installed now",
+        " only reads, and --rollback goes back to the newest release kept older than the one installed now",
         (release, "--lock"): "error: --lock is a checkout's, which writes uv.lock after a pin is edited: the installed"
         " program fetches its releases with their own lock, with aw install",
         (clone, "--from", str(clone), "--newer", "--rollback"): "error: --newer, --rollback are not taken with --from,"
@@ -540,6 +549,13 @@ def test_from_newer_and_rollback_are_refused_where_they_do_not_apply(monkeypatch
     }
     for (root, *words), sentence in cases.items():
         assert _in_process(monkeypatch, capsys, root, *words) == (EXITS["refused"], [sentence]), words
+    # The run --detach starts (--detached-run) is refused --newer, a read with nothing to detach (review 266, 7).
+    monkeypatch.setattr(install, "PROGRAM_ROOT", release)
+    assert install.installed(RunWords(detached_run=True), "installed", newer=True) == EXITS["refused"]
+    assert capsys.readouterr().err.splitlines() == [
+        "error: --newer, --detach are not taken together: --newer only reads, and --rollback goes back to the newest"
+        " release kept older than the one installed now"
+    ]
     assert _jobs() == [] and not (paths.installed()[2] / "current").exists()
     # Neither --newer nor --rollback takes a word.
     for words in (["install", "--newer=yes"], ["install", "--rollback", "v1.0.0"]):
@@ -657,6 +673,18 @@ def test_a_file_at_the_launcher_s_place_is_left_as_it_is_and_said(world, there) 
     ), result.stdout
     assert (os.readlink(place) if place.is_symlink() else place.read_text()) == text
     assert os.lstat(place).st_mode == seen.st_mode and _current(world) == "releases/v1.0.0"
+    if there != "a file of the person's":
+        return
+    # Review 268, 7: the person's own file is never called the installed program, and no line is given for it.
+    newer = _first(world, tag="v1.1.0")
+    assert newer.returncode == EXITS["done"], newer.stderr
+    assert f"The release before, in {world.data / 'releases' / 'v1.0.0'}, is kept." in newer.stdout.splitlines()
+    older = _first(world)
+    assert older.returncode == EXITS["refused"], older.stderr
+    clone = world.top / "clone"
+    assert (
+        f"error: {world.data / 'current'} names v1.1.0, and {clone} is at v1.0.0, which is not newer: nothing installed"
+    ) in older.stderr.splitlines(), older.stderr
 
 
 def test_a_clone_whose_head_is_not_the_tag_s_commit_is_refused_and_removed(world) -> None:
@@ -1071,6 +1099,12 @@ def test_from_in_a_clone_of_a_later_prerelease_is_taken_as_semver_orders_them(wo
     result = _first(world, tag="v1.2.0-rc.2")
     assert result.returncode == EXITS["done"], result.stderr
     assert _current(world) == "releases/v1.2.0-rc.2"
+    # Review 266, 1: the clone's own launcher refuses --version, so the line back is the installed program's.
+    left, launcher = world.data / "releases" / "v1.2.0-rc.1", world.home / ".local" / "bin" / "aw"
+    assert (
+        f"The release before, in {left}, is kept: the installed program, {launcher}, goes back to it with aw install"
+        " --version v1.2.0-rc.1."
+    ) in result.stdout.splitlines(), result.stdout
     for newer, older in [
         ("v1.2.0-rc.2", "v1.2.0-rc.1"),
         ("v1.2.0-rc.10", "v1.2.0-rc.2"),
@@ -1110,20 +1144,40 @@ def test_a_push_into_the_world_s_source_starts_no_git_maintenance_there(world, m
 # ---------------------------------------------------------------- H15: --newer, --rollback, step 6, --version ----
 
 
-def test_newer_says_the_newer_release_and_the_interpreter_and_changes_nothing(world) -> None:
-    """--newer reads the repository's tags and uv's two answers and writes nothing of a release's; where the repository
-    cannot be read it says so, and the interpreter's line still, and exits 1."""
+def _homes(world: World) -> dict[str, tuple[int, int, int]]:
+    """Every file and folder of the data folder and of the fleet's home, its state folder with it, as lstat sees it, a
+    folder by its mode alone, Python's own __pycache__ left out."""
+    fleet = paths.home(REPO)
+    found = {}
+    for top in (world.data, fleet.root, fleet.state):
+        for root, dirs, files in os.walk(top):
+            dirs[:] = [each for each in dirs if each != "__pycache__"]
+            for each in (*dirs, *files):
+                seen = os.lstat(Path(root, each))
+                kept = (0, 0) if each in dirs else (seen.st_size, seen.st_mtime_ns)
+                found[str(Path(root, each))] = (seen.st_mode, *kept)
+    return found
+
+
+def test_newer_answers_with_no_run_while_one_holds_the_fleet_and_changes_nothing(world) -> None:
+    """--newer reads the repository's tags and uv's two answers before any run: while a run holds the fleet's lock it
+    answers, adds no job and writes nothing in the data folder or the fleet's home; where the repository cannot be
+    read it says so, and the interpreter's line still, and exits 1."""
     _installed_first(world)
     syncs, asked = len(_uv_runs(world)), len(_uv_python(world))
-    said = _installed(world, "install", "--newer")
+    with _a_run():
+        before, made = _homes(world), len(_jobs())
+        said = _installed(world, "install", "--newer")
+        after = _homes(world)
+        assert len(_jobs()) == made
     assert said.returncode == EXITS["done"], said.stderr
     assert said.stdout.splitlines() == [
         "v1.1.0 is newer than v1.0.0, which runs: aw install installs it, its signature checked then.",
         PATCH_KNOWN,
     ], said.stdout
+    assert [path for path in before.keys() | after.keys() if before.get(path) != after.get(path)] == []
     reads = [["python", "find", "3.14"], ["python", "list", "3.14", "--output-format", "json"]]
     assert _uv_python(world)[asked:] == reads
-    assert _current(world) == "releases/v1.0.0" and not (world.data / "releases" / "v1.1.0").exists()
     world.source.rename(world.top / "gone.git")
     unread = _installed(world, "install", "--newer")
     assert unread.returncode == EXITS["refused"], unread.stderr
@@ -1132,6 +1186,7 @@ def test_newer_says_the_newer_release_and_the_interpreter_and_changes_nothing(wo
     assert unread.stdout.splitlines() == [PATCH_KNOWN], unread.stdout
     assert _current(world) == "releases/v1.0.0" and len(_uv_runs(world)) == syncs
     assert ["python", "upgrade", "3.14"] not in _uv_python(world)[asked:]
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
 
 
 def test_the_release_line_says_the_newest_release_above_the_running_one_or_none() -> None:
@@ -1157,7 +1212,6 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
     )
     empty = tmp_path / "no-uv"
     empty.mkdir()
-    job = jobs.create(paths.jobs_dir(paths.home(REPO)), "install", "aw install", None, [], {"kind": "terminal"}, True)
     on_path = f"{folder}{os.pathsep}{os.defpath}"
     absent = "error: uv python find 3.14 did not start (No such file or directory)."
     rows = {
@@ -1166,7 +1220,7 @@ def test_the_interpreter_s_line_says_what_this_uv_knows_or_that_uv_cannot_be_ask
         "uv absent": ({"PATH": str(empty)}, (False, absent)),
     }
     for row, (env, line) in rows.items():
-        assert asyncio.run(install.interpreter(job, env, folder)) == line, row
+        assert reading.interpreter(env, folder) == line, row
     unlisted = json.dumps([KNOWN_PATCH])
     for listed, why in ((unlisted, "which is none of those uv python list 3.14 lists"), ("{}", "answered no list")):
         with pytest.raises(ValueError, match=why):
@@ -1216,28 +1270,291 @@ def _fleet_record(vault: int) -> None:
     where.write_text(json.dumps({"format": record.FORMAT, "fleet": str(uuid.uuid4()), "stores": stores}) + "\n")
 
 
-def test_rollback_goes_back_to_the_release_kept_and_never_across_a_format_it_does_not_read(world) -> None:
-    """--rollback asks the older release's own Python what it reads, refuses where the fleet's record keeps more, and
-    otherwise switches to it as kept, with no network, no sync and no step 6."""
+def _raised_kept(world: World) -> None:
+    """v1.2.0 published, whose fleet/record.py reads the vault up to format 2, where v1.0.0's and v1.1.0's read 1."""
+    found = world.work / "lib" / "claude_vm" / "fleet" / "record.py"
+    text = found.read_text()
+    assert text.count('MappingProxyType({"vault": 1,') == 1
+    found.write_text(text.replace('MappingProxyType({"vault": 1,', 'MappingProxyType({"vault": 2,'))
+    _release(world, "v1.2.0", world.owner, world.owner)
+
+
+def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_format_it_does_not_read(world) -> None:
+    """--rollback after a first install alone is refused. Then v1.2.0, whose record.py reads more than v1.0.0's: a
+    rollback to v1.0.0 with its files changed is refused as any kept release is; with the vault in format 2, which
+    only v1.2.0 reads, it is refused, and so are --version back and a rollback with current gone, each by asking v1.0.0;
+    in format 1 it switches as kept, with no network, no sync and no step 6, and names the line back."""
     _installed_first(world)
-    assert _installed(world, "install").returncode == EXITS["done"] and _current(world) == "releases/v1.1.0"
+    releases, kept = world.data / "releases", world.data / "releases" / "v1.0.0"
+    alone = _installed(world, "install", "--rollback")
+    assert alone.returncode == EXITS["refused"], alone.stderr
+    assert alone.stderr.splitlines()[-1] == (
+        f"error: {releases} keeps no whole release older than v1.0.0: there is none to go back to"
+    ), alone.stderr
+    assert _current(world) == "releases/v1.0.0"
+    _raised_kept(world)
+    assert _installed(world, "install").returncode == EXITS["done"] and _current(world) == "releases/v1.2.0"
     syncs, asked = len(_uv_runs(world)), len(_uv_python(world))
+    (kept / "NEWS").write_text("changed\n")
+    changed = _installed(world, "install", "--rollback")
+    assert changed.returncode == EXITS["refused"], changed.stderr
+    assert f"error: {kept} has files changed from its tag v1.0.0: M NEWS" in changed.stderr.splitlines()
+    assert f"{kept} is kept as it is, and nothing is switched." in changed.stdout.splitlines(), changed.stdout
+    assert _current(world) == "releases/v1.2.0"
+    (kept / "NEWS").write_text("v1.0.0\n")
     _fleet_record(2)
-    refused = _installed(world, "install", "--rollback")
-    assert refused.returncode == EXITS["refused"], refused.stderr
-    assert refused.stderr.splitlines()[-1] == (
+    raised = (
         "error: this fleet keeps its vault in format 2, where v1.0.0 reads 1 at most: going back to v1.0.0 is refused,"
-        " and v1.1.0 stays installed"
-    ), refused.stderr
-    assert _current(world) == "releases/v1.1.0"
+        " and v1.2.0 stays installed"
+    )
+    for words in (("--rollback",), ("--version", "1.0.0")):
+        refused = _installed(world, "install", *words)
+        assert refused.returncode == EXITS["refused"], refused.stderr
+        assert refused.stderr.splitlines()[-1] == raised, (words, refused.stderr)
+        assert _current(world) == "releases/v1.2.0"
+    other = world.top / "other"
+    other.mkdir()
+    os.symlink(releases / "v1.2.0", other / "current")
+    launcher = world.top / "v1.2.0-aw"
+    launcher.write_text(install.launcher_text(other))
+    launcher.chmod(0o755)
+    (world.data / "current").rename(world.data / "current.aside")
+    gone = _installed(world, "install", "--rollback", launcher=launcher)
+    assert gone.returncode == EXITS["refused"], gone.stderr
+    assert gone.stderr.splitlines()[-1] == raised, gone.stderr
+    assert not (world.data / "current").is_symlink()
+    (world.data / "current.aside").rename(world.data / "current")
     _fleet_record(1)
     world.source.rename(world.top / "gone.git")
     back = _installed(world, "install", "--rollback")
     assert back.returncode == EXITS["done"], back.stderr
-    kept = world.data / "releases" / "v1.0.0"
-    assert f"aw is now v1.0.0, in {kept}, kept from before: nothing fetched." in back.stdout.splitlines(), back.stdout
+    said = back.stdout.splitlines()
+    assert f"aw is now v1.0.0, in {kept}, kept from before: nothing fetched." in said, back.stdout
+    left = releases / "v1.2.0"
+    assert f"The release before, in {left}, is kept: aw install --version v1.2.0 goes back to it." in said, back.stdout
     assert _current(world) == "releases/v1.0.0"
     assert len(_uv_runs(world)) == syncs and _uv_python(world)[asked:] == []
+
+
+def test_a_run_cancelled_while_the_older_release_says_what_it_reads_switches_nothing(world) -> None:
+    """Review 264's P3: a Ctrl-C while v1.0.0's own Python is asked what it reads, which the stand-in answers only once
+    the run reads cancelling; the format check then passes, and the run ends cancelled, nothing switched."""
+    _installed_first(world)
+    assert _installed(world, "install").returncode == EXITS["done"]
+    _fleet_record(1)
+    python = Path(os.path.realpath(world.data / "releases" / "v1.0.0")) / ".venv" / "bin" / "python"
+    asked, go = world.uv / "reads.pid", world.uv / "reads.go"
+    python.write_text(
+        f'#!/bin/sh\ncase "$*" in *record.KNOWN*) echo "$$" > "{asked}"; i=0\n'
+        f'  while [ ! -e "{go}" ] && [ "$i" -lt 600 ]; do sleep 0.05; i=$((i + 1)); done ;;\nesac\n'
+        f'exec "{sys.executable}" "$@"\n'
+    )
+    process = subprocess.Popen(
+        [str(world.home / ".local" / "bin" / "aw"), "install", "--rollback"],
+        cwd=world.top,
+        env=environment(world.home, None, first_on_path=(world.uv,)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        end = time.monotonic() + 120
+        while not asked.exists() or not asked.read_text().strip():
+            assert process.poll() is None and time.monotonic() < end, "v1.0.0 was never asked what it reads"
+            time.sleep(0.05)
+        process.send_signal(signal.SIGINT)
+        while "cancelling" not in [jobs.state(each) for each in _jobs()]:
+            assert process.poll() is None and time.monotonic() < end, "the run never read cancelling"
+            time.sleep(0.05)
+        go.touch()
+        out, err = process.communicate(timeout=120)
+    finally:
+        go.touch()
+        if process.poll() is None:
+            harness._end(process)
+    assert process.returncode == EXITS["cancelled"], err
+    assert "aw is now" not in out and "error:" not in err, (out, err)
+    assert _current(world) == "releases/v1.1.0"
+    assert sorted(each.read()["outcome"] for each in _jobs()) == ["cancelled", "succeeded", "succeeded"]
+
+
+@pytest.mark.parametrize("sent", [signal.SIGINT, signal.SIGHUP])
+def test_a_ctrl_c_or_a_closed_window_during_step_6_leaves_the_install_done(sent, world) -> None:
+    """Review 266, 4: the switch is what the run is for (Context.done), so a Ctrl-C once uv python upgrade has written
+    its pid stops uv alone: the release stays switched to, the run ends done, and one sentence says what was cut. A
+    closed window is recorded the same, and the process dies of it with nothing more said (review 271, 1)."""
+    _installed_first(world)
+    begun = world.uv / "upgrade.pid"
+    process = subprocess.Popen(
+        [str(world.home / ".local" / "bin" / "aw"), "install"],
+        cwd=world.top,
+        env=environment(world.home, {"UV_STAND_IN_UPGRADE": "waits"}, first_on_path=(world.uv,)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        end = time.monotonic() + 120
+        while not begun.exists() or not begun.read_text().strip():
+            assert process.poll() is None and time.monotonic() < end, "step 6 never began"
+            time.sleep(0.05)
+        process.send_signal(sent)
+        out, err = process.communicate(timeout=120)
+    finally:
+        if process.poll() is None:
+            harness._end(process)
+    closed = sent == signal.SIGHUP
+    assert process.returncode == (-sent if closed else EXITS["done"]), err
+    assert (out.splitlines()[-1] == install.CUT_SHORT.format(python="3.14")) is not closed, out
+    assert _current(world) == "releases/v1.1.0"
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"] * 2
+
+
+def test_step_6_cut_short_says_a_switch_stands_only_where_one_was_made(capsys, tmp_path) -> None:
+    """Review 268, 4: an install with nothing newer switches nothing, so its step 6 cut short says nothing stands."""
+    done: list[int] = []
+    cancelled = types.SimpleNamespace(is_set=lambda: True)
+    ctx: Any = types.SimpleNamespace(cancelled=cancelled, emit=lambda *_: None, done=done.append)
+    step = install._Steps(ctx, False, {})
+    assert asyncio.run(step.upgraded(tmp_path)) == EXITS["cancelled"]
+    assert capsys.readouterr().out == "" and done == []
+    step.switched()
+    assert asyncio.run(step.upgraded(tmp_path)) == EXITS["cancelled"]
+    assert capsys.readouterr().out == install.CUT_SHORT.format(python="3.14") + "\n" and done == [EXITS["done"]]
+
+
+# A read that does not end, as a git ls-remote that waits: it starts a child in a process group of its own, says both
+# pids in the file it is given, and sleeps.
+SPAWNS = r"""
+import os, subprocess, sys, time
+child = subprocess.Popen(["sleep", "300"], process_group=0)
+with open(sys.argv[1] + ".part", "w") as out:
+    out.write(f"{os.getpid()} {child.pid}")
+os.rename(sys.argv[1] + ".part", sys.argv[1])
+time.sleep(30)
+"""
+
+
+def _spawner(where: Path) -> tuple[list[str], Path]:
+    """SPAWNS' command in where, and the file it says its pids in."""
+    script = where / "spawns.py"
+    script.write_text(SPAWNS)
+    return [sys.executable, "-I", str(script), str(where / "spawned")], where / "spawned"
+
+
+def _gone(pid: int, within: float = 10) -> bool:
+    end = time.monotonic() + within
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _killed(pids: list[int]) -> None:
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def test_a_read_of_newer_s_that_does_not_end_in_time_is_ended_with_its_tree(monkeypatch, tmp_path) -> None:
+    """Review 266, 5: a read is waited for within release.SECONDS, set small here; past it, it is ended with what it
+    started in a group of its own, and said."""
+    monkeypatch.setattr(reading.release, "SECONDS", 1.5)
+    argv, said = _spawner(tmp_path)
+    started: list[int] = []
+    try:
+        read = reading._read(argv, tmp_path, dict(os.environ), "The read")
+        started = [int(each) for each in said.read_text().split()] if said.exists() else []
+        left = [pid for pid in started if not _gone(pid)]
+    finally:
+        _killed(started)
+    assert read == (False, "The read took longer than 1.5 s.")
+    assert len(started) == 2 and left == [], started
+
+
+def test_a_read_of_newer_s_is_ended_with_its_tree_though_a_signal_cuts_its_end_short(monkeypatch, tmp_path) -> None:
+    """Review 269, 1: a first signal that comes as a read past its time is being ended leaves nothing of it running."""
+    ends: list[int] = []
+    end = proc.end
+
+    def cut_short(pid: int) -> None:
+        ends.append(pid)
+        if len(ends) == 1:
+            raise reading.Signalled(signal.SIGQUIT)
+        end(pid)
+
+    monkeypatch.setattr(reading.release, "SECONDS", 1.5)
+    monkeypatch.setattr(proc, "end", cut_short)
+    argv, said = _spawner(tmp_path)
+    started: list[int] = []
+    try:
+        with pytest.raises(reading.Signalled):
+            reading._read(argv, tmp_path, dict(os.environ), "The read")
+        started = [int(each) for each in said.read_text().split()] if said.exists() else []
+        left = [pid for pid in started if not _gone(pid)]
+    finally:
+        _killed(started)
+    assert len(started) == 2 and left == [], started
+
+
+def _ignoring_hangups() -> None:
+    """In aw, before it starts: the interrupts at their defaults, then SIGHUP ignored, as nohup leaves it."""
+    harness._default_signals()
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+
+def test_newer_s_read_ends_with_its_tree_at_a_ctrl_c_and_at_two_signals_at_once(world) -> None:
+    """Reviews 266 (2, 5) and 268 (1, 3): a git ls-remote that waits, having started a child in a group of its own, is
+    ended with it at a Ctrl-C, which exits 130, a hangup ignored on the way in (nohup) ending nothing before it; and at
+    a SIGTERM and a SIGHUP pending at once, the second stopping nothing of the end the first began: aw dies of one."""
+    _installed_first(world)
+    argv, said = _spawner(world.top)
+    git = world.top / "waiting-git"
+    git.mkdir()
+    (git / "git").write_text(f"#!/bin/sh\nexec {shlex.join(argv)}\n")
+    (git / "git").chmod(0o755)
+    for preexec, sent, statuses in (
+        (_ignoring_hangups, (signal.SIGHUP, signal.SIGINT), {EXITS["cancelled"]}),
+        (harness._default_signals, (signal.SIGTERM, signal.SIGHUP), {-signal.SIGTERM, -signal.SIGHUP}),
+    ):
+        said.unlink(missing_ok=True)
+        process = subprocess.Popen(
+            [str(world.home / ".local" / "bin" / "aw"), "install", "--newer"],
+            cwd=world.top,
+            env=environment(world.home, None, first_on_path=(git, world.uv)),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            preexec_fn=preexec,  # only signal, safe beside xdist's thread
+        )
+        started: list[int] = []
+        try:
+            end = time.monotonic() + 120
+            while not said.exists():
+                assert process.poll() is None and time.monotonic() < end, "git ls-remote never began"
+                time.sleep(0.05)
+            started = [int(each) for each in said.read_text().split()]
+            # Stopped while they are sent, so that both are pending when it goes on.
+            os.kill(process.pid, signal.SIGSTOP)
+            assert os.WIFSTOPPED(os.waitpid(process.pid, os.WUNTRACED)[1])
+            for signum in sent:
+                os.kill(process.pid, signum)
+            os.kill(process.pid, signal.SIGCONT)
+            out, err = process.communicate(timeout=20)
+            left = [pid for pid in started if not _gone(pid)]
+        finally:
+            if process.poll() is None:
+                harness._end(process)
+            _killed(started)
+        assert process.returncode in statuses, (sent, out, err)
+        assert len(started) == 2 and left == [], (sent, started)
+    assert [each.read()["outcome"] for each in _jobs()] == ["succeeded"]
 
 
 def test_rollback_takes_the_newest_whole_release_kept_older_than_the_one_installed(tmp_path) -> None:

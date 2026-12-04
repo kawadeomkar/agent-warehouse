@@ -15,7 +15,7 @@ fixed sentence (this reader reads no tag), with the destroy line that deletes it
 other in the rule's own sentence. A member whose configuration the token may not read is said as not read, never as
 failed. A member on a node that is down cannot be read, so it is never judged and never a VM of the report: one line
 says so. Every other member's configuration is read, a template's too, and the twins are found among them all by
-pve/ownership.py's twins, the engine's rule. A template is never a VM of the report.
+pve/ownership.py's twins, the engine's rule. A template is never a VM of the report, nor a golden image's build VM.
 
 **The record** gives what today's tags gave: whether its first deploy finished (its stage), its own list of
 repositories, whether it joined the tailnet before, and whether it was made with a size of its own (engine/record.py's
@@ -227,6 +227,8 @@ class Pool:
             if entry.get("template") or config.template:
                 continue
             member = ownership.Member.read(config, twins=twins.get(vmid, ()))
+            if ownership.image_vm(member):
+                continue
             why = ownership.refusal(member)
             if why:
                 self.said.append(self._not_ours(entry, member, why))

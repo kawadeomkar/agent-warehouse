@@ -64,8 +64,9 @@ class Steps:
 def build_steps() -> Steps:
     """The steps of an image: the system play's image entries of common and dev_tools, then Claude Code's install."""
     from claude_vm.guest.layer2 import claude_install
+    from claude_vm.guest.layer2.step import held
 
-    return Steps(system.PLAY, (TAG,), PARTS, (claude_install.ClaudeInstall(),))
+    return Steps(system.PLAY, (TAG,), PARTS, (held(claude_install.ClaudeInstall()),))
 
 
 def _document(settings: Mapping[str, Value]) -> dict[str, object]:
@@ -227,7 +228,8 @@ async def generalize(
 ) -> Ended:
     """target made a machine of no one by GENERALIZE through layer1.run, its account's home scrubbed, the scrub's
     container switch set where container. Failed where the play did not run whole, said by the last failing task's own
-    words as the job heard them, else by the last line the child printed; layer1.run's refusals as they are."""
+    words as the job heard them, of target or, where it is apart (Job.apart), of no machine, else by the last line the
+    child printed; layer1.run's refusals as they are."""
     from claude_vm.guest import layer1
     from claude_vm.runs import rundir
 
@@ -236,7 +238,7 @@ async def generalize(
 
     def heard(event: Event) -> None:
         data = event.data
-        if hearing and event.kind == "step" and event.machine == target.identity and not data.get("ignored"):
+        if hearing and event.kind == "step" and event.machine in (target.identity, None) and not data.get("ignored"):
             if data.get("status") in FAILING:
                 failing.append(_failure(data, event.text))
 

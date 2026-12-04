@@ -233,8 +233,8 @@ def _common(hop: dict, policy: str, level: str = "INFO") -> list[str]:
         hop["ssh"],
         # The new engine's hop (hop_settings' pinned): this computer's X display never handed to the host, no program
         # run here for a connection, and none of a person's forwards or tunnel opened, whatever their config says for
-        # the host - a master the open makes, or a ProxyCommand's ssh that finds none live and becomes one, would run
-        # their LocalCommand; and -W clears forwards only by default, so a ClearAllForwardings no of theirs would have
+        # the host - a master the open makes, or a ProxyCommand's ssh that finds none live, would run their
+        # LocalCommand; and -W clears forwards only by default, so a ClearAllForwardings no of theirs would have
         # the ProxyCommand a machine is given, and the forward check, open each LocalForward, RemoteForward,
         # DynamicForward and Tunnel they give the host. The open carries its own ClearAllForwardings too, today's.
         *(
@@ -279,10 +279,13 @@ def _keep() -> list[str]:
 def hop_argv(hop: dict, address, policy: str, port="%p", shared=True, level="INFO") -> list[str]:
     """The hop's ssh, forwarding to ``address``'s ``port``: ``%p`` inside a ProxyCommand, which ssh makes the VM's
     port. ``shared`` false makes the forward of a connection of its own (ControlPath=none); ``level`` is ssh's
-    LogLevel, VERBOSE for the forward check alone."""
+    LogLevel, VERBOSE for the forward check alone. Shared, the new engine's hop (``pinned``) rides the hop's master
+    where one lives and otherwise makes a connection of its own, never a master (ControlMaster=no): only the open
+    (hop_open_argv) makes one, so nothing a run ends by its children's marks ends a master others ride. Today's
+    (ControlMaster=auto) becomes the master where none lives."""
     if port != "%p" and not (str(port).isdigit() and 0 < int(port) < 65536):
         raise HopRefused(f"{port!r} is not a port number")
-    sharing = _shared(hop) if shared else ["-o", "ControlPath=none"]
+    sharing = _shared(hop, "no" if hop.get("pinned") else "auto") if shared else ["-o", "ControlPath=none"]
     return [
         *_common(hop, policy, level),
         *sharing,

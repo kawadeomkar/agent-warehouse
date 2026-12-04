@@ -40,6 +40,7 @@ def vault_check(layout: Layout, host: Host, password_files: tuple[str, ...], kep
     where the run's host was defined, so either in the other's file would defeat it. Opened in memory for the names
     alone. ``kept`` is hosts/.checked.json as tools/host read it: a check kept under the files' key is not run again."""
     kind = host.kind
+    assert kind is not None, "a host whose files are its own has a kind"
     shared = layout.checkout / SHARED_VAULT
     own = None if host.first else layout._path(host.vault_file)
     key = checked_digest([shared] if own is None else [shared, own])
@@ -111,6 +112,7 @@ def reads(
             None,
         )
     for file, made in layout.made_from_host(host).items():
+        assert host.kind is not None, "made_from_host finds nothing for a host with no kind"
         return (
             f"{file} sets {', '.join(made)}, which the inventory defaults make from the run's host - where its API is, "
             "and the secret it is sent - and which a settings file would set for "
@@ -136,10 +138,18 @@ def resolve(
         raise Refused(str(refused), notes=refused.notes or tuple(said)) from refused
 
 
-def _resolved(layout, choice, request, environ, kept, said: list[Note]) -> RunHost:
+def _resolved(
+    layout: Layout,
+    choice: Choice,
+    request: Request,
+    environ: Mapping[str, str],
+    kept: Mapping[str, object],
+    said: list[Note],
+) -> RunHost:
     host, many = choice.host, choice.many
-    overlay = host is not None and not host.first
+    overlay = host if host is not None and not host.first else None
     if many:
+        assert host is not None, "a checkout of several hosts runs against the one it chose"
         first = layout.first()
         if first is not None and first.problem:
             raise Refused(f"the first host: {first.problem}")
@@ -155,11 +165,12 @@ def _resolved(layout, choice, request, environ, kept, said: list[Note]) -> RunHo
         request.vault_file != DEFAULT_VAULT or " ".join(request.settings_files.split()) != DEFAULT_SETTINGS
     ):
         raise Refused(
-            f"VAULT_FILE and SETTINGS_FILES name the first host's files, and this run's host is {host.name}: give "
+            f"VAULT_FILE and SETTINGS_FILES name the first host's files, and this run's host is {overlay.name}: give "
             "them only for a run against the first host"
         )
     check = None
     if many and not request.lenient:
+        assert host is not None, "as above"
         why, check = reads(layout, host, request, environ, kept)
         if check is not None and check.unopened:
             said.append(unopened_note(check))
@@ -170,25 +181,27 @@ def _resolved(layout, choice, request, environ, kept, said: list[Note]) -> RunHo
         if other.address and not ADDRESS.fullmatch(other.address):
             raise Refused(f"{other.name}'s ansible_host is no address or host name, one word: fix it in its hosts.yml")
     if overlay:
-        settings = (SHARED_LOCAL, host.hosts_file, host.local_file)
-        vaults = (SHARED_VAULT, host.vault_file)
+        settings = (SHARED_LOCAL, overlay.hosts_file, overlay.local_file)
+        vaults = (SHARED_VAULT, overlay.vault_file)
     else:
         settings, vaults = tuple(request.settings_files.split()), (request.vault_file,)
-    if choice.routed and choice.current and choice.current != host.name:
-        placed = sorted(name for name, _ in choice.origins)
-        said.append(
-            Note(
-                level="note",
-                text=f"{', '.join(placed)} {'is' if len(placed) == 1 else 'are'} {host.name}'s, as "
-                f"{'its' if len(placed) == 1 else 'their'} SSH alias records: this run is against {host.name}, not "
-                f"the current host, {choice.current}.",
+    if choice.routed and choice.current:
+        assert host is not None, "a run routed by the aliases is against the host they name"
+        if choice.current != host.name:
+            placed = sorted(name for name, _ in choice.origins)
+            said.append(
+                Note(
+                    level="note",
+                    text=f"{', '.join(placed)} {'is' if len(placed) == 1 else 'are'} {host.name}'s, as "
+                    f"{'its' if len(placed) == 1 else 'their'} SSH alias records: this run is against {host.name}, not "
+                    f"the current host, {choice.current}.",
+                )
             )
-        )
     return RunHost(
         choice=choice,
         settings_files=settings,
         vault_files=vaults,
-        sources=host.sources if overlay else (),
+        sources=overlay.sources if overlay else (),
         others=others,
         notes=tuple(said),
         check=check,

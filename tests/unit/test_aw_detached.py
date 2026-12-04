@@ -90,6 +90,9 @@ def handler(verb):
             ctx.job.emit("stage", IDENTITY, "provision", name=name)
             said = f"program {{printer.program()}} proxy {{env.get('HTTPS_PROXY', '')}} attended {{run.attended}}"
             ctx.job.emit("report", IDENTITY, said)
+            if env.get("STANDIN_DONE"):
+                ctx.job.emit("end", IDENTITY, "provisioned", outcome="succeeded")
+                ctx.done(int(env["STANDIN_DONE"]))
             if env.get("STANDIN_SLEEP"):
                 await asyncio.sleep(float(env["STANDIN_SLEEP"]))
             ctx.job.emit("end", IDENTITY, "provisioned", outcome="succeeded")
@@ -352,6 +355,15 @@ def test_a_limit_of_two_seconds_ends_a_run_that_sleeps_failed_with_the_deadline_
     assert record["deadline"] == pytest.approx(record["started"] + 2, abs=20)
     assert record["machine_outcomes"][IDENTITY]["outcome"] == "failed"
     assert "the run's limit of 2 s (run_detached_limit) came" in _log(record)
+
+
+def test_a_limit_that_comes_once_the_work_is_done_leaves_the_run_as_its_work_ended(standin) -> None:
+    """Review 271, 1: a deploy whose golden template is still being built at its limit has every VM done."""
+    _, job = standin.detached("deploy", "alpha", STANDIN_LIMIT="1", STANDIN_SLEEP="60", STANDIN_DONE="0")
+    record = _ended(job)
+    assert (record["outcome"], record["exit"], record["why"]) == ("succeeded", EXITS["done"], "done"), record
+    assert record["machine_outcomes"][IDENTITY]["outcome"] == "succeeded"
+    assert "the run's limit of 1 s (run_detached_limit) came" in _log(record)
 
 
 def test_a_stop_asked_before_the_limit_stays_the_run_s_end_its_grace_cut_short_there(standin) -> None:

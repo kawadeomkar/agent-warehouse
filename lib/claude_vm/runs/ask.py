@@ -186,7 +186,7 @@ class Question:
                 return choice.value
         return None
 
-    def menu(self) -> dict[str, object]:
+    def menu(self) -> choose.Menu:
         """The question as tui/choose.py's menu: its answers, the default marked first."""
         values = [choice.value for choice in self.choices]
         return {

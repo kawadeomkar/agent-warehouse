@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final, Literal, override
 
 from ..catalogue import rows_from
 from ..records import Checked, plain
@@ -29,6 +29,7 @@ class Vpn(Checked):
     role: str  # the role that runs it on each VM
     sign_in: bool  # a sign-in of its own, a stage of just login and just deploy
 
+    @override
     def validate(self) -> None:
         if not WORD.fullmatch(self.key) or not WORD.fullmatch(self.role):
             raise ValueError(f"VPN {self.key!r}: its key and role are plain words")
@@ -45,6 +46,7 @@ class Member(Checked):
         False  # Tailscale: its role saw a login on the Tailscale it installed (tailscale_login_to_record)
     )
 
+    @override
     def validate(self) -> None:
         if not all(map(MARK.fullmatch, self.marks)):
             raise ValueError(f"{self.vm.name}: not a mark among {self.marks!r}")
@@ -58,6 +60,7 @@ class MemberInputs(Checked):
     tag: str  # the ownership tag, as Proxmox stores it: lowercased
     members: tuple[Member, ...]
 
+    @override
     def validate(self) -> None:
         if not NAME.fullmatch(self.tag) or self.tag != self.tag.lower():
             raise ValueError(f"not an ownership tag as Proxmox stores it: {self.tag!r}")
@@ -77,6 +80,7 @@ class MarkChange(Checked):
     unwritten: str
     matter: str  # the NEXT STEPS matter it is kept under
 
+    @override
     def validate(self) -> None:
         if not all(map(MARK.fullmatch, (*self.add, *self.remove))) or set(self.add) & set(self.remove):
             raise ValueError(f"{self.vm.name}: not a change of marks: +{self.add!r} -{self.remove!r}")

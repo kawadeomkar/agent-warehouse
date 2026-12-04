@@ -15,7 +15,9 @@ import functools
 import re
 import shlex
 import time
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 from .. import route as routes
 from ..checks import proxmox_name
@@ -33,6 +35,14 @@ from ..proxmox import (
 from ..proxmox import proxmox_read_grant as grant
 from ..refs import NAME
 from ..text import and_list, one_line, plural
+
+# What status reads and makes has JSON's shape, not a record's: Proxmox's answers and a VM's (whose root chooses every
+# byte), the settings, what each host found (a host's child sends it back as JSON) and the report --json prints. A value
+# of it is Json, an object of it read is a Part and one made here a Record, each narrowed where it is read, as the
+# functions below do (docs/architecture/lifecycle.md §4.6).
+type Json = Any
+type Part = Mapping[str, Any]
+type Record = dict[str, Any]
 
 # The report's sections, in the order they are drawn: vms, storage and capacity read only the API, the rest the VMs
 # over SSH too - access for the tailnet column, sign-ins for the roles' reads, system for the probe's system read, work
@@ -80,7 +90,7 @@ CONFIG_KEYS = (
 LINE_NAME = "status_placeholder.vm"
 
 
-def printed_line(settings, key, today, name=""):
+def printed_line(settings: Part, key: str, today: str, name: object = "") -> str:
     """The line key names: the one the settings give under "lines", printed whole with its host's flag by aw's printer
     (cli/status_inputs.py's LINES), the VM called name put in for LINE_NAME; else today, today's line, as just status
     says it. A name a shell would read otherwise is quoted."""
@@ -90,18 +100,18 @@ def printed_line(settings, key, today, name=""):
     return printed.replace(LINE_NAME, shlex.quote(str(name))) if name else printed
 
 
-def _host_flag(settings):
+def _host_flag(settings: Part) -> str:
     """What ends every just line status says of a VM, with more than one host: " --host <name>", as a run's own lines
     end - its space put back, since status_clean made the setting one line, trimmed - else ""."""
     flag = str(settings.get("host_flag") or "").strip()
     return f" {flag}" if flag else ""
 
 
-def _commands_key(key):
+def _commands_key(key: object) -> bool:
     return key in COMMAND_KEYS or str(key).endswith("_command")
 
 
-def status_clean(value, limit=FIELD_LIMIT, commands=FIELD_LIMIT):
+def status_clean(value: Json, limit: int = FIELD_LIMIT, commands: int = FIELD_LIMIT) -> Json:
     """``value`` with every string in it made one line of plain text: a role's line (key "line"), a node's grant
     lines (key "grant") and aw's printed lines (key "lines") cut to LINE_LIMIT, a command (keys ending _command and
     COMMAND_KEYS) to ``commands``, every other string to ``limit``. aw's road gives LINE_LIMIT for ``commands``: its
@@ -121,9 +131,9 @@ def status_clean(value, limit=FIELD_LIMIT, commands=FIELD_LIMIT):
     return value
 
 
-def status_sections(only):
+def status_sections(only: str | Sequence[str] | None) -> list[str]:
     """The sections asked for, in report order: all of them for none. Refuses one the report has not got."""
-    if only in (None, "", []):
+    if only is None or only in ("", []):
         return list(SECTIONS)
     asked = [s.strip() for s in (only.split(",") if isinstance(only, str) else only) if str(s).strip()]
     unknown = [s for s in asked if s not in SECTIONS]
@@ -132,7 +142,7 @@ def status_sections(only):
     return [s for s in SECTIONS if s in asked]
 
 
-def status_needs_ssh(sections):
+def status_needs_ssh(sections: Iterable[str]) -> bool:
     """Whether any of these sections reads the VMs over SSH."""
     return any(s in SSH_SECTIONS for s in sections)
 
@@ -140,7 +150,7 @@ def status_needs_ssh(sections):
 # ------------------------------------------------------------------------------------------------ the fleet ----
 
 
-def _data(result):
+def _data(result: Json) -> Json:
     """The "data" of a registered uri result, or None when the request failed or was skipped."""
     if not isinstance(result, dict) or result.get("status") != 200:
         return None
@@ -148,25 +158,25 @@ def _data(result):
     return body.get("data") if isinstance(body, dict) else None
 
 
-def _config_value(config, key):
+def _config_value(config: Json, key: str) -> Json:
     return config.get(key) if isinstance(config, dict) else None
 
 
-def _ctime(config):
+def _ctime(config: Json) -> int | None:
     match = re.search(r"(?:^|,)ctime=(\d+)", str(_config_value(config, "meta") or ""))
     return int(match.group(1)) if match else None
 
 
-def _made(entry, config, disk_ctimes):
+def _made(entry: Part, config: Json, disk_ctimes: Mapping[object, int]) -> int | None:
     """When a VM or the template was made: its disk's ctime, else its config's."""
     return disk_ctimes.get(entry.get("vmid")) or _ctime(config)
 
 
-def _pick(config):
+def _pick(config: Json) -> Record:
     return {key: config[key] for key in CONFIG_KEYS if isinstance(config, dict) and key in config}
 
 
-def _found(entry, config):
+def _found(entry: Part, config: Json) -> Record:
     """What reading a VM adds to its listing: its address, the config the report keeps, and its own list of
     repositories, taken from its notes here, since the notes are a person's and stay out of that config."""
     return {
@@ -177,21 +187,21 @@ def _found(entry, config):
 
 
 def status_fleet(
-    listing,
-    tagged=None,
-    requested=None,
-    addressed=None,
-    configs=None,
-    lists=None,
-    contents=None,
-    template_config=None,
-    template_drift=None,
-    aliases=None,
-    settings=None,
-    unread="",
-    hosts=None,
-    pending=False,
-):
+    listing: Json,
+    tagged: Json = None,
+    requested: Json = None,
+    addressed: Json = None,
+    configs: Json = None,
+    lists: Json = None,
+    contents: Json = None,
+    template_config: Json = None,
+    template_drift: Iterable[object] | None = None,
+    aliases: Sequence[str] | None = None,
+    settings: Part | None = None,
+    unread: str = "",
+    hosts: Sequence[str] | None = None,
+    pending: bool = False,
+) -> Record:
     """The fleet's findings, as one value: Proxmox, the VMs this project created (with what the listing, their config
     and their agent's address say), the other VMs as totals, the storages, the template and the SSH aliases.
 
@@ -228,12 +238,14 @@ def status_fleet(
     template_config = _data(template_config) or {}
     # When each VM was made: its disk's ctime in the storage's content. A clone's config carries the template's
     # meta ctime (Proxmox VE 9.2, checked on a real clone), so that says nothing of the clone.
-    disk_ctimes = {}
+    disk_ctimes: dict[object, int] = {}
     for volumes in contents.values():
         for volume in volumes if isinstance(volumes, list) else []:
             if not isinstance(volume, dict) or not re.search(r":(base|vm)-\d+-disk-\d+\Z", str(volume.get("volid"))):
                 continue
             try:
+                # A volume whose ID or time is no number is skipped, by the int() that raises on it.
+                # pyrefly: ignore[bad-argument-type]
                 vmid, ctime = int(volume.get("vmid")), int(volume.get("ctime"))
             except (TypeError, ValueError):
                 continue
@@ -250,7 +262,7 @@ def status_fleet(
     tag = str(settings.get("tag", "agent-warehouse")).lower()
     owned = [str(t).lower() for t in settings.get("tags_owned") or [tag]]
     # Each config by the VM its result names, never by position: a read that was skipped would shift the rest.
-    read_configs = {}
+    read_configs: dict[object, Part] = {}
     for result in (configs or {}).get("results", []) if isinstance(configs, dict) else configs or []:
         if isinstance(result, dict):
             item = result.get("claude_vm_item") or result.get("item") or {}
@@ -396,7 +408,9 @@ def status_fleet(
     }
 
 
-def status_capacity(nodes, entries, user="", host_flag="", init=""):
+def status_capacity(
+    nodes: Json, entries: Sequence[Part], user: str = "", host_flag: str = "", init: str = ""
+) -> list[Record]:
     """Each node's CPU threads and memory beside what the guests on it hold - every VM and container, this project's and
     others' - for
     the size of the next one: how much memory is in use now and free, and how much the running VMs could take of it
@@ -405,8 +419,11 @@ def status_capacity(nodes, entries, user="", host_flag="", init=""):
     ``user``, the API token's: the lines the report prints, and an agent reads in the JSON - just init's run, ending
     with ``host_flag``, on a host of one node, and the commands in a cluster, where that run grants it on
     one node only. init is that run's line where the caller printed it (aw status's), else today's."""
-    named = sorted((n for n in nodes or [] if isinstance(n, dict) and n.get("node")), key=lambda n: n["node"])
-    shown = []
+    # Each node a JSON object of Proxmox's, its figures read as numbers only where read holds each to be one.
+    named: list[Json] = sorted(
+        (n for n in nodes or [] if isinstance(n, dict) and n.get("node")), key=lambda n: n["node"]
+    )
+    shown: list[Record] = []
     for node in named:
         on = [e for e in entries if e.get("node") == node["node"] and not e.get("template")]
         held = {
@@ -443,7 +460,7 @@ def status_capacity(nodes, entries, user="", host_flag="", init=""):
     return shown
 
 
-def status_storages(lists, storage):
+def status_storages(lists: Json, storage: str) -> list[Record]:
     """The storages to read the disks of: those named ``storage`` in the storages' listing, one per node."""
     for result in lists or []:
         if isinstance(result, dict) and result.get("item") == "cluster/resources?type=storage":
@@ -455,7 +472,7 @@ def status_storages(lists, storage):
     return []
 
 
-def status_aliases(text, enabled=True):
+def status_aliases(text: str, enabled: bool = True) -> list[str] | None:
     """The VM names the managed SSH config has an alias for, or None with the aliases off: its blocks as the prune and
     the writes read them (``ssh_config_blocks``), by either version's markers."""
     if not enabled:
@@ -466,7 +483,9 @@ def status_aliases(text, enabled=True):
 # ------------------------------------------------------------------------------------------- one VM's API ----
 
 
-def _buckets(points, now, hours=24, count=12, key="cpu", since=None):
+def _buckets(
+    points: Json, now: float, hours: int = 24, count: int = 12, key: str = "cpu", since: Json = None
+) -> list[float | None]:
     """``points`` (rrddata) as ``count`` averages of ``key`` over the last ``hours``, by timestamp; None where the
     VM has no point in a bucket. Either resolution reads the same: Proxmox VE 9's minute or 8's twenty minutes.
     Nothing from before ``since``, when the VM was made: Proxmox keeps a VMID's history, and an ID used again
@@ -487,7 +506,7 @@ def _buckets(points, now, hours=24, count=12, key="cpu", since=None):
     return [round(sums[i] / ns[i], 4) if ns[i] else None for i in range(count)]
 
 
-def _pressure(points, now, since=None):
+def _pressure(points: Json, now: float, since: Json = None) -> float | None:
     """The VM's CPU pressure ("some") over the last hour, as a fraction; None where Proxmox keeps none (VE 8)."""
     floor = max(now - 3600, since) if isinstance(since, (int, float)) else now - 3600
     values = [
@@ -504,7 +523,7 @@ def _pressure(points, now, since=None):
     return round(sum(values) / len(values) / 100, 4)
 
 
-def status_vm_api(results, now=None, since=None):
+def status_vm_api(results: Json, now: float | None = None, since: Json = None) -> Record:
     """One VM's API reads (status/current, rrddata, pending and the agent) as its "api" part.
 
     ``results`` is each read's result, with ``item.name`` saying which read it was; ``since`` when
@@ -563,12 +582,12 @@ SYSTEM_KEYS = (
 )
 
 
-def _read(result):
+def _read(result: Json) -> bool:
     """Whether a module's registered result holds what it read: a result, not failed, unreachable or skipped."""
     return isinstance(result, dict) and not (result.get("failed") or result.get("unreachable") or result.get("skipped"))
 
 
-def status_system_read(result):
+def status_system_read(result: Json) -> Record | None:
     """What the probe read of a VM's system, as the "system" part: its fields alone, or None when it was not read."""
     if not _read(result):
         return None
@@ -578,14 +597,14 @@ def status_system_read(result):
 # ------------------------------------------------------------------------------------------------ the model ----
 
 
-def fmt_gib(value):
+def fmt_gib(value: object) -> str:
     if not isinstance(value, (int, float)) or value <= 0:
         return "—"
     gib = value / GIB
     return f"{gib:.1f}" if gib < 10 else f"{gib:.0f}"
 
 
-def uptime_said(seconds):
+def uptime_said(seconds: object) -> str:
     if not isinstance(seconds, (int, float)) or seconds <= 0:
         return ""
     s = int(seconds)
@@ -598,7 +617,7 @@ def uptime_said(seconds):
     return f"{s} s"
 
 
-def _ago(seconds):
+def _ago(seconds: object) -> str:
     if not isinstance(seconds, (int, float)) or seconds < 0:
         return ""
     s = int(seconds)
@@ -611,29 +630,30 @@ def _ago(seconds):
     return "just now"
 
 
-def _item(level, vm, text, command="", source="status"):
+def _item(level: str, vm: str | None, text: str, command: str = "", source: str = "status") -> Record:
     """An attention item about vm - a VM, a storage, the template or Proxmox - which is also what it is said under."""
     return {"level": level, "vm": vm, "source": source, "subject": vm, "text": text, "command": command}
 
 
-def _add(items, vm, level, text, command="", source="status"):
+def _add(items: list[Record], vm: str | None, level: str, text: str, command: str = "", source: str = "status") -> None:
     """An attention item about vm, appended to items."""
     items.append(_item(level, vm, text, command, source))
 
 
-def _full(used, total):
+def _full(used: float, total: float) -> tuple[float, str | None]:
     """How full a disk is, and what that asks for: a problem from 90%, something to do from 80%, else nothing."""
     fill = used / total
     return fill, "problem" if fill >= 0.9 else "todo" if fill >= 0.8 else None
 
 
-def _drift_item(vm, drift, settings):
+def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
     on = _host_flag(settings)
     hardware = drift.get("hardware") or []
     cloud_init = drift.get("cloud_init") or []
     if not hardware and not cloud_init:
         return None
-    asks, has = [], []
+    asks: list[str] = []
+    has: list[str] = []
     wanted = {d.get("setting"): d.get("wanted") for d in hardware}
     # A fixed allocation, the default, asks for its memory twice: said once.
     if "memory" in wanted and wanted.get("balloon") == wanted.get("memory"):
@@ -673,9 +693,9 @@ def _drift_item(vm, drift, settings):
     return _item("todo", name, text, f"{command} {note})")
 
 
-def _vm_items(vm, settings, live):
+def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
     """The attention items of one VM, from what was read of it."""
-    items = []
+    items: list[Record] = []
     name = vm.get("name") or f"VMID {vm.get('vmid')}"
     # With more than one host, what ends each just line, so that pasted later it reaches this host's VM.
     on = _host_flag(settings)
@@ -746,19 +766,19 @@ def _vm_items(vm, settings, live):
     return items
 
 
-def short_kernel(release):
+def short_kernel(release: object) -> str:
     """A kernel release as the report shows it: Ubuntu's flavour suffix dropped (6.8.0-85-generic is 6.8.0-85)."""
     return re.sub(r"-(generic|virtual|kvm|lowlatency)$", "", str(release or ""))
 
 
-def status_work_read(result, directory):
+def status_work_read(result: Json, directory: str) -> Record | None:
     """What the probe read of a VM's checkouts, as the "work" part: the directory read, how many
     checkouts and extra worktrees it holds, and per checkout what is on no remote or not committed. None when it was
     not read."""
     if not _read(result):
         return None
     checkouts = [c for c in result.get("checkouts") or [] if isinstance(c, dict) and isinstance(c.get("work"), dict)]
-    repositories = []
+    repositories: list[Record] = []
     for checkout in checkouts:
         work = checkout["work"]
         trees = [t for t in work.get("worktrees") or [] if isinstance(t, dict)]
@@ -782,7 +802,7 @@ def status_work_read(result, directory):
     }
 
 
-def work_said(repository):
+def work_said(repository: Part) -> str:
     """What of one checkout is on no remote or not committed, in words; "" for nothing."""
     parts = []
     if repository.get("commits_on_no_remote"):
@@ -808,7 +828,7 @@ def work_said(repository):
 NO_ROUTE_RE = re.compile(r"no route to host|network is unreachable|host is down", re.I)
 
 
-def status_refusal(said):
+def status_refusal(said: object) -> str:
     """What kind of refusal ssh's message is, read from the whole of it before anything is cut: "changed" (a host
     key other than the one this machine holds), "unknown" (none held), "timeout", "refused", "denied", or ""."""
     low = str(said or "").lower()
@@ -825,7 +845,7 @@ def status_refusal(said):
     return ""
 
 
-def _ssh_refusal(vm, ssh, settings):
+def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     """What ssh's refusal of a VM means, and what to do about it: (text, command)."""
     name = vm.get("name")
     address = vm.get("address") or name
@@ -896,7 +916,7 @@ def _ssh_refusal(vm, ssh, settings):
     )
 
 
-def _when(stamp, now):
+def _when(stamp: object, now: float) -> str:
     """How long ago systemd's timestamp (\"Sat 2026-10-25 10:02:11 UTC\") was, or "" when it cannot be read."""
     try:
         moment = datetime.strptime(" ".join(str(stamp).split()[1:3]), "%Y-%m-%d %H:%M:%S")
@@ -907,7 +927,7 @@ def _when(stamp, now):
     return _ago(now - moment.replace(tzinfo=UTC).timestamp()).replace(" ago", "")
 
 
-def remote_control(claude, now):
+def remote_control(claude: Part, now: float) -> tuple[str, str]:
     """Remote Control as one state, ("running" | "down" | "waits" | "stopped" | "not-set-up" | "off"), and its words."""
     if not claude.get("remote_control_wanted"):
         return "off", "off: API key" if claude.get("api_key") else "off"
@@ -930,9 +950,9 @@ def remote_control(claude, now):
     return "stopped", "stopped"
 
 
-def _ssh_items(vm, settings, live, now):
+def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]:
     """The attention items of what was read of a VM over SSH, each role's own line among them."""
-    items = []
+    items: list[Record] = []
     name = vm.get("name")
     add = functools.partial(_add, items, name)
     user = settings.get("vm_user") or "dev"
@@ -1054,13 +1074,13 @@ def _ssh_items(vm, settings, live, now):
     return items
 
 
-def _pool(settings):
+def _pool(settings: Part) -> str:
     """The project's pool, where the settings name one that is a pool's name; else ""."""
     pool = str(settings.get("pool") or "")
     return pool if proxmox_name(pool, "pool") else ""
 
 
-def _pool_items(fleet, settings):
+def _pool_items(fleet: Part, settings: Part) -> list[Record]:
     """Each guest of the fleet that is no member of the project's pool, where one is set, with the line that makes it
     one: a VM, which a token granted the role on the pool alone never sees, and the template and golden templates,
     which it could not clone (docs/getting-started/proxmox-access.md)."""
@@ -1074,7 +1094,7 @@ def _pool_items(fleet, settings):
         command = printed_line(settings, "init", f"just init{_host_flag(settings)}") + " at a terminal offers to add it"
         return [_item("todo", "proxmox", text, command)]
     outside = fleet.get("pool_outside") or [] if pool else []
-    items = []
+    items: list[Record] = []
     for guest in outside:
         elsewhere = f" (it is in {guest['pool']})" if guest.get("pool") else ""
         if guest["kind"] == "vm":
@@ -1100,7 +1120,7 @@ def _pool_items(fleet, settings):
     return items
 
 
-def _template_items(template, on="", settings=None):
+def _template_items(template: Part, on: str = "", settings: Part | None = None) -> list[Record]:
     """The template, when the next just deploy rebuilds it: it differs from what its settings would build, and
     proxmox_template_rebuild leaves rebuilding on. Kept as it is, it is only said on its line. settings give its lines
     where they give them printed (printed_line)."""
@@ -1121,8 +1141,8 @@ def _template_items(template, on="", settings=None):
     return [_item("todo", "template", text, f"{rebuilds} rebuilds it now")]
 
 
-def _storage_items(storages):
-    items = []
+def _storage_items(storages: Iterable[Part]) -> list[Record]:
+    items: list[Record] = []
     for s in storages:
         used, total = s.get("used"), s.get("total")
         if isinstance(used, (int, float)) and total:
@@ -1139,7 +1159,9 @@ def _storage_items(storages):
     return items
 
 
-def status_report(found, read_at="", now=None, live=False, commands=FIELD_LIMIT):
+def status_report(
+    found: Json, read_at: object = "", now: float | None = None, live: bool = False, commands: int = FIELD_LIMIT
+) -> Record:
     """The report's model, from what every host found: localhost's ``fleet``, and each VM's parts by its name.
 
     ``found`` is {host: status_found}. With ``live``, a VM's part not read yet is pending rather than "not read",
@@ -1235,7 +1257,7 @@ def status_report(found, read_at="", now=None, live=False, commands=FIELD_LIMIT)
                 "pending_ssh": live and ssh_wanted and found[host].get("ssh") is None,
             }
         )
-    items = []
+    items: list[Record] = []
     if proxmox.get("unread"):
         _add(items, "proxmox", "unread", proxmox["unread"], settings.get("proxmox_hint", ""))
     elif not proxmox.get("off") and settings.get("api_checked") is False:

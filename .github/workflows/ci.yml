@@ -183,8 +183,8 @@ jobs:
           # psutil is not installed, and physical cores once it is - two here.
           PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
 
-  # Every other job runs on the setup action's Python, the checkout's own
-  # environment's (the justfile's managed_python); this one runs a shard of the
+  # Every other job but engine runs on the setup action's Python, the checkout's
+  # own environment's (the justfile's managed_python); this one runs a shard of the
   # unit suite again on the oldest the project takes, pyproject.toml's
   # requires-python, so that what only a newer Python has fails here
   # (tests/unit/test_ci.py holds the version to the floor).
@@ -208,33 +208,41 @@ jobs:
           PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
 
   # The new engine's tests (just test engine: tests/unit/test_aw_*.py, which
-  # conftest.py marks engine) on both systems the engine runs on and on both
-  # ends of the Pythons it takes: requires-python's floor and the setup
-  # action's default, the checkout's own environment's (tests/unit/test_ci.py
-  # holds the four to those). The one place macOS runs the suite, as a throwaway
-  # machine: never the developer's Mac. Its runner is named by its version,
-  # never macos-latest, so that a new macOS is a change made here; and it
-  # installs nothing but what the setup action and just install do. A test that
-  # cannot run on one system is skipped there by a mark that says why. -n auto
-  # gives a worker per CPU the runner has: psutil is not in uv.lock. On Linux
-  # it pulls the guest helper's floor, Python 3.10's image, first, so that the
-  # helper's test of it runs (tests/unit/test_aw_guest_helper.py runs that
-  # image with no network and never pulls); macOS's runner has no docker, and
-  # the test skips there and says so. Its limit is its row's system's: 60
-  # minutes on macOS, where the job took 35 to 37 at 33c37b2d, and 40 on
-  # Ubuntu, where it took about 22.
+  # conftest.py marks engine): on macOS on both ends of the Pythons it takes,
+  # requires-python's floor and the setup action's default, the checkout's own
+  # environment's, and on Ubuntu on the floor alone, since the unit shards above
+  # run the same tests there on the default. Each row is two jobs, half of the
+  # tests each, chosen by --shard as the unit shards are: whole, a row took 33
+  # to 38 minutes on macOS and 24 on Ubuntu, the run's longest jobs. The 2 is
+  # said here, since strategy.job-total counts every row's jobs
+  # (tests/unit/test_ci.py holds the rows, their halves and the one left out).
+  # The one place macOS runs the suite, as a throwaway machine: never the
+  # developer's Mac. Its runner is named by its version, never macos-latest, so
+  # that a new macOS is a change made here; and it installs nothing but what the
+  # setup action and just install do. A test that cannot run on one system is
+  # skipped there by a mark that says why. -n auto gives a worker per CPU the
+  # runner has: psutil is not in uv.lock. On Linux it pulls the guest helper's
+  # floor, Python 3.10's image, first, so that the helper's test of it runs
+  # (tests/unit/test_aw_guest_helper.py runs that image with no network and
+  # never pulls); macOS's runner has no docker, and the test skips there and
+  # says so. Its limit is its row's system's, about twice what a half should
+  # take there: 35 minutes on macOS and 25 on Ubuntu.
   engine:
-    name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2)
     if: >-
       !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ startsWith(matrix.os, 'macos-') && 60 || 40 }}
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos-') && 35 || 25 }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-26]
         python: ["3.13", "3.14"]
+        half: [1, 2]
+        exclude:
+          - os: ubuntu-latest
+            python: "3.14"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -246,7 +254,7 @@ jobs:
         if: runner.os == 'Linux'
         run: docker pull python:3.10-slim
       - name: Engine tests
-        run: just test engine
+        run: just test engine --shard ${{ matrix.half }}/2
 
   # Public repository: pull requests can add dependencies. This flags any new
   # one that carries a known advisory before it is merged. It reads the

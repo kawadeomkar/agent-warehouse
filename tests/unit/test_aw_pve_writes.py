@@ -926,9 +926,10 @@ def test_each_poll_of_a_task_is_held_to_what_is_left_of_its_deadline(pki) -> Non
     client._transport = waits = _Unanswered()
     task = answers.task(UPID, "pve", "start", 9010)
     began = time.monotonic()
-    with pytest.raises(TaskTimedOut):
+    with pytest.raises(TaskTimedOut) as late:
         client.follow(task, deadline=0.5)
     took = time.monotonic() - began
+    assert late.value.__context__ is None
     assert 0.5 <= took < 1.5, took
     assert waits.deadlines and all(left is not None and 0 < left <= 0.5 for left in waits.deadlines), waits.deadlines
 
@@ -1711,8 +1712,8 @@ def test_the_digest_rule_reads_a_path_as_proxmox_routes_it(path, config) -> None
         ("nodes/pve/qemu/9010/config%0A", "'%'", "GET"),
         # Skipped for PUT; '?' let through.
         ("nodes/pve/qemu/9010/config?x=1", "'?'", "PUT"),
-        # Skipped for POST; F14b, '#' let through.
-        ("nodes/pve/qemu/9010/config#x", "'#'", "POST"),
+        # Skipped for POST, or for a path that is no configuration's; F14b, '#' let through.
+        ("nodes/pve/qemu/9010/status/current#x", "'#'", "POST"),
         # Skipped for DELETE; the characters held named each, in order.
         ("nodes/pve/qemu/9010/config%3F?x#", "'%' and '?' and '#'", "DELETE"),
     ],

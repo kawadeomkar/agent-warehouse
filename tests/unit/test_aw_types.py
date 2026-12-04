@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
@@ -27,7 +28,22 @@ REUSED = (
     "lib/claude_vm/wire.py",
     "lib/claude_vm/openpgp.py",
     "lib/claude_vm/proc.py",
-    "lib/claude_vm/tui/typed.py",
+    "lib/claude_vm/status",
+    "lib/claude_vm/tui",
+    "lib/claude_vm/sessions.py",
+    "lib/claude_vm/claude_config.py",
+    "lib/claude_vm/mcp",
+    "lib/claude_vm/checks.py",
+    "lib/claude_vm/hosts",
+    "lib/claude_vm/wiring.py",
+    "lib/claude_vm/trust.py",
+    "lib/claude_vm/init.py",
+    "lib/claude_vm/text.py",
+    "lib/claude_vm/editors",
+    "lib/claude_vm/desktop.py",
+    "lib/claude_vm/vpn",
+    "lib/claude_vm/golden.py",
+    "lib/claude_vm/run/next_steps.py",
 )
 HELD = (*(f"lib/claude_vm/{package}" for package in NEW), "lib/claude_vm/secret.py", *PROGRAMS, *REUSED)
 KEYS = {
@@ -125,6 +141,22 @@ def test_the_reused_modules_that_pass_stay_held():
         "lib/claude_vm/wire.py",
         "lib/claude_vm/openpgp.py",
         "lib/claude_vm/proc.py",
+        "lib/claude_vm/status",
+        "lib/claude_vm/tui",
+        "lib/claude_vm/sessions.py",
+        "lib/claude_vm/claude_config.py",
+        "lib/claude_vm/mcp",
+        "lib/claude_vm/checks.py",
+        "lib/claude_vm/hosts",
+        "lib/claude_vm/wiring.py",
+        "lib/claude_vm/trust.py",
+        "lib/claude_vm/init.py",
+        "lib/claude_vm/text.py",
+        "lib/claude_vm/editors",
+        "lib/claude_vm/desktop.py",
+        "lib/claude_vm/vpn",
+        "lib/claude_vm/golden.py",
+        "lib/claude_vm/run/next_steps.py",
     } <= set(REUSED)
 
 
@@ -178,6 +210,80 @@ def test_the_helper_s_held_files_pass_the_preset_at_the_machine_s_python_3_10():
     assert "lib/claude_vm/guest/helper/clones.py" in held
     failing = sorted(_failing(held, "--python-version", "3.10"))
     assert not failing, f"these use what Python 3.10 has not: {failing}"
+
+
+def test_no_held_file_is_switched_off_whole():
+    """Pyrefly reads no file under its ignore-errors, no function under the decorator, no finding of a line whose ignore
+    names no error, and no code kept from a type checker (not TYPE_CHECKING, or the else of one). An ignore that names
+    its error stays: it hides that one error on its line, and the preset fails one that hides nothing."""
+    off = re.compile(r"no_type_check|pyrefly:\s*ignore(?!\[)")
+    held = [(path.relative_to(REPO), text) for path, text in repo_texts(*HELD, untracked=True)]
+    assert {"store.py", "live_region.py", "aw"} <= {path.name for path, _ in held}
+    hidden = [f"{path}: {found[0]}" for path, text in held if (found := off.search(text))]
+    hidden += [
+        f"{path}:{node.lineno}: code no type checker reads"
+        for path, text in held
+        if "TYPE_CHECKING" in text
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.unparse(node.test)
+        if node.orelse or not isinstance(node.test, ast.Name | ast.Attribute)
+    ]
+    assert not hidden, f"fix the finding, or ignore it by its name on its line: {hidden}"
+
+
+def test_each_step_of_layer_2_is_gathered_through_held():
+    """A list of steps is one of AnyStep, which any step meets: only step.held works out a step's own state (§16.10),
+    so a step put into a list without it is a step whose probe and apply nothing holds to one state."""
+    texts = [(path, text) for path, text in repo_texts("lib/claude_vm/*.py", untracked=True)]
+    steps = {
+        node.name
+        for path, text in texts
+        if path.parent.name == "layer2" and path.name != "step.py"
+        for node in ast.parse(text).body
+        if isinstance(node, ast.ClassDef)
+        and {"probe", "apply", "difference"} <= {getattr(each, "name", "") for each in node.body}
+    }
+    assert {"ClaudeInstall", "VpnJoin"} <= steps, steps
+    loose, gathered = [], set()
+    for path, text in texts:
+        if not any(f"{name}(" in text for name in steps):
+            continue
+        calls = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Call)]
+        named = [(getattr(call.func, "attr", None) or getattr(call.func, "id", None), call) for call in calls]
+        through = {id(each) for name, call in named if name == "held" for each in call.args}
+        made = [(name, call) for name, call in named if name in steps]
+        gathered |= {name for name, call in made if id(call) in through}
+        loose += [f"{path.relative_to(REPO)}:{call.lineno}" for _, call in made if id(call) not in through]
+    assert not loose, f"gather each step through step.held: {loose}"
+    assert gathered == steps, steps - gathered
+
+
+STEP = """from claude_vm.guest.layer2 import step
+
+
+class Probe:
+    name = "probe"
+    part = "common"
+
+    async def probe(self, ctx: step.Context) -> str:
+        return ctx.machine
+
+    async def apply(self, ctx: step.Context, state: {state}) -> bool:
+        return bool(state)
+
+    def difference(self, state: str) -> step.Difference | None:
+        return None
+
+
+step.held(Probe())
+"""
+
+
+def test_a_step_whose_probe_and_apply_disagree_fails_the_preset(tmp_path):
+    for name, state in (("agrees", "str"), ("disagrees", "int")):
+        (tmp_path / f"{name}.py").write_text(STEP.format(state=state))
+    failing = _failing([str(tmp_path / "agrees.py"), str(tmp_path / "disagrees.py")])
+    assert {Path(path).name for path in failing} == {"disagrees.py"}
 
 
 def test_every_exempted_file_still_fails_the_preset():

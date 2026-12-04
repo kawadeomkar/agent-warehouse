@@ -9,6 +9,7 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -23,7 +24,7 @@ from pathlib import Path
 import pytest
 from harness import REPO
 
-from claude_vm import route
+from claude_vm import proc, route
 from claude_vm.status import reach
 
 HOP = route.hop_settings(user="root", host="pve.example.ts.net", control_dir="/tmp/cp", name="pve")
@@ -161,8 +162,8 @@ def test_the_hop_s_command_word_for_word():
 
 def test_the_new_engine_s_hop_pins_the_display_and_local_commands_off_first_on_every_line():
     # A person's Host * of ForwardX11 yes, or PermitLocalCommand yes with a LocalCommand, reaches the hop's own ssh,
-    # which reads their config: the open's master, or a ProxyCommand's ssh that finds none live and becomes one, would
-    # run that command here; and their ClearAllForwardings no would have every -W line open their forwards and tunnel.
+    # which reads their config: the open's master, or a ProxyCommand's ssh that finds none live, would run that
+    # command here; and their ClearAllForwardings no would have every -W line open their forwards and tunnel.
     # Today's callers pass no pinned, and their lines are as above.
     settings = {"ssh": "/usr/bin/ssh", "user": "forwarder", "host": "100.64.0.7", "control_dir": "/tmp/cp"}
     today, hop = route.hop_settings(**settings), route.hop_settings(**settings, pinned=True)
@@ -173,7 +174,9 @@ def test_the_new_engine_s_hop_pins_the_display_and_local_commands_off_first_on_e
         lambda one: route.hop_argv(one, "192.0.2.77", "yes", port=22, shared=False, level="VERBOSE"),
         lambda one: route.hop_open_argv(one, "accept-new"),
     ):
-        assert line(hop) == [line(today)[0], *pins, *line(today)[1:]]
+        # And a machine's ProxyCommand makes no master, as the real ssh shows below.
+        words = [word.replace("ControlMaster=auto", "ControlMaster=no") for word in line(today)]
+        assert line(hop) == [words[0], *pins, *words[1:]]
         assert "ForwardX11=no" not in line(today) and "PermitLocalCommand=no" not in line(today)
     # Today's open alone clears them, at its end.
     assert "ClearAllForwardings=yes" not in route.hop_argv(today, "192.0.2.77", "accept-new")
@@ -1858,6 +1861,40 @@ def test_each_verdict_of_the_real_ssh_says_at_verbose_what_it_says_at_info(
     finally:
         for server, _ in servers.values():
             server.close()
+
+
+def test_the_new_engine_s_proxycommand_makes_no_master_and_ended_by_its_mark_ends_none(real_sshd):
+    # Review 265's finding 3: a layer-1 child's ProxyCommand that found no master became the hop's, which every other
+    # VM and run then rides, and what ends the child's leftovers ended it. None live, then one the open made.
+    hop, port = real_sshd
+    settings = hop("ok", port, True)
+    far, kept, forwards, masters = socket.socket(), [], [], []
+    try:
+        far.bind(("127.0.0.1", 0))
+        far.listen(8)
+        far.settimeout(10)
+        for live in (False, True):
+            if live:
+                assert route.hop_held(settings, "yes", process_group=0)["ok"]
+            argv = route.hop_argv(settings, "127.0.0.1", "yes", port=far.getsockname()[1])
+            env = {**os.environ, "AGENT_WAREHOUSE_LAYER1": f"{port}-{live}"}
+            forwards.append(subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, start_new_session=True))
+            kept.append(far.accept()[0])
+            masters += re.findall(r"pid=(\d+)", route._check(settings, "yes")["said"])
+            assert (len(masters), os.path.exists(settings["socket"])) == (int(live), live)
+            found = proc.carrying("AGENT_WAREHOUSE_LAYER1", f"{port}-{live}")
+            assert found is not None
+            proc.end_left(found)
+            forwards[-1].wait(10)
+            assert route.hop_check(settings, "yes") is live
+    finally:
+        for each in (far, *kept):
+            each.close()
+        for each in forwards:
+            each.kill()
+            each.wait()
+        for pid in masters:
+            os.kill(int(pid), signal.SIGTERM)
 
 
 def test_a_vm_refused_before_it_connects_is_told_the_way_out_that_works_for_it():

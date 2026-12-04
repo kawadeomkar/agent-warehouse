@@ -29,9 +29,12 @@ pause flushes the input just after it sets raw mode and then waits in silence; a
 in canonical mode (a step marked `canonical`), as soon as it asks. Every fake API a test starts binds a port the
 system picks and prints it (`harness._start`), so no port is probed, freed and then taken by another worker's fake;
 and starts with `socket.getfqdn` answering at once (`harness.FAKE_START`): for the fake Proxmox's `0.0.0.0`, macOS
-spent five seconds on it. A server a test makes in its own process, and the stand-in `claude`'s listener, is
+spent five seconds on it. An HTTP server a test makes in its own process, and the stand-in `claude`'s listener, is
 `tests/unit/servers.py`'s, which binds with no lookup of its address's name: `http.server`'s own bind spent about
-17.5 s a server on it on macOS's runner (`test_aw_guards.py` holds every server of `tests/unit/` to it).
+17.5 s a server on it on macOS's runner. `test_aw_guards.py` refuses the standard library's classes that bind so
+(`http.server.HTTPServer` and its subclasses) and its functions that make one (`wsgiref`'s `make_server`) where a
+module of `tests/unit/` names one or imports one by name, through a plain name a module is kept in too; a name built at
+run time, or a module handed on any other way, no scan sees.
 A run a test gives up on - a timeout, a Ctrl-C, a failure on the way -
 is ended whole (`harness._end`): its process group, and every process found under it before any is signalled
 (`lib/claude_vm/proc.py`), since ansible-core's task worker detaches into a session of its own
@@ -48,9 +51,10 @@ on the way in stays ignored, so a suite under nohup still survives its terminal 
 
 `just test engine` runs the new engine's tests alone ([§16](engine.md)): every test of a file
 `tests/unit/test_aw_*.py`, which `conftest.py`'s hook marks `engine` before xdist's hook and pytest's `-m` see the
-tests, selected with `-m engine` on the same workers and groups as the unit part. They run no playbook of their own and
-take seconds; `just test unit` still runs them with the rest. Their kit is `tests/unit/aw_kit.py`, which `conftest.py`
-registers.
+tests, selected with `-m engine` on the same workers and groups as the unit part. They run no playbook of their own
+and take about a quarter of an hour; `just test unit` still runs them with the rest.
+`just test engine --shard <i>/<n>` runs one of n shards of them: the shard is chosen over every unit test first, as the
+unit part's is, and the engine's are kept of it. Their kit is `tests/unit/aw_kit.py`, which `conftest.py` registers.
 
 CI's `engine` job runs them on macOS too, and where macOS does otherwise than Linux the test says so by name. A socket
 bound and never listening is refused at once on Linux and dropped in silence on macOS, so the transport's test of a port
@@ -416,16 +420,17 @@ pytest over `tests/unit/`, file by file:
   repository's own from `stack/` onto `stack/` (no job runs), one from `base-first`, one from `stack/` onto `main`,
   one from another branch onto `stack/` and a fork's from `stack/` onto `stack/` (every job runs), a push, the
   weekly run and a manual run ([§12](ci.md)). Every Molecule scenario names the one image pinned by digest, the shared configuration none, and the canary runs that image's repository at `:latest`. The
-  `engine` job runs `just test engine` on the other jobs' Ubuntu and on a macOS runner named by its version,
-  never `macos-latest`, each on `requires-python`'s floor and the setup action's default Python, held whole: no
+  `engine` job runs `just test engine` in two halves on a macOS runner named by its version, never `macos-latest`, on
+  `requires-python`'s floor and the setup action's default Python, and on the other jobs' Ubuntu on the floor alone,
+  since the `unit` shards run the same tests there on the default, which the test holds too. It is held whole: no
   key but its name, the gate, runner, limit, matrix and four steps (the third pulls the guest helper's floor
-  on Linux), so no other `if:` skips it and no `env:` narrows it; its limit is its row's system's, 60 minutes on
-  macOS, where the job took 35 to 37 minutes in CI at commit 33c37b2d, and 40 on Ubuntu, where it took about
-  22, never one number for both; and above the jobs, the workflow's own `env:`
-  holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every pull request.
+  on Linux), so no other `if:` skips it and no `env:` narrows it; its limit is its row's system's, 35 minutes on
+  macOS and 25 on Ubuntu, about twice what a half should take there, never one number for both; and above the jobs,
+  the workflow's own `env:` holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every
+  pull request.
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - two, three and six
-  shards that between them run every test exactly once, and the tests that share a fixture's run in one; every
-  name an `EACH_WORKER` lists a module-scoped fixture of its own module.
+  shards that between them run every test exactly once, the engine's two halves every one of its tests, and the tests
+  that share a fixture's run in one; every name an `EACH_WORKER` lists a module-scoped fixture of its own module.
 - **Remote Control** (`test_remote_control_playbooks.py`): `claude_login.yml` and `remote_control.yml`
   against canned logins and stand-ins, and the harness they share (`tests/unit/harness.py`: an
   allowlisted environment, desktop stand-ins - and this machine's tailscale, gh and claude - that fail a run

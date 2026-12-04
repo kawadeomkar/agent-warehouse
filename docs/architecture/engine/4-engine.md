@@ -159,7 +159,7 @@ stage still refused; and in process, on the stand-in host, the build run where r
 it refused, what would give one, nothing run on the host.
 
 **The golden image: `golden.py`** (card E18). Where `proxmox_template_golden` is on, a new VM is cloned from a golden
-template of its key on its node, and a whole `deploy` ends by building one (card G21 calls it; nothing else does). The
+template of its key on its node, and a whole `deploy` ends by building one (`deploy._golden`, below; nothing else calls it). The
 decisions are today's functions of `lib/claude_vm/proxmox.py`, which stay where they are, given the engine's records in
 the form they read: `select(host, name, disk, base, key_digest=)` is `golden_choice` over the base template and the
 goldens of the pool on the base's node, its key `golden_key` of the build number, the base's identity and the image's
@@ -177,11 +177,15 @@ minutes from its record's stamp, or gives itself up, deletes its build VM and sa
 two to three minutes on the homelab ([§4.14](../lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone)),
 so 25 leaves room for a slow archive many times over, and the last 5 cover the give-up's own stop (2 minutes) and
 deletion; another run that takes a build VM past 30 minutes for left over, and stops it, never cuts a bake short. Then
-the base is cloned in full into the pool, named `<label>-build-<key>`, its notes one line naming
-the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; its first write is the build's record
+the base is cloned in full, under the host's `template` section, shared, where the base's configuration has the digest
+its key was made of and no other run builds the key, both read again there (else none is built, and the line says which), into the pool,
+named `<label>-build-<key>`, its notes one line naming
+the run's job (16.5's `build_notes`), and carrying the one tag `<label>-build`, never the label, so no fleet command reaches it; every reader of the pool leaves it out (16.5's `image_vm`) from its first record to its golden's, and in the moments
+before and after, when one may name it, still no command reaches it, since the fleet gives an address only to a VM it owns; its first write is the build's record
 (`engine/record.py`'s `image`, through 16.5's `built`), then its cloud-init user and keys, its disk grown to the
 golden's size, its start and its address from its guest agent. `bake` runs `guest/image.py`'s build steps and its
-generalise play on it over the run's route, its host key taken into the run's scratch file alone; then it is shut down,
+generalise play on it over the run's route, its host key taken into the run's scratch file alone, and each event
+that names it the run's own, of no machine (`Job.apart`), so that the deploy's summary counts its own VMs; then it is shut down,
 what a clone would inherit (`ciuser`, `cipassword`, `sshkeys`, `nameserver`, `searchdomain`, `tags`) deleted, the
 golden's record written as the whole of its notes with its name `<label>-golden-<key>`, read back as a clone would
 read it, and made a template through 16.5's `building`. Any failure deletes the build VM, where it is still the run's,
@@ -657,13 +661,17 @@ there, before `next_id` and its clone; `aw
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
 it names no machine; `--only configure` is `configure.py`'s (below), `--only ssh-config` `aliases.py`'s (below: under
 the fleet's lock where it names no VM, each VM's where it does), and a bare `deploy` the whole chain (below); `--check`
-alone is refused naming the card that builds it (G20), and `--remove-key` is a configure's alone (below). Before
+is the dry run (`dry_run.py`, below), and `--remove-key` is a configure's alone (below). Before
 anything is created, the run reads the fleet (`fleet.requested`, a changing read, so a VM it may not
 change refuses the run), settles the route (`routes.settle`, whose hop that cannot be used stops the run), refuses a VM
 with no key in `vm_ssh_public_keys` and no console password in the vault (`vm_password`), and compares the base template
 (`template.compare`): only one it may clone from is cloned from, any other said with why, and none with no cloud-init
 drive, which a VM's user and keys reach it by (its configuration read once, as today's custom template check reads it;
-the comparison does not hold it). Then for each VM, each step an event of the run and each safe to run again:
+the comparison does not hold it). With golden images on, each clone asks `golden.select` under the shared template
+section for a golden of its key (`Making._chosen`), which passes the same cloud-init check (one that does not is left, and another built in its place); the base is judged again
+all the same, and is what is cloned where no golden is of the key, its disk is too small for one, an image option
+holds a secret or the goldens cannot be read, each said. A VM cloned from a golden is configured in full, as any new
+VM: its options are the image's, since its key and its configure are made from the same settings. Then for each VM, each step an event of the run and each safe to run again:
 
 - **The clone.** Under the short section `nextid-<host>` the next free VMID is asked for and the clone sent onto it,
   full, onto `proxmox_storage`, into the pool, carrying the record's first form (kind `vm`, stage `cloning`, the name
@@ -784,8 +792,7 @@ Ctrl-C during the resize's own read, and during the read before the start, sendi
 the first, and a SIGTERM, at the agent's wait still ending the VM `cancelled` at `provision`;
 a stopped VM left stopped, and started with `--start`; a size for a VM the run creates, kept on a repair and refused for
 one that exists, a larger disk on a repair too; `--repos` given, added to and refused; and, without the fake, the keys
-of today's settings call, `need_configuration`'s cases and that it reads no ownership, the one size reader, and `--check`
-refused by its card.
+of today's settings call, `need_configuration`'s cases and that it reads no ownership, and the one size reader.
 
 **The whole chain: `deploy.chain`.** A bare `aw deploy` walks its links in order (`LINKS[None]`), under each VM's lock,
 the live view given every stage of them (`CHAIN`) and each VM going on only where the link before it went well. First,
@@ -805,7 +812,13 @@ skips the window with the line that opens it later), and for a deploy of several
 counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
-listener of the job's: `left stopped`, `configured, finished`). The sign-ins are `login.queue`'s own queue, one VM at a
+listener of the job's: `left stopped`, `configured, finished`). Last, once every VM is done and the window open, the
+golden template (`_golden`, once a run): the one the run's configured new VMs want built (`golden.wanted`, `golden.build`), or,
+where none is wanted, what a cut build left deleted (`golden.leftovers`), and the goldens past their age collected
+(`golden.collect`), whether golden images are on or off. The run's exit status is given before it (`ctx.done`, 16.8), so a
+Ctrl-C, a closed window or a detached run's limit there stops the link alone, and its failure is a line, never the run's
+outcome. Its stage is declared only where
+golden images are on (`declared`), and a build that makes no golden ends its stage skipped. No `--only` form runs it. The sign-ins are `login.queue`'s own queue, one VM at a
 time, which emits no end: the finish ends them. A VM's end is taken back when its next stage begins (`runs/job.py`, 16.8), so a
 VM cut in a later link gets an end that agrees with the run's. A refusal of another computer's line under
 `machine_claims: refuse` at provision or configure offers the run's own line with `--take-over` (`claims.again` over
@@ -827,6 +840,26 @@ with its `aw login` line in NEXT STEPS, a configure that fails after its clone e
 its VM ended failed at configure in the job's record, and a
 template refused exiting 1 with nothing sent. A whole deploy's Ctrl-C (130, the region gone) and its run with no
 terminal are the live view's own tests' (`tests/unit/test_aw_live.py`).
+
+**The dry run: `dry_run.py`.** `aw deploy --check` says the refusals a real run would make, then what it would change on
+each VM, and changes nothing. With names and no `--tags` the real run is a bare deploy, so the links before the
+configure are read alone: the base template (`template.foreseen`, the judgement `template.ensure` builds from, with
+nothing built), and each name no VM carries said as the VM a deploy would create, with no clone and no VMID asked for.
+With `--tags`, or with no name, it stands for a configure, of every VM where none is named. A refusal of the whole run
+ends it as it ends the real one, with the same exit status; a VM refused is said in the real run's words and the others
+go on. The exit status is 0 with a report, whatever the report says. Each VM is a `Checking`, `configure.Configuring`
+with three parts replaced, so every refusal of a configure is the configure's own code: its claim met by
+`claims.stand_back`, no line written; its change a read. The system layer is layer 1's deep diff (`layer1.check`,
+`--check --diff`, each diff struck of the run's secrets), the parts after it each step's own difference
+(`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
+is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
+steps; a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
+counts none. It files no VM's host key: the host's own, over the hop's login and the template's root SSH, is taken at first use
+into the person's `known_hosts`, as a real run takes it (`ssh/runner.py`). A VM whose key was never filed is said as one whose provision is not finished,
+or refused as a configure refuses it. `tests/unit/test_aw_dry_run.py` holds it: a new name said and no link run, a
+refusal of the whole run, each refusal of one VM, layer 2's differences on a stand-in with no Claude login, and, against
+the fake, a drifted file said with its diff and with no declared secret, the machine, the fake, the fleet folder and
+`~/.ssh` unchanged.
 
 **A VM deleted: `destroy.py`, and the names confirmed: `confirm.py`.** `aw destroy` deletes each VM named, the default
 VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:
@@ -1022,8 +1055,8 @@ of that machine's work:
   refuses `--start` beside `--only configure`), through its Owned, its address then waited for.
 - **Reached.** Its identity's key filed in the product's known-hosts file is held first (`layer1.key_filed`): with none,
   the VM fails before any connection, with the line that files it. Its `Target` is the route's (`Route.targets`, one VM
-  a call, so that one refused fails it alone), its master made sure of (`Route.ensure`) and `true` run through the
-  runner until its `sshd` answers, for `SSHD` seconds at most.
+  a call, so that one refused fails it alone), the hop's master and its own made sure of (`Route.ready`, `Route.ensure`)
+  and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most.
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for

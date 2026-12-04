@@ -32,6 +32,9 @@ and a kill (docs/architecture/engine.md §16.8).
   cancelled - but the process lives on to its end, the record says `failed` with the deadline as why, and it exits as
   a failed run does. A stop asked before it (a Ctrl-C's, a cancel's) has its grace cut short there instead, and stays
   the run's end.
+- Once the body said its work is done, by `Context.done`, the record says what that status is at a Ctrl-C, a SIGHUP
+  (which the process still dies of) and a detached run's limit alike; a SIGTERM or SIGQUIT is recorded as ever, but
+  for one after a SIGHUP, since the first signal from outside is the one the run takes.
 
 While the run lives, a child the terminal stopped for asking a question there (runs/children.py's asking: SIGTTIN or
 SIGTTOU, a passphrase, a host key to accept or a second factor asked by the `ssh` of a person's own ProxyJump, a
@@ -257,7 +260,7 @@ class _Up:
 
 class Context:
     """What a verb's body is given: its job (for the SSH runner and children.start), `cancelled` and `stopping`,
-    `shield`, `typed`, `emit`, `decline`, the children the run still holds, and the run's directory."""
+    `shield`, `typed`, `emit`, `decline`, `done`, the children the run still holds, and the run's directory."""
 
     def __init__(self, job: jobs.Job, directory: Path | None, ladder: _Ladder) -> None:
         import asyncio
@@ -283,6 +286,14 @@ class Context:
         if not isinstance(why, str):
             raise TypeError(f"a run declined says why in a str, not a {type(why).__name__}")
         self._ladder.declined = why
+
+    def done(self, status: int) -> None:
+        """The run's work is done, its exit status this one: a Ctrl-C from here on, once or twice, a SIGHUP or a
+        detached run's limit stops what the body still does, and the record says what status does. A SIGTERM or a
+        SIGQUIT is recorded as ever, but for one after a SIGHUP: the first signal from outside is the one taken."""
+        if isinstance(status, bool) or not isinstance(status, int):
+            raise TypeError(f"a run's work done gives its exit status, an int, not a {type(status).__name__}")
+        self._ladder.done = status
 
     def live(self, kind: str | None = None) -> list[children.Child]:
         """The children the run started that still run, of that kind or of every kind (runs/children.py)."""
@@ -425,7 +436,7 @@ def _flush() -> None:
             stream.flush()
 
 
-def _die_of(signum: int) -> None:
+def die_of(signum: int) -> None:
     """The process ended by signum, at its default, as a shell expects to see a kill, a hangup or a quit end it: for
     SIGQUIT with no core, since the run has ended its tree and written its record, and a core of the run's own Python is
     nobody's to read."""
@@ -519,6 +530,7 @@ class _Ladder:
         self.interrupts = 0
         # Why the person's answer ended the run, where the body said so (Context.decline).
         self.declined: str | None = None
+        self.done: int | None = None
         # The signal that ended the run at once while its body ran: SIGINT for a second Ctrl-C, or one of OUTSIDE.
         self.cut: int | None = None
         # One of OUTSIDE, whenever it came, and when: what the process dies of once its record is written.
@@ -904,12 +916,16 @@ class _Ladder:
     def _outcome(self) -> tuple[str, int, str, BaseException | None]:
         cancelled = EXITS["cancelled"]
         raised = self._raised()
-        if self.limited:
+        stopped = self.cut is not None or self.ctx.cancelled.is_set()
+        if stopped and self.done is not None and self.dies_of in (None, signal.SIGHUP):
+            return self._returned(self.done)
+        if self.limited and self.done is None:
             return "failed", EXITS["failed"], BY_LIMIT.format(limit=_span(self.limit or 0)), None
         if self.cut == signal.SIGINT:
             return "cancelled", cancelled, BY_CTRL_C_TWICE, None
         if self.cut is not None:
-            return "cancelled", 128 + self.cut, signal.Signals(self.cut).name, None
+            signum = self.dies_of or self.cut
+            return "cancelled", 128 + signum, signal.Signals(signum).name, None
         if self.ctx.cancelled.is_set():
             return "cancelled", cancelled, BY_CTRL_C, None
         task = self.task
@@ -1048,7 +1064,7 @@ class _Ladder:
                         self._end(outcome, status, why)
                     finally:
                         # After the run's last words, which its end said (the summary, NEXT STEPS).
-                        _put_back(found, outcome == "cancelled" or self.interrupts > 0)
+                        _put_back(found, outcome == "cancelled" or self.interrupts > 0 or self.cut is not None)
             finally:
                 # Then the handlers the run found are put back.
                 for signum, handler in previous.items():
@@ -1056,7 +1072,7 @@ class _Ladder:
                     signal.signal(signum, signal.SIG_DFL if handler is None else handler)
                 sys.unraisablehook = unraisable
         if self.dies_of is not None:
-            _die_of(self.dies_of)
+            die_of(self.dies_of)
             return 128 + self.dies_of
         if self.threads.calling() or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.

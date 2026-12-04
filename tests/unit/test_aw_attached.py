@@ -176,7 +176,7 @@ if way.startswith("stopping"):
     # reads empty (CI's unit shard 6, 2026-11-23), and nothing writes it once the process has gone, so no wait of the
     # test's can. For these ways alone the end waits for the mark first, SETTLE seconds at most: a stop the ladder never
     # set leaves the wait to run out, and no mark.
-    end_now, die_of = attached._end_now, attached._die_of
+    end_now, die_of = attached._end_now, attached.die_of
 
     def marked_then_end_now(status, error):
         MARKED.wait(attached.SETTLE)
@@ -186,7 +186,7 @@ if way.startswith("stopping"):
         MARKED.wait(attached.SETTLE)
         die_of(signum)
 
-    attached._end_now, attached._die_of = marked_then_end_now, marked_then_die_of
+    attached._end_now, attached.die_of = marked_then_end_now, marked_then_die_of
 if way == "stopping-close":
     # Whether the run's stop is set as the close begins, written on the run's thread: set there, a call in a thread has
     # the whole close to stop in; set later, it is always cut.
@@ -909,6 +909,11 @@ async def body(ctx):
         await ctx.cancelled.wait()
         (folder / "stopped").write_text("saw the stop")
         return 0
+    if way == "done":
+        ctx.done(0)
+        (folder / "said-done").write_text("the work is done")
+        await ctx.cancelled.wait()
+        return 2
     if way == "stuck":
         # The loop held by the body once it has seen the stop, through the second Ctrl-C's end and for a while after.
         await ctx.cancelled.wait()
@@ -963,11 +968,12 @@ sys.exit(status)
 # terminal echoes and how the run ended, as one line of JSON. A Ctrl-C typed reaches both: this one takes it with a
 # handler that does nothing, never SIG_IGN, which the run would inherit.
 WATCHES = r"""
-import json, signal, subprocess, sys, termios
+import json, select, signal, subprocess, sys, termios
 signal.signal(signal.SIGINT, lambda *_: None)
 run = subprocess.Popen(sys.argv[1:])
 status = run.wait()
 print(json.dumps({"echo": bool(termios.tcgetattr(0)[3] & termios.ECHO), "status": status}), flush=True)
+print(json.dumps({"left typed": bool(select.select([0], [], [], 0)[0])}), flush=True)
 """
 REPORT = re.compile(rb'\{"job": "[0-9a-f]{16}"[^}]*\}')
 # What the run's process says once runs.run has returned: its status, and whether Python's own unraisable hook is back.
@@ -1005,6 +1011,8 @@ INT, TERM, HUP = frozenset({"SIGINT"}), frozenset({"SIGTERM"}), frozenset({"SIGH
 # Every way out of a run but SIGKILL.
 WAYS = {
     "Ctrl-C once": Way("waits", (signal.SIGINT,), 2, "cancelled", 130, "Ctrl-C", 130, INT),
+    "Ctrl-C once the work is done": Way("done", (signal.SIGINT,), 2, "succeeded", 0, "done", 0, INT),
+    "SIGHUP once the work is done": Way("done", (signal.SIGHUP,), 60, "succeeded", 0, "done", -signal.SIGHUP, HUP),
     "Ctrl-C twice": Way("waits", (signal.SIGINT, signal.SIGINT), 60, "cancelled", 130, "Ctrl-C twice", 130, INT),
     "SIGHUP": Way("waits", (signal.SIGHUP,), 60, "cancelled", 129, "SIGHUP", -signal.SIGHUP, HUP),
     # A closed window: the kernel's hangup and the shell's, 8 ms apart, as zsh passes its own on (X37); bash 3.2 sends
@@ -1209,6 +1217,9 @@ def test_every_way_out_of_a_run_but_sigkill_writes_its_exit_record_and_leaves_no
         if given.sent:
             # A body that waits holds all of it until the signals come; one that returns or raises may have ended.
             assert all(not _ended(pid) for pid in _tree(said)), said
+        if given.body == "done":
+            # A signal before the body's ctx.done(0) cancels the run, as it should: send it once the work is done.
+            _until((tmp_path / "said-done").is_file, "the body's ctx.done(0)")
         _send(process, given.sent, tmp_path / "err")
         process.wait(timeout=90)
     assert process.returncode == given.status, (tmp_path / "err").read_text()
@@ -1457,6 +1468,40 @@ def test_a_signal_ignored_on_the_way_in_stays_ignored(home, jobs_dir, tmp_path) 
         process.wait(timeout=60)
     assert process.returncode == 130
     assert _record(jobs_dir, said)["why"] == "Ctrl-C"
+
+
+def test_once_the_work_is_done_only_a_sigterm_or_a_sigquit_changes_what_the_run_ended_as() -> None:
+    """Context.done (a deploy's golden template, §16.4): a Ctrl-C once or twice, a closed window and a detached run's
+    limit end the run as its status says; a SIGTERM or a SIGQUIT is what is recorded, after a Ctrl-C or the limit too. A
+    body that goes on past the grace, cancelled there (install's step 6, §16.3), changes nothing of it. After a SIGHUP
+    neither is taken (_Ladder.signalled): the first signal from outside is the run's."""
+    at_the_grace = types.SimpleNamespace(done=lambda: True, cancelled=lambda: True)
+
+    def ended(
+        cut: int | None,
+        *,
+        status: int | None = 0,
+        stop: bool = True,
+        limited: bool = False,
+        dies_of: int | None = None,
+        task: object = None,
+    ) -> tuple[str, int]:
+        ladder = types.SimpleNamespace(
+            done=status, cut=cut, limited=limited, dies_of=dies_of, limit=60, declined=None, task=task, late_end=None
+        )
+        ladder.ctx = types.SimpleNamespace(cancelled=types.SimpleNamespace(is_set=lambda: stop))
+        ladder._raised = lambda: None
+        ladder._returned = lambda status: attached._Ladder._returned(ladder, status)
+        return attached._Ladder._outcome(ladder)[:2]
+
+    hup, term, leave = signal.SIGHUP, signal.SIGTERM, signal.SIGQUIT
+    assert ended(None) == ended(signal.SIGINT) == ended(None, task=at_the_grace) == ("succeeded", 0)
+    assert ended(hup, dies_of=hup, stop=False) == ended(None, dies_of=hup) == ("succeeded", 0)
+    assert ended(term, limited=True, stop=False) == ended(term, limited=True, dies_of=hup) == ("succeeded", 0)
+    assert ended(None, status=2) == ended(term, status=2, limited=True, stop=False) == ("failed", 2)
+    assert ended(term, dies_of=term, stop=False) == ended(term, limited=True, dies_of=term) == ("cancelled", 143)
+    assert ended(term, limited=True, dies_of=leave) == ended(leave, dies_of=leave, stop=False) == ("cancelled", 131)
+    assert ended(term, status=None, limited=True, dies_of=term) == ("failed", 2)
 
 
 def test_the_grace_is_today_s_stop_grace() -> None:
@@ -1917,7 +1962,9 @@ def test_python_s_report_of_an_end_it_dropped_is_dropped_and_no_other() -> None:
 
 # ---------------------------------------------------------------- at a terminal ----
 
-AT_A_TERMINAL = ("Ctrl-C once", "Ctrl-C twice", "SIGHUP", "SIGTERM", "SIGQUIT", "an error")
+# The last alone has a run recorded done throw away what was typed: a hangup sent to it, its terminal still there.
+LAST = "SIGHUP once the work is done"
+AT_A_TERMINAL = ("Ctrl-C once", "Ctrl-C twice", "SIGHUP", "SIGTERM", "SIGQUIT", "an error", LAST)
 
 
 @pytest.mark.parametrize("way", AT_A_TERMINAL)
@@ -1933,11 +1980,14 @@ def test_at_a_terminal_the_echo_is_back_after_each_end(way, home, jobs_dir, tmp_
             state["said"] = json.loads(found.group(0))
         if state["sent"] == len(given.sent) or (state["sent"] and STOPPING not in output):
             return
+        if given.body == "done" and not state["sent"]:
+            _until((tmp_path / "said-done").is_file, "the body's ctx.done(0)")
         signum = given.sent[state["sent"]]
         state["sent"] += 1
         if signum == signal.SIGINT:
             os.write(master, b"\x03")
         else:
+            os.write(master, b"typed\n")
             os.kill(state["said"]["pid"], signum)
 
     argv = [sys.executable, "-I", "-c", WATCHES, *_argv(tmp_path, jobs_dir, given.body, given.grace, quiet=True)]
@@ -1951,6 +2001,7 @@ def test_at_a_terminal_the_echo_is_back_after_each_end(way, home, jobs_dir, tmp_
     assert rc == 0 and watched is not None, said
     assert (watched.group(1), int(watched.group(2))) == (b"true", given.status), said
     assert state["said"] is not None and _record(jobs_dir, state["said"])["outcome"] == given.outcome, said
+    assert b'{"left typed": false}' in output, said
     assert left == []
 
 

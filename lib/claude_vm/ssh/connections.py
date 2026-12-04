@@ -16,13 +16,13 @@ too long as well; and the route through the host, one shared connection, is refu
 
 Three rules hold every master here. A machine's master is opened only by `ensure`, which starts it with
 `children.MASTER`, the one kind of child that carries no job's marker, in a session of its own: other runs may ride it
-after this one ends, and nothing that ends a run's children by its marker may end it. The hop's master is `route.py`'s:
-`ensure_hop` opens it with the engine's own environment, and so may any connection through the hop whose
-`ProxyCommand` finds none live - a bounded child, a first use, a forward - since that `ProxyCommand` carries
-`ControlMaster=auto`; such a master carries that child's job's marker. No run ever ends a master, the hop's or a
-machine's: it ends by itself, `PERSIST` after its last client, as today's do; two runs never ride one machine's master
-at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent, which would cut another
-run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
+after this one ends, and nothing that ends a run's children by its marker may end it. The hop's master is `route.py`'s,
+opened by `ensure_hop`, and by `aw status` for its probes, with the engine's own environment: a machine's
+`ProxyCommand` carries `ControlMaster=no`, so where it finds none live it makes a connection of its own and never a
+master, which would carry its child's job's marker and a layer-1 child's mark, and be ended with them. No run ever ends
+a master, the hop's or a machine's: it ends by itself, `PERSIST` after its last client, as today's do; two runs never
+ride one machine's master at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent,
+which would cut another run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
 `ensure` never opens a master for a first use: its key is not filed yet, and a master opened then would carry later
 runs with no key checked; a first use is a connection of its own (`ControlPath=none`, the runner's). `first_use` makes
 a machine's Target one where the product's file holds no key for its identity, its scratch file fresh in the run's own
@@ -31,20 +31,20 @@ directory: what a changing verb's first connection to a machine calls, and `stat
 The route is `route.py`'s, called as it stands: `route` settles it by today's rule, `target_for` gives a machine the
 hop's `ProxyCommand` to its own address (`-W <address>:%p`) unless it brings a jump of its own, `held` asks the
 machine's own `ssh` which proxy it would take and refuses any other before anything connects, and `ensure_hop` makes
-sure of the hop's shared connection, the one place the engine opens the hop's master itself (a machine's `ProxyCommand`
-through the hop may open it too, `ControlMaster=auto`, so neither opens one where the route is direct); `forward` makes
-the one forward of its own through the hop to a machine that takes it, which says whether the host forwards there
-(`route.hop_forward`). Those run `route.py`'s `ssh` children in a process group of their own (`process_group=0`), so
-that a terminal's first Ctrl-C, which the run takes as "finish the step", never kills one and has its silence read as an
-answer, with every signal at its default and none blocked, as `children.start` starts a run's child, and off the event
-loop (`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on while one waits; `route`
-settles nothing where its `ssh -G` gave no answer (ended by a signal, out of its time, or exited with an error), and
-refuses the route through the host from a home so long that the hop's socket could not be bound; and every line the
-hop's own `ssh` is run with pins `ForwardX11=no` and `PermitLocalCommand=no` first (`route.hop_settings`' `pinned`), as
-the runner pins them for a machine. Nothing here ever dials a machine where the rule goes through the host. The engine
-settles its route once a run, and gives every machine its Target, through engine/routes.py alone: `target_for` marks
-each with the route it was given (`runner.Target.routed_as`) and what it was decided from (`routed_from`), and the
-runner connects to no machine's Target unmarked, nor to one changed since in what the route decided from.
+sure of the hop's shared connection, the one place the engine opens the hop's master (none where the route is direct);
+`forward` makes the one forward of its own through the hop to a machine that takes it, which says whether the host
+forwards there (`route.hop_forward`). Those run `route.py`'s `ssh` children in a process group of their own
+(`process_group=0`), so that a terminal's first Ctrl-C, which the run takes as "finish the step", never kills one and
+has its silence read as an answer, with every signal at its default and none blocked, as `children.start` starts a run's
+child, and off the event loop (`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on
+while one waits; `route` settles nothing where its `ssh -G` gave no answer (ended by a signal, out of its time, or
+exited with an error), and refuses the route through the host from a home so long that the hop's socket could not be
+bound; and every line the hop's own `ssh` is run with pins `ForwardX11=no` and `PermitLocalCommand=no` first
+(`route.hop_settings`' `pinned`), as the runner pins them for a machine. Nothing here ever dials a machine where the
+rule goes through the host. The engine settles its route once a run, and gives every machine its Target, through
+engine/routes.py alone: `target_for` marks each with the route it was given (`runner.Target.routed_as`) and what it was
+decided from (`routed_from`), and the runner connects to no machine's Target unmarked, nor to one changed since in what
+the route decided from.
 
 Standard library only; asyncio is imported inside the coroutines that start a child.
 """
@@ -347,9 +347,9 @@ class Connections:
         and off the loop: `-O check` first, a dead socket file removed, the open of its master or nothing. Unusable,
         with route.login_said's sentence in the new engine's names, where it cannot be made: the run stops, and nothing
         dials a machine. None where the route is direct: no master is used, and none is made sure of. The one place
-        the engine opens the hop's master itself, only where the route goes through the host, as a ProxyCommand through
-        the hop may. route.py starts the hop's ssh with this process's own environment, which carries no job's marker:
-        a run marks only its children (children.start); while its open runs a run remembers nothing of its tree
+        a run opens the hop's master, only where the route goes through the host: a machine's ProxyCommand opens none
+        (route.hop_argv). route.py starts the hop's ssh with this process's own environment, which carries no job's
+        marker: a run marks only its children (children.start); while its open runs a run remembers nothing of its tree
         (children.opening)."""
         import asyncio
 

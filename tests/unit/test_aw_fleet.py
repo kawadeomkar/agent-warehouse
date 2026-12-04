@@ -209,6 +209,19 @@ def test_a_fleet_wide_read_takes_every_recorded_member_with_its_identity_state_a
     assert {target.owned for target in _requested(change=False).targets} == {None}
 
 
+def test_a_golden_s_build_vm_is_never_a_target_nor_said_and_is_refused_by_name(fake) -> None:
+    """login and destroy find their VMs by this read (card G21): a build VM running beside them is none."""
+    _vm(fake, 9020, "agent-warehouse-build-dddddddddddd")
+    build = {"kind": "build", "uuid": _uuid(fake, 9020), "job": "2026112812000001", "key": "d" * 64}
+    notes = block.render("", {**build, "built": "2026-11-28T12:00:00Z"})
+    _pve(fake.base, "PUT", "nodes/pve/qemu/9020/config", description=notes)
+    for change in (False, True):
+        found = _requested(change=change)
+        assert sorted(_by_name(found)) == ["alpha", "beta", "gamma"] and found.said == (), found.said
+        with pytest.raises(fleet.NotOwned, match="holds a build's record"):
+            _requested("agent-warehouse-build-dddddddddddd", change=change)
+
+
 def test_the_reads_send_nothing_but_gets(fake) -> None:
     engine_grant(fake.base, "/vms", "VM.Audit")
     _requested()

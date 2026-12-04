@@ -2255,6 +2255,38 @@ def test_a_stop_the_route_kept_while_a_clone_waited_for_nextid_sends_nothing(own
     assert locks._ENTERED == {}
 
 
+def test_a_stop_the_route_kept_while_a_clone_was_recorded_sends_nothing(own_job, monkeypatch) -> None:
+    # Review 265's finding 7: the clone recorded, not sent, and its record taken out again. The record's write is the
+    # last wait before the clone is sent (review 270's 6).
+    folder = locks._folder(locks._state_of(own_job))
+    client = _Cloning(folder / NEXTID, folder / TEMPLATE)
+    route = SimpleNamespace(stopped="")
+
+    def cloning(name: str, **fields: object) -> jobs.Record:
+        route.stopped = "the host refused to forward"
+        return recorded(name, **fields)  # type: ignore[arg-type]
+
+    @contextlib.asynccontextmanager
+    async def shield(*_: object) -> AsyncIterator[None]:
+        yield
+
+    recorded = own_job.cloning
+    monkeypatch.setattr(own_job, "cloning", cloning)
+    monkeypatch.setattr(create, "judged_again", lambda host, source: None)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values, host_flag="")
+    source = SimpleNamespace(template_id=9000, node="pve")
+    ctx = SimpleNamespace(
+        job=own_job, emit=lambda *_, **__: None, cancelled=asyncio.Event(), stopping=threading.Event(), shield=shield
+    )
+    mine = block.Claim(own_job.id)
+    making = create.Making(ctx, host, route, create.Plan(), source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
+    with pytest.raises(create.Failed, match="alpha: the host refused to forward"):
+        asyncio.run(making._clone())
+    assert client.sent == {} and own_job.read()["cloning"] == {}
+    assert locks._ENTERED == {}
+
+
 def test_a_short_lock_is_a_lock_file_of_its_own_in_the_locks_folder_named_from_the_target_s_real_path(
     state, tmp_path
 ) -> None:

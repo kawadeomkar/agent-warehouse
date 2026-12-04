@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 
 @dataclass(frozen=True)
@@ -45,9 +46,11 @@ class _Refused(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
+    @override
     def error(self, message: str):  # never exit: the server must answer, and say what is wrong
         raise _Refused(message)
 
+    @override
     def exit(self, status: int = 0, message: str | None = None):
         raise _Refused(message or "")
 
