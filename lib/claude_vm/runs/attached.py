@@ -170,6 +170,7 @@ LIMITED = "aw: the run's limit of {limit} (run_detached_limit) came: it is stopp
 BY_TERMINAL = "terminal"
 
 Body = Callable[["Context"], Awaitable["int | None"]]
+_LENT: dict[object, tuple[int, list[Any] | None]] = {}
 
 
 class Abandoned(KeyboardInterrupt):
@@ -428,6 +429,51 @@ def _put_back(found: tuple[int, list[int | list[bytes | int]]] | None, discard: 
     fd, settings = found
     with contextlib.suppress(OSError, ValueError, termios.error):
         live_region.put_back(fd, termios.TCSAFLUSH if discard else termios.TCSADRAIN, settings, last=True)
+
+
+def hand(tty: int, group: int, settings: list[Any] | None = None) -> None:
+    """group made tty's foreground, and settings put back where given, SIGTTOU blocked in this thread meanwhile so that
+    a process in the background may do both; a group gone already is let be."""
+    import termios
+
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+    try:
+        with contextlib.suppress(OSError):
+            os.tcsetpgrp(tty, group)
+        if settings is not None:
+            with contextlib.suppress(termios.error):
+                termios.tcsetattr(tty, termios.TCSANOW, settings)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
+@contextlib.contextmanager
+def lent(tty: int) -> Iterator[None]:
+    """tty's to hand to a child inside (hand: fleet/vaultkey.py's key command), its foreground and settings as found
+    given back to this process after: by the lender, lent till it has, or by the run's end where it ends first
+    (_taken_back), so that an ended child's group is never left with the terminal (§16.8)."""
+    import termios
+
+    try:
+        settings: list[Any] | None = termios.tcgetattr(tty)
+    except termios.error:
+        settings = None
+    lending = object()
+    _LENT[lending] = (tty, settings)
+    try:
+        yield
+    finally:
+        try:
+            hand(tty, os.getpgrp(), settings)
+        finally:
+            _LENT.pop(lending, None)
+
+
+def _taken_back() -> None:
+    """Each terminal lent and not yet given back (lent), given back to this process as found: at the run's end, on the
+    main thread, before its settings are put back (_put_back)."""
+    for tty, settings in list(_LENT.values()):
+        hand(tty, os.getpgrp(), settings)
 
 
 def _flush() -> None:
@@ -1064,6 +1110,7 @@ class _Ladder:
                         self._end(outcome, status, why)
                     finally:
                         # After the run's last words, which its end said (the summary, NEXT STEPS).
+                        _taken_back()
                         _put_back(found, outcome == "cancelled" or self.interrupts > 0 or self.cut is not None)
             finally:
                 # Then the handlers the run found are put back.

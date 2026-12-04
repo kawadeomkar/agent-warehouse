@@ -42,7 +42,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..checks import proxmox_name, proxmox_names, proxmox_names_refused
-from ..fleet import hosts, mark, opened, overrides, paths
+from ..fleet import hosts, mark, opened, overrides, paths, sealed
 from ..hosts import model
 from ..pve import privileges
 from ..pve import template as judging
@@ -55,6 +55,7 @@ from . import access, routes, template
 if TYPE_CHECKING:
     from ..pve.client import Proxmox
     from ..runs.job import Job
+    from ..secret import Secret
 
 __all__ = ["NOTE", "OK", "PROBLEM", "STATES", "UNCHECKED", "Check", "Checked", "check", "run"]
 
@@ -759,21 +760,24 @@ async def check(
     job: Job,
     write: bool,
     staged: Mapping[str, object] | None = None,
+    key: Secret | None = None,
 ) -> tuple[Checked, str]:
     """The checks against the host called host ("" for the one a run reaches with none named), opened from the
     fleet's files as every workflow opens it, lenient as settings and vault are, since the node is the checks' to
     settle; and the host's flag a line names. staged, for a further host (card E10): the settings it sets for itself
     that its init gave and has not written, read by the checks as set (the host opened with them, as values of the
-    run) and written with what the checks settle once every check has passed (run's). A host that cannot be opened is
-    one `--` line: nothing is checked."""
+    run) and written with what the checks settle once every check has passed (run's). key: the vault's, as init's run
+    opened it, so that a key's command is not run again. A host that cannot be opened is one `--` line: nothing is
+    checked."""
     layout = hosts.Layout(home, environ)
     try:
         reached = hosts.reach(layout, model.Request(host=host, lenient=True))
         name = reached.host.name
         own_layers = overrides.read(home, name, environ=environ).host
         values = None if staged is None else overrides.resolve(home, name, dict(staged), environ=environ)
-        opened_host = opened.connect(home, reached, values, environ=environ)
-    except (hosts.Refused, opened.Refused, overrides.Refused, paths.Refused) as error:
+        vault = None if key is None else sealed.read(home, key) or {}
+        opened_host = opened.connect(home, reached, values, environ=environ, vault=vault)
+    except (hosts.Refused, opened.Refused, overrides.Refused, paths.Refused, sealed.Refused) as error:
         flag = host
         return Checked((Check(UNCHECKED, f"nothing is checked on the Proxmox host: {_error(error)}"),)), flag
     with opened_host:
