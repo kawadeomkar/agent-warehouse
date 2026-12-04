@@ -662,14 +662,15 @@ runpy.run_path(program, run_name="__main__")
 """
 
 
-# tools/aw run with fleet/record.py's KNOWN the numbers given first, as JSON, a newer program's: the words after them
-# are tools/aw's path and its own, which it is run with, as itself, once KNOWN is patched in, as OWN_SHM patches SHM.
+# tools/aw run with fleet/record.py's KNOWN the numbers given first, as JSON, a newer program's, and vault_verb.SHM the
+# folder given next, the kit's shm: the words after them are tools/aw's path and its own, which it is run with, as
+# itself, once both are patched in, as OWN_SHM patches SHM.
 KNOWING = r"""
 import json, runpy, sys
 from pathlib import Path
 from types import MappingProxyType
 
-known, program = json.loads(sys.argv[1]), sys.argv[2]
+known, shm, program = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
 lib = str(Path(program).resolve().parents[1] / "lib")
 sys.path.insert(0, lib)
 from claude_vm import plugin
@@ -678,7 +679,10 @@ plugin.own(lib)
 from claude_vm.fleet import record
 
 record.KNOWN = MappingProxyType(known)
-sys.argv = sys.argv[2:]
+from claude_vm.fleet import vault_verb
+
+vault_verb.SHM = shm
+sys.argv = sys.argv[3:]
 runpy.run_path(program, run_name="__main__")
 """
 
@@ -687,9 +691,11 @@ def run_aw_knowing(
     known: Mapping[str, int], *words: str, home: Path, timeout: float = 60
 ) -> subprocess.CompletedProcess[str]:
     """Run tools/aw with words from home as run_aw does, as a program whose record.KNOWN is known (KNOWING): a newer
-    program's numbers, for the raise of a fleet's record on its first run (tests/unit/test_aw_record_held.py)."""
-    argv = [sys.executable, "-I", "-c", KNOWING, json.dumps(dict(known)), *_argv(words, AW, home)[2:]]
-    return _run(words, home=home, stdin=subprocess.DEVNULL, env=None, cwd=None, program=AW, timeout=timeout, argv=argv)
+    program's numbers, for the raise of a fleet's record on its first run (tests/unit/test_aw_record_held.py). Its
+    SHM and TMPDIR are the kit's own (shm, temporary), as a run of aw vault's is."""
+    argv = [sys.executable, "-I", "-c", KNOWING, json.dumps(dict(known)), str(shm(home)), *_argv(words, AW, home)[2:]]
+    env = {"TMPDIR": str(temporary(home))}
+    return _run(words, home=home, stdin=subprocess.DEVNULL, env=env, cwd=None, program=AW, timeout=timeout, argv=argv)
 
 
 def _vault_s_own(

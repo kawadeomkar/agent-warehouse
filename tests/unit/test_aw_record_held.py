@@ -12,6 +12,11 @@ raised to the
 program's numbers: once in this process, the older program then refused, and once through tools/aw as a newer program
 (aw_kit's `run_aw_knowing`). `help`, `--version`, a refused run and a computer with no record raise nothing, and the
 refusal says the way out of the program that runs: a checkout's pull, the installed program's install, else the release.
+
+The test's fleet keeps a vault an older program wrote, in format 1, so every raise here meets one: X48b's second run
+found the raise locking the newer program out of it (F1). The raise converts nothing (D26): the newer program lists
+the vault, and its first write of it puts it at the record's number; a vault above its record is refused in the vault's
+own sentence, with the way out (§16.9).
 """
 
 from __future__ import annotations
@@ -20,15 +25,18 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from types import MappingProxyType
 
+import pyrage
 import pytest
 from aw_kit import run_aw, run_aw_knowing
 from harness import REPO
+from pyrage import x25519
 
 from claude_vm.cli import install, main
-from claude_vm.fleet import host_verb, hosts, overrides, paths, record
+from claude_vm.fleet import host_verb, hosts, overrides, paths, record, sealed, vaultkey
 from claude_vm.fleet.record import FleetRecord
 from claude_vm.schema.words import EXITS
 
@@ -36,6 +44,9 @@ FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 HOST_FIELDS = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
 AW = str(REPO / "tools" / "aw")
 JOB = "0123456789abcdef"
+# Made-up secrets, one in the older program's vault and one the newer program puts.
+API_KEY = "made-up-api-key-0000"
+GITHUB = "made-up-github-token-0000"
 # One verb of each road a store is read or written by, and a changing verb: each refused before its handler.
 REFUSED = (
     ("settings", "vm_cores", "--json"),
@@ -54,17 +65,27 @@ def _known(number: int, **stores: int) -> MappingProxyType:
 
 
 def _fleet(stores: dict[str, int]) -> paths.Home:
-    """The test's fleet, as a fleet keeps it: fleet.json numbering stores, a setting, a job and the fleet's lock."""
+    """The test's fleet, as a fleet keeps it: fleet.json numbering stores, the vault an older program wrote (format 1,
+    whatever fleet.json says) with its key, a setting, a job and the fleet's lock."""
     where = paths.home(REPO)
     folder = paths.fleet_dir(where)
     folder.mkdir(parents=True)
     record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    recipient = x25519.Identity.from_str(vaultkey.make_key(paths.key_file(where)).reveal()).to_public()
+    document = json.dumps({"format": 1, "secrets": {"anthropic_api_key": API_KEY}}).encode()
+    sealed.path(where).write_bytes(pyrage.encrypt(document, [recipient], armored=True))
     (folder / "settings.yml").write_text("vm_cores: 7\n")
     (paths.jobs_dir(where) / JOB).mkdir(parents=True)
     (paths.jobs_dir(where) / JOB / "job.json").write_text(json.dumps({"verb": "deploy"}))
     paths.locks_dir(where).mkdir(parents=True)
     (paths.locks_dir(where) / "fleet").write_text(json.dumps({"job": JOB}) + "\n")
     return where
+
+
+def _plaintext(where: paths.Home) -> dict:
+    """The vault's plaintext, opened here in memory with pyrage alone."""
+    identity = x25519.Identity.from_str(paths.key_file(where).read_text().strip())
+    return json.loads(pyrage.decrypt(sealed.path(where).read_bytes(), [identity]))
 
 
 def _sums(root: Path) -> dict[str, tuple[int, str]]:
@@ -174,6 +195,39 @@ def test_a_newer_program_s_first_run_raises_the_record_and_the_older_is_then_ref
         " newer one"
     )
     assert _aw(capsys, "logs") == (EXITS["refused"], [said])
+
+
+def test_a_newer_program_s_first_run_over_an_older_vault_lists_it_and_its_first_write_puts_it_at_the_record_s_number(
+    monkeypatch, capsys, home, tmp_path
+) -> None:
+    """D26, from X48b's second run (F1): the raise converts nothing, so the vault keeps its own number below the
+    record's; the newer program reads it, a write lifts it, and the older is refused by the record. A vault above its
+    record is refused in the vault's own sentence, with the way out of the program that runs."""
+    _neither(monkeypatch, tmp_path)
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
+    older = record.KNOWN
+    where = _fleet(dict(older))
+    monkeypatch.setattr(record, "KNOWN", _known(2))
+    status = main.main([AW, "vault", "--list"])
+    listed = dict(line.split(None, 1) for line in capsys.readouterr().out.splitlines())
+    assert (status, listed["anthropic_api_key"], listed["github_token"]) == (EXITS["done"], "set", "not set")
+    assert record.read(where) == FleetRecord(1, FLEET, _known(2))
+    assert _plaintext(where)["format"] == 1
+    given = tmp_path / "token"
+    given.write_text(GITHUB + "\n")
+    given.chmod(0o600)
+    assert _aw(capsys, "vault", "github_token", "--file", str(given)) == (EXITS["done"], [])
+    assert _plaintext(where) == {"format": 2, "secrets": {"anthropic_api_key": API_KEY, "github_token": GITHUB}}
+    monkeypatch.setattr(record, "KNOWN", older)
+    assert _aw(capsys, "vault", "--list") == (EXITS["refused"], [record.refuse_newer(record.read(where), older)])
+    # fleet.json put back at the older numbers by hand, the vault left at 2: above its record.
+    record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": dict(older)}))
+    said = (
+        f"error: {sealed.path(where)} holds the vault in format 2, where fleet.json numbers it 1 at most, so nothing is"
+        " read or written: run the release of agent-warehouse that wrote it, or a newer one"
+    )
+    assert _aw(capsys, "vault", "--list") == (EXITS["refused"], [said])
 
 
 def test_help_version_install_a_refused_run_and_a_computer_with_no_record_raise_nothing(
@@ -313,8 +367,10 @@ def test_tools_aw_refuses_an_older_program_and_leaves_every_file_of_the_fleet(ho
     assert _sums(where.root) == before
 
 
-def test_tools_aw_as_a_newer_program_raises_the_record_on_a_read(home) -> None:
+def test_tools_aw_as_a_newer_program_raises_the_record_on_a_read_and_lists_the_older_vault(home) -> None:
     where = _fleet(dict(record.KNOWN))
-    result = run_aw_knowing(_known(2), "settings", "vm_cores", "--json", home=home)
+    result = run_aw_knowing(_known(2), "vault", "--list", home=home)
     assert result.returncode == EXITS["done"], result.stderr
+    assert dict(line.split(None, 1) for line in result.stdout.splitlines())["anthropic_api_key"] == "set"
     assert record.read(where) == FleetRecord(1, FLEET, _known(2))
+    assert _plaintext(where)["format"] == 1

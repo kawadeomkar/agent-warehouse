@@ -41,7 +41,7 @@
   "lib/claude_vm/fleet/paths.py": 23,
   "lib/claude_vm/fleet/record.py": 9,
   "lib/claude_vm/fleet/registry.py": 67,
-  "lib/claude_vm/fleet/sealed.py": 7,
+  "lib/claude_vm/fleet/sealed.py": 6,
   "lib/claude_vm/fleet/secrets.py": 12,
   "lib/claude_vm/fleet/settings_verb.py": 31,
   "lib/claude_vm/fleet/vaultkey.py": 11,

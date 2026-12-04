@@ -348,7 +348,9 @@ where no store is above, it raises a lower record to this program's numbers, `ra
 lower store and `FORMAT` over the file's own, read again under `fleet.json`'s short lock, a store a later release adds
 kept. So a newer program's first run against a fleet, a read among them, raises its record, and from then every older
 form is refused for the whole fleet in one sentence: no store is ever raised by its writer alone, and a fleet an older
-release made is held from the newer's first run. A raise that cannot be written (a fleet's folder, or the state folder's
+release made is held from the newer's first run. The raise converts nothing: the record's number is the most a store
+may be in, and a newer program reads every older format, so a vault an older release wrote keeps its own number,
+below the record's, and is read as it is until its next write puts it at the record's (the vault, below). A raise that cannot be written (a fleet's folder, or the state folder's
 `locks/`, this user cannot write) refuses the verb, a read among them, in one sentence naming `fleet.json`, why, and the
 folder that failed, or else the release that wrote the record; it never goes on without the raise, since what it wrote
 would sit under the older numbers, which an older program reads as its own. A run already under way when a newer program
@@ -411,12 +413,15 @@ reads one back); a name outside the list is refused, by its name only where it h
 a value. Each value is held to its row's kind (`KINDS`): a token's secret a UUID as Proxmox prints one, a password one
 line with no control character, a vendor's token one word, and Tailscale's auth key as today's `init` holds one, never
 an API token. `fleet.json`'s number for the vault is the one
-`record.refuse_newer` reads, before anything is decrypted, and the vault's own `format` must equal it: a vault whose
-number differs is refused by name. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
+`record.refuse_newer` reads, before anything is decrypted, and the most the vault may be in: the vault's own `format`
+at or below it is read, as after a newer program raised the record over a vault an older one wrote, and one above it
+is refused by name (`Newer`), with the way out of the program that runs (`record.way_out`, above), so the vault's file
+is never above its record. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
 map, only while the vault still holds `expect`, the map its caller read, compared under the lock, so a caller that read
 before another's put is refused (`Changed`) and the put kept, as the overrides' writer is; `put` and `remove` change one
 entry of the map they read under the lock. Each holds `fleet.json`'s short lock, the one its writer holds, across reading `fleet.json`, opening the vault with the key and replacing it through `files.write`, and
-writes it at `fleet.json`'s number, so the two numbers are read and written under one lock; a key that no longer opens
+writes it at `fleet.json`'s number, so the two numbers are read and written under one lock and the first write after
+a raise lifts the file to the record's number; a key that no longer opens
 the vault reads nothing and writes nothing, two writers lose neither change, and a writer killed part way leaves the old
 file, and its scratch file beside it, `.vault.age.<random>.tmp`, which the next write takes out under the lock
 (`files.sweep`), since it is a whole vault sealed to the key of its day. `reseal(where, key, new_key, then=...)` opens

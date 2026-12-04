@@ -19,13 +19,15 @@ scan, with every public half a case makes looked for in its files and its output
 The key is the caller's to find (fleet/vaultkey.py) and is handed in as a `Secret` that holds an age identity
 (`AGE-SECRET-KEY-1...`): this module never looks for one, keeps one or says one.
 
-**One number for the vault's format.** `fleet.json` numbers the vault (record.py's `stores["vault"]`), and that is the
-number `record.refuse_newer` reads: a vault newer than this program reads is refused by name before anything is
-decrypted. The vault's own `format` must equal it, and a vault whose number differs is refused by name. A write holds
-the lock record.write holds for `fleet.json`, `fleet.json`'s short lock, across reading `fleet.json`, opening
-the vault there and replacing it, so the two numbers are read and written under one lock; it writes the vault at
-`fleet.json`'s number, which is this program's (`FORMAT`, the vault's in record.py's `KNOWN`) from the record's first
-write, so at format 1 no write of the vault changes `fleet.json`. A vault is always beside its fleet's record: with no
+**The record's number is the most the vault may be in.** `fleet.json` numbers the vault (record.py's
+`stores["vault"]`), and that is the number `record.refuse_newer` reads against what this program reads (record.py's
+`KNOWN`): a vault newer than this program reads is refused by name before anything is decrypted. The vault's own
+`format` may sit at or below it and is read, since a newer program reads every older format: a newer program's first
+run raises the record over a vault an older one wrote and converts nothing (record.py's `raised`). One above it is
+refused by name, with the way out of the program that runs (record.py's `way_out`). A write holds the lock record.write
+holds for `fleet.json`, `fleet.json`'s short lock, across reading `fleet.json`, opening the vault there and replacing
+it, and writes the vault at `fleet.json`'s number: the first write after a raise lifts the file to the record's
+number, and no write of the vault changes `fleet.json`. A vault is always beside its fleet's record: with no
 `fleet.json` there is no vault to read, make or write.
 
 **A write needs the key that opens what is there.** `create(where, key)` writes an empty map where there is no vault
@@ -59,8 +61,6 @@ from claude_vm.text import plain_text
 
 # The vault's file, in the fleet's folder, which a person copies to a second computer.
 FILE = "vault.age"
-# The vault's format that this program reads and writes: one number with fleet.json's for the vault.
-FORMAT = record.KNOWN["vault"]
 # The most of vault.age that is read, and that a write makes: a vault is a few kilobytes.
 MOST = 1 << 20
 # How an armored age file begins.
@@ -118,7 +118,8 @@ class Unreadable(Refused):
 
 
 class Newer(Unreadable):
-    """The vault, or its fleet's record, is in a format newer than this program reads."""
+    """The vault, or its fleet's record, is in a format newer than this program reads, or the vault in one above the
+    record's."""
 
 
 class NotOpened(Unreadable):
@@ -189,14 +190,15 @@ def _number(where: paths.Home) -> int:
             f"error: {_said(record.path(where))} is not there: a vault is kept beside its fleet's record, so there is"
             " no vault to read or write"
         )
-    refusal = record.refuse_newer(found, {"vault": FORMAT})
+    refusal = record.refuse_newer(found, {"vault": record.KNOWN["vault"]})
     if refusal is not None:
         raise Newer(refusal)
     return found.stores["vault"]
 
 
 def _contents(found: Path, text: bytes, number: int) -> dict[str, Secret]:
-    """The vault's plaintext as its map, held to format number and the closed list; Unreadable where it is not."""
+    """The vault's plaintext as its map, in a format at or below number, fleet.json's, and held to the closed list;
+    Newer where its format is above number, Unreadable where it is no vault's."""
     said = _said(found)
     try:
         data = json.loads(text.decode("utf-8"))
@@ -207,14 +209,14 @@ def _contents(found: Path, text: bytes, number: int) -> dict[str, Secret]:
     given = data.get("format")
     if not isinstance(given, int) or isinstance(given, bool) or given < 1:
         raise Unreadable(f"error: {said} opens, and what it holds is no vault's: it has no format number")
-    if given != number:
-        raise Unreadable(
-            f"error: {said} holds the vault in format {given}, where {record.FILE} numbers it {number}: the two are"
-            " one number, so nothing is read or written"
+    if given > number:
+        raise Newer(
+            f"error: {said} holds the vault in format {given}, where {record.FILE} numbers it {number} at most, so"
+            f" nothing is read or written: {record.way_out('it')}"
         )
     if set(data) != {"format", "secrets"} or not isinstance(data["secrets"], dict):
         raise Unreadable(
-            f"error: {said} opens, and what it holds is no vault of format {number}: it is the format number and the"
+            f"error: {said} opens, and what it holds is no vault of format {given}: it is the format number and the"
             " map of secrets, and nothing else"
         )
     found_map = {}
