@@ -140,7 +140,7 @@ KEY_PLACE = (
     " program's config folder), so {name} is not written: name a file outside it"
 )
 VAULT_SHUT = "the vault cannot be opened, so the value cannot be held against the secrets it holds: nothing was written"
-HISTORY = ". The value given was not used or printed, but your shell's history keeps it"
+HISTORY = "The value given was not used or printed, but your shell's history keeps it"
 ALREADY = "{file} sets it already: nothing was written"
 AT_DEFAULT = "{file} does not set {name}, so it is at its default already: nothing was written"
 WHOLE = "the file is written whole, so no comment in it is kept"
@@ -317,7 +317,7 @@ class Read:
         found["section"] = "Secrets"
         found["secret"] = None if self.opened is None else ("set" if self._held(each) else "not set")
         found["changed"] = found["secret"] == "set"
-        flag = self.host if each.scope == "host" and self.host and self.many else ""
+        flag = _host_flag(self.host, self.many, "vault", each.scope)
         found["change"] = printer.line("vault", {"name": each.name}, refused=False, host_flag=flag)
         return found
 
@@ -371,7 +371,9 @@ class Read:
             return {"may": True, "why": None, "file": self.where[row.home], "values": rule}
         if row is None:
             return {"may": False, "why": _why_not(self, name, why, where), "file": None, "values": None}
-        refused = said(AGENT_REFUSED, {"name": name, "set": Line("settings", {"name": name, "value": PLACEHOLDER})})
+        flag = _host_flag(self.host, self.many, row.home, row.scope)
+        line = Line("settings", {"name": name, "value": PLACEHOLDER}, host_flag=flag)
+        refused = said(AGENT_REFUSED, {"name": name, "set": line})
         return {"may": False, "why": refused, "file": None, "values": None}
 
     def one(self, name: str) -> dict[str, Any] | None:
@@ -689,18 +691,25 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
     return row, "", ""
 
 
-def _why_not(read: Read, name: str, why: str, where: str) -> str:
-    """A refusal of settable's, with where the setting changes instead."""
+def _why_not(read: Read, name: str, why: str, where: str, typed: str = "") -> str:
+    """A refusal of settable's, with where the setting changes instead, then typed where that is the vault or a file."""
     if where == VAULT:
         listed = secrets.row(name) or secrets.row(name.removeprefix(passthrough.VAULT_NAME))
-        vault = Line("vault", {"name": listed.name}) if listed is not None else Line("vault")
-        return said("{why}: change it with {vault}", {"why": why, "vault": vault})
+        vault = Line("vault")
+        if listed is not None:
+            flag = _host_flag(read.host, read.many, "vault", listed.scope)
+            vault = Line("vault", {"name": listed.name}, host_flag=flag)
+        filled = {"why": why, "vault": vault, "typed": typed}
+        if typed:
+            return said("{why}: change it with {vault}. {typed}", filled)
+        return said("{why}: change it with {vault}", filled)
     if where == HOST_YML:
         layout = hosts.Layout(read.home, read.environ)
         file = _relative(read.home, layout.hosts_dir / (read.host or "<name>") / hosts.HOST_FILE)
         return f"{why}: change it in {file}"
     if where == FILE:
-        return f"{why}: change it in {read.where[overrides.FLEET]}"
+        changed = f"{why}: change it in {read.where[overrides.FLEET]}"
+        return f"{changed}. {typed}" if typed else changed
     return why
 
 
@@ -868,8 +877,7 @@ def write(run: Any, *, name: str, value: str, host: str | None = None, json: boo
         read, layers = _start(host)
         row, why, where = settable(name)
         if row is None:
-            history = HISTORY if where in (VAULT, FILE) else ""
-            raise _Refused(_why_not(read, name, why, where) + history)
+            raise _Refused(_why_not(read, name, why, where, HISTORY))
         file, digest = _file(read, layers, row)
         try:
             typed = _typed(read, row, value, _Hunt(read).held(row))
