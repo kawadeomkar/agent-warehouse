@@ -732,7 +732,7 @@ async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, 
     strict = route.checked(first)
     try:
         for part in (_steps, _scrub):
-            master = await route.ensure(strict)
+            master = await route.ensure(strict, f"{BAKING}s")
             if master is None or not master.ok:
                 raise Failed(UNSHARED if master is None else f"the build VM could not be reached: {master.said}")
             rides = route.riding(strict)
