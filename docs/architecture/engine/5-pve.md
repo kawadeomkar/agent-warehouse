@@ -156,7 +156,8 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `write_config` of one `Owned` among them; `edit_config(vm,
   edit)` reads, holds what it read to the `Owned`'s SMBIOS UUID (`Changed` where another VM holds the VMID now), applies
   `edit` to it, writes with that read's digest, and on a mismatch reads and applies again, `EDITS` (three) times at
-  most, then raises. `changes` holds only the keys the table's rows for the
+  most, then raises, saying another run may be changing the VM (a provision and a configure add their line to run
+  again). `changes` holds only the keys the table's rows for the
   write cover (`privileges.keys`), each under the row of the privilege Proxmox checks it with (qemu-server's
   `check_vm_modify_config_perm`): a key outside them, a network card's or `startup` above all, is refused before
   anything is sent, and needs its row first. Tags are a list, sent comma-joined, and read back through `proxmox.proxmox_tags`, which takes

@@ -456,9 +456,12 @@ its own repositories, whether it joined the tailnet, whether it was made with a 
 run made it, each JSON row's `made_by_agent`; an unapplied change is shown "not known" while the record keeps no digest
 to compare, and the template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
-none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
-has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw
-logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only where the token holds
+none): its SSH sections are one line, naming the run that files its key, or, where its record says a key was filed
+before, the line to bring from the known-hosts file of the computer that made it. Where the pool's mark refuses this
+computer's changes (`fleet/mark.py`'s `refusal`, every changing run's rule), that is a problem line too. A job a VM's
+record names that this computer has no record of is said as another computer's run, and one of this computer's that was
+lost as lost, each with its `aw logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only
+where the token holds
 `VM.Config.Disk` on it, which the grant on `/vms` does not give: so each VM outside the pool's configuration is read,
 after every read of the fleet's and only where the storage or capacity section is asked for, and only each disk's
 storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,

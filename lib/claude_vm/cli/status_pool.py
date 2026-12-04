@@ -30,9 +30,10 @@ each of this module's through the printer (schema/printer.py), a whole line or a
 member not this fleet's; a VM whose record names another computer's run, a run from <computer> since <time> (card
 G22), or a job alone this computer has no record of, which a run on another computer left; a job of this computer's
 that ended without its outcome (lost); a VM this computer has filed no host key for, whose SSH sections are not read,
-since status takes none, and which the first run that reaches it from here files; the node's other VMs not read under
-proxmox_audit_scope: pool. A storage's figure of its disks says what it counts where it
-counts less than every VM's.
+since status takes none, and which the first run that reaches it from here files, or, where its record says one was
+filed before, the line that computer's file holds; the pool's mark where it refuses this computer's changes
+(fleet/mark.py's one rule); the node's other VMs not read under proxmox_audit_scope: pool. A storage's figure of its
+disks says what it counts where it counts less than every VM's.
 
 **The other VMs' disks.** Under proxmox_audit_scope: node a storage lists a VM's disk only where the token holds
 VM.Config.Disk on it, which the grant on /vms (VM.Audit) does not give: so of each VM outside the pool its configuration
@@ -41,9 +42,10 @@ for, and of it only each disk's storage and size are kept, made an entry of that
 counts the storage's figure as it does today. The figure is then a floor: an unused disk names no size, and a volume no
 configuration names (a deleted VM's, a snapshot's state) is never seen. Under pool they are not read at all.
 
-It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the transport's
-error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and today's text.py: none of claude_vm.engine,
-today's status, pydantic, Ansible or the MCP SDK (card G15's boundary, tests/unit/test_aw_cli_imports.py).
+It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the fleet's
+mark and record, the transport's error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and today's
+text.py: none of claude_vm.engine, today's status, pydantic, Ansible or the MCP SDK (card G15's boundary,
+tests/unit/test_aw_cli_imports.py).
 """
 
 from __future__ import annotations
@@ -56,6 +58,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from claude_vm.fleet import mark
+from claude_vm.fleet.record import FleetRecord
 from claude_vm.pve import answers, ownership, template
 from claude_vm.pve import client as pve
 from claude_vm.pve import record as block
@@ -151,6 +155,7 @@ class Pool:
 
     def __init__(self, given: Mapping[str, Any]) -> None:
         self.client: pve.Proxmox = given["client"]
+        self.ours: FleetRecord | None = given["fleet"]
         self.pool = str(given["pool"])
         self.scope = str(given["scope"])
         self.base: template.Base = given["base"]
@@ -208,6 +213,9 @@ class Pool:
                 ),
             )
             return None
+        refused = mark.refusal(str(pool.get("comment") or ""), self.ours) if self.ours else None
+        if refused:
+            self.said.append(_item("problem", "proxmox", _plain(refused.removeprefix("error: "), 400)))
         members = {
             key: one
             for one in pool["members"]
@@ -366,6 +374,10 @@ class Pool:
         """Whether the VM joined the tailnet before: its record's joined names tailscale."""
         return "tailscale" in tuple(self._fields(entry).get("joined") or ())
 
+    def _keyed(self, name: str) -> bool:
+        """Whether the record of the VM called name says its host key was filed, on any computer."""
+        return any(one.entry.get("name") == name and one.fields.get("keyed") for one in self.read.values())
+
     def unkeyed(self, run: Any, name: str, how: Mapping[str, Any], key_alias: str) -> tuple[str, str]:
         """Why the VM's SSH sections are not read, and the way on, where this computer has filed no host key for it:
         status takes none, so it is not dialled."""
@@ -376,6 +388,12 @@ class Pool:
             filed = False
         if filed:
             return "", ""
+        if self._keyed(name):
+            return (
+                "no host key of it is filed here, though its record says one was filed before: no run from here takes"
+                " one",
+                f"add to {known} here the line that begins {key_alias} in that file of the computer that made it",
+            )
         # The way on is the printer's whole line, since a sentence around it would be cut where a report's fields are.
         files = printer.line("deploy", {"names": [name], "only": "provision"}, refused=False, host_flag=self.host_flag)
         return (

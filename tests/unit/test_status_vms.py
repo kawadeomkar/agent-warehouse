@@ -230,6 +230,29 @@ def test_every_program_the_probe_runs_is_in_its_fixed_list_of_reads() -> None:
     assert '"-s"' in source and "Debug::NoLocking=1" in source
 
 
+def test_npm_s_claude_code_is_read_by_its_files_where_the_probe_is_asked_for_it(tmp_path, monkeypatch) -> None:
+    # aw status alone asks for it; today's reads the native launcher, whatever the method.
+    monkeypatch.setattr(M, "_unit", lambda name: {})
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    asked = {"unit": "claude-remote-control", "npm": True}
+    launcher, home = tmp_path / "home" / ".local" / "bin" / "claude", str(tmp_path / "home")
+    launcher.parent.mkdir(parents=True)
+    launcher.symlink_to("../share/claude/versions/2.1.310")
+    read = M.claude(asked, home)
+    assert (read["installed"], read["target"]) == (False, "")
+    package = tmp_path / "lib" / "node_modules" / "@anthropic-ai" / "claude-code"
+    (package / "bin").mkdir(parents=True)
+    (package / "package.json").write_text('{"version": "2.1.400"}')
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "claude").symlink_to(package / "bin" / "claude.exe")
+    read = M.claude(asked, home)
+    assert (read["installed"], read["target"]) == (True, "2.1.400")
+    (package / "package.json").write_text("[")
+    read = M.claude(asked, home)
+    assert (read["installed"], read["target"]) == (True, "")
+    assert M.claude({"unit": "claude-remote-control"}, home)["target"].endswith("2.1.310")
+
+
 def test_the_probe_opens_every_file_to_read() -> None:
     source = PROBE.read_text()
     for node in _calls(source, "open"):

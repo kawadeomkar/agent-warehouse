@@ -234,7 +234,7 @@ def write(client: Proxmox, vm: Owned, change: Callable[[Record | None], Record |
     """Apply change to the record in the notes of vm, an Owned, and write it there under the digest of the read it was
     made from: the record the notes then hold. change is given the record read (None where there is none) and gives the
     record to write, or None, or the same, for no change: it may be applied again, after another writer's change was
-    read, up to the client's EDITS times, after which the last DigestMismatch is raised. Nothing is sent where the
+    read, up to the client's EDITS times, after which DigestMismatch is raised. Nothing is sent where the
     notes, as Proxmox will give them back, would be what they are. TypeError where vm is no Owned; Unreadable, before
     anything is sent, where the notes hold a block this engine cannot read, and Copy where they hold another VM's
     record, before change is applied; ValueError where change gives a record that names a UUID other than the VM's own,

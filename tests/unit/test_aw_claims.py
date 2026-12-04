@@ -51,7 +51,7 @@ LINE = f"{JOB} from laptop.local (computer 0a1b2c3d4e5f6071), pid 4242, since 20
 # ---------------------------------------------------------------- the line's form ----
 
 
-def test_a_job_line_is_read_back_as_it_was_written_and_a_job_alone_is_one() -> None:
+def test_a_job_line_is_read_back_as_it_was_written_and_a_job_alone_is_one(monkeypatch) -> None:
     held = block.claim(LINE)
     assert held == block.Claim(JOB, "laptop.local", "0a1b2c3d4e5f6071", 4242, "2026-11-29T10:00:00Z")
     assert held.line() == LINE and held.said() == "a run from laptop.local since 2026-11-29T10:00:00Z"
@@ -60,6 +60,9 @@ def test_a_job_line_is_read_back_as_it_was_written_and_a_job_alone_is_one() -> N
     fields = {"kind": "vm", "uuid": "5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3", "stage": "finished", "job": LINE}
     rendered = block.render("mine", fields)
     assert block.parse(rendered)["job"] == LINE
+    # Two computers of one name: "a run from laptop.local" would read as this one's (card G47).
+    monkeypatch.setattr(block.socket, "gethostname", lambda: "laptop.local")
+    assert held.said() == "a run from another computer named laptop.local since 2026-11-29T10:00:00Z"
 
 
 @pytest.mark.parametrize(

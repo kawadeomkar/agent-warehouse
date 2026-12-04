@@ -58,7 +58,7 @@ OTHER = {
         "a value of the system layer's variables, in the wrapped form Ansible's JSON decoder reads",
     ),
     ("guest/states.py", "settings"): (
-        {"asked", "claude"},
+        {"asked"},
         "the probe's input, the machine's settings in status's shape",
     ),
 }

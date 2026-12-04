@@ -33,7 +33,7 @@ The installer script is never used: it verifies no signature.
 --depth=0 --json` is read for `@anthropic-ai/claude-code`; where it is absent it is installed with `npm install -g`,
 given the version only where `claude_code_version` is an exact one, so that stable and latest install once and an exact
 version moves it, as today's `state: present` does; and what npm then lists is held to what was asked (guest/npm.py
-reads the list, as guest/states.py does for status). A version is held
+reads the list). A version is held
 to stable, latest or a release's pattern before anything runs: npm installs any spec given as a version - another
 package, a repository, a tarball's address - as root.
 

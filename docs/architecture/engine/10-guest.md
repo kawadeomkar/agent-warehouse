@@ -640,15 +640,16 @@ under `~/.local/share/claude/versions/` and to the same digest, the launcher rem
 removed, whatever happened. The installer script is never used. Under `npm`, as root:
 `npm --version` must answer, `npm ls -g --depth=0 --json` is read, and `@anthropic-ai/claude-code` is installed with
 `npm install -g` where it is absent, with its version only where an exact one is wanted, so a channel installs once and
-an exact version moves it, and what npm lists after is held to it (`guest/npm.py` reads the list; `guest/states.py`
-reads it too, as the account, for a machine whose method is npm, since the probe reads the native launcher alone). The difference names the release installed and the
-one wanted. `tests/unit/test_aw_claude_install.py` carries `test_signed_downloads.py`'s cases against the step, on F30's
-stand-in machines and the fake download server over TLS with keys of the test's own: each method installing once, a
-second run applying nothing, an exact version moving it, a manifest that does not verify, of another release or past
+an exact version moves it, and what npm lists after is held to it (`guest/npm.py` reads the list). Status runs no npm on
+a machine: the probe, asked for npm's (`npm` in its `claude` ask), reads the package's files behind the `claude` on its
+PATH. The difference names the release installed and the one wanted. `tests/unit/test_aw_claude_install.py` carries
+`test_signed_downloads.py`'s cases against the step, on F30's stand-in machines and the fake download server over TLS
+with keys of the test's own: each method installing once, a second run applying nothing, an exact version moving it, a
+manifest that does not verify, of another release or past
 its cap, a binary not the manifest's never run (on this computer, and on the machine where the download changes between
 the two calls), a launcher that resolves elsewhere refused and removed on every run, a launcher the step did not verify
 installed over, the download gone whatever happened, `stable` never npm's version, npm not answering and a sudo that wants a password each a named failure, the
-version `guest.states` reads after it by each method, the steps' runner, and a scan of the step's source: no channel's name in an
+version `guest.states` reads after it, the steps' runner, and a scan of the step's source: no channel's name in an
 `install` argument and no URL of the installer script.
 
 **Claude Code's settings and Remote Control.** Two steps follow it, today's `settings.yml`, `main.yml` and

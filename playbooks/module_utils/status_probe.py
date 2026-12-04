@@ -44,6 +44,8 @@ SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/sna
 # One entry of the system read's editors, with what each field holds unless given: the core's ProcessMatch
 # (lib/claude_vm/editors/model.py), field for field, since this runs where the core cannot be imported.
 EDITOR = {"argv0_contains": "", "argv0_name_prefix": "", "argv1": "", "argv_has": ()}
+# Claude Code's package where npm installs one, as the path its bin resolves to holds it.
+NPM_PACKAGE = "/node_modules/@anthropic-ai/claude-code/"
 # systemd's properties of Remote Control's two units that the report reads.
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 # Every program this runs, the whole of its arguments but what names one thing to read: reads, every one. Git's are
@@ -330,16 +332,34 @@ def _unit(name):
     return {key: value for key, _, value in lines if key in UNIT_KEYS and value}
 
 
+def npm_claude():
+    """The version of the npm package a claude on the PATH is the bin of, None where none is: by its files, npm
+    never run."""
+    for folder in os.get_exec_path():
+        root, package, _ = os.path.realpath(os.path.join(folder, "claude")).partition(NPM_PACKAGE)
+        if package:
+            try:
+                return str(json.loads(_file(f"{root}{package}package.json") or "").get("version") or "")
+            except (AttributeError, ValueError):
+                return ""
+    return None
+
+
 def claude(asked, home):
-    """What Claude Code is on this VM: where the installer's link points, read and never followed into, whether a login
-    is stored, and Remote Control's two units."""
+    """What Claude Code is on this VM: where the installer's link points, read and never followed into, or, asked for
+    npm's, the version of its package; whether a login is stored, and Remote Control's two units."""
     binary = os.path.join(home, ".local/bin/claude")
-    try:
-        target = os.readlink(binary)
-    except OSError:
-        target = ""
+    if asked.get("npm"):
+        version = npm_claude()
+        installed, target = version is not None, version or ""
+    else:
+        installed = _exists(binary)
+        try:
+            target = os.readlink(binary)
+        except OSError:
+            target = ""
     return {
-        "installed": _exists(binary),
+        "installed": installed,
         "target": target,
         "login": _exists(os.path.join(home, ".claude/.credentials.json")),
         "service": _unit(f"{asked['unit']}.service"),
