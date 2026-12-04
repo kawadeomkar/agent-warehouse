@@ -100,7 +100,7 @@ program() {
   word "$(started_as)"
 }
 
-# A virtualenv of your own, told with no Python started, where it is certain to be what pick's questions answer: the
+# A virtualenv of your own, told with no Python started, where its files say what pick's questions would answer: the
 # python3 the shell finds in the checkout's folder, or PYTHON, is an absolute path to a link to a program, no script, a
 # pyvenv.cfg is where Python itself looks for one and names a base Python's folder that is there, and no variable is set
 # that moves where Python finds itself. Anything else is asked (§16.3).
