@@ -6,15 +6,12 @@ Standard library, fleet/, the locks and the printer at import; the editor, the g
 
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 import shutil
-import signal
 import stat
 import sys
-import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -296,7 +293,7 @@ def put(name: str, host: str | None, file: str | None) -> int:
         value = _from_file(file)
     else:
         assert fd is not None
-        with _quit_as_ctrl_c():
+        with editor.quit_as_ctrl_c():
             value = _typed(fd, ASK.format(secret=_said(each, owner)))
     if not value:
         remove = Line("vault", {"name": each.name, "remove": True}, host_flag=host or "")
@@ -491,24 +488,6 @@ def _edited_once(text: str, words: Sequence[str]) -> str:
                 release()
 
 
-def _quitting(_number: int, _frame: object) -> None:
-    raise KeyboardInterrupt
-
-
-@contextlib.contextmanager
-def _quit_as_ctrl_c() -> Iterator[None]:
-    """SIGQUIT, a Ctrl-\\, raised as a KeyboardInterrupt for the block, as a Ctrl-C is, the handler found put back at
-    its end; in the main thread alone."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-    previous = signal.signal(signal.SIGQUIT, _quitting)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGQUIT, signal.SIG_DFL if previous is None else previous)
-
-
 def _applied(current: Mapping[str, Secret], found: Sequence[tuple[str, Secret | None]]) -> dict[str, Secret]:
     """current with each change of found made: a value put, or None taken out."""
     written = dict(current)
@@ -552,7 +531,7 @@ def edit(host: str | None) -> int:
                 current, refusals, question = reread, [MEANWHILE], AGAIN_MEANWHILE
         for each in refusals:
             print(f"error: {each}", file=sys.stderr)
-        with _quit_as_ctrl_c():
+        with editor.quit_as_ctrl_c():
             _write(question)
             answer = typed.read(sys.stdin)
         if not answer or answer.strip().lower() in ("n", "no"):
