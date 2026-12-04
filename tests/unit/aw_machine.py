@@ -37,7 +37,10 @@
   where the line gives no -F), which dials nothing and reads nothing of the developer's - after the seconds a file
   slow-G beside it holds, or ended by a signal where a file killed-G is there, as a person's Match exec may make it; it
   never runs this computer's ssh otherwise, never reads or writes this computer's own ~/.ssh, and refuses a command that
-  names a sudo by its path, which on a lane would be this computer's own and run as root on the runner.
+  names a sudo by its path, which on a lane would be this computer's own and run as root on the runner. One
+  line alone is taken: aw status's probe, word for word as status/reach.py sends it, run by the machine's own sudo as
+  the account, in the test's own Python (STATUS_PROBE), which points what the probe reads at the machine's directory
+  and answers for apt itself, so that nothing of this computer's is read.
 - `hop(root)` makes a stand-in Proxmox host the hop to the machines (engine/routes.py), in the modes `hop_modes()` sets:
   its -O check and -O stop are answered from a file at the socket's path (live, or stale for a socket nothing listens
   at), its master's open writes that file or is refused as a login, and a forward through it (-W) meets the host
@@ -93,8 +96,10 @@ from test_status_work import _commit, _git
 from test_tailscale import DPKG_QUERY
 
 from claude_vm import proxmox
+from claude_vm.cli import status_inputs
 from claude_vm.fleet import paths
 from claude_vm.ssh import runner
+from claude_vm.status import reach
 
 # RFC 5737's documentation ranges, the only addresses a stand-in machine is given: none is a real network's. The
 # machines take 203.0.113.0/24's in order, apart from the fake's own guests, which report 192.0.2.0/24's.
@@ -190,6 +195,31 @@ if status < 0:
     signal.signal(-status, signal.SIG_DFL)
     os.kill(os.getpid(), -status)
 sys.exit(status)
+"""
+
+# aw status's probe on a machine: the script on its standard input run as reach.BOOTSTRAP runs it, what it is asked
+# pointed at the machine's directory, argv[1], as today's _vms points tools/status's, and apt's simulation, which would
+# be this computer's, answered with nothing to install.
+STATUS_PROBE = r"""
+import json, os, sys
+
+machine, mark, text = sys.argv[1], sys.argv[2], sys.stdin.read()
+program, asking = text[text.index(mark):].rsplit("_last.main(json.loads(", 1)
+asked = json.loads(json.loads(asking.strip().removesuffix("))")))
+system = os.path.join(machine, "system")
+if "system" in asked:
+    asked["system"]["root"] = system
+if "tailscale" in asked:
+    each = asked["tailscale"]
+    each["foreign"] = [os.path.join(system, path.lstrip("/")) for path in each["foreign"]]
+    for key in ("marker", "joined"):
+        each[key] = os.path.join(machine, "home", "markers", os.path.basename(each[key]))
+names = {}
+exec(program, names)
+probe = names["_last"]
+probe.apt_key = lambda: "a stand-in's"
+probe.upgrades = lambda timeout: {"upgrades": 0, "security": 0}
+probe.main(asked)
 """
 
 SUDO = r"""
@@ -522,6 +552,21 @@ def command_run(line, env, given):
         os._exit(127)
 
 
+def probed(line):
+    """line, or where it is aw status's probe, word for word, the machine's own running of it: its sudo, as the
+    account, whose home the probe reads as the user's, and the stand-in of the probe's Python."""
+    try:
+        words = shlex.split(line)
+    except ValueError:
+        return line
+    rest = words[: -len(PROBE)]
+    if words[-len(PROBE):] != PROBE or rest not in SUDOS:
+        return line
+    sudo = [os.path.join(machine["directory"], "bin", "sudo"), *rest[1:], "-u", machine["account"]] if rest else []
+    python = [sys.executable, "-I", "-B", os.path.join(HERE, "status-probe.py"), machine["directory"], MARK]
+    return shlex.join([*sudo, *python])
+
+
 def detached(line, env, given, status):
     """In this ssh's child: a keeper of the command forked out of this ssh's tree, as sshd's own process is on the
     machine. The child makes a session of its own and ends at once, so the keeper is the system's (init's); the keeper
@@ -812,7 +857,7 @@ if "N" in flags:
 if not command:
     log(calls, "refused: no command")
     said("stand-in ssh: no command given: a stand-in machine runs a command, never a shell", 255)
-line = " ".join(command)
+line = probed(" ".join(command))
 # A check that the line names no sudo by its path as a word - one whose last part starts with sudo (sudo-rs, sudo.ws),
 # but the machine's own, which its PATH finds - and no command -p, which takes the system's default PATH: it catches a
 # caller naming /usr/bin/sudo, as today's plays do, and not a shell that builds the path.
@@ -1164,7 +1209,14 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
         }
     (folder / "machines.json").write_text(json.dumps(table))
     # This computer's own ssh, by its path, for -G alone, which reads the test's own configuration and dials nothing.
-    (folder / "ssh.py").write_text(f"REAL = {shutil.which('ssh', path=os.defpath)!r}\n" + SSH)
+    own = {
+        "REAL": shutil.which("ssh", path=os.defpath),
+        "MARK": reach.MARK,
+        "PROBE": [status_inputs.PYTHON, "-I", "-B", "-c", reach.BOOTSTRAP],
+        "SUDOS": [[], [status_inputs.BECOME_EXE, "-n", "-H"], [status_inputs.BECOME_EXE, "-S", "-p", "", "-H"]],
+    }
+    (folder / "ssh.py").write_text("".join(f"{name} = {value!r}\n" for name, value in own.items()) + SSH)
+    (folder / "status-probe.py").write_text(STATUS_PROBE)
     harness._executable(folder / "ssh", f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "ssh.py"}" "$@"\n')
     return folder
 
