@@ -1189,45 +1189,48 @@ def test_a_forward_whose_login_never_finished_is_said_as_the_login_s_never_the_v
 
 # The hop's login fails only after a while, as a real ssh's does: a refused key takes a round trip or two, a host that
 # drops packets its ConnectTimeout. The stand-in is put behind a wrapper that waits before an open.
+@pytest.mark.parametrize("pinned", [True, False])
+def test_a_hop_whose_key_is_not_filed_is_said_by_the_address_in_aw_status_and_as_before_in_just_status(
+    monkeypatch, pinned
+):
+    """Card B19's G (experiment 67): aw status's hop is the pinned one. Neither files a key (policy yes)."""
+    from types import SimpleNamespace
+
+    from claude_vm import route
+    from claude_vm.status import engine
+
+    hop = route.hop_settings(user="root", host=HOP_ADDRESS, name="pve", pinned=pinned)
+    said = f"No ED25519 host key is known for {HOP_ADDRESS} and you have requested strict checking."
+    asked = []
+
+    def held(hop, policy, **_):
+        asked.append(policy)
+        return {"ok": False, "opened": False, "said": f"{said}\nHost key verification failed."}
+
+    monkeypatch.setattr(route, "hop_held", held)
+    run = SimpleNamespace(route={"hop": hop, "label": hop["label"]}, settings={})
+    assert engine.Run._hop_login(run) is False and asked == ["yes"]
+    line = f"ssh root@{HOP_ADDRESS} by hand"
+    if pinned:
+        assert run.settings == {
+            "hop_said": f"no SSH host key is filed under {HOP_ADDRESS}, where ssh looks for the VMs' hop's, pve"
+            f" (root@{HOP_ADDRESS})",
+            "hop_hint": f"{line} files it, once you have checked its fingerprint, as does any run that configures:"
+            " status files none",
+        }
+    else:
+        assert run.settings == {
+            "hop_said": f"ssh could not log in to pve (root@{HOP_ADDRESS}), the VMs' hop: Host key verification"
+            " failed.",
+            "hop_hint": f"{line}, or any run that configures, takes the host's key: status takes none",
+        }
+
+
 SLOW_OPEN = """#!/bin/sh
 here=$(dirname "$0")
 case " $* " in *" -N "*) sleep {delay} ;; esac
 exec "$here/ssh.stand-in" "$@"
 """
-
-
-UNFILED_OPEN = """#!/bin/sh
-here=$(dirname "$0")
-echo "$*" >> "$here/opens"
-case " $* " in *" -N "*)
-    echo "No ED25519 host key is known for {address} and you have requested strict checking." >&2
-    echo "Host key verification failed." >&2; exit 255 ;; esac
-exec "$here/ssh.stand-in" "$@"
-"""
-
-
-def test_a_hop_whose_key_is_not_filed_under_the_address_ssh_dials_says_that_address_and_files_none(
-    tmp_path, fleet, through
-):
-    """Card B19's G (experiment 67): the hop's key filed under another name than the one ssh dials is said with that
-    address and the line that files it, never "Host key verification failed" alone; status still asks for the key
-    filed (StrictHostKeyChecking=yes) and files none."""
-    hop, named = through
-    (hop / "ssh").rename(hop / "ssh.stand-in")
-    (hop / "ssh").write_text(UNFILED_OPEN.format(address=HOP_ADDRESS))
-    (hop / "ssh").chmod(0o755)
-    report, model = _status_run(tmp_path, fleet, *named, settings=ROUTED)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    (line,) = [it for it in _proxmox_items(model) if "the VMs' hop" in it["text"]]
-    assert line["text"].startswith(
-        f"no SSH host key of pve (root@{HOP_ADDRESS}), the VMs' hop, is filed under {HOP_ADDRESS}, the address ssh"
-        " dials"
-    ), line
-    assert line["command"] == (
-        f"ssh root@{HOP_ADDRESS} by hand files it, once you have checked its fingerprint: status files none"
-    ), line
-    opens = (hop / "opens").read_text().splitlines()
-    assert opens and all("StrictHostKeyChecking=yes" in each for each in opens), opens
 
 
 @pytest.mark.parametrize("delay", [0, 2])
