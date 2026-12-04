@@ -32,6 +32,7 @@ import yaml
 from fleet_fixture import HOST, Template, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, fake_fleet
 from pki import proxmox_pki
+from test_aw_transport import _Tunnel
 
 from claude_vm import route
 from claude_vm.cli import status_inputs
@@ -457,6 +458,26 @@ def test_a_vm_ssh_option_the_runner_refuses_is_refused_as_for_every_other_verb(m
         status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
     assert said in refused.value.sentence
     assert "unit-test" not in refused.value.sentence
+
+
+def test_the_run_s_environment_chooses_the_client_s_proxy_and_one_it_does_not_take_is_refused(made) -> None:
+    """network_proxy: environment, as every verb's client: a CONNECT proxy carries the reads, the token inside the
+    tunnel; a proxy of a scheme the transport does not take is status's Refused, in one sentence, never a traceback."""
+    where = paths.home(REPO)
+    environ = {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
+    tunnel = _Tunnel()
+    try:
+        config = status_inputs.load(where, None, status_inputs.Opts(), environ={**environ, "HTTPS_PROXY": tunnel.url})
+        with config["pool"]["client"] as client:
+            client.version()
+        assert [asked.split(b" ")[0] for asked in tunnel.asked] == [b"CONNECT"]
+        assert made.secret.encode() not in tunnel.carried
+    finally:
+        tunnel.close()
+    environ["HTTPS_PROXY"] = "socks5://127.0.0.1:9"
+    with pytest.raises(status_inputs.Refused) as refused:
+        status_inputs.load(where, None, status_inputs.Opts(), environ=environ)
+    assert "API cannot be reached as its files say" in refused.value.sentence and "socks5" in refused.value.sentence
 
 
 def test_a_host_the_vault_holds_no_token_for_is_refused_with_how_to_put_it(made) -> None:

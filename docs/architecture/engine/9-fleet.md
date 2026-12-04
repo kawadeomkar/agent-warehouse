@@ -594,8 +594,8 @@ it holds, and one client (`pve/client.py`) pinned as the host keeps its anchor (
 proxy `network_proxy` gives; it sends nothing, and its `Host`, a context manager, closes the client. Beside them a
 `Host` keeps what the route to its machines is settled from (`engine/routes.py`, 16.4): the fleet's home, `host.yml`
 as it was read (`fields`: its address, `ssh_user`, `ssh_port` and `jump`) and every setting's value for the run
-(`values`, read-only). `client_for` makes another host's client the same way, for a run that asks the fleet's other
-hosts. Where a host's files say no client that can be made - its address, its anchor or fingerprint, a file of
+(`values`, read-only). `client_for` makes a host's client the same way: `status`'s, and another host's for a run that
+asks the fleet's other hosts. Where a host's files say no client that can be made - its address, its anchor or fingerprint, a file of
 certificates `tls_ca_file` names that is not there, cannot be read or holds none (`vendors/trust.py`'s `Unusable`), its
 proxy - it is `Refused`, one sentence, never a traceback, and asking another host says it and goes on. A `Host`'s repr
 holds neither the environment its settings were read from nor the hosts' layout that keeps it, nor the run's values (a

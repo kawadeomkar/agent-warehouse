@@ -232,7 +232,23 @@ def ways(name: str, host: str) -> dict[str, str]:
         "proxmox_privileges": said(
             "{init} at a terminal, with root SSH to the host, offers to add what the token's role lacks", of_host
         ),
-        "proxmox_misnamed": said("give the host, in {file}, a name or address its certificate holds", of_host),
+        "proxmox_misnamed": said(
+            "give the host, in {file}, a name or address its certificate holds - on a tailnet, the node's own name,"
+            " which MagicDNS resolves there - or have {init} keep the node's own certificate as the host's anchor,"
+            " which is held to its fingerprint and not to a name",
+            of_host,
+        ),
+        "proxmox_expired": said(
+            "renew it on the Proxmox host; where this computer keeps the host's own certificate, {init} then reads the"
+            " new one and asks before it keeps it in the old one's place",
+            of_host,
+        ),
+        "proxmox_clock": said(
+            "if this computer's clock is behind, set it right; if not, the host's clock was ahead when the certificate"
+            " was made: renew it there, and where this computer keeps the host's own certificate, {init} then reads"
+            " the new one",
+            of_host,
+        ),
         "proxmox_certificate": said(
             "if Proxmox renewed it, or the host was reinstalled, {init} reads the host's own and asks before it trusts"
             " one in its place; if not, something else may answer at that address",
