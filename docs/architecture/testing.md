@@ -53,13 +53,16 @@ registers.
 CI's `engine` job runs them on macOS too, and where macOS does otherwise than Linux the test says so by name. A socket
 bound and never listening is refused at once on Linux and dropped in silence on macOS, so the transport's test of a port
 nothing answers expects there what the transport says of a silent one, no connection within its limit, and tries a port
-bound and closed beside it, which both refuse. A test macOS fails for a cause not yet known is marked an expected
-failure there alone, its reason naming the card that finds the cause, and strict where it failed in every run, so that
-a pass fails the mark. On Python 3.14 the kit's `STOP_UNSEEN` marks, strictly, the stopped-asking test's two rows of a
-child the run started itself, stopped by SIGTTIN or SIGTTOU, which the watch did not say there, and its `STOP_GONE`,
-not strictly, the children's test of a stopped child, which failed once; and the test of a run at a pseudo-terminal
-that reaches the dispatch expects a failure on macOS in one outcome alone, not strictly, the run ended with its status
-and its terminal gave none of what it wrote.
+bound and closed beside it there alone, which both refuse; a listener whose accept queue is full is silent on Linux too.
+A test macOS fails for a cause not yet known is marked an expected failure there alone, its reason naming the card that
+finds the cause, strict where it failed in every run, so that a pass fails the mark, and narrowed with `raises=` to a
+subclass of `AssertionError` the test raises where it sees that failure, so that any other fails it; one macOS fails
+for a cause found and not yet fixed is marked the same way, its reason naming the card that fixes it. The harness's
+reader of a pseudo-terminal (`harness._at_a_pseudo_terminal`) keeps its side of the terminal open, as a person's shell
+keeps theirs, until the run has ended and what the terminal holds is read: on macOS a terminal's last close throws away
+what its reader has not taken yet, where Linux keeps it for the reader, so a reader behind at the run's end once got
+none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds both: the reader behind at the end, and the last
+close on each system.
 
 `just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `docs/` and
 `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
@@ -401,8 +404,10 @@ pytest over `tests/unit/`, file by file:
   weekly run and a manual run ([§12](ci.md)). Every Molecule scenario names the one image pinned by digest, the shared configuration none, and the canary runs that image's repository at `:latest`. The
   `engine` job runs `just test engine` on the other jobs' Ubuntu and on a macOS runner named by its version,
   never `macos-latest`, each on `requires-python`'s floor and the setup action's default Python, held whole: no
-  key but its name, the gate, runner, 30 minutes, matrix and four steps (the third pulls the guest helper's floor
-  on Linux), so no other `if:` skips it and no `env:` narrows it; and above the jobs, the workflow's own `env:`
+  key but its name, the gate, runner, limit, matrix and four steps (the third pulls the guest helper's floor
+  on Linux), so no other `if:` skips it and no `env:` narrows it; its limit is its row's system's, 60 minutes on
+  macOS, where the job took 35 to 37 minutes in CI at commit 33c37b2d, and 40 on Ubuntu, where it took about
+  22, never one number for both; and above the jobs, the workflow's own `env:`
   holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every pull request.
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - two, three and six
   shards that between them run every test exactly once, and the tests that share a fixture's run in one; every

@@ -20,7 +20,6 @@ from __future__ import annotations
 import ast
 import contextlib
 import errno
-import fcntl
 import json
 import os
 import re
@@ -41,6 +40,7 @@ from test_aw_layout import _imported, _package
 
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs
+from claude_vm.runs import locks
 from claude_vm.schema import patterns
 from claude_vm.secret import MARK, Secret
 from claude_vm.text import plain_text
@@ -300,7 +300,9 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
     )
     try:
         record = json.loads(job.record.read_text())
-        assert list(record) == [name for name in jobs.FIELDS if name not in ("outcome", "exit", "ended", "why")]
+        assert list(record) == [
+            name for name in jobs.FIELDS if name not in ("unlogged", "outcome", "exit", "ended", "why")
+        ]
         assert record == {
             "id": job.id,
             "verb": "deploy",
@@ -484,24 +486,26 @@ def test_the_pid_in_the_record_never_decides_a_state(jobs_dir, home) -> None:
     assert jobs.state(living) == "succeeded" and living.read()["pid"] == gone.pid
 
 
-def test_a_probe_of_a_run_s_own_lock_reads_running_and_keeps_the_lock(made, monkeypatch) -> None:
-    # The run's own job is read from the descriptor it holds, a shortcut that saves a probe and no rule: a second
-    # descriptor of the lock file, in the same process, is refused the lock, and its close does not let the run's lock
-    # go, since a flock belongs to its open file description (experiment 40 measured it on Linux, on NFSv3 and NFSv4.2
-    # as on a local disk; here, the lane's disk).
-    second = os.open(made.lock, os.O_RDONLY)
-    try:
-        with pytest.raises(BlockingIOError):
-            fcntl.flock(second, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    finally:
-        os.close(second)
-    assert not _free(made.lock)
-    # Without the shortcut, state probes the run's own lock: running, and the lock still held after the probe's close.
-    held = made._held_here()
-    monkeypatch.delitem(jobs._HELD, jobs._key(made.folder))
-    assert jobs.state(made) == "running" and jobs.state(jobs.find(made.folder.parent, made.id)) == "running"
+def test_a_run_s_own_job_is_read_from_the_lock_it_holds_and_its_lock_file_never_opened_again(made, monkeypatch) -> None:
+    # The run's own job is read from the descriptor it holds, never by a probe of its lock: on macOS's NFS a second
+    # descriptor of the lock file is granted the lock, and its close lets the run's lock go (experiment 40's macOS half,
+    # X40a: c19, c06). So no question of the process's own job opens the file, whatever handle asks it.
+    opened: list[str] = []
+    open_ = os.open
+
+    def counting(path, *given, **named):
+        if os.path.realpath(os.fspath(path)) == os.path.realpath(made.lock):
+            opened.append(os.fspath(path))
+        return open_(path, *given, **named)
+
+    monkeypatch.setattr(os, "open", counting)
+    found = jobs.find(made.folder.parent, made.id)
+    assert found is not None
+    assert jobs.lock_held(made) and jobs.lock_held(found)
+    assert jobs.state(made) == "running" and jobs.state(found) == "running"
+    assert [job.id for job in jobs.listed(made.folder.parent)] == [made.id]
     monkeypatch.undo()
-    assert made._held_here() == held and not _free(made.lock)
+    assert opened == [] and not _free(made.lock)
 
 
 def test_only_the_run_that_made_a_job_emits_listens_or_drops(jobs_dir, home) -> None:
@@ -861,21 +865,15 @@ def test_drop_removes_the_record_then_closes_the_lock_then_the_folder(jobs_dir, 
     assert made._held_here() is None
 
 
-def test_a_drop_unlinks_the_record_while_it_holds_the_folder_s_lock(made, monkeypatch) -> None:
-    # The lock every writer takes (store.locked, on the folder) is held across the unlink, not only asked before it: a
+def test_a_drop_unlinks_the_record_while_it_holds_the_record_s_short_lock(made, monkeypatch) -> None:
+    # The lock every writer takes (the record's short lock) is held across the unlink, not only asked before it: a
     # writer that read the record between the two would land a job.json again in a folder being removed.
     unlink, at_unlink = Path.unlink, []
+    short = locks._short_path(made.folder.parent.parent, made.record)
 
     def unlinking(path: Path, *given, **named) -> None:
         if path == made.record:
-            folder = os.open(made.folder, os.O_RDONLY)
-            try:
-                fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                at_unlink.append("free")
-            except BlockingIOError:
-                at_unlink.append("held")
-            finally:
-                os.close(folder)
+            at_unlink.append("held" if not _free(short) and locks._holding(short) else "free")
         unlink(path, *given, **named)
 
     monkeypatch.setattr(Path, "unlink", unlinking)
@@ -889,7 +887,7 @@ def test_a_drop_waits_for_a_writer_that_holds_the_record_and_leaves_no_job_json(
     # is left. Unlocked, the drop would take the folder from under the writer.
     found = jobs.find(jobs_dir, made.id)
     has_read, drop_waits = threading.Event(), threading.Event()
-    load, flock = jobs.Job._load, fcntl.flock
+    load, short = jobs.Job._load, locks.short
 
     def read_and_hold(job: jobs.Job) -> dict:
         record = load(job)
@@ -898,13 +896,13 @@ def test_a_drop_waits_for_a_writer_that_holds_the_record_and_leaves_no_job_json(
             assert drop_waits.wait(30), "the drop never asked the record's lock"
         return record
 
-    def flock_seen(descriptor: int, operation: int) -> None:
-        if threading.current_thread().name == "dropper" and operation == fcntl.LOCK_EX:
+    def short_asked(state: Path, target: Path) -> contextlib.AbstractContextManager[None]:
+        if threading.current_thread().name == "dropper":
             drop_waits.set()
-        flock(descriptor, operation)
+        return short(state, target)
 
     monkeypatch.setattr(jobs.Job, "_load", read_and_hold)
-    monkeypatch.setattr(fcntl, "flock", flock_seen)
+    monkeypatch.setattr(locks, "short", short_asked)
     writer, wrote = _in_a_thread("writer", lambda: found.update(stop={"by": "cancel", "at": 1.0}))
     assert has_read.wait(30), "the writer never read the record"
     dropper, dropped = _in_a_thread("dropper", lambda: jobs.drop(made))
@@ -1010,15 +1008,15 @@ def test_a_job_is_dropped_once(made) -> None:
     )
 
 
-def test_a_drop_that_could_not_take_the_folder_s_lock_says_only_what_is_left(made, monkeypatch) -> None:
-    # The folder's lock refused (a descriptor limit): the record is not unlinked under it, but the folder's removal
-    # takes it, so nothing of the job is left, and the drop says nothing.
+def test_a_drop_that_could_not_take_the_record_s_short_lock_says_only_what_is_left(made, monkeypatch) -> None:
+    # The record's short lock refused (a descriptor limit): the record is not unlinked under it, but the folder's
+    # removal takes it, so nothing of the job is left, and the drop says nothing.
     @contextlib.contextmanager
-    def refused(_: Path) -> Iterator[None]:
+    def refused(_: Path, __: Path) -> Iterator[None]:
         raise OSError(errno.EMFILE, "Too many open files")
         yield
 
-    monkeypatch.setattr(jobs.store, "locked", refused)
+    monkeypatch.setattr(locks, "short", refused)
     assert jobs.drop(made) is None and not made.folder.exists() and made._held_here() is None
 
 

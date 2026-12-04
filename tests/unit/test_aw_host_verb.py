@@ -14,7 +14,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import shlex
 from collections.abc import Iterator
 
@@ -175,8 +174,7 @@ def _a_run(where: paths.Home) -> Iterator[jobs.Job]:
         locks.take(made, "machines", [("lab", "alpha")], "machine")
         yield made
     finally:
-        for _, held, _ in locks._TAKEN.pop(jobs._key(made.folder), []):
-            os.close(held)
+        locks._let_go(jobs._key(made.folder))
         if made._held_here() is not None:
             jobs.drop(made)
 

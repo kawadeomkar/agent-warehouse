@@ -39,10 +39,35 @@ path, plain or quoted, or `~/`; anything else YAML would read as more than a str
 would read as a pointer that the line does not say: the value on a line after the key, and a flow mapping that names
 it. `pointer_in` reads that line from a file's text, for `overrides.py`'s reader of `client.yml`, which is held to it.
 
+**No link is a way to another home.** A `fleet_home` line is the one way from a checkout to another fleet, a setting
+the checkout's folder records. So a place of a checkout's `.aw` that is, or goes through, a link is refused (`_apart`)
+where it reaches the installed program's home, state folder or data folder or lies within one, by `inside` (the file
+system's identity, never a path's text), or where any hop of its links passes another checkout's `.aw`. The places are
+the `.aw` itself, the four names `OWN` gives at its top, the fleet's `hosts/` and each host's folder, and the names of
+`BENEATH_STATE`. Each link's text is read in its turn, from the real folder it is in, as the kernel reads it, and as
+many links are followed as Linux follows, 40: a walk cut there is refused, never ended unsaid. A hop is a checkout's
+`.aw` by its identity, or by its name where it is not there yet, its parent a checkout of agent-warehouse (one that
+holds `lib/claude_vm/`, as every tree of the project does, today's 2.x among them), so the `.aw` of another project is
+none; a checkout that cannot be told, for an error of the look, is taken for one. A sparse checkout without `lib/` is
+not told. Where `.aw` is no link, a place whose real path stays within it reaches no other home, though `.aw` itself
+lies in an installed folder. The check comes before any `client.yml` is read, and so before any verb reads a fleet's
+file or makes a job or a lock; on the variable's road too, where `AGENT_WAREHOUSE_HOME` names a checkout's `.aw`, as
+`aw mcp` registers it for every run of the agents' server, and on the pointer's, where `fleet_home` names one. A `.aw`
+linked to the installed home would otherwise read its fleet, open its vault with its key and put a run's job and lock
+in its state folder, with no word. The one sentence names the link and what it reaches, and the way out: take it out,
+and write `fleet_home` in the checkout's `.aw/client.yml`, naming that home where it is one, quoted where its path
+would not be read back whole. A `.aw` that is a link to a folder of no home is that checkout's own, as a folder there
+is; and a place that is no link and goes through none is never refused, so where the installed program's home is a
+link to a checkout's real `.aw`, the two programs drive one fleet, its state folder and key the installed program's,
+as below. Below the places, the readers follow no link: `fleet.json` is opened never through one (`record.read`), as
+the settings, a host's `host.yml` and the key are, a job's folder that is a link is refused by `jobs.find` and passed
+over by `jobs.listed`, and a `vault.age` linked from another fleet opens with no key but that fleet's.
+
 **The state and the key go with the home.** Whichever way the installed program's home is reached, by the variable or
 by a pointer, and however its path is spelled, its state folder and its key file are the installed program's own: a
 home is told to be that one by the file system's identity of both, never by their text (`inside`: each made a real
-path, every link read, then the deepest part of the one that exists found among the other's parts by
+path as the kernel reads it, every link read and a `..` after a link its target's parent, never `..` taken out as text
+first, then the deepest part of the one that exists found among the other's parts by
 `os.path.samefile`, and the names below it, not made yet, compared as text), so a `~/.config` that is a link into a
 dotfiles folder changes nothing, and neither does a home spelled in another case on a disk that ignores case, as
 macOS's does by default. Two programs that drive one fleet share its jobs and its locks and
@@ -51,8 +76,12 @@ and may publish, nor in the state folder, which can be made again and which a cl
 at the top of `.aw/`, and for the installed program in the data folder, never in the config folder that people keep
 in a public repository. Any other home keeps its key at its top, `<home>/vault-key`: a person who names a home
 chooses where its key lives. A home inside the installed program's state folder is refused, naming
-`AGENT_WAREHOUSE_HOME` (or the `fleet_home` that named it), since a cleanup may remove it. What a person backs up is
-`fleet/` and, apart from it, the key.
+`AGENT_WAREHOUSE_HOME` (or the `fleet_home` that named it), since a cleanup may remove it. `another_home(path, home)`
+says which of the installed program's config, state or data folders a path lies in, by `inside`, where that folder is
+not the home's own: the deepest of those and the home's root, state folder and key's folder that holds the path
+decides, the home's own on a tie, so a home that holds the installed folders (`HOME` itself) keeps its own state
+folder and not theirs. A run's `LOG_DIR` there is refused (16.8). What a person backs up is `fleet/` and, apart from
+it, the key.
 
 **No cleanup reaches the key.** Only `paths.py` and `vaultkey.py` name the key file, `vault-key` (an option such as
 `--vault-key-file` is not its name). Outside `fleet/` no module names `paths.KEY` or `paths.OWN`, no removal
@@ -156,7 +185,7 @@ YAML's block (`name: |`, then its lines indented) and where it holds line breaks
 expression. `run_values(texts, secrets=...)` types the words of `--set`: a name that is no row's is refused unsaid, a row that may
 hold a secret is never given for one run, and a value that holds one of the vault's secrets (every caller names them,
 each a `Secret`, struck and never revealed) is refused in the text and in the value; the result is what a run records as
-its inputs and `resolve`'s top layer. `set` and `unset` write one value into the file of its home, under `store.locked`,
+its inputs and `resolve`'s top layer. `set` and `unset` write one value into the file of its home, under its short lock,
 only while the file's digest is the one its caller read (`expect`), whole and in UTF-8 whatever the locale's
 encoding, read back as meant before `store.replace` puts it in place, a new file at `paths.FILE_MODE` in folders made
 through `files.py` at `paths.DIR_MODE`, a link where one goes refused. A write lays the whole file out anew, so it keeps
@@ -258,7 +287,7 @@ addresses a run keeps apart from its machines. What a host's files say is that h
 run against another goes on. `make_current` writes `current_host` through `overrides.set_current`, held to a host of the
 fleet that can be used; `init` writes it there too, for the host it sets up where none is current. `write(layout, name, expect, change=..., anchor=...)` is `host.yml`'s one writer, and the
 anchor's: a compare-and-swap on the digest of what `Layout.state` read (the host's `host.yml` and its anchor, read under
-the lock a write takes), under `store.locked` on the host's folder, every field held to what the reader takes before
+the lock a write takes), under `host.yml`'s short lock, every field held to what the reader takes before
 anything is written, then read back through `fields` and `anchor`; never through a link, its folders made and held
 through `files.py`, which refuses a link where the fleet's, its hosts' or the host's folder goes. `change` edits any
 field but `trust_kind` and `fingerprint`, which go with the anchor alone: an anchor's file is PEM certificates and
@@ -279,14 +308,15 @@ writer of the current host, the literal list of `host.yml`'s fields, and the sca
 
 **The fleet's folders: `files.py`.** Every folder of the fleet's and of its state is made by `folder(path)`: where it is
 missing, it and each missing folder above it at 0700, from the top down, the mode set and never left to the umask;
-where it is there, it must be a folder itself, never a link to one (`Unsafe`, said with what to do), and it keeps its
-mode, since the data folder already holds `tools/env-run`'s `checkouts/` at the umask's mode. A folder above the one
+where it is there, it must be a folder itself, never a link to one (`Unsafe`, said with what to do), its path read as
+the kernel reads it (`L/../logs`, `L` a link, is the folder beside `L`'s target), made whole from the working folder
+only where it is relative (so a run whose working folder was removed still makes a whole one), and it keeps its mode, since the data folder already holds `tools/env-run`'s `checkouts/` at the umask's mode. A folder above the one
 asked for that is there is the person's and taken as it is, a link among them (a `~/.config` kept in a dotfiles folder,
 macOS's `/var`). `write(path, text)` writes a file whole through `store.replace`, its folder made by `folder`, a new
 file at 0600, one that is there keeping its mode, and through a link the file it names replaced: a file is one a person
 may keep elsewhere on purpose, a folder everything beneath it. `sweep(path)` takes out the scratch files
 `store.replace` left beside a file where a write was killed between its scratch file and its rename, its caller holding
-`store.locked(path)`. `fleet.json`, `vault.age` (`sealed.py`), the overrides'
+the path's short lock (`runs/locks.py`'s `short`, 16.8). `fleet.json`, `vault.age` (`sealed.py`), the overrides'
 folders (`overrides.py`), a host's folders (`hosts.py`'s `write`), the jobs folder (`runs/job.py`) and the locks
 folder (`runs/locks.py`) are made through it, and nothing else of `fleet/` or `runs/` makes a folder but a job's own,
 inside the jobs folder, and a run's short-lived directory (16.8).
@@ -302,7 +332,7 @@ anything there that is no record is `Unreadable`, said by its path and what is w
 `fleet.json` in a format newer than this program reads is `Newer`, refused by name. `refuse_newer(record, known)` is
 the sentence an older program says for each store a caller reads whose number is above what it reads, naming the
 store; a store a later release adds is read and kept, and this program reads nothing of it. `write(where, record)`
-reads what is there under the lock on the folder first: it never writes over another fleet's record, since a fleet's ID
+reads what is there under `fleet.json`'s short lock first: it never writes over another fleet's record, since a fleet's ID
 never changes, over one it cannot read or a newer one, or a record that would lower or drop a store's number, since no
 program undoes the format a newer one wrote; so of two writers neither undoes the other.
 
@@ -350,8 +380,7 @@ an API token. `fleet.json`'s number for the vault is the one
 number differs is refused by name. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
 map, only while the vault still holds `expect`, the map its caller read, compared under the lock, so a caller that read
 before another's put is refused (`Changed`) and the put kept, as the overrides' writer is; `put` and `remove` change one
-entry of the map they read under the lock. Each holds `store.locked` on the fleet's folder, the lock `fleet.json`'s
-writer holds, across reading `fleet.json`, opening the vault with the key and replacing it through `files.write`, and
+entry of the map they read under the lock. Each holds `fleet.json`'s short lock, the one its writer holds, across reading `fleet.json`, opening the vault with the key and replacing it through `files.write`, and
 writes it at `fleet.json`'s number, so the two numbers are read and written under one lock; a key that no longer opens
 the vault reads nothing and writes nothing, two writers lose neither change, and a writer killed part way leaves the old
 file. The plaintext is never on disk, and `_plain` and `_identity` alone read a `Secret`'s value there (`REVEALS`).
@@ -542,8 +571,12 @@ deleted the folder, and waits for the guard; an `aw` killed by SIGKILL, which no
 by the kernel, so the guard deletes the folder at once, not at some later command, while the editor, orphaned, is the
 person's to end, its file gone. A SIGKILL of the guard too leaves the folder, named `aw-vault-<pid>-<random>` for the
 program's process, in the runtime folder until the person's logout or the next `aw vault`, which deletes each such
-folder in each of `_places` that is the person's own, at 0700, and whose pid is no process now (`os.kill(pid, 0)`: a pid
-of another account's, or used again, keeps it, so a live run's is never deleted; never by age), and says so. The
+folder in each of `_places` that is the person's own, a folder and no link, whatever its mode, and whose pid is no
+process now (`os.kill(pid, 0)`: a pid of another account's, or used again, keeps it, so a live run's is never deleted;
+never by age), and says so. The name and the dead pid are what make it `aw`'s, not its mode: an orphaned editor that
+makes a missing folder on save (vim's `:w ++p`, Emacs's offer to create the directory) writes the document, every
+secret, back into a folder of that name at the person's umask (0775 in experiment 46), and the next `aw vault` deletes
+that one too, and says so. The
 document as left is held in memory meanwhile, where a Ctrl-\ at the verb's own questions (`[Y/n]` and the hidden read)
 is a Ctrl-C (`_quit_as_ctrl_c`): nothing is written, exit 130, and no core, which `undumpable` holds besides. Each
 line is a name, a colon and its value, the text after the colon without the spaces around it, as `settings edit` reads

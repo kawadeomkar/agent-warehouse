@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import os
 import signal
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING
@@ -52,6 +53,7 @@ from claude_vm.schema import patterns
 
 if TYPE_CHECKING:
     import subprocess
+    from asyncio import AbstractEventLoop
     from asyncio.subprocess import Process
 
 # The variable that carries the job's ID into every process a run starts: today's MCP jobs' name. Whatever reads it
@@ -81,6 +83,30 @@ CATCHABLE = tuple(sorted(set(signal.valid_signals()) - {signal.SIGKILL, signal.S
 # What the terminal stops a process with that reads it (SIGTTIN) or changes or writes to it (SIGTTOU) from a process
 # group that is not the terminal's own: a child in a group of its own that asks a question there.
 AT_THE_TERMINAL = (signal.SIGTTIN, signal.SIGTTOU)
+# §16.8
+PROC_PIDTBSDINFO = 3
+# §16.8
+SSTOP = 4
+# §16.8
+WAITS_WITHOUT_REAPING_FROM = (3, 14, 7)
+# §16.8
+TAKES_A_STOP_FROM = (3, 14, 10)
+
+
+def reaps_in_a_thread(platform: str, release: tuple[int, ...]) -> bool:
+    """Whether asyncio's child watcher reaps on a thread of its own, between any two steps of the loop: macOS's
+    threaded one before WAITS_WITHOUT_REAPING_FROM (§16.6)."""
+    return platform == "darwin" and release < WAITS_WITHOUT_REAPING_FROM
+
+
+def holds_the_loop_at_a_stop(platform: str, release: tuple[int, ...]) -> bool:
+    """Whether asyncio's child watcher hands the loop a reap at a child's stop, which holds the loop till the child
+    ends: macOS's threaded one from WAITS_WITHOUT_REAPING_FROM until TAKES_A_STOP_FROM (§16.8)."""
+    return platform == "darwin" and WAITS_WITHOUT_REAPING_FROM <= release < TAKES_A_STOP_FROM
+
+
+# §16.8
+HOLDS_THE_LOOP_AT_A_STOP = holds_the_loop_at_a_stop(sys.platform, sys.version_info[:3])
 
 # Where each lock the run holds is found: a function of the module that takes it, giving the descriptor that holds
 # each lock with its name. Every module of runs/ that takes a kernel lock has its function here, which a test holds.
@@ -138,9 +164,9 @@ def _default_signals() -> None:
 
     It is a preexec_fn, so it runs in a child forked beside the run's threads, before the exec, where only the forking
     thread lives on: a lock another thread held at the fork stays held there for good. So it calls signal.signal and
-    signal.pthread_sigmask alone, which take no lock (two system calls each), and nothing else: no import, no log, no
-    print, no file. Python makes the forking thread the child's main thread, so signal.signal works there whatever
-    thread forked. tests/unit/test_aw_children.py holds it to those two calls."""
+    signal.pthread_sigmask alone, which take no lock, and nothing else; a handler of the run's that a signal reaches
+    there first does nothing (attached.py's _Ladder.signalled, live_region's _Hold._stopped). Python makes the forking
+    thread the child's main thread. tests/unit/test_aw_children.py holds it to those two calls."""
     for number in CATCHABLE:
         try:
             signal.signal(number, signal.SIG_DFL)
@@ -246,21 +272,107 @@ def watched(job: jobs.Job) -> list[Child]:
 
 def asking(job: jobs.Job) -> list[tuple[Child, int]]:
     """The children `watched` gives that the terminal has stopped, each with the signal that stopped it (one of
-    AT_THE_TERMINAL): a child in a group of its own, or its group's, that asked a question at the terminal - a
-    passphrase asked by the `ssh` of a person's own ProxyJump, which BatchMode does not reach, a question of `git`'s or
-    `sudo`'s - and waits, stopped, for an answer no run gives: SIGTTIN where it read the terminal, SIGTTOU where it
-    changed it first, as OpenSSH's readpassphrase turns the echo off before it reads. Read without reaping it or
-    changing anything (waitid with WNOWAIT): asyncio or route.py still reaps it, and a child stopped for any other
-    reason is not one."""
+    AT_THE_TERMINAL, read by `stopped_by`): a child in a group of its own, or its group's, that asked a question at the
+    terminal and waits, stopped, for an answer no run gives. A child stopped for any other reason is not one."""
     found: list[tuple[Child, int]] = []
     for child in watched(job):
-        try:
-            seen = os.waitid(os.P_PID, child.pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
-        except OSError:
-            continue
-        if seen is not None and seen.si_code == os.CLD_STOPPED and seen.si_status in AT_THE_TERMINAL:
-            found.append((child, seen.si_status))
+        signum = stopped_by(child.pid)
+        if signum in AT_THE_TERMINAL:
+            found.append((child, signum))
     return found
+
+
+def stopped_by(pid: int) -> int | None:
+    """The signal that stopped pid, a child of this process, or None where it is not stopped or no child of this
+    process: on Linux by waitid with WNOWAIT, on macOS by the child's own record (proc_pidinfo's PROC_PIDTBSDINFO, its
+    state and its stop's signal). Reaps nothing and takes no stop (§16.8)."""
+    if sys.platform == "darwin":
+        return _stopped_on_macos(pid)
+    try:
+        seen = os.waitid(os.P_PID, pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
+    except OSError:
+        return None
+    return seen.si_status if seen is not None and seen.si_code == os.CLD_STOPPED else None
+
+
+def _stopped_on_macos(pid: int) -> int | None:
+    """The signal that stopped pid as macOS records it for a child of this process, or None (§16.8)."""
+    import ctypes
+
+    class BsdInfo(ctypes.Structure):
+        _fields_ = (
+            ("flags", ctypes.c_uint32),
+            ("status", ctypes.c_uint32),
+            ("xstatus", ctypes.c_uint32),
+            ("pid", ctypes.c_uint32),
+            ("ppid", ctypes.c_uint32),
+            ("rest", ctypes.c_char * 116),
+        )
+
+    proc_pidinfo = ctypes.CDLL(None).proc_pidinfo
+    proc_pidinfo.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
+    proc_pidinfo.restype = ctypes.c_int
+    info = BsdInfo()
+    size = ctypes.sizeof(info)
+    if proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, ctypes.byref(info), size) != size:
+        return None
+    if info.pid != pid or info.ppid != os.getpid() or info.status != SSTOP:
+        return None
+    return info.xstatus or None
+
+
+class StopTakingWatcher:
+    """A child watcher for asyncio's loop: a thread for each child waits for its end with waitid(WEXITED | WNOWAIT),
+    takes a stop or a continue that wakes it (waitid(WSTOPPED | WCONTINUED | WNOHANG)) and waits again, then hands the
+    loop the reap of a child that has ended. Installed by `start` where asyncio's own would hold the loop at a stop
+    (§16.8)."""
+
+    def add_child_handler(self, pid: int, callback: Callable[..., object], *args: object) -> None:
+        import asyncio
+        import threading
+
+        loop = asyncio.get_running_loop()
+        thread = threading.Thread(target=self._wait, args=(loop, pid, callback, args), name=f"aw-waitid-{pid}")
+        thread.daemon = True
+        thread.start()
+
+    def _wait(
+        self, loop: AbstractEventLoop, pid: int, callback: Callable[..., object], args: tuple[object, ...]
+    ) -> None:
+        while True:
+            try:
+                seen = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+            except ChildProcessError:
+                break
+            if seen is None or seen.si_code in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
+                break
+            try:
+                os.waitid(os.P_PID, pid, os.WSTOPPED | os.WCONTINUED | os.WNOHANG)
+            except ChildProcessError:
+                break
+        try:
+            loop.call_soon_threadsafe(self._reap, pid, callback, args)
+        except RuntimeError:
+            self._reap(pid, None, args)
+
+    @staticmethod
+    def _reap(pid: int, callback: Callable[..., object] | None, args: tuple[object, ...]) -> None:
+        try:
+            _, status = os.waitpid(pid, 0)
+        except ChildProcessError:
+            returncode = 255
+        else:
+            returncode = os.waitstatus_to_exitcode(status)
+        if callback is not None:
+            callback(pid, returncode, *args)
+
+
+def watching(loop: AbstractEventLoop) -> None:
+    """loop's child watcher made a `StopTakingWatcher` where `HOLDS_THE_LOOP_AT_A_STOP`, once, and where it is asyncio's
+    threaded one; left as it is anywhere else (§16.8)."""
+    found = getattr(loop, "_watcher", None)
+    if HOLDS_THE_LOOP_AT_A_STOP and type(found).__name__ == "_ThreadedChildWatcher":
+        loop._watcher = StopTakingWatcher()  # pyrefly: ignore[missing-attribute]
 
 
 async def start(
@@ -311,6 +423,7 @@ async def start(
     handed = [*pass_fds, *(found for found in map(_descriptor, (stdin, stdout, stderr)) if found is not None)]
     _refuse_locks([*handed, *_inherited(stdout, stderr)])
     environment = unmarked(env) if kind == MASTER else {**env, MARKER: job_id}
+    watching(asyncio.get_running_loop())
     process = await asyncio.create_subprocess_exec(
         *words,
         stdin=stdin,

@@ -220,14 +220,16 @@ jobs:
   # it pulls the guest helper's floor, Python 3.10's image, first, so that the
   # helper's test of it runs (tests/unit/test_aw_guest_helper.py runs that
   # image with no network and never pulls); macOS's runner has no docker, and
-  # the test skips there and says so.
+  # the test skips there and says so. Its limit is its row's system's: 60
+  # minutes on macOS, where the job took 35 to 37 at 33c37b2d, and 40 on
+  # Ubuntu, where it took about 22.
   engine:
     name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }})
     if: >-
       !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos-') && 60 || 40 }}
     strategy:
       fail-fast: false
       matrix:

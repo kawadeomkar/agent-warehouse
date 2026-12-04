@@ -133,7 +133,8 @@ def root(tmp_path: Path) -> Path:
 def _filed(made_machine: Machine) -> Machine:
     """made_machine's own key filed under its identity in the known-hosts file its target checks, as G3 files a VM's:
     the stand-in ssh checks it there, as ssh does."""
-    hostkeys.file(target(made_machine).known_hosts, made_machine.identity, hostkeys.parse(made_machine.key))
+    key = hostkeys.parse(made_machine.key)
+    hostkeys.file(target(made_machine).known_hosts, made_machine.identity, key, paths.state(paths.home(REPO)))
     return made_machine
 
 

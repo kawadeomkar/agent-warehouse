@@ -22,7 +22,7 @@ The key is the caller's to find (fleet/vaultkey.py) and is handed in as a `Secre
 **One number for the vault's format.** `fleet.json` numbers the vault (record.py's `stores["vault"]`), and that is the
 number `record.refuse_newer` reads: a vault newer than this program reads is refused by name before anything is
 decrypted. The vault's own `format` must equal it, and a vault whose number differs is refused by name. A write holds
-the lock record.write holds for `fleet.json`, `store.locked` on the fleet's folder, across reading `fleet.json`, opening
+the lock record.write holds for `fleet.json`, `fleet.json`'s short lock, across reading `fleet.json`, opening
 the vault there and replacing it, so the two numbers are read and written under one lock; it writes the vault at
 `fleet.json`'s number, which is this program's (`FORMAT`, the vault's in record.py's `KNOWN`) from the record's first
 write, so at format 1 no write of the vault changes `fleet.json`. A vault is always beside its fleet's record: with no
@@ -51,7 +51,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Protocol, cast
 
-from claude_vm import store
 from claude_vm.fleet import files, paths, record, secrets
 from claude_vm.secret import Secret
 from claude_vm.text import plain_text
@@ -277,7 +276,7 @@ def _seal(where: paths.Home, identity: Identity, map_: Mapping[str, Secret], num
 
 @contextlib.contextmanager
 def _locked(where: paths.Home) -> Iterator[int]:
-    """The lock on the fleet's folder, which fleet.json's writer holds too, for the block: yields fleet.json's number
+    """fleet.json's short lock, which fleet.json's writer holds too, for the block: yields fleet.json's number
     for the vault, read under it. Refused where there is no fleet.json, before any folder is made, or where a link
     stands where the fleet's folder goes."""
     _number(where)
@@ -286,7 +285,9 @@ def _locked(where: paths.Home) -> Iterator[int]:
         files.folder(found.parent)
     except files.Unsafe as error:
         raise Refused(str(error)) from None
-    with store.locked(found):
+    from claude_vm.runs import locks
+
+    with locks.short(paths.state(where), record.path(where)):
         yield _number(where)
 
 

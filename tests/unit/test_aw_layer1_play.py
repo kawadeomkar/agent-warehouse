@@ -87,7 +87,7 @@ def _alpha(tmp_path: Path) -> Machine:
     alpha = machine(tmp_path / "machines", "alpha")
     blob = (11).to_bytes(4, "big") + b"ssh-ed25519" + (32).to_bytes(4, "big") + b"\x02" * 32
     key = hostkeys.Key("ssh-ed25519", base64.b64encode(blob).decode())
-    hostkeys.file(target(alpha).known_hosts, alpha.identity, key)
+    hostkeys.file(target(alpha).known_hosts, alpha.identity, key, paths.state(paths.home(REPO)))
     return alpha
 
 
@@ -142,12 +142,24 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     roles = [{"role": part, "tags": [part]} for part in system.PARTS[:-1]]
     assert SYSTEM["roles"] == roles == _guest_play()["roles"][: len(roles)]
     # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
-    # never main, which today's play runs (card F14). Then an image's part, under the tag image alone (card F20).
+    # never main, which today's play runs (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
+    # under the tag image alone (card F20).
     assert SYSTEM["tasks"] == [
         {
             "name": "Install Tailscale where it is the VPN",
             "ansible.builtin.import_role": {"name": "tailscale", "tasks_from": "system"},
             "tags": ["tailscale"],
+        },
+        {
+            "name": "Put Claude's sign-in page writer on the machine",
+            "ansible.builtin.copy": {
+                "dest": "/usr/local/bin/aw-signin-page",
+                "content": '#!/bin/sh\nprintf \'\\n%s\\n\' "$1" > "/proc/$PPID/fd/1"\n',
+                "owner": "root",
+                "group": "root",
+                "mode": "0755",
+            },
+            "tags": ["common"],
         },
         {
             "name": "Put common's part of an image on the machine",

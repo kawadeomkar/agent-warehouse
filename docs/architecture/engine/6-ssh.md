@@ -72,8 +72,8 @@ the type, a second line and a control character are refused, and nothing of the 
 known-hosts line under the identity. `kept` reads the product's file as `ssh` reads it - a name, names and patterns
 split by commas with `*`, `?` and `!`, or a name `ssh` hashed under `HashKnownHosts` - and returns the keys filed under
 the identity, passing over a comment, a marker's line and a key of a type it does not file. `file` adds the line under
-`store.locked`, the lock on the file's folder that every writer through `store` takes, reading the file only once it
-holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
+the file's short lock (`runs/locks.py`'s `short`, 16.8), a lock file of its own in the fleet's `locks/`, never one
+beside the file, reading the file only once it holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
 (the three ECDSA curves count as one), and where another is, it raises `Changed`, which names both fingerprints and the
 `ssh-keygen -R` that takes the old one out, the file left byte for byte. It never replaces or removes a line, so a
 deleted machine's key stays under an identity no machine made later has. For a first use, `fresh` makes an empty
@@ -142,12 +142,15 @@ run ends its child's group too.
   (`_caught`: `os.waitid` with `WNOHANG | WNOWAIT`, every millisecond for `UNREAPED_GRACE`, 0.2 s) and signals the group
   then, since an exited `ssh` not yet reaped keeps its pid, and so the group's id, from any new process. It holds the
   loop meanwhile, since asyncio reaps in a callback of the loop's that an `await` would let run first. It looks only
-  where asyncio reaps on the loop's own thread, as its pidfd watcher does (Linux) and 3.14's threaded one (macOS: it
-  waits with `WNOWAIT` and reaps in the loop): there the look and the signal run in one step of the loop, the only
-  reaper, so there is no gap between them in which the `ssh` could be reaped. Python 3.13's threaded watcher (macOS)
-  reaps with a blocking `waitpid` on a thread of its own once that thread is scheduled after the exit, so a look there
-  could find the `ssh` either way, and where it found it exited the thread could reap between the look and the signal:
-  there `_caught` does not look, and the second signal always goes after the reap, under the two checks below. Elsewhere
+  where asyncio reaps on the loop's own thread, as its pidfd watcher does (Linux) and its threaded one from 3.14.7
+  (macOS: it waits with `WNOWAIT` and hands the loop the reap, or `StopTakingWatcher` does in its place,
+  [§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)): there the look and the signal run
+  in one step of the loop, the only reaper, so there is no gap between them in which the `ssh` could be reaped. The
+  threaded watcher before 3.14.7 (macOS, 3.13 and 3.14.0 to 3.14.6) reaps with a blocking `waitpid` on a thread of its
+  own once that thread is scheduled after the exit, so a look there could find the `ssh` either way, and where it found
+  it exited the thread could reap between the look and the signal: there `_caught` does not look
+  (`children.reaps_in_a_thread`, beside `HOLDS_THE_LOOP_AT_A_STOP` on the same releases), and the second signal always
+  goes after the reap, under the two checks below. Elsewhere
   (`end()`'s `SIGTERM`, which an `ssh` need not end on at once, an `ssh` not seen to exit within the grace or reaped
   first, a Python with no `os.waitid`) it goes after the reap, and only where no process has its pid (`os.kill(pid, 0)`)
   and the group still has a member (`os.killpg(pid, 0)`), a child of the call's that keeps the id from any new process.
@@ -155,8 +158,8 @@ run ends its child's group too.
   microseconds, or a new group took the id after the reap and its leader has already died. The first signal looks too
   (`_kill`): Python 3.13 sets the return code a turn of the loop after the reap, later on macOS, so the group is
   signalled only while the return code is unset and `os.waitid`'s look does not find the `ssh` reaped. On Linux, where
-  the loop reaps, that is exact; on macOS under 3.13 the watcher's thread may reap between the look and the signal, in
-  microseconds.
+  the loop reaps, that is exact; on macOS before 3.14.7 the watcher's thread may reap between the look and the signal,
+  in microseconds.
 - **255 is `ssh`'s or the command's own, and cannot tell which.** `ssh` exits 255 where it could not reach the machine
   or lost it, and also where the command on the machine exited 255 or was ended by a signal, which `ssh` has no status
   to pass on for. `Unreachable` keeps the lines the command printed, and no more: a command that ran and printed nothing

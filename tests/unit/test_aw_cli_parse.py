@@ -698,6 +698,49 @@ def test_writes_is_what_the_handler_of_settings_vault_and_host_does_with_the_val
         assert writing is (name == "cancel") and name not in ("settings", "vault", "host")
 
 
+def test_a_checkout_s_aw_linked_to_the_installed_home_stops_every_changing_verb_and_fleet_home_is_said(
+    monkeypatch, tmp_path
+) -> None:
+    """X48 (X6): a changing run of a checkout whose .aw is a link to the installed program's home put its job and lock
+    in that program's state folder, unsaid. Every changing verb is refused before its handler, in paths.home's
+    sentence; fleet_home naming that home reaches it, said (tests/unit/test_aw_fleet_paths.py holds the rest)."""
+    called: list[dict] = []
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: called.append(values) or 0)
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    config = tmp_path / "person" / ".config" / "agent-warehouse"
+    (config / "fleet").mkdir(parents=True)
+    environ = {"HOME": str(tmp_path / "person")}
+    said: list[str] = []
+
+    class Err:
+        def write(self, text: str) -> None:
+            said.append(text)
+
+    (checkout / ".aw").symlink_to(config)
+    client = checkout / ".aw" / "client.yml"
+    changing = [verb for verb in VERBS.values() if verb.changes]
+    assert {"deploy", "destroy", "init", "install"} <= {verb.name for verb in changing}
+    for verb in changing:
+        with pytest.raises(parse.Refused) as refused:
+            dispatch.dispatch(checkout, _with_handler(verb.name), before.RunWords(), {}, environ=environ, err=Err())
+        assert refused.value.sentence == (
+            f"error: {checkout / '.aw'} is a link to {config}, the installed program's home: a checkout's .aw reaches"
+            " no other home through a link, so take it out; to drive that fleet from this checkout, write fleet_home:"
+            f" {config} in {client}"
+        )
+    assert (called, said) == ([], [])
+    assert sorted(path.name for path in (tmp_path / "person").rglob("*")) == [".config", "agent-warehouse", "fleet"]
+    (checkout / ".aw").unlink()
+    (checkout / ".aw").mkdir()
+    client.write_text(f"fleet_home: {config}\n")
+    assert dispatch.dispatch(checkout, _with_handler("deploy"), before.RunWords(), {}, environ=environ, err=Err()) == 0
+    assert "".join(said) == f"aw drives the fleet in {config}, which fleet_home in {client} names\n"
+    assert called == [{}]
+
+
 def test_an_environment_without_the_packages_names_aw_install_but_for_install_and_help(monkeypatch, capsys) -> None:
     assert dispatch.lacking(("claude_vm", "no_such_module_of_aw")) == ["no_such_module_of_aw"]
     monkeypatch.setattr(dispatch, "lacking", lambda: ["ansible"])

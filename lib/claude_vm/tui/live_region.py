@@ -192,7 +192,8 @@ class _Hold:
 
     Before a stop or a quit, what holds the terminal steps away (away: the region erased, none drawn till the process
     goes on). Given back once the settings are put back as found (put_back), each handler put back where it is still the
-    hold's. A forked process's copy is no hold of its own: its handlers hand each signal on, or take its default."""
+    hold's. A forked process's copy is no hold of its own: its Ctrl-Z does nothing there (a child forked and not yet
+    exec'd is never stopped by it), and its other handlers hand each signal on, or take its default."""
 
     def __init__(self):
         self.pid = 0
@@ -276,7 +277,9 @@ class _Hold:
     def _stopped(self, signum, _frame):
         """A Ctrl-Z: the terminal as found, then the stop at SIGTSTP's default; once the process goes on, what stepped
         away told so (away(False)), foreground or not, and the mode again (_again): a question in the background stops
-        there, from here, till it is the foreground."""
+        there, from here, till it is the foreground. Nothing in a process that is not the hold's: a forked copy."""
+        if self.pid != os.getpid():
+            return
         away = self.away if self.ours() else None
         if self.ours():
             self._as_found()

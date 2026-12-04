@@ -20,6 +20,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
+import errno
+import itertools
 import json
 import os
 import shutil
@@ -28,11 +31,11 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from aw_kit import STOP_GONE
 from harness import REPO, repo_files
 from test_aw_layout import NEW_MODULES
 from test_aw_locks import _flocks_and_lock_folders
@@ -43,6 +46,7 @@ from claude_vm.fleet import paths
 from claude_vm.runs import attached, children
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns
+from claude_vm.tui import live_region
 
 AW = REPO / "tools" / "aw"
 PIPE, DEVNULL = asyncio.subprocess.PIPE, asyncio.subprocess.DEVNULL
@@ -700,17 +704,19 @@ def test_a_run_started_with_another_job_s_marker_carries_none_and_nor_do_childre
 # ---------------------------------------------------------------- a child the terminal stopped ----
 
 
-@STOP_GONE
 def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not(made) -> None:
-    def stopped_by(pid: int) -> int | None:
-        seen = os.waitid(os.P_PID, pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)
-        return None if seen is None else seen.si_status
+    """A person's SIGSTOP is read by stopped_by and is no question; SIGTTIN and SIGTTOU sent to the child's group are
+    asking's, read again at the next look, the child left stopped and never reaped. A failure says what stopped_by,
+    waitid and ps read: on macOS asyncio's watcher may take a stop from waitid, never from stopped_by (card C43)."""
 
-    async def until(check, what: str) -> None:
+    def said(pid: int, what: str) -> str:
+        return f"{what}: stopped_by reads {children.stopped_by(pid)}, waitid {_look(pid)}, ps says {_state(pid)!r}"
+
+    async def until(check, what: str, pid: int) -> None:
         deadline = time.monotonic() + 30
         while not check():
             if time.monotonic() > deadline:
-                pytest.fail(f"{what} within 30 s")
+                pytest.fail(said(pid, f"{what} within 30 s"))
             await asyncio.sleep(0.02)
 
     async def run() -> None:
@@ -728,29 +734,380 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
             [child] = children.live(made)
             assert child.program == os.path.basename(sys.executable)
             assert children.asking(made) == []
+            assert children.stopped_by(process.pid) is None
             # Stopped by a person's SIGSTOP, as a debugger stops one: no question, and not the run's to end.
             os.kill(process.pid, signal.SIGSTOP)
-            await until(lambda: stopped_by(process.pid) == signal.SIGSTOP, "the child stopped")
+            await until(lambda: children.stopped_by(process.pid) == signal.SIGSTOP, "the child stopped", process.pid)
             assert children.asking(made) == []
             os.kill(process.pid, signal.SIGCONT)
+            await until(lambda: children.stopped_by(process.pid) is None, "the child going on", process.pid)
             # Named here, never read off the module's own tuple, which a test reading it would shrink with: SIGTTOU is
             # the stop OpenSSH's readpassphrase makes, turning the echo off before it reads (review/code/C23.md 1).
             assert children.AT_THE_TERMINAL == (signal.SIGTTIN, signal.SIGTTOU)
             for signum in (signal.SIGTTIN, signal.SIGTTOU):
                 # What the terminal sends a group that reads it, or writes or changes it, not being its own.
                 os.killpg(process.pid, signum)
-                await until(lambda signum=signum: children.asking(made) == [(child, signum)], "the child asking")
-                # Read and left as it was: still stopped, still the run's, never reaped.
-                assert stopped_by(process.pid) == signum and process.returncode is None
-                assert children.asking(made) == [(child, signum)] and children.live(made) == [child]
+                asking = [(child, signum)]
+                await until(lambda asking=asking: children.asking(made) == asking, "the child asking", process.pid)
+                # Read and left as it was: still stopped, still the run's, never reaped, and read so at the next look.
+                await asyncio.sleep(0.1)
+                if children.stopped_by(process.pid) != signum or children.asking(made) != asking:
+                    pytest.fail(said(process.pid, f"{signum.name}: read by asking, and not at its next look"))
+                assert process.returncode is None
+                assert children.live(made) == [child]
                 os.kill(process.pid, signal.SIGCONT)
-                await until(lambda: children.asking(made) == [], "the child going on")
+                await until(lambda: children.asking(made) == [], "the child going on", process.pid)
         finally:
             process.kill()
             await process.wait()
         assert children.asking(made) == []
 
     asyncio.run(run())
+
+
+# A child that starts one of its own, which stops itself with SIGSTOP, says its pid and waits on its standard input.
+PARENT_OF_A_STOPPED = (
+    "import os, subprocess, sys\n"
+    "stops = 'import os, signal; os.kill(os.getpid(), signal.SIGSTOP)'\n"
+    "stopped = subprocess.Popen([sys.executable, '-I', '-c', stops])\n"
+    "print(stopped.pid, flush=True)\n"
+    "sys.stdin.read()\n"
+)
+
+
+def test_stopped_by_reads_a_child_of_this_process_alone(made) -> None:
+    """A stopped process that is no child of this one, a child's own child stopped by SIGSTOP as ps shows, is read as
+    None by stopped_by, where its parent, stopped too, is read: on macOS the read takes the child's record from the
+    kernel by its pid and keeps it only where its parent is this process (card C43)."""
+    stopped: list[int] = []
+
+    async def run() -> None:
+        process = await children.start(
+            made,
+            [sys.executable, "-I", "-c", PARENT_OF_A_STOPPED],
+            children.GROUP,
+            dict(os.environ),
+            PIPE,
+            PIPE,
+            DEVNULL,
+            children.SSH,
+        )
+        try:
+            assert process.stdout is not None
+            stopped.append(int(await asyncio.wait_for(process.stdout.readline(), 30)))
+            deadline = time.monotonic() + 30
+            while not _state(stopped[0]).startswith("T"):
+                assert time.monotonic() < deadline, f"its child never stopped: ps says {_state(stopped[0])!r}"
+                await asyncio.sleep(0.05)
+            assert children.stopped_by(stopped[0]) is None, _where()
+            # The control: the same read of this process's own child, stopped the same way.
+            os.kill(process.pid, signal.SIGSTOP)
+            deadline = time.monotonic() + 30
+            while children.stopped_by(process.pid) != signal.SIGSTOP:
+                assert time.monotonic() < deadline, f"stopped_by reads {children.stopped_by(process.pid)}"
+                await asyncio.sleep(0.05)
+        finally:
+            for pid in stopped:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            process.kill()
+            await process.wait()
+
+    asyncio.run(run())
+
+
+# What a waitid that reaps nothing says of a child: "none", or the change's kind and its signal (its status, for an
+# exit). Each look is two such words, "<asking's>/<every change's>": asking's own question (WSTOPPED alone), then one
+# that also asks for an exit and a SIGCONT, so that a stop that is gone says what took its place (card C43).
+CHANGES = {
+    os.CLD_EXITED: "exited",
+    os.CLD_KILLED: "killed",
+    os.CLD_DUMPED: "dumped",
+    os.CLD_TRAPPED: "trapped",
+    os.CLD_STOPPED: "stopped",
+    os.CLD_CONTINUED: "continued",
+}
+SIGNAL_NAMES = {int(one): one.name for one in signal.Signals}
+
+
+def _waitid_says(pid: int, flags: int) -> str:
+    try:
+        seen = os.waitid(os.P_PID, pid, flags | os.WNOHANG | os.WNOWAIT)
+    except OSError as error:
+        return f"error {errno.errorcode.get(error.errno or 0, error.errno)}"
+    if seen is None:
+        return "none"
+    kind = CHANGES.get(seen.si_code, f"code {seen.si_code}")
+    status = str(seen.si_status) if kind == "exited" else SIGNAL_NAMES.get(seen.si_status, str(seen.si_status))
+    return f"{kind} {status}"
+
+
+def _look(pid: int) -> str:
+    return f"{_waitid_says(pid, os.WSTOPPED)}/{_waitid_says(pid, os.WEXITED | os.WSTOPPED | os.WCONTINUED)}"
+
+
+def _in_runs(looks: list[str]) -> list[list]:
+    """Looks in order, each run of one answer as [answer, how many times]."""
+    found: list[list] = []
+    for look in looks:
+        if found and found[-1][0] == look:
+            found[-1][1] += 1
+        else:
+            found.append([look, 1])
+    return found
+
+
+def _state(pid: int) -> str:
+    """The process table's state of pid, as ps gives it: T for stopped."""
+    return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+
+def _first_stop_kept(looks: list[str], name: str) -> bool:
+    """Whether stopped_by's word of a look named the stop, and from the first look that named it on, every look."""
+    stopped = [look.split("/")[0] == name for look in looks]
+    return True in stopped and all(stopped[stopped.index(True) :])
+
+
+def _where() -> dict:
+    """The system, the Python and the threads of this process, by name: a child watcher's among them, where asyncio
+    keeps one."""
+    return {
+        "system": sys.platform,
+        "python": sys.version.split()[0],
+        "threads": sorted(thread.name for thread in threading.enumerate()),
+    }
+
+
+def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(made) -> None:
+    """Three turns of SIGTTIN then SIGTTOU, each sent to the group of a child children.start made, which asyncio
+    watches, and taken off by SIGCONT: stopped_by reads the stop at every look from the first that reads it till the
+    SIGCONT, and none after it. Each look is stopped_by's word then waitid's two (_look), said whole in the failure
+    with the process table's state: on macOS asyncio's watcher may take a stop from waitid (card C43)."""
+    argv = [sys.executable, "-I", "-c", WAITS]
+    report: dict = {"problems": []}
+
+    def look(pid: int) -> str:
+        signum = children.stopped_by(pid)
+        return f"{'none' if signum is None else SIGNAL_NAMES.get(signum, str(signum))}/{_look(pid)}"
+
+    async def looks(pid: int, count: int) -> list[str]:
+        seen = []
+        for _ in range(count):
+            seen.append(look(pid))
+            await asyncio.sleep(0.01)
+        return seen
+
+    async def run() -> None:
+        process = await children.start(
+            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        report.update(_where())
+        report["turns"] = []
+        try:
+            for turn in range(3):
+                for signum in (signal.SIGTTIN, signal.SIGTTOU):
+                    os.killpg(process.pid, signum)
+                    stopped = await looks(process.pid, 50)
+                    state = _state(process.pid)
+                    os.kill(process.pid, signal.SIGCONT)
+                    going_on = []
+                    for _ in range(200):
+                        going_on.append(look(process.pid))
+                        if going_on[-1].startswith("none/"):
+                            break
+                        await asyncio.sleep(0.01)
+                    report["turns"].append(
+                        {
+                            "sent": signum.name,
+                            "looks": _in_runs(stopped),
+                            "ps": state,
+                            "after SIGCONT": _in_runs(going_on),
+                        }
+                    )
+                    if not _first_stop_kept(stopped, signum.name):
+                        report["problems"].append(f"turn {turn}, {signum.name}: not read at every look, ps {state!r}")
+                    if not going_on[-1].startswith("none/"):
+                        report["problems"].append(f"turn {turn}, {signum.name}: still stopped 2 s after SIGCONT")
+        finally:
+            process.kill()
+            report["status"] = await process.wait()
+
+    asyncio.run(run())
+    turns = report.pop("turns")
+    said = "\n".join(["card C43, what stopped_by/waitid gave:", json.dumps(report), *map(json.dumps, turns)])
+    assert not report["problems"], said
+
+
+# How long the loop may go without a beat while a child is stopped, and when the watchdog ends the child, which frees
+# a loop held till the child's end.
+BEAT_GAP = 1.0
+FREED_AFTER = 5.0
+
+
+def test_the_loop_runs_on_while_a_child_start_made_is_stopped(made) -> None:
+    """A child children.start made, its group sent SIGTTOU: the loop beats on, every 0.05 s for 2 s, while the child
+    stays stopped. asyncio's own watcher on macOS with 3.14.7 to 3.14.9 hands the loop a reap at a stop and holds it
+    till the child ends, so start makes its watcher children.StopTakingWatcher there: a watchdog thread kills a child a
+    held loop waits on after FREED_AFTER, and the failure says how long the loop went without a beat (card C43)."""
+    seen: dict = {}
+
+    async def run() -> None:
+        argv = [sys.executable, "-I", "-c", WAITS]
+        process = await children.start(
+            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        done = threading.Event()
+
+        def watchdog() -> None:
+            if done.wait(0.5):
+                return
+            seen["read at 0.5 s"] = children.stopped_by(process.pid)
+            seen["ps at 0.5 s"] = _state(process.pid)
+            if not done.wait(FREED_AFTER):
+                seen["killed by the watchdog"] = True
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(process.pid, signal.SIGKILL)
+
+        thread = threading.Thread(target=watchdog, name="c43-watchdog", daemon=True)
+        try:
+            os.killpg(process.pid, signal.SIGTTOU)
+            thread.start()
+            beats = [time.monotonic()]
+            while beats[-1] - beats[0] < 2:
+                await asyncio.sleep(0.05)
+                beats.append(time.monotonic())
+            longest = max(later - earlier for earlier, later in itertools.pairwise(beats))
+            seen["longest without a beat"] = round(longest, 3)
+            seen["read at the end"] = children.stopped_by(process.pid)
+        finally:
+            done.set()
+            thread.join()
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            seen["status"] = await process.wait()
+
+    asyncio.run(run())
+    said = f"card C43, the loop at a child's stop: {json.dumps({**seen, **_where()})}"
+    assert seen["longest without a beat"] < BEAT_GAP and "killed by the watchdog" not in seen, said
+    assert seen["read at 0.5 s"] == seen["read at the end"] == signal.SIGTTOU, said
+
+
+# The loop's own watcher, as asyncio's loop of 3.14 keeps it: what children.watching replaces, by its class's name.
+class _ThreadedChildWatcher:
+    pass
+
+
+class _PidfdChildWatcher:
+    pass
+
+
+@pytest.mark.parametrize(
+    ("platform", "release", "in_a_thread", "holds"),
+    [
+        ("darwin", (3, 13, 17), True, False),
+        ("darwin", (3, 14, 6), True, False),
+        ("darwin", (3, 14, 7), False, True),
+        ("darwin", (3, 14, 9), False, True),
+        ("darwin", (3, 14, 10), False, False),
+        ("linux", (3, 13, 17), False, False),
+        ("linux", (3, 14, 6), False, False),
+        ("linux", (3, 14, 7), False, False),
+        ("linux", (3, 14, 9), False, False),
+        ("linux", (3, 14, 10), False, False),
+    ],
+)
+def test_asyncio_s_watcher_reaps_on_a_thread_of_its_own_or_holds_the_loop_at_a_stop_only_on_macos(
+    platform, release, in_a_thread, holds
+) -> None:
+    """macOS's threaded watcher reaps on its thread before 3.14.7 (ssh/'s _caught then never looks) and hands the
+    loop a reap at a stop from 3.14.7 until 3.14.10 (start then installs StopTakingWatcher); Linux's pidfd watcher
+    reaps on the loop and takes no stop, on every release (card C43)."""
+    assert children.reaps_in_a_thread(platform, release) is in_a_thread
+    assert children.holds_the_loop_at_a_stop(platform, release) is holds
+
+
+@pytest.mark.parametrize(
+    ("holds", "found", "replaced"),
+    [
+        (True, _ThreadedChildWatcher, True),
+        (True, _PidfdChildWatcher, False),
+        (True, None, False),
+        (False, _ThreadedChildWatcher, False),
+    ],
+)
+def test_start_makes_the_loop_s_watcher_its_own_only_where_asyncio_s_holds_the_loop_at_a_stop(
+    holds, found, replaced, monkeypatch
+) -> None:
+    """watching makes a loop's watcher a StopTakingWatcher where HOLDS_THE_LOOP_AT_A_STOP (macOS with 3.14.7 to 3.14.9)
+    and the loop's is asyncio's threaded one; leaves any other, and a loop with none (3.13's, whose watcher is the
+    policy's), as it is (card C43)."""
+    assert children.HOLDS_THE_LOOP_AT_A_STOP is children.holds_the_loop_at_a_stop(sys.platform, sys.version_info[:3])
+    monkeypatch.setattr(children, "HOLDS_THE_LOOP_AT_A_STOP", holds)
+    loop = types.SimpleNamespace() if found is None else types.SimpleNamespace(_watcher=found())
+    before = getattr(loop, "_watcher", None)
+    children.watching(loop)  # type: ignore[arg-type]
+    after = getattr(loop, "_watcher", None)
+    assert isinstance(after, children.StopTakingWatcher) is replaced
+    assert replaced or after is before
+    children.watching(loop)  # type: ignore[arg-type]
+    assert getattr(loop, "_watcher", None) is after
+
+
+def test_the_stop_taking_watcher_hands_the_loop_each_end_and_no_stop_holds_it(made) -> None:
+    """children.StopTakingWatcher made the loop's watcher, as start makes it on macOS with 3.14.7 to 3.14.9: a child
+    stopped by SIGTTOU, read so by stopped_by while the loop beats on, continued, then killed, ends with -9, and one
+    that exits 3 with 3, each waited for in a thread of the watcher's own; on any system whose loop keeps a watcher of
+    its own, 3.14 on (card C43)."""
+    seen: dict = {}
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        if not hasattr(loop, "_watcher"):
+            seen["no watcher of the loop's own"] = True
+            return
+        loop._watcher = children.StopTakingWatcher()  # type: ignore[attr-defined]
+        argv = [sys.executable, "-I", "-c", WAITS]
+        process = await children.start(
+            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        try:
+            seen["threads"] = sorted(one.name for one in threading.enumerate() if one.name.startswith("aw-waitid-"))
+            os.killpg(process.pid, signal.SIGTTOU)
+            beats = [time.monotonic()]
+            while beats[-1] - beats[0] < 1:
+                await asyncio.sleep(0.05)
+                beats.append(time.monotonic())
+            seen["held"] = max(later - earlier for earlier, later in itertools.pairwise(beats)) >= BEAT_GAP
+            seen["read"] = children.stopped_by(process.pid)
+            os.kill(process.pid, signal.SIGCONT)
+            deadline = time.monotonic() + 30
+            while children.stopped_by(process.pid) is not None and time.monotonic() < deadline:
+                await asyncio.sleep(0.02)
+            process.kill()
+            seen["killed"] = await asyncio.wait_for(process.wait(), 30)
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), 5)
+        exits = [sys.executable, "-I", "-c", "raise SystemExit(3)"]
+        exiting = await children.start(
+            made, exits, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
+        )
+        seen["exited"] = await asyncio.wait_for(exiting.wait(), 30)
+        seen["pid"] = process.pid
+
+    asyncio.run(run())
+    if seen.get("no watcher of the loop's own"):
+        pytest.skip("the loop keeps no watcher of its own: 3.13's is the policy's")
+    pid = seen.pop("pid")
+    assert seen == {
+        "threads": [f"aw-waitid-{pid}"],
+        "held": False,
+        "read": signal.SIGTTOU,
+        "killed": -signal.SIGKILL,
+        "exited": 3,
+    }, {**seen, **_where()}
 
 
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
@@ -857,9 +1214,12 @@ STARTERS = {
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
-# module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, the standard
-# library's own starts of `file` (platform.architecture) and of `uname -p` (platform.processor, and platform.platform,
-# which asks it), and a pool of processes or multiprocessing's, which fork by default on Linux before 3.14.
+# module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, a pool of
+# processes or multiprocessing's, which fork by default on Linux before 3.14, and the standard library's own starts
+# that it lists (review/code/C26.md 2): `file` (platform.architecture), `uname -p` (platform.processor, and
+# platform.platform and platform.uname, which ask it), ldconfig or a compiler (ctypes.util.find_library), ip or
+# ifconfig (uuid.getnode, and uuid.uuid1, which asks it), a pager (pydoc), a command's IMAP (imaplib.IMAP4_stream),
+# and pip (ensurepip, venv). Not every start there is: a new one's place in the standard library is added here.
 STARTS = {
     "subprocess.Popen",
     "subprocess.run",
@@ -883,8 +1243,13 @@ STARTS = {
     "platform.architecture",
     "platform.processor",
     "platform.platform",
+    "platform.uname",
+    "ctypes.util.find_library",
+    "uuid.getnode",
+    "uuid.uuid1",
+    "imaplib.IMAP4_stream",
 }
-STARTS_PREFIXES = ("os.spawn", "multiprocessing.", "posix.", "webbrowser.")
+STARTS_PREFIXES = ("os.spawn", "multiprocessing.", "posix.", "webbrowser.", "pydoc.", "ensurepip.", "venv.")
 # The modules that start a child, which a name built at run time could reach: imported by a name (importlib's, or
 # __import__), or an attribute of one asked of getattr. The new engine imports none of them so, and asks none so.
 STARTING_MODULES = {
@@ -898,6 +1263,13 @@ STARTING_MODULES = {
     "concurrent.futures",
     "_posixsubprocess",
     "webbrowser",
+    "platform",
+    "ctypes.util",
+    "uuid",
+    "imaplib",
+    "pydoc",
+    "ensurepip",
+    "venv",
 }
 # What starts a child by its name on any object: a loop's own, and the two names under any alias of their module.
 STARTS_ANYWHERE = {"Popen", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec", "subprocess_shell"}
@@ -1132,6 +1504,23 @@ def test_what_a_forked_child_runs_before_its_exec_is_two_calls_of_signal_s_and_n
     assert len(given) == 2 and all(isinstance(each, ast.Name) and each.id == function.name for each in given), given
 
 
+def test_the_terminal_hold_s_ctrl_z_does_nothing_in_a_process_that_is_not_the_hold_s(monkeypatch) -> None:
+    # A child the run forks while a live region holds the terminal is a copy with the hold's SIGTSTP handler still set
+    # until its preexec_fn puts the default back: a Ctrl-Z that reaches it first must not stop it there, in a group of
+    # its own after its setpgid, where no shell's fg goes on with it (_default_signals; review/code/C28.md 4).
+    hold = live_region._Hold()
+    hold.pid = os.getpid()
+    taken: list[int] = []
+    monkeypatch.setattr(live_region, "_at_default", taken.append)
+    monkeypatch.setattr(os, "getpid", lambda: hold.pid + 1)
+    hold._stopped(signal.SIGTSTP, None)
+    monkeypatch.setattr(os, "getpid", lambda: hold.pid)
+    assert taken == []
+    # The control: in the hold's own process the Ctrl-Z is taken at its default.
+    hold._stopped(signal.SIGTSTP, None)
+    assert taken == [signal.SIGTSTP]
+
+
 def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
     # A lock taken in a module whose locks the refusal never reads could be handed to a child. A flock is found as the
     # locks' own scan finds one, by any import of it (review/code/C6.md 6).
@@ -1177,6 +1566,23 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         ("import platform\nplatform.processor()", ["line 2: platform.processor"]),
         ("import platform\nplatform.platform()", ["line 2: platform.platform"]),
         ("import platform\nplatform.machine()", []),
+        ("import platform\nplatform.uname()", ["line 2: platform.uname"]),
+        ("import ctypes.util\nctypes.util.find_library('c')", ["line 2: ctypes.util.find_library"]),
+        ("from ctypes.util import find_library\nfind_library('c')", ["line 2: ctypes.util.find_library"]),
+        ("import uuid\nuuid.getnode()", ["line 2: uuid.getnode"]),
+        ("from uuid import uuid1\nuuid1()", ["line 2: uuid.uuid1"]),
+        ("import uuid\nuuid.uuid4()", []),
+        ("import pydoc\npydoc.pager(text)", ["line 2: pydoc.pager"]),
+        ("import imaplib\nimaplib.IMAP4_stream('x')", ["line 2: imaplib.IMAP4_stream"]),
+        ("import ensurepip\nensurepip.bootstrap()", ["line 2: ensurepip.bootstrap"]),
+        ("import venv\nvenv.create(folder, with_pip=True)", ["line 2: venv.create"]),
+        ("import platform\ngetattr(platform, 'architecture')()", ["line 2: an attribute of platform by its name"]),
+        ("import ctypes.util\ngetattr(ctypes.util, name)('c')", ["line 2: an attribute of ctypes.util by its name"]),
+        ("import imaplib\ngetattr(imaplib, 'IMAP4_stream')('x')", ["line 2: an attribute of imaplib by its name"]),
+        ("import venv\ngetattr(venv, 'create')(folder, with_pip=True)", ["line 2: an attribute of venv by its name"]),
+        ("import importlib\nimportlib.import_module('pydoc').pager(text)", ["line 2: pydoc imported by its name"]),
+        ("__import__('ensurepip').bootstrap()", ["line 1: ensurepip imported by its name"]),
+        ("import importlib\nimportlib.import_module('uuid').getnode()", ["line 2: uuid imported by its name"]),
         (
             "import importlib\nimportlib.import_module('subprocess').run(['x'])",
             ["line 2: subprocess imported by its name"],

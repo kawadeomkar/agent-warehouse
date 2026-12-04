@@ -25,6 +25,7 @@ pydantic, and never today's claude_vm.ansible. Imported by cli/ and engine/; not
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -154,10 +155,10 @@ def run(draft: Draft, body: Body) -> int:
 
 def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     """The prune, then the run's text log, for a run that writes one: LOG_DIR's, or a detached run's own in its job's
-    folder where LOG_DIR is empty or its verb gave no logs (then with no prune). LOG_DIR is held to be a folder of its
-    own (textlog's _kept: never a link) before anything in it is pruned: one that is refused has nothing in it pruned
-    and gets no log, and the jobs are pruned still. What could not be done is said on standard error, and the run goes
-    on. at_a_terminal: whether the run is at a terminal, the draft's attached where it is not given."""
+    folder where LOG_DIR is empty or its verb gave no logs (then with no prune). LOG_DIR is held once, here, by a
+    descriptor (textlog's _kept), which the prune and the log go through; one that cannot be held gets neither, its
+    record's `unlogged` says why, and the jobs are pruned still. What could not be done is said on standard error, and
+    the run goes on. at_a_terminal: whether the run is at a terminal, the draft's attached where it is not given."""
     from claude_vm.runs import prune, textlog
 
     if at_a_terminal is None:
@@ -172,17 +173,23 @@ def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     if logs is None or (logs.folder is None and at_a_terminal):
         return
     folder = logs.folder
+    held = None
     if folder is not None:
         try:
-            textlog._kept(folder)
+            held = textlog._kept(folder, logs.home)
         except Exception as error:  # a LOG_DIR refused is pruned through never, and the run goes on with no log
             print(f"warning: no text log for this run: {error}", file=sys.stderr)
+            textlog.unlogged(made, error)
             for said in prune.prune(None, draft.jobs_dir, logs.retention).said:
                 print(said, file=sys.stderr)
             return
     try:
-        for said in prune.prune(folder, draft.jobs_dir, logs.retention).said:
+        fd = None if held is None else held.fd
+        for said in prune.prune(folder, draft.jobs_dir, logs.retention, held=fd).said:
             print(said, file=sys.stderr)
-        textlog.start(made, logs, draft.verb, at_a_terminal)
+        textlog.start(made, logs, draft.verb, at_a_terminal, held)
     except Exception as error:  # neither stops the run: its record is written whatever its log
         print(f"warning: no text log for this run: {error}", file=sys.stderr)
+    finally:
+        if held is not None:
+            os.close(held.fd)

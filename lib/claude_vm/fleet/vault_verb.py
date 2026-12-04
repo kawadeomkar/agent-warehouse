@@ -393,8 +393,9 @@ def _places(environ: Mapping[str, str] | None = None) -> list[Path]:
 
 
 def swept() -> None:
-    """Each folder in each of _places an aw vault left whose guard was killed with it: by its name, LEFT, the person's
-    own, a folder at 0700, whose pid is no process now; deleted, and said."""
+    """Each folder in each of _places an aw vault left whose guard was killed with it, or its orphaned editor made
+    again: by its name, LEFT, the person's own, a folder and no link, whatever its mode, whose pid is no process now;
+    deleted, and said."""
     for root in _places():
         try:
             names = sorted(os.listdir(root))
@@ -409,7 +410,7 @@ def swept() -> None:
                 mode = os.lstat(folder)
             except OSError:
                 continue
-            own = stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid() and stat.S_IMODE(mode.st_mode) == 0o700
+            own = stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid()
             if not own or _lives(int(found.group(1))):
                 continue
             try:

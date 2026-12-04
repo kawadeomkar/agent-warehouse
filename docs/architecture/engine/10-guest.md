@@ -235,7 +235,11 @@ empty, or refused before anything is written, and joins the run's redaction list
 given no value of it: its inventory names `ansible_become_password` and `common_user_password` each as the lookup
 `{{ lookup('aw_secret', 'become') }}` (`layer1.ASKED`), never in the variables file, which takes neither name. While
 the child runs, the run listens on a Unix socket of its own directory, `aw-secrets-<random>.sock` (0600, in the
-directory's 0700), named to the child by `AGENT_WAREHOUSE_SECRETS`; the lookup sends the name, one line of JSON, and the
+directory's 0700), named to the child by `AGENT_WAREHOUSE_SECRETS`. Where that path would pass the 103 bytes macOS binds
+a socket's path to (`layer1.SOCKET_MOST`), as it does under macOS's own `TMPDIR`, `/var/folders/<2>/<30>/T/`, the
+socket goes in a folder of the run's own instead, `/tmp/aw-secrets-<job>-<random>` (0700), made for the child and
+removed with the socket (`_short`); Linux's `/tmp` keeps it in the run's directory, and a path that still cannot fit is
+refused before the child starts; the lookup sends the name, one line of JSON, and the
 run answers one line of JSON, the value of the name it declared for that child, `become`, and of no other, and only to
 a peer of its own user (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS); the lookup registers it as Ansible's own
 secret (`register_secret`), so that what Ansible prints masks it, and returns it unsafe, so that it is never a template. The socket is gone however the call ends. So today's `roles/common/tasks/sudo.yml` meets the two
@@ -246,7 +250,8 @@ and it hands no task the password as a variable. `tests/unit/test_aw_layer1_beco
 `sudo` asks, root reached by the password read once, the tasks given it under both names, and it in no file of the run,
 event, the run's own text log, word or variable of the child, in any form the run strikes (plain, JSON's, `repr`'s);
 a task's print of it struck; the system play's check passing the lookup and refusing a password set over it; the
-socket's answers, its mode and its peer's user; and each refusal.
+socket's answers, its mode and its peer's user; the password served under a `TMPDIR` as long as macOS's own; and each
+refusal.
 
 **The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
@@ -748,6 +753,149 @@ report, the page still pending. `attend` returns whether the machine's Tailscale
 under way, the join's `seen`, for the record. `tests/unit/test_aw_signin_tailscale.py` carries `test_tailscale.py`'s
 web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines, and opens no page of the person's.
 
+**GitHub's device flow.** `lib/claude_vm/guest/signin/github.py`'s `attend(ctx, *, fleet, run=None, show=None)` is one attempt at today's
+`device_flow.yml` on one machine. It reads the settings as gh's step does (`layer2/github.py`'s `wanted`), with
+`github_projects_clone_protocol` and `login_desktop`, and gh's state by that step's `read`, and starts a flow only where
+`due` holds: the run manages gh, the method takes the web (web, or auto with no token), gh reports its state, and it
+holds no login but one GitHub refused; a machine it does not sign in gets that step's report, no flow and `None`. `due`
+departs from today's `github_projects_login_due`, which signs in again over a login gh could not check with GitHub
+(GitHub out of reach, say): on a clean slate a login made by hand stays, and gh's step's report already says that the
+run leaves it as it is. The flow is `gh auth login --hostname github.com --git-protocol <protocol> --web
+--skip-ssh-key`, with `--scopes` where `github_login_scopes` sets any, run as the machine's account as a child the run
+holds (B3's `hold`), under today's wait of 930 seconds, which is also its far end's `timeout`, and under X26's wrapper,
+`lib/claude_vm/guest/signin/__init__.py`'s `WRAPPER`, which `wrapped` puts in front of a held sign-in's command with
+that sign-in's own name for bash's `$0`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)' aw-signin gh
+auth login …`. gh never reads its input and, with its channel gone, polls until its code expires, about
+fifteen minutes; `sshd` runs the command as the leader of a process group of its own, the process substitution alone
+holds the channel's input, so its `cat` reads its end however the channel ends (the flow ended here, the run's end
+killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0` ends the whole group, gh with it,
+while a gh that ends by itself keeps its exit status. Nothing is written on the machine for the flow and no pid is
+kept: the group is the record. Its output is read a line at a time as it comes, on both streams (`Held.lines()` and
+`errors()`): gh 2.106.0 with no terminal prints all of it on standard error. The code is the first word of GitHub's
+shape, `XXXX-XXXX`, within 30 seconds, else the flow is ended and the machine fails with what gh said, every page it
+named that is not GitHub's own withheld. The code goes on the run's redaction list at once, so no event and no record
+carries it, and is shown in one line: by the caller's `show`, else on standard error only where `at_terminal` holds
+(the job attached, its standard input a terminal whose foreground the run is, and its standard error a terminal),
+which the live view says above its region and no listener writes down. A detached run's standard error is its text
+log (`lib/claude_vm/runs/detached.py`'s `under_way`), and every run of the agents' server is detached, so there, and
+anywhere else with no terminal, the default shows the code nowhere. Under `login_desktop` the page is opened here by
+`desktop.page_opener`, as Tailscale's is, and the code given to `pbcopy`, `wl-copy` or `xclip` on its standard input,
+never in its words. The `waiting` event says the page, `https://github.com/login/device`, which is fixed and never a
+page read from gh, and where the code went: this run's terminal, the caller, or the clipboard; where it went nowhere,
+that the flow needs a terminal, with the command that gives a fresh code; and, where no line showed the code, that gh
+named a page not GitHub's own, where it did. Then the run waits for the
+child to end, by an approval, gh's own expiry, the wait's limit or a stop of the run, which ends it; gh's state is read
+again, and the outcome is that state, never gh's words. A login gets the marker `gh-device-login`, the digest of the
+token gh stored (made on the machine, as gh's step makes it), mode 0600, which `destroy`'s release reads and gh's step
+never does, and gh's step's report; an attempt that did not sign in fails the machine with why, the code's expiry or
+gh's last line, and the command for a fresh code. `attend` returns a `Signin`: the machine, `signed_in` or
+`cancelled`, the page, the code as a `Secret` and the account signed in; `None` where `due` does not hold. The base keeps `gh auth logout --hostname github.com` as the
+sign-out, which in gh 2.106.0 revokes that login's own token. `tests/unit/test_aw_signin_github.py` carries
+`test_github_auth.py`'s device-flow cases against `tests/unit/aw_signins.py`'s gh on stand-in machines, the endings
+with nothing of the flow left on the machine, the code in no event, record or text log, the default `show` in a
+detached run whose text log holds no code, `due`'s gates and the login it leaves unchecked, and a private repository
+cloned after the sign-in.
+
+**GitHub's ten.** GitHub documents, and no run here has observed (X15a was put off, O12a), that it keeps ten tokens for
+one user, one application and one set of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
+an hour; every sentence below says so. Before a flow starts, once `due` holds, `attend` counts with `count(job, fleet,
+*, env)`: `fleet` is the fleet's other machines, each by its name with its `Target` where it runs and `None` where it
+is stopped, and the probe's `github` part is read on every running one at once (`guest/states.py`'s `document`), gh's
+kind of login told on the machine from its token's prefix, the token never leaving it. Only kind `oauth`, the prefix a
+device flow gives, counts: never a token pasted by hand, a gh signed out or a login GitHub refused. A machine whose gh
+could not be read, out of reach or too old to report, is named, and the `Count` keeps the logins, the machines read,
+those unread and those stopped. The probe reads no login's account or scopes, so the count takes every account's and
+every set of scopes' alike, and says so, with stopped machines and the person's own computers left out. `counted`
+makes the sentence, which the line that shows the code and the `waiting` event both end with: sign-in N of the ten;
+at the tenth, that the next one will end one of these logins; past it, that GitHub will end the oldest of the others
+with nothing said on its machine. Past ten the flow starts only on a yes to `runs/ask.py`'s question, asked through
+`run`, the run's Context, with no as its default and Enter's answer; with no terminal, or no `run`, the default is the
+answer, as anywhere else in `aw`, so an agent's job, a script or a detached run never starts it.
+`github_login_auto_start`, the caller's, never skips this question. A sign-in not started gets a report and NEXT STEPS
+naming the two ways on: `aw login <vm> --only github` at a terminal, which asks, or one token for every machine, `aw
+vault github_token` and then `aw deploy <vm> --tags github_projects`; `attend` returns `None`.
+`tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
+the test's own.
+
+**Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
+as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is
+gone, and nothing is written there for a sign-in: no pipe, no pidfile, no record of the run (experiment X26). It reads
+three rows of the run's settings (`ROWS`), as Tailscale's sign-in reads its own, and a value not of its type fails the
+attempt before anything runs: `claude_code_login_args`, words put after `auth login` (today's `--sso`), each printable
+with no space; `claude_code_login_timeout`, the seconds claude has to answer a pasted code (120); and
+`claude_code_login_approval_timeout`, the seconds the browser has to come back (300). `start(ctx)` finds `claude` where
+today's role does (`bash -lc 'command -v claude'`, an absolute path, since `shlex.join` would quote a `~`), and holds,
+through B3's `hold`, `env BROWSER=/usr/local/bin/aw-signin-page` before the sign-ins' wrapper, `wrapped` with bash's `$0`
+`aw-claude-signin`, as GitHub's flow has it: `env BROWSER=/usr/local/bin/aw-signin-page bash -c 'exec "$@" < <(exec
+2>/dev/null; cat; kill -TERM 0)' aw-claude-signin <claude> auth login …`. Claude Code 2.1.333 with no terminal does not
+end when its channel does, so the wrapper is what ends it, its whole group with the `BROWSER` it started, however the
+channel ends - the input closed, the `ssh` ended, the run killed, the connection lost - while a claude that ends by
+itself keeps its own exit status. The group is the record: no pid is read or kept. `hold`'s deadline bounds the child
+at both of its ends, `timeout` put before `env` on the machine, so that the wrapper's `kill -TERM 0` still reaches
+claude in `timeout`'s group: the page's 30 seconds and 5 for the full one, then today's half hour for the person to
+read the page and paste (or the approval's seconds, where those are longer), then two answers; at it the local `ssh` is
+ended and the attempt fails, saying so, and where the connection outlives the run the far end ends there too. claude
+starts its `BROWSER` with its output on `/dev/null`, and with none it prints only a short page with no port, so the
+system play puts a page writer at `/usr/local/bin/aw-signin-page` once, root's, mode 0755, under common's part
+(`PAGE_WRITER`, two lines that print the page they are handed on a line of their own to `/proc/$PPID/fd/1`, claude's
+own output, after its prompt, which has no newline). claude's output is read by bytes, 64 KiB of it kept, so that the
+prompt is never a line cut short: `pages()` takes the short page, the paste's, and the full one, whose `redirect_uri`
+gives the callback's port (1 to 65535, from the full page alone), each held to `claude_code_login_page_pattern`
+(`PAGE_PATTERN`, held equal to the role's) and one plain URL; a page that is not Claude's is never offered, and with no
+full page the paste alone is. The attempt is then `waiting`, a `Signin` value with its ID, the machine's identity, the
+state (`starting`, `waiting`, `signed_in`, `cancelled`, `failed`), the pages and the port, and why, never the code.
+`complete(attempt, code)` puts the code, a `Secret` read hidden by the caller, on the run's redaction list, then writes
+it as one line to the child's standard input by `Held.send`, which alone reveals it; from then on every line claude
+says, its output, the child's result and each `Signin`'s `said` have it struck, so that a claude, or a reply it
+relays, that quotes the code says it nowhere. A line on standard error after it while claude still runs, a second
+later, is claude asking for the whole code again (`That doesn't look like the full code ...` since 2.1.333, `Invalid
+code ...` before: never keyed on the words), asked once more and then the attempt's end; no answer within
+`claude_code_login_timeout` ends the attempt too. The outcome is the child's exit status through the wrapper - 0
+signed in, once the probe reads the credentials file there (F2's `claude` part); 1 refused, claude's words quoted
+through `plain_text` on one line; 143 ended - read once its output and error are read to their end.
+`outcome(attempt)` waits for the child to end by itself, as it does once the browser's return reaches claude's own
+callback through F17's forward, for `claude_code_login_approval_timeout` seconds at most: past them the attempt is
+ended and fails with today's words, "the browser did not come back within N seconds". `end(attempt)` closes the
+child's standard input, gives the wrapper a few seconds, then ends the local `ssh` (B3's `end`); a Ctrl-C, the run's
+end and a killed run end the child just the same, through C2's registry or the kernel's close of its pipe, and the
+wrapper ends claude on the machine. Two sign-ins of one machine never overlap (G12's queue, the machine's lock), so no
+rule is kept for an earlier attempt still waiting. `tests/unit/test_aw_signin_claude.py` carries `test_claude_login.py`'s
+cases that are the problem's own against F38's stand-in claude, which, like 2.1.333, does not end at its input's end,
+on stand-in machines whose `ssh` runs a command as `sshd` does (F39); the tests that need the full page, which the page
+writer gives only through Linux's `/proc`, are skipped elsewhere.
+
+**Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting
+attempt, today's `browser_login.yml` from the page read to the wait, with the run's own Context (`run`) for its one
+question. It reads the run's `vm_name` and `host_flag` (its `RUN_SET`), for the line that signs the machine in later,
+and `login_desktop` (`lib/claude_vm/guest/signin/forward.py`'s `ROWS`), each held to its type before anything else, a
+bad value the attempt's failure. With no terminal (`runs/ask.py`'s `terminal()`) and no `--attended`, the agents'
+server's word that someone is at the screen, nothing is asked or forwarded: the attempt is ended and the machine left
+with its NEXT STEPS line. The browser comes back by itself where all of this holds: `login_desktop` on, a full page of
+Claude's whose port a forward takes (1024 to 65535), a browser here to open it (`desktop.py`'s `page_opener`, by the
+sign-ins' `opener`), and the run not itself over SSH (`SSH_CONNECTION`), where the browser would be another computer's.
+Then `forward.hold` makes B3's `forward` ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), a connection of its own
+(`ControlPath=none`) through the machine's route, one `-L` for each loopback family (`127.0.0.1:<port>:127.0.0.1:<port>`
+and `[::1]:<port>:127.0.0.1:<port>`), its far end `timeout <deadline> cat` on a pipe the run holds and never writes, so
+that it ends on both sides the moment the run ends, however it ends (experiment X26); its deadline is the approval's
+seconds and a few, since the attempt fails at those. `ssh` with `ExitOnForwardFailure` exits 255 at once where the port
+is held here on either family, so a forward still up after `SETTLE` seconds is taken as made. The full page is said (a
+`report`, NEXT STEPS's line kept while the machine is signed out), the run's record says it waits (`waiting`, with the
+page), the page is opened as a child meant to outlive the run, and `outcome` waits for claude to end by itself once the
+browser's return reaches its callback, for `claude_code_login_approval_timeout` at most, or until the forward ends; the
+forward is closed (its pipe, then its group) however the wait ends. A forward that fails, or ends while the browser is
+away, is said and falls back to the paste, as does every other case. The paste says the short page (opened here at a
+terminal by the full page's rule, `login_desktop` on and the run not over SSH: one predicate, `_at_the_desk`) and asks
+`Code:` hidden, through `runs/ask.py`, never `/dev/tty`: the sign-ins' `pasted` takes the space around the code off and
+makes a blank one no answer (it alone reads the code's value here), and the code is handed to `complete`, which writes
+it to claude's standard input; where claude asks for the whole code again, that is said and `Code:` asked once more.
+Enter alone, a blank code or no terminal is the skip: the attempt ended, "no code was entered", and the machine's `aw
+login <name> --only claude` line kept for NEXT STEPS. One Ctrl-C at the question ends the run, the attempt with it. Each
+end is said once: signed in, the line taken back; failed, why with the line. Two sign-ins of one run are one machine
+after another, so no lock is taken for this computer's desk; a port another run holds fails this forward, which falls
+back to the paste. `tests/unit/test_aw_signin_forward.py` holds both paths and the skip on stand-in machines, the paste
+at a pseudo-terminal of the test's own, the forward's endings at a Ctrl-C, the run's end and a killed run with nothing
+left on either side, and the openers as recorders of the test's own.
+
 **A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
 `common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
 listed form, and leave every other line, so the list only adds and a key that is on a machine and not in the list stays.
@@ -862,7 +1010,10 @@ with no terminal: in a session of its own (so `/dev/tty` fails at once), out of 
 keeper forked away from it, which the system then holds, starts the command, waits for it and hands its status back on
 a pipe), on pipes the stand-in holds, with that home, its `bin/` first on `PATH` and the test's own failing stand-ins
 next, and nothing else of the test's environment; its standard input is copied to the command's whole, and the
-command's output and error to its own until both end. So the end of the local `ssh`, the runner's, a kill, or an
+command's output and error to its own until both end, whatever ends its caller hands it: one it left nonblocking, or
+one socket for input and output, as an `rsync` hands its `-e` command, is waited on where it would block, as `ssh`
+polls its own, so an input with nothing in it yet is no end of it, and the hand-off's `rsync` reaches a stand-in as a
+VM (`tests/unit/test_aw_machine.py`). So the end of the local `ssh`, the runner's, a kill, or an
 attached run's own at a Ctrl-C, a `SIGTERM` or its settling, which reach everything under the run and nothing of a VM's,
 closes the command's input, output and error and sends it nothing: a command that never reads or writes them goes on,
 as on a VM (experiment X26), and only a wrapper that ends the command's group at its input's end leaves nothing; a
@@ -871,7 +1022,8 @@ as on a VM (experiment X26), and only a wrapper that ends the command's group at
 child's result after B3's `end` is `Unreachable`, as over a VM. The stand-in records each session by its leader's pid
 in the test's stand-ins folder, `left()` names what is still running in a machine's, and the kit ends every process
 left in one once the test ends; `-O check` and `-O stop` answer as a live master would, and a forward is recorded and
-never opened. A `ProxyCommand` other than
+never opened, but one with `ExitOnForwardFailure=yes` that binds the address `forward_held()` named fails at once, 255,
+in `ssh`'s words, as at a port held on this computer. A `ProxyCommand` other than
 `none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, its standard error the
 `ssh`'s own (so what it leaves running holds that, as under OpenSSH), and the connection goes on only where it answers
 as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own

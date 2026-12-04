@@ -39,11 +39,11 @@ question of `git`'s or `sudo`'s; route.py's `ssh` too, in a group of its own) is
 its program, the leader of the group the terminal stopped, and, where that is `ssh`, what to do; and it is ended with
 what is under it: a run answers no question at the terminal, and a child stopped there would hold its step to the
 run's end. The step that waited on it sees it killed, its machine's failure. A program that made a process group of
-its own under one is not seen: it is no child of the run's for waitid to read, and the run reads no process table for
-it. Nothing the engine starts makes one, but a program of the person's own ssh configuration may (a ProxyCommand under
-GNU `timeout` without --foreground): its step then waits in silence until its own bound ends it, or a Ctrl-C does, and
-fails as a silence, not as a question. A child meant to outlive the run (children.outlive: the editor, a page's opener)
-is never ended: it is left out of every tree the ladder remembers and ends.
+its own under one is not seen: it is no child of the run's for children.stopped_by to read, and the run reads no
+process table for it. Nothing the engine starts makes one, but a program of the person's own ssh configuration may (a
+ProxyCommand under GNU `timeout` without --foreground): its step then waits in silence until its own bound ends it, or
+a Ctrl-C does, and fails as a silence, not as a question. A child meant to outlive the run (children.outlive: the
+editor, a page's opener) is never ended: it is left out of every tree the ladder remembers and ends.
 
 On every path but SIGKILL every child of the registry has ended or been ended before the loop closes, since asyncio
 kills an `ansible-playbook` it still holds when its loop closes and leaves the playbook's detached task workers running;
@@ -145,9 +145,11 @@ ASKED_BY_SSH = (
     ". Hold the key in an agent (ssh-add), give a ProxyJump of yours what it asks for in its own settings, or connect"
     " through it once by hand to accept its host key; then run it again"
 )
-# What a question is read from: a terminal or a pipe, which Linux's epoll can wait on. A regular file or /dev/null it
-# refuses, where macOS's kqueue would take either and the read end at once.
-UNASKABLE = "a question is read from a terminal or a pipe: descriptor {fd} is {what}, which nothing can be typed into"
+# What a question is read from: a terminal, a pipe or a socket, which Linux's epoll can wait on. A regular file or
+# /dev/null it refuses: macOS's kqueue refuses /dev/null, and would wait for good on a file read to its end.
+UNASKABLE = (
+    "a question is read from a terminal, a pipe or a socket: descriptor {fd} is {what}, which nothing can be typed into"
+)
 # What the ladder says where one of its own callbacks failed.
 OWN_ERROR = "aw: the run's own {what} failed: {error}"
 # Why a run ended as it did, in its record.
@@ -301,11 +303,11 @@ class Context:
 
     async def typed(self, fd: int = 0, most: int = TYPED) -> bytes:
         """What the person types on fd, read on the loop, never in a thread: the bytes there once fd can be read - a
-        line in a terminal's cooked mode, a key in raw mode - or b"" at its end, where fd is a terminal or a pipe. Any
-        other descriptor - a regular file, /dev/null, as standard input is in a detached run or under `< file` - is
-        refused before anything waits, ValueError in a sentence of aw's own (UNASKABLE): Linux's epoll cannot wait on
-        it, and macOS's kqueue would end the read at once, so the two systems would differ. A question is up while it
-        waits: the first Ctrl-C ends the run there, as the owner's answer 4 says, the read raising
+        line in a terminal's cooked mode, a key in raw mode - or b"" at its end, where fd is a terminal, a pipe or a
+        socket. Any other descriptor - a regular file, /dev/null, as standard input is in a detached run or given a
+        file - is refused before anything waits, ValueError in a sentence of aw's own (UNASKABLE): Linux's epoll cannot
+        wait on it, and macOS's kqueue refuses /dev/null and would wait for good on a file read to its end. A question
+        is up while it waits: the first Ctrl-C ends the run there, as the owner's answer 4 says, the read raising
         asyncio.CancelledError and the run stopping, rather than waiting on for an answer. A prompt that reads the
         terminal raw, where Ctrl-C is a byte, sends this process SIGINT for it. Never begun once the run is stopping:
         asyncio.CancelledError. One question at a time on a descriptor: a second, while the first waits, is
@@ -495,6 +497,7 @@ class _Ladder:
 
         self.handled_with = (proc, route)
         self.job = job
+        self.pid = os.getpid()
         self.threads = _Threads()
         self.loop = asyncio.new_event_loop()
         try:
@@ -547,7 +550,9 @@ class _Ladder:
         """The handler of TAKEN, in the run's thread. A first Ctrl-C is the loop's to handle; a second, and OUTSIDE's
         (SIGHUP, SIGTERM, SIGQUIT), end the tree here and, while the body runs, raise Abandoned, so that nothing stuck
         holds the end. While the interrupts are held (_held) it only takes note, whatever thread the kernel handed the
-        signal to."""
+        signal to. In a child forked from the run and not yet exec'd, which a signal reaches first, it does nothing."""
+        if os.getpid() != self.pid:
+            return
         if self.holding:
             self.noted.append(signum)
             return
@@ -771,8 +776,8 @@ class _Ladder:
         """For as long as the loop runs: each child the terminal has stopped for asking a question there
         (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its tree
         and its group. A process that made a group of its own under one, which the terminal stops alone, is not looked
-        for: it is no child of this process's for waitid to read, and the watch reads no process table. Once only for
-        each; one the loop's look cannot read is said at the end, and the look ends."""
+        for: it is no child of this process's for stopped_by to read, and the watch reads no process table. Once only
+        for each; one the loop's look cannot read is said at the end, and the look ends."""
         import asyncio
 
         from claude_vm import proc
@@ -849,13 +854,17 @@ class _Ladder:
     def _drive(self, make: Callable[[], Coroutine[Any, Any, None]]) -> None:
         """make()'s coroutine run on the loop to its end. An Abandoned from a handler, or the body's own
         KeyboardInterrupt or SystemExit, leaves the loop wherever it was raised: the loop goes on, the coroutine made
-        again where it was the one that raised."""
+        again where it was the one that raised. A loop the raise left marked running is first closed as its own
+        run_forever closes it."""
         task = self.loop.create_task(make())
         while True:
             try:
                 self.loop.run_until_complete(task)
                 return
             except (KeyboardInterrupt, SystemExit):
+                if self.loop.is_running():
+                    # §16.8
+                    self.loop._run_forever_cleanup()  # pyrefly: ignore[missing-attribute]
                 if task.done():
                     task = self.loop.create_task(make())
 

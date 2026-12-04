@@ -1006,7 +1006,7 @@ def test_a_first_use_is_decided_by_the_key_filed_and_takes_its_key_in_the_run_s_
         with pytest.raises(runner.Refused, match="a first use is decided"):
             connections.first_use(made, first)
         # Filed: no first use, and the master is opened for the strict connection.
-        hostkeys.file(product, IDENTITY, _key())
+        hostkeys.file(product, IDENTITY, _key(), paths.state(paths.home(REPO)))
         assert connections.first_use(made, target) is target
         assert asyncio.run(conns.ensure(made, target)).opened
         assert _kinds(stand_in) == ["-O check", "open", "-O check"]

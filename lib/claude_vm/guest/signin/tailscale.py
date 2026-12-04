@@ -9,13 +9,12 @@ import dataclasses
 import json
 import math
 import re
-import shutil
 from collections.abc import Mapping
 
-from claude_vm import desktop, text
+from claude_vm import text
 from claude_vm.guest.layer2 import tailscale
 from claude_vm.guest.layer2.step import Context, Failed
-from claude_vm.runs import children
+from claude_vm.guest.signin import open_page
 from claude_vm.ssh import runner
 
 # §16.10
@@ -135,15 +134,6 @@ async def _start(ctx: Context, want: tailscale.Wanted) -> str:
     )
 
 
-def _open(ctx: Context, page: str) -> None:
-    found = [where for name in desktop.OPENERS if (where := shutil.which(name, path=ctx.env.get("PATH")))]
-    argv = desktop.page_opener(page, ctx.env.get("BROWSER"), found)
-    if argv:
-        # §16.10
-        with contextlib.suppress(OSError):
-            children.outlive(ctx.job, argv, ctx.env)
-
-
 async def _wait(ctx: Context, want: tailscale.Wanted, timeout: int) -> None:
     import asyncio
 
@@ -182,7 +172,7 @@ async def attend(ctx: Context) -> bool:
     if page:
         ctx.emit("waiting", page_said(want, page, opens=opens, timeout=timeout), page=page)
         if opens and trusted(page, want.server):
-            _open(ctx, page)
+            open_page(ctx.job, page, ctx.env)
     try:
         await _wait(ctx, want, timeout)
     finally:

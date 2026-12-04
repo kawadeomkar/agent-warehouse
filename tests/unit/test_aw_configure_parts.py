@@ -182,7 +182,7 @@ def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str 
             return host.environ, await configure.configure(ctx, host, ("delta",), plan)
 
     environ, (done,) = asyncio.run(body())
-    return done, aliases.Files.of(environ).config
+    return done, aliases.Files.of(environ, paths.state(paths.home(REPO))).config
 
 
 def _steps(heard: list[jobs.Event], since: int = 0) -> list[jobs.Event]:

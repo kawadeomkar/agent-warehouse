@@ -78,6 +78,14 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in _forms alone, once a run at its first ask,"
     " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
     " machine said (card F33): never sent on, written or said",
+    "lib/claude_vm/guest/signin/github.py": "the one-time code of GitHub's device flow (card F18), read in attend"
+    " alone for the one line that shows it, given to the caller's show or, only where the job is attached and its"
+    " standard input and error are a terminal, written on its standard error, and in _copy alone, written to a"
+    " clipboard program's standard input under login_desktop: never in an event, a file, a detached run's text log or"
+    " a command's words",
+    "lib/claude_vm/guest/signin/__init__.py": "a Claude sign-in's pasted code (card F17), read in pasted alone for the"
+    " space around it, taken off, and wrapped again at once, so that a blank code is no answer: never sent on, written"
+    " or said",
     "lib/claude_vm/guest/layer2/claude_settings.py": "the vault's anthropic_api_key, read in api_key for whether one"
     " is set and in managed alone, where it goes into settings.json's env as today's settings.yml puts it, struck from"
     " every event of the run before the probe reads anything, and sent on the step's standard input alone (write_file)"
