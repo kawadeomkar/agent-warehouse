@@ -1202,9 +1202,9 @@ async def _reached(
     before: str = BEFORE_SAVED,
 ) -> runner.Target | str:
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
-    the road through the host is what does not answer, or where this computer cannot make its connection (§16.4). A
+    the road through the host is what does not answer, or this computer cannot make or sign its connection (§16.4). A
     VM this run started is waited for, up to SSHD, or Failed once the run is stopping, but not past an sshd that took
-    no key offered it (runner.key_refused); through the hop, the first reach's words never decide it, a refused host
+    no key offered it (runner.key_refused); through the hop, the first reach's words never let it go, a refused host
     key or login included: its forward's verdict does."""
     import asyncio
     import contextlib
@@ -1224,10 +1224,17 @@ async def _reached(
         raise Kept(f"{one_line(refused.sentence, 300).rstrip('.')}, so nothing was dialled") from None
     end, keyed = time.monotonic() + (SSHD if started else 0.0), False
     untaken = runner.KEY_NOT_TAKEN.format(name=name, address=address)
+
+    async def tried() -> str:
+        why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
+        if hop_words.unsigned(why):
+            raise Kept(runner.ended_at_once(name, address, why))
+        return why
+
     while True:
         if ctx.cancelled.is_set():
             raise Failed(f"the run was stopped {before}")
-        why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
+        why = await tried()
         if not why:
             return reached
         if HOST_KEY_FAILED in why:
@@ -1253,7 +1260,7 @@ async def _reached(
         held = await reach.made_again()
         if not held.get("ok"):
             raise Kept(reach.kept(name, address, verdict, held), road=True)
-        why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
+        why = await tried()
         if not why:
             return reached
         keyed, refused = HOST_KEY_FAILED in why, runner.key_refused(why)
@@ -1267,9 +1274,12 @@ async def _reached(
 
 
 async def _answer(ctx: Context, host: fleet.Host, reach: routes.Route, reached: runner.Target) -> str:
-    """One reach of reached, its master made sure of and `true` run: "" where it answered, else why not, as ssh said."""
+    """One reach of reached, its master made sure of and `true` run, or the one login of a machine that takes no shared
+    connection (Route.take): "" where it answered, else why not, as ssh said."""
     master = await reach.ensure(reached)
-    if master is not None and not master.ok:
+    if master is None:
+        return (await reach.take(reached)).said
+    if not master.ok:
         return master.said or "its shared connection could not be made"
     result = await runner.run(ctx.job, reached, ["true"], None, QUICK, dict(host.environ))
     if isinstance(result, runner.Done) and result.status == 0:
