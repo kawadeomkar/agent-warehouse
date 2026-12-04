@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from claude_vm.fleet import files, paths, sealed
+from claude_vm.fleet import files, paths, record, sealed
 from claude_vm.schema.printer import quoted, said
 from claude_vm.schema.words import PLACEHOLDER, Line
 from claude_vm.secret import Secret
@@ -59,6 +59,11 @@ ROTATE_SHARED = (
     "error: the fleet at {home} opens its vault with the key file {file} too, so {rotate} would leave that vault"
     " unopened: give one of the two fleets a key file of its own, the key copied there with chmod 600 and named in its"
     " vault_key_file, then run {rotate} again; nothing was changed"
+)
+ROTATE_NEWER = (
+    "error: the fleet at {home} keeps its settings in a format newer than this program reads, so whether its vault"
+    " opens with this key file too cannot be seen: run {rotate} with the release that wrote them, or a newer one;"
+    " nothing was changed"
 )
 KEPT_OLD = (
     "the old key, kept in {old}, opens the vault no more, so keep a copy of the new one where you kept the old, and"
@@ -735,11 +740,21 @@ def _opens(where: paths.Home, key: Secret) -> bool:
 
 def _theirs(other: paths.Home, environ: Mapping[str, str]) -> Path | None:
     """The real path of the key file other's vault opens with, by its own vault_key_file; None where it has no vault,
-    its key comes from a command, or its settings cannot be read, so that no sharing can be seen."""
+    its key comes from a command, or its settings cannot be read, so that no sharing can be seen. Failed, naming other,
+    where its record numbers its settings, or is itself, newer than this program reads (§16.9)."""
     from claude_vm.fleet import overrides
 
     if not os.path.lexists(sealed.path(other)):
         return None
+    try:
+        found = record.read(other)
+        newer = found is not None and found.stores["settings"] > record.KNOWN["settings"]
+    except record.Newer:
+        newer = True
+    except (record.Refused, OSError):
+        newer = False
+    if newer:
+        raise Failed(said(ROTATE_NEWER, {"home": _shown(other.root), "rotate": Line("vault", {"rotate": True})}))
     try:
         key_file, key_command = overrides.vault_key(overrides.resolve(other, None, environ=environ))
         return None if key_command else Path(os.path.realpath(place(other, key_file, environ=environ)))

@@ -251,7 +251,7 @@ def test_install_writes_no_job_where_the_fleet_keeps_its_jobs_newer_and_holds_th
     assert len(_uv_runs(tmp_path)) == 1
     unrecorded = (
         f"{_program(checkout)} install writes no job of its own: this fleet keeps its jobs in format 2, where this"
-        " program reads 1 at most, so it holds the fleet's lock alone and keeps no log"
+        " program writes 1, so it holds the fleet's lock alone and keeps no log"
     )
     assert _said(result.stderr) == [unrecorded, "uv stand-in says on stderr: sync"]
     assert not paths.jobs_dir(where).exists() and not paths.logs_dir(where).exists()
@@ -385,6 +385,45 @@ def test_a_ctrl_c_stops_uv_at_once_and_the_run_is_cancelled(home, tmp_path) -> N
     record = made.read()
     assert (record["outcome"], record["why"], record["exit"]) == ("cancelled", BY_CTRL_C, 130)
     assert "uv stand-in: sync" in Path(record["log"]).read_text()
+
+
+def test_install_s_own_folder_outside_the_fleet_is_removed_where_a_sigterm_ends_its_run(home, tmp_path) -> None:
+    """Review 282, 2: the run that writes no job into the fleet removes the folder its job is in at its end, as it
+    removes its own directory, a SIGTERM's end included: the temporary directory is left empty (§16.3)."""
+    checkout = _checkout(tmp_path, "killed")
+    where = paths.home(REPO)
+    record.write(where, FleetRecord(1, "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", {**record.KNOWN, "jobs": 2}))
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    given = {"PYTHON": sys.executable, **_sleeping_uv(tmp_path), **NO_GIT_CONFIG, "TMPDIR": str(scratch)}
+    env = environment(home, given)
+    begun = tmp_path / "uv.pid"
+    with open(tmp_path / "err", "wb") as err:
+        process = subprocess.Popen(
+            [str(checkout / "aw"), "install"],
+            cwd=tmp_path,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=err,
+            env=env,
+            process_group=0,
+            preexec_fn=harness._default_signals,  # only signal, safe beside xdist's thread
+        )
+    try:
+        end = time.monotonic() + 60
+        while not begun.exists() or not begun.read_text().strip():
+            assert process.poll() is None, (tmp_path / "err").read_text()
+            assert time.monotonic() < end, "the stand-in uv never began"
+            time.sleep(0.05)
+        assert [each.name[:11] for each in scratch.iterdir() if each.name.startswith("aw-install-")] == ["aw-install-"]
+        os.killpg(process.pid, signal.SIGTERM)
+        status = process.wait(timeout=STOP_GRACE)
+    finally:
+        if process.poll() is None:
+            harness._end(process)
+    assert status == -signal.SIGTERM, (tmp_path / "err").read_text()
+    assert sorted(each.name for each in scratch.iterdir()) == []
+    assert not paths.jobs_dir(where).exists()
 
 
 # ---------------------------------------------------------------- refused before the run ----

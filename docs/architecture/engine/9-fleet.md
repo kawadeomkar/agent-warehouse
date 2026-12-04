@@ -341,22 +341,33 @@ program undoes the format a newer one wrote; so of two writers neither undoes th
 table alone, and `--version`, which `main` answers before any verb (16.3), once the home is worked out and before a
 handler reads a fleet's file or makes a job or a lock. It reads `fleet.json` where there is one and refuses with
 `refuse_newer(record, KNOWN)`'s one sentence where any store is above what this program reads, and with `read`'s where
-the record cannot be read, so an older program, a kept older release run by its path among them, reads and writes none
-of a newer one's stores, the settings, the hosts, a run's job and the fleet's lock as much as the vault. Then, where no
-store is above, it raises a lower record to this program's numbers, `raised(where)`: `KNOWN` written over every lower
-store and `FORMAT` over the file's own, read again under `fleet.json`'s short lock, a store a later release adds kept.
-So a newer program's first run against a fleet, a read among them, raises its record, and from then every older form is
-refused for the whole fleet in one sentence: no store is ever raised by its writer alone, and a fleet an older release
-made is held from the newer's first run. `install` alone neither checks nor raises: it is the way to the newer program,
-and back from a bad upgrade, so `aw install --rollback` works as the first command after one; going back (`--rollback`,
-`--version` to an older release) is refused only by `_Steps.formats` against the record as it stands (16.3), never by a
-raise the going back itself made, and where the jobs store is above what it reads it holds the fleet's lock and writes
-no job of its own (16.3). A run the dispatch refuses raises nothing, and a computer with no `fleet.json` gets none
-(`init` writes the first, `first(fleet)`). The vault's own check (`sealed.py`'s `_number`) and the list of jobs'
-(`runs/listing.py`) stay, for a caller outside the dispatch. The refusal says the way out of the program that runs
-(`paths.kind`): in a checkout, pull it (`git pull`) to the commit that wrote the store, or a later one; in the installed
-program, `aw install` for the newest release, or `aw install --version <version>` for the one that wrote it; else the
-release that wrote it. `tests/unit/test_aw_record_held.py` holds it.
+the record cannot be read, which says the way back, the record restored from the person's copy of the fleet's folder;
+so an older program, a kept older release run by its path among them, starts no verb against a newer one's stores, the
+settings, the hosts, a run's job and the fleet's lock as much as the vault. Then, where no store is above, it raises a
+lower record to this program's numbers, `raised(where)`: `KNOWN` written over every lower store and `FORMAT` over the
+file's own, read again under `fleet.json`'s short lock, a store a later release adds kept. So a newer program's first
+run against a fleet, a read among them, raises its record, and from then every older form is refused for the whole
+fleet in one sentence: no store is ever raised by its writer alone, and a fleet an older release made is held from the
+newer's first run. A raise that cannot be written (a fleet's folder this user cannot write) refuses the verb, a read
+among them, in one sentence naming `fleet.json` and why; it never goes on without the raise, since what it wrote would
+sit under the older numbers, which an older program reads as its own. A run already under way when a newer program
+raises the record ends as it started, but for the settings and the hosts: each of their writers (`overrides.py`'s
+`_write`, `hosts.py`'s `write`, the host's removal) reads the record again under its own short lock (`held`) and refuses
+in the one sentence where the store it writes is above what it reads, so a file the newer program wrote in its own
+format is never written whole by an older one. The raise takes `fleet.json`'s lock, not theirs: the look leaves the
+moment between itself and the write. A run's own job, the jobs store, is written by that run alone, so it ends as it
+began. `install` alone neither checks nor raises: it is the way to the newer program, and back from a bad upgrade, so
+`aw install --rollback` works as the first command after one; going back (`--rollback`, `--version` to an older
+release) is refused only by `_Steps.formats` against the record as it stands (16.3), never by a raise the going back
+itself made, and where the jobs store is in another format than it writes, lower or higher, it holds the fleet's lock
+and writes no job of its own (16.3), so no job of one format is kept under another's number. A run the dispatch
+refuses raises nothing, and a computer with no `fleet.json` gets none (`init` writes the first, `first(fleet)`). The
+vault's own check (`sealed.py`'s `_number`) and the list of jobs' (`runs/listing.py`) stay, for a caller outside the
+dispatch, and `vault --rotate` reads each other fleet's record before that fleet's settings, refusing, naming that
+home, where they are newer than it reads (`vaultkey.py`'s `_theirs`). The refusal says the way out of the program that
+runs (`paths.kind`): in a checkout, pull it (`git pull`) to the commit that wrote the store, or a later one; in the
+installed program, `aw install` for the newest release, or `aw install --version <version>` for the one that wrote
+it; else the release that wrote it. `tests/unit/test_aw_record_held.py` holds it.
 
 **The pool's mark: `mark.py`.** The pool's comment carries one mark, `agent-warehouse fleet=<id> controller=none`: the
 fleet's ID and whether the fleet has a control VM, `none` or its ID. It names the fleet and its mode, never a computer,

@@ -20,8 +20,9 @@ keyword arguments, and returns the exit status it returns. Before that, in this 
 - Every verb but help, which reads the table alone, is refused where the fleet's record (fleet/record.py) numbers a
   store above what this program reads, or cannot be read, in its one sentence; then, where no store is above, a record
   lower than this program's numbers is raised to them (record.raised): a newer program's first run, a read among them,
-  locks every older form out of the fleet. install neither checks nor raises: it is the way to a newer program and
-  back from a bad upgrade, which _Steps.formats holds against the record as it stands.
+  locks every older form out of the fleet. A raise that cannot be written refuses the verb, naming fleet.json, never
+  goes on without it: the run would write under the older numbers. install neither checks nor raises: it is the way
+  to a newer program and back from a bad upgrade, which _Steps.formats holds against the record as it stands.
 
 Then a run --detach asks for is started detached, the same program in a session of its own (runs/detached.py's
 start), which this process waits for only until it says it is under way, and the handler is never called here; and in
@@ -30,9 +31,9 @@ that run, which --detached-run marks, runs/detached.py's begin is called before 
 Each command a sentence here names is the printer's (schema/printer.py), the program as it was started; but today's just
 <verb>, which is no command of aw's, and goes at the flip.
 
-Standard library only, the printer of a command, fleet/paths.py and fleet/record.py, imported only to look for a
-fleet, which read at most two client.yml files and fleet.json, and runs/detached.py, imported only for a run --detach
-or --detached-run names.
+Standard library only, the printer of a command, fleet/paths.py, imported only to look for a fleet, which reads at
+most two client.yml files, fleet/record.py, which reads fleet.json and writes it where it raises it, under
+runs/locks.py's short lock, and runs/detached.py, imported only for a run --detach or --detached-run names.
 """
 
 from __future__ import annotations

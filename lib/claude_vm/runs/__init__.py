@@ -57,7 +57,8 @@ class Draft:
     detached_limit how long the run may last where it is detached, in seconds, the setting run_detached_limit's
     minutes (detached.limit_of), 0 for no limit, and the setting's default where a verb gives none. starter and
     attached are a run's at a terminal: a detached run's job is made with detached.starter's, `detach` or the
-    agents' server's that started it, and not attached, whatever a verb gives."""
+    agents' server's that started it, and not attached, whatever a verb gives. own_dir is a folder the run owns, outside
+    the fleet, that holds its jobs_dir: removed at the run's end, as its directory is, a signal's end included."""
 
     jobs_dir: Path
     verb: str
@@ -73,6 +74,7 @@ class Draft:
     names: Mapping[str, str] | None = field(default=None, kw_only=True)
     logs: Logs | None = field(default=None, kw_only=True)
     detached_limit: float = field(default=DETACHED_LIMIT, kw_only=True)
+    own_dir: Path | None = field(default=None, kw_only=True)
 
 
 def run(draft: Draft, body: Body) -> int:
@@ -146,7 +148,7 @@ def run(draft: Draft, body: Body) -> int:
                     print(f"warning: job {made.id}'s record cannot say its deadline: {error}", file=sys.stderr)
             detached.under_way(made)
         try:
-            return attached.run(made, body, mask=found, limit=ending)
+            return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir)
         finally:
             from claude_vm.runs import textlog
 

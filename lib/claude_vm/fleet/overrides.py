@@ -1045,6 +1045,17 @@ def _folders(home: paths.Home, place: _Place) -> None:
             raise Refused(f"{folder} cannot be made ({error.strerror or error}): nothing was written") from None
 
 
+def _record_held(home: paths.Home) -> None:
+    """Refused, in fleet.json's sentence, where a newer program raised the settings since the dispatch's check
+    (record.held): a file of the fleet's, the fleet's own or a host's, is then written by none older (§16.9)."""
+    from claude_vm.fleet import record
+
+    try:
+        record.held(home, "settings")
+    except record.Refused as refused:
+        raise Refused(str(refused).removeprefix("error: ")) from None
+
+
 def _write(
     home: paths.Home,
     place: _Place,
@@ -1053,11 +1064,11 @@ def _write(
     environ: Mapping[str, str],
     own: Mapping[str, object] = MappingProxyType({}),
 ) -> str:
-    """The one writer of a file of overrides: under its short lock, only while the file is still as the caller read it
-    (its digest is expect), changed by change, written whole, read back the same - client.yml's keys that are no
-    setting read back as they were but for what own says they become, fleet_home read the same by fleet/paths.py too -
-    and replaced atomically. Returns the digest of what the file holds after. A change that writes nothing into a file
-    whose folder is not there makes no folder."""
+    """The one writer of a file of overrides: under its short lock, only while the file is as the caller read it (its
+    digest is expect) and a fleet's file's settings are held (_record_held), changed by change, written whole, read
+    back the same - client.yml's keys that are no setting read back as they were but for what own says they become,
+    fleet_home read the same by fleet/paths.py too - and replaced atomically. Returns the digest after. A change that
+    writes nothing into a file whose folder is not there makes no folder."""
     from claude_vm.runs import locks
 
     if not place.path.parent.is_dir():
@@ -1069,6 +1080,8 @@ def _write(
             return MISSING
     _folders(home, place)
     with locks.short(paths.state(home), place.path):
+        if place.kind != CLIENT:
+            _record_held(home)
         # A scratch file a write killed part way left beside the file, which no later write would take: gone first.
         fleet_files.sweep(place.path)
         data = _bytes(place.path)
