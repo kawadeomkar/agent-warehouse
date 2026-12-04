@@ -1,0 +1,10 @@
+#!/bin/sh
+# X69's ssh: first on both programs' PATH, so that status reaches no machine. `-G` (print the configuration, dial
+# nothing) goes to the system's ssh; every other call is logged (its options' letters only, never a host) and
+# refused as a machine that does not answer.
+for word in "$@"; do
+  [ "$word" = -G ] && exec /usr/bin/ssh "$@"
+done
+printf '%s %s\n' "$(date +%s)" "${X69_CASE:-none}" >> "${X69_WORK:-$HOME/x69}/out/ssh-calls.log"
+echo "ssh: connect to host stand-in port 22: Connection refused" >&2
+exit 255

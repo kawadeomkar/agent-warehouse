@@ -1,0 +1,4 @@
+#!/bin/sh
+# X69: v2.7.0's vault password from the keychain, as a person's script of first-deploy.md reads it: an executable that
+# ANSIBLE_VAULT_PASSWORD_FILE names, which Ansible and v2.7.0's own reader run, printing the password.
+exec /usr/bin/security find-generic-password -w -a x69 -s x69-v270-vault-pass

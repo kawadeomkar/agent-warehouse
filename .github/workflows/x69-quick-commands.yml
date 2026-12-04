@@ -1,0 +1,140 @@
+---
+# Experiment X69 (the plan's T-22), its macOS half (O11a): the commands a person types most, in the built aw beside
+# v2.7.0's just, cold and warm, on one hosted macOS runner, with the store opened by a key from a file and by a key
+# the keychain's command prints. It runs only on a push to its own throwaway branch, which holds nothing but this
+# experiment and is never merged. Nothing reaches anything but the runner itself: the Proxmox host is the unit kit's
+# fake on loopback (tests/molecule/fake_pve_api.py), and ssh is a stand-in that refuses (.github/x69/bin/ssh). Its
+# scripts are .github/x69/, the Linux half's prototype; its table is printed between markers, with the runner's
+# account and any address masked.
+name: X69 quick commands
+
+"on":
+  push:
+    branches: [x/x69-quick-commands]
+
+permissions:
+  contents: read
+
+jobs:
+  quick-commands:
+    runs-on: macos-26
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # v2.7.0 beside it, at its tag, in a folder of the workspace's own.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2.7.0
+          path: v270-checkout
+          persist-credentials: false
+
+      # The built aw's environment: the job's virtualenv, just install into it.
+      - uses: ./.github/actions/setup
+
+      - name: Where everything is
+        run: |
+          work="$RUNNER_TEMP/x69"
+          mkdir -p "$work/out"
+          just_path=$(printf '%s\n' "$PATH" | tr : '\n' | grep -vxF "$VIRTUAL_ENV/bin" | paste -sd: -)
+          {
+            echo "X69_WORK=$work"
+            echo "X69_TREE=$GITHUB_WORKSPACE"
+            echo "X69_V270=$GITHUB_WORKSPACE/v270-checkout"
+            echo "X69_PROTO=$GITHUB_WORKSPACE/.github/x69"
+            echo "X69_PATH_AW=$PATH"
+            echo "X69_PATH_JUST=$just_path"
+          } >> "$GITHUB_ENV"
+
+      # v2.7.0 on its checkout's own environment, as a person's checkout of it runs: no virtualenv of the job's.
+      - name: v2.7.0's environment
+        working-directory: v270-checkout
+        run: env -u VIRTUAL_ENV -u UV_PYTHON PATH="$X69_PATH_JUST" just install
+
+      - name: The commits and the versions
+        run: |
+          for where in "$X69_TREE" "$X69_V270"; do
+            cd "$where"
+            if [ "$where" = "$X69_TREE" ]; then run=env; else run="env -u VIRTUAL_ENV -u UV_PYTHON PATH=$X69_PATH_JUST"; fi
+            printf '%s: commit %s, ' "${where##*/}" "$(git rev-parse --short=8 HEAD)"
+            $run tools/env-run python -c 'import ansible.release as a, platform as p
+          print("ansible-core", a.__version__, "on Python", p.python_version())'
+          done
+          sw_vers -productVersion
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+
+      - name: The fake Proxmox and both fleets
+        run: |
+          mask() { sed -E "s#$HOME#~#g; s#/Users/[^/ ]+#/Users/<account>#g; s#([0-9]{1,3}\.){3}[0-9]{1,3}#<address>#g"; }
+          cd "$X69_TREE"
+          rm -f "$X69_WORK/aw-key-aside"
+          AGENT_WAREHOUSE_HOME="$X69_WORK/awhome" tools/env-run python "$X69_PROTO/setup_fleet.py" "$X69_WORK" | mask
+          tools/env-run python "$X69_PROTO/grants.py" "$X69_WORK"
+          set +e
+          env PATH="$X69_PROTO/bin:$PATH" AGENT_WAREHOUSE_HOME="$X69_WORK/awhome" \
+            ./aw init --no-prompt --github-user x69-test < /dev/null > "$X69_WORK/out/aw-init-2.txt" 2>&1
+          echo "aw init again: exit $? (1 where its checks say a problem for deploy)"
+          grep -E '^ *(ok|!!|--) ' "$X69_WORK/out/aw-init-2.txt" | mask
+          bash "$X69_PROTO/setup_v270.sh" > "$X69_WORK/out/v270-init.txt" 2>&1
+          grep -E '^(=== |exit )|^ +(ok|!!|note) ' "$X69_WORK/out/v270-init.txt" | mask
+
+      # A keychain of the job's own, unlocked with no timeout, made the default and first in the search list, as a
+      # person's login keychain is: the command each program's key comes from reads it (switch_key.sh).
+      - name: A keychain of the job's own
+        run: |
+          keychain="$RUNNER_TEMP/x69.keychain-db"
+          security create-keychain -p x69-fake-keychain-password "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p x69-fake-keychain-password "$keychain"
+          # shellcheck disable=SC2046 # each keychain of the list is one word
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s "$keychain"
+          echo "X69_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: The modules each command loads
+        run: |
+          bash "$X69_PROTO/modules.sh"
+          python3 -I "$X69_PROTO/analyze_modules.py" > "$X69_WORK/out/modules.txt"
+
+      # The rows that open the store with the key in a file, then those with the keychain's command, each with a limit
+      # of its own: the first run stopped at the job's, with nothing said of which step held it.
+      - name: The timing, the key in a file
+        timeout-minutes: 45
+        run: |
+          export $(bash "$X69_PROTO/switch_key.sh" file)
+          python3 -I "$X69_PROTO/bench.py" cold 10 file "$X69_WORK/out/times.jsonl"
+          python3 -I "$X69_PROTO/bench.py" warm 10 file "$X69_WORK/out/times.jsonl"
+          python3 -I "$X69_PROTO/bench.py" cache 10 file "$X69_WORK/out/times.jsonl"
+
+      - name: The timing, the key from the keychain's command
+        timeout-minutes: 30
+        run: |
+          export $(bash "$X69_PROTO/switch_key.sh" command)
+          python3 -I "$X69_PROTO/bench.py" cold 10 command "$X69_WORK/out/times.jsonl" "settings --all" "status --only vms" "status"
+          python3 -I "$X69_PROTO/bench.py" warm 10 command "$X69_WORK/out/times.jsonl" "settings --all" "status --only vms" "status"
+          python3 -I "$X69_PROTO/bench.py" cache 10 command "$X69_WORK/out/times.jsonl" "settings --all" "status --only vms" "status"
+
+      - name: The key back in its file
+        if: always()
+        run: bash "$X69_PROTO/switch_key.sh" file > /dev/null
+
+      - name: The table
+        if: always()
+        run: |
+          mask() { sed -E "s#$HOME#~#g; s#/Users/[^/ ]+#/Users/<account>#g; s#([0-9]{1,3}\.){3}[0-9]{1,3}#<address>#g"; }
+          [ -f "$X69_WORK/out/times.jsonl" ] || { echo "no timing was written"; exit 1; }
+          python3 -I "$X69_PROTO/table.py" "$X69_WORK/out/times.jsonl" "$X69_WORK/out/modules.json" --markers | mask
+          echo "=== X69 MODULES BEGIN ==="
+          mask < "$X69_WORK/out/modules.txt"
+          echo "=== X69 MODULES END ==="
+          echo "=== X69 SSH CALLS BEGIN ==="
+          cut -d' ' -f2- "$X69_WORK/out/ssh-calls.log" 2>/dev/null | sort | uniq -c
+          echo "=== X69 SSH CALLS END ==="
+
+      - name: The fake and the keychain taken away
+        if: always()
+        run: |
+          [ ! -f "$X69_WORK/fake/pid" ] || kill "$(cat "$X69_WORK/fake/pid")" || true
+          [ -z "${X69_KEYCHAIN:-}" ] || security delete-keychain "$X69_KEYCHAIN" || true

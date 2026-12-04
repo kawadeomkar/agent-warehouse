@@ -1,0 +1,4 @@
+#!/bin/sh
+# X69: v2.7.0's vault password from a command: ANSIBLE_VAULT_PASSWORD_FILE names this executable, which Ansible and
+# v2.7.0's own reader (lib/claude_vm/vault.py, password) run, and whose output is the password.
+exec cat -- "${X69_WORK:-$HOME/x69}/v270-vault-pass"

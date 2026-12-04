@@ -1,0 +1,3 @@
+#!/bin/sh
+# X69's key command: prints the key kept in the file named by its one argument, as a keychain's command would.
+exec cat -- "$1"
