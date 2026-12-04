@@ -260,6 +260,10 @@ def test_changed_lists_only_what_the_files_change(capsys) -> None:
     assert "vm_memory_mb" not in rows
     grouped = _by_name(_json(capsys, name="claude_code", changed=True))
     assert set(grouped) == {"claude_code_settings"}
+    # Each heading once, a role's settings that are apart in the rows together under it.
+    _status, out, _err = _show(capsys, changed=True)
+    headings = [line for line in out.splitlines() if line and not line.startswith(" ")]
+    assert headings and len(headings) == len(set(headings)), out
 
 
 def test_only_all_opens_the_vault_and_once(capsys, monkeypatch) -> None:
