@@ -136,14 +136,17 @@ as every other caller of `tools/env-run` does: nothing of the folder it is run f
 choice of `python3` there nor a module there that the question's Python would import. A Python of the person's own is
 asked in the checkout's folder which interpreter it is, so that the one run is the one found there, a bare name, a
 relative `PYTHON` (the checkout's, as for `just`) or a version manager's shim alike, and `tools/aw` runs with it by its
-absolute path under `-I`. Where the answer is certain the launcher tells it with no Python started (`told`), since each
+absolute path under `-I`. Where a virtualenv's files say the answer the launcher tells it with no Python started (`told`), since each
 of the two questions costs a Python's start on every command: the `python3` the shell finds in the checkout's folder, or
 `PYTHON`, is an absolute path to a link, as a virtualenv's is; the folder above the link's own holds a `pyvenv.cfg`,
 where Python itself looks for one, which names its base Python's folder (`home`), and that folder is there; what the
 link leads to is a program and no script; and none of `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE` and
-`__PYVENV_LAUNCHER__` is set. Everything else is asked: a relative name, a version manager's shim, a link to either, a
-link from outside a virtualenv, a Python copied into one. `tools/env-run --which` stays the one answer: a test holds the
-launcher to it for each kind of Python. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
+`__PYVENV_LAUNCHER__` is set. Everything else is asked: a relative name, a version manager's shim that is a script, a
+virtualenv's link to one, a link from outside a virtualenv, a Python copied into one. Two virtualenvs are told that a
+question would pass over for the checkout's own environment, since only starting the Python shows it: one whose base
+Python is there but does not start, where `aw` ends with Python's own words, and one made by hand whose link leads to a
+program that is no Python, which is run in its place. `tools/env-run --which` stays the one answer: a test holds the
+launcher to it for each other kind of Python. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
 checkout's too, never the working folder's. A Python that cannot be run is the launcher's own sentence, never the
 shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which finds none of its tools:
 link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
