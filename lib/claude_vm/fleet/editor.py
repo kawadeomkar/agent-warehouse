@@ -20,7 +20,7 @@ KILLED = "error: the editor was ended by signal {number}: nothing was written"
 NOT_TEXT = "error: what the editor left is not UTF-8 text: nothing was written"
 NO_DOCUMENT = "error: the editor left no document to read ({why}): nothing was written"
 NOT_A_COMMAND = "error: {variable} cannot be read as a command ({why}): nothing was opened"
-STOPPED = "The command was stopped while the editor was open: nothing was written."
+STOPPED = "The command was stopped while its document was open: nothing was written."
 LEFT_TO_IT = (signal.SIGINT, signal.SIGQUIT)
 PASSED_ON = (signal.SIGTERM, signal.SIGHUP)
 AT_DEFAULT = (*LEFT_TO_IT, signal.SIGPIPE, signal.SIGXFSZ)
@@ -84,12 +84,26 @@ class Held:
     def __init__(self) -> None:
         self.stops: list[int] = []
         self.child: int | None = None
+        self.raising = False
 
     def note(self, number: int, _frame: object) -> None:
         self.stops.append(number)
         if self.child is not None:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(self.child, number)
+        if self.raising:
+            raise Stopped(number)
+
+    @contextlib.contextmanager
+    def at_once(self) -> Iterator[None]:
+        """Stopped raised in the block for a stop noted already, or as one comes: around a question to the person."""
+        self.raising = True
+        try:
+            if self.stops:
+                raise Stopped(self.stops[0])
+            yield
+        finally:
+            self.raising = False
 
 
 @contextlib.contextmanager

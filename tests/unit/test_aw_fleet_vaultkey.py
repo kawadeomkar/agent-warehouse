@@ -1020,9 +1020,9 @@ def test_a_command_s_line_end_a_word_with_a_nul_and_a_key_on_its_error_line(
     # At a terminal its standard error is the terminal's, never read: ssh -t's silent exit 36 (X44a, F3) still says
     # where the question may have gone.
     above = (
-        f"error: {NAMED} failed (exit 36), and what it said is above (where it asked, a dialog may wait on the screen"
-        " after it has ended, and in a session with no screen of its own, as over SSH, a keychain is often locked for"
-        " that session): nothing else is tried"
+        f"error: {NAMED} failed (exit 36), and anything it said is above (where it asked, a dialog may wait on the"
+        " screen after it has ended, and in a session with no screen of its own, as over SSH, a keychain is often"
+        " locked for that session): nothing else is tried"
     )
     assert vaultkey._failed(36, None) == above
 
@@ -1452,9 +1452,9 @@ def test_rotate_refuses_a_key_from_a_command_or_the_variable_and_changes_nothing
         vaultkey.rotate(fleet, key_file="", key_command=[str(program), COMMAND_WORD], environ=_env(home))
     assert _refused(refused, seen) == (
         "error: the vault's key comes from the command vault_key_command names, and is yours to change where that"
-        f" command reads it: put the key it prints in {paths.key_file(fleet)} (vault_key_file) and take"
-        " vault_key_command out of client.yml, then aw vault --rotate makes a new key there, which you put where your"
-        " command reads it; nothing was changed"
+        f" command reads it: put the key it prints in {paths.key_file(fleet)} (vault_key_file) and run"
+        " aw settings vault_key_command --reset to take the command out, then aw vault --rotate makes a new key there,"
+        " which you put where your command reads it; nothing was changed"
     )
     with pytest.raises(vaultkey.Failed) as refused:
         vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home, **{VARIABLE: str(given)}))
@@ -1823,7 +1823,10 @@ def test_with_no_vault_yet_a_command_is_refused_and_never_run(home: Path, tmp_pa
             _open(fleet, home, "", key_command=[str(program), COMMAND_WORD])
         sentence = _refused(refused, seen)
         assert sentence == _unmade(
-            fleet, "vault_key_command names a command", "take it out of client.yml", "nothing is run"
+            fleet,
+            "vault_key_command names a command",
+            said("{reset} takes it out", {"reset": Line("settings", {"name": "vault_key_command", "reset": True})}),
+            "nothing is run",
         )
         assert str(program) not in sentence and not mark.exists()
 
