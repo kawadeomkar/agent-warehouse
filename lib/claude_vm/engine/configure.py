@@ -609,7 +609,11 @@ class Configuring:
         end = time.monotonic() + SSHD
         while True:
             master = await self.route.ensure(reached)
-            why = master.said if master is not None and not master.ok else ""
+            if master is None:
+                master = await self.route.take(reached)
+                if master.ok:
+                    break
+            why = "" if master.ok else master.said
             if not why:
                 result = await runner.run(self.ctx.job, reached, ["true"], None, QUICK, dict(self.host.environ))
                 if isinstance(result, runner.Done) and result.status == 0:

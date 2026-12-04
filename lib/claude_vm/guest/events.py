@@ -252,7 +252,10 @@ class Heard:
             return
         self._result(kind, event, data)
         if kind == "unreachable" and (words := self.clean(self.ssh_said())):
-            data["message"] = f"{data.get('message', '')} {words}".strip()
+            for field in ("message", "exception"):
+                said, ssh, _ = str(data.get(field, "")).partition(" ssh: ")
+                if ssh or field == "message":
+                    data[field] = f"{said}{ssh or ' '}{words}".strip()
         self._tally(kind, task, data, unrun=kind == "skipped" and event.get("condition") is not True)
         self._step(task, **data)
 

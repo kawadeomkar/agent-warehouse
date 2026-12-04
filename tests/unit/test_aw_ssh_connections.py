@@ -154,7 +154,9 @@ if "-N" in argv and first("ControlMaster=") == "yes":
     hold("open")
     if os.path.exists(socket):
         # A master never takes a path over: beside one, live or dead, ssh goes on as a connection of its own.
+        sys.stderr.write(f"Authenticated to {destination} using \"publickey\".\n")
         sys.stderr.write(f"ControlSocket {socket} already exists, disabling multiplexing\n")
+        sys.stderr.write("debug1: Requesting no-more-sessions@openssh.com\n")
         sys.stderr.flush()
         time.sleep(60)
         sys.exit(0)
@@ -800,6 +802,20 @@ def test_ensure_hop_opens_the_hop_s_master_once_and_finds_it_the_second_time(sho
     assert [call["group"] == call["pid"] for call in _calls(stand_in)] == [True] * 4
     # Under direct no hop's master is used: none is made sure of, and no Master says one answers.
     assert _ensure_hop(conns, _route(conns, "direct", _host(short_dir))) is None and len(_calls(stand_in)) == 4
+
+
+def test_the_hop_s_second_try_says_an_unsigned_login_too(short_dir, monkeypatch) -> None:
+    # The fault it catches: an open that ended with no connection found, made sure of once more at INFO.
+    opens: list[list[str]] = []
+
+    def run(argv: list[str], *_: object, **__: object) -> dict[str, object]:
+        if "-N" in argv:
+            opens.append(argv)
+        return {"rc": 0 if "-N" in argv else 255, "said": "", "killed": False, "banner": False}
+
+    monkeypatch.setattr(route, "_run", run)
+    assert not route.hop_held(_settle(short_dir, "host")["hop"], "yes", signs=True)["ok"]
+    assert [f"LogLevel={route.SIGNS}" in argv for argv in opens] == [True, True]
 
 
 @pytest.mark.parametrize(("setting", "named"), [("auto", "vm_ssh_route: direct"), ("host", "vm_ssh_route: host")])
