@@ -8,17 +8,14 @@ What `--set` gives is typed by fleet/overrides.py's `run_values` before any file
 setting's, a secret's row and a value of the wrong type are each refused first, never said back; once the vault is
 open, a value that is one of its secrets is refused too. Then the host is the one fleet/hosts.py's `reach` picks: the
 one `--host` names, the one the VMs named are on as their aliases record, client.yml's current host, the fleet's one.
-Its token's secret is read from the vault at each run and goes into the API's one header; the API is reached at the
-address and port host.yml gives, its certificate checked against the anchor the host keeps, else against this
-computer's certificates (tls_ca_file's file where it names one), and always checked.
+Its API is read by the client every other verb opens it with (fleet/opened.py's client_for), which alone holds the token
+and the certificate the host keeps.
 
 Where today's settings named something of 1.x's - a tag a VM of 1.x carried, its markers on a VM, its managed SSH
 config - this names none (the clean slate). The lines a VM's report says to run are aw's, each the printer's whole
 line (schema/printer.py), where today's settings.py builds them with `just`; and the program Tailscale's line names
 is aw's (status/lines.py's tailscale_report, which takes it). Status's own ssh options open no shared connection, where
-today's did (OWN_SSH): the new engine opens a master in one place. The header that carries the token, which the Proxmox
-client alone writes but for this, is made here for today's engine's reader, which aw status still reads through
-(tests/unit/test_aw_pve_reads.py's HEADER_FOR_TODAY).
+today's did (OWN_SSH): the new engine opens a master in one place.
 
 Beside today's settings, `load` gives under "pool" what aw status's reader of the fleet reads by
 (lib/claude_vm/cli/status_pool.py): the host's pool, which init writes and without which nothing is read, what the
@@ -40,10 +37,12 @@ from typing import Any, Final
 
 from claude_vm.editors.registry import editor_servers
 from claude_vm.fleet import hosts, overrides, paths, registry, sealed, secrets, vaultkey
+from claude_vm.fleet import opened as opened_hosts
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import claude_settings, remote_control
 from claude_vm.hosts import model
 from claude_vm.pve import template
+from claude_vm.pve.client import Proxmox
 from claude_vm.schema import printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
@@ -76,9 +75,7 @@ EDITORS: Final[Mapping[str, Mapping[str, Any]]] = {
     },
 }
 
-# What today's settings give every run alike, from the inventory defaults and the roles' own: how long one request to
-# the API may take; how a VM is reached and made root on it; what the probe is asked, and where on a VM it looks.
-API_TIMEOUT: Final = 10.0
+# What today's settings give every run alike: how a VM is reached, what its probe is asked, and where the probe looks.
 PYTHON: Final = "/usr/bin/python3"
 BECOME_EXE: Final = "/usr/bin/sudo"
 # Status's own ssh options, first on ssh's line, as today's status_ssh_args makes them: the host key held to what this
@@ -179,7 +176,6 @@ LINES: Final[dict[str, tuple[str, Mapping[str, object]]]] = {
     "deploy_all": ("deploy", {}),
     "repair": ("deploy", {"names": [PLACEHOLDER], "only": "provision", "set": ["proxmox_vm_force_update=true"]}),
     "ssh_config": ("deploy", {"only": "ssh-config"}),
-    "ssh_config_one": ("deploy", {"names": [PLACEHOLDER], "only": "ssh-config"}),
     "configure": ("deploy", {"names": [PLACEHOLDER], "only": "configure"}),
     "claude_code": ("deploy", {"names": [PLACEHOLDER], "tags": "claude_code"}),
     "tailscale": ("deploy", {"names": [PLACEHOLDER], "tags": "tailscale"}),
@@ -329,6 +325,7 @@ def _vm(
             "user": user,
             "auth": value["github_auth"] is True,
             "auth_method": method,
+            "token_name": "github_token",
             "token_wanted": method == "token" or (method == "auto" and token_set),
             "token_set": token_set,
             "configure_command": lines["github_configure"],
@@ -425,23 +422,15 @@ def _pattern(tags: Sequence[str], suffix: str = "") -> str:
     return rf"(?i)(^|[;,])({'|'.join(re.escape(tag) for tag in tags)}){suffix}([;,]|\Z)"
 
 
-def _anchor_file(layout: hosts.Layout, name: str) -> str:
-    """The file the host's anchor was read from: proxmox-trust.pem, or the write staged beside it where only that is
-    there (hosts.Layout.anchor's rule)."""
-    folder = layout.hosts_dir / name
-    kept = folder / hosts.ANCHOR
-    return str(kept if kept.exists() else folder / hosts.STAGED)
-
-
 def _fleet(
     layout: hosts.Layout,
     reached: hosts.Reached,
     values: Mapping[str, overrides.Value],
-    token: Secret,
     host_flag: str,
     known_hosts: str,
 ) -> dict[str, object]:
-    """What the fleet is read with, and the report's own settings: today's FLEET and API blocks."""
+    """What the fleet is read by, and the report's own settings: today's FLEET block. Its API block is the client's
+    (_pool's), which alone knows the token and the certificate the host keeps."""
     value = {key: one.value for key, one in values.items()}
     name, fields = reached.host.name, reached.fields
     label = str(value["vm_label"])
@@ -450,8 +439,6 @@ def _fleet(
     base = custom or str(value["proxmox_template_name"])
     editor = str(value["editor"])
     vpn = str(value["vpn"])
-    at = f"[{fields.address}]" if ":" in fields.address else fields.address
-    anchor = _anchor_file(layout, name) if reached.anchor is not None else ""
     aliases = paths.user_home(layout.environ).joinpath(*hosts.ALIASES)
     return {
         "tag_pattern": _pattern(owned),
@@ -466,13 +453,6 @@ def _fleet(
         "template_wanted": template.wanted(value),
         "forks": _count(value["run_forks"]),
         "route": value["vm_ssh_route"],
-        "url": f"https://{at}:{fields.api_port}/api2/json",
-        "headers": {"Authorization": f"PVEAPIToken={fields.token_user}!{fields.token_id}={token.reveal()}"},
-        # The certificate is always checked: against the host's anchor where it keeps one, else this computer's own.
-        "validate": True,
-        "ca_path": anchor or str(value["tls_ca_file"] or ""),
-        "trust_file": anchor,
-        "timeout": API_TIMEOUT,
         "settings": {
             "tag": label,
             "tags_owned": owned,
@@ -576,14 +556,11 @@ def load(
     if opts.set:
         run = _run_values(opts, list(opened.values()), environ)
     found = _secrets(opened)
-    token = found.get(("token", name))
-    if token is None:
-        raise Refused(
-            said(
-                "the vault holds no token's secret for {name}, so nothing of it can be read: {vault} puts it",
-                {"name": name, "vault": Line("vault", {"name": "token", "host": name})},
-            )
-        )
+    tokens = {owner: secret for (row, owner), secret in found.items() if row == "token" and owner is not None}
+    try:
+        client = opened_hosts.client_for(name, reached.fields, reached.anchor, values, tokens, environ)
+    except opened_hosts.Refused as error:
+        raise Refused(_words(error)) from None
     host_flag = f" --host {name}" if reached.others else ""
     host_named = name if reached.others else ""
     pool = values["proxmox_pool"].value
@@ -613,7 +590,7 @@ def load(
         return "" if password is None else password.reveal()
 
     return {
-        "fleet": _fleet(layout, reached, values, token, host_flag, known_hosts),
+        "fleet": _fleet(layout, reached, values, host_flag, known_hosts),
         "vm": _vm(values, PLACEHOLDER, registry.tailnet_label(machine=PLACEHOLDER), host_named, found),
         "reach": _reach(values, known_hosts, control_dir),
         "hop": _hop(reached, values, control_dir),
@@ -621,18 +598,24 @@ def load(
         "inventory": {},
         "run": {"names": list(names), "only": opts.only},
         "password": password_of,
-        "pool": _pool(fleet, name, host_named, values, known_hosts),
+        "pool": _pool(fleet, name, host_named, values, known_hosts, client),
     }
 
 
 def _pool(
-    home: paths.Home, name: str, host: str, values: Mapping[str, overrides.Value], known_hosts: str
+    home: paths.Home,
+    name: str,
+    host: str,
+    values: Mapping[str, overrides.Value],
+    known_hosts: str,
+    client: Proxmox,
 ) -> dict[str, object]:
-    """What aw status's reader of the fleet reads by (lib/claude_vm/cli/status_pool.py): the host's pool, what the token
-    may read beyond it, the base template the settings name with what a build of it makes, this computer's known-hosts
-    file and its folder of jobs, and the host a line names ("" where the fleet has one host)."""
+    """What aw status's reader of the fleet reads by (lib/claude_vm/cli/status_pool.py): the host's client, its pool,
+    what the token may read beyond it, the base template the settings name with what a build of it makes, this
+    computer's known-hosts file and its folder of jobs, and the host a line names ("" where the fleet has one host)."""
     value = {key: one.value for key, one in values.items()}
     return {
+        "client": client,
         "host": name,
         "host_flag": host,
         "pool": str(value["proxmox_pool"]),

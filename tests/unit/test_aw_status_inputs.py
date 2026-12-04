@@ -228,9 +228,8 @@ def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
     control = str(paths.control_dir(os.environ))
     owned_1x = r"(?i)(^|[;,])(agent\-warehouse|claude\-on\-proxmox){}([;,]|\Z)"
     owned = r"(?i)(^|[;,])(agent\-warehouse){}([;,]|\Z)"
-    anchor = str(fleet.home / "fleet" / "hosts" / HOST / "proxmox-trust.pem")
     clean = "the clean slate: no name of 1.x's is read"
-    there = "the host's anchor is in its folder of the fleet"
+    client = "the host's client reads its API (pve/client.py), which alone holds the token and the certificate kept"
     one = "the one control directory, its ~ expanded (paths.control_dir)"
     return {
         "fleet.ssh_config_legacy": (str(user_home / ".ssh" / "claude-on-proxmox.conf"), "", clean),
@@ -240,8 +239,13 @@ def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
         "vm.asked.github.marker_1x": ("./.config/claude-on-proxmox/gh-login", "", clean),
         "vm.asked.tailscale.marker_1x": ("/var/lib/claude-on-proxmox/tailscale-installed", "", clean),
         "vm.asked.tailscale.joined_1x": ("/var/lib/claude-on-proxmox/tailscale-joined", "", clean),
-        "fleet.ca_path": (str(root / "proxmox-trust.pem"), anchor, there),
-        "fleet.trust_file": (str(root / "proxmox-trust.pem"), anchor, there),
+        "fleet.url": (f"{fleet.base}/api2/json", ABSENT, client),
+        "fleet.headers.Authorization": (f"PVEAPIToken={ENGINE_USER}!{ENGINE_TOKEN}={fleet.secret}", ABSENT, client),
+        "fleet.validate": (True, ABSENT, client),
+        "fleet.ca_path": (str(root / "proxmox-trust.pem"), ABSENT, client),
+        "fleet.trust_file": (str(root / "proxmox-trust.pem"), ABSENT, client),
+        "fleet.timeout": (10.0, ABSENT, client),
+        "vm.github.token_name": (ABSENT, "github_token", "the vault's own name for the token, aw's"),
         "reach.control_dir": ("~/.ansible/cp", control, one),
         "hop.control_dir": ("~/.ansible/cp", control, one),
         "hop.pinned": (ABSENT, True, "the new engine's hop: a probe's ProxyCommand makes no master (route.hop_argv)"),
@@ -483,7 +487,7 @@ def test_a_key_setting_of_another_type_than_its_row_s_is_status_s_refusal_before
     assert refused.value.sentence == "vault_key_file takes a path and vault_key_command a list of words"
 
 
-def test_the_token_goes_into_the_api_s_header_alone_and_nothing_is_kept(made) -> None:
+def test_the_token_is_the_host_s_client_s_alone_and_nothing_is_kept(made) -> None:
     where = paths.home(REPO)
 
     def files() -> list[tuple[str, int]]:
@@ -491,10 +495,9 @@ def test_the_token_goes_into_the_api_s_header_alone_and_nothing_is_kept(made) ->
 
     before = files()
     config = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
-    header = f"PVEAPIToken={ENGINE_USER}!{ENGINE_TOKEN}={made.secret}"
-    assert config["fleet"]["headers"] == {"Authorization": header}
-    rest = {key: value for key, value in config.items() if key != "fleet"}
-    assert made.secret not in json.dumps({**rest, "fleet": {**config["fleet"], "headers": None}}, default=str)
+    assert made.secret not in json.dumps(config, default=str)
+    with config["pool"]["client"] as client:
+        assert client.version().major >= 9
     assert files() == before
 
 
@@ -510,6 +513,13 @@ def test_the_tailscale_block_reaches_the_line_that_files_the_key_through_found_o
     said = found.tailscale_found(part, block, "alpha", False)
     assert said["case"] == "NeedsLogin", said
     assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said["line"], said
+
+
+def test_gh_s_line_names_the_token_as_aw_s_vault_keeps_it(made) -> None:
+    given = status_inputs.Opts(set=("github_auth_method=token",))
+    block = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["github"]
+    said = str(found.github_found({"found": True, "status": {"rc": 0, "stdout": "{}"}}, block, "alpha")["line"])
+    assert "so set github_token, then run aw deploy alpha" in said.replace(status_inputs.PLACEHOLDER, "alpha"), said
 
 
 def test_claude_code_s_method_and_unit_are_the_options_a_person_set(made) -> None:

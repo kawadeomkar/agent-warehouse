@@ -197,14 +197,14 @@ if status < 0:
 sys.exit(status)
 """
 
-# aw status's probe on a machine: the script on its standard input run as reach.BOOTSTRAP runs it, what it is asked
-# pointed at the machine's directory, argv[1], as today's _vms points tools/status's, and apt's simulation, which would
-# be this computer's, answered with nothing to install.
+# aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
+# what it is asked pointed at the machine's directory, argv[1], as today's _vms points tools/status's, and apt's
+# simulation, which would be this computer's, answered with nothing to install.
 STATUS_PROBE = r"""
-import json, os, sys
+import io, json, os, sys
 
-machine, mark, text = sys.argv[1], sys.argv[2], sys.stdin.read()
-program, asking = text[text.index(mark):].rsplit("_last.main(json.loads(", 1)
+machine, bootstrap = sys.argv[1:]
+program, asking = sys.stdin.read().rsplit("_last.main(json.loads(", 1)
 asked = json.loads(json.loads(asking.strip().removesuffix("))")))
 system = os.path.join(machine, "system")
 if "system" in asked:
@@ -214,12 +214,9 @@ if "tailscale" in asked:
     each["foreign"] = [os.path.join(system, path.lstrip("/")) for path in each["foreign"]]
     for key in ("marker", "joined"):
         each[key] = os.path.join(machine, "home", "markers", os.path.basename(each[key]))
-names = {}
-exec(program, names)
-probe = names["_last"]
-probe.apt_key = lambda: "a stand-in's"
-probe.upgrades = lambda timeout: {"upgrades": 0, "security": 0}
-probe.main(asked)
+apt = "_last.apt_key = lambda: 'none'\n_last.upgrades = lambda timeout: {'upgrades': 0, 'security': 0}\n"
+sys.stdin = io.StringIO(f"{program}{apt}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
+exec(bootstrap, {"__name__": "__main__"})
 """
 
 SUDO = r"""
@@ -563,7 +560,7 @@ def probed(line):
     if words[-len(PROBE):] != PROBE or rest not in SUDOS:
         return line
     sudo = [os.path.join(machine["directory"], "bin", "sudo"), *rest[1:], "-u", machine["account"]] if rest else []
-    python = [sys.executable, "-I", "-B", os.path.join(HERE, "status-probe.py"), machine["directory"], MARK]
+    python = [sys.executable, "-I", "-B", os.path.join(HERE, "status-probe.py"), machine["directory"], PROBE[-1]]
     return shlex.join([*sudo, *python])
 
 
@@ -1211,7 +1208,6 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
     # This computer's own ssh, by its path, for -G alone, which reads the test's own configuration and dials nothing.
     own = {
         "REAL": shutil.which("ssh", path=os.defpath),
-        "MARK": reach.MARK,
         "PROBE": [status_inputs.PYTHON, "-I", "-B", "-c", reach.BOOTSTRAP],
         "SUDOS": [[], [status_inputs.BECOME_EXE, "-n", "-H"], [status_inputs.BECOME_EXE, "-S", "-p", "", "-H"]],
     }
