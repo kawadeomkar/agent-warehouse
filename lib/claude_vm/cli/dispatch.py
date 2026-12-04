@@ -17,6 +17,10 @@ keyword arguments, and returns the exit status it returns. Before that, in this 
   fleet's files or a job's (words.py's `writes`: settings, vault, host and cancel), says on standard error which fleet
   it drives where fleet/paths.py's variable or a fleet_home line chose one that is not the checkout's own or the
   installed program's (paths.own), but in a detached run, whose starter said it.
+- Every verb but help, which reads the table alone, is refused where the fleet's record (fleet/record.py) numbers a
+  store above what this program reads, or cannot be read, in its one sentence; but install, the way to a newer program,
+  which holds going back itself. Then, where no store is above, a record lower than this program's numbers is raised
+  to them (record.raised): a newer program's first run, a read among them, locks every older form out of the fleet.
 
 Then a run --detach asks for is started detached, the same program in a session of its own (runs/detached.py's
 start), which this process waits for only until it says it is under way, and the handler is never called here; and in
@@ -25,8 +29,9 @@ that run, which --detached-run marks, runs/detached.py's begin is called before 
 Each command a sentence here names is the printer's (schema/printer.py), the program as it was started; but today's just
 <verb>, which is no command of aw's, and goes at the flip.
 
-Standard library only, the printer of a command, fleet/paths.py, imported only to look for a fleet, which reads at
-most two client.yml files, and runs/detached.py, imported only for a run --detach or --detached-run names.
+Standard library only, the printer of a command, fleet/paths.py and fleet/record.py, imported only to look for a
+fleet, which read at most two client.yml files and fleet.json, and runs/detached.py, imported only for a run --detach
+or --detached-run names.
 """
 
 from __future__ import annotations
@@ -37,13 +42,16 @@ import os
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from claude_vm.cli.before import RunWords
 from claude_vm.cli.parse import Refused
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, Verb, writes
+
+if TYPE_CHECKING:
+    from claude_vm.fleet.paths import Home
 
 # Today's justfile's recipes a person runs (tests/unit/test_aw_cli_parse.py holds them to a list of its own): a verb not
 # built yet names just <verb> only where one of these is its name. K14 takes it out at the flip.
@@ -68,6 +76,10 @@ WITHOUT_PACKAGES = {
     "install": "it puts them there",
     "help": "it prints the table, which is the standard library's",
 }
+# §16.9
+NO_FLEET = {"help": "it reads the table alone"}
+# §16.9
+PAST_THE_CHECK = {"install": "it is the way to a newer program, and holds going back itself (_Steps.formats)"}
 
 
 def in_a_virtualenv() -> bool:
@@ -96,15 +108,23 @@ def not_built(verb: Verb) -> str:
 _STARTED_FROM: str | None = None
 
 
-def _fleet(program_root: Path, verb: Verb, environ: Mapping[str, str], err: TextIO, *, say: bool = True) -> None:
+def _home(program_root: Path, environ: Mapping[str, str]) -> Home:
+    """The fleet's home the program drives (paths.home), its refusal said as the dispatch's."""
+    from claude_vm.fleet import paths
+
+    try:
+        return paths.home(program_root, environ)
+    except paths.Refused as refused:
+        raise Refused(f"error: {refused}") from None
+
+
+def _fleet(
+    home: Home, program_root: Path, verb: Verb, environ: Mapping[str, str], err: TextIO, *, say: bool = True
+) -> None:
     """Refuse a job's verb with no fleet to drive; say which fleet a job or a write drives where the variable or a
     pointer chose one that is not the program's own home (paths.own), unless told not to."""
     from claude_vm.fleet import paths
 
-    try:
-        home = paths.home(program_root, environ)
-    except paths.Refused as refused:
-        raise Refused(f"error: {refused}") from None
     if verb.changes and verb.name not in BEFORE_A_FLEET and not paths.fleet_dir(home).is_dir():
         raise Refused(f"error: {paths.fleet_dir(home)} missing. Run: {printer.line('init', {}, refused=False)}")
     if not say:
@@ -113,6 +133,24 @@ def _fleet(program_root: Path, verb: Verb, environ: Mapping[str, str], err: Text
         print(f"aw drives the fleet in {home.root}, which {paths.VARIABLE} names", file=err)
     elif home.pointer is not None:
         print(f"aw drives the fleet in {home.root}, which fleet_home in {home.pointer} names", file=err)
+
+
+def _held(home: Home, verb: Verb) -> None:
+    """Refuse verb where the fleet's record numbers a store above what this program reads (record.KNOWN), or cannot be
+    read, but a verb past the check; else raise a lower record to this program's numbers (record.raised)."""
+    from claude_vm.fleet import record
+
+    past = verb.name in PAST_THE_CHECK
+    try:
+        found = record.read(home)
+        refusal = None if found is None else record.refuse_newer(found, record.KNOWN)
+        if refusal is None:
+            record.raised(home)
+        elif not past:
+            raise Refused(refusal)
+    except record.Refused as refused:
+        if not past:
+            raise Refused(str(refused)) from None
 
 
 def started_from(program: str) -> None:
@@ -142,8 +180,11 @@ def dispatch(
         raise Refused(f"error: the Python environment {sys.prefix} lacks {lacks}, which uv.lock pins: run {install}")
     if verb.handler is None:
         raise Refused(not_built(verb))
-    if verb.changes or writes(verb.name, values):
-        _fleet(program_root, verb, env, err or sys.stderr, say=not run.detached_run)
+    home = None if verb.name in NO_FLEET else _home(program_root, env)
+    if home is not None and (verb.changes or writes(verb.name, values)):
+        _fleet(home, program_root, verb, env, err or sys.stderr, say=not run.detached_run)
+    if home is not None:
+        _held(home, verb)
     if run.detach and not run.detached_run:
         from claude_vm.runs import detached
 

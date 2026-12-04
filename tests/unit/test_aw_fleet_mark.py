@@ -55,6 +55,12 @@ def _home() -> paths.Home:
     return paths.home(REPO)
 
 
+def _neither(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """The program a refusal names as neither a checkout nor a release: the release's way out, which
+    tests/unit/test_aw_record_held.py holds beside the other two."""
+    monkeypatch.setattr(record, "PROGRAM_ROOT", folder)
+
+
 def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
@@ -199,7 +205,8 @@ def test_a_folder_text_that_is_not_utf_8_and_a_file_too_large_are_no_record(home
         record.read(where)
 
 
-def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home) -> None:
+def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home, monkeypatch, tmp_path) -> None:
+    _neither(monkeypatch, tmp_path)
     where = _home()
     found = record.path(where)
     found.parent.mkdir(parents=True)
@@ -214,7 +221,8 @@ def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home) -> N
     assert isinstance(refused.value, record.Unreadable)
 
 
-def test_a_store_in_a_newer_format_is_refused_by_its_name_to_a_caller_that_reads_it() -> None:
+def test_a_store_in_a_newer_format_is_refused_by_its_name_to_a_caller_that_reads_it(monkeypatch, tmp_path) -> None:
+    _neither(monkeypatch, tmp_path)
     assert record.refuse_newer(record.first(FLEET), record.KNOWN) is None
     jobs_newer = FleetRecord(1, FLEET, {**record.KNOWN, "jobs": 2})
     assert record.refuse_newer(jobs_newer, record.KNOWN) == (

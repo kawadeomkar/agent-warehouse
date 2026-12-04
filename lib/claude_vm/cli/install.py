@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from asyncio.subprocess import Process
 
     from claude_vm.fleet.record import FleetRecord
-    from claude_vm.runs.attached import Context
+    from claude_vm.runs.attached import Body, Context
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 SHELL = "/bin/sh"
@@ -123,6 +123,13 @@ READS = (
     "import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.fleet import record\n"
     "print(json.dumps({'format': record.FORMAT, 'stores': dict(record.KNOWN)}))"
 )
+UNRECORDED = (
+    "{line} writes no job of its own: this fleet keeps {kept}, so it holds the fleet's lock alone and keeps no log"
+)
+UNRECORDED_AWAY = (
+    "error: this fleet keeps {kept}, so {line} writes no job of its own, and a detached run is followed by its job:"
+    " run {line} at a terminal"
+)
 WITH_USER = (
     "{tree}'s origin names a user or a password, which release.json would keep and a run's log would show: set it to"
     " the repository's address alone, and clone the tag again."
@@ -181,8 +188,6 @@ def install(run: Any, **values: object) -> int:
     except paths.Refused as error:
         return _refused(f"error: {error}")
 
-    from claude_vm import runs
-
     lock = values.get("lock") is True
     away = getattr(run, "detached_run", False) is True
     argv = [SHELL, str(PROGRAM_ROOT / "aw"), INSTALL_ENV, *(["--lock"] if lock else [])]
@@ -195,7 +200,7 @@ def install(run: Any, **values: object) -> int:
             return EXITS["cancelled"]
         return EXITS["done"] if status == 0 else EXITS["failed"]
 
-    return runs.run(_draft(run, home, values, away), body)
+    return _ran(_draft(run, home, values, away), body, home, away)
 
 
 def installed(run: Any, found: str, **values: object) -> int:
@@ -251,8 +256,6 @@ def installed(run: Any, found: str, **values: object) -> int:
         return _refused(said(NO_SIGNERS, {"file": PROGRAM_ROOT / SIGNERS, "why": error.strerror or error}))
     wanted = str(values.get("version") or "")
     groups = [] if values.get("without") == OPTIONAL else ["--group", OPTIONAL]
-
-    from claude_vm import runs
 
     async def body(ctx: Context) -> int:
         step = _Steps(ctx, away, environ)
@@ -393,7 +396,47 @@ def installed(run: Any, found: str, **values: object) -> int:
         step.say(f"{tag} is the release installed now, in {folder}: its environment is synced again.")
         return EXITS["done"]
 
-    return runs.run(_draft(run, home, values, away), body)
+    return _ran(_draft(run, home, values, away), body, home, away)
+
+
+def _unrecorded(home: paths.Home) -> str | None:
+    """What fleet.json keeps newer than this program writes of the jobs, the store a run's job goes in: its jobs, or
+    fleet.json itself; None where it keeps neither, there is none, or it cannot be read (§16.9)."""
+    from claude_vm.fleet import record
+
+    try:
+        found = record.read(home)
+    except record.Newer:
+        return f"its record ({record.FILE}) in a format newer than this program reads"
+    except record.Refused:
+        return None
+    if found is None or found.stores["jobs"] <= record.KNOWN["jobs"]:
+        return None
+    return f"its jobs in format {found.stores['jobs']}, where this program reads {record.KNOWN['jobs']} at most"
+
+
+def _ran(draft: Any, body: Body, home: paths.Home, away: bool) -> int:
+    """draft's run (runs.run); where the fleet's jobs are newer than this program writes (_unrecorded), its body under
+    the fleet's lock alone (locks.exclusive), said in one line, its job in a folder of its own outside the fleet,
+    removed at its end, and no log; a detached one refused, since a detached run is followed by its job (§16.9)."""
+    from claude_vm import runs
+
+    kept = _unrecorded(home)
+    if kept is None:
+        return runs.run(draft, body)
+    if away:
+        return _refused(said(UNRECORDED_AWAY, {"kept": kept, "line": AGAIN}))
+    print(said(UNRECORDED, {"kept": kept, "line": AGAIN}), file=sys.stderr)
+    from dataclasses import replace
+
+    from claude_vm.runs import locks
+
+    own = Path(tempfile.mkdtemp(prefix="aw-install-"))
+    try:
+        with locks.exclusive(paths.state(home), draft.command):
+            return runs.run(replace(draft, jobs_dir=own / paths.JOBS, logs=None), body)
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
 
 
 def _record(path: Path) -> dict[str, object]:

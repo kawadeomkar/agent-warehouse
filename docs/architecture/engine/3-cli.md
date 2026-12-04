@@ -76,7 +76,10 @@ it. So does, once and before its handler, a run of a verb that is no job but wri
 nothing, and a write or a job in the checkout's own fleet or the installed program's nothing either, however it was
 reached: `AGENT_WAREHOUSE_HOME` naming the program's own home, as the agents' server sets it for every child, is no
 other fleet (`fleet/paths.py`'s `own`, by the file system's identity), so an agent's `settings_set` carries no
-warning of it. A refusal is one line on standard error and exit status 1.
+warning of it. Then every verb but `help` is refused where the fleet's record numbers a store above what this program
+reads, or cannot be read, but `install`, the way to a newer program; and where no store is above, a lower record is
+raised to this program's numbers (`fleet/record.py`'s `raised`, 16.9). A refusal is one line on standard error and exit
+status 1.
 
 **Help: `help.py`, and the command reference: `reference.py`.** `help` is a verb of the table whose handler is
 `help.py`'s `main`, so `aw help` runs as any verb does, and `aw` alone is `aw help`. It prints two levels, as
@@ -178,7 +181,11 @@ a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--ne
 they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
 `aw install`; a checkout given `--from`, and an installed program, are the next paragraph's. It installs no Galaxy
 collection, writes nothing but what the child writes (the environment and the checkout's hook) and the run's job, and
-imports `runs/` and `asyncio` inside the handler alone.
+imports `runs/` and `asyncio` inside the handler alone. Where the fleet's record numbers the jobs above what this
+program reads, or is itself newer (16.9), `install`, here and in the installed program alike, writes no job of its
+own: it says so in one line, holds the fleet's lock exclusively (`runs/locks.py`'s `exclusive`), and runs with its job
+in a folder of its own outside the fleet, removed at its end, and no text log; a detached one is refused, since a
+detached run is followed by its job.
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
 
