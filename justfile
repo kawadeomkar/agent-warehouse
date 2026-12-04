@@ -429,8 +429,9 @@ init ADDRESS='' ON='' TOKEN_USER='' TOKEN_ID='' TOKEN_SECRET_FILE='' GITHUB_USER
 # writes the path the environment was synced by into every command, so a sync
 # through a link into it (the .venv make venv once made) left them naming the
 # link, and a sync that installs nothing rewrites none - and the sync
-# reinstalls those, then checks that none is left. Each sync writes the bytecode
-# of what it installs, and tools/bytecode.py then compiles the checkout's
+# reinstalls those, then checks that none is left. Each sync has uv write the
+# bytecode of every package in the environment, the person's own packages too,
+# and removes nothing for it; tools/bytecode.py then compiles the checkout's
 # lib/claude_vm by the environment's Python, so that no read after an install
 # compiles, and a module that does not compile fails it, named on one line.
 # ansible-galaxy installs the collections requirements.yml pins, into this

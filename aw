@@ -124,8 +124,8 @@ pick() {
 # install's one home, from the checkout's top: with --lock uv.lock written again after a pin is edited, installing
 # nothing; else the locked packages into the environment tools/env-run finds - one of yours --inexact, with no
 # download, after tools/stale_scripts.py names the packages whose commands start another Python; the checkout's own
-# exactly the lock's, on a Python uv downloads - each with its bytecode, and lib/claude_vm compiled; then git's
-# pre-commit hook.
+# exactly the lock's, on a Python uv downloads - each with its bytecode; then git's pre-commit hook, and
+# last lib/claude_vm compiled.
 install_env() {
   cd "$checkout"
   command -v "$uv" >/dev/null 2>&1 || {
@@ -168,9 +168,6 @@ install_env() {
     fi
     ;;
   esac
-  # The checkout's own code, which the environment's packages do not hold, compiled by the Python that reads it; a
-  # module that does not compile fails the install, named on one line.
-  "$python" -I tools/bytecode.py lib/claude_vm
   # The git hook names no environment (tools/git-hook), so each worktree commits through its own. Another tool's hook
   # moves aside to pre-commit.legacy, which the hook runs first; a core.hooksPath folder, which may be every
   # repository's, is left alone.
@@ -200,6 +197,10 @@ install_env() {
   if [ "$(started_as)" != aw ]; then
     printf '%s\n' "To run aw from any folder, link it into ~/.local/bin and have that folder on your PATH: mkdir -p ~/.local/bin && ln -s $(word "$launcher") ~/.local/bin/aw"
   fi
+  # The checkout's own code, which the environment's packages do not hold, compiled by the Python that reads it; a
+  # module that does not compile fails the install, named on one line. Last, since a first use that fails here has made
+  # the environment, so that the launcher does not install again by itself: the git hook is in place by then.
+  "$python" -I tools/bytecode.py lib/claude_vm
 }
 
 # aw install's own step, which its run starts as a child carrying its job's marker: a job's ID, sixteen hex digits.

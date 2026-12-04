@@ -1,7 +1,7 @@
 """tools/bytecode.py <folder>: every module under folder compiled, by the Python that runs this, to the bytecode that
 Python reads at import (docs/architecture/toolchain.md, §13), printing nothing; where one does not compile, one line on
 standard error that names it, and exit 1. aw install and just install run it with the environment's own Python, over
-the checkout's lib/claude_vm (an installed program's: over its release's), so that no read after an install compiles.
+the checkout's lib/claude_vm; an installed program gives its text to a release's Python, over the release's (-c, §16.3).
 """
 
 from __future__ import annotations

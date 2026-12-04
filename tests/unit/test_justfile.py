@@ -1853,6 +1853,18 @@ def test_install_has_uv_write_the_bytecode_and_fails_naming_a_module_of_lib_that
     assert seen.read_text() == "UV_COMPILE_BYTECODE=1\n" and not galaxy.exists()
 
 
+def test_install_has_uv_write_the_bytecode_of_the_checkout_s_own_environment_too(tmp_path: Path) -> None:
+    # The recipe's other sync, on the road with no virtualenv (card H45, review 286): the stand-in uv keeps the variable
+    # and fails, which ends the recipe there.
+    seen = tmp_path / "uv-env"
+    body = f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" > "{seen}"'
+    _stand_in(tmp_path / "uv-bin", "uv", body, rc=2)
+    result = _just("install", settings=[f"UV={tmp_path / 'uv-bin' / 'uv'}"], env=_no_virtualenv(tmp_path))
+    assert result.returncode != 0, _output(result)
+    assert "--managed-python" in (tmp_path / "uv.args").read_text().split()
+    assert seen.read_text() == "UV_COMPILE_BYTECODE=1\n"
+
+
 def test_install_says_collections_already_at_their_pins_without_ansible_galaxy_s_advice(tmp_path: Path) -> None:
     # ansible-galaxy's "Nothing to do" for them advises its own --force, which just install refuses as an option it
     # does not have: the offline check says so instead, and ansible-galaxy never installs.
