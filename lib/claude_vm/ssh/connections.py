@@ -21,7 +21,8 @@ after this one ends, and nothing that ends a run's children by its marker may en
 opened by `ensure_hop`, and by `aw status` for its probes, with the engine's own environment: a machine's
 `ProxyCommand` carries `ControlMaster=no`, so where it finds none live it makes a connection of its own and never a
 master, which would carry its child's job's marker and a layer-1 child's mark, and be ended with them. No run ever ends
-a master, the hop's or a machine's: it ends by itself, `PERSIST` after its last client, as today's do; two runs never
+a master, the hop's or a machine's, but that of a golden's build VM, which no other run reaches (`let_go`): it ends by
+itself, `PERSIST` after its last client, as today's do; two runs never
 ride one machine's master at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent,
 which would cut another run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
 `ensure` never opens a master for a first use: its key is not filed yet, and a master opened then would carry later
@@ -210,6 +211,12 @@ def first_use(job: Job, target: runner.Target) -> runner.Target:
         raise runner.Refused(f"job {job.id} has no run directory, where a first use's scratch file goes: rundir.make")
     scratch = hostkeys.fresh(directory, str(target.identity))
     return dataclasses.replace(target, known_hosts=scratch, first_use=True)
+
+
+def checked(first: runner.Target) -> runner.Target:
+    """first, a first use's Target whose key was taken, as later connections reach it: that key checked strictly in the
+    same scratch file. For a machine that is nobody's, a golden's build VM, whose key is never filed."""
+    return dataclasses.replace(first, first_use=False)
 
 
 def _signs(options: list[str]) -> list[str]:
@@ -570,6 +577,18 @@ class Connections:
             or f"no connection answered at {socket} after ssh made one there (it exited {opened.status})"
         )
         return Master(False, False, said)
+
+    async def let_go(self, job: Job, target: runner.Target) -> None:
+        """The master of a machine that is nobody's, a golden's build VM, ended once its last session is (`-O stop`),
+        and its socket removed: never any other machine's, whose master a later run rides."""
+        self._own(target)
+        if not target.shared:
+            return
+        place = ["-l", target.account, "-p", str(target.port), "--", target.address]
+        try:
+            await self._child(job, [target.ssh, *runner.options(target), "-O", "stop", *place], route.LIMITS["stop"])
+        finally:
+            socket_path(target).unlink(missing_ok=True)
 
     async def take(self, job: Job, target: runner.Target) -> Master:
         """The one login of a first use, or of a machine that takes no shared connection (ensure's None): `true` run on
