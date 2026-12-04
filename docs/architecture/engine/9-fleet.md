@@ -445,10 +445,13 @@ At the run's terminal (`runs/ask.py`'s `terminal`: standard input a terminal who
 with that terminal as its standard input and its standard error left to it, in a process group of its own made the
 terminal's foreground while it runs (`tcsetpgrp`, `SIGTTOU` blocked in the calling thread meanwhile, which a run's
 thread may be), so that its question is seen and a Ctrl-C there is its alone; the terminal's settings are read before
-it starts, and they and the foreground are given back after, however it ended. In a run the live view steps aside for
-its whole length, as for a question of `runs/ask.py`: the verb hands `fleet.open_for_run` its view's `aside`, which
-`open` calls around the command at a terminal, so that no frame is drawn over its question and the echo is the
-terminal's own. A Ctrl-Z there stops it, so its exit is waited for with its stops (`WSTOPPED`): a stop ends it with
+it starts, and they and the foreground are given back after, however it ended (`runs/attached.py`'s `lent`), by the
+run's own end where a run ends before the opening thread gives them back. In a run the live view steps aside for
+its whole length, as for a question of `runs/ask.py`: the verb hands `fleet.open_for_run` its view's `aside`, and
+`init` its own (`Live.of`), which `open` calls around the command at a terminal, so that no frame is drawn over its
+question and the echo is the terminal's own; `init` hands the key it opened to its checks, so the command runs once a
+run. `aw mcp`'s check of a run the agents' server starts opens the vault with no terminal (`open`'s `terminal`), as
+the server's runs will, never at the terminal that registers it. A Ctrl-Z there stops it, so its exit is waited for with its stops (`WSTOPPED`): a stop ends it with
 everything it started, gives the terminal back, and is said as a stop, never as nobody there. With none it runs in a
 session of its own with standard input `/dev/null`, so that it has no terminal to open and asks nobody, and its
 standard error is read. In it a Ctrl-C's, a hangup's, a stop's and the terminal's own signals are at their defaults,
@@ -466,8 +469,10 @@ on the monotonic clock from its start: at the limit, or on any raise, it is ende
 output read no further even where a child it left holds that open, and the run refused in one sentence that says a
 command that waits for a person has nobody to answer it here and names `vault_key_file`. Each other end is one
 sentence (`Failed`): it cannot be run, in the system's words; it failed, with its exit or its signal and, with no
-terminal, its standard error's last line, made plain and at most 200 characters, withheld where it holds an age key's
-start (`AGE-SECRET-KEY-`, in any case: a command traced with `sh -x` writes its key there); it said nothing and exited non-zero,
+terminal, its standard error's last line, made plain and at most 200 characters, withheld where any line of what was
+kept of it holds a part of an age key, split over lines or by a control character as it may be: `AGE-` or `SECRET-KEY`
+in any case, or a run of 16 of the key's bech32 alphabet (a command traced with `sh -x` writes its key there); it said
+nothing and exited non-zero,
 said as a keyring's command does for an item it does not hold or a keyring locked with nobody to unlock it
 (`secret-tool lookup`'s exit 1); it printed nothing, or more than a key is. Nothing after it is tried. The key, the
 command's words and its output are in no sentence, argument or log.
@@ -477,30 +482,37 @@ command's words and its output are in no sentence, argument or log.
 while any run lives and no run starts while it rotates. `rotatable` refuses first, reading and running nothing, where
 the key comes from the variable's file (a script's or the agents' server's copy) or from a command: that key is the
 person's to change where it is read, and the sentence says how (the command's key put in the key file and the command
-set aside, the rotation run, the new key put where the command reads it). It refuses too where the key file is not the
-fleet's own (`paths.own_key`, by the file system's identity, never its text): a file `vault_key_file` names, which
-`init` lets another fleet seal its vault to, a link, or a home's key file that is the installed program's own too
-(`paths.shared_key`); a rotation would replace a key another vault needs, so the sentence says how to rotate by hand
-(the key copied into a key file of the fleet's own, then the rotation run there). Otherwise `rotate` opens the vault with the
-key file's key (`open`, which finishes a rotation cut short, below), makes a new key in `vault-key.new` beside the key
+set aside, the rotation run, the new key put where the command reads it). A rotation never leaves another vault
+without its key: it keeps the old key first, in `vault-key.old` beside the key file (`O_EXCL`, 0600), and `ROTATED`
+says where it is and to delete it once no other vault opens with it; one already there refuses the rotation before the
+lock, in one sentence that says to move it away. Where the sharing can be seen it refuses before the lock too: another
+fleet's home that `paths.others` names (the installed program's, and one at its data folder, whose key file is the
+installed program's too) whose vault opens with this key file, by its `vault_key_file` or a link there, by the real
+path's one name (a hard link elsewhere is another name, which the rename leaves). Nothing is refused for a sharing that
+cannot be seen: a `vault_key_file` of the fleet's own or a link there rotates, its old key kept. Otherwise `rotate`
+opens the vault with the key file's key (`open`, which finishes a rotation cut short, below), keeps it in
+`vault-key.old` (`_kept` alone reads its value, `REVEALS`), makes a new key in `vault-key.new` beside the key
 file (beside the file a link there names; `O_EXCL`, 0600, one a rotation killed before its vault was replaced left
 taken out first), and `sealed.reseal`s the whole vault to it under the vault's short lock, which renames the vault's
 new file over the old and then, under the same lock, `vault-key.new` over the key file. A raise before the vault is
-replaced takes `vault-key.new` out, the key file and the vault as they were; one after it (a Ctrl-C between the
-renames, a rename that fails) keeps `vault-key.new` and is `Resealed`, whose sentence says the vault is under the new
-key and where it is, in `vault-key.new` for the next run to finish or in the key file, and `vault --rotate` exits 130
-for a Ctrl-C and 2 otherwise, never saying nothing was written. A rotation killed between the two renames
+replaced takes `vault-key.new` and `vault-key.old` out, the key file and the vault as they were; one after it (a
+Ctrl-C between the renames, a rename that fails) keeps both and is `Resealed`, whose sentence says the vault is under
+the new key and where it is, in `vault-key.new` for the next run to finish or in the key file, and where the old is,
+and `vault --rotate` exits 130 for a Ctrl-C and 2 otherwise, never saying nothing was written; the look at which it is
+holds a second Ctrl-C till it is made (`live_region.uninterrupted`), so that one then says the same. A rotation killed between the two renames
 leaves a vault that opens with `vault-key.new` alone: `open`, finding that the key file's key does not open the vault,
 takes the vault's short lock (so a rotation under way is waited out), reads the key file again, and else, where
 `vault-key.new` is there under that lock, opens the vault with it and renames it over the key file. A `vault <name>` that read the
-key before a rotation writes nothing, since a write opens the vault with its key under the lock. The new key and its
-file are in the key file's folder and nowhere else.
+key before a rotation writes nothing, since a write opens the vault with its key under the lock. The new key, the old
+and their files are in the key file's folder and nowhere else.
 `tests/unit/test_aw_fleet_vaultkey.py` holds it, with a vault opened in a child with no terminal and standard input from
 `/dev/null`, the command's stand-ins first on `PATH` (each way a command ends, its limit with no process of it left, its
 question at a pseudo-terminal answered, with a live view up too, a Ctrl-C there its alone, a Ctrl-Z ending it, the
 terminal's settings given back, and a SIGTERM, SIGHUP or SIGQUIT to the process ending it, with a terminal and without),
-a rotation killed between its renames and finished, one cut short after the vault was resealed, a key file another
-fleet shares refused, the scan that no test names `security` or `secret-tool` but as a refusing stand-in, every mode of a key file's group and others in turn, every public half a case makes looked for in its
+a run's end that gives the terminal back while the opening thread is held, `aw init`'s view stepping aside at a
+pseudo-terminal, the server's check with no terminal, a rotation killed between its renames and finished, one cut short
+after the vault was resealed, a second Ctrl-C then, the old key kept, a key file another fleet is seen to share
+refused, the scan that no test names `security` or `secret-tool` but as a refusing stand-in, every mode of a key file's group and others in turn, every public half a case makes looked for in its
 files and its output, and the scan that only `vaultkey.py` names the variable and only `paths.py` and `vaultkey.py` the
 key file.
 

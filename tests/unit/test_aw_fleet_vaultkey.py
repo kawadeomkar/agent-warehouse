@@ -39,13 +39,14 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import harness
 import pytest
-from aw_kit import environment, imports_of, run_aw, searched_for, stand_ins
+from aw_kit import aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
 from harness import REPO
 from pyrage import x25519
 
@@ -476,18 +477,22 @@ def test_no_test_names_the_keychain_s_programs_but_as_the_refusing_stand_in() ->
 
 
 AT_A_TERMINAL = """\
-import os, sys, termios
+import os, sys, termios, time
 sys.path.insert(0, {lib!r})
 from claude_vm.fleet import paths, sealed, vaultkey
 vaultkey.KEY_COMMAND_LIMIT_AT_A_TERMINAL = float(sys.argv[1])
 where = paths.home({repo!r})
 before = termios.tcgetattr(0) if os.isatty(0) else None
+began = time.monotonic()
 try:
     print("opened", sorted(sealed.read(where, vaultkey.open(where, key_file="", key_command=sys.argv[2:]))))
 except vaultkey.Refused as refused:
     print(refused)
+print(f"took {{time.monotonic() - began:.1f}} s")
 print("foreground again", os.tcgetpgrp(0) == os.getpgrp(), "settings again", termios.tcgetattr(0) == before)
 """
+# Well under the Ctrl-Z case's limit of 20 s: its stop seen at once, never at the limit (review 278, 6).
+AT_ONCE = 5.0
 
 
 @pytest.mark.parametrize(
@@ -532,6 +537,8 @@ def test_at_a_terminal_the_command_asks_in_the_foreground_and_gives_it_back(
     assert rc == 0 and asked, said
     assert says in said and "foreground again True settings again True" in said, said
     assert PASSPHRASE not in said and COMMAND_WORD not in said and "x-echo-off" not in said
+    took = re.search(r"took (\d+\.\d) s", said)
+    assert took is not None and (typed != "\x1a" or float(took[1]) < AT_ONCE), said
 
 
 AT_A_VIEW = """\
@@ -666,24 +673,229 @@ def test_a_signal_to_this_process_with_no_terminal_ends_the_command(
     assert _gone(int((tmp_path / "pid").read_text()))
 
 
+def test_the_handlers_and_the_mask_are_as_found_on_every_road_with_no_signal(
+    home: Path, tmp_path: Path, fleet, made: Secret, monkeypatch, seen
+) -> None:
+    # On the main thread, answered, failed and at the limit with no signal: SIGTERM at a handler of the test's own,
+    # SIGHUP ignored and SIGQUIT at its default are as found, and so is the thread's mask. Handlers put back only where
+    # a signal came (review 278, 5's F1) leaves _Outside's own in place here.
+    assert threading.current_thread() is threading.main_thread()
+    monkeypatch.setattr(vaultkey, "KEY_COMMAND_LIMIT", 0.3)
+    folder = _commands(tmp_path, paths.key_file(fleet))
+    numbers = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+    found = {number: signal.getsignal(number) for number in numbers}
+
+    def held() -> tuple[dict, set]:
+        return {number: signal.getsignal(number) for number in numbers}, signal.pthread_sigmask(signal.SIG_BLOCK, ())
+
+    def mine(_signum, _frame) -> None:
+        pass
+
+    try:
+        signal.signal(signal.SIGTERM, mine)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        before = held()
+        for command in ("x-kept", "x-said", "x-hang"):
+            with contextlib.suppress(vaultkey.Failed):
+                _open(fleet, home, "", key_command=[str(folder / command)])
+            assert held() == before, command
+    finally:
+        for number, handler in found.items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
+
+
+RUN_HELD = """\
+import asyncio, os, sys, threading, time
+sys.path.insert(0, {lib!r})
+os.environ["TERM"] = "xterm-256color"
+from claude_vm import runs
+from claude_vm.fleet import paths, vaultkey
+from claude_vm.runs import attached, live
+from claude_vm.runs.stages import DEPLOY
+where = paths.home({repo!r})
+handed = attached.hand
+def hand(tty, group, settings=None):
+    if group == os.getpgrp() and threading.current_thread() is not threading.main_thread():
+        time.sleep(1)
+    handed(tty, group, settings)
+attached.hand = hand
+taken = attached._taken_back
+def taken_back():
+    time.sleep(0.5)
+    taken()
+attached._taken_back = taken_back
+async def body(ctx):
+    view = live.Live(ctx.job, DEPLOY, title="aw deploy alpha")
+    await asyncio.to_thread(vaultkey.open, where, key_file="", key_command=sys.argv[1:], aside=view.aside)
+    return 0
+draft = runs.Draft(
+    paths.jobs_dir(where), "deploy", "aw deploy alpha", "pve", ["alpha"], {{"kind": "terminal"}}, True,
+    values={{"names": ["alpha"]}}, lock_machines=[("pve", "alpha")],
+)
+sys.exit(runs.run(draft, body))
+"""
+
+
+def test_a_run_ended_before_its_opening_thread_gives_the_terminal_back_gives_it_back_itself(
+    home: Path, tmp_path: Path, fleet, made: Secret, seen
+) -> None:
+    # A run that opens the vault in a thread, as open_for_run does, its view up: the command, given the terminal, turns
+    # its echo off and sends the run SIGTERM, and the thread's give-back is held a second (review 278, 4's P2), the
+    # run's end held half of one first, so that the thread is in it then. The run's end gives the foreground and the
+    # settings back from the main thread before it dies of the signal, never leaving the terminal to the ended
+    # command's group with its echo off.
+    folder = _commands(tmp_path, paths.key_file(fleet))
+    code = SHELL.format(opening=RUN_HELD.format(lib=str(LIB), repo=str(REPO)), pid=str(tmp_path / "pid"))
+    rc, output = harness._at_a_pseudo_terminal(
+        [sys.executable, "-I", "-X", "utf8", "-c", code, "x-signals", "TERM"],
+        home,
+        environment(home, first_on_path=[folder]),
+        size=(100, 30),
+        timeout=60,
+        poll=0.05,
+    )
+    said = output.decode(errors="replace")
+    assert rc == 0 and f"aw ended -{signal.SIGTERM} foreground aw's True settings as found True" in said, said
+    assert "lived on" not in said
+
+
+SERVER_CHECK = """\
+import os, sys
+sys.path.insert(0, {lib!r})
+from pathlib import Path
+from claude_vm.engine import mcp
+from claude_vm.fleet import vaultkey
+vaultkey.KEY_COMMAND_LIMIT_AT_A_TERMINAL = 1.0
+try:
+    mcp._vault(mcp.Asked(), Path({repo!r}), dict(os.environ))
+    print("opened with no terminal")
+except mcp.Refused as refused:
+    print(refused)
+"""
+
+
+def test_the_agents_server_s_check_runs_the_command_with_no_terminal(
+    home: Path, tmp_path: Path, fleet, made: Secret, seen
+) -> None:
+    # aw mcp registered at a terminal checks the vault as a run the server starts opens it, with none: the stand-in that
+    # waits for a line on its standard input gets /dev/null's end at once and leads a session of its own, never the
+    # registering terminal, where nobody answers and its limit ends it (review 278, 7).
+    folder = _commands(tmp_path, paths.key_file(fleet))
+    paths.client_file(fleet).write_text("vault_key_command: [x-kept]\n")
+    rc, output = harness._at_a_pseudo_terminal(
+        [sys.executable, "-I", "-c", SERVER_CHECK.format(lib=str(LIB), repo=str(REPO))],
+        home,
+        environment(home, first_on_path=[folder]),
+        timeout=60,
+        poll=0.05,
+    )
+    said = output.decode(errors="replace")
+    assert rc == 0 and "opened with no terminal" in said, said
+    recorded = (tmp_path / "argv").read_text().split()
+    assert int(recorded[0]) == int(recorded[1]), recorded
+
+
+def test_aw_init_at_a_terminal_steps_its_view_aside_for_the_command_s_question(
+    home: Path, tmp_path: Path, fleet, made: Secret, seen
+) -> None:
+    # aw init draws its view from its first event: from the question of the command client.yml names to the answer,
+    # typed a while later, no frame is drawn, and the command finds the echo on, not the view's echo off (review 278,
+    # 1's P1). The run is ended at its next question, the host's address.
+    folder = _commands(tmp_path, paths.key_file(fleet))
+    paths.client_file(fleet).write_text("vault_key_command: [x-ask]\n")
+    marks: dict[str, int] = {}
+
+    def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        if "asked" not in marks:
+            if b"x passphrase: " in output:
+                marks["asked"], marks["ticks"] = output.index(b"x passphrase: "), 0
+        elif "typed" not in marks:
+            marks["ticks"] += 1
+            if marks["ticks"] >= 10:
+                marks["typed"] = len(output)
+                os.write(master, f"{PASSPHRASE}\r".encode())
+        elif "next" not in marks and b"Proxmox host address" in output[marks["typed"] :]:
+            marks["next"] = len(output)
+            os.write(master, b"\x03")
+
+    rc, output = aw_at_a_terminal(
+        "init",
+        home=home,
+        env={"TERM": "xterm-256color"},
+        first_on_path=[folder],
+        size=(100, 30),
+        act=act,
+        timeout=60,
+        poll=0.05,
+    )
+    said = output.decode(errors="replace")
+    assert "next" in marks, said
+    assert FRAME not in output[marks["asked"] : marks["typed"]], said
+    assert b"x-echo-off" not in output and PASSPHRASE not in said, said
+
+
+def test_init_s_checks_open_the_vault_with_the_key_its_run_opened(home: Path, fleet, made: Secret, monkeypatch, seen):
+    # The key init's run opened is handed to its checks, which open the host with the vault read with it: a key's
+    # command runs once a run, never again for the checks (review 278, 1).
+    import asyncio
+    from types import SimpleNamespace
+
+    from claude_vm.engine import init_checks
+    from claude_vm.fleet import opened
+
+    handed = []
+
+    def connect(home, reached, values, *, environ, vault):
+        handed.append(vault)
+        raise opened.Refused("error: the test's own end of the checks")
+
+    def again(*_given, **_named):
+        raise AssertionError("the vault was opened again")
+
+    monkeypatch.setattr(vaultkey, "open", again)
+    reached = SimpleNamespace(host=SimpleNamespace(name="pve"))
+    monkeypatch.setattr(init_checks.hosts, "reach", lambda layout, request: reached)
+    monkeypatch.setattr(init_checks.opened, "connect", connect)
+    checked, _ = asyncio.run(init_checks.check(fleet, "", environ=dict(os.environ), job=None, write=False, key=made))
+    assert [{entry: value.reveal() for entry, value in vault.items()} for vault in handed] == [{"github_token": WORD}]
+    assert "the test's own end of the checks" in checked.checks[0].line
+
+
+# What a command's standard error may hold of a key: the key whole in lower case, as sh -x traces it (a part of its
+# start, in any case); review 278's split at 40, split inside the start and form feed inside the start, each of which
+# left the last line alone said (3); its data alone, with no start (a run of its alphabet, a road of its own); and that
+# data cut by an escape (a run once made plain, another).
+WITHHELD = (
+    lambda key: f"+ echo {key.lower()}",
+    lambda key: f"x: {key[:40]}\n{key[40:]}",
+    lambda key: f"x: {key[:9]}\n{key[9:]}",
+    lambda key: f"x: {key[:7]}\f{key[7:]}",
+    lambda key: f"x: {key[20:36]}",
+    lambda key: f"x: {key[20:28]}\x1b[0m{key[28:36]}",
+)
+
+
 def test_a_command_s_line_end_a_word_with_a_nul_and_a_key_on_its_error_line(
     home: Path, fleet, made: Secret, monkeypatch, seen
 ) -> None:
     # In this process: a key line ending in CRLF is taken as a key file's is; a word holding a NUL byte is one
-    # sentence, before anything runs; a last line of standard error that holds a key, in any case, is withheld.
-    monkeypatch.setattr(vaultkey, "_ran", lambda words, aside: made.reveal().encode() + b"\r\n")
+    # sentence, before anything runs; standard error that holds any part of a key, on any line of what was kept, is
+    # withheld (WITHHELD's rows).
+    monkeypatch.setattr(vaultkey, "_ran", lambda words, aside, **_: made.reveal().encode() + b"\r\n")
     assert _open(fleet, home, "", key_command=["x-crlf"]).reveal() == made.reveal()
     monkeypatch.undo()
     with pytest.raises(vaultkey.Failed) as refused:
         _open(fleet, home, "", key_command=["x-ask", f"{COMMAND_WORD}\0"])
     assert _refused(refused, seen) == vaultkey.WITH_NUL
-    traced = f"+ echo {made.reveal().lower()}\n".encode()
-    assert vaultkey._failed(1, b"x: opened\n" + traced) == (
-        f"error: {NAMED} failed (exit 1), and its last line of standard error held a key, so what it said is"
-        " withheld: nothing else is tried"
+    withheld = (
+        f"error: {NAMED} failed (exit 1), and what it said on its standard error held what may be part of a key, so it"
+        " is withheld: nothing else is tried"
     )
-    locked = f"error: {NAMED} failed (exit 1: x: locked): nothing else is tried"
-    assert vaultkey._failed(1, traced + b"x: locked\n") == locked
+    key = made.reveal()
+    for at, row in enumerate(WITHHELD):
+        assert vaultkey._failed(1, b"x: opened\n" + row(key).encode() + b"\n") == withheld, at
+    locked = f"error: {NAMED} failed (exit 1: x: the stand-in keychain is locked): nothing else is tried"
+    assert vaultkey._failed(1, b"x: opened\nx: the stand-in keychain is locked\n") == locked
 
 
 def test_a_run_of_aw_opens_the_vault_with_the_command_client_yml_names(home: Path, tmp_path: Path, fleet, made, seen):
@@ -702,7 +914,14 @@ def test_a_run_of_aw_opens_the_vault_with_the_command_client_yml_names(home: Pat
 
 
 TOKEN = "11111111-1111-4111-8111-111111111111"
-ROTATED = "the old key opens it no more, so keep a copy of this one where you kept the old.\n"
+ROTATED = (
+    "The vault is sealed to a new key, in {file}: the old key opens it no more, so keep a copy of this one where you"
+    " kept the old. The old key is kept in {old}: delete it once no other vault opens with it.\n"
+)
+KEPT_OLD = (
+    "the old key, kept in {old}, opens the vault no more, so keep a copy of the new one where you kept the old, and"
+    " delete the old once no other vault opens with it\n"
+)
 
 
 def _plain_map(where: paths.Home, key: Secret) -> dict[str, str]:
@@ -711,6 +930,10 @@ def _plain_map(where: paths.Home, key: Secret) -> dict[str, str]:
 
 def _new_file(where: paths.Home) -> Path:
     return paths.key_file(where).with_name("vault-key.new")
+
+
+def _old_file(where: paths.Home) -> Path:
+    return paths.key_file(where).with_name("vault-key.old")
 
 
 def _as_it_was(where: paths.Home) -> tuple[bytes, bytes, bool]:
@@ -761,13 +984,23 @@ def test_rotate_seals_every_name_to_a_new_key_under_the_fleet_s_lock_and_none_op
         assert vault_verb.vault(None, **given) == EXITS["done"]
         assert (len(taken) == 1) == (lock_sets.locks_for("vault", given) == lock_sets.FLEET), given
     assert taken == [printer.line("vault", {"rotate": True}, refused=False)]
-    assert _said_nothing(capfd, seen)[0].endswith(ROTATED)
+    old = _old_file(fleet)
+    rotated = ROTATED.format(file=paths.key_file(fleet).resolve(), old=old.resolve())
+    assert _said_nothing(capfd, seen)[0].endswith(rotated)
     new = _saw(seen, Secret(paths.key_file(fleet).read_text().strip()))
     assert new.reveal() != made.reveal() and stat.S_IMODE(paths.key_file(fleet).stat().st_mode) == 0o600
     assert _plain_map(fleet, new) == before and _open(fleet, home).reveal() == new.reveal()
     with pytest.raises(sealed.NotOpened):
         sealed.read(fleet, made)
     assert not scratch.exists() and not _new_file(fleet).exists()
+    # The old key kept, at 0600, for a vault that may share it; while it is there a rotation is refused before the lock.
+    assert old.read_text().strip() == made.reveal() and stat.S_IMODE(old.stat().st_mode) == 0o600
+    assert vault_verb.vault(None, rotate=True) == EXITS["refused"]
+    assert _said_nothing(capfd, seen)[1] == (
+        f"error: {old.resolve()} is there already, the old key an earlier aw vault --rotate kept: move it away, or"
+        " delete it once no vault opens with it, then run aw vault --rotate again; nothing was changed\n"
+    )
+    assert len(taken) == 1 and paths.key_file(fleet).read_text().strip() == new.reveal()
 
 
 def test_the_new_key_is_made_beside_the_fleet_s_own_key_file_and_nowhere_else(
@@ -782,80 +1015,96 @@ def test_the_new_key_is_made_beside_the_fleet_s_own_key_file_and_nowhere_else(
         return real(where, old, new, then=then)
 
     monkeypatch.setattr(sealed, "reseal", watched)
-    assert vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home)) == key_file.resolve()
+    rotated = vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home))
+    assert rotated == (key_file.resolve(), _old_file(fleet).resolve())
     assert during == [True] and not _new_file(fleet).exists()
     new = _saw(seen, Secret(key_file.read_text().strip()))
     assert [found.resolve() for found, _ in searched_for([new], tmp_path)] == [key_file.resolve()]
+    assert [found.resolve() for found, _ in searched_for([made], tmp_path)] == [_old_file(fleet).resolve()]
     assert _plain_map(fleet, new) == {"github_token": WORD}
 
 
-def test_rotate_refuses_a_key_file_another_fleet_may_share_and_changes_nothing(
-    home: Path, tmp_path: Path, fleet, seen
+def _shared(home: Path, rotating: paths.Home, other: paths.Home, seen: list[str]) -> None:
+    """rotating's rotation refused, saying other's home and the key file both open with, before anything is changed."""
+    env = _env(home)
+    real = vaultkey.place(rotating, "", environ=env).resolve()
+    before = sorted(os.listdir(real.parent))
+    with pytest.raises(vaultkey.Failed) as refused:
+        vaultkey.rotate(rotating, key_file="", key_command=(), environ=env)
+    assert _refused(refused, seen) == (
+        f"error: the fleet at {other.root} opens its vault with the key file {real} too, so aw vault --rotate would"
+        " leave that vault unopened: give one of the two fleets a key file of its own, the key copied there with chmod"
+        " 600 and named in its vault_key_file, then run aw vault --rotate again; nothing was changed"
+    )
+    assert sorted(os.listdir(real.parent)) == before
+
+
+def test_rotate_refuses_where_another_fleet_is_seen_to_open_its_vault_with_the_key_file(
+    home: Path, tmp_path: Path, fleet, made: Secret, seen
 ) -> None:
-    # A file vault_key_file names, which init lets a second fleet seal its vault to; the fleet's own key file as a link
-    # to one; and a home whose key file is the installed program's own too: a rotation would leave the other vault
-    # with no key, so each is refused, by the file system's identity, saying how to rotate by hand.
+    # Review 278, 2's P5, each rotated from the side that holds the key file as its own: the installed program's home
+    # beside a home at its data folder, which shares its key file, either way; a fleet whose vault_key_file names the
+    # key file; one whose key file is a link to it. A hard link is another name, which the rename leaves: the rotation
+    # goes ahead, and the other vault still opens. So does a fleet's own vault_key_file that no fleet is seen to share,
+    # its old key kept beside it.
+    config, data = home / ".config/agent-warehouse", home / ".local/share/agent-warehouse"
+    installed = paths.home(REPO, {**_env(home), paths.VARIABLE: str(config)})
+    at_data = paths.home(REPO, {**_env(home), paths.VARIABLE: str(data)})
+    record.write(installed, record.first("7a2b3c4d-5e6f-4a70-8b8c-9d0e1f2a3b4c"))
+    record.write(at_data, record.first("8b3c4d5e-6f7a-4b80-9c9d-0e1f2a3b4c5d"))
+    shared = _saw(seen, vaultkey.make_key(paths.key_file(installed)))
+    sealed.create(installed, shared)
+    sealed.create(at_data, shared)
+    _shared(home, installed, at_data, seen)
+    _shared(home, at_data, installed, seen)
+    shutil.rmtree(paths.fleet_dir(at_data))
+    paths.key_file(installed).unlink()
+    paths.client_file(installed).write_text(f"vault_key_file: {paths.key_file(fleet)}\n")
+    sealed.path(installed).unlink()
+    sealed.create(installed, made)
+    _shared(home, fleet, installed, seen)
+    paths.client_file(installed).write_text("")
+    paths.key_file(installed).symlink_to(paths.key_file(fleet))
+    _shared(home, fleet, installed, seen)
+    paths.key_file(installed).unlink()
+    os.link(paths.key_file(fleet), paths.key_file(installed))
+    file, old = vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home))
+    _saw(seen, Secret(file.read_text().strip()))
+    assert vaultkey.open(installed, key_file="", key_command=(), environ=_env(home)).reveal() == made.reveal()
+    old.unlink()
     keys = tmp_path / "keys"
     key = _saw(seen, vaultkey.make_key(keys / "fleet-key"))
+    sealed.path(fleet).unlink()
     sealed.create(fleet, key)
-    other = paths.home(REPO, {**_env(home), paths.VARIABLE: str(tmp_path / "other")})
-    record.write(other, record.first("7a2b3c4d-5e6f-4a70-8b8c-9d0e1f2a3b4c"))
-    sealed.create(other, key)
-    own = paths.key_file(fleet)
-    before = (sealed.path(fleet).read_bytes(), sealed.path(other).read_bytes())
-    with pytest.raises(vaultkey.Failed) as refused:
-        vaultkey.rotate(fleet, key_file=str(keys / "fleet-key"), key_command=(), environ=_env(home))
-    assert _refused(refused, seen) == (
-        f"error: {keys / 'fleet-key'} is the file vault_key_file names, so another fleet's vault may be sealed to its"
-        " key, and aw vault --rotate changes only the fleet's own key file: to rotate, copy the key to"
-        f" {own} with chmod 600 and take vault_key_file out of client.yml, then run aw vault --rotate again; nothing"
-        " was changed"
-    )
-    own.symlink_to(keys / "fleet-key")
-    with pytest.raises(vaultkey.Failed) as refused:
-        vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home))
-    assert _refused(refused, seen).startswith(
-        f"error: {own} is a link, so another fleet's vault may be sealed to its key, and aw vault --rotate changes"
-        f" only the fleet's own key file: to rotate, copy the key to {own} with chmod 600 in place of the link, then"
-    )
-    assert sorted(os.listdir(keys)) == ["fleet-key"] and (keys / "fleet-key").read_text().strip() == key.reveal()
-    assert (sealed.path(fleet).read_bytes(), sealed.path(other).read_bytes()) == before
-    data = home / ".local/share/agent-warehouse"
-    shared = paths.home(REPO, {**_env(home), paths.VARIABLE: str(data)})
-    record.write(shared, record.first("8b3c4d5e-6f7a-4b80-9c9d-0e1f2a3b4c5d"))
-    sealed.create(shared, _saw(seen, vaultkey.make_key(paths.key_file(shared))))
-    with pytest.raises(vaultkey.Failed) as refused:
-        vaultkey.rotate(shared, key_file="", key_command=(), environ={**_env(home), paths.VARIABLE: str(data)})
-    assert _refused(refused, seen) == (
-        f"error: the key file {data / 'vault-key'} is the installed program's own key file too, so another fleet's"
-        " vault may be sealed to its key, and aw vault --rotate would leave that one unopened: to rotate, give this"
-        f" fleet a home of its own outside {data} (AGENT_WAREHOUSE_HOME), its key copied there as vault-key with chmod"
-        " 600, then run aw vault --rotate there; nothing was changed"
-    )
-    assert not (data / "vault-key.new").exists()
+    file, old = vaultkey.rotate(fleet, key_file=str(keys / "fleet-key"), key_command=(), environ=_env(home))
+    assert (file, old) == ((keys / "fleet-key").resolve(), (keys / "fleet-key.old").resolve())
+    assert old.read_text().strip() == key.reveal()
+    assert _plain_map(fleet, _saw(seen, Secret(file.read_text().strip()))) == {}
 
 
 def test_a_rotation_cut_short_once_the_vault_is_resealed_says_where_the_new_key_is(
     home: Path, fleet, made, monkeypatch, capfd, seen
 ) -> None:
     # A Ctrl-C between the two renames: the vault opens with vault-key.new alone, which is kept, and said, for the next
-    # run to finish; never "Nothing was written.", with exit 130. The guard that keeps it (the old key no longer opens
-    # the vault) taken away loses the vault's only key here.
+    # run to finish, with the old key kept beside; never "Nothing was written.", with exit 130. The guard that keeps it
+    # (the old key no longer opens the vault) taken away loses the vault's only key here.
     def interrupted(new, path):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(vaultkey, "_renamed", interrupted)
     assert vault_verb.vault(None, rotate=True) == EXITS["cancelled"]
     err = _said_nothing(capfd, seen)[1]
-    new_file, key_file = _new_file(fleet), paths.key_file(fleet)
+    new_file, key_file, old = _new_file(fleet), paths.key_file(fleet), _old_file(fleet)
+    kept = KEPT_OLD.format(old=old.resolve())
     assert err == (
         f"error: aw vault --rotate was cut short (a Ctrl-C) once the vault was sealed to its new key, which is in"
-        f" {new_file.resolve()}: the next run that opens the vault moves it to {key_file.resolve()}; the old key opens"
-        " the vault no more, so keep a copy of the new one where you kept the old\n"
+        f" {new_file.resolve()}: the next run that opens the vault moves it to {key_file.resolve()}; {kept}"
     )
     new = _saw(seen, Secret(new_file.read_text().strip()))
+    assert old.read_text().strip() == made.reveal()
     monkeypatch.undo()
     assert _open(fleet, home).reveal() == new.reveal() and not new_file.exists()
+    old.unlink()
     # A raise after the key's rename (its folder's flush failing): the key file holds the new key, said so, exit 2.
     renamed = vaultkey._renamed
 
@@ -868,10 +1117,30 @@ def test_a_rotation_cut_short_once_the_vault_is_resealed_says_where_the_new_key_
     newer = _saw(seen, Secret(key_file.read_text().strip()))
     assert _said_nothing(capfd, seen)[1] == (
         "error: aw vault --rotate was cut short (Input/output error) once the vault was sealed to its new key, which is"
-        f" in {key_file.resolve()}: the old key opens the vault no more, so keep a copy of the new one where you kept"
-        " the old\n"
+        f" in {key_file.resolve()}: {kept}"
     )
     assert newer.reveal() != new.reveal() and _plain_map(fleet, newer) == {"github_token": WORD}
+    old.unlink()
+    # A second Ctrl-C as the rotation looks at whether the old key still opens the vault is held till it has looked
+    # (review 278, 8): the same sentence, exit 130.
+    looked = vaultkey._opens
+
+    def again(where, key):
+        signal.raise_signal(signal.SIGINT)
+        return looked(where, key)
+
+    monkeypatch.setattr(vaultkey, "_renamed", interrupted)
+    monkeypatch.setattr(vaultkey, "_opens", again)
+    found = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        assert vault_verb.vault(None, rotate=True) == EXITS["cancelled"]
+    finally:
+        signal.signal(signal.SIGINT, found)
+    _saw(seen, Secret(new_file.read_text().strip()))
+    assert _said_nothing(capfd, seen)[1].startswith(
+        f"error: aw vault --rotate was cut short (a Ctrl-C) once the vault was sealed to its new key, which is in"
+        f" {new_file.resolve()}: "
+    )
 
 
 KILLED = """\
@@ -910,7 +1179,7 @@ def test_a_rotation_cut_short_before_the_vault_is_replaced_leaves_the_old_key(
     home: Path, fleet, made, monkeypatch, seen
 ) -> None:
     # A vault-key.new that seals nothing, left by a rotation killed before its vault was replaced, is no obstacle to
-    # the next; one cut short by a raise takes its own out.
+    # the next; one cut short by a raise takes its own out, and the old key's file it kept.
     _put(_new_file(fleet), _key(seen).reveal() + "\n")
 
     def cut(*_given):
@@ -920,10 +1189,11 @@ def test_a_rotation_cut_short_before_the_vault_is_replaced_leaves_the_old_key(
     with pytest.raises(KeyboardInterrupt):
         vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home))
     assert paths.key_file(fleet).read_text().strip() == made.reveal() and not _new_file(fleet).exists()
+    assert not _old_file(fleet).exists()
     assert _plain_map(fleet, made) == {"github_token": WORD}
     _put(_new_file(fleet), _key(seen).reveal() + "\n")
     monkeypatch.undo()
-    file = vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home))
+    file, _ = vaultkey.rotate(fleet, key_file="", key_command=(), environ=_env(home))
     assert _plain_map(fleet, _saw(seen, Secret(file.read_text().strip()))) == {"github_token": WORD}
 
 

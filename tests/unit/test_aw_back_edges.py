@@ -64,7 +64,7 @@ HARMLESS = {
     ("fleet/overrides.py", "_bytes"): (1, 0, CLOSES),
     ("fleet/vault_verb.py", "_from_file"): (1, 0, CLOSES),
     ("fleet/vaultkey.py", "_read"): (1, 0, CLOSES),
-    ("fleet/vaultkey.py", "make_key"): (1, 0, CLOSES + ", a key written in part left as an OSError leaves it"),
+    ("fleet/vaultkey.py", "_written"): (1, 0, CLOSES + ", a key written in part left as an OSError leaves it"),
     ("guest/ansible/lookup_plugins/aw_secret.py", "ask"): (1, 0, "a client socket, closed by the end a Ctrl-C makes"),
     ("guest/export.py", "_made"): (1, 1, "its try catches OSError alone"),
     ("guest/export.py", "_write"): (1, 0, "the file object closes with its frame; a failed save keeps what arrived"),

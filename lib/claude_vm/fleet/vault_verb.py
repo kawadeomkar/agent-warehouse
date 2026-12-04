@@ -41,7 +41,7 @@ GUARD = "import shutil, sys; sys.stdin.buffer.read(); shutil.rmtree(sys.argv[1],
 MISSING = "error: {vault} missing. Run: {init}"
 ROTATED = (
     "The vault is sealed to a new key, in {file}: the old key opens it no more, so keep a copy of this one where you"
-    " kept the old."
+    " kept the old. The old key is kept in {old}: delete it once no other vault opens with it."
 )
 NO_TERMINAL = "error: {vault} opens your editor, at a terminal: none is here, so nothing was opened"
 NO_VALUE = (
@@ -568,20 +568,20 @@ def rotation(host: str | None) -> int:
     keyed = _keyed(host)
     vaultkey.rotatable(keyed.home, key_file=keyed.key_file, key_command=keyed.key_command, environ=os.environ)
     typed = printer.line("vault", {"rotate": True}, refused=False)
-    file = None
+    rotated = None
     try:
         with locks.exclusive(paths.state(keyed.home), typed):
-            file = vaultkey.rotate(
+            rotated = vaultkey.rotate(
                 keyed.home, key_file=keyed.key_file, key_command=keyed.key_command, environ=os.environ
             )
-        print(ROTATED.format(file=plain_text(str(file))))
+        print(ROTATED.format(file=plain_text(str(rotated[0])), old=plain_text(str(rotated[1]))))
     except vaultkey.Resealed as cut:
         print(str(cut), file=sys.stderr)
         return EXITS["cancelled"] if cut.interrupted else EXITS["failed"]
     except KeyboardInterrupt:
-        if file is None:
+        if rotated is None:
             raise
-        print(ROTATED.format(file=plain_text(str(file))))
+        print(ROTATED.format(file=plain_text(str(rotated[0])), old=plain_text(str(rotated[1]))))
         return EXITS["cancelled"]
     return EXITS["done"]
 
