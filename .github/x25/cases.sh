@@ -167,6 +167,11 @@ EOP
 #!/bin/sh
 case "$1" in --version) echo 10.9.0 ;; ls) echo '{"dependencies":{"@anthropic-ai/claude-code":{"version":"2.1.333"}}}' ;; *) echo "npm stand-in: $*" >&2; exit 1 ;; esac
 EON
+  # GNU's timeout, which the engine's far end runs and macOS lacks (timeout25.py).
+  if [ "$OS" = Darwin ]; then
+    cp "$HERE/timeout25.py" "$X/machine/lib/"
+    printf '#!/bin/sh\nexec "%s" -I "%s/.x25/lib/timeout25.py" "$@"\n' "$MPY" "$MHOME" > "$X/machine/bin/timeout"
+  fi
   chmod 755 "$X"/machine/bin/*
   # The host's commands for root: the unit kit's pveversion, hostname and id, and pveum and pvesh mirrored into the
   # fake's API (pveum25.py).
@@ -175,6 +180,10 @@ EON
     printf '#!/bin/sh\nexec "%s" -I "%s/pveum25.py" "%s/host/cli" "%s" %s "$@"\n' "$PY" "$HERE" "$X" "$KIT" "$c" > "$X/host/cli/$c"
     chmod 755 "$X/host/cli/$c"
   done
+  if [ "$OS" = Darwin ]; then
+    printf '#!/bin/sh\nexec "%s" -I "%s/timeout25.py" "$@"\n' "$PY" "$HERE" > "$X/host/cli/timeout"
+    chmod 755 "$X/host/cli/timeout"
+  fi
   chmod -R a+rX "$X/host"
   # GitHub's API as the machine's listing reaches it (github_projects_api_url, on loopback, which the machine shares
   # with this computer here), with two repositories of octocat's in the machine's home (root.sh copies them there), so
