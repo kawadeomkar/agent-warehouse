@@ -36,7 +36,7 @@ from test_tailscale import KEYS, NODE
 
 from claude_vm.engine import aliases, configure, fleet
 from claude_vm.engine.record import Record
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.guest import system
 from claude_vm.guest.layer2 import step, tailscale
 from claude_vm.hosts.model import Request
@@ -359,14 +359,18 @@ def test_a_failed_step_of_claude_code_fails_the_vm_before_github_projects_and_ta
 
 
 def test_a_keyed_vm_whose_key_is_gone_is_never_taken_at_first_use_again_by_provision(made) -> None:
+    """Gone from the fleet's vault too: it is a copy made before the VM."""
+    vault = sealed.path(paths.home(REPO))
+    older = vault.read_bytes()
     [(vmid, machine)] = _provisioned(made, "delta").values()
+    vault.write_bytes(older)
     filed = made.home / ".ssh" / "agent-warehouse.known_hosts"
     filed.write_text("".join(line + "\n" for line in made.filed() if line != machine.line))
     calls, sent = len(machine.calls()), len(made.sent())
     ran = made.deploy("delta")
     _ok(ran, EXITS["failed"])
     said = " ".join((ran.stdout + ran.stderr).split())
-    assert "delta's SSH host key was filed before" in said and "cat /etc/ssh/ssh_host_ed25519_key.pub" in said
+    assert "delta's SSH host key was filed before" in said and "copy the fleet's folder" in said
     assert "✓ host key" not in ran.stdout
     assert len(machine.calls()) == calls and made.writes(sent) == [] and machine.line not in made.filed()
 

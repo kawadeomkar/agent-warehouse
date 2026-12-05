@@ -98,13 +98,13 @@ def test_a_record_reads_back_as_written_and_its_file_is_the_owner_s_alone() -> N
     where = _home()
     assert record.read(where) is None and not where.root.exists(), "a read makes nothing"
     written = record.first(FLEET)
-    assert written == FleetRecord(1, FLEET, {"vault": 1, "settings": 1, "hosts": 1, "jobs": 1})
+    assert written == FleetRecord(1, FLEET, {"vault": 2, "settings": 1, "hosts": 1, "jobs": 1})
     record.write(where, written)
     found = record.path(where)
     assert found == paths.fleet_dir(where) / "fleet.json"
     assert record.read(where) == written
     assert found.read_text() == (
-        '{\n  "format": 1,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 1,\n    "settings": 1,\n'
+        '{\n  "format": 1,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 2,\n    "settings": 1,\n'
         '    "hosts": 1,\n    "jobs": 1\n  }\n}\n'
     )
     assert [_mode(each) for each in (where.root, found.parent, found)] == [0o700, 0o700, 0o600]
@@ -115,7 +115,7 @@ def test_a_record_s_numbers_cannot_be_changed_by_a_reader() -> None:
     made = record.first(FLEET)
     with pytest.raises(TypeError):
         made.stores["jobs"] = 2  # type: ignore[index]
-    assert record.KNOWN == {"vault": 1, "settings": 1, "hosts": 1, "jobs": 1} and record.STORES == tuple(record.KNOWN)
+    assert record.KNOWN == {"vault": 2, "settings": 1, "hosts": 1, "jobs": 1} and record.STORES == tuple(record.KNOWN)
 
 
 @pytest.mark.parametrize(
@@ -231,11 +231,11 @@ def test_a_store_in_a_newer_format_is_refused_by_its_name_to_a_caller_that_reads
     )
     assert record.refuse_newer(jobs_newer, {"jobs": 1}) == record.refuse_newer(jobs_newer, record.KNOWN)
     # A caller that reads the vault alone is not refused for the jobs, nor one that reads the jobs' newer format.
-    assert record.refuse_newer(jobs_newer, {"vault": 1}) is None
+    assert record.refuse_newer(jobs_newer, {"vault": 2}) is None
     assert record.refuse_newer(jobs_newer, {"jobs": 2}) is None
     both = FleetRecord(1, FLEET, {"vault": 3, "settings": 1, "hosts": 1, "jobs": 2})
     assert record.refuse_newer(both, record.KNOWN) == (
-        "error: this fleet keeps its vault in format 3, where this program reads 1 at most and its jobs in format 2,"
+        "error: this fleet keeps its vault in format 3, where this program reads 2 at most and its jobs in format 2,"
         " where this program reads 1 at most: run the release of agent-warehouse that wrote them, or a newer one"
     )
     for known in ({"machines": 1}, {"jobs": 0}, {"jobs": True}):
@@ -269,8 +269,8 @@ def test_a_write_never_changes_the_fleet_s_id(home) -> None:
     [
         ({**record.KNOWN, "jobs": 2}, "keeps its jobs in format 2, which the record to be written would lower or drop"),
         (
-            {**record.KNOWN, "vault": 2, "control": 1},
-            "keeps its vault in format 2 and its control in format 1, which the record to be written would lower",
+            {**record.KNOWN, "vault": 3, "control": 1},
+            "keeps its vault in format 3 and its control in format 1, which the record to be written would lower",
         ),
     ],
 )
@@ -340,7 +340,7 @@ def test_two_writers_of_fleet_json_under_the_lock_lose_neither_change(home) -> N
             if each.poll() is None:
                 each.kill()
                 each.wait()
-    assert record.read(where) == FleetRecord(1, FLEET, {"vault": 61, "settings": 1, "hosts": 1, "jobs": 61})
+    assert record.read(where) == FleetRecord(1, FLEET, {"vault": 62, "settings": 1, "hosts": 1, "jobs": 61})
     assert sorted(path.name for path in record.path(where).parent.iterdir()) == ["fleet.json"]
 
 

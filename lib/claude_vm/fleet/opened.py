@@ -90,6 +90,8 @@ class Host:
     secrets: Mapping[str, Secret] = dataclasses.field(
         default_factory=lambda: MappingProxyType[str, Secret]({}), repr=False
     )
+    # test: tests/unit/test_aw_fleet_keys.py::test_a_host_s_repr_holds_nothing_of_the_vault_s_key
+    vault_key: Secret | None = dataclasses.field(default=None, repr=False)
 
     def __enter__(self) -> Host:
         return self
@@ -187,12 +189,13 @@ def connect(
     *,
     environ: Mapping[str, str] | None = None,
     vault: Mapping[str, Secret] | None = None,
+    vault_key: Secret | None = None,
 ) -> Host:
     """The host reached is, opened: see the module's docstring. values is every setting's value for the run against it
-    (overrides.resolve's), read here where it is not given. vault is the vault's map where the caller opened it already
-    (a run that held its --set values to the vault's secrets first), so that its key is asked for once; read here where
-    it is not given. Refused, in one sentence, where the fleet has no record, the vault cannot be opened or holds no
-    token for the host, the host names no pool, or its files say no API that can be reached. Sends nothing."""
+    (overrides.resolve's), vault the vault's map and vault_key its key, where the caller opened it already, so that the
+    key is asked for once; read here where no vault is given. Refused, in one sentence, where the fleet has no record,
+    the vault cannot be opened or holds no token for the host, the host names no pool, or its files say no API that can
+    be reached. Sends nothing."""
     env = os.environ if environ is None else environ
     name = reached.host.name
     layout = hosts.Layout(home, env)
@@ -210,8 +213,8 @@ def connect(
             )
         if vault is None:
             key_file, key_command = overrides.vault_key(values)
-            key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
-            vault = sealed.read(home, key) or {}
+            vault_key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
+            vault = sealed.read(home, vault_key) or {}
         tokens = _tokens(vault)
         kept = _fleets(vault)
         password = vault.get(secrets.entry("vm_password"))
@@ -247,4 +250,5 @@ def connect(
         tokens=MappingProxyType(tokens),
         password=password if isinstance(password, Secret) else None,
         secrets=MappingProxyType(kept),
+        vault_key=vault_key,
     )

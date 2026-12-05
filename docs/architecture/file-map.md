@@ -286,7 +286,9 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   refused, and the Owned of each a changing read may change; access.py, the one list of
                                   what init makes on a host, the check of each against what is there, and the script
                                   that makes them, rendered; create.py, a VM made or resumed: cloned, recorded, set,
-                                  started, its host key filed; configure.py, a VM configured, the frame: reached, its
+                                  started, its host key filed; fleet_keys.py, each machine's host key kept in the
+                                  fleet's vault and taken from it; configure.py, a VM configured, the frame: reached,
+                                  its
                                   system layer run by layer 1, its home read, its stage written; deploy.py, deploy's
                                   handler; dry_run.py, deploy --check: what a deploy would change, read alone;
                                   destroy.py, destroy's handler: the names

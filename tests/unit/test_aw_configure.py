@@ -212,15 +212,20 @@ def test_a_stopped_vm_is_left_stopped_and_never_reached(made) -> None:
     assert made.status(vmid) == "stopped" and made.writes(sent) == [] and len(machine.calls()) == calls
 
 
-def test_a_keyed_vm_with_no_key_filed_is_refused_before_any_connection_saying_how_to_file_it(made) -> None:
+def test_a_keyed_vm_with_no_key_here_or_in_the_vault_is_refused_before_any_connection(made) -> None:
+    """The vault is a copy made before the VM, so it holds no key of the VM's, as the known-hosts file holds none."""
+    vault = sealed.path(paths.home(REPO))
+    older = vault.read_bytes()
     [(vmid, machine)] = _provisioned(made, "delta").values()
+    vault.write_bytes(older)
     filed = made.home / ".ssh" / "agent-warehouse.known_hosts"
     filed.write_text("".join(line + "\n" for line in made.filed() if line != machine.line))
     calls, sent = len(machine.calls()), len(made.sent())
     ran = _aw(made, "delta", "--only", "configure")
     _ok(ran, EXITS["failed"])
     assert "delta's SSH host key was filed before" in _said(ran) and machine.identity in _said(ran)
-    assert "aw deploy delta --only configure again" in _said(ran)
+    assert "Run aw deploy delta --only provision on the computer that made it" in _said(ran)
+    assert "copy the fleet's folder" in _said(ran) and "aw deploy delta --only configure again" in _said(ran)
     assert len(machine.calls()) == calls and made.writes(sent) == []
 
 

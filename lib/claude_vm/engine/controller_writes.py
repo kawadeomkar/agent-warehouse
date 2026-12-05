@@ -65,14 +65,15 @@ ROWS: tuple[Row, ...] = (
         what="each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), never its address",
         writer=(
             "the engine, once a VM's first connection took its key into a scratch file of the run's own: one line"
-            " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`); and your own ssh through"
+            " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`), or the key the fleet's"
+            " vault holds for a VM another computer made (engine/fleet_keys.py); and your own ssh through"
             " an alias, which takes a key at first use under the VM's identity alone"
         ),
         when="every run that makes or first reaches a VM, and `ssh <vm>` through its alias",
         removed_by=(
             "nothing: a deleted VM's key stays under its identity, which no VM made later has, so that any VM given it"
             " again is refused, never taken on first use. `ssh-keygen -R <identity> -f"
-            " ~/.ssh/agent-warehouse.known_hosts` takes one out"
+            " ~/.ssh/agent-warehouse.known_hosts` takes one out, and the next run files it again from the fleet's vault"
         ),
         sources=(f"{SSH}hostkeys.py", f"{ENGINE}aliases.py"),
     ),
@@ -152,7 +153,10 @@ ROWS: tuple[Row, ...] = (
         " each host's folder (its `host.yml` and the API's certificate anchor), `settings.yml`, `machines.yml`, the"
         " vault and the fleet's mark",
         what="the fleet as `init` makes it and the settings, hosts and vault commands change it",
-        writer="`aw init`, `aw host`, `aw settings` and `aw vault`",
+        writer=(
+            "`aw init`, `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the"
+            " vault"
+        ),
         when="each of those runs",
         removed_by="you: the folder is yours, and the fleet folder the one you copy to a second computer",
         sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}overrides.py"),

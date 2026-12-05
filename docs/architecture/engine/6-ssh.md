@@ -85,6 +85,20 @@ refuses a file with no line, two, or one under another name, an address among th
 shows the key where it asks a person (an adopted machine's question) and files it with `file`, by name, never by the
 hash `ssh` wrote. Neither ever reads or writes the person's own `known_hosts`.
 
+**A key kept with the fleet: `engine/fleet_keys.py`.** The fleet's vault holds each machine's key under its identity
+too (16.9), so that a second computer of the fleet's, one its folder and its vault's key were copied to, reaches a VM
+the first one made and checks it strictly from its first connection. A provision (`create.py`'s `_key`) puts the keys
+this computer files for the machine in the vault, where it holds none under that identity (`keep`): so one that could
+not be written there is said, with the line that puts it there, and fails nothing. A run that reaches machines
+(`fleet.requested`, where it asks their addresses, `deploy --check` among them) first files here the vault's key of each
+machine this computer has none for (`taken`), and is refused where the vault cannot be read, so that no first use takes
+a key the fleet may hold. Neither replaces a key, in the file or in the vault, and neither takes an address; a deleted
+VM's key stays in both. A machine that answers with another key is refused by `ssh`, as any changed key is. No verb
+replaces the vault's copy: where a VM's key was changed knowingly, the new one takes the old one's place by hand, on
+that
+identity's line of each computer's known-hosts file, since a line only taken out would be filed again from the vault.
+`tests/unit/test_aw_fleet_keys.py` holds it, with two fleet folders against one fake.
+
 **The command line.** `argv(target, command)` is `ssh`, then the product's options, then the hop's, then the person's,
 then `-l <account> -p <port> -- <address>` and the command joined with `shlex.join`; every value is one word and none
 passes a shell. `shown_argv(target)` is the same line with `-G` and no command, which dials nothing, and `shown` runs it

@@ -185,6 +185,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_destroy_save.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_handoff.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_release.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_fleet_keys.py::worker_fleet": "the same folder, for this module's tests, made the same way",
 }
 
 
