@@ -154,6 +154,8 @@ AGENT_READ = 10.0
 NOT_RUNNING = re.compile(r"VM ([0-9]+) is not running")
 # test: tests/unit/test_aw_pve_agent.py::test_proxmox_says_no_agent_only_for_a_configuration_with_no_agent_key
 NO_AGENT = re.compile(r"No QEMU guest agent configured")
+# test: tests/unit/test_aw_destroy_save.py::test_a_vm_with_no_address_goes_unsaved_only_where_its_agent_gave_none
+AGENT_SILENT = re.compile(r"QEMU guest agent is not running")
 # OpenSSL's verify codes for a certificate that does not name the address it was reached at:
 # X509_V_ERR_HOSTNAME_MISMATCH and X509_V_ERR_IP_ADDRESS_MISMATCH. What to change is the address, or what the host
 # keeps: never the certificate's roots.
