@@ -167,10 +167,13 @@ EOP
 #!/bin/sh
 case "$1" in --version) echo 10.9.0 ;; ls) echo '{"dependencies":{"@anthropic-ai/claude-code":{"version":"2.1.333"}}}' ;; *) echo "npm stand-in: $*" >&2; exit 1 ;; esac
 EON
-  # GNU's timeout, which the engine's far end runs and macOS lacks (timeout25.py).
+  # GNU's timeout, which the engine's far end runs, and glibc's getent, by which configure and code read the user's
+  # home: an Ubuntu machine has both and macOS neither (timeout25.py, getent25.py).
   if [ "$OS" = Darwin ]; then
-    cp "$HERE/timeout25.py" "$X/machine/lib/"
-    printf '#!/bin/sh\nexec "%s" -I "%s/.x25/lib/timeout25.py" "$@"\n' "$MPY" "$MHOME" > "$X/machine/bin/timeout"
+    for c in timeout getent; do
+      cp "$HERE/${c}25.py" "$X/machine/lib/"
+      printf '#!/bin/sh\nexec "%s" -I "%s/.x25/lib/%s25.py" "$@"\n' "$MPY" "$MHOME" "$c" > "$X/machine/bin/$c"
+    done
   fi
   chmod 755 "$X"/machine/bin/*
   # The host's commands for root: the unit kit's pveversion, hostname and id, and pveum and pvesh mirrored into the
