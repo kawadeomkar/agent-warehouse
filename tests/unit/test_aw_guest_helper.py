@@ -745,6 +745,23 @@ def test_the_bundle_s_run_starts_only_allowed_reads_and_opens_every_file_to_read
     assert [one for one in others if one[0] != "os.posix_spawn" or not _a_read(list(one[1][1]))] == []
 
 
+def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:
+    """Card G49: the new engine's configure asks cloud-init's own word on a converged VM, never waiting on it."""
+    python, home = _vm(tmp_path, "ready")
+    program = tmp_path / "vms" / "bin" / "cloud-init"
+    program.write_text('#!/bin/sh\nprintf \'{"errors": ["%s"]}\\n\' "$*"\nexit 1\n')
+    program.chmod(0o755)
+    record = tmp_path / "audit.log"
+    asked = {"user": pwd.getpwuid(os.getuid()).pw_name, "limit": 25, "cloud_init": {}}
+    ran = _ran([python, "-I", "-B", "-c", _audited(record)], bundle.script(["probe"], asked))
+    assert (ran.returncode, ran.stderr) == (0, b""), ran.stderr.decode()[-3000:]
+    said = json.loads(ran.stdout.decode().splitlines()[-1])["user"]["cloud_init"]
+    assert said == {"rc": 1, "stdout": '{"errors": ["status --format json"]}', "stderr": ""}, said
+    programs = [list(args[1]) for event, args in _events(record) if event == "subprocess.Popen"]
+    assert [argv for argv in programs if argv[0] == "cloud-init"] == [["cloud-init", "status", "--format", "json"]]
+    assert [argv for argv in programs if not _a_read(argv)] == []
+
+
 @pytest.mark.parametrize(
     ("argv", "read"),
     [
@@ -762,6 +779,9 @@ def test_the_bundle_s_run_starts_only_allowed_reads_and_opens_every_file_to_read
         (["git", "--no-optional-locks", "-C", "/p", "worktree", "add", "x"], False),
         (["git", "--no-optional-locks", "-C", "/p", "diff", "--name-status"], False),
         (["git", "-C", "/p", "status"], False),
+        (["cloud-init", "status", "--format", "json"], True),
+        (["cloud-init", "status", "--wait"], False),
+        (["cloud-init", "clean"], False),
     ],
 )
 def test_a_read_is_one_of_allowed_s_or_git_s(argv: list[str], read: bool) -> None:
