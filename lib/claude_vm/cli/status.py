@@ -16,7 +16,7 @@ from typing import Any
 from claude_vm.cli import status_inputs, status_pool
 from claude_vm.fleet import paths, vaultkey
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS
+from claude_vm.schema.words import EXITS, STATUS_EXITS
 from claude_vm.secret import Secret
 from claude_vm.status.engine import run as read
 
@@ -85,25 +85,31 @@ def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secre
             os.close(reading)
 
     note = "" if any(host["current"] for host in every) else status_inputs.none_current()
-    with _taken():
-        return read_each(opts, every, start, status_inputs.PROGRAM, note)
+    try:
+        with _taken():
+            return read_each(opts, every, start, status_inputs.PROGRAM, note)
+    except KeyboardInterrupt:
+        print(f"{status_inputs.PROGRAM} status: interrupted", file=sys.stderr)
+        return STATUS_EXITS["cancelled"]
 
 
 @contextlib.contextmanager
 def _taken() -> Iterator[None]:
     """The first SIGTERM, SIGHUP or SIGQUIT taken as a Ctrl-C, which ends every read, and those after it as none; one
-    ignored on the way in stays ignored. A SIGQUIT goes on as a SIGTERM, which proc.py's hold keeps off a start."""
+    ignored on the way in stays ignored. A SIGQUIT goes on as the first of SIGTERM and SIGHUP taken, which proc.py's
+    hold keeps off a start, and is taken only where one of them is."""
     came: list[int] = []
 
     def once(signum: int, _frame: object) -> None:
         if signum == signal.SIGQUIT:
-            signal.raise_signal(signal.SIGTERM)
+            signal.raise_signal(taken[0])
         elif not came:
             came.append(signum)
             raise KeyboardInterrupt
 
-    ends = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
-    taken = [each for each in ends if signal.getsignal(each) is signal.SIG_DFL]
+    taken = [each for each in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(each) is signal.SIG_DFL]
+    if taken and signal.getsignal(signal.SIGQUIT) is signal.SIG_DFL:
+        taken.append(signal.SIGQUIT)
     try:
         for each in taken:
             signal.signal(each, once)

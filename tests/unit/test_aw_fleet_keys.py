@@ -120,6 +120,19 @@ def test_a_provision_vouches_for_no_key_that_no_connection_checked(made) -> None
     assert vault.read_bytes() != older
 
 
+def test_a_key_filed_here_before_an_unkeyed_vm_s_first_provision_is_checked_before_the_vault_keeps_it(made) -> None:
+    """Its first use takes no key, since one is filed; this home is too long for a shared connection, so the one login
+    checks it."""
+    vault = sealed.path(paths.home(REPO))
+    older = vault.read_bytes()
+    alpha = made.stand_in("one", FIRST)
+    (made.home / ".ssh" / runner.KNOWN_HOSTS.name).write_text(f"{alpha.identity} {ONE.text}\n")
+    ran = made.deploy("delta")
+    _ok(ran, EXITS["failed"])
+    assert "Host key verification failed" in " ".join((ran.stdout + ran.stderr).split()), ran.stdout
+    assert vault.read_bytes() == older
+
+
 # ---------------------------------------------------------------- in this process ----
 
 

@@ -388,12 +388,12 @@ class Pool:
 
     def unkeyed(self, run: Any, name: str, how: Mapping[str, Any], key_alias: str) -> tuple[str, str]:
         """Why the VM's SSH sections are not read, and the way on, where this computer has filed no host key for it:
-        status takes none, so it is not dialled."""
+        status takes none, so it is not dialled; where the known-hosts file cannot be read, that, with no way on."""
         known = str(how.get("known_hosts") or self.known_hosts)
         try:
             filed = bool(key_alias) and bool(hostkeys.kept(known, key_alias))
-        except (OSError, ValueError):
-            filed = False
+        except hostkeys.Refused as refused:
+            return f"{one_line(str(refused), None)}, so its SSH sections are not read", ""
         if filed:
             return "", ""
         # The way on is the printer's whole line, since a sentence around it would be cut where a report's fields are.

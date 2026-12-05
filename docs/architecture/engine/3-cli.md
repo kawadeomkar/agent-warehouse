@@ -443,9 +443,10 @@ a `vault_key_command` may ask at the terminal, and handed to each child on its s
 open, or a refused `--set`, is one refusal, exit 1. A host whose files cannot be used, or that does not answer, is said
 in its own part, and fails the run only as the current host. Where no host is this computer's current one they are read
 all the same, a line under the report's title says how to make one current, and only a run no host answered fails by it.
-A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT; one the
-run was started with ignored stays ignored. A child given no key on its standard input is refused: it never opens the
-vault itself.
+A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
+the first child starts and once every child has ended too, with no traceback; one the run was started with ignored stays
+ignored, and a SIGQUIT goes on as the first of SIGTERM and SIGHUP that is not, so that it is never lost in an ignored
+one. A child given no key on its standard input is refused: it never opens the vault itself.
 
 The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
@@ -482,7 +483,8 @@ for each VM whose digest holds the password (passwordless sudo off, where layer 
 template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
 none): its SSH sections are one line, naming the run that files its key; where its record says a key was filed before
-and the fleet's vault holds none, the line that puts it there, run on the computer that made it. Where the pool's mark
+and the fleet's vault holds none, the line that puts it there, run on the computer that made it. A known-hosts file
+that cannot be read is said as that, with its path, never as a key not filed. Where the pool's mark
 refuses this
 computer's changes (`fleet/mark.py`'s `refusal`, every changing run's rule), that is a problem line too. A job a VM's
 record names that this computer has no record of is said as another computer's run, and one of this computer's that was

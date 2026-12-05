@@ -55,6 +55,7 @@ from harness import (
     fake_fleet,
 )
 from pki import proxmox_pki
+from pyrage import x25519
 
 from claude_vm import proxmox
 from claude_vm.engine import fleet
@@ -65,6 +66,7 @@ from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, ownership, pin, privileges
 from claude_vm.pve import record as block
 from claude_vm.pve.client import Changed
+from claude_vm.secret import Secret
 
 FLEET = REPO / "lib" / "claude_vm" / "engine" / "fleet.py"
 OWNERSHIP = REPO / "lib" / "claude_vm" / "pve" / "ownership.py"
@@ -169,6 +171,13 @@ def _refused(*names: str, **how) -> str:
     with pytest.raises(fleet.Refused) as refused:
         _requested(*names, **how)
     return refused.value.sentence
+
+
+def test_a_read_says_the_fleet_s_keys_were_not_taken_where_its_vault_does_not_open(fake) -> None:
+    with _host() as host:
+        shut = dataclasses.replace(host, vault_key=Secret(str(x25519.Identity.generate())))
+        found = fleet.requested(shut, change=False)
+    assert [line for line in found.said if line.startswith("The fleet's SSH host keys were not taken")], found.said
 
 
 def _by_name(found: fleet.Requested) -> dict[str, fleet.Target]:
