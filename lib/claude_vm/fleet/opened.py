@@ -202,7 +202,11 @@ def connect(
         fleet = fleet_record.read(home)
         if fleet is None:
             raise Refused(
-                said("the fleet has no record of its own (fleet.json) yet: {init} writes it", {"init": Line("init")})
+                said(
+                    "the fleet has no record of its own (fleet.json) yet: {init} writes it, once it is given the API"
+                    " token's secret or makes the token",
+                    {"init": Line("init")},
+                )
             )
         if vault is None:
             key_file, key_command = overrides.vault_key(values)

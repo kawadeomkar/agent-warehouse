@@ -130,7 +130,7 @@ QUESTIONS = {
     "hidden-paste": [KEY],
     "node": [NODE],
     "opens": [NODE, NODE, USE, USE],
-    "opens-typed": [USE, USE],
+    "opens-typed": [USE, USE, USE],
     "held-ctrl-c": [ADDRESS],
     "held-term": [ADDRESS],
 }
@@ -889,15 +889,16 @@ def test_enter_and_esc_at_a_menu_are_the_answer_that_changes_nothing_and_its_wor
     assert ran.answers is not None and [answer["value"] for answer in ran.answers] == ["", "", "y", ""], ran.answers
     assert ran.text.count("Which node? left for later") == 2, ran.text
     assert ran.text.count("Enter, or Esc: left for later.") == 2, ran.text
-    assert ran.text.count("Enter: yes. Esc: left for later.") == 2, ran.text
+    assert ran.text.count('Enter: "yes". Esc: left for later.') == 2, ran.text
 
 
-def test_a_typed_choices_enter_is_what_its_menus_enter_is_and_the_inputs_end_is_its_default(home, tmp_path) -> None:
+def test_a_typed_choices_enter_is_what_its_menus_enter_is_and_a_second_wrong_one_is_too(home, tmp_path) -> None:
     prompt = b"A number or a name, Enter for yes: "
-    plan = [(prompt, [b"\n"], False), (prompt, [b"\x04"], False)]
+    plan = [(prompt, [key], False) for key in (b"\n", b"\x04", b"maybe\n", b"maybe\n")]
     ran = _at_a_terminal(home, tmp_path, "opens-typed", plan, term="dumb")
     _done(ran)
-    assert ran.answers is not None and [answer["value"] for answer in ran.answers] == ["y", ""], ran.answers
+    assert ran.answers is not None and [answer["value"] for answer in ran.answers] == ["y", "", "y"], ran.answers
+    assert "That is not one of them either, so it takes yes." in ran.text, ran.text
 
 
 def test_a_choices_words_and_note_from_a_machine_reach_the_screen_as_plain_text(home, tmp_path) -> None:
