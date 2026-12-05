@@ -276,6 +276,32 @@
       tags: [dev_tools]
 
   tasks:
+    # A later cloud-init instance (its settings changed in Proxmox, the VM renamed, a repair) would make new SSH host
+    # keys, which every computer then refuses, and lock the account's password: this drop-in keeps both, written at
+    # every converge where cloud-init's settings folder is (docs/architecture/engine.md §16.10). A cipassword set in
+    # Proxmox still puts its own password back at each new instance.
+    - name: Look for cloud-init's settings folder
+      ansible.builtin.stat:
+        path: /etc/cloud/cloud.cfg.d
+      register: system_cloud_cfg_d
+      tags: [always]
+
+    - name: Keep a later cloud-init instance from making new host keys or locking the password
+      ansible.builtin.copy:
+        dest: /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
+        content: |
+          # agent-warehouse: a later cloud-init instance keeps the SSH host keys
+          # and leaves the default user's password as it is.
+          ssh_deletekeys: false
+          system_info:
+            default_user:
+              lock_passwd: false
+        owner: root
+        group: root
+        mode: "0644"
+      when: system_cloud_cfg_d.stat.isdir | default(false)
+      tags: [always]
+
     # Tailscale, where it is the VPN: its package alone, by the role's entry system, imported so that the part's tag
     # reaches every task it includes. Its join is layer 2's step vpn-join (docs/architecture/engine.md §16.10).
     - name: Install Tailscale where it is the VPN

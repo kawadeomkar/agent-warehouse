@@ -62,6 +62,8 @@ SECRET = "unit-test-aw-secret-value"
 
 # The modules that read a Secret's value, each with why: the one place it is sent on.
 REVEALS: dict[str, str] = {
+    "lib/claude_vm/guest/desired.py": "the VMs' password and the host's token, read in keyed alone into an HMAC, whose"
+    " digest alone leaves it (card F28)",
     "lib/claude_vm/vendors/transport.py": "a request's header or form value, a token's above all, read in _plain alone",
     "lib/claude_vm/ssh/runner.py": "a child's standard input, a password or a sign-in's code above all, read in _bytes"
     " alone and written to the child",

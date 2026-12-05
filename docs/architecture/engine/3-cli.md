@@ -443,9 +443,12 @@ a `vault_key_command` may ask at the terminal, and handed to each child on its s
 open, or a refused `--set`, is one refusal, exit 1. A host whose files cannot be used, or that does not answer, is said
 in its own part, and fails the run only as the current host. Where no host is this computer's current one they are read
 all the same, a line under the report's title says how to make one current, and only a run no host answered fails by it.
-A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT; one the
-run was started with ignored stays ignored. A child given no key on its standard input is refused: it never opens the
-vault itself.
+A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
+the first child starts and once every child has ended too, with no traceback; one the run was started with ignored stays
+ignored. A SIGQUIT is never left to its default, which would leave the reads running: it goes on as the first of SIGTERM
+and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a child's start. The screen is finished before
+the run says it was interrupted, a signal while it is made, in the merge or as the reads are ended too, so that its
+erase at exit leaves the line. A child given no key on its standard input is refused: it never opens the vault itself.
 
 The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
@@ -455,7 +458,18 @@ name printed whole by the printer, with the host's flag (`status_inputs.lines`, 
 name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
 was not read, the way on is the one whose key came with the reason (`engine.py`'s `Run.unread`): the reader's own, of
 the client's error, or the engine's, never one told by the reason's words. A disk smaller than `vm_disk_size` is no
-difference to apply: no run resizes a VM's disk, which `engine/create.py` sizes at its making alone. The fleet is the pool's
+difference to apply: no run resizes a VM's disk, which `engine/create.py` sizes at its making alone. Nor is Proxmox's
+copy of the keys (`sshkeys`), which configure never changes (card G50, from X42, where every VM said its keys
+differed): the probe reads the VM user's `authorized_keys` instead (its `keys` read, sent with the access section by
+`Run.asked`, today's settings asking none), and each key of `vm_ssh_public_keys` the account lacks, compared by its
+type and base64 alone, is a line naming its fingerprint, with the configure line that puts it there; no repair line is
+given for keys. A line lets a key in as `sshd` reads it: lines end at a newline alone, its options are read quote by
+quote, and a key behind `cert-authority`, `principals`, an option `sshd` does not know or a past `expiry-time` (ASCII
+digits alone), or in another key's comment, is not held. A repair's note says no more that a new cloud-init instance
+regenerates the host keys of a VM whose first deploy finished: the system play's drop-in keeps them (16.10). For one
+whose record's stage is not finished it says the keys may be regenerated, since no read says whether its image or a
+configure of some parts wrote the drop-in; and a changed key's line names a rename before a configure or the VM's image
+set it to keep its keys. The fleet is the pool's
 members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
 (`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
 `ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never
@@ -466,11 +480,16 @@ token may not read is not read. A record's job that is no job's line (`pve/recor
 leaves the record unread, a problem line, never a `logs` line; another computer's run on a VM is said as a run from
 that computer since its start, with the `logs` line to run there. Its record gives what today's tags gave: its stage,
 its own repositories, whether it joined the tailnet, whether it was made with a size of its own, and whether an agent's
-run made it, each JSON row's `made_by_agent`; an unapplied change is shown "not known" while the record keeps no digest
-to compare, and the template
+run made it, each JSON row's `made_by_agent`; an unapplied change (`unapplied`) is "yes" where the record's
+`converged` is not the digest the host's settings and the code make now (`guest/desired.py`'s, given as `desired`),
+said with the `deploy --only configure` line that applies it, "no" where it is, and "not known" while the record keeps
+no digest to compare or the code is not read; a new token of the host's makes it "yes", until its next configure,
+for each VM whose digest holds the password (passwordless sudo off, where layer 1 runs at every configure), and the
+template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
 none): its SSH sections are one line, naming the run that files its key; where its record says a key was filed before
-and the fleet's vault holds none, the line that puts it there, run on the computer that made it. Where the pool's mark
+and the fleet's vault holds none, the line that puts it there, run on the computer that made it. A known-hosts file
+that cannot be read is said as that, with its path, never as a key not filed. Where the pool's mark
 refuses this
 computer's changes (`fleet/mark.py`'s `refusal`, every changing run's rule), that is a problem line too. A job a VM's
 record names that this computer has no record of is said as another computer's run, and one of this computer's that was

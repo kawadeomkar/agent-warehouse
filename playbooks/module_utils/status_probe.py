@@ -22,6 +22,8 @@ left, {"early": <the reads, upgrades_pending set>}, and last the whole of them.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -58,6 +60,7 @@ ALLOWED = (
     ("dpkg-query", "--show", "--showformat=${db:Status-Status}", "tailscale"),
     ("tailscale", "status", "--json"),
     ("tailscale", "debug", "prefs"),
+    ("cloud-init", "status", "--format", "json"),
 )
 
 
@@ -408,6 +411,121 @@ def work(asked, home):
     }
 
 
+def cloud_init():
+    """cloud-init's own word on its last run, as JSON: read once, never waited on. Only the new engine's configure asks
+    it, after its play waited for cloud-init."""
+    return run(["cloud-init", "status", "--format", "json"])
+
+
+# The key types OpenSSH files, as lib/claude_vm/checks.py's KNOWN_KEY_TYPES lists them: this runs where it cannot be
+# imported.
+KEY_TYPES = frozenset(
+    (
+        "ssh-ed25519",
+        "ssh-rsa",
+        "ecdsa-sha2-nistp256",
+        "ecdsa-sha2-nistp384",
+        "ecdsa-sha2-nistp521",
+        "sk-ssh-ed25519@openssh.com",
+        "sk-ecdsa-sha2-nistp256@openssh.com",
+    )
+)
+
+
+def _split_outside_quotes(text, marks):
+    """text cut at each character of marks outside double quotes, a quote escaped by a backslash kept, as sshd reads an
+    authorized_keys line's options."""
+    parts, start, quoted, at = [], 0, False, 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quoted and text[at + 1 : at + 2] == '"':
+            at += 2
+            continue
+        if char == '"':
+            quoted = not quoted
+        elif char in marks and not quoted:
+            parts.append(text[start:at])
+            start = at + 1
+        at += 1
+    parts.append(text[start:])
+    return parts
+
+
+# The options sshd reads on an authorized_keys line, as OpenSSH's auth-options.c lists them: the flags (all but
+# restrict and cert-authority also with no- before them), and the options that take a value. sshd refuses a line with
+# any other, and principals on a key that is no certificate authority's.
+NEGATED = (
+    "port-forwarding",
+    "agent-forwarding",
+    "x11-forwarding",
+    "touch-required",
+    "verify-required",
+    "pty",
+    "user-rc",
+)
+OPTIONS = frozenset(("restrict", "cert-authority", *NEGATED, *(f"no-{flag}" for flag in NEGATED)))
+VALUED = frozenset(("command", "from", "expiry-time", "environment", "permitopen", "permitlisten", "tunnel"))
+
+
+def _expired(spec):
+    """Whether an expiry-time option's time, YYYYMMDD[HHMM[SS]] in local time or UTC with a Z, has passed; one sshd
+    cannot read counts as passed, since sshd refuses the line."""
+    utc = spec.endswith(("Z", "z"))
+    digits = spec[:-1] if utc else spec
+    if not (digits.isascii() and digits.isdigit()) or len(digits) not in (8, 12, 14):
+        return True
+    now = time.strftime("%Y%m%d%H%M%S", time.gmtime() if utc else time.localtime())
+    return now >= digits.ljust(14, "0")
+
+
+def _key_of(line):
+    """The key, (type, base64), that sshd lets in by an authorized_keys line, or None: a blank line, a comment, a line
+    of no key, a certificate authority's, one with principals or an option sshd does not read, or one whose
+    expiry-time has passed."""
+    text = line.strip()
+    if not text or text.startswith("#"):
+        return None
+    options, rest = "", text.split()
+    if rest[0] not in KEY_TYPES:
+        options = _split_outside_quotes(text, " \t")[0]
+        rest = text[len(options) :].split()
+    if len(rest) < 2 or rest[0] not in KEY_TYPES:
+        return None
+    for option in _split_outside_quotes(options, ",") if options else ():
+        name, valued, value = option.partition("=")
+        name = name.strip().lower()
+        if name in ("cert-authority", "principals") or (name not in VALUED if valued else name not in OPTIONS):
+            return None
+        if name == "expiry-time" and _expired(value.strip().strip('"')):
+            return None
+    return rest[0], rest[1]
+
+
+def authorized(asked, home):
+    """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
+    reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
+    none. Only aw status asks it."""
+    try:
+        with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
+            text = handle.read(1 << 20).decode("utf-8", "replace")
+    except FileNotFoundError:
+        text = ""
+    # sshd's getline ends a line at a newline alone, never at the other breaks splitlines takes.
+    held = {key for key in (_key_of(line) for line in text.split("\n")) if key is not None}
+    missing = []
+    for key in asked.get("listed") or ():
+        words = str(key).split()
+        if len(words) < 2 or (words[0], words[1]) in held:
+            continue
+        try:
+            blob = base64.b64decode(words[1], validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+        missing.append(f"SHA256:{digest}")
+    return {"missing": missing}
+
+
 def user_reads(asked, home, early=None):
     """The user's reads, each at once. Apt's simulation goes beside the rest: skipped where the package state's key is
     the one its answer is known for, and ``early`` told everything else as soon as only it is left."""
@@ -425,6 +543,10 @@ def user_reads(asked, home, early=None):
         reads["github"] = lambda: github(asked["github"], home, env)
     if "work" in asked:
         reads["work"] = lambda: work(asked["work"], home)
+    if "cloud_init" in asked:
+        reads["cloud_init"] = cloud_init
+    if "keys" in asked:
+        reads["keys"] = lambda: authorized(asked["keys"], home)
     box, simulation, key, known = {}, None, "", False
     if apart:
         key = apt_key()

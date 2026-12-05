@@ -377,18 +377,42 @@ def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, progra
     asks = start is None and settings.may_ask(opts)
     commands = model.FIELD_LIMIT if start is None else model.LINE_LIMIT
     quiet = opts.json or opts.taken
-    screen = HostsScreen(children, problems, sections, quiet, log, draw=not asks, commands=commands, note=note)
+    made: list[HostsScreen] = []
+    make = functools.partial(
+        HostsScreen, children, problems, sections, quiet, log, draw=not asks, commands=commands, note=note
+    )
     try:
-        _ran(opts, children, screen, asks, start)
+        proc._held_off(functools.partial(_made, made, make))
+        _ran(opts, children, made[0], asks, start)
+        return _merged(opts, children, problems, made[0])
     except Exception:
-        proc._held_off(functools.partial(_ended, children))
-        screen.out.finish()
+        _ended_and_finished(children, made)
         raise
     except KeyboardInterrupt:
-        proc._held_off(functools.partial(_ended, children))
-        screen.out.finish()
+        _ended_and_finished(children, made)
         print(f"{program} status: interrupted", file=sys.stderr)
         return 3
+
+
+def _ended_and_finished(children: list[Child], made: list[HostsScreen]) -> None:
+    """Every read ended, the interrupts held off, and the screen finished whatever comes after the hold: a second
+    interrupt raised as it ends finds the region finished before the run says so."""
+    try:
+        proc._held_off(functools.partial(_ended, children))
+    finally:
+        if made:
+            made[0].out.finish()
+
+
+def _made(made: list[HostsScreen], make: Callable[[], HostsScreen]) -> None:
+    """The screen made whole and kept in made, with the interrupts held off: none comes between its drawing and run's
+    handler, which finishes it."""
+    made.append(make())
+
+
+def _merged(opts: HostsOpts, children: list[Child], problems: Mapping[str, Record], screen: HostsScreen) -> int:
+    """What every read sent, merged and drawn once all have ended; the run's exit code. A function of its own, as _ran
+    is, called inside run's try, so that an interrupt in it finishes the region before it is said."""
     reports: dict[str, Record | None] = {}
     failed: dict[str, str] = {}
     for name in problems:

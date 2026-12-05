@@ -23,7 +23,7 @@ from fleet_fixture import Template
 from harness import REPO
 from pki import proxmox_pki
 from test_aw_claude_settings import _ctx, _reached, _settings, _steps
-from test_aw_configure import BECOME, _vm_password
+from test_aw_configure import BECOME, X42_ERROR, _cloud_init_said, _read, _vm_password
 from test_aw_create import FIRST, Made, _making, _ok
 from test_aw_deploy import Links, Run, _host
 from test_aw_destroy import CSI
@@ -31,7 +31,7 @@ from test_aw_destroy import CSI
 from claude_vm.engine import configure, create, deploy, dry_run, fleet, template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import paths
-from claude_vm.guest import layer1
+from claude_vm.guest import layer1, states
 from claude_vm.pve.record import Claim
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
@@ -164,6 +164,38 @@ def test_tailscale_s_package_is_checked_with_the_system_layer_where_it_is_the_vp
         checking = dry_run.Checking(_Job(), host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]
         assert asyncio.run(checking._system_found(None)) == []  # type: ignore[arg-type]
     assert played == [("tailscale",)]
+
+
+def test_a_converged_vm_s_package_step_is_checked_past_as_its_configure_goes_past_it(monkeypatch) -> None:
+    """Review 304's finding 2: check mode meets the play's cloud-init wait as a configure does, and says what the
+    configure would do (card G49), never a repair by hand; the play is checked again without the wait, a check both
+    times (review 308's finding 5)."""
+    played: list[tuple[object, str, bool]] = []
+
+    async def play(self, child, reached, parts, key, wait=True):
+        played.append((child, key, wait))
+        if wait:
+            self.failures.found[self.key] = (configure.CLOUD_INIT_TASK, "cloud-init status: error")
+        counts = SimpleNamespace(unreachable=0, failed=int(wait), recap=1)
+        return SimpleNamespace(ended=SimpleNamespace(counts=counts, status=2 * wait, said="", quiet=False), tasks=())
+
+    async def document(job, target, ask, **given):
+        assert set(ask) == {"user", "cloud_init"}, ask
+        return _read(_cloud_init_said(X42_ERROR))
+
+    monkeypatch.setattr(dry_run.Checking, "_play", play)
+    monkeypatch.setattr(states, "document", document)
+    held = Record(kind="vm", uuid=UUID, name="delta", stage="finished", provisioned=True, keyed=True)
+    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}", record=held)
+    host, run = _host(), _Job()
+    host.environ = {}
+    plan = configure.Plan(asked={"names": ["delta"]})
+    checking = dry_run.Checking(run, host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]
+    asyncio.run(checking._system_found(SimpleNamespace(account="dev", hop=None)))  # type: ignore[arg-type]
+    said = _reports(run)
+    assert played == [(layer1.check, "system", True), (layer1.check, "system-again", False)]
+    assert configure.PACKAGES_WOULD_PASS.format(name="delta") + configure.PACKAGES_UPGRADED in said, said
+    assert not [one for one in said if "Repair it by hand" in one or "went no further" in one], said
 
 
 # ---------------------------------------------------------------- in this process: layer 2 ----

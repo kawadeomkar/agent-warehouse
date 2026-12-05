@@ -202,8 +202,14 @@ run ends its child's group too.
   failed, as where the agent refuses, says `route.DECLINED`'s. `route.unsigned` reads both. Any other failure says
   `ssh`'s own words after its last debug line, the machine's banner left out (`route.login_words`).
   `runner.ended_at_once(name, address, why)` is the sentence for either: `NOT_SIGNED`'s for no signature, which names
-  the person's side, never the machine, and `KEY_NOT_TAKEN`'s for a refused key; `aw login` says the same. No
-  signature ends configure's reach and create's first use at once. For a refused key, two waits for a machine's `sshd`
+  the person's side, never the machine, and `KEY_NOT_TAKEN`'s for a
+  refused key; `aw login` says the same. Given the known-hosts file and the identity a login was checked under, it
+  reads a third: `ssh`'s warning that the machine's host key changed (`runner.key_changed`), which no wait changes
+  either, said in `Changed`'s sentence (`hostkeys.met`, which reads the key offered from `ssh`'s words and the filed
+  ones of the offered key's family from the file, through `hostkeys.changed`, `Changed`'s own words), never `ssh`'s
+  advice of `ssh-keygen -R`; configure's reach gives both and ends at it at once (card G49, from X42). No signature ends configure's
+  reach and create's first use at once. For a
+  refused key, two waits for a machine's `sshd`
   (configure's reach, and destroy's before its save), which meet a machine whose keys are on its disk already, end at
   the first one with `runner.KEY_NOT_TAKEN`'s sentence, which says what to do: the key added to the person's
   `ssh-agent`, or `claude_ssh_identity_file` set to its file. Create's first use (step 8) meets a first boot, where a

@@ -598,6 +598,8 @@ class Run:
 
     def asked(self, vm_settings: Part, key: str) -> Record:
         wanted = vm_found.parts_wanted(self.sections)
+        # The VM user's keys go with the access section: aw status's settings alone ask them (cli/status_inputs.py).
+        wanted |= {"keys"} if "access" in self.sections else set()
         asked = {k: v for k, v in vm_settings["asked"].items() if k in wanted or k in ("user", "limit")}
         if "system" in asked:
             asked["system"] = {**asked["system"], "known": self.known.get(key) or {}}

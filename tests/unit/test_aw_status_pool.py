@@ -30,11 +30,13 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import run_launcher
-from aw_machine import filed, machine, planted, ssh_stand_in
+from aw_machine import _made_up_key, filed, machine, planted, ssh_stand_in
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
+from test_aw_hostkeys import IDENTITY
+from test_aw_hostkeys import OTHER as UNKEPT
 from test_status import ED25519, status_command, status_root
 from test_status_vms import CASES
 
@@ -42,10 +44,11 @@ from claude_vm import proxmox, trust
 from claude_vm.cli import parse, status_inputs, status_pool
 from claude_vm.fleet import hosts, mark, overrides, paths
 from claude_vm.fleet import record as fleet_record
+from claude_vm.guest import keys as guest_keys
 from claude_vm.pve import client, privileges
 from claude_vm.pve import record as block
 from claude_vm.schema.words import EXITS, VERBS
-from claude_vm.status import engine, model, reach
+from claude_vm.status import engine, found, model, reach
 from claude_vm.vendors.transport import TimedOut
 
 # The fleet's VMs (harness.fake_fleet's): alpha and beta running, gamma stopped.
@@ -348,6 +351,26 @@ def test_every_request_is_a_get_and_nothing_of_the_fleet_s_folder_is_written(mad
     assert [vm["unapplied"] for vm in report["vms"]] == [status_pool.NOT_KNOWN] * len(LISTED)
 
 
+def test_an_unapplied_change_is_said_where_the_record_s_digest_is_not_the_one_the_settings_make_now() -> None:
+    pool = status_pool.Pool.__new__(status_pool.Pool)
+    pool.said, pool.host_flag, pool.desired = [], "", lambda name: "a" * 64
+    assert pool._unapplied("delta", "a" * 64) == "no" and pool._unapplied("delta", "") == status_pool.NOT_KNOWN
+    assert pool.said == []
+    assert pool._unapplied("delta", "b" * 64) == "yes"
+    [item] = pool.said
+    assert (item["level"], item["vm"]) == ("todo", "delta") and "since delta last converged" in item["text"]
+    assert shlex.split(item["command"]) == ["aw", "deploy", "delta", "--only", "configure"]
+
+    def refused(name: str) -> str:
+        raise ValueError("the settings hold no value of vm_user")
+
+    def gone(name: str) -> str:
+        raise FileNotFoundError("roles/common/tasks/tmux.yml")
+
+    for pool.desired in (None, refused, gone):
+        assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and len(pool.said) == 1
+
+
 def test_every_line_names_aw_and_parses_back_through_the_one_check(made, home, tmp_path) -> None:
     # Each line the model and the drawing name, printed whole for one host and for a host of several, read back by the
     # one check as the words it was printed from (the code form's placeholders aside, which name no value).
@@ -551,9 +574,10 @@ def test_a_claude_code_npm_installed_is_found_by_status_s_own_probe(made, home, 
 
 
 @pytest.mark.parametrize("entry", [False, True], ids=["set", "this-computer-s-file"])
-def test_a_vm_s_ssh_keys_are_compared_whole_on_aw_s_road(made, home, tmp_path, entry) -> None:
-    # X50's fault 3: two keys, or one RSA key, were cut before they were compared, so they never matched; and, not set,
-    # this computer's key file of two lines is one entry (review 298, finding 1).
+def test_a_vm_s_cloud_init_keys_are_no_drift_on_aw_s_road(made, home, tmp_path, entry) -> None:
+    """Card G50: the account's keys are read of the VM (below), never Proxmox's cloud-init copy, which configure never
+    changes (X42: every VM said its keys differ). X50's fault 3, keys cut before they were compared, is gone with it;
+    the keys set, or this computer's key file of two lines (review 298, finding 1), give no drift either way."""
     keys = [f"{ED25519}{'a' * 43} dev@mac", f"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ{'c' * 500} dev@laptop"]
     for vmid, has in ((9010, keys), (9011, [keys[0], f"{keys[1]}2"])):
         sent = urllib.parse.quote("\n".join(has), safe="")
@@ -564,29 +588,100 @@ def test_a_vm_s_ssh_keys_are_compared_whole_on_aw_s_road(made, home, tmp_path, e
         (home / ".ssh" / "id_ed25519.pub").write_text("\n".join(keys) + "\n")
     report = _report(_aw(made, home, tmp_path, "--json", "--only", "vms", *words))
     drift = {vm["name"]: vm["drift"]["cloud_init"] for vm in report["vms"][:2]}
-    assert "SSH keys" not in drift["alpha"] and "SSH keys" in drift["beta"], drift
+    assert "SSH keys" not in drift["alpha"] and "SSH keys" not in drift["beta"], drift
+    assert not [item for item in report["attention"] if "SSH keys" in item["text"]], report["attention"]
+
+
+def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_configure_line(made, home, tmp_path) -> None:
+    """Card G50: the probe reads the account's authorized_keys and compares each listed key by its type and base64;
+    one there behind options and under another comment is there, one added by hand is no matter, one missing is said
+    by its fingerprint, with the configure that puts it there."""
+    held, gone, own = _made_up_key(), _made_up_key(), _made_up_key()
+    alpha = machine(tmp_path / "machines", "alpha")
+    planted(made.base, 9010, alpha)
+    recorded(made.base, (9010,))
+    filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
+    (alpha.home / ".ssh").mkdir(parents=True, exist_ok=True)
+    (alpha.home / ".ssh" / "authorized_keys").write_text(
+        f'no-pty,from="10.0.0.1" {held} other@comment\n{own} by-hand\n'
+    )
+    listed = [f"{held} dev@mac", f"{gone} dev@laptop"]
+    words = ("alpha", "--json", "--only", "access", "--set", f"vm_ssh_public_keys={json.dumps(listed)}")
+    report = _report(_aw(made, home, tmp_path, *words, first=ssh_stand_in(tmp_path / "ssh", [alpha])))
+    missing = guest_keys.parsed(gone).fingerprint
+    assert report["vms"][0]["ssh"]["keys"] == {"missing": [missing]}, report["vms"][0]["ssh"]
+    [item] = [item for item in report["attention"] if "vm_ssh_public_keys" in item["text"]]
+    assert item["level"] == "todo" and f"a key of vm_ssh_public_keys is not on its account ({missing})" in item["text"]
+    assert item["command"].endswith("aw deploy alpha --only configure"), item
+
+
+def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_reads_none() -> None:
+    fingerprint = guest_keys.parsed(_made_up_key()).fingerprint
+    settings = {"vpn": ""}
+    for user, keys in (
+        ({"keys": {"missing": [fingerprint]}}, {"missing": [fingerprint]}),
+        ({"keys": {"missing": []}}, {"missing": []}),
+        (
+            {"keys": {"missing": ["SHA256:short"]}},
+            {"unread": "its answer could not be read: its keys are not a list of fingerprints"},
+        ),
+        ({"keys": {"failed": True, "msg": "it took longer than 25 s"}}, {"unread": "it took longer than 25 s"}),
+        ({}, None),
+    ):
+        part = found.ssh_found({"user": user, "root": {}}, settings, "alpha", "192.0.2.9", [], False)
+        assert part.get("keys") == keys and "keys" not in part["unread"], part
+    road = {"lines": status_inputs.lines("")}
+    two = {"ssh": {"reached": True, "keys": {"missing": [fingerprint, guest_keys.parsed(_made_up_key()).fingerprint]}}}
+    [said] = [one for one in _said(road, two) if "vm_ssh_public_keys" in one]
+    assert said.startswith("2 keys of vm_ssh_public_keys are not on its account") and "--only configure" in said
+    unread = {"ssh": {"reached": True, "keys": {"unread": "it took longer than 25 s"}}}
+    assert "its account's authorized keys were not read: it took longer than 25 s " in _said(road, unread)
+    for nothing in ({"ssh": {"reached": True, "keys": {"missing": []}}}, {"ssh": {"reached": True}}):
+        assert not [one for one in _said(road, nothing) if "keys" in one]
+    # A repair's new cloud-init instance keeps an aw VM's host keys (card F22's drop-in): said so on aw's road alone.
+    drift = {"cloud_init": ["user"]}
+    command = model._drift_item({"name": "alpha"}, drift, road)["command"]
+    assert "runs as a new cloud-init instance)" in command and "regenerates" not in command, command
+    assert "which regenerates its SSH host keys)" in model._drift_item({"name": "alpha"}, drift, {})["command"]
+    # Reviews 304 and 308: a VM whose first deploy did not finish may have no drop-in yet (its image's or a configure
+    # of some parts may have written it), so a new instance may make it new keys.
+    unfinished = model._drift_item({"name": "alpha", "unfinished": True}, drift, road)["command"]
+    assert "which may regenerate its SSH host keys)" in unfinished, unfinished
 
 
 def test_a_vm_whose_key_was_filed_on_another_computer_is_told_how_this_one_takes_it(tmp_path) -> None:
     # X50's faults 1 and 2: a run from here takes the fleet's key from its vault; where that holds none, none is taken.
-    reader = status_pool.Pool(_given(tmp_path) | {"vault_keys": frozenset({"agent-warehouse-x"})})
+    reader = status_pool.Pool(_given(tmp_path) | {"vault_keys": frozenset({IDENTITY})})
     reader.read[9010] = status_pool._Read({"vmid": 9010, "name": "alpha"}, {"keyed": block.YES})
-    said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-x")
+    said, way = reader.unkeyed(None, "alpha", {}, IDENTITY)
     assert "the first run from here that reaches it, files it" in said and way == "aw deploy alpha --only provision"
-    said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-y")
+    said, way = reader.unkeyed(None, "alpha", {}, UNKEPT)
     assert len(said) <= model.FIELD_LIMIT and "neither here nor in the fleet's vault" in said, said
     assert way.startswith("on the computer that made it, aw deploy alpha --only provision;") and "folder" in way, way
 
     # Another VM's record says nothing of one never keyed (review 298's finding 6).
     reader.read[9011] = status_pool._Read({"vmid": 9011, "name": "beta"}, {})
-    said, way = reader.unkeyed(None, "beta", {}, "agent-warehouse-y")
+    said, way = reader.unkeyed(None, "beta", {}, UNKEPT)
     assert "fleet's vault" not in said and way == "aw deploy beta --only provision", (said, way)
+
+
+def test_a_known_hosts_file_that_cannot_be_read_is_said_with_its_path_never_as_no_key_filed(tmp_path) -> None:
+    reader = status_pool.Pool(_given(tmp_path))
+    known = Path(reader.known_hosts)
+    known.write_text("")
+    known.chmod(0)
+    said, way = reader.unkeyed(None, "alpha", {}, IDENTITY)
+    assert said.startswith(f"{known} cannot be read (Permission denied)") and way == "", said
 
 
 def test_a_changed_host_key_is_put_in_its_line_s_place_and_never_taken_out_where_the_vault_would_give_it_back() -> None:
     vm, ssh = {"name": "alpha", "key_alias": "agent-warehouse-x"}, {"refusal": "changed"}
     _, way = model._ssh_refusal(vm, ssh, {"lines": {"configure": "aw deploy alpha"}, "known_hosts": "/k"})
     assert "ssh-keygen -R" not in way and "on the line that begins agent-warehouse-x in /k" in way, way
+    # X42: a VM keeps its host keys over a rename once a configure or its image wrote card F22's drop-in.
+    said, way = model._ssh_refusal(vm, ssh, {"lines": {"configure": "aw deploy alpha"}, "known_hosts": "/k"})
+    renamed = "renamed before a configure or its image set it to keep its keys"
+    assert f"alpha was {renamed}," in said and f"If alpha was {renamed}, its" in way, (said, way)
 
 
 def test_a_pool_s_mark_that_refuses_this_computer_s_changes_is_a_problem_said(tmp_path) -> None:

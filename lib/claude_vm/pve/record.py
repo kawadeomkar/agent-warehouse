@@ -80,7 +80,7 @@ END = "end of agent-warehouse record"
 # size it was created with, each part where the run gave one; the version of the build steps a template was built by;
 # the digest of the image it was made from, the URL that image was fetched from and the packages put into it, which a
 # template's configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the
-# digest it last converged to; the mark that an agent's run made it; and the run on it now, as information.
+# digests it last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
 FIELDS = (
     "kind",
     "uuid",
@@ -100,6 +100,7 @@ FIELDS = (
     "built",
     "joined",
     "converged",
+    "present",
     "made_by_agent",
     "job",
 )
@@ -119,7 +120,7 @@ WORDS = {"kind": KINDS, "stage": STAGES}
 REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 # A VM's identity as Proxmox gives it in smbios1 (proxmox.smbios_uuid): lower case, 8-4-4-4-12.
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-# A SHA-256 digest in lower-case hex: an image's, and what a VM last converged to.
+# A SHA-256 digest in lower-case hex: an image's, what a VM last converged to and what was read of it then.
 DIGEST = re.compile(r"[0-9a-f]{64}")
 # A template's build, the version of the build steps it was built by (pve/template.py's BUILD), as its line writes it:
 # a whole number from 1, with no leading 0.
@@ -311,7 +312,7 @@ def _form(field: str, text: str) -> str:
         return "the record's disk is a whole number with G or T after it"
     if field == "build" and not BUILD_FORM.fullmatch(text):
         return "the record's build is a whole number from 1"
-    if field in ("image", "converged", "key") and text and not DIGEST.fullmatch(text):
+    if field in ("image", "converged", "present", "key") and text and not DIGEST.fullmatch(text):
         return f"the record's {field} is a SHA-256 digest in lower-case hex"
     if field == "built" and text and not STAMP.fullmatch(text):
         return "the record's built is a time in UTC, as 2026-11-09T12:00:00Z"

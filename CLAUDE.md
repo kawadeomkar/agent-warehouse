@@ -850,6 +850,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
     - A role's filter goes in `lib/claude_vm/guest/ansible/filter_plugins/`, never today's `filter_plugins/`; the child
       runs in the run's own directory (`test_aw_layer1.py`); the play opens with `playbooks/configure.yml`'s tasks,
       changed in both, and reads the inventory by `ansible_inventory_sources` (`test_aw_layer1_play.py`).
+    - Each row of `lib/claude_vm/guest/desired.py`'s `TABLE` keeps the SHA-256 of its task file and of the vars files
+      it copies a path from (`held`; better, name the option): one changed, read the row again, then move the hash
+      (`test_aw_desired.py`).
 - **Every command line the new engine prints, and every command a sentence of it names, is the printer's.** Read
   [§16.2](docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
   [§16.3](docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.

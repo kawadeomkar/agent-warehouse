@@ -11,8 +11,9 @@ names none, or those it names. The system play runs the three of layer 1 (`SYSTE
 `vpn-join`. Tailscale's failure is never the VM's undoing: it is said once the home, the record and the alias have
 run, well or not, and the run ends failed (`Configured.late`). The record's stage becomes `finished` only where one
 configure ran all six (`stage_after`), with keyed (the VM was reached over a key filed) and joined (Tailscale's plan of
-members, lib/claude_vm/vpn/, made from what `vpn-join` saw), in one write; the converged digest is left empty, and so
-never written, until F28.
+members, lib/claude_vm/vpn/, made from what `vpn-join` saw), in one write; there too, after such a configure whose
+Tailscale did not fail, the digest the VM converged to and what the helper's present read after its last layer-1
+child (guest/desired.py; step 5); where layer 1 was left out, that read cleared if the VM reads otherwise at the end.
 
 **The steps of one VM**, each an event of the run:
 
@@ -30,7 +31,10 @@ never written, until F28.
 4. Where `--remove-key` names a key (`Plan.remove_key`), that key taken off the account by guest/keys.py's `remove`, a
    one-task play of layer 1's, before anything else: a key `vm_ssh_public_keys` lists, one this computer's ssh offers,
    or one on no line of the VM's fails the VM with why, nothing changed; then said, with the lines it took.
-5. Layer 1: the play's variables made from the settings for the parts run (wiring.role_variables, the same parts as
+5. Layer 1, left out where `desired.decide` finds nothing for it to do: no --tags, no --remove-key, the record's digest
+   the settings' and code's now, and every state the helper's present reads as the last converge left it, with
+   nothing due (apt's upgrades, its lists' age); else the record's digests cleared first, and then: the play's
+   variables made from the settings for the parts run (wiring.role_variables, the same parts as
    the child's `--tags`) and written in the run's directory through `system.variables`, held to every secret the run
    holds; then the child, every one of those secrets struck from what it says. A failed task fails the VM, said in
    this engine's words with the task named (cloud-init's own failure with this engine's lines), a VM layer 1 could not
@@ -62,6 +66,8 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -83,6 +89,7 @@ from . import aliases, claims, fleet, record, report, routes
 if TYPE_CHECKING:
     import asyncio
 
+    from ..guest import desired
     from ..guest.layer2 import step as steps
     from ..pve.client import Proxmox
     from ..pve.ownership import Owned
@@ -126,6 +133,8 @@ QUICK = runner.Limits(seconds=30.0, silent=None)
 CLOUD_INIT_TASK = "Fail with what cloud-init reported"
 # The play's own variable that turns the wait for cloud-init off, which a repaired VM's configure is given.
 CLOUD_INIT_WAIT = "configure_wait_for_cloud_init"
+PACKAGE_STEP = "package_update_upgrade_install"
+_FAILED_MODULE = re.compile(r"\('([A-Za-z0-9_]+)',.*\Z", re.S)
 
 NOT_PROVISIONED = "{name} is not provisioned yet, so nothing configures it: {provision} finishes it, then run {line}."
 STOPPED_AS_IT_IS = 'VM "{name}" (VMID {vmid}) is stopped, so it was left as it is'
@@ -150,6 +159,20 @@ CLOUD_INIT_REPAIR = (
 )
 CLOUD_INIT = CLOUD_INIT_FAILED + "{provision} and {line}" + CLOUD_INIT_REPAIR
 CLOUD_INIT_AGAIN = CLOUD_INIT_FAILED + "{line}" + CLOUD_INIT_REPAIR
+CLOUD_INIT_LATER = (
+    "{name}: cloud-init ended in an error at the VM's last start{where}, a new cloud-init instance on a VM configured"
+    " before, so what it ran then may be half done; /var/log/cloud-init-output.log on it says why. Repair it by hand,"
+    " then run {line}. Give that run --set {wait}=false, which leaves out the wait for cloud-init."
+)
+PACKAGES_PASSED = (
+    "{name}: cloud-init's package step failed at the VM's last start, a new cloud-init instance on a VM configured"
+    " before, so the configure goes on past it"
+)
+PACKAGES_WOULD_PASS = (
+    "{name}: cloud-init's package step failed at the VM's last start, a new cloud-init instance on a VM configured"
+    " before, so a configure would go on past it"
+)
+PACKAGES_UPGRADED = ", and layer 1's common part upgrades the packages"
 LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
@@ -161,6 +184,11 @@ NO_RECAP = (
 )
 NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account ({lines} {noun} of ~/.ssh/authorized_keys)."
+LEFT_AS_IT_IS = (
+    "{name}: layer 1 did not run: its settings and code are those it last converged to, and every state it keeps reads"
+    " as that converge left it; {again} runs it"
+)
+RUNS_BECAUSE = "{name}: layer 1 runs: {why}"
 
 
 class Failed(Exception):
@@ -182,7 +210,8 @@ class Plan:
     """What a configure asks: its parts, in CONFIGURE_ROLES' order (every one where --tags named none), whether a
     stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the
     fingerprint of the key --remove-key takes off each VM's account, "" for none, --take-over (claims.take), and the
-    run's options as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next."""
+    run's options as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next;
+    named, --tags named the parts, which runs layer 1 whatever its digest (§16.4)."""
 
     parts: tuple[str, ...] = CONFIGURE_ROLES
     start: bool = False
@@ -190,6 +219,7 @@ class Plan:
     remove_key: str = ""
     take_over: bool = False
     asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
+    named: bool = False
 
     @classmethod
     def read(
@@ -203,7 +233,9 @@ class Plan:
             raise ValueError(f"--tags may name only {', '.join(CONFIGURE_ROLES)}")
         parts = tuple(part for part in CONFIGURE_ROLES if part in named) if named else CONFIGURE_ROLES
         removing = keys.held(remove_key) if remove_key not in (None, "") else ""
-        return cls(parts=parts, start=start is True, remove_key=removing, take_over=take_over is True)
+        return cls(
+            parts=parts, start=start is True, remove_key=removing, take_over=take_over is True, named=bool(named)
+        )
 
     @property
     def system_parts(self) -> tuple[str, ...]:
@@ -251,21 +283,29 @@ def kept_joined(now: record.Record, vpns: Sequence[str]) -> tuple[str, ...]:
 
 
 def record_joined(
-    client: Proxmox, owned: Owned, vpns: Sequence[str], *, stage: str | None = None, keyed: bool = False
+    client: Proxmox,
+    owned: Owned,
+    vpns: Sequence[str],
+    *,
+    stage: str | None = None,
+    keyed: bool = False,
+    converged: tuple[str, str] | None = None,
 ) -> None:
-    """owned's record with vpns, joined's, added to its join field (kept_joined), and stage and keyed where given
-    (configure's), in one record.write, nothing sent where it already says so: the one writer of the join field, which
-    configure and Tailscale's sign-in (engine/signin_tailscale.py) call. record.write's errors raised."""
+    """owned's record with vpns, joined's, added to its join field (kept_joined), and stage, keyed and converged (its
+    digest and what was read of it) where given (configure's), in one record.write, nothing sent where it already says
+    so: the one writer of the join field, which configure and Tailscale's sign-in call. record.write's errors raised."""
 
     def change(now: record.Record | None) -> record.Record | None:
         if now is None:
             return None
-        # The converged digest stays empty, and so unwritten: F28 makes one.
+        digest, present = (now.converged, now.present) if converged is None else converged
         new = dataclasses.replace(
             now,
             joined=kept_joined(now, vpns),
             stage=now.stage if stage is None else stage,
             keyed=now.keyed or keyed,
+            converged=digest,
+            present=present,
         )
         return None if new == now else new
 
@@ -276,6 +316,24 @@ def stage_after(ran: Sequence[str]) -> str | None:
     """The stage a VM's record takes once a configure ran the parts ran: finished where it ran every one of today's six
     parts in that one configure, else None, the stage left as it is."""
     return FINISHED if set(CONFIGURE_ROLES) <= set(ran) else None
+
+
+def cloud_init_failed(found: Mapping[str, object]) -> tuple[str, ...]:
+    """The modules cloud-init's status, the probe's document's user read cloud_init, names in its errors, each once and
+    in its order; () where it names none, cannot be read, or names an error of no module."""
+    user = found.get("user")
+    said = user.get("cloud_init") if isinstance(user, dict) else None
+    try:
+        status = json.loads(str(said.get("stdout") or "")) if isinstance(said, dict) else None
+    except (ValueError, RecursionError):
+        return ()
+    errors = status.get("errors") if isinstance(status, dict) else None
+    if not isinstance(errors, list):
+        return ()
+    named = [_FAILED_MODULE.match(error) if isinstance(error, str) else None for error in errors]
+    if None in named:
+        return ()
+    return tuple(dict.fromkeys(match[1] for match in named if match is not None))
 
 
 def home_of(lines: Sequence[str], user: str) -> str:
@@ -370,6 +428,9 @@ class Configuring:
     late: str = ""
     key_removed: bool = False
     sudo_password: remote.Password | None = None
+    kept: tuple[str, str] = ("", "")
+    after: tuple[str, str] | None = None
+    cloud_init_failed: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
@@ -417,6 +478,12 @@ class Configuring:
     def again(self, sentence: str, fields: Mapping[str, object]) -> str:
         """sentence filled, which names line(), with the --set values that line leaves out (claims.given_again)."""
         return claims.given_again(said(sentence, fields), self.plan.asked or {})
+
+    @property
+    def converged(self) -> bool:
+        """Whether the VM's record shows a configure that converged it: its stage finished, or a converged digest."""
+        held = self.target.record
+        return held is not None and (held.stage == FINISHED or bool(held.converged))
 
     @property
     def provisions(self) -> bool:
@@ -529,21 +596,29 @@ class Configuring:
             await self._start()
         keyed = found.keyed
         reached = await self._reach()
+        left = await self._left(reached, found)
         await self._remove_key(reached)
-        ran = [*await self._system(reached, self.plan.system_parts)]
+        ran = [*await self._system(reached, self.plan.system_parts, left=left)]
+        whole = not left and stage_after(self.plan.parts) == FINISHED
+        if whole and not (TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE):
+            self.after = await self._converged(reached)
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
                 await self._layer_2(reached, part)
                 ran.append(part)
         vpns = found.joined
         if TAILSCALE in self.plan.parts:
-            vpns = await self._tailscale(reached)
+            vpns = await self._tailscale(reached, left, read=whole)
             ran.append(TAILSCALE)
         try:
             await self._home(reached)
             stage = stage_after(ran)
-            if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined:
-                await self._record(stage or self.stage, vpns)
+            converged = None
+            if stage == FINISHED and not self.late:
+                converged = await self._still(reached) if left else self.after
+            changed = converged is not None and converged != self.kept
+            if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined or changed:
+                await self._record(stage or self.stage, vpns, converged)
             await self._alias(reached)
         finally:
             self._say_late()
@@ -646,13 +721,84 @@ class Configuring:
                 if isinstance(result, runner.Done) and result.status == 0:
                     break
                 why = getattr(result, "said", "") or "it did not answer"
-            if told := runner.ended_at_once(self.name, self.target.address, why):
+            held = (reached.known_hosts or runner.KNOWN_HOSTS, self.key)
+            if told := runner.ended_at_once(self.name, self.target.address, why, held):
                 raise Failed(told + ".")
             if time.monotonic() > end:
                 raise Failed(f"{self.name} at {self.target.address} could not be reached: {one_line(why, 300)}")
             await asyncio.sleep(PAUSE)
         self.step("reach", "done")
         return reached
+
+    async def _left(self, reached: runner.Target, found: record.Record) -> bool:
+        """Whether layer 1's child is left out (guest/desired.py's decide), said either way where the record holds a
+        digest; where it runs and a layer-1 child or a key's removal comes, the record's digests are cleared first."""
+        from ..guest import desired
+
+        self.kept = (found.converged, found.present)
+        why = desired.NO_DIGEST
+        if found.converged and not self.plan.named and not self.plan.remove_key:
+            wanted = await self.call(self._wanted)
+            ask = await self.call(self._ask) if found.converged == wanted else desired.Ask()
+            read = None
+            if found.converged == wanted and found.present and not ask.child:
+                read = await self._read(reached, ask, due=True)
+            why = desired.decide(found.converged, found.present, wanted, ask, read)
+            self.emit("step", RUNS_BECAUSE.format(name=self.name, why=why) if why else self._left_said())
+        if not why:
+            return True
+        vpn = TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE
+        if any(self.kept) and (self.plan.system_parts or self.plan.remove_key or vpn):
+            owned = self.target.owned
+            assert owned is not None
+            await self.call(record_joined, self.host.client, owned, (), converged=("", ""))
+            self.kept = ("", "")
+        return False
+
+    def _left_said(self) -> str:
+        again = Line("deploy", {"names": [self.name], "tags": ",".join(CONFIGURE_ROLES)}, host_flag=self.host.host_flag)
+        return said(LEFT_AS_IT_IS, {"name": self.name, "again": again})
+
+    def _wanted(self) -> str:
+        from ..guest import desired
+
+        key = self.host.tokens.get(self.host.name)
+        chosen = desired.choices(self.name, self.host.values, password=self.host.password, key=key)
+        return desired.digest(self.host.values, chosen, desired.version())
+
+    def _ask(self) -> desired.Ask:
+        from ..guest import desired
+
+        document = wiring.role_variables(self.host.values, self.name, system.PARTS)
+        return desired.ask(document, wait=document.get(CLOUD_INIT_WAIT) is not False)
+
+    async def _read(self, reached: runner.Target, ask: desired.Ask, *, due: bool) -> desired.Found | None:
+        from ..guest import desired
+
+        if reached.hop is not None:
+            await self.route.ready()
+        env, password = dict(self.host.environ), self.password()
+        return await desired.read(
+            self.ctx.job, reached, self.target.user, ask, due=due, env=env, password=password, become_exe=SUDO
+        )
+
+    async def _still(self, reached: runner.Target) -> tuple[str, str]:
+        """A run that left layer 1 out: the record's pair, its read cleared where what is read now differs."""
+        from ..guest import desired
+
+        converged, present = self.kept
+        ask = await self.call(self._ask)
+        read = None if ask.child else await self._read(reached, ask, due=False)
+        return converged, present if read is not None and desired.seen(read.found) == present else ""
+
+    async def _converged(self, reached: runner.Target) -> tuple[str, str]:
+        """What a whole converge records: its digest, and that of what is read of the VM now ("" where unread)."""
+        from ..guest import desired
+
+        wanted = await self.call(self._wanted)
+        ask = await self.call(self._ask)
+        read = None if ask.child else await self._read(reached, ask, due=False)
+        return wanted, "" if read is None else desired.seen(read.found)
 
     # ------------------------------------------------------------ step 4: a key taken off ----
 
@@ -683,13 +829,21 @@ class Configuring:
     # ------------------------------------------------------------ step 5: layer 1 ----
 
     async def _play[T](
-        self, child: Callable[..., Awaitable[T]], reached: runner.Target, parts: tuple[str, ...], key: str
+        self,
+        child: Callable[..., Awaitable[T]],
+        reached: runner.Target,
+        parts: tuple[str, ...],
+        key: str,
+        wait: bool = True,
     ) -> T:
         """What child, layer 1's run or its check, returns of the system play for parts on the VM, the hop's master made
-        sure of first."""
+        sure of first; with wait false, the play's wait for cloud-init left out."""
         from ..runs import rundir
 
-        document = wiring.role_variables(self.host.values, self.name, parts)
+        values = self.host.values
+        if not wait:
+            values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
+        document = wiring.role_variables(values, self.name, parts)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
@@ -707,12 +861,19 @@ class Configuring:
             become=become,
         )
 
-    async def _system(self, reached: runner.Target, parts: tuple[str, ...], key: str = "system") -> tuple[str, ...]:
-        """The system play run for parts, its step key: those parts, which ran."""
+    async def _system(
+        self, reached: runner.Target, parts: tuple[str, ...], key: str = "system", *, left: bool = False
+    ) -> tuple[str, ...]:
+        """The system play run for parts, its step key, or its step skipped where layer 1 is left: those parts."""
         if not parts:
             return ()
         self.step(key)
+        if left:
+            self.step(key, "skipped")
+            return parts
         ended = await self._play(layer1.run, reached, parts, key)
+        if await self._past_the_package_step(reached, parts, PACKAGES_PASSED):
+            ended = await self._play(layer1.run, reached, parts, f"{key}-again", wait=False)
         sentence = self._failed(ended)
         if sentence and self.ctx.cancelled.is_set() and not self._task_failed(ended):
             # The run's own Ctrl-C ended the child (ansible-core's "User interrupted execution", exit 99) or the grace's
@@ -725,6 +886,25 @@ class Configuring:
             raise Failed(sentence, own=True)
         self.step(key, "done")
         return parts
+
+    async def _past_the_package_step(self, reached: runner.Target, parts: Sequence[str], sentence: str) -> bool:
+        """Whether the play ended at cloud-init's failure on a converged VM whose cloud-init names its package step
+        alone (sentence said, the upgrade named where common is among parts, and the failure forgotten, so the play
+        runs again without the wait); the modules kept."""
+        from ..guest import states
+
+        task, _ = self.failures.found.get(self.key, ("", ""))
+        if task != CLOUD_INIT_TASK or not self.converged or self.ctx.cancelled.is_set():
+            return False
+        ask: dict[str, object] = {"user": reached.account, "cloud_init": {}}
+        found = await states.document(self.ctx.job, reached, ask, env=dict(self.host.environ), limits=QUICK)
+        self.cloud_init_failed = cloud_init_failed(found)
+        if self.cloud_init_failed != (PACKAGE_STEP,):
+            return False
+        del self.failures.found[self.key]
+        upgraded = PACKAGES_UPGRADED if "common" in parts else ""
+        report.say(self.ctx, self.key, "configure", sentence.format(name=self.name) + upgraded, "")
+        return True
 
     def _task_failed(self, ended: layer1.Ended) -> bool:
         """Whether layer 1 said a task of this VM failed or could not reach it: a failure of its own, never its exit
@@ -741,6 +921,10 @@ class Configuring:
             return _last(ended.said)
         if counts.unreachable:
             return UNREACHABLE.format(name=self.name, message=message or _last(ended.said))
+        if task == CLOUD_INIT_TASK and self.converged:
+            where = f" (in {', '.join(self.cloud_init_failed)})" if self.cloud_init_failed else ""
+            fields = {"name": self.name, "where": where, "line": self.line(), "wait": CLOUD_INIT_WAIT}
+            return self.again(CLOUD_INIT_LATER, fields)
         if task == CLOUD_INIT_TASK:
             return self.again(
                 CLOUD_INIT_AGAIN if self.provisions else CLOUD_INIT,
@@ -762,13 +946,17 @@ class Configuring:
 
     # ------------------------------------------------------------ step 6: layer 2 ----
 
+    def password(self) -> remote.Password:
+        """The VM's own remote.Password, the vault's vm_password, made once for the run."""
+        if self.sudo_password is None:
+            self.sudo_password = remote.Password(lambda: self.host.password)
+        return self.sudo_password
+
     def context(self, reached: runner.Target) -> steps.Context:
         from ..guest.layer2 import step as layer
 
         cancelled, env = self.ctx.cancelled, dict(self.host.environ)
-        if self.sudo_password is None:
-            self.sudo_password = remote.Password(lambda: self.host.password)
-        password = self.sudo_password
+        password = self.password()
         return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
 
     async def _steps(self, reached: runner.Target, ran: Sequence[steps.AnyStep]) -> None:
@@ -787,14 +975,17 @@ class Configuring:
     async def _layer_2(self, reached: runner.Target, part: str) -> None:
         await self._steps(reached, layer_2(part))
 
-    async def _tailscale(self, reached: runner.Target) -> tuple[str, ...]:
-        """Tailscale, last: the system play's part where vpn is tailscale, then its join. Its failure is the run's to
-        raise at its end (late), never the VM's; a stop is the VM's. The VPNs its record names after (joined)."""
+    async def _tailscale(self, reached: runner.Target, left: bool = False, *, read: bool = False) -> tuple[str, ...]:
+        """Tailscale, last: the system play's part where vpn is tailscale, the VM read after it where read, then its
+        join. Its failure is the run's to raise at its end (late), never the VM's; a stop is the VM's. The VPNs its
+        record names after (joined)."""
         join = layer_2(TAILSCALE)
         where = "its package"
         try:
             if self.values.get("vpn") == TAILSCALE:
-                await self._system(reached, (TAILSCALE,), TAILSCALE)
+                await self._system(reached, (TAILSCALE,), TAILSCALE, left=left)
+                if read:
+                    self.after = await self._converged(reached)
             where = ", ".join(each.name for each in join)
             await self._steps(reached, join)
         except Failed as failed:
@@ -825,10 +1016,10 @@ class Configuring:
 
     # ------------------------------------------------------------ step 8: the record and the alias ----
 
-    async def _record(self, stage: str, vpns: tuple[str, ...]) -> None:
+    async def _record(self, stage: str, vpns: tuple[str, ...], converged: tuple[str, str] | None = None) -> None:
         owned = self.target.owned
         assert owned is not None
-        await self.call(record_joined, self.host.client, owned, vpns, stage=stage, keyed=True)
+        await self.call(record_joined, self.host.client, owned, vpns, stage=stage, keyed=True, converged=converged)
         self.stage = stage
 
     async def _alias(self, reached: runner.Target) -> None:

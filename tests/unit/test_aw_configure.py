@@ -16,16 +16,18 @@ and a configure of delta beside a run that holds the whole fleet. In this proces
 swapped for a play of one task a part that touches only the stand-in's own directory and run over F3's test-only local
 connection (F30's layer1_host), which the test alone hands layer 1 (the real roles converge only in F6's
 molecule/system/ scenario, never here): a VM left by G3 has its three parts run and, layer 2's steps none, becomes
-finished, its digest empty, its user's home and workspace read, every connection to it by its
+finished, its digest recorded, its user's home and workspace read, every connection to it by its
 identity, its key checked strictly and the person's vm_ssh_options given; --tags common runs that part alone and --tags
 with no names finds every VM (tests/unit/test_configure_tags.py's case); a failed task fails the VM naming the task,
 cloud-init's in this engine's lines; a callback of the product's name beside the play, which ran in its place, refused;
 every secret the run holds struck from what layer 1 says; a stopped VM started where the plan says, and a stop during
 its agent's wait ending it stopped; a task that failed as the stop came still the VM's failure, drawn failed (review
-83's finding 3). Through the kit at a terminal, the play swapped the same way in the run's own process (aw_kit.Layer1):
-a Ctrl-C in the middle of a task of layer 1's child drawn stopped, never failed (the first checkpoint's finding 3). And,
-over the stand-in's real SSH connection (as G7 proved its route), a configure through the stand-in hop reaches the VM
-only through it, and with the hop's login refused stops before the VM.
+83's finding 3); a whole configure's digest recorded, the next one leaving layer 1 out where nothing is due and the
+read is the same, and a due state running it, the digests cleared before it and a failure recording none (card F28).
+Through the kit at a terminal, the play swapped the same way in the run's own process (aw_kit.Layer1): a Ctrl-C in the
+middle of a task of layer 1's child drawn stopped, never failed (the first checkpoint's finding 3). And, over the
+stand-in's real SSH connection (as G7 proved its route), a configure through the stand-in hop reaches the VM only
+through it, and with the hop's login refused stops before the VM.
 """
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import LOOPBACK, SSH_FOLDER, Machine, hop, hop_modes, layer1_host, ssh_stand_in
+from aw_machine import LOOPBACK, SSH_FOLDER, Machine, _made_up_key, hop, hop_modes, layer1_host, ssh_stand_in
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
 from live_kit import ESCAPES
@@ -63,7 +65,7 @@ from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
-from claude_vm.guest import layer1, remote, system
+from claude_vm.guest import desired, layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -71,7 +73,7 @@ from claude_vm.runs import locks, model, rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import MARK, Secret
-from claude_vm.ssh import runner
+from claude_vm.ssh import hostkeys, runner
 
 CONFIGURE_PY = REPO / "lib" / "claude_vm" / "engine" / "configure.py"
 # The UUID of a VM no stand-in is: a record that names it is a copy of another VM's notes.
@@ -324,7 +326,8 @@ def heard(job) -> list[jobs.Event]:
 class Swapped:
     """The system play swapped for a play of the test's own, in its own folder, which layer 1 takes the play's names
     for, and layer 2's steps none; and layer 1's run wrapped to hand it F3's test-only local connection on the machine
-    its target names - the test's alone to give - with every call it was given kept."""
+    its target names - the test's alone to give - with every call it was given kept; the helper's present read as found
+    says."""
 
     def __init__(self, monkeypatch, folder: Path, local: bool) -> None:
         self.folder = folder
@@ -349,6 +352,17 @@ class Swapped:
             return await real(job, target, play, variables_file, **given)
 
         monkeypatch.setattr(layer1, "run", run)
+        # What the helper's present finds on the machine, None (not read) unless a test sets it, a read not due ended's
+        # where set; each read's due kept.
+        self.found: desired.Found | None = None
+        self.ended: desired.Found | None = None
+        self.reads: list[bool] = []
+
+        async def read(job, target, user, ask, *, due, **given):
+            self.reads.append(due)
+            return self.ended if self.ended is not None and not due else self.found
+
+        monkeypatch.setattr(desired, "read", read)
 
     def write(self, tasks: list[dict]) -> None:
         self.play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": tasks}]))
@@ -427,10 +441,12 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert not [name for name in variables if name.startswith("ansible_")]
     # Its user's real home and its workspace, read over its connection, for G8's alias.
     assert (done.home, done.workspace) == (str(machine.home), f"{machine.home}/projects")
-    # Every part ran, so the stage is finished, in one write, its digest still empty; no line says a part was not run.
+    # Every part ran, so the stage is finished, in one write with its digest, nothing read of it; no line says a part
+    # was not run.
     assert not [line for line in _reports(heard) if "were not run" in line], _reports(heard)
     # Between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
-    assert len(made.writes(sent)) == 3 and made.record(vmid).stage == "finished" and made.record(vmid).converged == ""
+    assert len(made.writes(sent)) == 3 and made.record(vmid).stage == "finished"
+    assert block.DIGEST.fullmatch(made.record(vmid).converged) and made.record(vmid).present == ""
     assert made.record(vmid).job == ""
     # Every connection to it by its identity, its key checked strictly in the product's file, with the person's own
     # options.
@@ -615,6 +631,194 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert "--set configure_wait_for_cloud_init=false" in why and "just" not in why and "ANSIBLE_ARGS" not in why
 
 
+# X42's error at a new cloud-init instance of a configured VM (its snapd masked), as `cloud-init status --long` showed
+# it, cut where X42's record cuts it (experiments/X42-keys-cloud-init/from-vm/B2-cloud-init-error.txt); --format json
+# gives the same fields.
+X42_ERROR = (
+    r"""('package_update_upgrade_install', ProcessExecutionError('Unexpected error while running command.\nCommand: """
+    r"""[\'snap\', \'refresh\']\nExit code: 1\nReason: -\nStdout: \nStderr: error: cannot communicate with server: """
+    r"""Post "http://localhost/v2/snaps": dial uni"""
+)
+X42_RECOVERABLE = {
+    "DEPRECATED": [
+        "'user' of type string is deprecated in 22.2 and scheduled to be removed in 27.2. Use 'users' list instead."
+    ]
+    * 2,
+    "WARNING": [
+        "Package upgrade failed",
+        "1 failed with exceptions, re-raising the last one",
+        "Running module package_update_upgrade_install (<module 'cloudinit.config.cc_package_update_upgrade_install'"
+        " from '/usr/lib/python3/dist-packages/cloudinit/config/cc_package_update_upgrade_install.py'>) failed",
+    ],
+}
+
+
+def _cloud_init_said(*errors: str) -> dict:
+    """cloud-init 26.2's `status --format json` for a run that ended in errors, X42's fields (card G49)."""
+    return {
+        "boot_status_code": "enabled-by-generator",
+        "datasource": "nocloud",
+        "detail": "DataSourceNoCloud [seed=/dev/sr0]",
+        "errors": list(errors),
+        "extended_status": "error - done",
+        "last_update": "Thu, 01 Jan 1970 00:02:13 +0000",
+        "recoverable_errors": X42_RECOVERABLE,
+        "status": "error",
+    }
+
+
+def _read(said: object) -> dict:
+    return {"user": {"cloud_init": {"rc": 1, "stdout": said if isinstance(said, str) else json.dumps(said)}}}
+
+
+@pytest.mark.parametrize(
+    ("found", "modules"),
+    [
+        (_read(_cloud_init_said(X42_ERROR)), ("package_update_upgrade_install",)),
+        (
+            _read(_cloud_init_said(X42_ERROR, "('scripts_user', RuntimeError('x'))", X42_ERROR)),
+            ("package_update_upgrade_install", "scripts_user"),
+        ),
+        (_read(_cloud_init_said(X42_ERROR, "Datasource DataSourceNone. Up 3.1 seconds")), ()),
+        (_read(_cloud_init_said()), ()),
+        (_read("Traceback (most recent call last):"), ()),
+        (_read({"errors": "('package_update_upgrade_install', x)"}), ()),
+        ({"user": {"cloud_init": {"failed": True, "msg": "it took longer than 20 s"}}}, ()),
+        ({"unreachable": True, "msg": "gone"}, ()),
+        # Review 304's finding 3: a number, a boolean, and nesting deeper than json reads, each failed as unread.
+        (_read({"errors": 1}), ()),
+        (_read({"errors": True}), ()),
+        (_read('{"errors": ' + "[" * 100_000 + "]" * 100_000 + "}"), ()),
+    ],
+    ids=[
+        "x42",
+        "two-modules",
+        "one-of-no-module",
+        "none",
+        "no-json",
+        "not-a-list",
+        "read-failed",
+        "unreached",
+        "a-number",
+        "a-boolean",
+        "too-deep",
+    ],
+)
+def test_the_modules_cloud_init_s_errors_name_are_read_once_each_and_none_where_one_names_none(found, modules) -> None:
+    assert configure.cloud_init_failed(found) == modules
+
+
+def _converged_with_cloud_init_saying(made, machine: Machine, vmid: int, said: dict, converged: bool = True) -> None:
+    """The VM's record finished, as one configure leaves it (left as provision left it, unless converged), and its
+    cloud-init's status said as said, its last run failed."""
+    if converged:
+        finished = dataclasses.replace(made.record(vmid), stage="finished")
+        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", description=block.render("", finished.fields()))
+    (machine.directory / "cloud-init.json").write_text(json.dumps(said))
+    program = machine.bin / "cloud-init"
+    program.write_text(
+        '#!/bin/sh\n[ "$*" = "status --format json" ] || exit 2\n'
+        f"cat {shlex.quote(str(machine.directory / 'cloud-init.json'))}\nexit 1\n"
+    )
+    program.chmod(0o755)
+
+
+# The play's wait, as system.yml's pre_tasks end it: cloud-init's failure, skipped where the wait is left out.
+WAITED = {
+    "name": configure.CLOUD_INIT_TASK,
+    "ansible.builtin.fail": {"msg": "cloud-init status: error"},
+    "when": "configure_wait_for_cloud_init | bool",
+    "tags": ["always"],
+}
+
+
+def test_a_converged_vm_s_package_step_failed_at_a_later_start_is_said_and_its_configure_goes_on(
+    made, job, heard, swapped
+) -> None:
+    """Card G49: X42's configured VM at a new cloud-init instance, whose package step met snapd masked."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    _converged_with_cloud_init_saying(made, machine, vmid, _cloud_init_said(X42_ERROR))
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert (done.outcome, done.stage) == ("succeeded", "finished"), _ends(heard)
+    assert configure.PACKAGES_PASSED.format(name="delta") + configure.PACKAGES_UPGRADED in _reports(heard)
+    # The play ran twice: the second without the wait, the rest of it as the first.
+    first, again = swapped.calls
+    assert json.loads(Path(first["variables"]).read_text())[configure.CLOUD_INIT_WAIT] is True
+    assert json.loads(Path(again["variables"]).read_text())[configure.CLOUD_INIT_WAIT] is False
+    for part in configure.SYSTEM_PARTS:
+        assert (machine.home / TOUCHED.format(part=part)).is_file(), part
+
+
+def test_a_new_vm_s_package_step_failed_at_its_first_boot_fails_as_a_first_boot_in_one_play(
+    made, job, heard, swapped
+) -> None:
+    """Review 304's finding 1: with no converge recorded, cloud-init's word is never asked and nothing is passed."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    _converged_with_cloud_init_saying(made, machine, vmid, _cloud_init_said(X42_ERROR), converged=False)
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    [(_, why, outcome)] = _ends(heard)
+    assert (done.outcome, outcome, len(swapped.calls)) == ("failed", "failed", 1), why
+    assert "cloud-init's first boot ended in an error" in why and "aw destroy delta" in why, why
+    assert not [said for said in _reports(heard) if "package step" in said]
+
+
+def test_a_converged_vm_s_other_module_failed_at_a_later_start_fails_with_no_first_boot_or_destroy(
+    made, job, heard, swapped
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    _converged_with_cloud_init_saying(made, machine, vmid, _cloud_init_said(X42_ERROR, "('scripts_user', OSError())"))
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    [(_, why, outcome)] = _ends(heard)
+    assert (done.outcome, outcome) == ("failed", "failed") and len(swapped.calls) == 1
+    assert "at the VM's last start (in package_update_upgrade_install, scripts_user)" in why, why
+    assert "first boot" not in why and "destroy" not in why and "Repair it by hand" in why
+    assert "aw deploy delta --only configure" in why and "--set configure_wait_for_cloud_init=false" in why
+
+
+def test_a_converged_vm_s_cloud_init_that_names_no_module_fails_in_one_play_with_no_package_step(
+    made, job, heard, swapped
+) -> None:
+    """Review 308's finding 1: an error of no module, the shape a cloud-init of another version may give, is no
+    package step: the VM fails with CLOUD_INIT_LATER's sentence, naming no module, and nothing is passed."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    said = _cloud_init_said("Datasource DataSourceNone. Up 3.1 seconds")
+    _converged_with_cloud_init_saying(made, machine, vmid, said)
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    [(_, why, outcome)] = _ends(heard)
+    assert (done.outcome, outcome, len(swapped.calls)) == ("failed", "failed", 1), why
+    assert "cloud-init ended in an error at the VM's last start, a new" in why and "Repair it by hand" in why, why
+    assert not [said for said in _reports(heard) if "package step" in said]
+
+
+def test_a_vm_whose_host_key_changed_fails_at_once_in_the_product_s_words(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    """Card G49: a VM that answers with new host keys (X42's repair of a VM never configured); the reach said ssh's
+    warning's sentence at once, never ssh-keygen -R, and never waited out SSHD."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    filed = machine.key
+    made.machines[:] = [dataclasses.replace(each, key=_made_up_key()) for each in made.machines]
+    ssh_stand_in(made.root, made.machines)
+    monkeypatch.setattr(configure, "SSHD", 30.0)
+    started = time.monotonic()
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert time.monotonic() - started < 15
+    [(_, why, outcome)] = _ends(heard)
+    assert done.outcome == "failed" and swapped.calls == [], why
+    offered = hostkeys.parse(made.machines[0].key).fingerprint
+    assert f"host key of {machine.identity} is {offered}, where" in why and "ssh-keygen" not in why, why
+    assert f"holds {hostkeys.parse(filed).fingerprint} for it" in why
+    assert f"put the new key in place of the old on the line that begins {machine.identity}" in why
+
+
 def test_a_vm_whose_sshd_took_no_key_offered_it_fails_at_once_saying_what_to_do(
     made, job, heard, swapped, monkeypatch
 ) -> None:
@@ -742,6 +946,63 @@ def test_a_stop_during_the_agent_s_wait_of_a_vm_it_starts_ends_that_vm_stopped(m
     assert _ends(heard) == [(machine.identity, "stopped", "cancelled")], _ends(heard)
     ended = _fed(heard).outcomes[machine.identity]
     assert (ended.outcome, ended.stage) == ("cancelled", "configure")
+
+
+def test_a_whole_configure_records_its_digest_the_next_leaves_layer_1_out_and_a_due_state_runs_it(
+    made, job, heard, swapped
+) -> None:
+    # Card F28: the digest and what was read recorded after a whole converge; the next configure, nothing due and the
+    # read the same, starts no child; a package gone is due, so the child runs, the digests cleared before it, and its
+    # failed task records none.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.found = desired.Found({"common": {"paths": {}}}, ())
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    held = made.record(vmid)
+    assert done.stage == "finished" and block.DIGEST.fullmatch(held.converged) and len(swapped.calls) == 1
+    assert held.present == desired.seen(swapped.found.found) and swapped.reads == [False]
+    [again] = _configured(("delta",), configure.Plan.read(), job)
+    assert again.outcome == "succeeded" and len(swapped.calls) == 1 and swapped.reads == [False, True, False]
+    assert made.record(vmid) == held
+    [step] = [event for event in heard if event.kind == "step" and event.text == "system"][-1:]
+    assert step.data.get("outcome") == "skipped", step
+    [left] = [event.text for event in heard if event.kind == "step" and event.text.startswith("delta: layer 1 did not")]
+    assert f"deploy delta --tags {','.join(CONFIGURE_ROLES)}" in left and left.endswith(" runs it"), left
+    assert _fed(heard).mark(machine.identity, "configure") == "done"
+    swapped.found = dataclasses.replace(swapped.found, due=("the package jq is not installed",))
+    swapped.write([{"name": "Check the disk", "ansible.builtin.fail": {"msg": "the disk is full"}, "tags": ["common"]}])
+    [failed] = _configured(("delta",), configure.Plan.read(), job)
+    assert failed.outcome == "failed" and len(swapped.calls) == 2
+    said = configure.RUNS_BECAUSE.format(name="delta", why="the package jq is not installed")
+    assert said in [event.text for event in heard if event.kind == "step"]
+    assert (made.record(vmid).converged, made.record(vmid).present) == ("", "")
+
+
+def test_a_run_that_left_layer_1_out_records_no_state_that_changed_as_it_ran(made, job, heard, swapped) -> None:
+    # Review 303's H1: a state changed while a run that left layer 1 out ran is never recorded as converged; its read
+    # is cleared, so the next configure runs the child, which records what it reads straight after it.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.found = desired.Found({"common": {"paths": {"~/.ssh/authorized_keys": {"sha256": "1" * 64}}}}, ())
+    _configured(("delta",), configure.Plan.read(), job)
+    held = made.record(vmid)
+    swapped.ended = desired.Found({"common": {"paths": {"~/.ssh/authorized_keys": {}}}}, ())
+    [left] = _configured(("delta",), configure.Plan.read(), job)
+    assert left.outcome == "succeeded" and len(swapped.calls) == 1 and swapped.reads == [False, True, False]
+    assert (made.record(vmid).converged, made.record(vmid).present) == (held.converged, "")
+    swapped.found = swapped.ended
+    [ran] = _configured(("delta",), configure.Plan.read(), job)
+    assert ran.outcome == "succeeded" and len(swapped.calls) == 2 and swapped.reads[3:] == [False]
+    assert made.record(vmid).present == desired.seen(swapped.ended.found)
+    said = configure.RUNS_BECAUSE.format(name="delta", why=desired.UNREAD)
+    assert said in [event.text for event in heard if event.kind == "step"]
+
+
+def test_tags_naming_its_parts_run_layer_1_whatever_its_digest() -> None:
+    assert "{again}" in configure.LEFT_AS_IT_IS
+    assert configure.Plan.read().named is False
+    assert configure.Plan.read(",".join(CONFIGURE_ROLES)).named is True
+    assert configure.Plan.read(",".join(CONFIGURE_ROLES)).parts == configure.Plan.read().parts
 
 
 def test_a_task_that_failed_as_the_stop_came_is_still_the_vm_s_failure_drawn_failed(

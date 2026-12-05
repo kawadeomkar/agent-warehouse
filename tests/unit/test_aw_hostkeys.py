@@ -529,13 +529,14 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
         for name, value in vars(hostkeys).items()
         if inspect.isfunction(value) and value.__module__ == hostkeys.__name__ and not name.startswith("_")
     }
-    assert set(public) == {"parse", "line", "kept", "file", "fresh", "taken"}
+    assert set(public) == {"parse", "line", "kept", "file", "fresh", "taken", "changed", "met"}
     signatures = {name: inspect.signature(function) for name, function in public.items()}
     signatures["Key"] = inspect.signature(hostkeys.Key)
     signatures["Changed"] = inspect.signature(hostkeys.Changed)
     for name, signature in signatures.items():
         for parameter in signature.parameters.values():
-            assert parameter.name in PARAMETERS | {"type", "body", "filed", "offered", "state"}, (name, parameter.name)
+            known = PARAMETERS | {"type", "body", "filed", "offered", "state", "kind", "said"}
+            assert parameter.name in known, (name, parameter.name)
             assert not re.search(r"(?i)address|ipv4|host", str(parameter.annotation)), (name, parameter)
     # And an address where an identity goes is refused by each that takes one, before anything is read or written.
     where = tmp_path / "keys"
@@ -547,10 +548,68 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
         lambda: hostkeys.file(product, ADDRESS, ONE, _state()),
         lambda: hostkeys.fresh(where, ADDRESS),
         lambda: hostkeys.taken(where / "scratch", ADDRESS),
+        lambda: hostkeys.changed(product, ADDRESS, ()),
+        lambda: hostkeys.met(product, ADDRESS, ""),
     ):
         with pytest.raises(hostkeys.Refused, match="not a machine's identity"):
             call()
     assert list(where.iterdir()) == []
+
+
+def _warned(offered: hostkeys.Key, kind: str = "ED25519") -> str:
+    """ssh's words for a host key other than the one filed, as OpenSSH 9.6 prints them (X42's configure saw them)."""
+    return "\n".join(
+        [
+            "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+            "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @",
+            "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+            "IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!",
+            f"The fingerprint for the {kind} key sent by the remote host is",
+            f"{offered.fingerprint}.",
+            f"{kind} host key for {IDENTITY} has changed and you have requested strict checking.",
+            "Host key verification failed.",
+        ]
+    )
+
+
+def test_a_key_ssh_refused_as_changed_is_said_in_changed_s_sentence_with_both_fingerprints(tmp_path) -> None:
+    """Card G49: a configure's reach ends at once at a changed host key, in the product's words (runner.ended_at_once
+    given the file and the identity), never ssh's; the key offered as ssh's own words name it, or none where they do
+    not, and the filed one from the file."""
+    product = _product(tmp_path)
+    hostkeys.file(product, IDENTITY, ONE, _state())
+    held = (product, IDENTITY)
+    for said, offered in (
+        (_warned(TWO), True),
+        (" ".join(_warned(TWO).split()), True),
+        ("Host key verification failed.", False),
+    ):
+        sentence = hostkeys.met(product, IDENTITY, said)
+        assert ONE.fingerprint in sentence and (TWO.fingerprint in sentence) is offered, sentence
+        assert "WARNING" not in sentence and sentence.endswith(f"on the line that begins {IDENTITY} in {product}")
+    told = runner.ended_at_once("delta", ADDRESS, _warned(TWO), held)
+    assert (
+        told == f"delta at {ADDRESS}: the ED25519 host key of {IDENTITY} is {TWO.fingerprint}, where {product} holds"
+        f" {ONE.fingerprint} for it: nothing was filed. A machine's key changes when it is made again, or renamed"
+        " before a configure or its image set it to keep its keys, or when something else answers at its address; if"
+        f" you know why it changed, put the new key in place of the old on the line that begins {IDENTITY} in {product}"
+    )
+    # Review 304's finding 5: the filed keys of the offered key's family alone, as file's Changed names them; where
+    # none of it is filed (OpenSSH says "changed" then too), every one filed.
+    hostkeys.file(product, IDENTITY, P256, _state())
+    sentence = hostkeys.met(product, IDENTITY, _warned(TWO))
+    assert ONE.fingerprint in sentence and P256.fingerprint not in sentence, sentence
+    sentence = hostkeys.met(product, IDENTITY, _warned(P384, "ECDSA"))
+    assert P256.fingerprint in sentence and ONE.fingerprint not in sentence, sentence
+    sentence = hostkeys.met(product, IDENTITY, _warned(RSA, "RSA"))
+    assert ONE.fingerprint in sentence and P256.fingerprint in sentence, sentence
+    # Without the file and identity, or for other words, ended_at_once says nothing of a host key.
+    assert runner.ended_at_once("delta", ADDRESS, _warned(TWO)) == ""
+    assert runner.ended_at_once("delta", ADDRESS, "Connection refused", held) == ""
+    # Changed's own sentence is the same function's.
+    with pytest.raises(hostkeys.Changed) as raised:
+        hostkeys.file(product, IDENTITY, TWO, _state())
+    assert str(raised.value) == hostkeys.changed(product, IDENTITY, (ONE.fingerprint,), TWO.fingerprint, "ssh-ed25519")
 
 
 def test_a_fingerprint_is_sha256_of_the_key_s_blob_as_ssh_shows_one() -> None:

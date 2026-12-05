@@ -882,7 +882,8 @@ with three parts replaced, so every refusal of a configure is the configure's ow
 `--check --diff`, each diff struck of the run's secrets), the parts after it each step's own difference
 (`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
 is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
-steps; a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
+steps, but for a converged VM's cloud-init failed at its package step alone, which the configure goes past and so does
+the check (16.4's system layer); a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
 counts none. It takes no VM's host key at first use, and files the fleet's own copy of one, from its vault, where this
 computer has none (`fleet_keys.taken`): the host's own, over the hop's login and the template's root SSH, is taken at
 first use
@@ -1094,15 +1095,19 @@ says the Tailscale this project installed is left as it is, where its marker is 
 `finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`
 (`record_joined`, the join field's one writer, which Tailscale's sign-in calls too): Tailscale's
 plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
-login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. The
-converged digest stays empty, and so unwritten, until F28. Before anything reaches a VM the run reads the fleet by a
-changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out and said
-where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, each VM
-the body of a run over several machines (`fleet_run.each`, at most `run_forks` at once, one layer-1 child a VM), whose
-end is the runner's: `Configuring.run` returns what it says (configured, or left stopped), raises `Failed` to fail and
-`asyncio.CancelledError` where the run's stop ended it. Then for each VM, each step an event of the run, declared as configure's (`DECLARED`: start, reach, key
-taken off, system layer, layer 2's steps, Tailscale's package and its join, home, alias), and layer 1's own events lines
-of that machine's work:
+login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. In
+that write too, after such a configure whose Tailscale did not fail, the two digests a later configure leaves layer 1
+out by (below): `converged`, what the VM should be (`guest/desired.py`'s `digest`), and `present`, what the helper's
+`present` read of it after its last layer-1 child, Tailscale's package where the VPN is Tailscale, before its join (""
+where it was not read); a run that left layer 1 out keeps the record's two, `present` cleared where the VM reads
+otherwise at the run's end, so that the next configure runs the child. Before anything reaches a VM the run reads the
+fleet by a changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out
+and said where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side,
+each VM the body of a run over several machines (`fleet_run.each`, at most `run_forks` at once, one layer-1 child a VM),
+whose end is the runner's: `Configuring.run` returns what it says (configured, or left stopped), raises `Failed` to fail
+and `asyncio.CancelledError` where the run's stop ended it. Then for each VM, each step an event of the run, declared as
+configure's (`DECLARED`: start, reach, key taken off, system layer, layer 2's steps, Tailscale's package and its join,
+home, alias), and layer 1's own events lines of that machine's work:
 
 - **Provisioned and running.** A VM whose record is not provisioned fails, naming the provision line. A stopped one is
   said and left, never waited on, unless the plan starts it (`start`, which only the whole chain gives: `deploy`
@@ -1111,11 +1116,27 @@ of that machine's work:
   the VM fails before any connection, naming the fleet's vault and the line that puts the key there. Its `Target` is the
   route's (`Route.targets`, one VM
   a call, so that one refused fails it alone), the hop's master and its own made sure of (`Route.ready`, `Route.ensure`)
-  and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most.
+  and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most. A login no wait changes ends
+  the reach at once (`runner.ended_at_once`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)): a key refused, no
+  signature, and a host key other than the one filed under its identity, said in `hostkeys.Changed`'s sentence with
+  both fingerprints and the line to change, never `ssh-keygen -R` (card G49).
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
   each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
+- **Layer 1 left out.** Once the VM is reached, `desired.decide`
+  ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
+  whether layer 1's child runs: it is left out, its steps drawn skipped and one line saying so, only where the run
+  names no `--tags` (`Plan.named`) and no `--remove-key`, the record's `converged` is the digest the settings and code
+  make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file with no row), and the
+  helper's `present`, as root, finds nothing due (apt's upgrades, its lists past their age, a download left, a package
+  or a file layer 1 installs gone, npm's packages at another version, cloud-init not done) and every state it reads as
+  the record's `present` says the last converge left it. Else the reason is one line, where the record held a digest,
+  and both digests are cleared in one write before a layer-1 child or a key's removal runs, so that a failed child, or
+  one a Ctrl-C ended, leaves none: a VM cloned from a golden image holds none of its own and runs layer 1 whole.
+  `--tags` naming all six parts is the way past the decision, which the line that says it was left out names (the
+  printer's `deploy` line): a
+  whole configure that runs every child as before.
 - **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
   child's `--tags`) and written in the run's directory through `system.variables`, held to every secret of the vault's
   the run opened (`Configuring.secrets`: each host's token, the console password and each secret the vault holds for
@@ -1123,7 +1144,17 @@ of that machine's work:
   whatever parts it runs, so that layer 1 and every step are struck of them. A failed task fails the VM
   with the task named, the machine's name in place of its identity; cloud-init's own failure (`CLOUD_INIT_TASK`) is
   said in this engine's lines, `aw destroy` and the provision and configure lines with
-  `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`; a VM layer 1 could not reach,
+  `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`. A VM whose record shows a
+  configure that converged it (`Configuring.converged`: its stage `finished`, or a converged digest) meets cloud-init
+  again only as a new instance at a later start (X42: its `sshkeys` changed with a Proxmox restart, a repair, a
+  rename), so its failure is never a first boot's: the probe reads cloud-init's own JSON once (`cloud-init status
+  --format json`, the probe's `cloud_init` read), and where its errors name the package step alone (`PACKAGE_STEP`;
+  X42's snap refresh found snapd masked there) the configure says only that the package step failed and runs the play
+  again without the wait, naming `common`'s upgrade where `common` is among the parts it runs; `aw deploy --check`
+  says the same of what a configure would do (`PACKAGES_WOULD_PASS`) and checks the play again past it;
+  where they name another module, or cannot be read, the VM fails with `CLOUD_INIT_LATER`'s sentence, which names its
+  last start and the modules, says to repair it by hand and gives the configure line with the wait left out, never
+  `aw destroy`. A VM with no converge recorded keeps the first boot's sentence. A VM layer 1 could not reach,
   and a child that ended otherwise before any task failed (a play that did not load among them), fail with its words;
   and a run that ended well with no recap heard from the product's callback fails too, since a callback of the same
   name beside the play or in a role was loaded in its place. A child the run's own stop ended (ansible-core's "User
