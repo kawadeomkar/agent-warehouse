@@ -441,8 +441,11 @@ with the run's `--only` and `--set`, started by `children.start_read` (16.8): it
 writes what lands, then its finished report, as JSON lines. The vault's key is opened once, by the run that draws, where
 a `vault_key_command` may ask at the terminal, and handed to each child on its standard input; so a vault that does not
 open, or a refused `--set`, is one refusal, exit 1. A host whose files cannot be used, or that does not answer, is said
-in its own part, and fails the run only as the current host; where no host is this computer's current one the run is
-refused, as any that names none is. A Ctrl-C ends every child and what it started, and exits 3.
+in its own part, and fails the run only as the current host. Where no host is this computer's current one they are read
+all the same, a line under the report's title says how to make one current, and only a run no host answered fails by it.
+A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT; one the
+run was started with ignored stays ignored. A child given no key on its standard input is refused: it never opens the
+vault itself.
 
 The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw

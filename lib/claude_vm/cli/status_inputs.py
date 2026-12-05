@@ -41,7 +41,7 @@ from claude_vm.fleet import opened as opened_hosts
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import claude_settings, remote_control
-from claude_vm.hosts import choose, model
+from claude_vm.hosts import model
 from claude_vm.pve import template
 from claude_vm.pve.client import Proxmox
 from claude_vm.schema import printer
@@ -537,20 +537,22 @@ def _run_values(opts: Opts, known: Sequence[Secret], environ: Mapping[str, str])
 
 def every(fleet: paths.Home, *, environ: Mapping[str, str]) -> list[dict[str, object]]:
     """Each host of a fleet of several, as status/hosts.py's run takes one: its name, whether it is the current one, and
-    why it cannot be read; none for a fleet of one host or none. Refused as a run that names no host is, where no host
-    is this computer's current one."""
+    why it cannot be read; none for a fleet of one host or none."""
     layout = hosts.Layout(fleet, environ)
     try:
         if not layout.many():
             return []
         current = layout.current_name()
-        if current not in layout.folders():
-            choose.pick(layout)
         return [
             {"name": one.name, "current": one.name == current, "problem": one.problem or ""} for one in layout.every()
         ]
     except hosts.Refused as refused:
         raise Refused(_words(refused), refused.notes) from None
+
+
+def none_current() -> str:
+    """What a report of every host says where none is this computer's current one."""
+    return said("no host is current: {host} makes one so", {"host": Line("host", {"name": printer.PLACEHOLDER})})
 
 
 def unlocked(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> Secret:

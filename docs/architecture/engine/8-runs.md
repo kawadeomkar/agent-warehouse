@@ -304,7 +304,8 @@ its standard input `/dev/null` or `given`, a pipe's read end, its standard outpu
 signals at their defaults and nothing else open, a lock's descriptor refused; in no registry. Its caller waits for it
 within a limit and ends its tree with `proc.end` where it does not end in time or the caller is stopped, holding the
 Ctrl-C and the signals it takes as one blocked while it starts, so that none comes between the start and the `try` that
-ends it.
+ends it. `aw status` sets its reads no limit of its own: each request and each connection of a host's read has one, so
+the read ends by itself, and a person waiting on it, or the agents' server, ends the run sooner.
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine

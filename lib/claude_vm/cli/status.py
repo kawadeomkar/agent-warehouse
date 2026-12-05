@@ -5,9 +5,11 @@ child of the program for each, drawn as one report (lib/claude_vm/status/hosts.p
 
 from __future__ import annotations
 
+import contextlib
 import os
+import signal
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +84,33 @@ def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secre
         finally:
             os.close(reading)
 
-    return read_each(opts, every, start, status_inputs.PROGRAM)
+    note = "" if any(host["current"] for host in every) else status_inputs.none_current()
+    with _taken():
+        return read_each(opts, every, start, status_inputs.PROGRAM, note)
+
+
+@contextlib.contextmanager
+def _taken() -> Iterator[None]:
+    """The first SIGTERM, SIGHUP or SIGQUIT taken as a Ctrl-C, which ends every read, and those after it as none; one
+    ignored on the way in stays ignored. A SIGQUIT goes on as a SIGTERM, which proc.py's hold keeps off a start."""
+    came: list[int] = []
+
+    def once(signum: int, _frame: object) -> None:
+        if signum == signal.SIGQUIT:
+            signal.raise_signal(signal.SIGTERM)
+        elif not came:
+            came.append(signum)
+            raise KeyboardInterrupt
+
+    ends = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+    taken = [each for each in ends if signal.getsignal(each) is signal.SIG_DFL]
+    try:
+        for each in taken:
+            signal.signal(each, once)
+        yield
+    finally:
+        for each in taken:
+            signal.signal(each, signal.SIG_DFL)
 
 
 def _command(opts: status_inputs.Opts, host: str) -> list[str]:
@@ -96,11 +124,13 @@ def _command(opts: status_inputs.Opts, host: str) -> list[str]:
     return [sys.executable, "-I", str(PROGRAM_ROOT / "tools" / "aw"), *words[1:]]
 
 
-def _handed() -> Secret | None:
-    """The vault's key as _across hands it on standard input; None where there is none."""
+def _handed() -> Secret:
+    """The vault's key as _across hands it on standard input; Refused where there is none."""
     vaultkey.undumpable()
     given = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
-    return Secret(given) if given else None
+    if not given:
+        raise status_inputs.Refused("--emit needs the vault's key on standard input, and is the program's own word")
+    return Secret(given)
 
 
 def _noted(note: Any) -> None:

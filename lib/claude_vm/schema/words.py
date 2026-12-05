@@ -284,7 +284,7 @@ DETACH_AGENT = fixed(True, "the server starts every run that is a job detached, 
 # ---------------------------------------------------------------- the words several verbs share ----
 
 # --host on deploy, code, login, status and destroy.
-HOST = _value("host", "host_name", "host", "Run against this host rather than the current one ({hosts} lists them)")
+HOST = _value("host", "host_name", "host", "Run against this host, whichever is current ({hosts} lists them)")
 TAKE_OVER_PAST = _flag(
     "take-over",
     "Under machine_claims: refuse, go on where another computer's run is recorded on a machine",

@@ -12,11 +12,16 @@ merged as today's are, the vault opened once, and ended whole by a Ctrl-C.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
 import select
+import signal
 import socket
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -28,9 +33,11 @@ from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 
 from claude_vm import proc
-from claude_vm.cli import status_inputs
+from claude_vm.cli import status, status_inputs
 from claude_vm.fleet import hosts, overrides, paths, vaultkey
+from claude_vm.runs import children
 from claude_vm.schema.words import STATUS_EXITS, VERBS
+from claude_vm.secret import Secret
 from claude_vm.status import engine
 from claude_vm.status import hosts as across
 from claude_vm.status.model import FIELD_LIMIT, status_clean
@@ -237,9 +244,10 @@ def test_a_run_that_names_no_host_reads_each_once_and_a_silent_one_fails_it_only
     assert f"{OTHER} · not read" in lines and "2 hosts" in lines[0], ran.stdout
 
 
-def test_a_ctrl_c_ends_every_host_s_read_and_what_it_started(two, home) -> None:
-    """Two hosts that take a connection and never answer: the Ctrl-C comes once both reads wait on them,
-    and each is gone while its host still holds the connection."""
+@pytest.mark.parametrize("sent", [None, signal.SIGTERM, signal.SIGHUP], ids=["ctrl-c", "sigterm", "sighup"])
+def test_a_run_stopped_ends_every_host_s_read_and_what_it_started(two, home, sent) -> None:
+    """Two hosts that take a connection and never answer: the Ctrl-C, or the signal to the run alone, comes once both
+    reads wait on them, and each is gone while its host still holds the connection."""
     _current(HOST)
     silent = [socket.create_server(("127.0.0.1", 0)) for _ in range(2)]
     for name, server in zip((HOST, OTHER), silent, strict=True):
@@ -249,7 +257,10 @@ def test_a_ctrl_c_ends_every_host_s_read_and_what_it_started(two, home) -> None:
     def act(chunk: bytes, output: bytes, master: int, process) -> None:
         if not reads and len(select.select(silent, [], [], 0)[0]) == 2:
             reads.update({pid: start for pid, start in proc.snapshot(process.pid).items() if pid != process.pid})
-            os.write(master, b"\x03")
+            if sent is None:
+                os.write(master, b"\x03")
+            else:
+                process.send_signal(sent)
 
     try:
         rc, output = aw_at_a_terminal("status", home=home, act=act, size=(100, 30), timeout=120)
@@ -265,13 +276,93 @@ def test_a_ctrl_c_ends_every_host_s_read_and_what_it_started(two, home) -> None:
     assert len(reads) >= 2 and left == []
 
 
-def test_every_host_is_listed_with_why_it_cannot_be_read_and_none_current_is_refused(home) -> None:
+def test_a_signal_is_taken_once_never_while_a_read_starts_and_one_ignored_stays_ignored() -> None:
+    """A SIGQUIT is not among the signals proc.py holds off while a read starts and is stored, so it waits as a SIGTERM;
+    a second signal does not cut short the end of the reads."""
+    ended = []
+    given = {signal.SIGHUP: signal.SIG_IGN, signal.SIGTERM: signal.SIG_DFL, signal.SIGQUIT: signal.SIG_DFL}
+    found = {each: signal.signal(each, handler) for each, handler in given.items()}
+    try:
+        with status._taken():
+            assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+            with pytest.raises(KeyboardInterrupt):
+                proc._held_off(lambda: (signal.raise_signal(signal.SIGQUIT), ended.append(1)))
+            with contextlib.suppress(KeyboardInterrupt):
+                signal.raise_signal(signal.SIGTERM)
+                ended.append(2)
+        assert ended == [1, 2] and {each: signal.getsignal(each) for each in given} == given
+    finally:
+        for each, handler in found.items():
+            signal.signal(each, handler)
+
+
+def test_the_key_reaches_a_read_on_its_standard_input_alone_and_no_core_holds_it(monkeypatch) -> None:
+    """With no key there the read is refused, never opening the vault by itself."""
+    started, guarded = [], []
+
+    def start_read(argv, env, cwd, given) -> None:
+        started.append((" ".join(argv), dict(env), os.read(given, 100)))
+
+    monkeypatch.setattr(children, "start_read", start_read)
+    monkeypatch.setattr(across, "run", lambda _opts, every, start, *_: start(every[0]) or 0)
+    status._across(status_inputs.Opts(), [{"name": OTHER, "current": True}], Secret("the-key"))
+    [(words, env, given)] = started
+    assert given == b"the-key" and "the-key" not in words and "the-key" not in "".join(env.values())
+
+    monkeypatch.setattr(vaultkey, "undumpable", lambda: guarded.append(True))
+    stdin = io.StringIO("the-key")
+    stdin.read = lambda: guarded.append("read") or "the-key"
+    monkeypatch.setattr(sys, "stdin", stdin)
+    assert status._handed().reveal() == "the-key" and guarded == [True, "read"]
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    with pytest.raises(status_inputs.Refused, match="needs the vault's key"):
+        status._handed()
+
+
+def test_a_read_that_cannot_be_started_ends_those_before_it() -> None:
+    started = []
+
+    def start(_host: object) -> subprocess.Popen[bytes]:
+        if started:
+            raise OSError("no process is free")
+        child = children.start_read(["sleep", "60"], os.environ, os.curdir)
+        started.append(child)
+        return started[0]
+
+    every = [{"name": name, "current": False, "problem": ""} for name in (HOST, OTHER)]
+    try:
+        with pytest.raises(OSError, match="no process is free"):
+            across.run(status_inputs.Opts(), every, start)
+        assert started[0].wait(timeout=5) == -signal.SIGTERM
+    finally:
+        started[0].kill()
+
+
+@pytest.mark.parametrize(
+    ("given", "asked"),
+    [({}, True), ({"names": ("alpha",)}, False), ({"host": OTHER}, False)],
+)
+def test_a_host_or_a_vm_named_is_never_every_host(home, monkeypatch, given, asked) -> None:
+    calls = []
+
+    def load(*_args: object, **_kwargs: object) -> None:
+        raise status_inputs.Refused("one host is read")
+
+    monkeypatch.setattr(status_inputs, "every", lambda *_args, **_kwargs: calls.append(True) or [])
+    monkeypatch.setattr(status_inputs, "load", load)
+    assert status.main(SimpleNamespace(set=()), **given) == 1 and bool(calls) is asked
+
+
+def test_with_no_host_current_every_host_is_read_and_a_line_says_how_to_make_one(home, capsys) -> None:
     where = paths.home(REPO)
     with_port(1, HOST)
     assert status_inputs.every(where, environ=os.environ) == []
     with_port(1, OTHER)
-    with pytest.raises(status_inputs.Refused, match="none is this computer's current host"):
-        status_inputs.every(where, environ=os.environ)
+    unset = status_inputs.every(where, environ=os.environ)
+    assert [(one["name"], one["current"]) for one in unset] == [(OTHER, False), (HOST, False)]
+    assert all(one["problem"] for one in unset)
+    assert status._across(status_inputs.Opts(), unset, Secret("the-key")) == 2
+    assert capsys.readouterr().out.splitlines()[1] == "no host is current: aw host <name> makes one so"
     for setting in ("proxmox_node", "proxmox_storage", "proxmox_bridge", "proxmox_pool"):
         own = overrides.read(where, HOST).host
         overrides.set(where, setting, "made", HOST, own.digest if own else overrides.MISSING)
@@ -319,6 +410,12 @@ def test_a_host_fails_a_run_of_several_by_its_state_and_by_its_silence_only_as_t
     assert [(one["name"], one["failed"]) for one in merged["hosts"]] == [
         (name, failed.get(name)) for name in (HOST, OTHER)
     ]
+
+
+@pytest.mark.parametrize(("one", "another", "exits"), [(FINE, SILENT, 0), (WRONG, SILENT, 1), (SILENT, SILENT, 2)])
+def test_with_no_host_current_silence_fails_the_run_only_where_none_answered(one, another, exits) -> None:
+    merged = across.combined({HOST: one, OTHER: another}, {HOST: {"problem": ""}, OTHER: {"problem": ""}}, {})
+    assert merged["exit"] == exits
 
 
 def test_what_only_every_listing_shows_is_said_with_aw_s_lines() -> None:
