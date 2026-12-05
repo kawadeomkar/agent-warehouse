@@ -35,7 +35,7 @@ LEFT = re.compile(r"aw-vault-([1-9][0-9]{0,9})-[a-z0-9_]+\Z")
 SHM = "/dev/shm"
 GUARD = "import shutil, sys; sys.stdin.buffer.read(); shutil.rmtree(sys.argv[1], ignore_errors=True)"
 
-MISSING = "error: {vault} missing. Run: {init}"
+MISSING = "error: {vault} missing. Run: {init}, with the API token's secret"
 ROTATED = (
     "The vault is sealed to a new key, in {file}: the old key opens it no more, so keep a copy of this one where you"
     " kept the old. The old key is kept in {old}: delete it once no other vault opens with it."

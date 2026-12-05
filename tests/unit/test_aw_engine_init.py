@@ -1756,6 +1756,7 @@ def test_the_token_s_secret_typed_wrong_twice_is_asked_again_with_the_rule_left_
 def test_an_answer_outside_its_kind_is_asked_once_more_saying_the_rule_and_a_second_is_left(fake, tmp_path) -> None:
     # ~/.ssh/id_ed25519.pub is there: the VMs get it by default, and nothing asks which key.
     _public_key("id_ed25519.pub", PUBLIC_KEY)
+    record.write(_home(), record.first(record.new_id()))
     wrong_key = b"tskey a b"
     plan: Plan = [
         (HOST_ASKED, [b"pve.lan; x\n"], False),
@@ -1778,7 +1779,7 @@ def test_an_answer_outside_its_kind_is_asked_once_more_saying_the_rule_and_a_sec
     assert wrong_key not in raw
     assert dict(overrides.read(_home(), None).fleet.settings) == {"github_username": "octocat", "vpn": "tailscale"}
     # With the host's address left, nothing of the host's is written, nor a vault with nothing to put in it.
-    assert sorted(_files()) == [".ssh/id_ed25519.pub", "fleet/settings.yml"], _files()
+    assert sorted(_files()) == [".ssh/id_ed25519.pub", "fleet/fleet.json", "fleet/settings.yml"], _files()
     _no_secret_said(raw, tmp_path, wrong_key.decode())
 
 
@@ -1801,13 +1802,16 @@ def test_a_menu_picked_with_the_arrow_keys_writes_what_a_typed_answer_would(fake
     _public_key("id_ed25519.pub", PUBLIC_KEY)
     settings = paths.fleet_dir(_home()) / overrides.SETTINGS
     by_menu: Plan = [(HOST_ASKED, [b"\n"], False), (GITHUB_ASKED, [b"\n"], False), (VPN_ASKED, [DOWN, ENTER], True)]
-    rc, raw = _asked(fake, [*by_menu, (KEY_ASKED, [b"\n"], False)])
+    rc, raw = _asked(fake, by_menu)
     assert rc == _due(raw.decode(errors="replace")), raw.decode(errors="replace")
+    # With no pool settled the key is not asked: kept, it would give the fleet an ID (review 299).
+    assert KEY_ASKED not in raw and record.read(_home()) is None
+    assert "Tailscale auth key" in _read(raw)
     picked = settings.read_bytes()
     settings.unlink()
     # Where the terminal cannot draw a menu, the same choice typed, by its name.
     typed: Plan = [(HOST_ASKED, [b"\n"], False), (GITHUB_ASKED, [b"\n"], False), (TYPED_ASKED, [b"tailscale\n"], False)]
-    rc, raw = _asked(fake, [*typed, (KEY_ASKED, [b"\n"], False)], term="dumb")
+    rc, raw = _asked(fake, typed, term="dumb")
     assert rc == _due(raw.decode(errors="replace")), raw.decode(errors="replace")
     assert choose.HINT.encode() not in raw
     assert settings.read_bytes() == picked and b"vpn: tailscale" in picked, picked
@@ -1817,6 +1821,7 @@ def test_the_vpn_is_a_menu_none_first_answered_by_its_letter_and_the_auth_key_af
     fake, tmp_path
 ) -> None:
     _public_key("id_ed25519.pub", PUBLIC_KEY)
+    record.write(_home(), record.first(record.new_id()))
     plan: Plan = [
         (HOST_ASKED, [b"\n"], False),
         (GITHUB_ASKED, [b"\n"], False),
@@ -1856,6 +1861,7 @@ def test_the_vpn_is_a_menu_none_first_answered_by_its_letter_and_the_auth_key_af
 def test_the_auth_key_is_asked_once_tailscale_is_chosen_and_not_where_it_has_nothing_to_do(fake, why) -> None:
     _public_key("id_ed25519.pub", PUBLIC_KEY)
     where = _home()
+    record.write(where, record.first(record.new_id()))
     words = ("--tailscale", "on") if why == "--tailscale on" else ()
     if why != "--tailscale on":
         digest = overrides.set(where, "vpn", "tailscale", None, overrides.MISSING)
@@ -3051,6 +3057,9 @@ def test_a_first_run_root_ssh_did_not_answer_leaves_the_take_over_to_the_next(fa
     person = _Person({engine_init.VPN.label: "tailscale"})
     _offered(fake, person, job, pve_host)
     assert "did not answer as asked" in person.said() and len(person.question(SECRET_LABEL)) == 1
+    # Its way on is followed below: a command that writes a new fleet's ID is never named (review 299).
+    assert re.search(r"run \S*aw init again once root SSH to it works", person.said()), person.said()
+    assert "--print-commands" not in person.said()
     # A key kept would need the vault, and so an ID: it is left for the next run too.
     assert len(person.question(engine_init.VPN.label)) == 1 and not person.question(KEY_LABEL)
     assert record.read(_home()) is None and not sealed.path(_home()).exists()
@@ -3059,6 +3068,19 @@ def test_a_first_run_root_ssh_did_not_answer_leaves_the_take_over_to_the_next(fa
     person = _Person({WHICH: engine_init.TAKE, SET_UP: engine_init.YES})
     _offered(fake, person, job, pve_host)
     assert len(person.question(WHICH)) == 1 and record.read(_home()).fleet == other
+
+
+def test_n_after_the_take_over_names_init_alone_which_then_takes_it_over(fake, pve_host, job) -> None:
+    with_port(fake.port)
+    other = record.new_id()
+    before = _another_fleet_s(pve_host, other)
+    person = _Person({WHICH: engine_init.TAKE, SET_UP: engine_init.NO})
+    _offered(fake, person, job, pve_host)
+    words = person.said() + person.question(SET_UP)[0]
+    assert words.count("aw init asks again") == 2 and "--print-commands" not in words, words
+    assert record.read(_home()) is None and (pve_host.bin / "pve-state.json").read_bytes() == before
+    _offered(fake, _Person({WHICH: engine_init.TAKE, SET_UP: engine_init.YES}), job, pve_host)
+    assert record.read(_home()).fleet == other
 
 
 def test_a_second_computer_joins_a_fleet_with_its_token_s_secret_given(fake, pve_host, job) -> None:
@@ -3287,15 +3309,18 @@ def test_the_rescue_reads_the_run_s_own_token_line_where_the_host_changed_while_
 
 
 @pytest.mark.parametrize("pool_set", [False, True], ids=["no pool set", "proxmox_pool set"])
-def test_a_take_over_is_never_offered_where_fleet_json_names_another_fleet(fake, pve_host, job, pool_set) -> None:
+def test_a_take_over_is_never_offered_where_fleet_json_names_another_fleet(
+    fake, pve_host, job, secret_file, pool_set
+) -> None:
     # Review 76, 2 (its probe P2): fleet.json names fleet B and the pool carries fleet A's mark: no take-over, which
     # would leave fleet.json B's against A's mark; another pool alone, or, with the pool set, nothing asked and the
-    # mark's rule said.
+    # mark's rule said. Its way on, deleting what names a fleet with nothing sealed here, is followed (review 299).
     with_port(fake.port)
     mine, theirs = record.new_id(), record.new_id()
     record.write(_home(), record.first(mine))
     if pool_set:
-        overrides.set(_home(), "proxmox_pool", ENGINE_POOL, "pve", overrides.read(_home(), "pve").host.digest)
+        # With no secret: an empty vault, and the pool set.
+        assert _init(fake, *_given(fake)).returncode == 0
     before = _another_fleet_s(pve_host, theirs)
     person, files = _Person({SET_UP: engine_init.YES}), _files()
     with pytest.raises(engine_init.Refused) as stopped:
@@ -3308,10 +3333,19 @@ def test_a_take_over_is_never_offered_where_fleet_json_names_another_fleet(fake,
         assert f"names another fleet, {theirs}, where this computer's folder is the fleet {mine}'s" in sentence
         assert "(proxmox_pool in fleet/hosts/pve/settings.yml)" in sentence
     else:
-        [which] = person.question(WHICH)
-        assert "take the fleet over" not in which and "use another pool" in which, which
+        [sentence] = person.question(WHICH)
+        assert "take the fleet over" not in sentence and "use another pool" in sentence, sentence
     assert (pve_host.bin / "pve-state.json").read_bytes() == before
     assert record.read(_home()).fleet == mine
+    files = [record.path(_home()), *([sealed.path(_home())] if pool_set else [])]
+    way = f"Deleting {' and '.join(str(each.relative_to(_home().root)) for each in files)} makes this computer forget"
+    mark_pool(fake.base, theirs)
+    refused = _init(fake, *_given(fake, secret=secret_file))
+    assert way in sentence and refused.returncode == 1 and way in refused.stderr, (sentence, refused)
+    for each in files:
+        each.unlink()
+    _offered(fake, _Person({WHICH: engine_init.TAKE, SET_UP: engine_init.YES}), job, pve_host)
+    assert record.read(_home()).fleet == theirs
 
 
 def test_a_pool_whose_mark_names_a_control_vm_is_refused_and_nothing_asked(fake, pve_host, job) -> None:
