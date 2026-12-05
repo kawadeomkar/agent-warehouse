@@ -669,49 +669,59 @@ def test_a_vm_goes_unsaved_only_where_its_sshd_was_tried_and_nothing_answered(
 
 MAC = "bc:24:11:00:00:05"
 CARD = {"hardware-address": MAC, "ip-addresses": [{"ip-address": VM.address, "ip-address-type": "ipv4"}]}
+NO_AGENT = Refused(500, "QEMU guest agent is not running", "x")
 
 
 @pytest.mark.parametrize(
     ("answers", "end"),
     [
-        ([Refused(500, "got timeout", "x"), [CARD]], "reached"),
-        ([Refused(500, "QEMU guest agent is not running", "x")], "unsaved"),
-        ([[]], "unsaved"),
-        ([Refused(500, "got timeout", "x")], "kept"),
-        ([TimedOut("no answer in 15 s")], "kept"),
-        ([Refused(500, "QEMU guest agent is not running", "x"), "off"], "kept"),
-        ([], "kept"),
+        ([Refused(500, "got timeout", "x"), [CARD], VM.address], "reached"),
+        ([NO_AGENT], "unsaved"),
+        ([[]], "gave no address"),
+        ([[], NO_AGENT], "gave no address"),
+        ([[CARD], "", NO_AGENT], "gave no address"),
+        ([[CARD], fleet.Shared("x", VM.address)], "another VM reports its address"),
+        ([Refused(500, "got timeout", "x")], "got timeout"),
+        ([TimedOut("no answer in 15 s")], "no answer in 15 s"),
+        ([NO_AGENT, "off"], "no QEMU guest agent configured"),
+        ([], "another VM reports its address"),
     ],
-    ids=["once", "silent", "none given", "refused", "timed out", "turned off", "shared"],
+    ids="once,silent,none,none then silent,given once,met shared,refused,timed out,turned off,shared".split(","),
 )
-def test_a_vm_with_no_address_goes_unsaved_only_where_its_agent_gave_none(monkeypatch, answers, end):
-    """Review 297's findings 1 and 2: never for one failed call, nor for what another VM's agent says. The address is
-    asked for again, and what Proxmox answers for any other reason says nothing of the VM."""
+def test_a_vm_with_no_address_goes_unsaved_only_where_its_agent_is_silent(monkeypatch, answers, end):
+    """Reviews 297 and 299: never for one failed call, nor for what another VM's agent says. The address is asked for
+    again; an agent that answered once is a VM that is up, and what Proxmox answers for any other reason says nothing of
+    the VM."""
     off = "off" in answers
     left = [answer for answer in answers if answer != "off"]
 
-    def asked(node, vmid, deadline):
+    def asked(*_):
         answer = left.pop(0)
         if isinstance(answer, Exception):
             raise answer
         return answer
 
-    config = SimpleNamespace(agent=not off, vmid=ALPHA, values={"agent": "0"})
-    client = SimpleNamespace(agent_interfaces=asked, agent_call_most=1.0, config=lambda *_: config)
-    monkeypatch.setattr(fleet, "address", lambda host, target: VM.address)
-    monkeypatch.setattr(destroy, "ASKED", 5.0 if end == "reached" else 0.0)
+    def config(*_):
+        if off:
+            left.clear()
+        return SimpleNamespace(agent=not off, vmid=ALPHA, values={"agent": "0"})
+
+    client = SimpleNamespace(agent_interfaces=asked, agent_call_most=1.0, config=config)
+    monkeypatch.setattr(fleet, "address", asked)
+    monkeypatch.setattr(time, "monotonic", lambda: 0.0 if left else destroy.ASKED)
     monkeypatch.setattr(destroy, "PAUSE", 0.0)
     shared = "" if answers else VM.address
     owned = SimpleNamespace(node="pve", vmid=ALPHA)
     target = SimpleNamespace(owned=owned, mac=MAC, shared=shared)
     ctx = SimpleNamespace(cancelled=asyncio.Event())
     address = destroy._address(ctx, SimpleNamespace(client=client), target, False, "x")  # type: ignore[arg-type]
-    if end == "kept":
+    if end in ("reached", "unsaved"):
+        assert asyncio.run(address) == (VM.address if end == "reached" else "")
+    else:
         with pytest.raises(destroy.Kept) as found:
             asyncio.run(address)
-        assert found.value.unreached and (off or not left)
-    else:
-        assert (asyncio.run(address), left) == (VM.address if end == "reached" else "", [])
+        assert found.value.unreached and end in found.value.sentence, found.value.sentence
+    assert not left
 
 
 def test_a_vm_whose_address_another_s_agent_reports_too_is_kept(fake, stand, job, heard, tmp_path):
