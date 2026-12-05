@@ -268,6 +268,7 @@ FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, 
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
 FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
 DETACHED_RUN_REFUSED = "the run --detach starts is given it by the program itself: nobody types it"
+EMIT_REFUSED = "a host's read, which status of several hosts starts, is given it by the program itself: nobody types it"
 
 # Given by the server.
 JSON = fixed(True)
@@ -325,6 +326,8 @@ BEFORE: tuple[Option, ...] = (
     ),
     # The run a detached start began, in a session of its own (lib/claude_vm/runs/detached.py): hidden from help.
     _flag("detached-run", None, refused(DETACHED_RUN_REFUSED)),
+    # §16.3
+    _flag("emit", None, refused(EMIT_REFUSED)),
 )
 
 # ---------------------------------------------------------------- the verbs ----
