@@ -4,14 +4,14 @@ helper's verb present, lib/claude_vm/guest/helper/present.py (card F28; docs/arc
 All in this process, nothing started. The digest's inputs one by one: a setting layer 1 reads, the machine's name, the
 VMs' password keyed by the host's token only where sudo asks for it, and the code's version move it; a setting no
 variable is made from, and the play's own wait, do not; the version is every file of the play's roles, the play, its
-task file and the engine's plugins, and nothing beside (a role's molecule folder, bytecode); every file the layer-1
-ratchet's walk finds the play reaching is among them. The table: every task file the play runs has its row, and one
-without a row, a row's options it cannot read, or passwordless sudo off leaves the run to the child. Each state the
-verb reads, and its absence: a path's kind, mode, owner, target and digest, a glob matching nothing; a package dpkg does
-not hold installed; the units where systemd runs the machine, none where it does not; npm's packages missing or at
-another version; the account; apt's lists past their age, its upgrades, a download left; cloud-init not done; every
-program it starts one of its ALLOWED reads, through the probe's run and upgrades alone; and each file it carries is
-Python 3.10, run there. The decision: each reason the child runs, and none.
+task file, the engine's plugins, the modules they import and ansible-core's version, and nothing beside (a molecule
+folder, bytecode, a dot file); every file the layer-1 ratchet's walk finds the play reaching is among them. The table:
+every task file the play runs has its row, and one without a row, a row's options it cannot read, or passwordless sudo
+off leaves the run to the child. Each state the verb reads, and its absence: a path's kind, mode, owner, target and
+digest, a glob matching nothing; a package dpkg does not hold installed; the units where systemd runs the machine, none
+where it does not; npm's packages missing or at another version; the account; apt's lists past their age, its upgrades,
+a download left; cloud-init not done; every program it starts one of its ALLOWED reads, through the probe's run alone;
+and each file it carries is Python 3.10, run there. The decision: each reason the child runs, and none.
 """
 
 from __future__ import annotations
@@ -146,6 +146,7 @@ def test_the_version_is_every_file_layer_1_runs_and_nothing_beside(tmp_path, mon
     (tmp_path / "roles" / "common" / "molecule" / "default" / "beside.yml").write_text("---\n")
     (tmp_path / "roles" / "common" / "tasks" / "__pycache__").mkdir()
     (tmp_path / "roles" / "common" / "tasks" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    (tmp_path / "roles" / "common" / "tasks" / ".DS_Store").write_bytes(b"\0")
     assert version(tmp_path) == desired.version()
     # Review 303's H2: a checkout under a folder of those names is read whole.
     for above in ("molecule", "__pycache__"):
@@ -225,14 +226,21 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     assert sudo == desired.Ask(child="common_user_passwordless_sudo is false")
 
 
+def _read_against(path: str, row: desired.Read) -> str:
+    digest = hashlib.sha256()
+    for each in (path, *row.held):
+        digest.update((REPO / each).read_bytes())
+    return digest.hexdigest()
+
+
 def test_each_row_was_read_against_its_task_file_as_it_is() -> None:
-    # Review 303's M1: a task file changed is read again, its row with it, before its hash moves.
+    # Reviews 303 and 305's M1: a task file, or a vars file a row copies a path of, changed is read again, its row
+    # with it, before its hash moves.
+    assert desired.TABLE["roles/common/tasks/names.yml"].held == ("roles/common/vars/main.yml",)
     moved = {
-        path: hashlib.sha256((REPO / path).read_bytes()).hexdigest()
-        for path, row in desired.TABLE.items()
-        if hashlib.sha256((REPO / path).read_bytes()).hexdigest() != row.sha256
+        path: _read_against(path, row) for path, row in desired.TABLE.items() if _read_against(path, row) != row.sha256
     }
-    assert moved == {}, "read each row again against its task file, then set its sha256"
+    assert moved == {}, "read each row again against its task file and held vars, then set its sha256"
 
 
 # ---------------------------------------------------------------- what present reads ----

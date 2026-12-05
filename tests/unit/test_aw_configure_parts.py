@@ -37,7 +37,7 @@ from test_tailscale import KEYS, NODE
 from claude_vm.engine import aliases, configure, fleet
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed
-from claude_vm.guest import system
+from claude_vm.guest import desired, system
 from claude_vm.guest.layer2 import step, tailscale
 from claude_vm.hosts.model import Request
 from claude_vm.runs import job as jobs
@@ -287,6 +287,28 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     # The run's line, its digests cleared before layer 1 runs (nothing was read of it), recorded after, the line
     # cleared.
     assert changed == [] and len(made.writes(sent)) == 4 and made.record(vmid).job == ""
+
+
+@pytest.mark.parametrize("vpn", ["tailscale", "none"])
+def test_a_whole_configure_records_the_vm_as_its_last_layer_1_child_left_it_before_the_join(
+    made, job, parts, monkeypatch, vpn
+) -> None:
+    # Review 305's H1: present is read after the run's last layer-1 child, Tailscale's package where vpn is tailscale,
+    # and before its join; a read that follows the machine sees every part that child touched and no join yet.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    _logged_in(machine)
+    touched = [part for part in system.PARTS if vpn == "tailscale" or part != "tailscale"]
+
+    async def read(job, target, user, ask, *, due, **given):
+        now = [part for part in system.PARTS if (machine.home / TOUCHED.format(part=part)).exists()]
+        return desired.Found({"common": {"touched": now, "joined": any(each.seen for each in parts.joins)}}, ())
+
+    monkeypatch.setattr(desired, "ask", lambda document, wait: desired.Ask(parts={"common": {}}))
+    monkeypatch.setattr(desired, "read", read)
+    done, _ = _configured(job, machine, configure.Plan.read(), vpn=vpn)
+    assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", "")
+    assert made.record(vmid).present == desired.seen({"common": {"touched": touched, "joined": False}})
 
 
 @pytest.mark.parametrize("where", ["package", "join"])
