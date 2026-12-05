@@ -57,8 +57,8 @@ MOVED = "a state layer 1 keeps changed since it last converged"
 class Read:
     """One row: the globs read (paths), those that must match (needs), the packages and units, whether the account and
     the hostname, npm's packages by an option; what makes it due (dues, lists' most age); read only where its option
-    (when) is true; the option's value (child) under which only the child does it; and the sha256 of its task file
-    as the row was last read against it."""
+    (when) is true; the option's value (child) under which only the child does it; and the sha256 of its task file,
+    then of the vars files a literal path of it copies (held), as the row was last read against them."""
 
     paths: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
@@ -71,6 +71,7 @@ class Read:
     when: str = ""
     child: tuple[str, object] | None = None
     sha256: str = ""
+    held: tuple[str, ...] = ()
 
 
 TABLE: Mapping[str, Read] = MappingProxyType(
@@ -87,12 +88,13 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             account=True,
         ),
         "roles/common/tasks/names.yml": Read(
-            sha256="545f2b43fcee80b039afcbf20d4b12f7f58d5c76e443ebd90eb275ef64bea09e",
+            sha256="5ed8bbbb2587e77f1485ca29f7df165359b27062f32c8ed51f5fda16936ca368",
             paths=("/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "/etc/cloud/cloud.cfg.d/*", *SSHD),
+            held=("roles/common/vars/main.yml",),
         ),
         "roles/common/tasks/apt.yml": Read(
             sha256="eb92de0201cd7b3c56927d9be81d7cd8149683033619c9641fd29a9dfcbac6d3",
-            paths=("/etc/apt/apt.conf.d/90agent-warehouse-downloads",),
+            paths=("{common_apt_downloads}",),
             packages=("{common_packages}", "{common_extra_packages}"),
             dues=("lists", "upgrades", "downloads"),
             lists="common_apt_cache_valid_time",
@@ -130,7 +132,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
         ),
         "roles/common/tasks/services.yml": Read(
             sha256="8f31303c28818a42c3ad4f1db6902f93ccc4c782c8304474bd6fab14704857b1",
-            paths=("/dev/virtio-ports/org.qemu.guest_agent.0",),
+            paths=("{common_guest_agent_port}",),
             units=("{common_enabled_services}",),
         ),
         "roles/common/tasks/masked_units.yml": Read(
@@ -189,10 +191,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
         "roles/tailscale/tasks/ownership.yml": Read(
             sha256="06f51a75df35a969c97c3693cbf0ab0f5d5a1a75b072c26212625f8317c6451d",
             paths=(
-                "/usr/sbin/tailscaled",
-                "/usr/local/sbin/tailscaled",
-                "/usr/local/bin/tailscaled",
-                "/snap/bin/tailscale",
+                "{tailscale_foreign_paths}",
                 "{tailscale_marker_dir}/tailscale-installed",
                 "{tailscale_marker_dir}/tailscale-joined",
             ),
@@ -280,12 +279,16 @@ def choices(name: str, settings: Mapping[str, Value], *, password: Secret | None
     return Choices(name, keyed(password, key) if off else "")
 
 
+def _skipped(parts: tuple[str, ...]) -> bool:
+    return bool(SKIPPED_FOLDERS & set(parts)) or parts[-1].startswith(".")
+
+
 def _files(repo: Path) -> list[Path]:
     found: list[Path] = []
     for where in (*(f"roles/{part}" for part in system.PARTS), *CODE):
         top = repo / where
         walked = top.rglob("*") if top.is_dir() else [top]
-        found += [path for path in walked if path.is_file() and not SKIPPED_FOLDERS & set(path.relative_to(repo).parts)]
+        found += [path for path in walked if path.is_file() and not _skipped(path.relative_to(repo).parts)]
     return sorted(found)
 
 
