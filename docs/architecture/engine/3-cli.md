@@ -447,8 +447,8 @@ A Ctrl-C ends every child and what it started, and exits 3, and so does the firs
 the first child starts and once every child has ended too, with no traceback; one the run was started with ignored stays
 ignored. A SIGQUIT is never left to its default, which would leave the reads running: it goes on as the first of SIGTERM
 and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a child's start. The screen is finished before
-the run says it was interrupted, a signal while it is made or in the merge too, so that its erase at exit leaves the
-line. A child given no key on its standard input is refused: it never opens the vault itself.
+the run says it was interrupted, a signal while it is made, in the merge or as the reads are ended too, so that its
+erase at exit leaves the line. A child given no key on its standard input is refused: it never opens the vault itself.
 
 The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw

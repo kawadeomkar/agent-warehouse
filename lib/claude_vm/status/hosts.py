@@ -386,16 +386,22 @@ def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, progra
         _ran(opts, children, made[0], asks, start)
         return _merged(opts, children, problems, made[0])
     except Exception:
-        proc._held_off(functools.partial(_ended, children))
-        if made:
-            made[0].out.finish()
+        _ended_and_finished(children, made)
         raise
     except KeyboardInterrupt:
-        proc._held_off(functools.partial(_ended, children))
-        if made:
-            made[0].out.finish()
+        _ended_and_finished(children, made)
         print(f"{program} status: interrupted", file=sys.stderr)
         return 3
+
+
+def _ended_and_finished(children: list[Child], made: list[HostsScreen]) -> None:
+    """Every read ended, the interrupts held off, and the screen finished whatever comes after the hold: a second
+    interrupt raised as it ends finds the region finished before the run says so."""
+    try:
+        proc._held_off(functools.partial(_ended, children))
+    finally:
+        if made:
+            made[0].out.finish()
 
 
 def _made(made: list[HostsScreen], make: Callable[[], HostsScreen]) -> None:
