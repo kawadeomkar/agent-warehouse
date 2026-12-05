@@ -31,10 +31,13 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
+import hashlib
 import json
 import os
 import pwd
 import shutil
+import struct
 import subprocess
 import sys
 import types
@@ -743,6 +746,43 @@ def test_the_bundle_s_run_starts_only_allowed_reads_and_opens_every_file_to_read
     assert writes == []
     others = [(event, args) for event, args in events if event not in ("open", "subprocess.Popen")]
     assert [one for one in others if one[0] != "os.posix_spawn" or not _a_read(list(one[1][1]))] == []
+
+
+def _ed25519(fill: int) -> str:
+    """An ed25519 public key line of the test's own, `<type> <base64>`: the type's name and 32 bytes of fill."""
+    blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes([fill]) * 32
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+
+
+def _fingerprint(line: str) -> str:
+    return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(line.split()[1])).digest()).decode().rstrip("=")
+
+
+LISTED, ADDED, BY_HAND = _ed25519(1), _ed25519(2), _ed25519(3)
+
+
+@pytest.mark.parametrize(
+    ("held", "listed", "missing"),
+    [
+        (f"{LISTED} dev@mac\n", [LISTED], []),
+        (f"{LISTED} dev@mac\n", [LISTED, ADDED], [ADDED]),
+        (f"{LISTED} dev@mac\n{ADDED} dev@laptop\n", [LISTED], []),
+        (f"{LISTED} renamed@elsewhere\n", [LISTED], []),
+        (f"{LISTED} dev@mac\n{BY_HAND} by-hand\n", [LISTED, ADDED], [ADDED]),
+        (f'no-pty,command="echo a b" {LISTED} dev@mac\n# {ADDED}\n', [LISTED, ADDED], [ADDED]),
+        (None, [LISTED, ADDED], [LISTED, ADDED]),
+        ("", [], []),
+    ],
+    ids=["same", "key-added", "key-taken-off", "comment-changed", "added-by-hand", "options", "no-file", "none-listed"],
+)
+def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base64(tmp_path, held, listed, missing):
+    """Card G50: aw status's read of the VM user's authorized_keys, against vm_ssh_public_keys as status_inputs sends
+    them (`<type> <base64>`): a line commented out holds no key."""
+    if held is not None:
+        (tmp_path / ".ssh").mkdir()
+        (tmp_path / ".ssh" / "authorized_keys").write_text(held)
+    found = _carried_probe().authorized({"listed": listed}, str(tmp_path))
+    assert found == {"missing": [_fingerprint(one) for one in missing]}
 
 
 def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:
