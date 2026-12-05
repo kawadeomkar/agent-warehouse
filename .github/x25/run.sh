@@ -35,8 +35,13 @@ else
   ME=$(id -un) MEUID=$(id -u) MEGID=$(id -g) MEHOME=$HOME CALLER_PATH=$PATH
   RD=/var/tmp/x25-root MHOME=/Users/$MUSER LANG25=en_US.UTF-8 SHELL25=/bin/zsh XDG25=
   TMP25=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}
+  # The machine's Python: one of the versions the lane's machines and the job ran (3.12 to 3.14), which the sessions
+  # read held on, before Homebrew's newest, on which run 47496899528's read raised TypeError on this macOS.
   MPY=/usr/bin/python3
   [ -x /opt/homebrew/bin/python3 ] && MPY=/opt/homebrew/bin/python3
+  for v in 3.14 3.13 3.12; do
+    [ -x "/opt/homebrew/bin/python$v" ] && { MPY=/opt/homebrew/bin/python$v; break; }
+  done
   as_user() { "$@"; }
   as_root() { sudo -n /bin/bash "$HERE/root.sh" "$CONF" "$@"; }
   uid_taken() { dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$1"; }
