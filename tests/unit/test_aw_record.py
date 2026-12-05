@@ -75,6 +75,7 @@ WHOLE = Record(
     built="2026-11-28T12:00:00Z",
     joined=("tailscale",),
     converged="0" * 64,
+    present="f" * 64,
     made_by_agent=True,
     job="3f9a0c1e7b2d4a58 from laptop (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-23T10:00:00Z",
 )

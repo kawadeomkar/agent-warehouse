@@ -658,8 +658,23 @@ def load(
             **_pool(fleet, name, host_named, values, known_hosts, client),
             "fleet": ours,
             "vault_keys": vault_keys,
+            "desired": _desired(values, tokens.get(name), password),
         },
     }
+
+
+def _desired(
+    values: Mapping[str, overrides.Value], key: Secret | None, password: Secret | None
+) -> Callable[[str], str]:
+    """The digest a VM of the host, by its name, converges to now (guest/desired.py's, as configure makes it)."""
+
+    def wanted(machine: str) -> str:
+        from claude_vm.guest import desired
+
+        chosen = desired.choices(machine, values, password=password, key=key)
+        return desired.digest(values, chosen, desired.version())
+
+    return wanted
 
 
 def _pool(

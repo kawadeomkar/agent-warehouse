@@ -348,6 +348,23 @@ def test_every_request_is_a_get_and_nothing_of_the_fleet_s_folder_is_written(mad
     assert [vm["unapplied"] for vm in report["vms"]] == [status_pool.NOT_KNOWN] * len(LISTED)
 
 
+def test_an_unapplied_change_is_said_where_the_record_s_digest_is_not_the_one_the_settings_make_now() -> None:
+    pool = status_pool.Pool.__new__(status_pool.Pool)
+    pool.said, pool.host_flag, pool.desired = [], "", lambda name: "a" * 64
+    assert pool._unapplied("delta", "a" * 64) == "no" and pool._unapplied("delta", "") == status_pool.NOT_KNOWN
+    assert pool.said == []
+    assert pool._unapplied("delta", "b" * 64) == "yes"
+    [item] = pool.said
+    assert (item["level"], item["vm"]) == ("todo", "delta") and "since delta last converged" in item["text"]
+    assert shlex.split(item["command"]) == ["aw", "deploy", "delta", "--only", "configure"]
+
+    def refused(name: str) -> str:
+        raise ValueError("the settings hold no value of vm_user")
+
+    for pool.desired in (None, refused):
+        assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and len(pool.said) == 1
+
+
 def test_every_line_names_aw_and_parses_back_through_the_one_check(made, home, tmp_path) -> None:
     # Each line the model and the drawing name, printed whole for one host and for a host of several, read back by the
     # one check as the words it was printed from (the code form's placeholders aside, which name no value).

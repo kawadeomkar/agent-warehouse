@@ -65,8 +65,8 @@ class Record:
     repositories (None where it follows the fleet's setting, () where its list names none), the size it was created with
     (cores, memory, disk, each where the run gave one), a template's build, the digest of the image it was made from, a
     template's image's URL and the packages put into it, a golden's or a build VM's key and when it was built, the VPNs
-    a login of which was seen on it (joined), the digest it last converged to, whether an agent's run made it, and the
-    run on it now (job). A text left "" is not written, nor a build left None or a list left ()."""
+    a login of which was seen on it (joined), the digests it last converged to and of what was read then (present), an
+    agent's run's mark, and the run on it now (job). A text left "", a build left None and a list () go unwritten."""
 
     kind: str
     uuid: str = ""
@@ -86,6 +86,7 @@ class Record:
     built: str = ""
     joined: tuple[str, ...] = ()
     converged: str = ""
+    present: str = ""
     made_by_agent: bool = False
     job: str = ""
 
@@ -139,6 +140,7 @@ class Record:
             "built": self.built or None,
             "joined": self.joined or None,
             "converged": self.converged or None,
+            "present": self.present or None,
             "made_by_agent": block.YES if self.made_by_agent else None,
             "job": self.job or None,
         }
@@ -171,6 +173,7 @@ class Record:
             built=str(fields.get("built", "")),
             joined=_names(fields.get("joined")) or (),
             converged=str(fields.get("converged", "")),
+            present=str(fields.get("present", "")),
             made_by_agent=fields.get("made_by_agent") == block.YES,
             job=str(fields.get("job", "")),
         )
