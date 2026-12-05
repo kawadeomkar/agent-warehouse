@@ -397,7 +397,7 @@ def released(tmp_path_factory, fake_github, fake_tailscale):
 
 def _said(report: dict) -> dict:
     lines = {}
-    for name, _host, result in _results(report):
+    for name, _, result in _results(report):
         if name.endswith(REPORT):
             for item in result.get("results", []):
                 vm = item.get("claude_release_name")

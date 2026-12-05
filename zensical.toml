@@ -84,10 +84,25 @@ nav = [
     { "13. Toolchain" = "architecture/toolchain.md" },
     { "14. File map" = "architecture/file-map.md" },
     { "15. Design decisions" = "architecture/decisions.md" },
+    { "16. The engine that replaces the playbooks" = [
+      "architecture/engine.md",
+      { "16.1 The rule between the two engines" = "architecture/engine/1-the-two-engines.md" },
+      { "16.2 schema/" = "architecture/engine/2-schema.md" },
+      { "16.3 cli/" = "architecture/engine/3-cli.md" },
+      { "16.4 engine/" = "architecture/engine/4-engine.md" },
+      { "16.5 pve/" = "architecture/engine/5-pve.md" },
+      { "16.6 ssh/" = "architecture/engine/6-ssh.md" },
+      { "16.7 vendors/" = "architecture/engine/7-vendors.md" },
+      { "16.8 runs/" = "architecture/engine/8-runs.md" },
+      { "16.9 fleet/" = "architecture/engine/9-fleet.md" },
+      { "16.10 guest/" = "architecture/engine/10-guest.md" },
+      { "16.11 control/" = "architecture/engine/11-control.md" },
+    ] },
   ] },
   { "Development" = [
     { "Testing" = "development/testing.md" },
     { "This wiki" = "development/docs.md" },
+    { "Comments" = "development/comments.md" },
   ] },
 ]
 

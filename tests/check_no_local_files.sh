@@ -40,9 +40,17 @@ patterns=(
   # address, its settings and its vault, and hosts/current. Whatever a folder
   # holds, and the folder of that name only at the top, where just looks for it.
   '^hosts/'
+  # The new engine's home in a checkout (lib/claude_vm/fleet/paths.py): the
+  # fleet's hosts, settings and encrypted secrets, the key that opens them, the
+  # computer's own settings and the state of its runs, which name every machine
+  # by address. At any depth, as .gitignore has it.
+  '(^|/)\.aw/'
   # The certificate just init trusts the Proxmox API's by, beside each host's
   # hosts.yml: it names the host and its address.
   '(^|/)proxmox-trust\.pem$'
+  # The extract of Proxmox's API schema tests/unit/pve_schema.py makes: Proxmox's
+  # own, never committed (§11.4).
+  '^tests/unit/pve_schema\.json$'
   # Credentials.
   '(^|/)\.vault_pass'
   '(^|/)\.env'
@@ -65,6 +73,10 @@ patterns=(
   '(^|/)\.cache/init/'
   # A build VM's host key, by its address, while a golden template is built.
   '(^|/)\.cache/golden/'
+  # Claude Code's files of one person's: the local settings, which hold the rules a person approved, and a
+  # session's worktrees, each a checkout of its own. The project's .claude/settings.json is committed.
+  '(^|/)\.claude/settings\.local\.json$'
+  '(^|/)\.claude/worktrees/'
   # Working documents beside the wiki: a plan, a review or a smoke runbook
   # names the Proxmox host and the VMs. The wiki itself is exempted below.
   '^docs/'

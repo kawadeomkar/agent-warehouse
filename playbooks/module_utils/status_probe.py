@@ -22,6 +22,8 @@ left, {"early": <the reads, upgrades_pending set>}, and last the whole of them.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -44,6 +46,8 @@ SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/sna
 # One entry of the system read's editors, with what each field holds unless given: the core's ProcessMatch
 # (lib/claude_vm/editors/model.py), field for field, since this runs where the core cannot be imported.
 EDITOR = {"argv0_contains": "", "argv0_name_prefix": "", "argv1": "", "argv_has": ()}
+# Claude Code's package where npm installs one, as the path its bin resolves to holds it.
+NPM_PACKAGE = "/node_modules/@anthropic-ai/claude-code/"
 # systemd's properties of Remote Control's two units that the report reads.
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 # Every program this runs, the whole of its arguments but what names one thing to read: reads, every one. Git's are
@@ -56,6 +60,7 @@ ALLOWED = (
     ("dpkg-query", "--show", "--showformat=${db:Status-Status}", "tailscale"),
     ("tailscale", "status", "--json"),
     ("tailscale", "debug", "prefs"),
+    ("cloud-init", "status", "--format", "json"),
 )
 
 
@@ -113,7 +118,7 @@ def _at_once(reads, limit):
     def work(read, box):
         try:
             box["value"] = read()
-        except Exception as error:  # noqa: BLE001 - any failure is the read's own, said by name
+        except Exception as error:  # any failure is the read's own, said by name
             box["value"] = {"failed": True, "msg": str(error) or type(error).__name__}
 
     threads = []
@@ -267,7 +272,7 @@ def run_all(reads, timeout):
         def work(read=read, box=box):
             try:
                 box["value"] = read()
-            except Exception as error:  # noqa: BLE001 - any failure is the read's own, said by name
+            except Exception as error:  # any failure is the read's own, said by name
                 box["error"] = str(error) or type(error).__name__
 
         thread = threading.Thread(target=work, daemon=True)
@@ -330,16 +335,34 @@ def _unit(name):
     return {key: value for key, _, value in lines if key in UNIT_KEYS and value}
 
 
+def npm_claude():
+    """The version of the npm package a claude on the PATH is the bin of, None where none is: by its files, npm
+    never run."""
+    for folder in os.get_exec_path():
+        root, package, _ = os.path.realpath(os.path.join(folder, "claude")).partition(NPM_PACKAGE)
+        if package:
+            try:
+                return str(json.loads(_file(f"{root}{package}package.json") or "").get("version") or "")
+            except (AttributeError, ValueError):
+                return ""
+    return None
+
+
 def claude(asked, home):
-    """What Claude Code is on this VM: where the installer's link points, read and never followed into, whether a login
-    is stored, and Remote Control's two units."""
+    """What Claude Code is on this VM: where the installer's link points, read and never followed into, or, asked for
+    npm's, the version of its package; whether a login is stored, and Remote Control's two units."""
     binary = os.path.join(home, ".local/bin/claude")
-    try:
-        target = os.readlink(binary)
-    except OSError:
-        target = ""
+    if asked.get("npm"):
+        version = npm_claude()
+        installed, target = version is not None, version or ""
+    else:
+        installed = _exists(binary)
+        try:
+            target = os.readlink(binary)
+        except OSError:
+            target = ""
     return {
-        "installed": _exists(binary),
+        "installed": installed,
         "target": target,
         "login": _exists(os.path.join(home, ".claude/.credentials.json")),
         "service": _unit(f"{asked['unit']}.service"),
@@ -388,6 +411,121 @@ def work(asked, home):
     }
 
 
+def cloud_init():
+    """cloud-init's own word on its last run, as JSON: read once, never waited on. Only the new engine's configure asks
+    it, after its play waited for cloud-init."""
+    return run(["cloud-init", "status", "--format", "json"])
+
+
+# The key types OpenSSH files, as lib/claude_vm/checks.py's KNOWN_KEY_TYPES lists them: this runs where it cannot be
+# imported.
+KEY_TYPES = frozenset(
+    (
+        "ssh-ed25519",
+        "ssh-rsa",
+        "ecdsa-sha2-nistp256",
+        "ecdsa-sha2-nistp384",
+        "ecdsa-sha2-nistp521",
+        "sk-ssh-ed25519@openssh.com",
+        "sk-ecdsa-sha2-nistp256@openssh.com",
+    )
+)
+
+
+def _split_outside_quotes(text, marks):
+    """text cut at each character of marks outside double quotes, a quote escaped by a backslash kept, as sshd reads an
+    authorized_keys line's options."""
+    parts, start, quoted, at = [], 0, False, 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quoted and text[at + 1 : at + 2] == '"':
+            at += 2
+            continue
+        if char == '"':
+            quoted = not quoted
+        elif char in marks and not quoted:
+            parts.append(text[start:at])
+            start = at + 1
+        at += 1
+    parts.append(text[start:])
+    return parts
+
+
+# The options sshd reads on an authorized_keys line, as OpenSSH's auth-options.c lists them: the flags (all but
+# restrict and cert-authority also with no- before them), and the options that take a value. sshd refuses a line with
+# any other, and principals on a key that is no certificate authority's.
+NEGATED = (
+    "port-forwarding",
+    "agent-forwarding",
+    "x11-forwarding",
+    "touch-required",
+    "verify-required",
+    "pty",
+    "user-rc",
+)
+OPTIONS = frozenset(("restrict", "cert-authority", *NEGATED, *(f"no-{flag}" for flag in NEGATED)))
+VALUED = frozenset(("command", "from", "expiry-time", "environment", "permitopen", "permitlisten", "tunnel"))
+
+
+def _expired(spec):
+    """Whether an expiry-time option's time, YYYYMMDD[HHMM[SS]] in local time or UTC with a Z, has passed; one sshd
+    cannot read counts as passed, since sshd refuses the line."""
+    utc = spec.endswith(("Z", "z"))
+    digits = spec[:-1] if utc else spec
+    if not (digits.isascii() and digits.isdigit()) or len(digits) not in (8, 12, 14):
+        return True
+    now = time.strftime("%Y%m%d%H%M%S", time.gmtime() if utc else time.localtime())
+    return now >= digits.ljust(14, "0")
+
+
+def _key_of(line):
+    """The key, (type, base64), that sshd lets in by an authorized_keys line, or None: a blank line, a comment, a line
+    of no key, a certificate authority's, one with principals or an option sshd does not read, or one whose
+    expiry-time has passed."""
+    text = line.strip()
+    if not text or text.startswith("#"):
+        return None
+    options, rest = "", text.split()
+    if rest[0] not in KEY_TYPES:
+        options = _split_outside_quotes(text, " \t")[0]
+        rest = text[len(options) :].split()
+    if len(rest) < 2 or rest[0] not in KEY_TYPES:
+        return None
+    for option in _split_outside_quotes(options, ",") if options else ():
+        name, valued, value = option.partition("=")
+        name = name.strip().lower()
+        if name in ("cert-authority", "principals") or (name not in VALUED if valued else name not in OPTIONS):
+            return None
+        if name == "expiry-time" and _expired(value.strip().strip('"')):
+            return None
+    return rest[0], rest[1]
+
+
+def authorized(asked, home):
+    """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
+    reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
+    none. Only aw status asks it."""
+    try:
+        with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
+            text = handle.read(1 << 20).decode("utf-8", "replace")
+    except FileNotFoundError:
+        text = ""
+    # sshd's getline ends a line at a newline alone, never at the other breaks splitlines takes.
+    held = {key for key in (_key_of(line) for line in text.split("\n")) if key is not None}
+    missing = []
+    for key in asked.get("listed") or ():
+        words = str(key).split()
+        if len(words) < 2 or (words[0], words[1]) in held:
+            continue
+        try:
+            blob = base64.b64decode(words[1], validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+        missing.append(f"SHA256:{digest}")
+    return {"missing": missing}
+
+
 def user_reads(asked, home, early=None):
     """The user's reads, each at once. Apt's simulation goes beside the rest: skipped where the package state's key is
     the one its answer is known for, and ``early`` told everything else as soon as only it is left."""
@@ -405,6 +543,10 @@ def user_reads(asked, home, early=None):
         reads["github"] = lambda: github(asked["github"], home, env)
     if "work" in asked:
         reads["work"] = lambda: work(asked["work"], home)
+    if "cloud_init" in asked:
+        reads["cloud_init"] = cloud_init
+    if "keys" in asked:
+        reads["keys"] = lambda: authorized(asked["keys"], home)
     box, simulation, key, known = {}, None, "", False
     if apart:
         key = apt_key()
@@ -418,7 +560,7 @@ def user_reads(asked, home, early=None):
             def simulate():
                 try:
                     box["value"] = upgrades(limit)
-                except Exception as error:  # noqa: BLE001 - said as the read's own, as run_all does
+                except Exception as error:  # said as the read's own, as run_all does
                     box["error"] = str(error) or type(error).__name__
 
             simulation = threading.Thread(target=simulate, daemon=True)
@@ -496,7 +638,7 @@ def _as_the_user(entry, write_end, asked):
         except OSError:
             pass
         _line(out, user_reads(asked, entry.pw_dir, early=lambda part: _line(out, {"early": part})))
-    except Exception as error:  # noqa: BLE001 - said as every user read's failure
+    except Exception as error:  # said as every user read's failure
         _line(out, {"failed": True, "msg": str(error) or type(error).__name__})
     out.close()
 

@@ -15,9 +15,13 @@ import hashlib
 import hmac
 import re
 import secrets
+from typing import TYPE_CHECKING
 
 from claude_vm.status.model import work_said
 from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    from claude_vm.mcp.recipes import Json
 
 # A code the person can read and type: no 0/O or 1/I/L.
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -31,7 +35,7 @@ def code(*asked: str) -> str:
     return "".join(ALPHABET[b % len(ALPHABET)] for b in digest[:4])
 
 
-def destroy_message(names: list[str], report: dict, typed: str, host: str = "") -> str:
+def destroy_message(names: list[str], report: Json, typed: str, host: str = "") -> str:
     """The deletion's dialog: what goes and what to type - first, since Claude Code shows a dialog's first lines and
     folds the rest - then a line per VM from just status's report, each value a VM supplied made one line, and what of
     its work exists nowhere else. With more than one host, the host it goes from."""
@@ -156,6 +160,7 @@ REFUSED = frozenset(
         "github_auth_method",
         "github_login_scopes",
         "github_projects_clone_protocol",
+        "github_username",
         "login_desktop",
         "proxmox_api_port",
         "proxmox_api_token_id",
@@ -181,6 +186,7 @@ REFUSED = frozenset(
         "tailscale_hostname",
         "tailscale_login_server",
         "tailscale_login_timeout",
+        "tailscale_oauth_client_id",
         "tailscale_ssh",
         "tailscale_up_args",
         "tailscale_upload_logs",

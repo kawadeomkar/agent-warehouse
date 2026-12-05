@@ -7,7 +7,11 @@ uv is held to be no older than the one the controller's lock pins.
 
 The vendored apt keys are what apt trusts a repository's packages by, as root on every VM. Nothing else holds a key file
 to its vendor's: a changed or added key would pass every other test. Each file's keys are held to the fingerprints the
-vendors publish, computed here from the file's own packets, with no gpg.
+vendors publish, computed here from the file's own packets, with no gpg. The new engine's table of the two signing keys
+it verifies a download by (lib/claude_vm/vendors/keys.py) is held to the same files and the same fingerprints.
+
+The product's own packages, pyrage and certifi, are pinned exactly, and the lock holds a wheel of each for Linux and
+macOS, x86-64 and arm64, on Python 3.13 and 3.14: a system without one would build pyrage from source, with Rust.
 """
 
 from __future__ import annotations
@@ -18,9 +22,12 @@ import re
 import struct
 from pathlib import Path
 
+import pytest
 import tomllib
 import yaml
 from harness import _version
+
+from claude_vm.vendors import keys
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -35,6 +42,75 @@ def test_the_vm_s_uv_is_no_older_than_the_controller_s() -> None:
     )
     assert set(defaults["dev_tools_uv_sha256"]) == set(defaults["dev_tools_uv_arch_map"])
     assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in defaults["dev_tools_uv_sha256"].values())
+
+
+# The product's own packages, and the systems each needs a wheel for: (platform's prefix, machine), on Python 3.13
+# and 3.14.
+OWN = ("pyrage", "certifi")
+SYSTEMS = (("manylinux", "x86_64"), ("manylinux", "aarch64"), ("macosx", "x86_64"), ("macosx", "arm64"))
+MINORS = (13, 14)
+
+
+def _serves(wheel: str, system: str, machine: str, minor: int) -> bool:
+    """Whether a wheel, by its file name's tags, installs on that system and machine under CPython 3.<minor>."""
+    pythons, abis, platforms = wheel.removesuffix(".whl").split("-")[-3:]
+    python_ok = any(
+        (python == "py3" and abi == "none")
+        or (abi == "abi3" and re.fullmatch(r"cp3\d+", python) and int(python[3:]) <= minor)
+        or python == abi == f"cp3{minor}"
+        for python in pythons.split(".")
+        for abi in abis.split(".")
+    )
+    machines = (f"_{machine}", "_universal2") if system == "macosx" else (f"_{machine}",)
+    return python_ok and any(
+        platform == "any" or (platform.startswith(f"{system}_") and platform.endswith(machines))
+        for platform in platforms.split(".")
+    )
+
+
+def test_the_product_s_own_packages_are_pinned_and_locked_for_both_systems() -> None:
+    pinned = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
+    locked = {package["name"]: package for package in tomllib.loads((REPO / "uv.lock").read_text())["package"]}
+    for name in OWN:
+        version = next(pin.split("==")[1] for pin in pinned if re.fullmatch(rf"{name}==[0-9][0-9.]*", pin))
+        assert locked[name]["version"] == version, name
+        wheels = [wheel["url"].rsplit("/", 1)[1] for wheel in locked[name]["wheels"]]
+        lacking = [
+            (system, machine, minor)
+            for system, machine in SYSTEMS
+            for minor in MINORS
+            if not any(_serves(wheel, system, machine, minor) for wheel in wheels)
+        ]
+        assert lacking == [], f"{name} {version} has no wheel for {lacking}"
+
+
+@pytest.mark.parametrize(
+    ("wheel", "serves"),
+    [
+        ("p-1-py3-none-any.whl", {*SYSTEMS}),
+        ("p-1-cp310-abi3-macosx_10_12_x86_64.macosx_11_0_arm64.whl", {("macosx", "x86_64"), ("macosx", "arm64")}),
+        ("p-1-cp310-abi3-macosx_10_12_universal2.whl", {("macosx", "x86_64"), ("macosx", "arm64")}),
+        ("p-1-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", {("manylinux", "aarch64")}),
+        ("p-1-cp310-abi3-musllinux_1_2_x86_64.whl", set()),
+        ("p-1-cp310-abi3-win_amd64.whl", set()),
+    ],
+)
+def test_the_wheel_s_tags_say_which_systems_it_serves(wheel, serves) -> None:
+    assert {(s, m) for s, m in SYSTEMS if all(_serves(wheel, s, m, minor) for minor in MINORS)} == serves
+
+
+@pytest.mark.parametrize(
+    ("wheel", "minors"),
+    [
+        ("p-1-cp313-cp313-manylinux_2_17_x86_64.whl", {13}),
+        ("p-1-cp314-abi3-manylinux_2_17_x86_64.whl", {14}),
+        ("p-1-cp312-cp312-manylinux_2_17_x86_64.whl", set()),
+        ("p-1-cp314-cp314t-manylinux_2_17_x86_64.whl", set()),
+        ("p-1-cp313-cp313.cp314-manylinux_2_17_x86_64.whl", {13}),
+    ],
+)
+def test_the_wheel_s_tags_say_which_pythons_it_serves(wheel, minors) -> None:
+    assert {minor for minor in MINORS if _serves(wheel, "manylinux", "x86_64", minor)} == minors
 
 
 # Each vendored key file's primary keys, by v4 fingerprint, as their vendors publish them. GitHub's file holds its
@@ -112,6 +188,19 @@ def test_the_release_keys_the_roles_verify_by_are_the_pinned_ones() -> None:
     assert {template["proxmox_template_image_fingerprint"]} == KEYS[
         "roles/proxmox_template/files/ubuntu-cloudimage.asc"
     ]
+
+
+def test_the_new_engine_verifies_by_the_pinned_files_and_fingerprints() -> None:
+    # lib/claude_vm/vendors/keys.py, the table the new engine's verified downloads find a key by, names the files the
+    # roles keep and the fingerprints held here, until the cutover moves the files and the table with them (K28).
+    table = {key.file.relative_to(REPO).as_posix(): {key.fingerprint} for key in keys.KEYS.values()}
+    assert set(table) == {
+        "roles/claude_code/files/claude-code.asc",
+        "roles/proxmox_template/files/ubuntu-cloudimage.asc",
+    }
+    for path, fingerprints in table.items():
+        assert fingerprints == KEYS[path], path
+        assert _primary_fingerprints(_dearmor((REPO / path).read_text())) == fingerprints, path
 
 
 def test_every_vendored_signing_key_is_its_vendor_s() -> None:

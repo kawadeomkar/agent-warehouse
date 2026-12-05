@@ -9,10 +9,11 @@ from __future__ import annotations
 import re
 import textwrap
 import time
+from collections.abc import Iterable, Mapping, Sequence
 
 from ..proxmox import NO_TEMPLATE_RECORD
-from ..status.model import fmt_gib, remote_control, short_kernel, uptime_said, work_said
-from .screen import PENDING, bar, cut, plural, render, seg, spark
+from ..status.model import Part, fmt_gib, printed_line, remote_control, short_kernel, uptime_said, work_said
+from .screen import PENDING, Line, Segment, bar, cut, plural, render, seg, spark
 
 # The widest line the report draws, a tested limit.
 WIDTH = 100
@@ -23,17 +24,17 @@ NAME_WIDTH = 13
 # ------------------------------------------------------------------------------------------------- the text ----
 
 
-def _dot(state):
+def _dot(state: str) -> tuple[str, str]:
     return {"running": ("●", "g"), "stopped": ("○", "d"), "paused": ("●", "y")}.get(state, ("●", "y"))
 
 
-def _short(name, width):
+def _short(name: str, width: int) -> str:
     """A name cut to width, ending in "…" when it is longer: never cut without a sign, so a cut name is never read as
     another VM's whole one."""
     return name if len(name) <= width else name[: width - 1] + "…"
 
 
-def _others(others, nodes):
+def _others(others: Part, nodes: str) -> str:
     """The VMs on the cluster that are not this project's, as totals in one sentence: never one by name."""
     return (
         f"+ {plural(others['count'], 'other VM')} on {nodes}, not this project's: {plural(others['vcpus'], 'vCPU')},"
@@ -41,7 +42,7 @@ def _others(others, nodes):
     )
 
 
-def _vms_lines(model):
+def _vms_lines(model: Part) -> list[Line]:
     vms = model["vms"]
     others = model.get("others") or {}
     nodes = ", ".join(model["proxmox"].get("nodes") or [])
@@ -108,7 +109,7 @@ def _vms_lines(model):
     return lines
 
 
-def _storage_lines(model):
+def _storage_lines(model: Part) -> list[Line]:
     if model.get("fleet_pending"):
         return [
             [seg("STORAGE", "h")],
@@ -137,12 +138,16 @@ def _storage_lines(model):
                     )
                 ]
             )
+        # What the figure of its disks counts, where it counts less than every VM's (aw status's reader).
+        if s.get("counted"):
+            lines.append([seg(f"{'':12}{s['counted']}", "d")])
     template = model.get("template") or {}
+    deploy = printed_line(_lines(model), "deploy_all", "just deploy")
     if template.get("missing"):
         said = (
-            "not on Proxmox; just deploy refuses"
+            f"not on Proxmox; {deploy} refuses"
             if template.get("custom")
-            else "not built yet; the first just deploy builds it"
+            else f"not built yet; the first {deploy} builds it"
         )
         lines.append([seg(f" {'template':<10} {template.get('name')}: {said}")])
     elif template:
@@ -171,12 +176,12 @@ def _storage_lines(model):
     return lines
 
 
-def _guests(held):
+def _guests(held: Part) -> str:
     """What a node's figures count: its VMs, and its containers where it has any."""
     return "VMs and containers" if held.get("containers") else "VMs"
 
 
-def _capacity_lines(model):
+def _capacity_lines(model: Part) -> list[Line]:
     """Each node's CPU threads and memory, and what the VMs and containers on it hold: what a new VM's size is weighed
     against."""
     if model.get("fleet_pending"):
@@ -222,16 +227,16 @@ def _capacity_lines(model):
     return lines
 
 
-def _ssh_vms(model):
+def _ssh_vms(model: Part) -> list[Part]:
     """The VMs a section read over SSH shows: each this project created that is read over SSH, by name."""
     return [vm for vm in model["vms"] if vm.get("name") and vm.get("needs_ssh")]
 
 
-def _name_width(vms):
+def _name_width(vms: Iterable[Part]) -> int:
     return min(NAME_WIDTH, max([5] + [len(vm["name"]) for vm in vms]))
 
 
-def _ssh_table(model):
+def _ssh_table(model: Part) -> tuple[list[Part], int, int]:
     """A section read over SSH, a row per VM: its VMs, how wide their names are drawn, and where its first column
     starts, past the name and never before the section's title ends."""
     vms = _ssh_vms(model)
@@ -239,23 +244,23 @@ def _ssh_table(model):
     return vms, nw, max(nw + 3, 10)
 
 
-def _columns(names, widths):
+def _columns(names: Sequence[str], widths: Sequence[int]) -> str:
     """A table's column heads: each but the last padded to its column's width."""
     return "".join(name.ljust(width) for name, width in zip(names[:-1], widths, strict=True)) + names[-1]
 
 
-def _name_cell(vm, nw, first):
+def _name_cell(vm: Part, nw: int, first: int) -> Segment:
     """A row's first cell: the VM's name, cut to nw, padded to where the first column starts."""
     return seg(f" {_short(vm['name'], nw):<{first - 1}}")
 
 
-def _cell(text, width, style=""):
+def _cell(text: str, width: int, style: str = "") -> Line:
     """One column's cell: ``text`` cut to ``width`` - 1 and padded, so a long value never pushes the next column."""
     text = text if len(text) < width else text[: width - 2] + "…"
     return [seg(f"{text:<{width}}", style)]
 
 
-def _access_lines(model):
+def _access_lines(model: Part) -> list[Line]:
     vms = [vm for vm in model["vms"] if vm.get("name")]
     if not vms:
         return []
@@ -289,11 +294,12 @@ def _access_lines(model):
             row += _tailnet_cells(vm, model, dns_width)
         lines.append(row)
     editor = model["settings"]["editor_name"]
-    lines.append([seg(f" {editor}: just code <name> [--project <repo>] [--session <id>]", "d")])
+    code = printed_line(_lines(model), "code_form", "just code <name> [--project <repo>] [--session <id>]")
+    lines.append([seg(f" {editor}: {code}", "d")])
     return lines
 
 
-def _tailnet_cells(vm, model, dns_width=0):
+def _tailnet_cells(vm: Part, model: Part, dns_width: int = 0) -> Line:
     vpn = model["settings"].get("vpn") or ("tailscale" if model["settings"].get("tailscale_enabled") else "none")
     if vpn == "none":
         # A Tailscale the project installed is left on the VM, unmanaged, when it is not the VPN: shown as on the
@@ -315,7 +321,7 @@ def _tailnet_cells(vm, model, dns_width=0):
     return [seg(_tailscale_cell(tailscale)[0][2:], "d")]
 
 
-def _claude_cell(claude):
+def _claude_cell(claude: Part) -> tuple[str, str]:
     if not claude.get("installed"):
         return "○ not installed", "y"
     version = f"{claude['version']} " if claude.get("version") else ""
@@ -326,7 +332,7 @@ def _claude_cell(claude):
     return f"○ {version}not signed in", "y"
 
 
-def _remote_control_cell(claude, now):
+def _remote_control_cell(claude: Part, now: float) -> tuple[str, str]:
     state, said = remote_control(claude, now)
     if state == "running":
         return f"● {said}", "g"
@@ -337,7 +343,7 @@ def _remote_control_cell(claude, now):
     return f"○ {said}", "d"
 
 
-def _github_cell(github):
+def _github_cell(github: Part):
     if not github.get("installed"):
         return "○ no gh", "d"
     if not github.get("readable"):
@@ -351,7 +357,7 @@ def _github_cell(github):
     return "○ not signed in", "y"
 
 
-TAILSCALE_CELLS = {
+TAILSCALE_CELLS: dict[str | None, tuple[str, str]] = {
     "off": ("○ off", "d"),
     # Left on the VM under vpn: none, which never removes it: running, but no run keeps it.
     "unmanaged": ("● unmanaged", "d"),
@@ -370,7 +376,7 @@ TAILSCALE_CELLS = {
 }
 
 
-def _tailscale_cell(tailscale):
+def _tailscale_cell(tailscale: Part):
     if tailscale.get("case") == "unmanaged":
         return TAILSCALE_CELLS["unmanaged"]
     if not tailscale.get("enabled"):
@@ -378,7 +384,7 @@ def _tailscale_cell(tailscale):
     return TAILSCALE_CELLS.get(tailscale.get("case"), (f"○ {tailscale.get('backend') or 'unknown'}", "y"))
 
 
-def _not_read_cell(vm):
+def _not_read_cell(vm: Part):
     """The cell of a VM read over SSH that a part could not be read of: pending while live, else why not."""
     if vm.get("pending_ssh"):
         return PENDING, "c"
@@ -387,7 +393,7 @@ def _not_read_cell(vm):
     return "? not read", "r"
 
 
-def _signins_lines(model):
+def _signins_lines(model: Part) -> list[Line]:
     vms, nw, first = _ssh_table(model)
     if not vms:
         return []
@@ -412,7 +418,7 @@ def _signins_lines(model):
     return lines
 
 
-def _system_lines(model):
+def _system_lines(model: Part) -> list[Line]:
     vms, nw, first = _ssh_table(model)
     if not vms:
         return []
@@ -448,7 +454,7 @@ def _system_lines(model):
     return lines
 
 
-def _attention_lines(model):
+def _attention_lines(model: Part) -> list[Line]:
     counts = model["counts"]
     items = model["attention"]
     head = [seg("ATTENTION", "h"), seg("  ")]
@@ -480,7 +486,7 @@ def _attention_lines(model):
     return lines
 
 
-def _work_lines(model):
+def _work_lines(model: Part) -> list[Line]:
     vms, nw, first = _ssh_table(model)
     if not vms:
         return []
@@ -518,7 +524,7 @@ def _work_lines(model):
     return lines
 
 
-def _own_list_lines(vm, work, indent):
+def _own_list_lines(vm: Part, work: Part, indent: int) -> list[Line]:
     """A VM's own list of repositories, when it has one, and what of it has no checkout: shown, never counted."""
     own = vm.get("own_repos")
     if own is None:
@@ -529,7 +535,7 @@ def _own_list_lines(vm, work, indent):
     return [[seg(" " * indent + line, "d")] for line in textwrap.wrap(said, WIDTH - indent - 1, break_on_hyphens=False)]
 
 
-def _footer(model, reading):
+def _footer(model: Part, reading: str) -> list[Line]:
     counts = model["counts"]
     code = model["exit"]
     lines = []
@@ -549,7 +555,8 @@ def _footer(model, reading):
         )
     line = [seg(f"exit {code}", "r" if code else "g"), seg(f" · {said}")]
     if model["vms"]:
-        line += [seg(" · "), seg("--only, --json: just help status", "d")]
+        helped = printed_line(_lines(model), "help_status", "just help status")
+        line += [seg(" · "), seg(f"--only, --json: {helped}", "d")]
     lines.append(line)
     return lines
 
@@ -565,15 +572,31 @@ SECTION_LINES = {
 }
 
 
-def status_lines(model, reading=""):
-    """The report as lines of (text, style) pieces; PENDING marks where a value is still being read."""
-    out = [[seg(model["title"], "b")], []]
+def _lines(model: Part) -> dict[str, object]:
+    """The lines status_lines was given printed whole, by key, as status/model.py's printed_line takes them: {} for
+    today's."""
+    return {"lines": model.get(LINES) or {}}
+
+
+# The key of the model status_lines draws from under which it carries the lines it was given to each section's: the
+# drawing's own, never a key of the report status prints as JSON.
+LINES = "_lines"
+
+
+def status_lines(model: Part, reading: str = "", lines: Mapping[str, object] | None = None) -> list[Line]:
+    """The report as lines of (text, style) pieces; PENDING marks where a value is still being read. lines are the
+    commands it names printed whole by key (aw status's, cli/status_inputs.py's LINES), None for today's, as just
+    status says them."""
+    model = {**model, LINES: lines or {}}
+    out: list[Line] = [[seg(model["title"], "b")], []]
     proxmox = model["proxmox"]
     settings = model.get("settings") or {}
     if not model["vms"] and not proxmox.get("unread") and not proxmox.get("off") and not settings.get("names"):
         nodes = ", ".join(proxmox.get("nodes") or []) or "the cluster"
         tag = settings.get("tag") or "agent-warehouse"
-        out += [[seg(f"No VM on {nodes} carries the {tag} tag. Create one with: just deploy alpha")], []]
+        ours = f"carries the {tag} tag" if not lines else "is this fleet's"
+        create = printed_line(_lines(model), "deploy", "just deploy alpha", "alpha")
+        out += [[seg(f"No VM on {nodes} {ours}. Create one with: {create}")], []]
     # Without the API there is nothing to show but why.
     for section in [] if proxmox.get("unread") else model["sections"]:
         body = SECTION_LINES[section](model)
@@ -602,19 +625,33 @@ SECTION_TITLES = {
 }
 
 
-def skeleton_lines(title, sections):
+def skeleton_lines(title: str, sections: Iterable[str]) -> list[Line]:
     """The report's outline, each section's title with a spinner: drawn before anything has been read."""
-    out = [[seg(title, "b")], []]
+    out: list[Line] = [[seg(title, "b")], []]
     for section in sections:
         out += [[seg(SECTION_TITLES[section], "h"), seg("  "), seg(PENDING, "c")], []]
     out += [[seg("ATTENTION", "h"), seg("  "), seg(PENDING, "c"), seg(" ranked once every VM is read", "d")], []]
     return out
 
 
-def skeleton_text(title, sections, color=False, glyph=None, cols=None):
+def skeleton_text(
+    title: str,
+    sections: Iterable[str],
+    color: bool = False,
+    glyph: str | None = None,
+    cols: int | None = None,
+) -> str:
     return "\n".join(render(cut(line, cols or WIDTH), color, glyph) for line in skeleton_lines(title, sections))
 
 
-def status_text(model, color=False, reading="", glyph=None, cols=None):
-    """The report as text: the finished report, or with ``glyph`` a live frame, each line cut to ``cols``."""
-    return "\n".join(render(cut(line, cols or WIDTH), color, glyph) for line in status_lines(model, reading))
+def status_text(
+    model: Part,
+    color: bool = False,
+    reading: str = "",
+    glyph: str | None = None,
+    cols: int | None = None,
+    lines: Mapping[str, object] | None = None,
+) -> str:
+    """The report as text: the finished report, or with ``glyph`` a live frame, each line cut to ``cols``; lines, the
+    commands it names printed whole (status_lines)."""
+    return "\n".join(render(cut(line, cols or WIDTH), color, glyph) for line in status_lines(model, reading, lines))

@@ -3,10 +3,22 @@
 Everything is pinned in `pyproject.toml`, locked with every package it pulls in (version and hash) in
 `uv.lock`, and lives in the project's environment, which `tools/env-run` decides: a virtualenv of yours when
 you bring one (`PYTHON=`, or `python3` as the shell finds it in the checkout when that is a virtualenv), and
-otherwise the checkout's own. `just install` runs `uv sync --locked`, which refuses a lock that no longer
+otherwise the checkout's own. The launcher `aw` tells the same answer itself for an activated virtualenv, starting no
+Python for it ([16.3](engine/3-cli.md#163-cli--the-aw-program)). `just install` runs `uv sync --locked`, which refuses a lock that no longer
 matches `pyproject.toml`: into one of yours `--inexact`, with Python downloads off, so the versions the lock
 pins go in and nothing else of the environment is removed; into the checkout's own, which the first run
-makes, `--managed-python --python 3.13` (`managed_python`), on a Python uv downloads, exactly the lock's.
+makes, `--managed-python --python 3.14` (`managed_python`, which the launcher `aw` and CI's setup action name too,
+held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly the lock's. Either sync has uv
+write the bytecode of every package in the environment, the person's own packages too, and removes nothing for it
+(`UV_COMPILE_BYTECODE`), and `tools/bytecode.py`, run by the environment's Python, compiles the checkout's
+`lib/claude_vm`, which the environment's packages do not hold, failing the install on a module that does not compile,
+named on one line: so no command after an install pays for compiling (experiment X69: with no bytecode, four of `aw`'s
+quick reads were over their tenth of a second). After a pull, the first run compiles the modules the pull changed,
+unless an install is run first. The floor is
+`pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` and ansible-core 2.22 need: `just install`
+refuses a virtualenv of yours below it before uv starts, in one sentence that names the floor and the two ways out -
+a virtualenv of 3.13 or later, or none, so that the checkout's own is made - and `tools/env-run --bin` and a tool's run
+refuse it in the same sentence (`--which` only names it); ruff checks `lib/` against it (`py313`). CI runs on 3.14, and on 3.13 one shard of the unit suite and the new engine's tests ([§12](ci.md)).
 That one lives in the checkout's folder outside it,
 `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`
 (`tools/env-run --data`), never a `.venv` in the checkout, so a worktree or a second clone has its own; and
@@ -18,7 +30,7 @@ making an environment in it again, since uv wrote the folder's old path into eac
 env` deletes one left behind too. `just install` runs `ansible-galaxy` with `--no-cache`: its response
 cache writes an empty entry before each request to Galaxy, and the retry after one that failed (a 502, a
 timeout) reads that entry and stops with `Missing expected 'results' in ansible-galaxy cache` (ansible-core
-2.21), so one bad answer from Galaxy failed the install. It installs only when `tools/check collections` finds a
+2.22), so one bad answer from Galaxy failed the install. It installs only when `tools/check collections` finds a
 collection not at its pin: for collections that all are, ansible-galaxy says `Nothing to do` and advises a
 `--force` of its own, which `just install` does not take, so the recipe says they are current instead. Dependabot's uv
 ecosystem moves the pins and the lock. uv writes the path the environment was
@@ -39,11 +51,14 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 |---|---|
 | ansible-core | the playbooks and roles |
 | ansible-lint, yamllint | `just lint`, with ruff |
-| ruff | Python lint and format |
+| ruff | Python lint and format; no name but `_` is one kept unused on purpose (`dummy-variable-rgx`), so F811 says a helper defined twice in a module |
+| pyrefly | `just lint types`, the one type checker: its `strict` preset at the floor's Python, 3.13, configured in `pyproject.toml`'s `[tool.pyrefly]` alone, over every file the comment rule calls the new engine's (the ten packages of `lib/claude_vm/` that [§16](engine.md) lays out, `lib/claude_vm/secret.py`, `tools/aw`, `tools/aw-mcp` and `tools/comments`) and the reused modules that pass, today `lib/claude_vm/store.py`, `plugin.py`, `catalogue.py`, `wire.py`, `openpgp.py`, `proc.py`, `sessions.py`, `claude_config.py`, `checks.py`, `wiring.py`, `trust.py`, `init.py`, `text.py`, `desktop.py`, `golden.py`, `route.py`, `proxmox.py`, `run/next_steps.py` and the folders `status/`, `tui/`, `mcp/`, `hosts/`, `editors/` and `vpn/`, a list that only grows. A new file is held from its first commit, a file `.gitignore` names too (`use-ignore-files = false`), and one with no `.py` is an include of its own; `tests/unit/test_aw_types.py` asks Pyrefly which files it reads. Only Pyrefly's own `# pyrefly: ignore[...]`, naming its error, silences a finding (`enabled-ignores`): the same test refuses `# pyrefly: ignore-errors`, an ignore that names no error and `@no_type_check` in a held file. The files that failed when the gate came are its `project-excludes`, a list that only shrinks: a file leaves it, and `EXEMPT` in `tests/unit/test_aw_types.py`, in the change that makes it pass. Pinned exactly: a new release may find what the last did not |
 | molecule, with molecule-plugins' Docker driver and the `docker` package | the role and playbook scenarios |
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
 | proxmoxer, requests | the `community.proxmox` collection, on the controller |
+| pyrage | the new engine's vault, one age file of named secrets encrypted whole ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency, which nothing of today's product imports |
+| certifi | the new engine's certificates for the vendors, certifi's list named by its path ([§16.7](engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)); a `[project]` dependency pinned at the version `requests` already brought, so that it stays when `requests` leaves at the cutover |
 | docsible | `just docs`: each role's reference page - its variables, internal values, tasks and a flowchart of each task file |
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
@@ -53,17 +68,24 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 **just**, the other tool on `PATH`, runs every command (`justfile`; [Commands](../reference/commands.md)).
 It is yours to install, as uv is, 1.59.0 or later, from its own releases - Homebrew, `cargo install just`,
 or the release archive checked against its `SHA256SUMS`; not PyPI's `rust-just`, a third party's own build
-of it. The justfile's `set minimum-version` refuses an older one. CI installs upstream's x86_64 Linux
-archive, checked against the SHA256 in `.github/actions/setup/action.yml`, at the version written there
-as `JUST_VERSION`, in the justfile's `minimum-version` and as its `just_pin`; `test_justfile.py` holds the
-three to one. Dependabot moves neither file, so moving to a new `just` is by hand: the three versions, and
-the archive's line of the new release's `SHA256SUMS` as `JUST_SHA256`. The justfile's format is checked
+of it. The justfile's `set minimum-version` refuses an older one. CI installs upstream's archive for the
+runner's system, x86_64 Linux's or arm64 macOS's, each checked against its own SHA256 in
+`.github/actions/setup/action.yml`, at the version written there as `JUST_VERSION`, in the justfile's
+`minimum-version` and as its `just_pin`; `test_justfile.py` holds the three to one, and every SHA256 in
+the action beside that one version. Dependabot moves neither file, so moving to a new `just` is by hand:
+the three versions, and the two archives' lines of the new release's `SHA256SUMS`, the
+`x86_64-unknown-linux-musl` one as `JUST_SHA256` and the `aarch64-apple-darwin` one as `JUST_SHA256_MACOS`. The justfile's format is checked
 (`just lint just`) only by the pinned version, which `just lint` says when it skips it.
 
 The uv every VM gets is the `dev_tools` role's own pin (`dev_tools_uv_version`, with each architecture's
 SHA-256), which Dependabot does not read. It moves with the `uv` pin in `pyproject.toml`: never older than it,
 which `tests/unit/test_pins.py` holds, so a Dependabot bump of the controller's uv fails that test until the
 VM's follows, its digests taken from the release's `.sha256` files.
+
+**Before the ansible-core pin moves**, these tests pass on the new version, each holding something of Ansible's that
+no documentation promises: `tests/unit/test_aw_variables.py`, the new engine's play's variables file, every string
+marked unsafe, read by Ansible's own loader - whose decoder is `ansible._internal`'s - and by a real `ansible-playbook`
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 
 Collections: `community.proxmox`, `community.general`, `community.docker` and `ansible.posix`, pinned
 to exact versions in `requirements.yml`, with `community.library_inventory_filtering_v1`, which

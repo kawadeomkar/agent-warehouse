@@ -34,14 +34,17 @@ checkout (`tools/env-run --collections`), and every recipe and `tools/env-run <t
 just install                         # sync the environment (yours, or this checkout's own, made with uv) to uv.lock + the Galaxy collections; --lock after editing a pin
 just init                            # once: just install + the git hook + the local config, asking for what a first deploy needs (--address pve.lan; --host nuc --address ... sets up another host)
 just vault                           # encrypt the vault while it is plaintext, edit it once it is encrypted
-just lint                            # uv lock --check, yamllint --strict, ansible-lint (production), ruff, just --fmt --check, --syntax-check, the other pre-commit hooks
-just lint syntax                     # some of them: lock, yaml, ansible, python, just, syntax, hooks
+just lint                            # uv lock --check, yamllint --strict, ansible-lint (production), ruff, pyrefly (types), tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
+just lint syntax                     # some of them: lock, yaml, ansible, python, types, comments, just, syntax, hooks
 just test                            # lint, then every test: unit and every Molecule scenario — the CI gate
 just test unit                       # pytest over tests/unit/, a worker per CPU (pytest-xdist loadgroup)
 just test unit --shard 2/6           # one of the six shards CI runs (tests/unit/durations.json balances them)
+just test engine                     # only the new engine's tests (tests/unit/test_aw_*.py, marked engine): a quarter of an hour
+just test --short                    # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, docs/ and zensical.toml
 just test --role proxmox_vm          # one role scenario (role: every role; molecule: every scenario)
 just test molecule --jobs 4          # the scenarios four at a time, the longest first, each in .logs/<stamp>-test-<scenario>.log
 just test provision                  # one playbook scenario (integration is the configure scenario)
+just test system                     # the new engine's system play in a container, through its layer-1 child
 just deploy                          # template (if missing) + provision + configure + the three sign-ins + the editor (VS Code by default), all idempotent (just deploy alpha: that VM)
 just deploy alpha --only configure   # one stage of it: template, provision, configure or ssh-config (fleet-wide also prunes); --check is the dry run
 just deploy alpha --tags claude_code # re-run one role, e.g. to push an API key (--tags beside names means --only configure)
@@ -124,9 +127,9 @@ checked only, never from a VM name.
 Scenarios are slow and disk-hungry. Run the ones your change touches, one at a time, rather than
 `just test`, until you are ready to finish; `--jobs N` runs them N at a time on a machine with the room.
 
-`common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`, `tailscale` and the `configure`
-scenario install packages inside the container and need working Docker DNS. `proxmox_vm`, `proxmox_template` and
-the `provision` scenario talk only to local fakes, so they still run when the network is down —
+`common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`, `tailscale` and the `configure` and
+`system` scenarios install packages inside the container and need working Docker DNS. `proxmox_vm`,
+`proxmox_template` and the `provision` scenario talk only to local fakes, so they still run when the network is down —
 if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Invariants — do not break these
@@ -134,10 +137,14 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **No addresses in git.** The Proxmox host's address is the only one anyone supplies, and it lives
   in git-ignored `inventory/hosts.yml`. VM addresses are always DHCP, read back from the QEMU guest
   agent. Never add a VM to a committed inventory, and never hardcode a VM address in a default.
-- **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs
-  gitleaks plus `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`,
-  `.vault_pass`, `host_vars/` and friends. `tests/unit/test_tracked_files.py` tests that guard both
-  ways — extend it when you change the patterns.
+- **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs gitleaks plus
+  `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`, `.vault_pass`, `host_vars/`,
+  `.aw/`, `.claude/settings.local.json`, `.claude/worktrees/` and friends; `tests/unit/test_tracked_files.py` tests that
+  guard both ways — extend it when you change the patterns. `.claude/settings.json` denies a session Read of the
+  vaults and keys anywhere (`//**/`: a bare name misses the main checkout's from a worktree) and asks before `git push`,
+  `gh pr create` and `gh release`; two rules of `.gitleaks.toml` refuse a Claude Code session's link and a
+  `Claude-Session:` trailer in a file or a commit message
+  ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_tracked_files.py`, `test_ci.py`).
 - **The ownership tag is the safety interlock.** Every VM this project creates carries
   `agent-warehouse` (`claude_vm_tag`). Discovery finds VMs by it, and both deletion and
   provisioning *refuse* an existing VM without it — provisioning also refuses a template. It is
@@ -190,6 +197,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       by its own packet's fingerprint, never revoked or expired by its own self-signature, a signature no later than a
       day ahead. `tests/unit/test_pins.py` holds every armored block of each vendored key file to its vendor's
       fingerprints; `test_signed_downloads.py` runs both task files against `fake_downloads.py` with keys of its own.
+    - The new engine verifies both in `lib/claude_vm/vendors/downloads.py`, the one module that reaches `openpgp`,
+      once `openpgp.verify` returns; only `vendors/keys.py` names a key file (`tests/unit/test_aw_downloads.py`,
+      [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)).
 - **Idempotence.** Molecule's idempotence stage re-runs converge and fails on any `changed` task.
 - **An API key and Remote Control are mutually exclusive.** `ANTHROPIC_API_KEY` outranks the
   claude.ai login in Claude Code's credential precedence, and only that login can establish a
@@ -356,48 +366,19 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **A host is an inventory source laid over the shared one, and nothing of one host's reaches another.** Read
   [§7.14](docs/architecture/custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts) and
   [§15.8](docs/architecture/decisions.md#158-a-host-is-an-inventory-source-not-a-variable) first.
-    - The first host stays in `inventory/`; each other is `hosts/<name>/` (git-ignored, refused by
-      `tests/check_no_local_files.sh`), run with `-i inventory/controller.yml -i hosts/<name>`, so
-      `groups['proxmox']` is that host alone and no playbook or role names a host. Only `tools/check host`
-      (`tools/host`, the one adapter of the core in `lib/claude_vm/hosts/`, which reads and decides and never writes,
-      and which no front end imports: the MCP server asks `just host --json`) knows a path: every VM recipe's
-      `{{ host_env }}` line asks it, after the rules and
-      before the lock, and reads `$vault_files`, `$settings_files` and `$host_sources` from it, never `VAULT_FILE` or
-      `SETTINGS_FILES`, which stay the first host's and are refused beside another.
-    - A host's sources are each a `-i` of the run's, never an exported `ANSIBLE_INVENTORY`: the editor and every
-      program a run starts would inherit it into a later run against another host. Beside another host, one you
-      exported is refused for every run, the first host's too, which no `-i` overrides it for.
-    - `proxmox_api_token_secret` is one expression keyed on `inventory_dir`: the shared vault's
-      `vault_proxmox_api_token_secret` only while the run's Proxmox host was defined beside localhost, else the
-      host's own `vault_host_proxmox_api_token_secret`, undefined before any request where its vault has none. Never
-      a helper variable beside it, which a git-ignored file could set; the resolver refuses either name in the
-      other's vault, and, beside another host, any settings file or vault a run reads that sets what the defaults make
-      from the run's host (the kind's `from_host`: the token's secret, the API's address, URL, headers and module
-      defaults, and the certificate's trust file and checking), which would outrank the rule for every host.
-    - Only a host's `hosts.yml` is inventory in its folder: Ansible reads every `.yml`, `.yaml` and `.json` there,
-      and every folder but `group_vars` and `host_vars`, so the resolver refuses another. What a host's files say is
-      that host's problem, said in its place, never a traceback, and a run against another goes on.
-    - The kinds table (`lib/claude_vm/hosts/kinds.py`) names each host's always-written settings, which the
-      resolver requires, and those of one network, which it never lets the shared files supply.
-    - `claude_hosts_other` (the other hosts' names and addresses, from the resolver) feeds
-      `claude_vm_inventory_hosts` and `claude_vm_inventory_addresses`.
-    - `just host <name>` switches under the run lock; no agent changes the current host. `just init` alone works on
-      the current host, as every command does; another host's init takes no exported token secret, which may be the
-      first host's, and no value of the shared files'.
-    - `just destroy`'s question names the host beside another, read from the run's own `groups['proxmox']` and the
-      `claude_hosts_other` the justfile hands it: all a `vars_prompt` can see.
-    - A VM name is one host's: a VM named runs against the host its alias records (`origins`, the managed SSH config
-      alone), names on two hosts are refused, and `--host` beside a name another host's alias records is a warning:
-      the run reaches that host's VM of the name, and `vm_names.yml` refuses the runs that would write its alias.
-    - A line a run prints or writes onto a VM that says what to run ends with `claude_host_flag` (` --host <name>`
-      with more than one host, empty with one): the retries, the roles' commands through `<role>_host_flag`,
-      `code_editor_flag` and the editor plan's own `host_flag`, which `validate` holds apart from `--editor`, the
-      session notes, whose rows `session_notes.py` names it in from the notes' marker, and `just status`'s lines,
-      from its settings' `host_flag`, where each command ends. A new such line takes it too:
-      `test_every_line_that_names_a_vm_names_its_host` fails on one that does not.
-    - `tests/unit/test_hosts.py` runs the resolver on made-up layouts, the token rule through ansible-playbook, and
-      the project's playbooks through an overlay against two fake Proxmox hosts with different secrets; the
-      `provision` scenario's `second_host.yml` provisions, aliases and destroys a VM through one.
+    - Each other host is `hosts/<name>/` (git-ignored), run with `-i inventory/controller.yml -i hosts/<name>`, never an
+      exported `ANSIBLE_INVENTORY`; no playbook or role names a host, and only `tools/check host` (`tools/host`, over
+      the core in `lib/claude_vm/hosts/`, which never writes) knows a path.
+    - Its token's secret is one expression keyed on `inventory_dir`, never a helper variable; beside another host no
+      file a run reads may set what the defaults make from the run's host (the kind's `from_host`), and no VM is named
+      after another host or takes its address (`claude_hosts_other`).
+    - A line that says what to run on a VM ends with `claude_host_flag`
+      (`test_every_line_that_names_a_vm_names_its_host`); `tests/unit/test_hosts.py` and the `provision` scenario's
+      `second_host.yml` hold the rest.
+    - The new engine's hosts are `fleet/hosts/<name>/`, read by `lib/claude_vm/fleet/hosts.py`; `host.yml` and its
+      anchor hold no field of one computer's (`tests/unit/test_aw_fleet_hosts.py`) and are written by `hosts.write`
+      alone (`tests/unit/test_aw_fleet_host_writer.py`,
+      [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 - **The project writes exactly four things outside the repo on the controller, and has VS Code's own CLI
   write a fifth, and Claude Code's own CLI a sixth.** Read [On the controller](docs/architecture/security-model.md#on-the-controller) and
   [§4.8](docs/architecture/lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml) first.
@@ -405,115 +386,46 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       opens and what the tools keep for themselves: every VM's session notes show it and the security model renders
       it. `tests/unit/test_controller_writes.py` finds each row's write where it is made, and fails on a place its
       row does not name.
-    - The sixth: the `agent-warehouse` MCP server's entry in `~/.claude.json`, which only `just mcp` adds, through
-      `claude mcp add` (user scope, or local scope for `--project-dir`), and `just mcp --remove` takes out.
-    - The four: `~/.ssh/known_hosts`, the Proxmox host's key alone, which ssh adds on the first SSH to it - root's, or
-      the hop's where the VMs are reached through it - and never a
-      VM's; `~/.ssh/agent-warehouse.known_hosts` (`claude_ssh_known_hosts_file`, beside the managed config), every
-      VM's key, filed under the VM's identity, `agent-warehouse-<SMBIOS UUID>` from Proxmox, which every connection to
-      a VM names (`vm_ssh_args`: the file, `HostKeyAlias`, and `ForwardAgent=no` unless asked for); the managed SSH
-      config `~/.ssh/agent-warehouse.conf`
-      (plus one `Include` line at the top of `~/.ssh/config` that is added once and never removed), and the
-      checkout's own folder,
-      `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`
-      (`tools/env-run --data`: the Galaxy collections, and the Python environment when the user brings no
-      virtualenv), which `just clean env` deletes, and nothing beside it. Nothing else in `~/.ssh` is ever
-      edited. Through 1.x they were `~/.ssh/claude-on-proxmox.conf` and `.../claude-on-proxmox/checkouts/...`:
-      the first alias write moves the managed file, its block markers rewritten, before anything is read or
-      written (`claude_ssh_config_legacy_file`, the default's directory only, so a test's stays in its own), and
-      `just install` moves the checkout's folder (`tools/env-run --legacy-data`), making the environment in it
-      again; `just status` and the prune read the 1.x file while it is the one there, and `just clean env`
-      deletes a 1.x folder left behind. The Claude Code sessions `just destroy` saves go into the checkout's `.sessions/`, inside the repo,
-      unless the user points `destroy_sessions_dir` elsewhere.
-    - The fifth: when `code --list-extensions` lacks the Remote - SSH extension, `just code` and `just deploy`'s
-      window step run `code --install-extension ms-vscode-remote.remote-ssh` (`playbooks/tasks/vscode_check.yml`):
-      no other extension, and no VS Code setting.
-    - Every SSH write goes through `playbooks/tasks/ssh_config.yml`, which validates each write with `ssh -G` and
-      refuses an alias the user's own config names, a name or address that is not one plain word, and a name ssh
-      would take for another host (`ssh_alias_refusal`: one it reads as an address, one this machine reaches an
-      inventory host by, `claude_vm_inventory_names`, and a dot the person did not name, `claude_vm_names_chosen`).
-      Named, such a VM is refused before anything is created; fleet-wide it is left out, said, and the rest written.
-    - `guest_ipv4` accepts only what `ipaddress.IPv4Address` parses, because a newline and a `ProxyCommand`
-      after a valid address pass `ssh -G` and run on this machine, and never `0.0.0.0`, multicast or the
-      reserved range.
-    - A VM's host key is never filed or looked up by an address, which the VM reports, and never forgotten. Every
-      `add_host` that publishes a VM gives it `claude_vm_host_key_alias`, `ansible_ssh_common_args` from `vm_ssh_args`
-      (ssh, sftp and scp alike) and a shared connection's socket of its identity's own (`ansible_control_path`,
-      `vm_control_name`; `just status`'s too), so a VM that reports a sibling's address is refused there, never
-      riding the sibling's open connection; two VMs that report one address are both left out (`guest_addresses`).
-      Deleting a VM keeps its key: under an identity no VM made later has, it can only match that VM again, and
-      refuses any other given it. `~/.ssh/known_hosts` is never edited.
-    - A key kept there by address before 2.6 is copied in under the VM's identity once, before anything connects -
-      in check mode too, whose connections take keys on first use - by `playbooks/tasks/host_keys.yml`, which every
-      publisher and `just deploy --only ssh-config` import: then a comment, `# agent-warehouse carried <identity>`,
-      marks it done, so a key removed by hand is never put back. A VM the run created gets the mark alone. The
-      user's file is only read. That task refuses a VM whose effective `ansible_ssh_common_args` lost the
-      project's options (a host var or `-e` of the same name), destroy's too, and the golden build its build VM.
-      `tests/unit/test_host_keys.py` runs it for real.
-    - The alias block pins what a `Host *` of the user's could loosen: `ForwardAgent`, `CheckHostIP`,
-      `UpdateHostKeys` and `StrictHostKeyChecking accept-new` (stricter only, through `claude_ssh_options`, which
-      may set none of the others). A VM of the inventory's own (`claude_vm_discovery` off), whose address is the
-      inventory's, keeps its key where its connection does, on the user's file.
-    - A block is only ever written for a tagged VM and holds only what ssh reads, and its origin: one comment,
-      `# origin: <host>` (`claude_ssh_origin`), the host its VM was found on. Pruning removes blocks, never
-      VMs, and only this host's: a block recording another host is never pruned, re-pointed or removed by a run
-      against this one (`ssh_config_elsewhere`), and one with no record only while the checkout has one host.
-      The `Include` is added only when `ssh -G` says the user's config does not reach the managed file
-      yet, and never rewrites or changes the mode of the user's file.
+    - The four: `~/.ssh/known_hosts`, the Proxmox host's key alone, never a VM's but one of the inventory's own, and
+      never edited; `~/.ssh/agent-warehouse.known_hosts`, every VM's key under its identity,
+      `agent-warehouse-<SMBIOS UUID>`, never by its address and never forgotten; the managed SSH config
+      `~/.ssh/agent-warehouse.conf`, plus one `Include` at the top of `~/.ssh/config`, added once and never removed;
+      and the checkout's own folder,
+      `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`, which `just clean env`
+      deletes. Nothing else in `~/.ssh` is ever edited. The fifth is
+      `code --install-extension ms-vscode-remote.remote-ssh`, no other extension and no setting; the sixth, the MCP
+      server's entry in `~/.claude.json`, which only `just mcp` adds. The sessions `just destroy` saves go into the
+      checkout's `.sessions/` unless `destroy_sessions_dir` points elsewhere.
+    - Every SSH write goes through `playbooks/tasks/ssh_config.yml`, validated with `ssh -G`, which refuses an alias the
+      user's own config names, a name or address that is not one plain word, and a name ssh would take for another
+      host (`ssh_alias_refusal`); `guest_ipv4` takes one IPv4 address alone, since a `ProxyCommand` after one passes
+      `ssh -G` and runs here. A block is written only for a tagged VM, and a run never prunes another host's.
+    - Every connection to a VM names the file, `HostKeyAlias` and `ForwardAgent=no` (`vm_ssh_args`) and a socket of
+      its identity's own; `playbooks/tasks/host_keys.yml` refuses a VM whose effective args lost the file or its own
+      `HostKeyAlias` (`vm_ssh_unheld`, `tests/unit/test_host_keys.py`). The new engine files a machine's key in the
+      product's file, under its identity, through `lib/claude_vm/ssh/hostkeys.py` alone
+      (`tests/unit/test_aw_hostkeys.py`, [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
 - **Where this machine reaches the Proxmox host but not its VMs' network, every connection to a VM goes through the
   host's sshd, and never falls back to dialling the VM.** Read
   [§4.15](docs/architecture/lifecycle.md#415-playbookstasksvm_routeyml--through-the-proxmox-host) and
   [§7.17](docs/architecture/custom-code.md#717-libclaude_vmroutepy--how-this-machine-reaches-a-hosts-vms) first.
-    - `vm_ssh_route` is `direct`, `host` or `auto`: `host` where every address ssh dials for the Proxmox host (`ssh -G`
-      of its `ansible_host`, then that name's addresses here, at run time) is a tailnet one, `direct` otherwise. A rule
-      with no fallback either way: a hop that cannot be used stops the run, naming `vm_ssh_route: direct`. Read from a
-      `local.yml`, never a hosts file (`tools/check settings` refuses it anywhere in one, a `hosts.yaml` beside the
-      `hosts.yml` too); what `auto` makes of it is never kept
-      in `just status`'s snapshot, which keeps the setting as written; never inherited by another host, refused to the
-      MCP server's `settings_set`.
-    - The hop is the Proxmox host as Ansible's ssh plugin resolves it, or an account on it, `vm_ssh_jump` on the
-      host's own entry in `hosts.yml` alone - an account, never `user@host` - which `tools/check settings` refuses
-      anywhere else and `just settings` never writes. Every value of its command is held to one fixed set of
-      characters, never quoted (`lib/claude_vm/route.py`), and the VM's address to one IPv4 address: `-W
-      <address>:%p`, never `%h`. `ControlPath` and `ControlPersist` stay in the one word, or Ansible adds no
-      `ControlPath` of the VM's own. The literal `accept-new` is the playbooks' (`tasks/vm_route.yml`), handed to the
-      core, which `test_controller_writes.py` counts for the host's row.
-    - Every ssh run for the hop itself - `-O check`, the open, `-O stop`, the forward check - is the core's, under a
-      hard limit, reached from playbooks through the `vm_route` action, never a `command` task: an open that loses a
-      race never returns. The open is the connection's master or nothing (`ControlMaster=yes`: a client with `-N` asks
-      for a session on the host), with the keepalives that end it once its far side goes quiet; a socket file nothing
-      listens at ("Connection refused" to the check) is removed first, never one whose check ran out its time. Never
-      `-O exit` (it cuts another run's tasks), no `ansible_ssh_retries` (the Tailscale key goes once), and
-      `LogLevel=INFO` pinned, since ssh's words are read. The forward check alone runs at `VERBOSE`, where ssh says
-      its login is done (a forward ended before that is `stalled`, the login's, never the VM's silence), its words
-      read as at `INFO`; it reads ssh's exit status and standard error, and of what arrives on the forward only
-      whether it begins as an SSH banner, kept as a yes or no; it stops a run only on `administratively prohibited`
-      or ssh's own failure.
-    - Each publisher puts the VM in its group first, then imports `tasks/vm_route.yml` (the login if put off, one
-      forward), then its `add_host`: `vm_ssh_args`, the hop (`vm_hop`, made afresh, never in `claude_vm_ssh_given`),
-      what the VM is given, the hop in `vm_control_name`'s third argument, `claude_vm_ssh_via`; then
-      `tasks/host_keys.yml`, then `tasks/vm_route_held.yml`, which asks each VM's own ssh (`ssh -G -F /dev/null` and
-      its whole line, as its connection resolves it) which proxy it takes - the hop's command, word for word, or for a
-      VM given a jump some proxy, on its whole line and on its common and extra args alone - refusing any other before
-      anything connects, and makes sure of the shared connection. Never a second reading of ssh's arguments for that:
-      ssh reads spellings it would miss. `tests/unit/test_release.py` and `test_vm_route.py` hold every publisher to
-      it.
-    - A VM given a jump of its own (a `ProxyJump`, `-J` or a `ProxyCommand` other than `none` in what it is given)
-      gets no hop, decided per VM - destroy's too, which puts its VMs in `claude_vms` first, as the publishers do, to
-      read it. The jump must reach the lines sftp and scp are given too: one outside `ansible_ssh_common_args` is
-      refused unless `ansible_sftp_extra_args` and `ansible_scp_extra_args` hold it. The login is made at a run's
-      start only where what every host is given holds none.
-    - The later plays that reach the VMs at once make sure of the shared connection in one local task first,
-      `run_once`, delegated here, failing no host - the two after a serial sign-in among them, which may have waited
-      minutes on a person.
-    - The alias gains `ProxyJump` by the rule and `claude_ssh_options` alone, never through a hop that was not
-      checked: unusable, no alias is written through it, and only `just code` fails. Through the hop a VM is named by
-      its address (`claude_ssh_reach_domain`), and the session notes drop the row by address.
-    - Every harness and scenario that brings a Proxmox host pins `vm_ssh_route: direct` - `_pve_vars`,
-      `test_init_check.py`'s inventory, the two hosts' checkouts of `test_status_hosts.py` and `test_hosts.py`, the
-      scenarios' vars and the Vagrantfile: `auto` would ask this machine's ssh, through the developer's own config,
-      where it dials a test's host. `test_vm_route.py` reads back what each writes and fails if one stops; a test of
-      the route sets its own, its sockets in a directory of the test's.
+    - `vm_ssh_route` is read from a `local.yml` alone, never a hosts file, never inherited by another host, and refused
+      to the MCP server's `settings_set`. The hop is the hypervisor, an account on it at most (`vm_ssh_jump`), every
+      value of its command held to one fixed set of characters and the VM's address to one IPv4 address,
+      `-W <address>:%p`, never `%h` (`lib/claude_vm/route.py`).
+    - Every ssh run for the hop is the core's, under a hard limit, through the `vm_route` action, never a `command`
+      task: never `-O exit`, no `ansible_ssh_retries`, and nothing a VM sends on a forward decides the route.
+    - Each publisher imports `tasks/vm_route.yml` before its `add_host`, then `tasks/host_keys.yml` and
+      `tasks/vm_route_held.yml`, which asks each VM's own ssh which proxy it takes and refuses any other before
+      anything connects (`tests/unit/test_release.py`, `test_vm_route.py`).
+    - Every harness and scenario that brings a Proxmox host pins `vm_ssh_route: direct`, which `test_vm_route.py`
+      reads back: `auto` would ask the developer's own ssh config where it dials a test's host.
+    - The new engine settles a run's route once, in `lib/claude_vm/engine/routes.py` alone, over `route.py` as it
+      stands, and nothing dials a machine past a hop that cannot be used (`tests/unit/test_aw_routes.py`,
+      [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)). The shared masters' directory
+      is refused as `Unsafe` where it is a link, another account's, or writable by its group or others, and the hop's
+      own `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no` and `ClearAllForwardings=yes` first
+      (`tests/unit/test_aw_ssh_connections.py`, [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
 - **`just code` writes in one directory of its own on the VM, the session copies, the rest of Claude Code it
   carries and one fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security questions.** Read
   [§4.9](docs/architecture/lifecycle.md#49-playbookscodeyml),
@@ -636,13 +548,38 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   (`_destroy_tail` in `tests/unit/test_release.py` pins `destroy_sessions_dir`), the VM's `claude` is a stand-in
   beside the latter - looked for only at the installers' paths, never on `PATH` - and git runs there with
   `GIT_CONFIG_GLOBAL=/dev/null`, since the developer's config (a `status.showUntrackedFiles`, an `insteadOf`, a
-  hook) changes what git says and does. The guards in `test_code_session.py`, and for destroy's pin
+  hook) changes what git says and does. `aw code`'s handoff and its carry run with `CLAUDE_CONFIG_DIR` and the
+  stand-in machine's home in the test's own directory (`world` in `tests/unit/test_aw_handoff.py` and
+  `tests/unit/test_aw_carry.py`). The guards in `test_code_session.py` and `test_aw_handoff.py`, and for destroy's pin
   `test_release.py`, fail if one stops.
 - **Tests never write into the developer's `~/.ssh`.** The `configure` scenario runs the real
   playbook and its `localhost` is the developer's machine, so every playbook scenario points
   `claude_ssh_config_file` and `claude_ssh_user_config` into `MOLECULE_EPHEMERAL_DIRECTORY` with
   the `Include` off, the Vagrantfile sets `claude_ssh_config: false`, and
   `tests/unit/test_ssh_config.py` fails if any of them stops.
+- **Tests never read or write the developer's fleet folder.** Read
+  [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. Only `lib/claude_vm/fleet/paths.py` names a fleet's folders and `AGENT_WAREHOUSE_HOME`, and only it and
+  `fleet/vaultkey.py` the key file, which a module reads only where `READ_THE_KEY` says why; a home is the installed
+  program's by the file system's identity (`paths.inside`), never its text; outside `fleet/` nothing removes what
+  reaches the key, and each change that removes files holds it byte for byte. The autouse `aw_home` (never
+  session-scoped) points every test's home into its own directory, and the session fails on a change to a fleet
+  folder of the developer's. `tests/unit/test_aw_fleet_paths.py` holds it.
+- **A process that holds the opened vault dumps no core, and no ending of `aw` alone leaves its document in a file.**
+  Read [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. `fleet/vaultkey.py`'s `undumpable` (core limit none, and on Linux not dumpable) runs before the key is looked
+  for or made, and first in `init`; the document goes in the person's runtime folder, and a guard
+  (`children.start_guard`) deletes its folder once `aw` is gone, a SIGKILL included; a Ctrl-\ at the verb's own
+  questions is a Ctrl-C. `tests/unit/test_aw_vault_verb.py` holds it.
+- **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
+  `tools/aw` only through its kit.** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
+    - `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH` (the
+      desktop's openers and clipboards, `ssh`, `ansible-playbook`, macOS's `security`, Linux's `secret-tool`) and the
+      network refused past loopback. A test never sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_`
+      variable (its own program goes first by `first_on_path`), runs `tools/aw` only through the kit (`run_aw` and the
+      rest), and names a fixture wider than one test in `WIDER_THAN_A_TEST`, with why. Only the modules `REVEALS` names
+      call a `Secret`'s `reveal()` (`lib/claude_vm/secret.py`). `tests/unit/test_aw_guards.py` holds all of it, and
+      `tests/unit/test_aw_fleet_vaultkey.py` that a vault key's command (`vault_key_command`) reaches only the stand-ins.
 - **Every live output draws through one region and one way of drawing.** Read
   [§7.8](docs/architecture/custom-code.md#78-libclaude_vmtuilive_regionpy-and-screenpy--every-live-output)
   first.
@@ -666,6 +603,12 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       cannot import it kills Ansible's results thread on the prompt and hangs the run. The engine's hook
       (`engine.choosing`) asks it under `Display`'s lock, reads stdin, never `/dev/tty`, and hands anything else to
       Ansible's own prompt; a hidden question never carries its answers.
+    - The new engine asks each question of a run through `lib/claude_vm/runs/ask.py` (a verb that is no run reads its
+      line through `lib/claude_vm/tui/typed.py`, never `readline` or `input` at a terminal), one at a time, its
+      default taken where no terminal is the run's, never from `/dev/tty`, `getpass` or a thread, a hidden answer a
+      `Secret`; what was typed and not read is thrown away, never left for the shell, and a Ctrl-C or a Ctrl-Z puts
+      the terminal's settings back as found, the region's too (`tests/unit/test_aw_ask.py`,
+      [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
     - What the callbacks, engines and tools share is one package, `claude_vm` in `lib/`, imported, never loaded
       by path ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package)),
       and every test that runs something at a terminal opens it through `harness._at_a_pseudo_terminal`.
@@ -779,7 +722,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       told `-O stop` - never `-O exit`, which cuts another run's tasks - and those VMs read again, through the pool;
       otherwise, and for one still unanswered after, the hop's words are each one's line. The login's line, written
       from a pool thread, is landed again on the main thread once the probes are joined, and a Ctrl-C ends the
-      hop's ssh too (`route.end_all`).
+      hop's ssh too (`route.end_all`). No ssh of a status run is started on its main thread, where Python raises the
+      Ctrl-C and could raise it between a start and its record: the route's settling and the hop's calls after the
+      probes go to the pool (`engine._off_main`), and each probe is started and recorded in one step under the lock
+      `reach.end_all` takes, as `route._started` does; `test_status_vms.py` and `test_status_settings.py` hold both.
     - With more than one host it reads every host at once, a child of `tools/status` each (`--emit`,
       `lib/claude_vm/status/hosts.py`): the engine is not safe twice in one process. Each child has its host's sources,
       vaults and `.cache/status/<host>/`; a host not answering fails the run only as the current host.
@@ -889,6 +835,77 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       40 000 characters.
     - Tests never run the real `claude`, read `~/.claude.json` or reach a real Ansible: `test_mcp_server.py` runs a
       copy of the checkout with stand-ins, `test_mcp_register.py` a stand-in `claude`.
+- **Nothing of today's product reaches the new engine until the cutover, and the new engine reuses only what it
+  names.** Read [§16.1](docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines) first. Nothing of today's
+  product (the `justfile`, `playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`, `inventory/`, `tools/`,
+  today's modules of `lib/claude_vm/`) imports the new subpackages or runs `tools/aw`, and `ansible.cfg` never names
+  the engine's Ansible folder; `tools/docs.py`'s three readers behind `--from-table` alone import them, inside
+  themselves. The new engine imports of today's `lib/claude_vm/` only the modules `REUSED` names, and what those import
+  in turn is in `REUSED` or `REACHED`, never Ansible. `tests/unit/test_aw_layout.py` holds both.
+- **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
+  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+    - Every task `playbooks/system.yml` or `generalize.yml` reaches is a converging module of `ansible.builtin` or a
+      command `REASONS` lists with why; none sets an `ansible_` variable, delegates, runs, writes or asks of a path
+      here, or looks up past `LOOKUPS`; on `Unfollowed`, follow the road, never pass it (`test_aw_layer1_ratchet.py`).
+    - A role's filter goes in `lib/claude_vm/guest/ansible/filter_plugins/`, never today's `filter_plugins/`; the child
+      runs in the run's own directory (`test_aw_layer1.py`); the play opens with `playbooks/configure.yml`'s tasks,
+      changed in both, and reads the inventory by `ansible_inventory_sources` (`test_aw_layer1_play.py`).
+    - Each row of `lib/claude_vm/guest/desired.py`'s `TABLE` keeps the SHA-256 of its task file and of the vars files
+      it copies a path from (`held`; better, name the option): one changed, read the row again, then move the hash
+      (`test_aw_desired.py`).
+- **Every command line the new engine prints, and every command a sentence of it names, is the printer's.** Read
+  [§16.2](docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
+  [§16.3](docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.
+    - A line is `lib/claude_vm/schema/printer.py`'s `line` or `argv`, from the one table; a sentence names a command as
+      a `Line`, through `said`, never as text. A printer's line is never extended, cut or edited (`+`, `%`, `join`,
+      `print`, a `write` it does not end, a field after it, a slice, `textwrap`'s `fill`); `'\n'.join` keeps it. A form
+      (`<name>`) is never the command to run; every caller says `refused`. `tests/unit/test_aw_cli_printer.py` holds it;
+      no scan sees an attribute, another module's function, a list or a mapping handed on or `getattr`: a reviewer does.
+- **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and
+  takes a proxy only as an argument.** Read
+  [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads) first.
+    - `lib/claude_vm/vendors/transport.py` alone imports `http.client` or wraps a socket; it builds no context, and a
+      3xx is an answer. A `Secret` goes only in a header's or a form's value, revealed in `_plain` alone, no error says
+      a header's value or a peer's words, and a proxy the setting names carries no user or password.
+    - Only the modules `CONTEXTS` names make a TLS context or set its checks, from `certifi` and `tls_ca_file`, never
+      the system's store (`DEFAULT_STORE`). `tests/unit/test_aw_transport.py` and `test_aw_vendor_trust.py` hold it.
+- **One class sends the Proxmox token, on a connection whose certificate verified.** Read
+  [§16.5](docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+    - `lib/claude_vm/pve/client.py`'s `Proxmox` alone writes the `PVEAPIToken` header, its secret a `Secret` revealed
+      in the transport; no method returns it, and no error says it (Proxmox's words are `Secret.struck` first).
+    - It goes only on `lib/claude_vm/pve/pin.py`'s connection: the host's anchor where it keeps one, else the
+      computer's certificates; always checked, with no unchecked mode, and no context logs its keys (`SSLKEYLOGFILE`).
+      A certificate that is not the host's is `Unverified`, nothing sent. `tests/unit/test_aw_pve_reads.py` holds it.
+- **Every write of a VM's configuration sends `digest`; no write is sent twice.** Read
+  [§16.5](docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+    - `write_config` is one synchronous `PUT` with the digest of the read its changes came from, and `_request` refuses
+      a `PUT` or `POST` to a configuration's path without one before anything is sent. A write that left with no answer
+      is `Unknown`, settled by reading the VM again; nothing is deleted at a VMID asked for, and a deletion never sends
+      `purge` unasked. Every route the client sends has its rows in `privileges.CALLS`, which the fake enforces, and no
+      route writes a pool. `tests/unit/test_aw_pve_writes.py` and `test_aw_pve_privileges.py` hold it, on the fake.
+- **A job's state is derived from its record and its own kernel lock, never stored.** Read
+  [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
+    - `lib/claude_vm/runs/job.py`'s `create` takes `flock` on the job's lock before `job.json` is written and keeps it
+      for the life of the process that made the job; `state` asks the lock before it reads the record. `lost` is never
+      written, no module of `runs/` decides a state from a pid, a process's start or the process table, and a `Secret`
+      is refused before a record or an event is written. `tests/unit/test_aw_job.py` holds it.
+- **Every process a run starts carries the job's marker, but a shared SSH master and a child meant to outlive its run;
+  no child is handed a lock.** Read
+  [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
+    - A child is started by `lib/claude_vm/runs/children.py`'s `start` alone, never `Popen`, `create_subprocess_exec`
+      or another of Python's ways, but the person's editor for `settings edit` and `vault` (`fleet/editor.py`,
+      `STARTERS`), in the foreground, holding no lock; one meant to outlive its run is `outlive`'s, a detached run
+      `start_detached`'s and a guard `start_guard`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is
+      refused before a child starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
+- **Every `ssh` the new engine starts carries `BatchMode=yes` and names the machine by its identity.** Read
+  [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh) first. `lib/claude_vm/ssh/runner.py` builds
+  every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which give
+  `StrictHostKeyChecking` only as `yes` and none of `REFUSED_OPTIONS` (what the product writes, `GlobalKnownHostsFile`,
+  `KnownHostsCommand`) or `UNDOING_OPTIONS`. `accept-new` only for a first use, into a scratch file, and for the
+  Proxmox host, into the person's own `known_hosts`; a key is filed only by `lib/claude_vm/ssh/hostkeys.py`, and kept in
+  the fleet's vault (`engine/fleet_keys.py`), by no address, replacing nothing. A secret reaches a child on standard
+  input alone, and after a 255 (`Unreachable`) a
+  command that changes something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
 
 ## Architecture, and why it looks like this
 
@@ -915,7 +932,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   the host (`add_host`), and the delete play forces `ansible_connection: local`. GitHub's release only signs gh
   out and revokes no token: revoking the one this project's device flow made ended every GitHub CLI sign-in of
   the account. Tailscale's device is deleted from the controller by the node's `Self.ID`, held to
-  `tailscale_node_id_pattern` before it goes into the API's path, and only when its name is the VM's or Tailscale's
+  `tailscale_node_id_pattern` before it goes into the API's path (the new engine's `NODE_ID`, by `fullmatch`:
+  [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads),
+  `tests/unit/test_aw_tailscale_api.py`), and only when its name is the VM's or Tailscale's
   `-<n>` of it that is not the name another VM joins as - one of the listing's, or the other hosts' aliases'
   (`tailscale_release_other_vms`), made from its name as `tailscale_hostname` is made from this VM's - and no other VM
   may join under the VM's own (`tailscale_sibling_labels`). The pre-check honours
@@ -993,6 +1012,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   from. The harness's runs never load the callback - their `ansible.cfg` holds only
   `inject_facts_as_vars = false`, and the JSON callback shows custom stats, which `_left_to_do` reads
   ([§7.5](docs/architecture/custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)).
+    - In the new engine, `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step says
+      something, its `next` record straight after its `report` (`tests/unit/test_aw_report.py`,
+      [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)).
 - **Discovery is a playbook, not the `community.proxmox` inventory plugin.** Decided, not open
   ([§15.1](docs/architecture/decisions.md#151-discovery-stays-a-playbook-not-the-inventory-plugin)).
 - **Fleet listings read `/cluster/resources`, never an unfiltered `proxmox_vm_info`**, which fails for every VM
@@ -1007,13 +1029,29 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Things that have bitten this repo
 
-- **ansible-core 2.21**: a non-boolean conditional is a fatal error, not a warning.
+- **ansible-core 2.22**: a non-boolean conditional is a fatal error, not a warning.
+- **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: each value of an
+  encrypted `vault.yml` and each value a module's `no_log` argument received prints as `$REDACTED$`, inside other
+  words too, the JSON report a test reads included. So the vault holds secrets alone (the GitHub username and an
+  OAuth client's ID are `local.yml`'s), and a token search also fails on the placeholder: `harness._leaked`. Read
+  [Secrets](docs/architecture/security-model.md#secrets) first.
+  `test_github_auth.py::test_the_github_username_prints_beside_a_whole_file_vault` and
+  `::test_a_no_log_taken_off_a_task_that_prints_a_token_is_caught_though_ansible_masks_it` hold both;
+  `test_status_settings.py` holds that `vault.yml.example` feeds no role variable that is not `no_log`.
 - **`$` lets a trailing newline through.** A pattern that holds a value to a shape ends with `\Z` (or is used with
   `fullmatch`): `'^[a-z]+$'` takes `"web\n"` under Ansible's `match`, `search` and `regex` tests and Python's
   `re.match` and `re.search`, and a VM supplies some of these values - `--session`'s folder, Tailscale's page, what
   gh printed. Only a pattern read line by line (`re.M`, `multiline=True`, `(?m)`, lineinfile's `regexp`) ends with
   `$`. `tests/unit/test_anchors.py` scans every pattern written in a test, in Python, or in a `*_pattern` variable,
   a `$` last in a closing group included; CONTRIBUTING.md has the rule.
+- **A conditional decodes a string literal's escapes; `{{ }}` does not.** Read
+  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first. Ansible evaluates `when`, `changed_when`,
+  `failed_when`, `until` and `assert`'s `that` as Jinja does, which decodes a literal as Python's `unicode-escape`:
+  there, in a `{% %}` block and in a template file, a backslash written once is Python's escape, and a known one
+  becomes another character with no warning (`'\1'` is U+0001, `'\b'` a backspace), so a backslash meant as one is
+  written twice (`'^[a-z]+\\Z'`; four times in a double-quoted YAML scalar). Inside `{{ }}` of a value Ansible's own
+  lexer escapes the backslashes first, and a literal reads as written. `tests/unit/test_anchors.py` fails a single
+  backslash that is not `\n`, `\t` or a quote's where Ansible's own templar decodes one; CONTRIBUTING.md has the rule.
 - **An Ansible tool's stdout is more than its output once verbosity or debugging is on.** With
   `ANSIBLE_VERBOSITY` or `ANSIBLE_DEBUG` exported (or set in `ansible.cfg`), `ansible-vault decrypt --output -`
   prints `Using ... as config file` and more after the vault's text, which `just init` read as the vault's:
@@ -1034,7 +1072,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `requirements.yml` and the collections installed: in the recipe it would hold back the outline.
 - **ansible-galaxy's response cache turns one failed request into a failed install.** It writes an empty
   entry before each request to Galaxy, and the retry after one that failed (a 502, a timeout) reads that
-  entry and stops with `Missing expected 'results' in ansible-galaxy cache` (ansible-core 2.21), never asking
+  entry and stops with `Missing expected 'results' in ansible-galaxy cache` (ansible-core 2.22), never asking
   Galaxy again; a first `just init` ended there. `just install` runs it with `--no-cache`, so its retries
   reach Galaxy; `tests/unit/test_galaxy_install.py` runs it against a stand-in Galaxy that fails once.
 - **uv writes the environment's path, as it was given, into every command it installs.** `make venv`
@@ -1079,7 +1117,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   buffers about 64 KB without blocking the run, so a run can end before its test reads the frame it acts on.
   Filed upstream as ansible/ansible#87812. A Ctrl-C can still hang a run there now and then (CI's deploy
   Ctrl-C test once sat in a browser wait for two minutes after one), so that test runs a hung run once more,
-  until the pinned ansible-core has the fix.
+  until the pinned ansible-core has the fix (2.22.0 has none).
 - **pytest-xdist's groups are made in xdist's own `pytest_collection_modifyitems`.** The hook in
   `tests/unit/conftest.py` that marks them must stay `tryfirst`: run after xdist's, it marked nothing, and loadgroup
   quietly became plain load, rebuilding every module-scoped fixture test by test (37.5 minutes against 9.8). It
@@ -1089,12 +1127,15 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   a suite started with `&` or under nohup has SIGINT, SIGQUIT and SIGHUP ignored in every child
   ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
 - **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a playbook's group leaves the task in flight.**
-  `WorkerProcess._detach` (2.21) `setsid`s the forked worker, so `killpg(SIGKILL)` on a playbook's group left it
+  `WorkerProcess._detach` (2.22) `setsid`s the forked worker, so `killpg(SIGKILL)` on a playbook's group left it
   reparented to PID 1, idle for good: 46 of them after a suite hung. End the whole tree, found by `ps` before
   anything is signalled (`lib/claude_vm/proc.py`), as `harness._end` and a part's second Ctrl-C
   (`lib/claude_vm/ansible/parts.py`) do; every pytest process takes SIGTERM and SIGHUP as a Ctrl-C, once
   (`tests/unit/interrupts.py`). `test_processes.py` holds all three, under xdist too
-  ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
+  ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)). The new engine's run ends its own tree with
+  `proc.end_under`, never the process, its group or the caller's, at every end and before its loop closes
+  (`lib/claude_vm/runs/attached.py`, `tests/unit/test_aw_attached.py`,
+  [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
 - **A scenario's container is still booting when Molecule's create returns.** The boot empties `/tmp`
   (`systemd-tmpfiles-setup.service`, from `D /tmp` in the image's `tmp.conf`), where a module's payload is unpacked
   and read from while it runs: on a busy CI round five scenarios failed at their first fact gathering,
@@ -1148,7 +1189,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **`gitleaks --staged` scans the index**, which equals HEAD in a CI checkout — i.e. nothing. CI
   scans the tree *and* the commits a push or pull request brings in, both scoped by `.gitleaks.toml`:
   the tree alone misses a secret committed and then deleted, which stays in the published history.
-  gitleaks exits 0 when git fails to read a range, so the workflow checks the range with `git` first.
+  gitleaks exits 0 when git fails to read a range, so the workflow checks the range with `git` first. Its `git`
+  mode reads no commit message, so the messages go to its `stdin` under the session rules alone.
 
 ## Conventions
 
@@ -1158,6 +1200,9 @@ including vars set inside a role's own Molecule scenario), task names in an incl
 prefixed with the file name (`- name: node | Install Node.js`), and every role variable needs both
 a `defaults/main.yml` entry and a `meta/argument_specs.yml` entry, with `no_log: true` if it can
 hold a secret and no `default:` of its own but where the role's default is an expression. Commits follow
-Conventional Commits; the body explains *why*. Pull request titles
+Conventional Commits; the body explains *why*. A comment of the new engine's is a `# §` pointer, a `# test:` or
+`# upstream:` pointer or a tool's directive with its code, and a docstring the contract in 5 lines: other prose is
+held to `tests/unit/comments.json`, and `tools/comments` (`just lint comments`) says where it goes
+([Comments](docs/development/comments.md)). Pull request titles
 start with the kind of change in brackets - `[feat]`, `[fix]`, `[cleanup]`, `[docs]`, `[test]`,
 `[ci]`, `[build]` - then a short imperative summary, never a `feat:` prefix.

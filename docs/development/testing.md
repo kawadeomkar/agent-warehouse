@@ -5,23 +5,64 @@ What the suite runs, and how to run it. How it is built - the harness, each scen
 [CONTRIBUTING.md](https://github.com/kawadeomkar/agent-warehouse/blob/main/CONTRIBUTING.md).
 
 ```bash
-just lint                     # every linter: the lock, yamllint, ansible-lint (production), ruff, just --fmt --check, --syntax-check, the other pre-commit hooks
-just lint syntax              # one of them: lock, yaml, ansible, python, just, syntax or hooks
+just lint                     # every linter: the lock, yamllint, ansible-lint (production), ruff, pyrefly, tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
+just lint syntax              # one of them: lock, yaml, ansible, python, types, comments, just, syntax or hooks
 just test                     # just lint, then everything below but the last two: the local quality gate
 just test unit                # pytest over tests/unit/, a worker per CPU (plain pytest: one test at a time), no network
 just test unit --shard 2/6    # one of six shards of those, as CI splits them: the tests that share a run together
-just test molecule            # every Molecule (Docker) scenario: the three below
+just test engine              # only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour
+just test engine --shard 1/2  # one half of those, as CI splits them
+just test --short             # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, docs/ and zensical.toml
+just test molecule            # every Molecule (Docker) scenario: the four below
 just test molecule --jobs 4   # the same, four at a time: each in a log of its own (needs the disk and memory for four)
 just test role                # each role's scenario, incl. idempotence; --role common,dev_tools for some of them
 just test integration         # playbooks/configure.yml end to end in a container
 just test provision           # provision.yml + discover.yml against a fake Proxmox API
-MOLECULE_PROVISION_VERIFY=verify_code.yml just test provision   # one half of it, as one of CI's two jobs
+just test system              # the new engine's system play, playbooks/system.yml, converged in a container by its layer-1 child
+MOLECULE_PROVISION_VERIFY=verify_code.yml just test provision   # one half of the provision scenario, as one of CI's two jobs
 just deploy --check           # dry run of configure.yml against your real VM (--check --diff)
 just vagrant                  # configure.yml on a real VirtualBox VM (just vagrant destroy removes it)
 ```
 
 What each unit test file holds is in [§11.1](../architecture/testing.md#111-unit--just-test-unit), and how
 CI splits them into shards beside it.
+
+No test reads or writes your own fleet folder. The engine being built for 3.0 keeps a fleet where
+`lib/claude_vm/fleet/paths.py` says ([§16.9](../architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)):
+`.aw/` in a checkout, or `~/.config/agent-warehouse/` with its state in `~/.local/state/agent-warehouse/` and its
+key file in `~/.local/share/agent-warehouse/` for an installed program, and `AGENT_WAREHOUSE_HOME` moves all of it.
+Every unit test runs with `AGENT_WAREHOUSE_HOME` in a directory of its own (the `aw_home` fixture in
+`tests/unit/conftest.py`), every run the harness starts is given it, and a run of the suite fails, naming each path,
+if a test made, changed or removed one of the names `paths.py` owns in a fleet folder of yours: the installed
+program's three, this checkout's `.aw/`, the main worktree's `.aw/` when the suite runs from another worktree, and the
+folder your own `AGENT_WAREHOUSE_HOME` names, if you exported one. In a checkout's `.aw/` it watches `client.yml`,
+`fleet/` and the key, not `state/`, so your own `aw` runs there while a suite runs. It reads their names alone and
+opens no file there.
+
+The new engine's tests are the files `tests/unit/test_aw_*.py`, every test of which is marked `engine`, and
+`just test engine` runs them alone, in about a quarter of an hour. For a change that touches no file of `main`'s but
+`CLAUDE.md`, `docs/` and `zensical.toml`, and adds none to a folder today's product reads whole, `just test --short` lints and runs
+them with the tests of today's suite that read the tree, in minutes, and refuses any other change, naming its files ([§11.1](../architecture/testing.md#111-unit--just-test-unit)). Write one with `tests/unit/aw_kit.py`: the `home` fixture for the
+test's own home, and `run_aw` (or `aw_at_a_terminal`) to run `tools/aw`, never a `subprocess` call of your own, which
+`tests/unit/test_aw_guards.py` refuses. A run inherits only the variables it names and fails its test if it calls a
+browser opener, a clipboard, or this machine's `tailscale`, `gh`, `claude`, `ssh` or `ansible-playbook`; no test
+touches your login keychain, whose programs, `security` and `secret-tool`, are failing stand-ins there too. A secret
+the engine holds is a `Secret` (`lib/claude_vm/secret.py`), never shown, and `searched_for` looks for a canned one in
+what a run left ([§11.1](../architecture/testing.md#111-unit--just-test-unit)).
+
+The test's own process is guarded the same way, by changes of the guard's own that your test's `monkeypatch.undo()`
+leaves in place: `HOME` is the test's own without asking, and a test never sets `PATH`. A stand-in of its own, an `ssh`
+say, goes first with `engine_guard.first_on_path(dir)` in the test's own process, or `first_on_path=(dir, ...)` for a
+run, a folder of the test's own directory either way; a test whose `PATH` finds this machine's own programs ahead of
+the stand-ins fails. A fixture wider than one test is made before that guard holds, so `tests/unit/test_aw_guards.py`
+refuses one its `WIDER_THAN_A_TEST` does not name with why. And an `aw` command a test file names, in a NEXT STEPS line
+say, is held to the one table of verbs and options (`tests/unit/test_commands.py`): a made-up option fails the suite.
+A test that starts a pytest of its own takes its command line from `harness.pytest_command(tmp_path, ...)`, or
+`tests/unit/test_aw_guards.py` refuses it: that gives the child no cache and `--basetemp`, a new folder made in the
+test's own, and refuses a folder in the checkout and words of your own for either. Left to the temporary folder every
+pytest of your account shares, a child cleans it as it ends, beside every other test's child, and a race lost there
+changes what it prints; and pytest deletes the folder `--basetemp` names as it starts, so one another test or the
+checkout holds would be deleted.
 
 At a terminal, `just lint` is drawn live, a row for each check, the running one's last line beside it and the
 ones to come listed; a check that fails prints its last lines above, and the summary names the checks it left
@@ -55,9 +96,195 @@ and `common_user_passwordless_sudo: false`. `just vagrant` exercises `configure.
 including the Docker service; qemu-guest-agent stays stopped there, since VirtualBox gives the VM no
 port for it.
 
+## The trials of the runs layer
+
+`tests/unit/test_aw_trials.py` tries the new engine's runs layer as it is built, with real children, and writes what
+it saw: it is how experiments 37, 39 and 40 are run on the code, not a check of it. Each test is marked `trial`, and
+`tests/unit/conftest.py` leaves every one out of a run unless `--trials` names a folder for their findings, so
+`just test unit`, `just test engine` and CI's gate never run one. Run them on a test machine, never on your own:
+
+    tools/env-run pytest tests/unit/test_aw_trials.py --trials <folder> -n auto --dist loadgroup
+
+Each trial starts a run as a verb does (`runs.run`), in a child process, with real children under it: an
+`ansible-playbook` started by layer 1 in a session of its own, its events on a pipe, its play a task that sleeps over
+the test-only local connection; and, against an `sshd` the test starts as your account on a free loopback port, with
+keys and a configuration in the test's own folder, a real `ssh` command, a held child and a forward. The trials of how
+a run ends (T-1) stop it with Ctrl-C once and twice, a closed pseudo-terminal, SIGTERM and SIGKILL, and read the
+process table 1, 30 and 36 seconds after; the trials of an Ansible child whose run is gone (T-3) kill the run under
+its play and watch what the play and its task's worker do; the trials of the locks (T-8) take C6's kernel locks from
+several processes at once. Each writes one JSON file into the folder, named after the test, before it asserts
+anything, so that a trial that fails still says what it found. The sshd's sessions run your login shell, but with the
+sshd's folder for their home (`SetEnv HOME`), so that the rc files the shell reads are that folder's, never yours,
+and each command starts with a `cd` there; the ssh that reaches it is given the options the product gives a
+machine's (`tests/unit/test_aw_ssh_runner.py` holds that in the gate). A remote command whose `ssh` has ended goes on,
+handed to init and out of the sshd's tree: the trials find each such far end by its session's environment, whose
+`SSH_CONNECTION` names the sshd's port and whose `HOME` is its folder, write what they found, and end it after the
+test, then fail where anything is still working in that folder. They need `ssh`, `ssh-keygen` and `sshd` in the system's folders, and skip where those are missing;
+they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the job `trials`
+([§12](../architecture/ci.md)), and keeps the folder as an artifact.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
-and, weekly, a canary against what the project installs from outside the repository. What each job
-does is in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
+and, weekly, a canary against what the project installs from outside the repository. The new engine's
+tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
+Ubuntu on 3.13 (on 3.14 the unit tests run them), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
+in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
 from forks; keep it that way.
+
+## A throwaway host
+
+The engine being built for 3.0 is tried against a real Proxmox VE 9 host before it replaces the playbooks. That host
+is a throwaway one: it holds nothing of your fleet, and it is never the host your own VMs live on. Every step below
+makes only the engine's own objects under its default names, and the last ones remove them again by the IDs their
+records hold.
+
+**Where the program runs.** From a checkout on a throwaway Linux VM that reaches the host's API (port 8006), its root
+SSH and its VMs' network directly, never from the computer that holds your keys. Run `just install` there once. The
+checkout's own `.aw/` is the trial's fleet folder, or set `AGENT_WAREHOUSE_HOME` to a scratch folder of its own. Run
+the program as `tools/env-run python -I tools/aw <words>`. Root on the host is reached through your own SSH agent,
+forwarded to that VM for these calls alone, with keepalives:
+
+```bash
+ssh -o ForwardAgent=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 <vm> 'cd <checkout> && <the step>'
+```
+
+A step can print nothing for minutes. A session left silent that long may be dropped on the way, and the forwarded
+agent goes with it, so that the run's own root SSH reaches nothing. The keepalives keep the session open. No key is
+made on the VM, and no line is added to root's `authorized_keys`.
+
+Every root call on the VM uses the same options. The step has no terminal, so ssh must not ask (`BatchMode=yes`). The
+host's key is filed on first use in a known-hosts file of the trial's own, so the VM's `~/.ssh/known_hosts` is left
+as it is:
+
+```bash
+root() { ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o UserKnownHostsFile="$HOME/root.known_hosts" -o StrictHostKeyChecking=accept-new root@<host> "$@"; }
+root true
+ssh-keygen -lf "$HOME/root.known_hosts"
+```
+
+OpenSSH reads the account's own `~/.ssh`, found from the password database, never `$HOME`'s: a `HOME` of the
+trial's own leaves the VM's `~/.ssh/config` and `~/.ssh/known_hosts` read, and filed into, as before. A trial that
+must leave them alone needs an `ssh` that names a config of its own (`-F`, with `UserKnownHostsFile` in it), or an
+account of its own.
+
+The first `root true` files the key. Before any other call, compare the fingerprint `ssh-keygen -lf` prints with the
+host's own, read at its console (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), and stop if they differ.
+
+**The look first, read only.** Before anything is made, read the host as root and stop if any name or ID the run uses
+is already taken. Keep what the look prints: step 8 runs the same look again and compares the two. The engine's
+default names are:
+
+| What | Default |
+|---|---|
+| The API token's user and token | `agent-warehouse@pve`, `agent-warehouse@pve!aw` |
+| The roles | `AgentWarehouse` (on the pool, the storage, the bridge and the node) and `AgentWarehouseAudit` (`VM.Audit` alone, on `/vms`) |
+| The pool | `aw-fleet` |
+| The base template | VMID 9000, named `ubuntu-24.04-cloudinit` |
+| The image directory | `/var/lib/vz/aw-images` |
+| The label on each VM | `agent-warehouse` |
+
+Pick a VM name of the trial's own, `m2-trial` say, and look for it too. The look is a script, `look.sh`, run as
+`root sh -s < look.sh > look-before.txt`. It changes nothing, and it prints each listing sorted:
+
+```sh
+f() { perl -MJSON::PP -e 'my @k = @ARGV; print join(" ", map { $_ // "-" } @{$_}{@k}), "\n" for @{decode_json(join "", <STDIN>)}' "$@" | sort; }
+node=$(hostname -s)
+echo "== guests"; pvesh get /cluster/resources --type vm --output-format json | f vmid type name pool template
+echo "== pools"; pvesh get /pools --output-format json | f poolid
+echo "== users and tokens"
+for u in $(pvesh get /access/users --output-format json | f userid); do
+  echo "$u"; pvesh get "/access/users/$u/token" --output-format json | f tokenid | sed "s|^|$u!|"
+done
+echo "== roles not built in"; pveum role list --output-format json | f roleid special | awk '$2 != 1 {print $1}'
+echo "== acl"; pvesh get /access/acl --output-format json | f path type ugid roleid
+echo "== storages"; pvesh get /storage --output-format json | f storage type
+echo "== bridges"; pvesh get "/nodes/$node/network" --type any_local_bridge --output-format json | f iface
+volumes=$(for s in $(pvesh get /storage --output-format json | f storage); do
+  pvesh get "/nodes/$node/storage/$s/content" --output-format json | f volid; done | sort)
+echo "== volumes"; echo "$volumes"
+echo "== the image directory"; ls -A /var/lib/vz/aw-images 2>&1 | sort
+echo "== the image tool"; dpkg-query -W -f '${Package} ${Status}\n' libguestfs-tools dhcpcd-base 2>&1
+echo "== storage.cfg"; stat -c %y /etc/pve/storage.cfg
+echo "== the run's names"
+taken() { echo "TAKEN $*"; }
+pvesh get /access/users --output-format json | f userid | grep -qx 'agent-warehouse@pve' && taken user
+pveum role list --output-format json | f roleid | grep -qx -e AgentWarehouse -e AgentWarehouseAudit && taken a role
+pvesh get /pools --output-format json | f poolid | grep -qx aw-fleet && taken pool
+pvesh get /access/acl --output-format json | f ugid roleid | grep -q -e agent-warehouse@pve -e ' AgentWarehouse' && taken a grant
+pvesh get /cluster/resources --type vm --output-format json | f vmid name | grep -q -E '^9000 |ubuntu-24.04-cloudinit$|m2-trial$' && taken a guest
+echo "$volumes" | grep -q -E '[-/](vm|base)-9000-' && taken a volume of 9000
+[ ! -e /etc/pve/qemu-server/9000.conf ] || taken 9000.conf
+[ ! -e /var/lib/vz/aw-images ] || taken the image directory
+echo "== end of the look"
+```
+
+A `TAKEN` line stops the run. The listings leave out what changes from one read to the next: the order of a storage's
+content types, and the node's task history, which keeps the trial's tasks as history.
+
+**The run**, each line one step on the VM. `<node>` is the host's node name, `<host>` its address, and the key is the
+one your agent holds that reaches root:
+
+```bash
+tools/env-run python -I tools/aw settings destroy_save_sessions --value false
+tools/env-run python -I tools/aw settings destroy_release --value false
+tools/env-run python -I tools/aw settings vm_ssh_public_keys --value "<the public line of that key, from ssh-add -L>"
+tools/env-run python -I tools/aw init --print-commands --storage local-lvm --bridge vmbr0 --set proxmox_node=<node> > access.sh
+root sh -s -- --storage local-lvm --bridge vmbr0 --dry-run < access.sh
+(umask 077; root sh -s -- --storage local-lvm --bridge vmbr0 < access.sh > .aw/token.secret 2> access.err)
+tools/env-run python -I tools/aw init --no-prompt --address <host> --token-secret-file .aw/token.secret --storage local-lvm --bridge vmbr0
+rm .aw/token.secret
+tools/env-run python -I tools/aw settings vm_ssh_route --value direct --host pve
+tools/env-run python -I tools/aw init --check
+tools/env-run python -I tools/aw deploy --only template
+tools/env-run python -I tools/aw deploy m2-trial --only provision
+tools/env-run python -I tools/aw deploy m2-trial --only configure --tags common
+tools/env-run python -I tools/aw status
+tools/env-run python -I tools/aw destroy m2-trial --confirm=m2-trial
+```
+
+- The two destroy settings are off because the trial VM has no sessions to save and no sign-ins to release.
+- The VM's key is set before `init`, or `init`'s checks end with a `!!` line. The route is set once `init` has made
+  the host `pve`, since a setting kept for each host is refused before that host exists.
+- `init` with nobody asked makes nothing on Proxmox. The objects come from the script `--print-commands` prints, run
+  as root: first with `--dry-run`, which lists its commands, then for real. The real run prints the token's secret
+  alone on standard output, straight into a file of mode 0600 that `init` reads and you then remove. Its standard error
+  holds a `+` line for each command it ran: keep it, it is the record of the roles and grants.
+- `init --check` then prints only `ok` lines.
+- A second `deploy --only template` or `--only provision` changes nothing.
+- A whole `deploy m2-trial --only configure` also runs layer 2's parts, which want `github_username` set.
+
+**The removal, by the records.** Remove only what the trial's records say it made, each by the name or ID they hold,
+never by a default name:
+
+- The access script's `+` lines name the pool, the two roles, the user, the token and the ten grants.
+- The host's `host.yml` (`made`) names the pool, the user and the token, and then the image file and the template
+  the build made, by ID.
+
+Remove them as root, `root sh -s` with these lines on its standard input, in this order:
+
+```bash
+pveum acl delete <path> --users agent-warehouse@pve --roles <role>        # each of the ten grants, then for the token:
+pveum acl delete <path> --tokens 'agent-warehouse@pve!aw' --roles <role>
+pveum user token remove agent-warehouse@pve aw
+pveum user delete agent-warehouse@pve                                     # only once it holds no other token
+pveum role delete AgentWarehouse
+pveum role delete AgentWarehouseAudit
+qm destroy 9000 --purge 1                                                 # once its record and template: 1 are checked
+pveum pool delete aw-fleet                                                # once it has no members, and its mark is checked
+rm /var/lib/vz/aw-images/ubuntu-24.04-minimal-cloudimg-amd64.img
+rmdir /var/lib/vz/aw-images                                               # only once it is empty
+```
+
+Two deletions read the object's own mark first. `qm config 9000` shows the template's notes as its `description`:
+go on only where they hold the engine's record (`agent-warehouse record (format 1)`, then `kind: template`, then the
+`uuid` its `smbios1` line names) and the configuration says `template: 1`. `--destroy-unreferenced-disks` is never
+given: the template's own disks go with it, and that option would also take any disk of the same VMID on another
+storage that the template does not name. `pvesh get /pools --poolid aw-fleet` must show no members and the comment
+the access script wrote, `agent-warehouse fleet=<the ID in .aw/fleet/fleet.json> controller=none`.
+
+Remove the image tool only where the build's record says that run installed it. Then look again, with
+`root sh -s < look.sh > look-after.txt`, and `diff look-before.txt look-after.txt` prints nothing: the host holds
+what the first look found and nothing of the trial's. A build that fails part way can leave its download in the image
+directory as a `.part` file that no record names, and the look again is what finds it. Last, drop the checkout and
+take the VM down, since it held your forwarded agent.

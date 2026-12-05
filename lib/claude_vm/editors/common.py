@@ -17,6 +17,10 @@ HELPERS: Final = "helpers"
 MARKER: Final = "// Written by just code (agent-warehouse); edits here are overwritten."
 # The same, as 1.x wrote it: a file that starts with it is just code's too, and is written again with MARKER.
 MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."
+# The program a line names where the inputs give none: today's code.yml's.
+TODAY: Final = "just"
+# What the shared helper, which takes no arguments, reads the program from where a task sets it; TODAY where unset.
+PROGRAM_ENV: Final = "AGENT_WAREHOUSE_PROGRAM"
 # The folders of just code's directory that YAML writes itself, the session copies and the notes: never a plan's.
 KEPT: Final = ("claude-sessions", "session")
 # What a helper's path may hold to be handed to an editor's task as it is, an argument no editor quotes for a shell.
@@ -44,11 +48,21 @@ def below(path: str, top: str) -> bool:
     return path != top and posixpath.commonpath([top, path]) == top
 
 
+def program(inputs: OpenInputs) -> str:
+    """The program every line of the plan names: the inputs', else TODAY."""
+    return inputs.program or TODAY
+
+
+def helper_program(inputs: OpenInputs) -> list[str]:
+    """The program as a helper's last argument but --session's, where the inputs give one: none for code.yml's."""
+    return [inputs.program] if inputs.program else []
+
+
 def just_code(inputs: OpenInputs) -> str:
-    """The just code line that opens the projects directory's window again: the VM's name, then code.yml's flag,
+    """The code line that opens the projects directory's window again: the VM's name, then code.yml's flag,
     which alone decides where a bare line, opening the setting's editor, is not this run's, and the VM's host where
     there is more than one."""
-    return f"just code {inputs.vm.name}{inputs.editor_flag}{inputs.host_flag}"
+    return f"{program(inputs)} code {inputs.vm.name}{inputs.editor_flag}{inputs.host_flag}"
 
 
 def nice_json(value: object) -> str:
