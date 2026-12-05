@@ -190,18 +190,18 @@ def test_a_second_key_of_a_type_raises_and_the_file_is_unchanged_byte_for_byte(t
     assert (changed.value.identity, changed.value.filed, changed.value.offered) == (IDENTITY, (first,), second)
     said = str(changed.value)
     assert first.fingerprint in said and second.fingerprint in said
-    assert f"ssh-keygen -R {IDENTITY} -f {product}" in said
+    assert f"on the line that begins {IDENTITY} in {product}" in said
     assert first.body not in said and second.body not in said
     assert hostkeys.kept(product, IDENTITY) == (first,)
 
 
 def test_the_way_out_of_a_changed_key_names_the_product_s_file_as_a_person_types_it(tmp_path, home) -> None:
     hostkeys.file(runner.KNOWN_HOSTS, IDENTITY, ONE, _state())
-    with pytest.raises(hostkeys.Changed, match=re.escape(f"ssh-keygen -R {IDENTITY} -f ~/.ssh/agent-warehouse")):
+    with pytest.raises(hostkeys.Changed, match=re.escape(f"begins {IDENTITY} in ~/.ssh/agent-warehouse")):
         hostkeys.file(runner.KNOWN_HOSTS, IDENTITY, TWO, _state())
     spaced = tmp_path / "a folder" / "known hosts"
     hostkeys.file(spaced, IDENTITY, ONE, _state())
-    with pytest.raises(hostkeys.Changed, match=re.escape(f"-f '{spaced}'")):
+    with pytest.raises(hostkeys.Changed, match=re.escape(f"in '{spaced}'")):
         hostkeys.file(spaced, IDENTITY, TWO, _state())
 
 

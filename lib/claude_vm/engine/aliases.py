@@ -15,8 +15,8 @@ config has a `Host` line of the name; and where `claude_ssh_options` sets what t
 name given) a VM of such a name is left out and said, and the rest written. A block holds what ssh reads and one
 comment, `# origin: <host>`: `HostName` (the address, or `<name>.<domain>` with `claude_ssh_host_domain` and the route
 direct), `User`, a `ProxyJump` where the route gives one, `HostKeyAlias` the VM's identity, `UserKnownHostsFile` the
-product's file, `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking` accept-new (or stricter, through the
-options), `IdentityFile` where set, `ForwardAgent` (`no` unless `claude_ssh_forward_agent`), then the options as given.
+product's file, `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking` yes (accept-new for a VM with no
+identity), `IdentityFile` where set, `ForwardAgent` (`no` unless `claude_ssh_forward_agent`), then the options as given.
 The file is read, its new text worked out and handed to the real ssh, `ssh -G -F <it> <alias>` for each alias written,
 from a scratch file of that check's own in the run's directory, and only then written: under its short lock, the file
 read again and replaced whole (`store.replace`) only while it is what was read, else worked out again. Then the
@@ -230,8 +230,11 @@ def cut(text: str, name: str) -> str:
     return _marked(name).sub("", text, count=1)
 
 
-def strictness(options: Mapping[str, object]) -> str:
-    """The StrictHostKeyChecking a block writes: the options' own, else accept-new."""
+def strictness(alias: Alias, options: Mapping[str, object]) -> str:
+    """The StrictHostKeyChecking alias's block writes: yes for a VM its key is checked under the identity of, so that
+    the person's own ssh files no key; else the options' own, else accept-new."""
+    if alias.identity:
+        return "yes"
     given = [str(value) for key, value in options.items() if str(key).lower() == STRICT]
     return given[0] if given else "accept-new"
 
@@ -248,7 +251,7 @@ def body(alias: Alias, rules: Rules, files: Files) -> str:
     lines += [f"    ProxyJump {alias.jump}"] if alias.jump else []
     lines += [f"    HostKeyAlias {alias.identity}"] if alias.identity else []
     lines += [f"    UserKnownHostsFile {checks.vm_ssh_word(str(files.known_hosts))}", "    CheckHostIP no"]
-    lines += ["    UpdateHostKeys no", f"    StrictHostKeyChecking {strictness(rules.options)}"]
+    lines += ["    UpdateHostKeys no", f"    StrictHostKeyChecking {strictness(alias, rules.options)}"]
     lines += [f"    IdentityFile {rules.identity_file}"] if rules.identity_file else []
     lines += [f"    ForwardAgent {'yes' if rules.forward_agent else 'no'}"]
     lines += [f"    {key} {value}" for key, value in rules.options.items() if str(key).lower() != STRICT]

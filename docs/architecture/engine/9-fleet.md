@@ -391,7 +391,8 @@ VM: change it there, or retire it", which the base never writes and always refus
 `tests/unit/test_aw_fleet_mark.py` holds the three modules, with a scan that nothing else of `fleet/` or `runs/` makes
 a folder, and that each imports the standard library alone.
 
-**The vault: `secrets.py` and `sealed.py`.** The fleet's secrets are one file, `fleet/vault.age`: one JSON document,
+**The vault: `secrets.py` and `sealed.py`.** The fleet's secrets and its machines' SSH host keys are one file,
+`fleet/vault.age`: one JSON document,
 `{"format": 2, "secrets": {"<entry>": "<value>"}, "host_keys": {"<identity>": ["<type> <base64>"]}}`, encrypted whole
 with age, armored, to the X25519 recipient of one
 random key, through `pyrage`, which only the functions that need it import, by `sealed.age` (its compiled module

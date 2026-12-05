@@ -336,7 +336,7 @@ _ALL: tuple[Rule, ...] = (
     Rule(
         "deploy.13",
         ("deploy",),
-        "error: --check is a dry run, which writes nothing, and {option} writes on a machine: {dry_run}",
+        "error: --check is a dry run, which changes no machine, and {option} does: {dry_run}",
         _check_writes,
         {"dry_run": Line("deploy", {"check": True}, host_flag="")},
     ),

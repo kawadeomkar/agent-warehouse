@@ -371,6 +371,7 @@ def test_a_keyed_vm_whose_key_is_gone_is_never_taken_at_first_use_again_by_provi
     _ok(ran, EXITS["failed"])
     said = " ".join((ran.stdout + ran.stderr).split())
     assert "delta's SSH host key was filed before" in said and "copy the fleet's folder" in said
+    assert "cat /etc/ssh/ssh_host_ed25519_key.pub" in said
     assert "✓ host key" not in ran.stdout
     assert len(machine.calls()) == calls and made.writes(sent) == [] and machine.line not in made.filed()
 

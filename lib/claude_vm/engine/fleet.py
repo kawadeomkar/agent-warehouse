@@ -1009,7 +1009,7 @@ def requested(
         lines += more
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
-    if addresses:
-        fleet_keys.taken(host, [target.identity for target in targets if target.identity])
+    if addresses and (why := fleet_keys.taken(host, [target.identity for target in targets if target.identity])):
+        lines.append(why)
     listed = tuple(each.name for each in everyone if each.name)
     return Requested(addressed, tuple(new), tuple(lines), outside, listed, waiting, tuple(left))

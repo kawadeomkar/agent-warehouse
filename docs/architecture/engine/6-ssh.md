@@ -77,7 +77,7 @@ the identity, passing over a comment, a marker's line and a key of a type it doe
 the file's short lock (`runs/locks.py`'s `short`, 16.8), a lock file of its own in the fleet's `locks/`, never one
 beside the file, reading the file only once it holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
 (the three ECDSA curves count as one), and where another is, it raises `Changed`, which names both fingerprints and the
-`ssh-keygen -R` that takes the old one out, the file left byte for byte. It never replaces or removes a line, so a
+line the new key goes on in place of the old, the file left byte for byte. It never replaces or removes a line, so a
 deleted machine's key stays under an identity no machine made later has. For a first use, `fresh` makes an empty
 scratch file, 0600, in the run's own directory, named for the identity, which is the file a first use's `Target`
 names; `taken` reads back the one line `ssh` wrote there - three words, under the identity by name or hashed - and
@@ -87,12 +87,15 @@ hash `ssh` wrote. Neither ever reads or writes the person's own `known_hosts`.
 
 **A key kept with the fleet: `engine/fleet_keys.py`.** The fleet's vault holds each machine's key under its identity
 too (16.9), so that a second computer of the fleet's, one its folder and its vault's key were copied to, reaches a VM
-the first one made and checks it strictly from its first connection. A provision (`create.py`'s `_key`) puts the keys
-this computer files for the machine in the vault, where it holds none under that identity (`keep`): so one that could
-not be written there is said, with the line that puts it there, and fails nothing. A run that reaches machines
-(`fleet.requested`, where it asks their addresses, `deploy --check` among them) first files here the vault's key of each
-machine this computer has none for (`taken`), and is refused where the vault cannot be read, so that no first use takes
-a key the fleet may hold. Neither replaces a key, in the file or in the vault, and neither takes an address; a deleted
+the first one made and checks it strictly from its first connection. A provision (`create.py`'s `_key`) puts the one key
+this computer files for the machine in the vault, where it holds none under that identity (`keep`), once a connection
+took or checked it: the run's own first use, its master, or, where the machine takes no shared connection, one login. A
+key the vault does not take, or another one there, is said and fails nothing. The product's aliases take no key
+(`StrictHostKeyChecking yes`, 16.4), so that none a person's own `ssh` met at first use is there to be kept. A run that
+reaches machines (`fleet.requested`, where it asks their addresses, `deploy --check` among them) first files here the
+vault's key of each machine this computer has none for (`taken`); a vault or a known-hosts file that cannot be read is
+said and ends no run, since no first use takes the key of a machine whose record is `keyed`. Neither replaces a key, in
+the file or in the vault, and neither takes an address; a deleted
 VM's key stays in both. A machine that answers with another key is refused by `ssh`, as any changed key is. No verb
 replaces the vault's copy: where a VM's key was changed knowingly, the new one takes the old one's place by hand, on
 that

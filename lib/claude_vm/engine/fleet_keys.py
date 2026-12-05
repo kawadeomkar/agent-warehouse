@@ -7,34 +7,43 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from ..fleet import paths, sealed
-from ..fleet.opened import Host, Refused, sentence
+from ..fleet.opened import Host, sentence
 from ..ssh import hostkeys, runner
 
 
-def taken(host: Host, identities: Iterable[str]) -> None:
-    """The fleet's keys of identities filed in this computer's known-hosts file, where it files none of a machine's.
-    Refused where the vault cannot be read, so that no first use takes a key the fleet may hold."""
-    lacking = [identity for identity in identities if not hostkeys.kept(runner.KNOWN_HOSTS, identity)]
-    if host.vault_key is None or not lacking:
-        return
+def _lacking(identities: Iterable[str]) -> list[str]:
+    """Each of identities this computer files no key under."""
+    return [identity for identity in identities if not hostkeys.kept(runner.KNOWN_HOSTS, identity)]
+
+
+def taken(host: Host, identities: Iterable[str]) -> str:
+    """The fleet's keys of identities filed in this computer's known-hosts file, where it files none of a machine's:
+    "", or why one was not taken, which ends no run: no first use takes the key of a machine whose record is keyed."""
+    if host.vault_key is None:
+        return ""
     try:
-        fleets = sealed.host_keys(host.home, host.vault_key)
+        lacking = _lacking(identities)
+        fleets = sealed.host_keys(host.home, host.vault_key) if lacking else {}
         for identity in lacking:
             for text in fleets.get(identity, ()):
                 hostkeys.file(runner.KNOWN_HOSTS, identity, hostkeys.parse(text), paths.state(host.home))
     except (sealed.Refused, hostkeys.Refused, hostkeys.Changed, OSError) as error:
-        raise Refused(f"the fleet's SSH host keys could not be taken from its vault: {sentence(error)}") from None
+        return f"The fleet's SSH host keys were not taken from its vault: {sentence(error)}."
+    return ""
 
 
 def keep(host: Host, identity: str) -> str:
-    """The keys this computer files under identity kept in the fleet's vault, where it holds none under it: "", or why
-    they are not there. A host opened without the vault's key keeps none."""
+    """The one key this computer files under identity kept in the fleet's vault, where it holds none under it: "", or
+    why it is not there. For a key a connection of the caller's run checked; none is kept with no vault's key."""
     if host.vault_key is None:
         return ""
     try:
-        if identity in sealed.host_keys(host.home, host.vault_key):
-            return ""
         here = [key.text for key in hostkeys.kept(runner.KNOWN_HOSTS, identity)]
+        there = sealed.host_keys(host.home, host.vault_key).get(identity)
+        if there is not None:
+            return "" if set(there) & set(here) else "the vault holds another key for it, which no run replaces"
+        if len(here) != 1:
+            return f"this computer files {len(here)} keys for it, and a connection checks one"
         sealed.keep_host_keys(host.home, host.vault_key, identity, here)
     except (sealed.Refused, hostkeys.Refused, OSError) as error:
         return sentence(error)
