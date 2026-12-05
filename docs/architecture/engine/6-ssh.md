@@ -206,8 +206,8 @@ run ends its child's group too.
   refused key; `aw login` says the same. Given the known-hosts file and the identity a login was checked under, it
   reads a third: `ssh`'s warning that the machine's host key changed (`runner.key_changed`), which no wait changes
   either, said in `Changed`'s sentence (`hostkeys.met`, which reads the key offered from `ssh`'s words and the filed
-  ones from the file, through `hostkeys.changed`, `Changed`'s own words), never `ssh`'s advice of `ssh-keygen -R`;
-  configure's reach gives both and ends at it at once (card G49, X42's restored VM). No signature ends configure's
+  ones of the offered key's family from the file, through `hostkeys.changed`, `Changed`'s own words), never `ssh`'s
+  advice of `ssh-keygen -R`; configure's reach gives both and ends at it at once (card G49, from X42). No signature ends configure's
   reach and create's first use at once. For a
   refused key, two waits for a machine's `sshd`
   (configure's reach, and destroy's before its save), which meet a machine whose keys are on its disk already, end at

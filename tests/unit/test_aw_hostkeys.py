@@ -590,10 +590,19 @@ def test_a_key_ssh_refused_as_changed_is_said_in_changed_s_sentence_with_both_fi
     told = runner.ended_at_once("delta", ADDRESS, _warned(TWO), held)
     assert (
         told == f"delta at {ADDRESS}: the ED25519 host key of {IDENTITY} is {TWO.fingerprint}, where {product} holds"
-        f" {ONE.fingerprint} for it: nothing was filed. A machine's key changes when it is made again or renamed, or"
-        " when something else answers at its address; if you know why it changed, put the new key in place of the old"
-        f" on the line that begins {IDENTITY} in {product}"
+        f" {ONE.fingerprint} for it: nothing was filed. A machine's key changes when it is made again, or renamed"
+        " before it was ever configured, or when something else answers at its address; if you know why it changed,"
+        f" put the new key in place of the old on the line that begins {IDENTITY} in {product}"
     )
+    # Review 304's finding 5: the filed keys of the offered key's family alone, as file's Changed names them; where
+    # none of it is filed (OpenSSH says "changed" then too), every one filed.
+    hostkeys.file(product, IDENTITY, P256, _state())
+    sentence = hostkeys.met(product, IDENTITY, _warned(TWO))
+    assert ONE.fingerprint in sentence and P256.fingerprint not in sentence, sentence
+    sentence = hostkeys.met(product, IDENTITY, _warned(P384, "ECDSA"))
+    assert P256.fingerprint in sentence and ONE.fingerprint not in sentence, sentence
+    sentence = hostkeys.met(product, IDENTITY, _warned(RSA, "RSA"))
+    assert ONE.fingerprint in sentence and P256.fingerprint in sentence, sentence
     # Without the file and identity, or for other words, ended_at_once says nothing of a host key.
     assert runner.ended_at_once("delta", ADDRESS, _warned(TWO)) == ""
     assert runner.ended_at_once("delta", ADDRESS, "Connection refused", held) == ""
