@@ -214,6 +214,8 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     assert {"fwupd.service", "qemu-guest-agent"} <= set(common["units"]) and common["account"] is True
     # Review 303's M2: the snaps whose absence has masked_units.yml mask snapd.
     assert "/var/lib/snapd/snaps/*.snap" in common["paths"]
+    # Card F22's drop-in, and the folder whose being there has the play write it.
+    assert {"/etc/cloud/cloud.cfg.d", "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg"} <= set(common["paths"])
     assert "/usr/local/bin/uv" in tools["needs"] and "nodejs" in tools["packages"] and "gh" in tools["packages"]
     assert asked.due == {"cloud_init": False, "lists": 3600, "upgrades": True, "downloads": True}
     assert desired.ask(_document(where), wait=True).due["cloud_init"] is True

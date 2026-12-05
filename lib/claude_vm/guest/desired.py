@@ -77,7 +77,12 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="c49c647b144527c53c2d7e6e2e3a060eb4e1098b728033042c054ebb1f54266a", paths=("{aw_page_writer}",)
+            sha256="4931743c270a69aaa49af92c22aa38a0d7aa60ab5539269a2ffa1af32a7bfcd0",
+            paths=(
+                "{aw_page_writer}",
+                "/etc/cloud/cloud.cfg.d",
+                "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg",
+            ),
         ),
         "playbooks/tasks/remote_tmp.yml": Read(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
