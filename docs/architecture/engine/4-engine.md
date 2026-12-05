@@ -882,7 +882,8 @@ with three parts replaced, so every refusal of a configure is the configure's ow
 `--check --diff`, each diff struck of the run's secrets), the parts after it each step's own difference
 (`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
 is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
-steps; a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
+steps, but for a converged VM's cloud-init failed at its package step alone, which the configure goes past and so does
+the check (16.4's system layer); a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
 counts none. It takes no VM's host key at first use, and files the fleet's own copy of one, from its vault, where this
 computer has none (`fleet_keys.taken`): the host's own, over the hop's login and the template's root SSH, is taken at
 first use
@@ -1145,10 +1146,12 @@ home, alias), and layer 1's own events lines of that machine's work:
   said in this engine's lines, `aw destroy` and the provision and configure lines with
   `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`. A VM whose record shows a
   configure that converged it (`Configuring.converged`: its stage `finished`, or a converged digest) meets cloud-init
-  again only as a new instance at a later start (X42: a changed instance ID after a restore), so its failure is never
-  a first boot's: the probe reads cloud-init's own JSON once (`cloud-init status --format json`, the probe's `cloud_init`
-  read), and where its errors name the package step alone (`PACKAGE_STEP`, whose snap refresh finds snapd masked on
-  such a VM) the configure says so and runs the play again without the wait, since layer 1 upgrades the packages;
+  again only as a new instance at a later start (X42: its `sshkeys` changed with a Proxmox restart, a repair, a
+  rename), so its failure is never a first boot's: the probe reads cloud-init's own JSON once (`cloud-init status
+  --format json`, the probe's `cloud_init` read), and where its errors name the package step alone (`PACKAGE_STEP`;
+  X42's snap refresh found snapd masked there) the configure says only that the package step failed and runs the play
+  again without the wait, naming `common`'s upgrade where `common` is among the parts it runs; `aw deploy --check`
+  says the same of what a configure would do (`PACKAGES_WOULD_PASS`) and checks the play again past it;
   where they name another module, or cannot be read, the VM fails with `CLOUD_INIT_LATER`'s sentence, which names its
   last start and the modules, says to repair it by hand and gives the configure line with the wait left out, never
   `aw destroy`. A VM with no converge recorded keeps the first boot's sentence. A VM layer 1 could not reach,

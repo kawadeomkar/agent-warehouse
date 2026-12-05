@@ -772,8 +772,28 @@ LISTED, ADDED, BY_HAND = _ed25519(1), _ed25519(2), _ed25519(3)
         (f'no-pty,command="echo a b" {LISTED} dev@mac\n# {ADDED}\n', [LISTED, ADDED], [ADDED]),
         (None, [LISTED, ADDED], [LISTED, ADDED]),
         ("", [], []),
+        # Review 304's finding 7: where sshd lets the key in by no line, it is not held.
+        (f"cert-authority {LISTED} ca\n", [LISTED], [LISTED]),
+        (f'expiry-time="20200101" {LISTED} old\n', [LISTED], [LISTED]),
+        (f'expiry-time="29991231" {LISTED} later\n', [LISTED], []),
+        (f"{BY_HAND} {LISTED}\n", [LISTED], [LISTED]),
+        (f'command="echo {LISTED}",no-pty {ADDED} quoted\n', [LISTED, ADDED], [LISTED]),
     ],
-    ids=["same", "key-added", "key-taken-off", "comment-changed", "added-by-hand", "options", "no-file", "none-listed"],
+    ids=[
+        "same",
+        "key-added",
+        "key-taken-off",
+        "comment-changed",
+        "added-by-hand",
+        "options",
+        "no-file",
+        "none-listed",
+        "cert-authority",
+        "expired",
+        "not-yet-expired",
+        "in-another-key-s-comment",
+        "in-a-quoted-option",
+    ],
 )
 def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base64(tmp_path, held, listed, missing):
     """Card G50: aw status's read of the VM user's authorized_keys, against vm_ssh_public_keys as status_inputs sends

@@ -125,6 +125,8 @@ class Checking(configure.Configuring):
             return []
         self.step("system")
         checked = await self._play(layer1.check, reached, parts, "system")
+        if await self._past_the_package_step(reached, parts, configure.PACKAGES_WOULD_PASS):
+            checked = await self._play(layer1.check, reached, parts, "system-again", wait=False)
         self._going()
         why = self._failed(checked.ended)
         found = [
