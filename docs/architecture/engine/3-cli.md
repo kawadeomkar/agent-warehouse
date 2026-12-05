@@ -463,10 +463,13 @@ copy of the keys (`sshkeys`), which configure never changes (card G50, from X42,
 differed): the probe reads the VM user's `authorized_keys` instead (its `keys` read, sent with the access section by
 `Run.asked`, today's settings asking none), and each key of `vm_ssh_public_keys` the account lacks, compared by its
 type and base64 alone, is a line naming its fingerprint, with the configure line that puts it there; no repair line is
-given for keys. A line lets a key in as `sshd` reads it: its options skipped quote by quote, and a key behind
-`cert-authority` or a past `expiry-time`, or in another key's comment, not held. A repair's note says no more that a
-new cloud-init instance regenerates the host keys of a VM whose first deploy finished: the system play's drop-in keeps
-them (16.10); for one never configured it still says so, and a changed key's line names a rename before any configure. The fleet is the pool's
+given for keys. A line lets a key in as `sshd` reads it: lines end at a newline alone, its options are read quote by
+quote, and a key behind `cert-authority`, `principals`, an option `sshd` does not know or a past `expiry-time` (ASCII
+digits alone), or in another key's comment, is not held. A repair's note says no more that a new cloud-init instance
+regenerates the host keys of a VM whose first deploy finished: the system play's drop-in keeps them (16.10). For one
+whose record's stage is not finished it says the keys may be regenerated, since no read says whether its image or a
+configure of some parts wrote the drop-in; and a changed key's line names a rename before a configure or the VM's image
+set it to keep its keys. The fleet is the pool's
 members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
 (`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
 `ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never

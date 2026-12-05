@@ -591,8 +591,8 @@ def test_a_key_ssh_refused_as_changed_is_said_in_changed_s_sentence_with_both_fi
     assert (
         told == f"delta at {ADDRESS}: the ED25519 host key of {IDENTITY} is {TWO.fingerprint}, where {product} holds"
         f" {ONE.fingerprint} for it: nothing was filed. A machine's key changes when it is made again, or renamed"
-        " before it was ever configured, or when something else answers at its address; if you know why it changed,"
-        f" put the new key in place of the old on the line that begins {IDENTITY} in {product}"
+        " before a configure or its image set it to keep its keys, or when something else answers at its address; if"
+        f" you know why it changed, put the new key in place of the old on the line that begins {IDENTITY} in {product}"
     )
     # Review 304's finding 5: the filed keys of the offered key's family alone, as file's Changed names them; where
     # none of it is filed (OpenSSH says "changed" then too), every one filed.

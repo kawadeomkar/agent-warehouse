@@ -778,6 +778,14 @@ LISTED, ADDED, BY_HAND = _ed25519(1), _ed25519(2), _ed25519(3)
         (f'expiry-time="29991231" {LISTED} later\n', [LISTED], []),
         (f"{BY_HAND} {LISTED}\n", [LISTED], [LISTED]),
         (f'command="echo {LISTED}",no-pty {ADDED} quoted\n', [LISTED, ADDED], [LISTED]),
+        # Review 308's findings 2 and 3: a line ends at a newline alone, as sshd's getline ends it; a key behind
+        # principals, an option sshd does not read, or an expiry-time in digits other than ASCII's is not let in.
+        (f"{BY_HAND} note\f{LISTED}\n", [LISTED], [LISTED]),
+        (f"{BY_HAND} note\u2028{LISTED}\n", [LISTED], [LISTED]),
+        (f'principals="dev" {LISTED}\n', [LISTED], [LISTED]),
+        (f"no-pty,bogus {LISTED}\n", [LISTED], [LISTED]),
+        ('expiry-time="\u0662\u0660\u0662\u0660\u0660\u0661\u0660\u0661" ' + f"{LISTED}\n", [LISTED], [LISTED]),
+        (f'restrict,pty,no-user-rc,from="*.example.org" {LISTED}\n', [LISTED], []),
     ],
     ids=[
         "same",
@@ -793,6 +801,12 @@ LISTED, ADDED, BY_HAND = _ed25519(1), _ed25519(2), _ed25519(3)
         "not-yet-expired",
         "in-another-key-s-comment",
         "in-a-quoted-option",
+        "after-a-form-feed",
+        "after-a-line-separator",
+        "principals",
+        "an-unknown-option",
+        "expiry-in-other-digits",
+        "options-sshd-reads",
     ],
 )
 def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base64(tmp_path, held, listed, missing):
@@ -800,7 +814,7 @@ def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base6
     them (`<type> <base64>`): a line commented out holds no key."""
     if held is not None:
         (tmp_path / ".ssh").mkdir()
-        (tmp_path / ".ssh" / "authorized_keys").write_text(held)
+        (tmp_path / ".ssh" / "authorized_keys").write_text(held, encoding="utf-8")
     found = _carried_probe().authorized({"listed": listed}, str(tmp_path))
     assert found == {"missing": [_fingerprint(one) for one in missing]}
 

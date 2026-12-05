@@ -695,10 +695,12 @@ def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
         note = "(this also starts it if it is stopped"
     if cloud_init:
         note += "; its next boot then runs as a new cloud-init instance"
-        # aw's VMs keep their host keys at a new instance once configured (playbooks/system.yml's drop-in, card F22);
-        # one never configured has no drop-in yet.
-        if "repair" not in (settings.get("lines") or {}) or vm.get("unfinished"):
+        # aw's VMs keep their host keys at a new instance once the system play or their image wrote its drop-in
+        # (playbooks/system.yml, card F22). One whose first deploy did not finish may have none, and no read says.
+        if "repair" not in (settings.get("lines") or {}):
             note += ", which regenerates its SSH host keys"
+        elif vm.get("unfinished"):
+            note += ", which may regenerate its SSH host keys"
     return _item("todo", name, text, f"{command} {note})")
 
 
@@ -873,8 +875,9 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
         if settings.get("lines"):
             known = settings.get("known_hosts")
             forget = f"put the new one in place of the old on the line that begins {alias} in {known}"
-        # On aw's road a configured VM keeps its host keys over a rename (card F22's drop-in; X42 saw it).
-        renamed = "renamed before it was ever configured" if settings.get("lines") else "renamed"
+        # On aw's road a VM keeps its host keys over a rename once its drop-in is written (card F22; X42 saw it).
+        kept = " before a configure or its image set it to keep its keys" if settings.get("lines") else ""
+        renamed = f"renamed{kept}"
         return (
             f"not read: the SSH host key at {address} is not the one this machine holds for {name}. {name} was"
             f" {renamed}, another machine answers at that address, or another VM has its identity (a backup restored"

@@ -451,12 +451,28 @@ def _split_outside_quotes(text, marks):
     return parts
 
 
+# The options sshd reads on an authorized_keys line, as OpenSSH's auth-options.c lists them: the flags (all but
+# restrict and cert-authority also with no- before them), and the options that take a value. sshd refuses a line with
+# any other, and principals on a key that is no certificate authority's.
+NEGATED = (
+    "port-forwarding",
+    "agent-forwarding",
+    "x11-forwarding",
+    "touch-required",
+    "verify-required",
+    "pty",
+    "user-rc",
+)
+OPTIONS = frozenset(("restrict", "cert-authority", *NEGATED, *(f"no-{flag}" for flag in NEGATED)))
+VALUED = frozenset(("command", "from", "expiry-time", "environment", "permitopen", "permitlisten", "tunnel"))
+
+
 def _expired(spec):
     """Whether an expiry-time option's time, YYYYMMDD[HHMM[SS]] in local time or UTC with a Z, has passed; one sshd
     cannot read counts as passed, since sshd refuses the line."""
     utc = spec.endswith(("Z", "z"))
     digits = spec[:-1] if utc else spec
-    if not digits.isdigit() or len(digits) not in (8, 12, 14):
+    if not (digits.isascii() and digits.isdigit()) or len(digits) not in (8, 12, 14):
         return True
     now = time.strftime("%Y%m%d%H%M%S", time.gmtime() if utc else time.localtime())
     return now >= digits.ljust(14, "0")
@@ -464,7 +480,8 @@ def _expired(spec):
 
 def _key_of(line):
     """The key, (type, base64), that sshd lets in by an authorized_keys line, or None: a blank line, a comment, a line
-    of no key, a certificate authority's, or one whose expiry-time has passed."""
+    of no key, a certificate authority's, one with principals or an option sshd does not read, or one whose
+    expiry-time has passed."""
     text = line.strip()
     if not text or text.startswith("#"):
         return None
@@ -475,9 +492,11 @@ def _key_of(line):
     if len(rest) < 2 or rest[0] not in KEY_TYPES:
         return None
     for option in _split_outside_quotes(options, ",") if options else ():
-        name, _, value = option.partition("=")
+        name, valued, value = option.partition("=")
         name = name.strip().lower()
-        if name == "cert-authority" or (name == "expiry-time" and _expired(value.strip().strip('"'))):
+        if name in ("cert-authority", "principals") or (name not in VALUED if valued else name not in OPTIONS):
+            return None
+        if name == "expiry-time" and _expired(value.strip().strip('"')):
             return None
     return rest[0], rest[1]
 
@@ -491,7 +510,8 @@ def authorized(asked, home):
             text = handle.read(1 << 20).decode("utf-8", "replace")
     except FileNotFoundError:
         text = ""
-    held = {key for key in (_key_of(line) for line in text.splitlines()) if key is not None}
+    # sshd's getline ends a line at a newline alone, never at the other breaks splitlines takes.
+    held = {key for key in (_key_of(line) for line in text.split("\n")) if key is not None}
     missing = []
     for key in asked.get("listed") or ():
         words = str(key).split()
