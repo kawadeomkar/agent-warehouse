@@ -1171,6 +1171,13 @@ NEITHER_OR_JOIN = (
     "neither was chosen, so nothing was made on {address} and nothing was written: {init} asks again, and with the"
     " token's secret in a file only you can read, {joins} uses it"
 )
+ONCE_REACHED = "run {init} again once root SSH to it works"
+NOT_TAKEN = "{init} asks again"
+FORGET = (
+    "Deleting {files} makes this computer forget the fleet {mine}, of which it holds no secret, and whose pool, if one"
+    " was made, is then another fleet's: {init} can then take over the fleet {theirs}, or use it with its token's"
+    " secret"
+)
 NO_POOL = "no other pool was named, so nothing was made on {address} and nothing was written: {init} asks again"
 THEIRS = (
     "the token {token} on {address} {another}, and two fleets never share one, so nothing was changed and nothing was"
@@ -1439,6 +1446,26 @@ def _with_pool(typed: Given, **values: object) -> Line:
     return Line("init", values | ({"pool": typed.pool} if typed.pool else {}), host_flag=typed.host)
 
 
+def _way_on(found: _Set, typed: Given, again: Sequence[str] = ()) -> str:
+    """What to do where root SSH does not answer: the commands by hand only where the fleet has its ID and is not being
+    taken over, since they write a new one where there is none, which would shut the take-over."""
+    if found.fleet is not None and not again:
+        return _by_hand(typed.address, typed.host)
+    return said(ONCE_REACHED, {"init": _with_pool(typed)})
+
+
+def _forgetting(home: paths.Home, found: _Set, typed: Given, theirs: mark.Mark) -> str:
+    """How the pool's fleet is taken over or joined where fleet.json names another fleet and the vault holds nothing;
+    else ""."""
+    if found.fleet is None or found.vault or found.further or theirs.controller != mark.NONE:
+        return ""
+    if theirs.fleet == found.fleet.fleet:
+        return ""
+    files = [record.path(home), *([] if found.vault is None else [sealed.path(home)])]
+    values = {"mine": found.fleet.fleet, "theirs": theirs.fleet, "init": _with_pool(typed)}
+    return said(FORGET, {**values, "files": " and ".join(_written(home, each) for each in files)})
+
+
 def _theirs(found: _Set, typed: Given, full_id: str) -> Refused:
     """Why init ends at another fleet's token, and the way on: host.yml's token_id where that file names the token,
     which init never writes over, else init with another ID."""
@@ -1461,6 +1488,7 @@ async def _which(
     another: bool,
     refused: str,
     own: bool,
+    forgetting: str,
 ) -> str:
     """Card E8: which of two things is meant, of a pool another fleet's mark names (or this fleet's, its token there
     with its secret held nowhere here), where no token's secret is held or given: TAKE, the fleet taken over, its ID the
@@ -1474,7 +1502,7 @@ async def _which(
     if not (take or another):
         raise Refused(
             f"{refused.removeprefix('error: ')} (proxmox_pool in {hosts.HOSTS_REL}/{name}/{overrides.SETTINGS});"
-            f" nothing was made on {address}, and nothing was written"
+            f" nothing was made on {address}, and nothing was written{forgetting and f'. {forgetting}'}"
         )
     if own:
         head = (
@@ -1501,6 +1529,7 @@ async def _which(
         head,
         *([taking] if take else []),
         *([other] if another else []),
+        *([f"{forgetting}."] if forgetting else []),
         "Enter, or Esc, does neither, and ends init with nothing changed on the host and nothing written.",
     ]
     choices = [
@@ -1552,26 +1581,23 @@ async def _another(
     return name, token or made
 
 
-async def _node(shell: Shell, address: str, host_flag: str) -> str:
+async def _node(shell: Shell, address: str, way_on: str) -> str:
     """The node the host names itself, over root SSH: _NotOffered where root SSH did not answer, or not with a name
     Proxmox gives a node."""
     result = await shell(list(NODE_COMMAND), "", READ_SECONDS)
     if not (isinstance(result, runner.Done) and result.status == 0):
-        raise _NotOffered(_unanswered(address, result, host_flag))
+        raise _NotOffered(_unanswered(address, result, way_on))
     name = result.lines[0].strip() if len(result.lines) == 1 else ""
     if not proxmox_name(name, "node"):
         raise _NotOffered(
             f"{address} gives no node's name over root SSH ({one_line(name, 60) or 'nothing'}), so init makes nothing"
-            f" there: {_by_hand(address, host_flag)}"
+            f" there: {way_on}"
         )
     return name
 
 
-def _unanswered(address: str, result: runner.Result, host_flag: str) -> str:
-    return (
-        f"root SSH to {address} did not answer as asked ({_why(result)}), so init makes nothing there:"
-        f" {_by_hand(address, host_flag)}"
-    )
+def _unanswered(address: str, result: runner.Result, way_on: str) -> str:
+    return f"root SSH to {address} did not answer as asked ({_why(result)}), so init makes nothing there: {way_on}"
 
 
 async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str) -> str:
@@ -1752,7 +1778,7 @@ async def _offer(
     host_flag = typed.host
     asking.step("access")
     try:
-        node = str(own.get("proxmox_node") or "") or await _node(shell, address, host_flag)
+        node = str(own.get("proxmox_node") or "") or await _node(shell, address, _way_on(found, typed))
         chosen = {
             "storage": typed.storage or str(own.get("proxmox_storage") or ""),
             "bridge": typed.bridge or str(own.get("proxmox_bridge") or ""),
@@ -1776,7 +1802,7 @@ async def _offer(
             listed = render(**{what: chosen[what] or in_effect[what] for what in chosen})[1]
             listing = await shell([*SH, "--list"], listed, READ_SECONDS)
             if not (isinstance(listing, runner.Done) and listing.status == 0):
-                raise _NotOffered(_unanswered(address, listing, host_flag))
+                raise _NotOffered(_unanswered(address, listing, _way_on(found, typed)))
             there: dict[str, list[str]] = {"storage": [], "bridge": []}
             for each in listing.lines:
                 what, _, name = each.partition(" ")
@@ -1836,6 +1862,7 @@ async def _offer(
                     another=not own.get("proxmox_pool"),
                     refused=str(mark.may_change(found_mark, found.fleet or record.first(fleet_id))),
                     own=own_mark,
+                    forgetting=_forgetting(home, found, typed, found_mark),
                 )
                 if answer == ANOTHER:
                     pool, full_id = await _another(asking, typed, pool, full_id, token_named, fleet_id, own_mark)
@@ -1860,14 +1887,15 @@ async def _offer(
                     raise _theirs(found, typed, full_id)
                 if found_mark is not None and held is None:
                     if mark.may_change(found_mark, found.fleet or record.first(found_mark.fleet)) is not None:
-                        raise Refused(f"{why}; nothing was written")
+                        forgetting = _forgetting(home, found, typed, found_mark)
+                        raise Refused(f"{why}; nothing was written{forgetting and f'. {forgetting}'}")
                 raise _NotOffered(why)
             if not isinstance(dry, runner.Done):
-                raise _NotOffered(_unanswered(address, dry, host_flag))
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again)))
             try:
                 commands = [shlex.split(each) for each in dry.lines]
             except ValueError:
-                raise _NotOffered(_unanswered(address, dry, host_flag)) from None
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again))) from None
             sayings = [each for each in _said_lines(dry) if not each.startswith(DRY_RUN_HEADS)]
             if no_token or any(_token_line(each, full_id) for each in commands):
                 break
@@ -1895,6 +1923,7 @@ async def _offer(
         asking.step("access", "skipped")
         return typed, None
 
+    by_hand = said(NOT_TAKEN, {"init": _with_pool(typed)}) if again else _by_hand(address, host_flag)
     appended = any((named := _object_of(each)) is not None and named[0] == "role" and not named[2] for each in commands)
     lines = [
         said(
@@ -1910,11 +1939,12 @@ async def _offer(
         *(["What is added to a role reaches every user it is granted to, wherever it is granted."] if appended else []),
         "Nothing else on the host changes"
         + ("." if no_token else ", and the token's secret goes straight into the encrypted vault."),
-        f"n, or Enter, {_by_hand(address, host_flag).replace('to set it up yourself', 'to do it yourself', 1)}.",
+        f"n, or Enter, {'leaves it as it is: ' if again else ''}"
+        f"{by_hand.replace('to set it up yourself', 'to do it yourself', 1)}.",
     ]
     answer = await asking.ask(_question(lines, SET_UP, colon=False), NO, _yes_no())
     if answer != YES:
-        asking.say(f"Nothing was made on {address}: {_by_hand(address, host_flag)}")
+        asking.say(f"Nothing was made on {address}: {by_hand}")
         asking.step("access", "skipped")
         return typed, None
 
@@ -2167,7 +2197,7 @@ async def _run(
             for key in ("key", "github", "vpn", "tailscale"):
                 asking.passed(key, "skipped")
         else:
-            sealable = settled is None or _pooled(found, typed, settled)
+            sealable = found.fleet is not None or (settled is not None and _pooled(found, typed, settled))
             typed = await _the_fleet(asking, typed, found, environ, sealable=sealable)
         asking.step("write")
     early = settled.offered.wrote if settled is not None and settled.offered is not None else ()
@@ -2315,7 +2345,8 @@ async def _the_host(
             found_mark = await _mark(client, full_id, pool, address, typed.host)
             rule = mark.may_change(found_mark, found.fleet or record.first(found_mark.fleet))
             if rule is not None:
-                raise Refused(f"{rule.removeprefix('error: ')}; nothing was written")
+                forgetting = _forgetting(home, found, typed, found_mark)
+                raise Refused(f"{rule.removeprefix('error: ')}; nothing was written{forgetting and f'. {forgetting}'}")
             fleet_id = found_mark.fleet
             # What the administrator made by hand, where the offer did not make it now.
             names = {"pool": pool, "user": token_user, "token": full_id}

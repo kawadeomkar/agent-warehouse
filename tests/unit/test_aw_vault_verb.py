@@ -232,9 +232,10 @@ def test_list_says_each_name_set_or_not_set_and_never_a_value(home, tmp_path) ->
 def test_a_fleet_with_no_vault_names_aw_init_with_the_host_s_flag(home) -> None:
     ran = run_aw("vault", "--list", home=home)
     vault = sealed.path(paths.home(REPO))
-    assert (ran.returncode, ran.stderr) == (EXITS["refused"], f"error: {vault} missing. Run: aw init\n")
+    secret = ", with the API token's secret\n"
+    assert (ran.returncode, ran.stderr) == (EXITS["refused"], f"error: {vault} missing. Run: aw init{secret}")
     ran = run_aw("vault", "token", "--host", "lab2", "--remove", home=home)
-    assert ran.stderr == _drives(home) + f"error: {vault} missing. Run: aw init --host lab2\n"
+    assert ran.stderr == _drives(home) + f"error: {vault} missing. Run: aw init --host lab2{secret}"
 
 
 # ------------------------------------------------------------------------------------ one put, one removal ----
