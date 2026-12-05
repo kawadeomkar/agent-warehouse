@@ -66,6 +66,8 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -131,6 +133,8 @@ QUICK = runner.Limits(seconds=30.0, silent=None)
 CLOUD_INIT_TASK = "Fail with what cloud-init reported"
 # The play's own variable that turns the wait for cloud-init off, which a repaired VM's configure is given.
 CLOUD_INIT_WAIT = "configure_wait_for_cloud_init"
+PACKAGE_STEP = "package_update_upgrade_install"
+_FAILED_MODULE = re.compile(r"\('([A-Za-z0-9_]+)',.*\Z", re.S)
 
 NOT_PROVISIONED = "{name} is not provisioned yet, so nothing configures it: {provision} finishes it, then run {line}."
 STOPPED_AS_IT_IS = 'VM "{name}" (VMID {vmid}) is stopped, so it was left as it is'
@@ -155,6 +159,15 @@ CLOUD_INIT_REPAIR = (
 )
 CLOUD_INIT = CLOUD_INIT_FAILED + "{provision} and {line}" + CLOUD_INIT_REPAIR
 CLOUD_INIT_AGAIN = CLOUD_INIT_FAILED + "{line}" + CLOUD_INIT_REPAIR
+CLOUD_INIT_LATER = (
+    "{name}: cloud-init ended in an error at the VM's last start{where}, a new cloud-init instance on a VM configured"
+    " before, so what it ran then may be half done; /var/log/cloud-init-output.log on it says why. Repair it by hand,"
+    " then run {line}. Give that run --set {wait}=false, which leaves out the wait for cloud-init."
+)
+PACKAGES_PASSED = (
+    "{name}: cloud-init's package step failed at the VM's last start, a new cloud-init instance on a VM configured"
+    " before, whose snap refresh finds snapd masked; layer 1 upgrades its packages, so the configure goes on"
+)
 LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
@@ -300,6 +313,22 @@ def stage_after(ran: Sequence[str]) -> str | None:
     return FINISHED if set(CONFIGURE_ROLES) <= set(ran) else None
 
 
+def cloud_init_failed(found: Mapping[str, object]) -> tuple[str, ...]:
+    """The modules cloud-init's status, the probe's document's user read cloud_init, names in its errors, each once and
+    in its order; () where it names none, cannot be read, or names an error of no module."""
+    user = found.get("user")
+    said = user.get("cloud_init") if isinstance(user, dict) else None
+    try:
+        status = json.loads(str(said.get("stdout") or "")) if isinstance(said, dict) else None
+    except ValueError:
+        return ()
+    errors = status.get("errors") if isinstance(status, dict) else None
+    named = [_FAILED_MODULE.match(error) if isinstance(error, str) else None for error in errors or ()]
+    if not isinstance(errors, list) or None in named:
+        return ()
+    return tuple(dict.fromkeys(match[1] for match in named if match is not None))
+
+
 def home_of(lines: Sequence[str], user: str) -> str:
     """The home directory of user, read from getent passwd's line for it: the sixth field, an absolute path."""
     for line in lines:
@@ -394,6 +423,7 @@ class Configuring:
     sudo_password: remote.Password | None = None
     kept: tuple[str, str] = ("", "")
     after: tuple[str, str] | None = None
+    cloud_init_failed: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
@@ -441,6 +471,12 @@ class Configuring:
     def again(self, sentence: str, fields: Mapping[str, object]) -> str:
         """sentence filled, which names line(), with the --set values that line leaves out (claims.given_again)."""
         return claims.given_again(said(sentence, fields), self.plan.asked or {})
+
+    @property
+    def converged(self) -> bool:
+        """Whether the VM's record shows a configure that converged it: its stage finished, or a converged digest."""
+        held = self.target.record
+        return held is not None and (held.stage == FINISHED or bool(held.converged))
 
     @property
     def provisions(self) -> bool:
@@ -678,7 +714,8 @@ class Configuring:
                 if isinstance(result, runner.Done) and result.status == 0:
                     break
                 why = getattr(result, "said", "") or "it did not answer"
-            if told := runner.ended_at_once(self.name, self.target.address, why):
+            held = (reached.known_hosts or runner.KNOWN_HOSTS, self.key)
+            if told := runner.ended_at_once(self.name, self.target.address, why, held):
                 raise Failed(told + ".")
             if time.monotonic() > end:
                 raise Failed(f"{self.name} at {self.target.address} could not be reached: {one_line(why, 300)}")
@@ -785,13 +822,21 @@ class Configuring:
     # ------------------------------------------------------------ step 5: layer 1 ----
 
     async def _play[T](
-        self, child: Callable[..., Awaitable[T]], reached: runner.Target, parts: tuple[str, ...], key: str
+        self,
+        child: Callable[..., Awaitable[T]],
+        reached: runner.Target,
+        parts: tuple[str, ...],
+        key: str,
+        wait: bool = True,
     ) -> T:
         """What child, layer 1's run or its check, returns of the system play for parts on the VM, the hop's master made
-        sure of first."""
+        sure of first; with wait false, the play's wait for cloud-init left out."""
         from ..runs import rundir
 
-        document = wiring.role_variables(self.host.values, self.name, parts)
+        values = self.host.values
+        if not wait:
+            values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
+        document = wiring.role_variables(values, self.name, parts)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
@@ -820,6 +865,8 @@ class Configuring:
             self.step(key, "skipped")
             return parts
         ended = await self._play(layer1.run, reached, parts, key)
+        if await self._past_the_package_step(reached):
+            ended = await self._play(layer1.run, reached, parts, f"{key}-again", wait=False)
         sentence = self._failed(ended)
         if sentence and self.ctx.cancelled.is_set() and not self._task_failed(ended):
             # The run's own Ctrl-C ended the child (ansible-core's "User interrupted execution", exit 99) or the grace's
@@ -832,6 +879,23 @@ class Configuring:
             raise Failed(sentence, own=True)
         self.step(key, "done")
         return parts
+
+    async def _past_the_package_step(self, reached: runner.Target) -> bool:
+        """Whether the play ended at cloud-init's failure on a converged VM whose cloud-init names its package step
+        alone (said, and the failure forgotten, so the play runs again without the wait); the modules kept."""
+        from ..guest import states
+
+        task, _ = self.failures.found.get(self.key, ("", ""))
+        if task != CLOUD_INIT_TASK or not self.converged or self.ctx.cancelled.is_set():
+            return False
+        ask: dict[str, object] = {"user": reached.account, "cloud_init": {}}
+        found = await states.document(self.ctx.job, reached, ask, env=dict(self.host.environ), limits=QUICK)
+        self.cloud_init_failed = cloud_init_failed(found)
+        if self.cloud_init_failed != (PACKAGE_STEP,):
+            return False
+        del self.failures.found[self.key]
+        report.say(self.ctx, self.key, "configure", PACKAGES_PASSED.format(name=self.name), "")
+        return True
 
     def _task_failed(self, ended: layer1.Ended) -> bool:
         """Whether layer 1 said a task of this VM failed or could not reach it: a failure of its own, never its exit
@@ -848,6 +912,10 @@ class Configuring:
             return _last(ended.said)
         if counts.unreachable:
             return UNREACHABLE.format(name=self.name, message=message or _last(ended.said))
+        if task == CLOUD_INIT_TASK and self.converged:
+            where = f" (in {', '.join(self.cloud_init_failed)})" if self.cloud_init_failed else ""
+            fields = {"name": self.name, "where": where, "line": self.line(), "wait": CLOUD_INIT_WAIT}
+            return self.again(CLOUD_INIT_LATER, fields)
         if task == CLOUD_INIT_TASK:
             return self.again(
                 CLOUD_INIT_AGAIN if self.provisions else CLOUD_INIT,

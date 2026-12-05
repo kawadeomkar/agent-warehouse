@@ -45,6 +45,10 @@ SCRATCH_MOST = 64 * 1024
 SCRATCH_PREFIX = "known_hosts-"
 # A key's body as base64: KNOWN_KEY_RE's characters, in groups of four as base64 has them.
 _BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+_OFFERED = re.compile(
+    r"The fingerprint for the (?P<kind>[A-Z0-9]+) key sent by the remote host is"
+    r"\s+(?P<fingerprint>SHA256:[A-Za-z0-9+/]{43})"
+)
 
 
 class Refused(ValueError):
@@ -58,15 +62,40 @@ class Changed(Exception):
 
     def __init__(self, path: Path | str, identity: str, filed: tuple[Key, ...], offered: Key) -> None:
         self.path, self.identity, self.filed, self.offered = Path(path), identity, filed, offered
-        # The file as a person types it in a shell: ~/ left as it is, so that the shell expands it.
-        where = str(path)
-        where = "~/" + shlex.quote(where[2:]) if where.startswith("~/") else shlex.quote(where)
-        super().__init__(
-            f"the {offered.type} host key of {identity} is {offered.fingerprint}, where {path} holds"
-            f" {', '.join(key.fingerprint for key in filed)} for it: nothing was filed. A machine's key changes when it"
-            " is made again or renamed, or when something else answers at its address; if you know why it changed,"
-            f" put the new key in place of the old on the line that begins {identity} in {where}"
-        )
+        fingerprints = tuple(key.fingerprint for key in filed)
+        super().__init__(changed(path, identity, fingerprints, offered.fingerprint, offered.type))
+
+
+def changed(path: Path | str, identity: str, filed: tuple[str, ...], offered: str = "", kind: str = "") -> str:
+    """Changed's sentence: the kind of key offered and its fingerprint where they are known, the fingerprints path
+    files under identity, and the line to change, path as a person types it in a shell (~/ left to the shell)."""
+    identity = _identity(identity)
+    where = str(path)
+    where = "~/" + shlex.quote(where[2:]) if where.startswith("~/") else shlex.quote(where)
+    said = f"the host key of {identity} is not the one {path} holds for it"
+    if filed and not offered:
+        said = f"the host key of {identity} is not {', '.join(filed)}, which {path} holds for it"
+    elif offered:
+        said = f"the {kind} host key of {identity} is {offered}, where {path} holds {', '.join(filed)} for it"
+    return (
+        f"{said}: nothing was filed. A machine's key changes when it is made again or renamed, or when something else"
+        " answers at its address; if you know why it changed, put the new key in place of the old on the line that"
+        f" begins {identity} in {where}"
+    )
+
+
+def met(path: Path | str, identity: str, said: str) -> str:
+    """changed's sentence for a key ssh refused as another than the one path files under identity, the key it was
+    offered read from ssh's own words, said."""
+    identity = _identity(identity)
+    found = _OFFERED.search(said)
+    try:
+        filed = tuple(key.fingerprint for key in kept(path, identity))
+    except Refused:
+        filed = ()
+    if found is None or not filed:
+        return changed(path, identity, filed)
+    return changed(path, identity, filed, found["fingerprint"], found["kind"])
 
 
 @dataclasses.dataclass(frozen=True)

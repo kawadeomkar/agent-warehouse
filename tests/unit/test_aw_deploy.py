@@ -475,7 +475,8 @@ def test_a_configure_beside_another_computer_s_line_writes_its_own_once_that_one
 
 
 def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:
-    target = SimpleNamespace(name="delta", identity="id-delta")
+    # No record: a VM with no converge recorded, whose failure is a first boot's (card G49).
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None)
     failures = configure.Failures()
     failures.found["id-delta"] = (configure.CLOUD_INIT_TASK, "")
     plan = configure.Plan(asked={"names": ["delta"]})

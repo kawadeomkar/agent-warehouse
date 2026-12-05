@@ -58,6 +58,7 @@ ALLOWED = (
     ("dpkg-query", "--show", "--showformat=${db:Status-Status}", "tailscale"),
     ("tailscale", "status", "--json"),
     ("tailscale", "debug", "prefs"),
+    ("cloud-init", "status", "--format", "json"),
 )
 
 
@@ -408,6 +409,12 @@ def work(asked, home):
     }
 
 
+def cloud_init():
+    """cloud-init's own word on its last run, as JSON: read once, never waited on. Only the new engine's configure asks
+    it, after its play waited for cloud-init."""
+    return run(["cloud-init", "status", "--format", "json"])
+
+
 def user_reads(asked, home, early=None):
     """The user's reads, each at once. Apt's simulation goes beside the rest: skipped where the package state's key is
     the one its answer is known for, and ``early`` told everything else as soon as only it is left."""
@@ -425,6 +432,8 @@ def user_reads(asked, home, early=None):
         reads["github"] = lambda: github(asked["github"], home, env)
     if "work" in asked:
         reads["work"] = lambda: work(asked["work"], home)
+    if "cloud_init" in asked:
+        reads["cloud_init"] = cloud_init
     box, simulation, key, known = {}, None, "", False
     if apart:
         key = apt_key()

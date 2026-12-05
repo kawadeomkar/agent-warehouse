@@ -835,9 +835,22 @@ def key_refused(said: str) -> bool:
 NOT_SIGNED = "{at} answered, but {why}: touch or confirm your key, then run it again"
 
 
-def ended_at_once(name: str, address: str, why: str) -> str:
-    """The sentence for a login to a machine that answered and that no wait changes: its key refused (key_refused), or
-    no signature from the person's agent (route.unsigned); "" for any other."""
+_KEY_CHANGED = re.compile(r"REMOTE HOST IDENTIFICATION HAS CHANGED")
+
+
+def key_changed(said: str) -> bool:
+    """Whether ssh refused the machine's host key as another than the one filed for it, which no wait changes."""
+    return isinstance(said, str) and _KEY_CHANGED.search(said) is not None
+
+
+def ended_at_once(name: str, address: str, why: str, held: tuple[Path | str, str] | None = None) -> str:
+    """The sentence for a login to a machine that answered and that no wait changes: its key refused (key_refused), no
+    signature from the person's agent (route.unsigned), or, where held names the known-hosts file and the identity it
+    was checked under, its host key changed (key_changed, hostkeys.met's sentence); "" for any other."""
+    if held is not None and key_changed(why):
+        from claude_vm.ssh import hostkeys
+
+        return f"{name} at {address}: {hostkeys.met(*held, why)}"
     if route.unsigned(why):
         return NOT_SIGNED.format(at=f"{name} at {address}", why=why)
     return KEY_NOT_TAKEN.format(name=name, address=address) if key_refused(why) else ""
