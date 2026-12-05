@@ -168,11 +168,12 @@ def test_tailscale_s_package_is_checked_with_the_system_layer_where_it_is_the_vp
 
 def test_a_converged_vm_s_package_step_is_checked_past_as_its_configure_goes_past_it(monkeypatch) -> None:
     """Review 304's finding 2: check mode meets the play's cloud-init wait as a configure does, and says what the
-    configure would do (card G49), never a repair by hand; the play is checked again without the wait."""
-    played: list[tuple[str, bool]] = []
+    configure would do (card G49), never a repair by hand; the play is checked again without the wait, a check both
+    times (review 308's finding 5)."""
+    played: list[tuple[object, str, bool]] = []
 
     async def play(self, child, reached, parts, key, wait=True):
-        played.append((key, wait))
+        played.append((child, key, wait))
         if wait:
             self.failures.found[self.key] = (configure.CLOUD_INIT_TASK, "cloud-init status: error")
         counts = SimpleNamespace(unreachable=0, failed=int(wait), recap=1)
@@ -192,7 +193,7 @@ def test_a_converged_vm_s_package_step_is_checked_past_as_its_configure_goes_pas
     checking = dry_run.Checking(run, host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]
     asyncio.run(checking._system_found(SimpleNamespace(account="dev", hop=None)))  # type: ignore[arg-type]
     said = _reports(run)
-    assert played == [("system", True), ("system-again", False)]
+    assert played == [(layer1.check, "system", True), (layer1.check, "system-again", False)]
     assert configure.PACKAGES_WOULD_PASS.format(name="delta") + configure.PACKAGES_UPGRADED in said, said
     assert not [one for one in said if "Repair it by hand" in one or "went no further" in one], said
 
