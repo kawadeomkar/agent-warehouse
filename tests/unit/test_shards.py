@@ -1,5 +1,6 @@
 """tests/unit/conftest.py's --shard, as CI splits the unit tests (docs/architecture/ci.md): N shards that between them
-run every test exactly once, the tests that share a fixture's run in one of them.
+run every test exactly once, the tests that share a fixture's run in one of them; and xdist's loadgroup, which keeps
+them on one worker.
 
 Each look is a collection of the suite in a pytest of its own, as each CI shard collects it.
 """
@@ -9,6 +10,7 @@ from __future__ import annotations
 import ast
 import functools
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -96,3 +98,42 @@ def test_every_fixture_made_on_each_worker_is_a_module_fixture_of_its_own_module
     assert set(declared) >= {"test_github_auth.py", "test_settings.py", "test_sign_in_plays.py"}, sorted(declared)
     for module, (names, fixtures) in declared.items():
         assert names and names <= fixtures, (module, sorted(names - fixtures))
+
+
+GROUPED = """
+import pytest
+
+
+@pytest.mark.xdist_group("pair")
+def test_one():
+    pass
+
+
+@pytest.mark.xdist_group("pair")
+def test_two():
+    pass
+"""
+
+
+def test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker(tmp_path) -> None:
+    # xdist 3.8.0 groups by writing `@<group>` onto item._nodeid; pytest 9.2 reads nodeid from elsewhere, the write was
+    # lost, and --dist loadgroup quietly became plain load: every worker made every module fixture again, and
+    # test_code_session.py's ran out its time. dependabot.yml holds pytest back while this fails with a newer one.
+    (tmp_path / "test_grouped.py").write_text(GROUPED)
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-o", "addopts=", "-n", "2", "--dist", "loadgroup"]
+        + ["-v", "test_grouped.py"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    ran = re.findall(r"^\[(gw[0-9]+)\] \[ *[0-9]+%\] PASSED (\S+)", result.stdout, re.M)
+    assert sorted(test for _, test in ran) == ["test_grouped.py::test_one@pair", "test_grouped.py::test_two@pair"], (
+        result.stdout
+    )
+    assert len({worker for worker, _ in ran}) == 1, result.stdout
