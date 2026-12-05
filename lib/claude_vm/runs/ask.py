@@ -33,7 +33,7 @@ event, no record and no line on the screen.
   is a byte: the terminal's settings, its signal keys among them, are put back first, and then the run is sent SIGINT
   for it, as a Ctrl-C anywhere else. The line the menu leaves says the answer (choose.collapsed). Where it cannot be
   drawn, the choice is typed: a number, a value or its words; one that is none is asked once more, saying the choices,
-  and a second is left at the default, said.
+  and a second is taken as Enter, said.
 - A hidden answer: read in cooked mode with the echo off, and returned as a Secret. Without NOFLSH: with the echo
   off there is nothing typed on the screen to keep, and each signal key throws away what was typed, as it would.
 
@@ -96,10 +96,11 @@ NOT_GIVEN = "nothing given"
 LEAVE = "leave it for later"
 ENTER_AND_ESC = "Enter, or Esc: {enter}."
 ENTER_NOT_ESC = "Enter: {enter}. Esc: {esc}."
+QUOTED = '"{answer}"'
 # A choice typed where the menu cannot be drawn: how it is asked, and what is said of one that is none of them.
 TYPED_CHOICE = "A number or a name, Enter for {enter}: "
 NOT_ONE = "That is not one of them: {choices}."
-NOT_ONE_EITHER = "That is not one of them either, so it takes {default}."
+NOT_ONE_EITHER = "That is not one of them either, so it takes {enter}."
 
 # Each run's turn at its terminal, by its Context: one question at a time, a second waiting till the first has ended.
 _TURNS: weakref.WeakKeyDictionary[Context, asyncio.Lock] = weakref.WeakKeyDictionary()
@@ -176,9 +177,10 @@ class Question:
     @property
     def keys(self) -> str:
         """What Enter and Esc each do at the menu, as a line under the question says it."""
-        if self.entered == self.default:
-            return ENTER_AND_ESC.format(enter=self.said(self.default))
-        return ENTER_NOT_ESC.format(enter=self.said(self.entered), esc=self.said(self.default))
+        enter, esc = (
+            QUOTED.format(answer=self.said(each)) if each else self.said(each) for each in (self.entered, self.default)
+        )
+        return (ENTER_AND_ESC if enter == esc else ENTER_NOT_ESC).format(enter=enter, esc=esc)
 
     @property
     def asked(self) -> str:
@@ -424,13 +426,13 @@ async def _menu(context: Context, built: Question, fd: int, out: IO[str]) -> str
 
 async def _typed_choice(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
     """A choice typed where the menu cannot be drawn: the question, its choices numbered, and a number, a value or its
-    words read, Enter alone what it takes; one that is none of them asked once more, and a second left at the default,
-    said."""
+    words read, Enter alone what it takes; one that is none of them asked once more, and a second taken as Enter, said.
+    The input's end is the default."""
     listed = "\n".join(
         f"  {number}  {visible_text(each.text)}" + (f"  {visible_text(each.note)}" if each.note else "")
         for number, each in enumerate(built.choices, start=1)
     )
-    default, enter = built.said(built.default), built.said(built.entered)
+    enter = built.said(built.entered)
     prompt = visible_text(built.text).rstrip("\n") + "\n" + listed + "\n" + TYPED_CHOICE.format(enter=enter)
     for again in (False, True):
         line = await _line(context, fd, out, prompt, echo=True)
@@ -441,8 +443,8 @@ async def _typed_choice(context: Context, built: Question, fd: int, out: IO[str]
         if picked is not None:
             return picked
         if again:
-            _write(out, NOT_ONE_EITHER.format(default=default) + "\n")
-            return built.default
+            _write(out, NOT_ONE_EITHER.format(enter=enter) + "\n")
+            return built.entered
         choices = ", ".join(visible_text(each.text) for each in built.choices)
         prompt = NOT_ONE.format(choices=choices) + "\n" + TYPED_CHOICE.format(enter=enter)
     return built.default
