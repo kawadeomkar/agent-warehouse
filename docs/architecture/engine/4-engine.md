@@ -391,7 +391,9 @@ vouches for them; and, where the secret was given, reads the pool with it throug
 a token Proxmox takes for a pool whose comment carries a mark with `controller=none` is the authority: `fleet.json`
 takes the mark's fleet ID. A mark that names a control VM, another fleet than `fleet.json`'s, none or none that reads,
 and a pool or a token Proxmox refuses, are refusals with nothing written; with no secret given the fleet keeps its ID,
-or a new one gets one. Then each file through its one writer, none of whose locks is held around another's, each only
+and a new one gets none yet, so no vault and no default pool either: an ID made then would shut a later run out of
+taking over the fleet the pool's mark names. Then each file through its one writer, none of whose locks is held around
+another's, each only
 where nothing is set: the key (`vaultkey.make_key` at `vault_key_file`'s place), `fleet.json`, the vault
 (`sealed.create`, then the secret as the host's `token`), `host.yml` and its anchor (`hosts.write`), with `made`
 recording by ID what the administrator made by hand where the secret was given, or what the offer made (below), the
@@ -465,14 +467,16 @@ its token there, `init` asks which of two things is meant and does neither unask
 `fleet.json` names no fleet or the mark's) runs the script with the mark's ID and `--regenerate`, every other copy of the
 token's secret then failing, and `fleet.json` keeps the mark's ID; using another pool (where `settings.yml` names none)
 asks its name and, where no token was named, the token's full ID, never the other fleet's (Enter takes one named after
-this fleet's ID), and makes a fleet of this computer's own there. A token the script refuses as another fleet's, with no
-secret of it held or given, ends `init` with nothing written, since nobody here has its secret to type. Where
+this fleet's ID), and makes a fleet of this computer's own there. Enter or Esc does neither (16.8), and neither, or
+no pool named, ends `init` with nothing written and nothing more asked, so that the next run asks the same. So does a
+token or a pool that can never be this fleet's (another fleet's, or one with a control VM): no secret of it is asked for
+or sent, and the way on names `host.yml`'s `token_id` where that file names the token. Where
 the mark's ID is `fleet.json`'s, a run of this computer's cut before the secret was kept or another computer of the
 fleet's, the first is asked as making the fleet's own token's secret again, never as a take-over. A token whose secret
 the run said it makes again (`token modify`) is never deleted where the vault cannot be written: the run did not
 make it, and deleting it would leave the fleet with none; the next `init` asks again. One a take-over adds, the token
-gone, is the run's own, and deleted as any token the run made (review 76). Enter or Esc does neither (16.8); a mark naming a control VM is the script's
-refusal, nothing asked. `aw init --print-commands` prints the same script on standard output, and on standard error how to
+gone, is the run's own, and deleted as any token the run made (review 76).
+`aw init --print-commands` prints the same script on standard output, and on standard error how to
 run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Its one write
 (card E8): with no `fleet.json`, the fleet's ID it renders is written there and said, so that a second print and the
 offer render the same ID, and a by-hand run again after a partial one is never refused as another fleet's.

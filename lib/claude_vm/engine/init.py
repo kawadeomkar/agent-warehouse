@@ -25,7 +25,8 @@ the folder itself is put in its place. Under the fleet's lock (the verb's row: `
 4. Where the secret was given, reads the pool with it: holding a token Proxmox takes for a pool whose comment carries a
    mark with `controller=none` is the authority, and `fleet.json` takes the mark's fleet ID (fleet/mark.py); a mark
    that names a control VM, another fleet than `fleet.json`'s, none, or none that reads, and a pool or a token Proxmox
-   refuses, are refusals with nothing written. With no secret given the fleet keeps its ID, or a new fleet gets one.
+   refuses, are refusals with nothing written. With no secret given or held the fleet keeps its ID, and a new one
+   gets none yet, nor the pool its default name: the next run may still take over the fleet the pool's mark names.
 5. Writes, each file through its one writer, which takes its own lock (no lock of a file's is held around another's
    writer): the vault's key where there is none (`vaultkey.make_key` at `vault_key_file`'s place), `fleet.json`, the
    vault (`sealed.create`, then the secret under the host's `token`), `host.yml` and its anchor (`hosts.write`), the
@@ -72,7 +73,8 @@ the token's secret, is held to a UUID and sealed in the vault before anything el
 not there as printed, or the script printed none, or failed after it made the token, the token the run made is deleted
 again, and init stops. What it made of the engine's own names (the pool, the user, the token, the roles and their
 grants) is recorded in host.yml's made, with this engine its maker, from the commands it said it ran (its `+` lines).
-A script that refuses the token as another fleet's, with no secret of it held or given, ends init with nothing written.
+Another fleet's token or pool, or one with a control VM, and neither at the question below, end init with nothing
+written: no secret of a token that can never be this fleet's is asked for or sent.
 No, Esc, Enter, root SSH that does not answer, a script that refuses otherwise, nothing missing, and a token there whose
 secret is held nowhere here, in a pool nothing shows is this fleet's, leave the host as it was, said, and the secret is
 then asked for. With nobody there no offer is made.
@@ -1164,6 +1166,20 @@ WHICH = "Take the fleet over, or use another pool?"
 # here: a run of this computer's cut before the secret was kept, or another computer of the fleet. Never a take-over.
 AGAIN = "Make the token's secret again, or use another pool?"
 TAKE, ANOTHER = "take", "another"
+NEITHER = "neither was chosen, so nothing was made on {address} and nothing was written: {init} asks again"
+NEITHER_OR_JOIN = (
+    "neither was chosen, so nothing was made on {address} and nothing was written: {init} asks again, and with the"
+    " token's secret in a file only you can read, {joins} uses it"
+)
+NO_POOL = "no other pool was named, so nothing was made on {address} and nothing was written: {init} asks again"
+THEIRS = (
+    "the token {token} on {address} {another}, and two fleets never share one, so nothing was changed and nothing was"
+    " written: {init}, with an ID of this fleet's own, makes one beside it"
+)
+THEIRS_SET = (
+    "the token {token} on {address} {another}, and two fleets never share one, so nothing was changed and nothing was"
+    " written: set token_id in {file} to an ID of this fleet's own, and run {init} again"
+)
 # The most of an unmarked pool's members the question names.
 MEMBERS_SAID = 10
 # init's own line, as a sentence names it.
@@ -1418,9 +1434,25 @@ def _unmarked_lines(there: Any, address: str) -> list[str]:
     ]
 
 
+def _with_pool(typed: Given, **values: object) -> Line:
+    """init again with values, its host and the pool given kept."""
+    return Line("init", values | ({"pool": typed.pool} if typed.pool else {}), host_flag=typed.host)
+
+
+def _theirs(found: _Set, typed: Given, full_id: str) -> Refused:
+    """Why init ends at another fleet's token, and the way on: host.yml's token_id where that file names the token,
+    which init never writes over, else init with another ID."""
+    values = {"token": full_id, "address": typed.address, "another": access.ANOTHERS}
+    if found.state.fields is None:
+        return Refused(said(THEIRS, {**values, "init": _with_pool(typed, token_id=PLACEHOLDER)}))
+    file = f"{hosts.HOSTS_REL}/{found.name}/{hosts.HOST_FILE}"
+    return Refused(said(THEIRS_SET, {**values, "file": file, "init": _with_pool(typed)}))
+
+
 async def _which(
     asking: _Asking,
     *,
+    name: str,
     pool: str,
     address: str,
     found: mark.Mark,
@@ -1434,13 +1466,16 @@ async def _which(
     with its secret held nowhere here), where no token's secret is held or given: TAKE, the fleet taken over, its ID the
     mark's and its token made again (--regenerate), so that every other copy of its secret stops working; ANOTHER, a
     fleet of this computer's own in another pool; "" for neither, at Enter or Esc. take: where fleet.json names no
-    fleet or the mark's; another: where the host's settings.yml names no pool. Neither of them: _NotOffered with
-    refused, mark.may_change's sentence. own: the mark's ID is fleet.json's (review 72), so the first is asked as making
-    this fleet's own token's secret again (AGAIN), never as a take-over."""
+    fleet or the mark's; another: where the host's settings.yml names no pool. Neither of them: Refused with
+    refused, mark.may_change's sentence, and the file that names the pool. own: the mark's ID is fleet.json's (review
+    72), so the first is asked as making this fleet's own token's secret again (AGAIN), never as a take-over."""
     from claude_vm.runs.ask import Choice
 
     if not (take or another):
-        raise _NotOffered(f"{refused.removeprefix('error: ')}; nothing was made on {address}")
+        raise Refused(
+            f"{refused.removeprefix('error: ')} (proxmox_pool in {hosts.HOSTS_REL}/{name}/{overrides.SETTINGS});"
+            f" nothing was made on {address}, and nothing was written"
+        )
     if own:
         head = (
             f"The pool {pool} on {address} carries this fleet's own mark, and its token {full_id} is there with its"
@@ -1460,12 +1495,13 @@ async def _which(
             f"  take the fleet over: this computer drives the fleet {found.fleet}, and the token {full_id} is made"
             " again, its secret new, so that every other copy of it stops working;"
         )
-    other = "  use another pool: a fleet of this computer's own, in a pool you name, beside that one."
+    whose = "this fleet's VMs" if own else "a fleet of this computer's own"
+    other = f"  use another pool: {whose}, in a pool you name, beside that one."
     lines = [
         head,
         *([taking] if take else []),
         *([other] if another else []),
-        "Enter, or Esc, does neither, and nothing on the host changes.",
+        "Enter, or Esc, does neither, and ends init with nothing changed on the host and nothing written.",
     ]
     choices = [
         *([Choice(TAKE, "make its secret again" if own else "take the fleet over")] if take else []),
@@ -1474,10 +1510,13 @@ async def _which(
     return str(await asking.ask(_question(lines, AGAIN if own else WHICH, colon=False), "", choices))
 
 
-async def _another(asking: _Asking, pool: str, full_id: str, token_named: bool, fleet_id: str) -> tuple[str, str]:
+async def _another(
+    asking: _Asking, typed: Given, pool: str, full_id: str, token_named: bool, fleet_id: str, own: bool
+) -> tuple[str, str]:
     """Card E8's second answer: the pool for a fleet of this computer's own, a name Proxmox makes a pool by and not
     pool, and, where no token was named (given, or host.yml's other than the engine's own), the token's full ID, never
-    full_id, the other fleet's: Enter takes one named after fleet_id. _NotOffered where no pool was named."""
+    full_id, which pool's fleet has: Enter takes one named after fleet_id. own: that fleet is this one. Refused where no
+    pool was named."""
     rule = access.POOL_RULE
     name = await asking.typed(
         _Words(
@@ -1487,26 +1526,30 @@ async def _another(asking: _Asking, pool: str, full_id: str, token_named: bool, 
                 f"carries no mark is shown and taken on a y. {rule[:1].upper()}{rule[1:]}. Enter leaves it.",
             ),
         ),
-        lambda typed: typed if _pool_name(typed) and typed != pool else "",
+        lambda answer: answer if _pool_name(answer) and answer != pool else "",
         f"a pool's name other than {pool}",
     )
     if not name:
-        raise _NotOffered("no other pool was named, so init makes nothing there")
+        raise Refused(said(NO_POOL, {"address": typed.address, "init": _with_pool(typed)}))
     if token_named:
         return name, full_id
-    own = f"{full_id.partition('!')[0]}!{access.TOKEN}-{fleet_id[:8]}"
+    made = f"{full_id.partition('!')[0]}!{access.TOKEN}-{fleet_id[:8]}"
+    if own:
+        why = f"The API token this fleet uses there, as user@realm!name: not {full_id}, which it has in {pool}."
+    else:
+        why = (
+            "The API token this fleet uses there, as user@realm!name: two fleets never share a token, and the fleet of"
+            f" {pool} has {full_id}."
+        )
     token = await asking.typed(
         _Words(
             "API token ID",
-            (
-                "The API token this fleet uses there, as user@realm!name: two fleets never share a token, and the",
-                f"fleet of {pool} has {full_id}. Enter takes {own}.",
-            ),
+            (why, f"Enter takes {made}."),
         ),
-        lambda typed: "" if typed == full_id else answers.init_answer(typed, "token_id"),
+        lambda answer: "" if answer == full_id else answers.init_answer(answer, "token_id"),
         f"{_rule('token_id')}, other than {full_id}",
     )
-    return name, token or own
+    return name, token or made
 
 
 async def _node(shell: Shell, address: str, host_flag: str) -> str:
@@ -1697,8 +1740,8 @@ async def _offer(
     nobody marked, or a fleet's pool with no token's secret held or given, is asked about as the module's docstring
     says (card E8). Root SSH that does not answer, a script that refuses, nothing missing, a token there whose secret
     is held nowhere here in a pool nothing shows is this fleet's, no, Esc and Enter: each leaves the host as it was,
-    said, and the secret is then asked for; but Refused where the script refuses the token as another fleet's and no
-    secret of it is held or given."""
+    said, and the secret is then asked for; but Refused, with nothing written, where the token or the pool is
+    another fleet's, and where the question of which is meant is answered with neither."""
     address = typed.address
     own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
     full_id = f"{token_user}!{token_id}"
@@ -1784,6 +1827,7 @@ async def _offer(
                 assert found_mark is not None
                 answer = await _which(
                     asking,
+                    name=found.name,
                     pool=pool,
                     address=address,
                     found=found_mark,
@@ -1794,13 +1838,16 @@ async def _offer(
                     own=own_mark,
                 )
                 if answer == ANOTHER:
-                    pool, full_id = await _another(asking, pool, full_id, token_named, fleet_id)
+                    pool, full_id = await _another(asking, typed, pool, full_id, token_named, fleet_id, own_mark)
                     token_user, _, token_id = full_id.partition("!")
                     typed = dataclasses.replace(typed, pool=pool, token_user=token_user, token_id=token_id)
                     pending = False
                     continue
                 if answer != TAKE:
-                    raise _NotOffered(f"Neither was chosen, so nothing was made on {address}.")
+                    joins = _with_pool(typed, token_secret_file=PLACEHOLDER)
+                    may_join = found.fleet is None or found.fleet.fleet == found_mark.fleet
+                    values = {"address": address, "init": _with_pool(typed), "joins": joins}
+                    raise Refused(said(NEITHER_OR_JOIN if may_join else NEITHER, values))
                 fleet_id, again = found_mark.fleet, ["--regenerate"]
             host, script = render(chosen["storage"], chosen["bridge"])
             dry = await shell([*SH, "--dry-run", *extra, *again, *no_token], script, READ_SECONDS)
@@ -1809,8 +1856,11 @@ async def _offer(
                 # separation or another fleet's, a storage the node does not have, the token not there under
                 # --no-token.
                 why = f"the access script refused on {address}, and nothing was changed: {' '.join(_said_lines(dry))}"
-                if access.ANOTHERS in why and not no_token:
-                    raise Refused(why)
+                if access.ANOTHERS in why:
+                    raise _theirs(found, typed, full_id)
+                if found_mark is not None and held is None:
+                    if mark.may_change(found_mark, found.fleet or record.first(found_mark.fleet)) is not None:
+                        raise Refused(f"{why}; nothing was written")
                 raise _NotOffered(why)
             if not isinstance(dry, runner.Done):
                 raise _NotOffered(_unanswered(address, dry, host_flag))
@@ -2117,7 +2167,8 @@ async def _run(
             for key in ("key", "github", "vpn", "tailscale"):
                 asking.passed(key, "skipped")
         else:
-            typed = await _the_fleet(asking, typed, found, environ)
+            sealable = settled is None or _pooled(found, typed, settled)
+            typed = await _the_fleet(asking, typed, found, environ, sealable=sealable)
         asking.step("write")
     early = settled.offered.wrote if settled is not None and settled.offered is not None else ()
     wrote = list(dict.fromkeys([*early, *_write(home, layout, found, typed, settled, environ, further)]))
@@ -2332,10 +2383,17 @@ async def _the_lists(
     return typed
 
 
-async def _the_fleet(asking: _Asking, typed: Given, found: _Set, environ: Mapping[str, str]) -> Given:
+def _pooled(found: _Set, typed: Given, settled: _Settled | None) -> bool:
+    """Whether which fleet this is has been settled: by fleet.json, by a secret given or typed, or by the offer."""
+    return found.fleet is not None or typed.secret is not None or (settled is not None and settled.offered is not None)
+
+
+async def _the_fleet(
+    asking: _Asking, typed: Given, found: _Set, environ: Mapping[str, str], *, sealable: bool
+) -> Given:
     """The fleet's own questions, each where its value is unset and none was given: the SSH key the machines get, whose
-    repositories are cloned, which VPN the machines join, and Tailscale's auth key once Tailscale is chosen. Each answer
-    is then a value given."""
+    repositories are cloned, which VPN the machines join, and Tailscale's auth key once Tailscale is chosen, where
+    sealable: kept, it would give the fleet an ID. Each answer is then a value given."""
     from claude_vm.runs.ask import Choice
 
     shared = found.layers.fleet.settings
@@ -2380,6 +2438,9 @@ async def _the_fleet(asking: _Asking, typed: Given, found: _Set, environ: Mappin
         asking.passed("tailscale", "skipped")
     elif (found.vault is not None and AUTH_KEY in found.vault) or found.values["tailscale_auth_method"].value == "web":
         asking.passed("tailscale")
+    elif not sealable:
+        asking.passed("tailscale", "skipped")
+        asking.left.append(TAILSCALE_KEY.label)
     else:
         auth_key = await asking.hidden("tailscale", TAILSCALE_KEY)
         if auth_key is not None:
@@ -2401,10 +2462,10 @@ def _write(
     further: Further | None = None,
 ) -> list[str]:
     """Every write of the run, each through its one writer, each only where nothing is set: the vault's key, fleet.json
-    and the vault, where the host is settled or a secret goes into it; the secrets; host.yml and its anchor, the host's
-    own settings and client.yml's current host, where the host is settled; and the fleet's own settings. For a further
-    host (card E10) its own settings are staged in further, for its checks to write once every check has passed, and
-    the current host is left as it is. What was written, as a line names each."""
+    and the vault, where which fleet this is is settled (_pooled), or a secret goes into it; the secrets;
+    host.yml and its anchor, the host's own settings and client.yml's current host, where the host is settled; and the
+    fleet's own settings. For a further host (card E10) its own settings are staged in further, for its checks to write
+    once every check has passed, and the current host is left as it is. What was written, as a line names each."""
     name, state, fields = found.name, found.state, found.state.fields
     held = None if found.vault is None else found.vault.get(secrets.entry("token", host=name))
     own: Mapping[str, object] = {} if found.layers.host is None else found.layers.host.settings
@@ -2414,13 +2475,14 @@ def _write(
         seal.append(("token", typed.secret, name))
     if typed.auth_key is not None:
         seal.append((AUTH_KEY, typed.auth_key, None))
+    pooled = _pooled(found, typed, settled)
     if settled is not None:
         fleet_id = settled.fleet_id
     else:
         fleet_id = found.fleet.fleet if found.fleet is not None else record.new_id()
     wrote: list[str] = []
     try:
-        if settled is not None or seal:
+        if (settled is not None and pooled) or seal:
             wrote += _sealed_in(home, found, seal, fleet_id, environ)[1]
         if settled is not None:
             kept = settled.kept
@@ -2434,8 +2496,7 @@ def _write(
                 wrote.append(f"{hosts.HOSTS_REL}/{name}/{hosts.HOST_FILE}")
             digest = found.layers.host.digest if found.layers.host is not None else overrides.MISSING
             before = digest
-            pool = typed.pool or own.get("proxmox_pool") or access.POOL
-            assert isinstance(pool, str)
+            pool = typed.pool or (access.POOL if pooled else "")
             for setting, value in zip(HOST_OWN, (typed.storage, typed.bridge, pool, typed.node), strict=True):
                 if value and own.get(setting) in (None, ""):
                     if found.further and further is not None:

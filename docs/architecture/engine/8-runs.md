@@ -1127,12 +1127,13 @@ while it was up is said from a line of its own; a choice is `tui/choose.py`'s me
 nothing**, which Enter and Esc then both are: its default, or, where that is none of its choices, "leave it for later",
 which the menu adds. Only a question given `enter`, the choice Enter alone takes, opens elsewhere, and Esc is its
 default all the same: the only node, storage or bridge the host reports, `none` as the VPN, and GitHub's sign-in right
-after Claude's. A line under each menu's question says what Enter and Esc do; typed, Enter is what it is at the menu.
+after Claude's. A line under each menu's question says what Enter and Esc do, a choice's own words
+quoted; typed, Enter is what it is at the menu.
 The menu's keys are read as a read on the loop gives them (`choose.split` cuts them as `choose.ask` reads them one at a
 time), and raw, where Ctrl-C is a byte:
 the terminal's settings, its signal keys among them, are put back first and the run is then sent SIGINT, as for a
 Ctrl-C anywhere else; where the menu cannot be drawn, the choice is typed, a number, a value or its words, asked once
-more where it is none of them, and left at its default after a second. A choice's words and its note are one line of
+more where it is none of them, and taken as Enter after a second. A choice's words and its note are one line of
 plain text (`Choice`, through `text.one_line`), as the question's own words are: a node, a storage, a bridge or a
 machine's name comes from Proxmox or a machine and may hold an escape sequence or a newline, which the menu would
 otherwise write to the terminal as it is; the value is given back as it was given. The terminal's settings are put back
