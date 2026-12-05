@@ -341,6 +341,8 @@ lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, th
                                   passthrough.py, every typed role option no row names, passed through or refused;
                                   hosts.py, the hosts as a folder each, the current host, which one a run reaches,
                                   and host.yml's one writer, the anchor with it;
+                                  machines.py, machines.yml, the machines the owner lists by hand, held
+                                  to their shape and never written;
                                   files.py, the one maker of the fleet's folders, a link refused where one goes;
                                   record.py, fleet.json: the fleet's ID and every store's format number;
                                   mark.py, the pool's mark and the one rule a changing run reads it by;

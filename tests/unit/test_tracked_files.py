@@ -130,6 +130,9 @@ MUST_BLOCK = [
     ".aw/state/jobs/0123456789abcdef/job.json",
     ".aw/state/locks/fleet.lock",
     "tests/unit/.aw/vault-key",
+    # The machines the owner lists by hand, each by its address: at any depth, and an editor's swap file beside it.
+    "lib/.aw/fleet/machines.yml",
+    ".aw/fleet/.machines.yml.swp",
     # Claude Code's local settings hold what one person approved, and a session's worktree is a checkout of its own;
     # at any depth.
     ".claude/settings.local.json",
@@ -190,6 +193,9 @@ MUST_ALLOW = [
     "tools/aw",
     "lib/claude_vm/fleet/paths.py",
     "tests/unit/test_aw_fleet_paths.py",
+    # The reader of the machines the owner lists, and its test: no .aw/ folder.
+    "lib/claude_vm/fleet/machines.py",
+    "tests/unit/test_aw_machines_file.py",
     # Near misses of .aw/: a pattern any broader blocks these.
     ".awx/README.md",
     "lib/claude_vm/fleet/notes.aw",

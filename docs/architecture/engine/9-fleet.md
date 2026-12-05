@@ -308,6 +308,21 @@ inventory and are read by no module of the new engine. `tests/unit/test_aw_fleet
 the layout and the choice on the new folders, each field's rule with no value said, the anchor beside its kind, the one
 writer of the current host, the literal list of `host.yml`'s fields, and the scan for today's files.
 
+**The machines the owner lists: `machines.py`.** A machine that is no Proxmox VM (3.1's) is listed by hand in
+`fleet/machines.yml`, a mapping from each machine's name to its `address`, its `user`, and where wanted its `port` and
+its `repos`; the product reads it and never writes it, and `init` prints `EXAMPLE`, the block to copy. `load(home,
+vms=...)` reads it with the overrides' one reader of literals (`overrides.literals`: no expression, anchor, alias or key
+given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
+where the file is not there. A name is one VM's name (`schema/patterns.py`'s `vm_name`, with no comma) and an alias
+`checks.ssh_alias_refusal` takes (a name the owner wrote is chosen, so a dot is taken); it is never a host's name or
+address, nor the name of a VM the caller lists, nor a second machine's in other letters' case, since ssh takes the two
+for one alias. An address is one IPv4 address or one host name, never a spelling ssh would read as an address
+(`checks.ADDRESS_LIKE_RE`); a user is an account alone (`hosts.ACCOUNT`); a port is 1 to 65535; each repository is held
+to `--repos`' pattern. A key file is one computer's and is refused here by name, for `client.yml`; any other key is
+refused. Every refusal names the file and the line, and never says a value back. The file names addresses, so in a
+checkout's `.aw/` it is refused by the tracked-file guard with the rest of the fleet's folder.
+`tests/unit/test_aw_machines_file.py` holds it.
+
 **The fleet's folders: `files.py`.** Every folder of the fleet's and of its state is made by `folder(path)`: where it is
 missing, it and each missing folder above it at 0700, from the top down, the mode set and never left to the umask;
 where it is there, it must be a folder itself, never a link to one (`Unsafe`, said with what to do), its path read as
