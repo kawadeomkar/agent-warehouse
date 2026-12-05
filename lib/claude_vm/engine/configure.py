@@ -12,8 +12,8 @@ names none, or those it names. The system play runs the three of layer 1 (`SYSTE
 run, well or not, and the run ends failed (`Configured.late`). The record's stage becomes `finished` only where one
 configure ran all six (`stage_after`), with keyed (the VM was reached over a key filed) and joined (Tailscale's plan of
 members, lib/claude_vm/vpn/, made from what `vpn-join` saw), in one write; there too, after such a configure whose
-Tailscale did not fail, the digest the VM converged to and that of what the helper's present read of it then
-(guest/desired.py), which a later configure leaves layer 1 out by (step 5).
+Tailscale did not fail, the digest the VM converged to and what the helper's present read right after its child
+(guest/desired.py; step 5), or, where layer 1 was left out, that read cleared if the VM reads otherwise at the end.
 
 **The steps of one VM**, each an event of the run:
 
@@ -168,7 +168,7 @@ NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account ({lines} {noun} of ~/.ssh/authorized_keys)."
 LEFT_AS_IT_IS = (
     "{name}: layer 1 did not run: its settings and code are those it last converged to, and every state it keeps reads"
-    " as that converge left it"
+    " as that converge left it; --tags " + ",".join(CONFIGURE_ROLES) + " runs it"
 )
 RUNS_BECAUSE = "{name}: layer 1 runs: {why}"
 
@@ -555,6 +555,7 @@ class Configuring:
         left = await self._left(reached, found)
         await self._remove_key(reached)
         ran = [*await self._system(reached, self.plan.system_parts, left=left)]
+        after = None if left or stage_after(self.plan.parts) != FINISHED else await self._converged(reached)
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
                 await self._layer_2(reached, part)
@@ -566,7 +567,9 @@ class Configuring:
         try:
             await self._home(reached)
             stage = stage_after(ran)
-            converged = await self._converged(reached) if stage == FINISHED and not self.late else None
+            converged = None
+            if stage == FINISHED and not self.late:
+                converged = await self._still(reached) if left else after
             changed = converged is not None and converged != self.kept
             if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined or changed:
                 await self._record(stage or self.stage, vpns, converged)
@@ -729,6 +732,15 @@ class Configuring:
         return await desired.read(
             self.ctx.job, reached, self.target.user, ask, due=due, env=env, password=password, become_exe=SUDO
         )
+
+    async def _still(self, reached: runner.Target) -> tuple[str, str]:
+        """A run that left layer 1 out: the record's pair, its read cleared where what is read now differs."""
+        from ..guest import desired
+
+        converged, present = self.kept
+        ask = await self.call(self._ask)
+        read = None if ask.child else await self._read(reached, ask, due=False)
+        return converged, present if read is not None and desired.seen(read.found) == present else ""
 
     async def _converged(self, reached: runner.Target) -> tuple[str, str]:
         """What a whole converge records: its digest, and that of what is read of the VM now ("" where unread)."""

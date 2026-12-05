@@ -308,6 +308,8 @@ def test_tailscale_s_failure_is_said_and_late_and_the_vm_still_finished_and_alia
     assert _started(heard)[-2:] == ["home", "alias"]
     record = made.record(vmid)
     assert (record.stage, record.keyed) == ("finished", True) and record.joined == ()
+    # Review 303: Tailscale's late failure records no digest, so the next configure runs layer 1 and its package.
+    assert (record.converged, record.present) == ("", "")
     assert "Host delta" in config.read_text()
     assert _reports(heard).count(done.late) == 1
     [then] = [event for event in heard if event.kind == "next" and event.data.get("matter") == "tailscale"]

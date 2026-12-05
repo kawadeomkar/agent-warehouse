@@ -1032,29 +1032,32 @@ configured in full, and nothing skips on an image's say-so. `tests/unit/test_aw_
 scenario builds an image's layer 1 and generalises a container last
 ([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
 
-**What a machine should be.** `lib/claude_vm/guest/desired.py` decides whether a configure runs layer 1's child
-(card F28). `digest(settings, choices, version)`, a pure function, is what the machine should be: a SHA-256 over the
-play's variables `wiring.role_variables` makes of the settings for every part (the play's own wait left out), its
-choices (`Choices`: its name, and the VMs' password, where passwordless sudo is off and layer 1 puts it in place, as an
-HMAC keyed by the host's token's secret, never its value) and `version()`, the digest of every file of the play's
-roles, the play, its task file and the engine's plugins, so that a changed setting, role file, template or plugin
-changes it (`HELD` names the three). What the probe reads is `TABLE`, a row for each task file the play runs
-(`golden.reached`), each listing the files read (kind, mode, owner, a link's target and a file's SHA-256), the files
-that must be there, the packages dpkg must hold installed, the units' load, file and active states, npm's global
-packages by name and version, the account and the hostname, and what makes layer 1 due whatever it reads: apt's
-upgrades (the probe's own `upgrades`, `apt-get -s dist-upgrade`), its lists older than the cache's valid time, a
-download left in apt's cache; and cloud-init where the play waits for it. What only the child does is `CHILD_ONLY`, and
-a row's `child`: passwordless sudo off, whose password the child puts in place. A task file with no row, or an option a
-row cannot read, is no state the probe reads, so the child runs (`ask`'s `child`). The helper's verb `present` reads a
-machine for `ask`, as root, changing nothing, its programs its own `ALLOWED` (`dpkg-query --show`, `systemctl show`,
-`cloud-init status`) and the probe's `run` and `upgrades`, packed with it (`bundle.WITH_PROBE`). `decide(converged,
-present, wanted, ask, found)` gives why the child runs, "" where it is left out: no digest recorded, a digest that
-differs, a row that leaves it to the child, nothing read, a due state, or a read whose digest (`seen`) is not the one the
-last converge recorded. Configure records both after a whole converge
+**What a machine should be.** `lib/claude_vm/guest/desired.py` decides whether a configure runs layer 1's child (card
+F28). `digest(settings, choices, version)`, a pure function, is what the machine should be: a SHA-256 over the play's
+variables `wiring.role_variables` makes of the settings for every part (the play's own wait left out), its choices
+(`Choices`: its name, and the VMs' password, where passwordless sudo is off and layer 1 puts it in place, as an HMAC
+keyed by the host's token's secret, never its value) and `version()`, the digest of every file of the play's roles (each
+folder whole, a `molecule` or `__pycache__` folder under the checkout left out), the play, its task file, the engine's
+plugins and the modules they import (`plugin.py`, `text.py`, `checks.py`), with ansible-core's version, so that a
+changed setting, role file, template, plugin or Ansible changes it (`HELD` names the three). What the probe reads is
+`TABLE`, a row for each task file the play runs (`golden.reached`), each keeping the SHA-256 of its task file as it was
+last read against it (a changed task file fails `tests/unit/test_aw_desired.py` until its row is read again and the hash
+moved), each listing the files read (kind, mode, owner, a link's target and a file's SHA-256), the files that must be
+there, the packages dpkg must hold installed, the units' load, file and active states, npm's global packages by name and
+version, the account and the hostname, and what makes layer 1 due whatever it reads: apt's upgrades (what `apt-get -s
+--with-new-pkgs upgrade` would install, as `apt.yml`'s `upgrade: safe` does), its lists older than the cache's valid
+time, a download left in apt's cache; and cloud-init where the play waits for it. What only the child does is
+`CHILD_ONLY`, and a row's `child`: passwordless sudo off, whose password the child puts in place. A task file with no
+row, or an option a row cannot read, is no state the probe reads, so the child runs (`ask`'s `child`). The helper's verb
+`present` reads a machine for `ask`, as root, changing nothing, its programs its own `ALLOWED` (`dpkg-query --show`,
+`systemctl show`, `cloud-init status`, the safe upgrade's simulation) and the probe's `run`, packed with it
+(`bundle.WITH_PROBE`). `decide(converged, present, wanted, ask, found)` gives why the child runs, "" where it is left
+out: no digest recorded, a digest that differs, a row that leaves it to the child, nothing read, a due state, or a read
+whose digest (`seen`) is not the one the last converge recorded. Configure records both after a whole converge
 ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and `aw status` says the VMs whose digest differs.
 `tests/unit/test_aw_desired.py` holds the digest's inputs one by one, the table against the play, each state the verb
-reads and its absence, and the decision; the system scenario holds a second configure that starts no child and a
-removed package that starts it.
+reads and its absence, and the decision; the system scenario holds a second configure that starts no child and a removed
+package that starts it.
 
 **How the engine's tests reach a machine.** A test of the new engine reaches no real machine: it reaches a stand-in,
 a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) as it reaches a

@@ -1,7 +1,7 @@
 """The helper's verb `present`: layer 1's states read on a machine, as root, for guest/desired.py's table, changing
 nothing; asked {user, parts: {part: {paths, needs, packages, units, npm, account}}, due: {...} or None}, it prints one
 JSON document, {found: {part: ...}, due: [why layer 1 is due]}, or {error}. Python 3.10 and the standard library,
-with the probe's `run` and `upgrades` (§16.10).
+with the probe's `run` (§16.10).
 """
 
 from __future__ import annotations
@@ -18,7 +18,10 @@ import sys
 import time
 from typing import Any
 
+APT = ("/usr/bin/apt-get", "-s", "-q", "-o", "Debug::NoLocking=1", "--with-new-pkgs", "upgrade")
+APT_ENV = {"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 ALLOWED = (
+    APT,
     ("dpkg-query", "--show", "--showformat=${Package}\\t${db:Status-Status}\\n", "--", None),
     ("systemctl", "show", "--property=Id,LoadState,UnitFileState,ActiveState", "--", None),
     ("cloud-init", "status"),
@@ -33,14 +36,17 @@ CHUNK = 1 << 20
 TIMEOUT = 20
 
 
-def run(argv: list[str]) -> dict[str, Any]:
+def run(argv: list[str], env: dict[str, str] | None = None, timeout: int = TIMEOUT) -> dict[str, Any]:
     """The probe's run of argv, as the script defines the probe: rc, stdout and stderr."""
-    return sys.modules[PROBE].run(argv)
+    return sys.modules[PROBE].run(argv, env=env, timeout=timeout)
 
 
-def upgrades(timeout: int) -> dict[str, int]:
-    """The probe's read of what apt's simulation would install."""
-    return sys.modules[PROBE].upgrades(timeout)
+def upgrades() -> int:
+    """How many packages apt.yml's `upgrade: safe` would install, simulated: no lock taken, nothing changed."""
+    done = run(list(APT), env=APT_ENV)
+    if done["rc"] != 0:
+        raise OSError((done["stderr"].splitlines() or [f"exit {done['rc']}"])[-1])
+    return sum(1 for line in done["stdout"].splitlines() if line.startswith("Inst "))
 
 
 def _home(user: str) -> str:
@@ -187,7 +193,7 @@ def due(asked: dict[str, Any]) -> list[str]:
             said.append(f"apt's lists are older than {most} s")
     if asked.get("upgrades"):
         try:
-            if upgrades(TIMEOUT)["upgrades"]:
+            if upgrades():
                 said.append("apt has upgrades to install")
         except Exception as error:
             said.append(f"apt's upgrades were not read: {error}")

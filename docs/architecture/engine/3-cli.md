@@ -469,7 +469,9 @@ its own repositories, whether it joined the tailnet, whether it was made with a 
 run made it, each JSON row's `made_by_agent`; an unapplied change (`unapplied`) is "yes" where the record's
 `converged` is not the digest the host's settings and the code make now (`guest/desired.py`'s, given as `desired`),
 said with the `deploy --only configure` line that applies it, "no" where it is, and "not known" while the record keeps
-no digest to compare, and the template
+no digest to compare or the code is not read; a new token of the host's makes it "yes", until its next configure,
+for each VM whose digest holds the password (passwordless sudo off, where layer 1 runs at every configure), and the
+template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
 none): its SSH sections are one line, naming the run that files its key; where its record says a key was filed before
 and the fleet's vault holds none, the line that puts it there, run on the computer that made it. Where the pool's mark

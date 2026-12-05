@@ -361,7 +361,10 @@ def test_an_unapplied_change_is_said_where_the_record_s_digest_is_not_the_one_th
     def refused(name: str) -> str:
         raise ValueError("the settings hold no value of vm_user")
 
-    for pool.desired in (None, refused):
+    def gone(name: str) -> str:
+        raise FileNotFoundError("roles/common/tasks/tmux.yml")
+
+    for pool.desired in (None, refused, gone):
         assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and len(pool.said) == 1
 
 
