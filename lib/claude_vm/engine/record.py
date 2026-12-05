@@ -45,6 +45,7 @@ Owned's SMBIOS UUID.
 from __future__ import annotations
 
 import dataclasses
+import threading
 from collections.abc import Callable, Mapping
 
 from ..pve import record as block
@@ -203,9 +204,14 @@ def _owned(vm: Owned, road: str = "owned") -> Owned:
     return vm
 
 
-def _edit(client: Proxmox, vm: Owned, edit: Callable[[VmConfig], Mapping[str, object] | None]) -> None:
+def _edit(
+    client: Proxmox,
+    vm: Owned,
+    edit: Callable[[VmConfig], Mapping[str, object] | None],
+    stop: threading.Event | None = None,
+) -> None:
     """edit applied to vm's configuration, and written under the digest of the read it was applied to."""
-    client.edit_config(vm, edit)
+    client.edit_config(vm, edit, stop)
 
 
 def read(config: VmConfig) -> Record | None:
@@ -230,7 +236,12 @@ def read(config: VmConfig) -> Record | None:
     return found
 
 
-def write(client: Proxmox, vm: Owned, change: Callable[[Record | None], Record | None]) -> Record | None:
+def write(
+    client: Proxmox,
+    vm: Owned,
+    change: Callable[[Record | None], Record | None],
+    stop: threading.Event | None = None,
+) -> Record | None:
     """Apply change to the record in the notes of vm, an Owned, and write it there under the digest of the read it was
     made from: the record the notes then hold. change is given the record read (None where there is none) and gives the
     record to write, or None, or the same, for no change: it may be applied again, after another writer's change was
@@ -240,7 +251,8 @@ def write(client: Proxmox, vm: Owned, change: Callable[[Record | None], Record |
     record, before change is applied; ValueError where change gives a record that names a UUID other than the VM's own,
     or one of another kind than the one read, which for an Owned is a VM's (kind vm: none read, where the notes lost
     it since vm was owned, is taken as a VM's, and a record of another kind read now refuses any record given);
-    TooLong where the notes would pass 8192 characters; the client's Changed where another VM holds vm's VMID now."""
+    TooLong where the notes would pass 8192 characters; the client's Changed where another VM holds vm's VMID now,
+    and its Unsent once stop is set (edit_config)."""
     _owned(vm)
     if not callable(change):
         raise TypeError("change is a function of the record read")
@@ -278,7 +290,7 @@ def write(client: Proxmox, vm: Owned, change: Callable[[Record | None], Record |
         outcome[0] = new
         return None if notes == config.description else {"description": notes}
 
-    _edit(client, vm, edit)
+    _edit(client, vm, edit, stop)
     return outcome[0]
 
 
