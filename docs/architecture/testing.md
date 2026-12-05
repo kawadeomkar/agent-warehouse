@@ -624,7 +624,8 @@ pytest over `tests/unit/`, file by file:
 `test_golden.py` holds each `image` entry point to what it may read (a static walk of every expression it reaches, over
 the real roles), and the digest to what it hashes; `test_golden_proxmox.py` the record, the base's identity and the
 choice of template; `test_golden_play.py` runs `playbooks/golden.yml` and `golden_build.yml` against the fake Proxmox, with
-`claude_vm_golden_image: false` standing in for what reaches the VM, which is the `image` scenario's. A guard holds
+`claude_vm_golden_image: false` standing in for what reaches the VM, which is the `image` scenario's; the check of which
+machine that is runs there against a stand-in machine, the roles' image entry points emptied. A guard holds
 `proxmox_template_golden` off everywhere else.
 
 ## 11.2 Role scenarios — `just test role`
