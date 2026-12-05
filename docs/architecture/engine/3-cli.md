@@ -469,8 +469,9 @@ its own repositories, whether it joined the tailnet, whether it was made with a 
 run made it, each JSON row's `made_by_agent`; an unapplied change is shown "not known" while the record keeps no digest
 to compare, and the template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
-none): its SSH sections are one line, naming the run that files its key, or, where its record says a key was filed
-before, the line to bring from the known-hosts file of the computer that made it. Where the pool's mark refuses this
+none): its SSH sections are one line, naming the run that files its key; where its record says a key was filed before
+and the fleet's vault holds none, the line that puts it there, run on the computer that made it. Where the pool's mark
+refuses this
 computer's changes (`fleet/mark.py`'s `refusal`, every changing run's rule), that is a problem line too. A job a VM's
 record names that this computer has no record of is said as another computer's run, and one of this computer's that was
 lost as lost, each with its `aw logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only

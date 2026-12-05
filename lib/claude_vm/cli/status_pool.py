@@ -163,6 +163,7 @@ class Pool:
         self.custom = bool(given["custom"])
         self.known_hosts = str(given["known_hosts"])
         self.jobs = str(given["jobs"])
+        self.vault_keys: frozenset[str] = given["vault_keys"]
         self.host = str(given["host"])
         self.host_flag = str(given["host_flag"])
         self.read: dict[int, _Read] = {}
@@ -388,14 +389,13 @@ class Pool:
             filed = False
         if filed:
             return "", ""
-        if self._keyed(name):
-            return (
-                "no host key of it is filed here, though its record says one was filed before: no run from here takes"
-                " one",
-                f"add to {known} here the line that begins {key_alias} in that file of the computer that made it",
-            )
         # The way on is the printer's whole line, since a sentence around it would be cut where a report's fields are.
         files = printer.line("deploy", {"names": [name], "only": "provision"}, refused=False, host_flag=self.host_flag)
+        if self._keyed(name) and key_alias not in self.vault_keys:
+            return (
+                "its host key, filed before, is neither here nor in the fleet's vault, and no run takes one again",
+                f"on the computer that made it, {files}; then copy the fleet's folder here from there",
+            )
         return (
             f"no host key of {_plain(name)} is filed here and status takes none, so its SSH sections are not read; the"
             " line beside this, the first run from here that reaches it, files it",

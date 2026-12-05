@@ -602,6 +602,7 @@ def load(
             key_file, key_command = overrides.vault_key(values)
             key = vaultkey.open(fleet, key_file=key_file, key_command=key_command, environ=environ)
         opened = sealed.read(fleet, key) or {}
+        vault_keys = frozenset(sealed.host_keys(fleet, key))
         control_dir = str(paths.control_dir(environ))
         known_hosts = str(paths.user_home(environ).joinpath(*hosts.ALIASES).parent / KNOWN_HOSTS)
         ours = fleet_record.read(fleet)
@@ -653,7 +654,11 @@ def load(
         "inventory": {},
         "run": {"names": list(names), "only": opts.only},
         "password": password_of,
-        "pool": {**_pool(fleet, name, host_named, values, known_hosts, client), "fleet": ours},
+        "pool": {
+            **_pool(fleet, name, host_named, values, known_hosts, client),
+            "fleet": ours,
+            "vault_keys": vault_keys,
+        },
     }
 
 

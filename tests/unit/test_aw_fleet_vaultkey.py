@@ -1553,7 +1553,7 @@ def test_a_rotation_overtaken_before_it_seals_says_nothing_was_and_leaves_the_ke
 
     monkeypatch.setattr(sealed, "reseal", overtaken)
     newer = (
-        "error: this fleet keeps its vault in format 2, where this program reads 1 at most: run the release of"
+        "error: this fleet keeps its vault in format 3, where this program reads 2 at most: run the release of"
         " agent-warehouse that wrote it, or a newer one; nothing was sealed, and the key file"
         f" {key_file.resolve()} is as it was"
     )

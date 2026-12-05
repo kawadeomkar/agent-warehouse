@@ -37,9 +37,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
 8. The route settled once a run (engine/routes.py); the VM's Target taken from Route.targets; for a VM whose record
    says no key was filed (keyed), one connection in the runner's first-use mode, retried with the same Target while
    its sshd comes up, its key read back (hostkeys.taken) and filed under its identity (hostkeys.file, which refuses a
-   second key for it), and keyed written; a keyed VM with no key filed fails, saying how to file one knowingly
-   (guest/layer1.py's REKEY), since no first use takes one again; then its master made sure of. Every other connection
-   is held to the key filed.
+   second key for it), and keyed written; a keyed VM with no key filed, here or in the fleet's vault, fails, naming the
+   fleet's copy (guest/layer1.py's REKEY), since no first use takes one again; then its master made sure of, and its key
+   kept in the vault where that holds none (fleet_keys.keep). Every other connection is held to the key filed.
 
 **Needs configuration.** `need_configuration(record, config, force)` is the one function that decides whether the
 settings call, the start and its record write are made: a VM whose configuration has no cloud-init user, whose record
@@ -84,7 +84,7 @@ from ..secret import Secret
 from ..ssh import hostkeys, runner
 from ..text import one_line
 from ..vendors.transport import TransportError, Unknown
-from . import claims, fleet, golden, record, report, routes, template
+from . import claims, fleet, fleet_keys, golden, record, report, routes, template
 
 if TYPE_CHECKING:
     from ..runs import fleet_run
@@ -183,6 +183,10 @@ NO_RECORD = (
 LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) already exists and is stopped. Re-running does not start a VM that was shut down, so it'
     " was left as it is, with no address. Start it in Proxmox, or run {line}, which starts it and finishes its deploy."
+)
+KEPT_HERE = (
+    "{name}'s SSH host key is filed on this computer and is not in the fleet's vault ({why}): another computer of the"
+    " fleet's does not take it until {line} has run here again."
 )
 
 
@@ -855,6 +859,9 @@ class Making:
         if master is not None and not master.ok:
             told = runner.ended_at_once(self.name, address, master.said)
             raise Failed(told + "." if told else f"{self.name} at {address} could not be reached: {master.said}")
+        if why := await self.call(fleet_keys.keep, self.host, target.identity):
+            filled = {"name": self.name, "why": why, "line": self.line()}
+            report.say(self.ctx, self.key, "vm", said(KEPT_HERE, filled), "")
         self.step("key", "done")
 
     async def _keyed(self) -> None:

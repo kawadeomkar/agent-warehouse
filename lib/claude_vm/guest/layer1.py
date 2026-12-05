@@ -241,10 +241,10 @@ class Refused(ValueError):
 
 
 REKEY = (
-    "{name}'s SSH host key was filed before, as its record in Proxmox keeps, and none is filed under {identity} in"
-    " {known_hosts} now, so no run takes one at first use again: whatever answers at its address would be trusted. To"
-    " take its key knowingly, read it on the VM's own console (cat /etc/ssh/ssh_host_ed25519_key.pub) and add it to"
-    " that file as one line, {identity} and then the key, then run {line} again."
+    "{name}'s SSH host key was filed before, as its record in Proxmox keeps, and neither {known_hosts} here nor the"
+    " fleet's vault holds one under {identity}, so no run takes one at first use again: whatever answers at its address"
+    " would be trusted. Run {files} on the computer that made it, which puts its key in the vault, copy the fleet's"
+    " folder from there, or from a copy made since, then run {line} again."
 )
 
 
@@ -303,7 +303,7 @@ def _key_filed(target: runner.Target, name: str, host_flag: str) -> None:
 def key_filed(known_hosts: Path | str | None, identity: str, name: str, host_flag: str, *, keyed: bool = False) -> None:
     """NoKey where the product's known-hosts file at known_hosts files no key under identity: its first connection
     files it, before its first configure, and the line that makes it is said; where its record says a key was filed
-    (keyed), no first use takes one again, and REKEY says how to file one knowingly. The line is made first, so a host's
+    (keyed), no first use takes one again, and REKEY names the fleet's copy. The line is made first, so a host's
     flag the printer would refuse is refused here too. Asked before any connection to a machine; run asks it again."""
     files = Line("deploy", {"names": [name], "only": "provision"}, host_flag=host_flag)
     try:
@@ -314,7 +314,13 @@ def key_filed(known_hosts: Path | str | None, identity: str, name: str, host_fla
         return
     if keyed:
         configures = Line("deploy", {"names": [name], "only": "configure"}, host_flag=host_flag)
-        filled = {"name": name, "identity": identity, "known_hosts": known_hosts, "line": configures}
+        filled = {
+            "name": name,
+            "identity": identity,
+            "known_hosts": known_hosts,
+            "files": files,
+            "line": configures,
+        }
         raise NoKey(printer.said(REKEY, filled))
     raise NoKey(
         printer.said(

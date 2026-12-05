@@ -568,15 +568,25 @@ def test_a_vm_s_ssh_keys_are_compared_whole_on_aw_s_road(made, home, tmp_path, e
 
 
 def test_a_vm_whose_key_was_filed_on_another_computer_is_told_how_this_one_takes_it(tmp_path) -> None:
-    # X50's fault 1: the provision line it named refuses a VM whose record says its key was filed.
-    reader = status_pool.Pool(_given(tmp_path))
+    # X50's faults 1 and 2: a run from here takes the fleet's key from its vault; where that holds none, none is taken.
+    reader = status_pool.Pool(_given(tmp_path) | {"vault_keys": frozenset({"agent-warehouse-x"})})
     reader.read[9010] = status_pool._Read({"vmid": 9010, "name": "alpha"}, {"keyed": block.YES})
     said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-x")
-    assert len(said) <= model.FIELD_LIMIT and "filed before" in said, said
-    assert "--only provision" not in way and f"{tmp_path}/known_hosts" in way and "agent-warehouse-x" in way, way
-    # Another VM's record says nothing of one never keyed.
+    assert "the first run from here that reaches it, files it" in said and way == "aw deploy alpha --only provision"
+    said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-y")
+    assert len(said) <= model.FIELD_LIMIT and "neither here nor in the fleet's vault" in said, said
+    assert way.startswith("on the computer that made it, aw deploy alpha --only provision;") and "folder" in way, way
+
+    # Another VM's record says nothing of one never keyed (review 298's finding 6).
     reader.read[9011] = status_pool._Read({"vmid": 9011, "name": "beta"}, {})
-    assert "--only provision" in reader.unkeyed(None, "beta", {}, "agent-warehouse-y")[1]
+    said, way = reader.unkeyed(None, "beta", {}, "agent-warehouse-y")
+    assert "fleet's vault" not in said and way == "aw deploy beta --only provision", (said, way)
+
+
+def test_a_changed_host_key_is_put_in_its_line_s_place_and_never_taken_out_where_the_vault_would_give_it_back() -> None:
+    vm, ssh = {"name": "alpha", "key_alias": "agent-warehouse-x"}, {"refusal": "changed"}
+    _, way = model._ssh_refusal(vm, ssh, {"lines": {"configure": "aw deploy alpha"}, "known_hosts": "/k"})
+    assert "ssh-keygen -R" not in way and "on the line that begins agent-warehouse-x in /k" in way, way
 
 
 def test_a_pool_s_mark_that_refuses_this_computer_s_changes_is_a_problem_said(tmp_path) -> None:
@@ -834,6 +844,7 @@ def _given(tmp_path: Path) -> dict:
         "custom": False,
         "known_hosts": str(tmp_path / "known_hosts"),
         "jobs": str(tmp_path / "jobs"),
+        "vault_keys": frozenset(),
     }
 
 

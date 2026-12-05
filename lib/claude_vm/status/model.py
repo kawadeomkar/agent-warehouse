@@ -866,6 +866,9 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
         return (f"not read: {one_line(said, 240)}", ssh.get("hop_hint") or "")
     if kind == "changed":
         forget = f"ssh-keygen -R {alias} -f {settings.get('known_hosts')}" if alias else f"ssh-keygen -R {address}"
+        if settings.get("lines"):
+            known = settings.get("known_hosts")
+            forget = f"put the new one in place of the old on the line that begins {alias} in {known}"
         return (
             f"not read: the SSH host key at {address} is not the one this machine holds for {name}. {name} was"
             " renamed, another machine answers at that address, or another VM has its identity (a backup restored"
