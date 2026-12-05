@@ -35,6 +35,7 @@ import threading
 import time
 import traceback
 import types
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -1160,15 +1161,33 @@ def test_a_kept_connection_the_server_closed_is_put_aside_before_a_post(serve, p
     assert post.method == "POST" and get.port != post.port
 
 
-def test_a_connection_nothing_answers_is_unreachable(pki, fast) -> None:
-    with socket.socket() as held:
-        held.bind(("127.0.0.1", 0))
-        port = held.getsockname()[1]
+# Whether the system refuses a connection to a socket that is bound and never listens, as Linux does, answering it
+# with a reset. macOS drops it in silence, so a connection there waits out its connect limit (review/code/B25.md 1, and
+# CI's first run on the draft pull request #310). A port bound, read and closed is refused by both, at the cost of the
+# moment between its close and the connection, in which another test's server could be given it.
+REFUSES_A_BOUND_PORT = sys.platform == "linux"
+# The connect limit of the transports below, short, so that a connection nothing answers in silence waits little.
+SILENT_FOR = 0.5
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["a socket bound and never listening", "a port bound and closed"])
+def test_a_connection_nothing_answers_is_unreachable(pki, fast, kept) -> None:
+    """Both ways are refused on Linux, at once, which the transport says as a connection that could not be made. On
+    macOS the socket kept is not refused but dropped in silence, said as no connection within the connect limit; a
+    port closed is refused there too."""
+    with socket.socket() as bound:
+        bound.bind(("127.0.0.1", 0))
+        port = bound.getsockname()[1]
+        if not kept:
+            bound.close()
+        refused = REFUSES_A_BOUND_PORT or not kept
         for method in ("GET", "POST"):
-            with Transport(f"https://127.0.0.1:{port}", _context(pki["ca"]), AGENT) as client:
+            with Transport(f"https://127.0.0.1:{port}", _context(pki["ca"]), AGENT, connect=SILENT_FOR) as client:
                 with pytest.raises(Unreachable) as unreachable:
                     client.request(method, "version")
-            assert "could not be made" in str(unreachable.value) and not isinstance(unreachable.value, Untrusted)
+            said, silent = str(unreachable.value), f"no connection within {SILENT_FOR:g} s"
+            assert ("could not be made" in said) if refused else (said == silent), said
+            assert not isinstance(unreachable.value, Untrusted)
 
 
 def test_an_address_whose_family_the_system_cannot_open_is_passed_over_for_the_next(serve, pki, monkeypatch) -> None:
@@ -1612,13 +1631,33 @@ def test_where_the_environment_names_no_proxy_the_system_s_is_taken(system) -> N
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS's network settings")
-def test_on_macos_the_system_s_proxy_is_the_one_the_standard_library_reads(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("url", "chosen"),
+    [
+        ("https://vendor.example/", "http://mac:3128"),
+        (ADDRESS, "http://mac:3128"),
+        # Bypassed by the settings' exceptions, as the standard library parses them: a name's wildcard, an address in
+        # a range written short, and a simple host name where the settings exclude simple names.
+        (URL, None),
+        ("https://10.0.3.4:8006/", None),
+        ("https://pve:8006/", None),
+    ],
+)
+def test_on_macos_the_system_s_proxy_is_the_one_the_standard_library_reads(monkeypatch, url, chosen) -> None:
+    # The system's settings stood in for below urllib.request's own readers: _scproxy's two, as urllib.request holds
+    # them, so that what choose takes is what the standard library makes of the settings, its parsing of the
+    # exceptions included, and nothing of this Mac's own is read (review/code/B1.md 5).
     monkeypatch.setattr(proxy, "_system_proxies", SYSTEM_PROXIES)
     monkeypatch.setattr(proxy, "_system_bypass", SYSTEM_BYPASS)
-    monkeypatch.setattr(urllib.request, "getproxies_macosx_sysconf", lambda: {"https": "http://mac:3128"})
-    monkeypatch.setattr(urllib.request, "proxy_bypass_macosx_sysconf", lambda host: host == "pve.lan")
-    assert proxy.choose(proxy.ENVIRONMENT, {}, "https://other.lan/") == "http://mac:3128"
-    assert proxy.choose(proxy.ENVIRONMENT, {}, URL) is None
+    settings = {"exclude_simple": True, "exceptions": ["*.lan", "10.0/16", ""]}
+    monkeypatch.setattr(urllib.request, "_get_proxies", lambda: {"http": "http://mac:3128", "https": "http://mac:3128"})
+    monkeypatch.setattr(urllib.request, "_get_proxy_settings", lambda: dict(settings))
+    # The standard library's whole reading takes the environment's proxies first: there are none.
+    for name in [name for name in os.environ if name.lower().endswith("_proxy")]:
+        monkeypatch.delenv(name)
+    host = urllib.parse.urlsplit(url).hostname
+    stdlib = None if urllib.request.proxy_bypass(host) else urllib.request.getproxies().get("https")
+    assert proxy.choose(proxy.ENVIRONMENT, {}, url) == stdlib == chosen
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="Linux has no proxy settings but the environment's")
