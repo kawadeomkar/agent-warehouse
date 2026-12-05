@@ -306,6 +306,21 @@ def _own_differences(new: dict, machines: list[str]) -> dict[str, tuple[object, 
     return found
 
 
+def _keys_differences(today: dict, new: dict) -> dict[str, tuple[object, object, str]]:
+    """Card G50: aw status compares the listed keys with the VM user's authorized_keys, sent with its probe as
+    `<type> <base64>`, never with Proxmox's copy, which configure never changes."""
+    why = "aw status reads the VM user's authorized_keys against the listed keys, never Proxmox's sshkeys (card G50)"
+    moved = (
+        ("vm.drift.sshkeys", today["vm"]["drift"]["sshkeys"], 0),
+        ("vm.asked.keys.listed", new["vm"]["asked"]["keys"]["listed"], 1),
+    )
+    found = {}
+    for at, value, side in moved:
+        for path, one in _flat(value).items():
+            found[f"{at}.{path}" if path else at] = (ABSENT, one, why) if side else (one, ABSENT, why)
+    return found
+
+
 def _compare(today: dict, new: dict, differences: dict, machines: list[str]) -> None:
     """today and new equal path for path, once each difference is checked to be what it says."""
     flat_today, flat_new = _flat(today), _flat(new)
@@ -341,7 +356,8 @@ def test_e4_s_fleet_is_today_s_settings_for_the_example_files_path_for_path(made
     root = tmp_path / "today"
     today = _todays(root, _todays_inventory(root, made), [])
     new = _new(paths.home(REPO), [])
-    _compare(today, new, {**_differences(made, root), **_own_differences(new, [])}, [])
+    differences = {**_differences(made, root), **_own_differences(new, []), **_keys_differences(today, new)}
+    _compare(today, new, differences, [])
 
 
 def test_a_setting_of_each_file_and_each_secret_set_is_today_s_settings_path_for_path(made, tmp_path) -> None:
@@ -367,6 +383,7 @@ def test_a_setting_of_each_file_and_each_secret_set_is_today_s_settings_path_for
     differences["fleet.forks"] = (20, SETTINGS["run_forks"], forks)
     differences.update(_own_differences(new, [MACHINE]))
     differences.update(_aw_lines(f"per_vm.{MACHINE}.vm", MACHINE))
+    differences.update(_keys_differences(today, new))
     _compare(today, new, differences, [MACHINE])
 
 

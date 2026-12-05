@@ -22,6 +22,8 @@ left, {"early": <the reads, upgrades_pending set>}, and last the whole of them.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -415,6 +417,34 @@ def cloud_init():
     return run(["cloud-init", "status", "--format", "json"])
 
 
+def authorized(asked, home):
+    """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys holds, by their
+    SHA256 fingerprints, compared by type and base64 alone (options and comments aside): a file that is not there holds
+    none. Only aw status asks it."""
+    try:
+        with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
+            text = handle.read(1 << 20).decode("utf-8", "replace")
+    except FileNotFoundError:
+        text = ""
+    held = set()
+    for line in text.splitlines():
+        words = line.split()
+        if words and not words[0].startswith("#"):
+            held.update(zip(words, words[1:], strict=False))
+    missing = []
+    for key in asked.get("listed") or ():
+        words = str(key).split()
+        if len(words) < 2 or (words[0], words[1]) in held:
+            continue
+        try:
+            blob = base64.b64decode(words[1], validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+        missing.append(f"SHA256:{digest}")
+    return {"missing": missing}
+
+
 def user_reads(asked, home, early=None):
     """The user's reads, each at once. Apt's simulation goes beside the rest: skipped where the package state's key is
     the one its answer is known for, and ``early`` told everything else as soon as only it is left."""
@@ -434,6 +464,8 @@ def user_reads(asked, home, early=None):
         reads["work"] = lambda: work(asked["work"], home)
     if "cloud_init" in asked:
         reads["cloud_init"] = cloud_init
+    if "keys" in asked:
+        reads["keys"] = lambda: authorized(asked["keys"], home)
     box, simulation, key, known = {}, None, "", False
     if apart:
         key = apt_key()
