@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import shutil
 import time
 from pathlib import Path
@@ -236,7 +237,16 @@ def _read_against(path: str, row: desired.Read) -> str:
 def test_each_row_was_read_against_its_task_file_as_it_is() -> None:
     # Reviews 303 and 305's M1: a task file, or a vars file a row copies a path of, changed is read again, its row
     # with it, before its hash moves.
-    assert desired.TABLE["roles/common/tasks/names.yml"].held == ("roles/common/vars/main.yml",)
+    held = {path: row.held for path, row in desired.TABLE.items() if row.held}
+    tailscale = ("roles/tailscale/vars/main.yml",)
+    assert held == {
+        "roles/common/tasks/names.yml": ("roles/common/vars/main.yml",),
+        "roles/tailscale/tasks/ownership.yml": tailscale,
+        "roles/tailscale/tasks/install.yml": tailscale,
+    }
+    # Review 307: the installed marker ownership.yml looks for under its 1.x folder is read too.
+    [old] = re.findall(r"'(/var/lib/[^']+)' if tailscale_marker_dir ==", (REPO / tailscale[0]).read_text())
+    assert f"{old}/tailscale-installed" in desired.TABLE["roles/tailscale/tasks/ownership.yml"].paths
     moved = {
         path: _read_against(path, row) for path, row in desired.TABLE.items() if _read_against(path, row) != row.sha256
     }
