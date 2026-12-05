@@ -695,7 +695,7 @@ def test_destroy_keeps_a_vm_behind_a_jump_that_could_not_be_passed(rig, monkeypa
 
     for mode in ("never", "refuse 9"):
         (rig.folder / "tap.log.mode").write_text(mode)
-        with pytest.raises(destroy.Kept, match="through the jump your own ssh settings give it") as kept:
+        with pytest.raises(destroy.Kept, match="your ssh, with any jump its settings give, did not reach") as kept:
             reached()
         assert kept.value.unreached
     (rig.folder / "tap.log.mode").write_text("pass")
@@ -712,6 +712,10 @@ def test_destroy_keeps_a_vm_behind_a_jump_that_could_not_be_passed(rig, monkeypa
     (rig.folder / "tap.log.mode").write_text("pass")
     reach.target = there
     assert isinstance(reached(), runner.Target)
+    with open(rig.folder / "ssh_config", "a") as config:
+        config.write("  Unheard of\n")
+    unread = _Reach(rig, env, long)
+    assert asyncio.run(unread.jumped(unread.target)) is True
 
 
 def test_a_login_that_was_let_in_says_what_came_after(rig, monkeypatch) -> None:

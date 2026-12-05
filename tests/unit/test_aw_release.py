@@ -23,7 +23,7 @@ from aw_machine import Machine, ssh_stand_in
 from fleet_fixture import Template
 from harness import FAKES, REPO, _executable, _pve, _start
 from pki import proxmox_pki
-from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _ok
+from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet
 from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _remote_control_next, _reports, _status, _systemctl
 from test_aw_layer2_become import FORMS, PASSWORD
 from test_aw_tailscale_api import API_TOKEN, CLIENT_ID, CLIENT_SECRET, DENIED_TOKEN, _certifi
@@ -97,6 +97,7 @@ def stand(fake, tmp_path, monkeypatch, engine_guard) -> Stand:
     monkeypatch.setattr(destroy, "SUDO", "sudo")
     monkeypatch.setattr(destroy, "PYTHON", "python3")
     monkeypatch.setattr(destroy, "SSHD", 5.0)
+    monkeypatch.setattr(destroy, "ASKED", 0.0)
     monkeypatch.setattr(destroy, "PAUSE", 0.2)
     monkeypatch.setattr(release, "PAUSE", 0.1)
     return Stand(fake, root, monkeypatch)
@@ -622,14 +623,11 @@ def test_with_destroy_release_off_the_vm_is_deleted_unreleased_and_said(fake, st
     assert _calls(alpha) == {"claude": "", "gh": "", "tailscale": ""} and api.asked() == []
 
 
-def test_a_destroy_with_destroy_release_on_runs_and_a_vm_with_no_address_is_deleted_unreleased(fake) -> None:
-    """G5's refusal while destroy_release is on is gone: `aw destroy` runs, and a VM its guest agent gives no address
-    for is deleted, said unreleased with what stays."""
+def test_a_vm_with_no_address_is_deleted_unreleased(fake, stand, job, heard) -> None:
+    """A VM its guest agent gives no address for is deleted, said unreleased with what stays."""
     _pve(fake.base, "PUT", "fake/agent-answer", vmid=ALPHA, result="[]")
-    ran = fake.destroy("alpha", "--confirm=alpha", settings=("--set", "destroy_save_sessions=false"))
-    _ok(ran, EXITS["done"])
-    said = " ".join((ran.stdout + ran.stderr).split())
-    assert "card G14" not in said and ALPHA not in fake.listed()
+    assert _released(("alpha",), job) == EXITS["done"] and ALPHA not in fake.listed()
+    said = _reports(heard)
     assert f"Not released - it had no address to reach it at - so {LEFT}" in said, said
 
 

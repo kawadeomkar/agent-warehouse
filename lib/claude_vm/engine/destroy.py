@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -112,6 +113,7 @@ PYTHON = bundle.PYTHON
 UNITS = "/etc/systemd/system"
 METHOD = "claude_code_install_method"
 SSHD = 180.0
+ASKED = 20.0
 PAUSE = 2.0
 QUICK = runner.Limits(seconds=30.0, silent=None)
 RESUMED = 10.0
@@ -144,11 +146,22 @@ KEPT_UNSAVED = (
 )
 SAVE_OFF = "destroy_save_sessions: false"
 BOTH_OFF = f"destroy_release: false and {SAVE_OFF}"
-JUMPED = (
-    "{name} at {address} did not answer through the jump your own ssh settings give it ({why}), and nothing said it was"
-    " not there"
+NOT_REACHED = (
+    "your ssh, with any jump its settings give, did not reach {name} at {address} ({why}), and nothing said it was not"
+    " there"
 )
-NOT_LET_IN = "{name} at {address} answered, but this run could not log in to it ({why})"
+NOT_LET_IN = "an SSH server answered for {name} at {address}, but this run could not use it ({why})"
+SHARED = (
+    "another VM reports its address, {address}, too, so neither is reached: nothing here can tell which is telling the"
+    " truth"
+)
+NOT_ASKED = "its address could not be asked for ({why})"
+NO_CARD = "its configuration gives no network card to read it on"
+# test: tests/unit/test_aw_destroy_save.py::test_a_vm_goes_unsaved_only_where_its_sshd_was_tried_and_nothing_answered
+_NOTHING = re.compile(
+    r"port [0-9]+(?:: Connection refused|: No route to host|: Host is down|(?:: \w+)? timed out)"
+    r"|timed out during banner exchange|no answer within "
+)
 _NOT_THERE = "open failed: connect failed: "
 _JUMP_ENDED = "kex_exchange_identification"
 KEPT_UNRELEASED = (
@@ -1210,8 +1223,9 @@ async def _reached(
     before: str = BEFORE_SAVED,
 ) -> runner.Target | str:
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str), which only
-    one where no sshd answered does: Kept for any other (§16.4). One this run started is waited for, up to SSHD, or
-    Failed once the run is stopping, but not past a login that no wait changes."""
+    one whose sshd was tried and where nothing answered does, or with no address: Kept for any other (§16.4's table).
+    One this run started is waited for, up to SSHD, or Failed once the run is stopping, but not past a login that no
+    wait changes."""
     import asyncio
     import contextlib
     import time
@@ -1221,7 +1235,10 @@ async def _reached(
     assert reach is not None
     name, address = target.name, target.address
     if not address:
-        return "it had no address to reach it at"
+        address = await _address(ctx, host, target, started, before)
+        if not address:
+            return "it had no address to reach it at"
+        target = dataclasses.replace(target, address=address)
     try:
         [reached] = await reach.targets([target])
     except routes.Unusable as unusable:
@@ -1250,17 +1267,16 @@ async def _reached(
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
     if not spoke and reached.hop is None:
-        if not await _raced(ctx, reach.jumped(reached), before):
-            return unsaved(False)
-        if reached.shared:
+        jumped = await _raced(ctx, reach.jumped(reached), before)
+        if jumped and reached.shared:
             alone = await _raced(ctx, reach.take(reached, alone=True), before)
             why, spoke = alone.said, alone.ok or alone.spoke
             if alone.ok and await answers():
                 return reached
         if not spoke:
-            if _NOT_THERE in why and why.count(_JUMP_ENDED) == 1:
+            if (_NOT_THERE in why and why.count(_JUMP_ENDED) == 1) if jumped else _NOTHING.search(why):
                 return unsaved(False)
-            raise Kept(JUMPED.format(name=name, address=address, why=_short(why)), unreached=True)
+            raise Kept(NOT_REACHED.format(name=name, address=address, why=_short(why)), unreached=True)
     elif not spoke:
         verdict = await reach.verdict(reached)
         held: Mapping[str, object] | None = None
@@ -1280,6 +1296,40 @@ async def _reached(
     raise Kept(told or NOT_LET_IN.format(name=name, address=address, why=_short(why)), unreached=True)
 
 
+async def _address(ctx: Context, host: fleet.Host, target: fleet.Target, started: bool, before: str) -> str:
+    """The address of a target that runs and gave none, asked for again for ASKED seconds, once where this run started
+    it: "" where its guest agent is silent or gives none. Kept where another VM reports it, or its agent was not heard
+    for a reason that is not the VM's (§16.4's table)."""
+    import asyncio
+    import contextlib
+    import time
+
+    from ..pve import agent
+
+    owned = target.owned
+    assert owned is not None
+    end, why, shared = time.monotonic() + (0.0 if started else ASKED), NO_CARD, target.shared
+    while target.mac and not shared:
+        try:
+            why = ""
+            if await _raced(ctx, _call(agent.reported, host.client, owned, target.mac), before):
+                if found := await _raced(ctx, _call(fleet.address, host, target), before):
+                    return found
+                why = "its guest agent gave it once, and not again"
+        except fleet.Shared as met:
+            shared = met.address
+        except (fleet.Refused, ProxmoxError, TransportError) as error:
+            why = _short(fleet.sentence(error))
+        if time.monotonic() >= end:
+            break
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
+    if shared or why:
+        sentence = SHARED.format(address=shared) if shared else NOT_ASKED.format(why=why)
+        raise Kept(sentence, unreached=True)
+    return ""
+
+
 def _short(why: str) -> str:
     return one_line(why, 300).rstrip(".")
 
@@ -1297,7 +1347,7 @@ async def _answer(ctx: Context, host: fleet.Host, reach: routes.Route, reached: 
     result = await runner.run(ctx.job, reached, ["true"], None, QUICK, dict(host.environ))
     if isinstance(result, runner.Done) and result.status == 0:
         return "", True
-    return getattr(result, "said", "") or "it ran no command", True
+    return getattr(result, "said", "") or "a command on its open connection did not end", True
 
 
 def _given_again(settings: Sequence[str]) -> str:

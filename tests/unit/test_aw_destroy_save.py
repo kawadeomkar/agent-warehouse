@@ -24,7 +24,7 @@ from fleet_fixture import ROUTE, Template
 from harness import REPO, _executable, _pve
 from pki import proxmox_pki
 from test_aw_claude_settings import SYSTEMCTL
-from test_aw_destroy import ALPHA, GAMMA, Fake, _flat, _fleet, _ok, _record
+from test_aw_destroy import ALPHA, BETA, GAMMA, Fake, _flat, _fleet, _ok, _record
 from test_aw_export import CONTINUED, GNU, SAVED, STARTED, VM_FOLDER, _archive, _member, _sessions, _tree
 from test_aw_routes import _set
 
@@ -34,12 +34,12 @@ from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import export
 from claude_vm.hosts.model import Request
 from claude_vm.pve import agent
-from claude_vm.pve.client import TaskTimedOut
+from claude_vm.pve.client import Refused, TaskTimedOut
 from claude_vm.runs import children, model, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
 from claude_vm.ssh import connections, runner
-from claude_vm.vendors.transport import Unknown
+from claude_vm.vendors.transport import TimedOut, Unknown
 
 SERVICE = "claude-remote-control"
 UNITS = (f"{SERVICE}.path", f"{SERVICE}.service")
@@ -125,6 +125,7 @@ def stand(fake, tmp_path, monkeypatch, engine_guard) -> Stand:
     monkeypatch.setattr(destroy, "SUDO", "sudo")
     monkeypatch.setattr(destroy, "PYTHON", "python3")
     monkeypatch.setattr(destroy, "SSHD", 5.0)
+    monkeypatch.setattr(destroy, "ASKED", 0.0)
     monkeypatch.setattr(destroy, "PAUSE", 0.2)
     return Stand(fake, root, monkeypatch)
 
@@ -586,9 +587,10 @@ DENIED = "user@192.0.2.5: Permission denied (publickey)."
 BOOTS = "Connection closed by 192.0.2.5 port 22"
 GONE = "channel 0: open failed: connect failed: No route to host\nstdio forwarding failed\n"
 SILENT = "no answer within 45 s"
+HERE = "ssh: connect to host 192.0.2.5 port 22: "
 ANSWERED, MADE = {"why": "answered"}, {"ok": True}
 NO_KEY, OTHER = "let in no key this computer's ssh offered it", "its SSH host key is not the one filed under"
-NOT_LET_IN, OWN_JUMP = "answered, but this run could not log in to it", "the jump your own ssh settings give it"
+NOT_LET_IN, NOT_REACHED = "an SSH server answered for alpha at", "your ssh, with any jump its settings give, did not"
 UNANSWERED = "did not answer"
 
 
@@ -602,14 +604,22 @@ UNANSWERED = "did not answer"
         ("direct", [(BOOTS, True), ("", True)], None, None, "reached", ""),
         ("direct", [(BOOTS, True), (ENDED, False), "late"], None, None, "kept", NOT_LET_IN),
         ("direct", [(SILENT, False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}Connection refused", False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}Connection timed out", False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}No route to host", False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}Network is unreachable", False), "late"], None, None, "kept", NOT_REACHED),
+        ("direct", [(f"{HERE}Cannot assign requested address", False), "late"], None, None, "kept", NOT_REACHED),
+        ("direct", [("the control directory /x: Permission denied", False), "late"], None, None, "kept", NOT_REACHED),
+        ("direct", [("/x/awh-1: Connection refused", False), "late"], None, None, "kept", NOT_REACHED),
         ("jump", [(ENDED, False), ("", True)], None, None, "reached", ""),
         ("jump", [(ENDED, False), "late", (GONE + ENDED, False)], None, None, "unsaved", UNANSWERED),
-        ("jump", [(ENDED, False), "late", (f"{GONE}{ENDED}\n{ENDED}", False)], None, None, "kept", OWN_JUMP),
-        ("jump", [(ENDED, False), "late", (f"{DENIED}\n{ENDED}", False)], None, None, "kept", OWN_JUMP),
-        ("jump", [(SILENT, False), "late", (SILENT, False)], None, None, "kept", OWN_JUMP),
+        ("jump", [(ENDED, False), "late", (f"{GONE}{ENDED}\n{ENDED}", False)], None, None, "kept", NOT_REACHED),
+        ("jump", [(ENDED, False), "late", (f"{DENIED}\n{ENDED}", False)], None, None, "kept", NOT_REACHED),
+        ("jump", [(SILENT, False), "late", (SILENT, False)], None, None, "kept", NOT_REACHED),
         ("jump", [(ENDED, False), "late", (DENIED, True)], None, None, "kept", NO_KEY),
         ("jump", [(ENDED, False), "late", ("", True), ("", True)], None, None, "reached", ""),
         ("host", [(DENIED, True), "never"], None, None, "kept", NO_KEY),
+        ("host", [(BOOTS, True), (ENDED, False), "late"], {"why": "refused"}, None, "kept", NOT_LET_IN),
         ("host", [(CHANGED, False), "never"], {"why": "failed", "said": "x"}, None, "road", "ssh could not use pve"),
         ("host", [(DENIED, False), "never"], {"why": "refused", "said": ""}, None, "unsaved", "it was refused"),
         ("host", [(ENDED, False), "late"], {"why": "prohibited", "said": "x"}, None, "road", "jump, in the host's"),
@@ -622,11 +632,13 @@ UNANSWERED = "did not answer"
         ("host", [(ENDED, False), "late", ("", True)], ANSWERED, MADE, "reached", ""),
     ],
 )
-def test_a_vm_goes_unsaved_only_where_no_sshd_answered(monkeypatch, way, logins, verdict, held, end, words):
+def test_a_vm_goes_unsaved_only_where_its_sshd_was_tried_and_nothing_answered(
+    monkeypatch, way, logins, verdict, held, end, words
+):
     """The owner's word of 2026-12-04 (card G45): a VM whose sshd answered and whose login failed is kept, whatever ssh
-    said of it. One this run started is waited for until late, but not past a login no wait changes; a jump of the
-    person's own is heard alone once, when that wait has ended; and through the host a forward of its own says whether
-    the road is what fails."""
+    said of it, and so is one this computer could not dial. One this run started is waited for until late, but not past
+    a login no wait changes; a jump of the person's own is heard alone once, when that wait has ended; and through the
+    host a forward of its own says whether the road is what fails."""
     road = Road(way, list(logins), verdict, held)
     clock = SimpleNamespace(now=0.0)
 
@@ -653,6 +665,77 @@ def test_a_vm_goes_unsaved_only_where_no_sshd_answered(monkeypatch, way, logins,
         assert isinstance(got, str) is (end == "unsaved"), got
     assert words in str(got) and "WARNING" not in str(got), got
     assert road.logins == (["never"] if "never" in logins else []) and road.alone <= (way == "jump")
+
+
+MAC = "bc:24:11:00:00:05"
+CARD = {"hardware-address": MAC, "ip-addresses": [{"ip-address": VM.address, "ip-address-type": "ipv4"}]}
+
+
+@pytest.mark.parametrize(
+    ("answers", "end"),
+    [
+        ([Refused(500, "got timeout", "x"), [CARD]], "reached"),
+        ([Refused(500, "QEMU guest agent is not running", "x")], "unsaved"),
+        ([[]], "unsaved"),
+        ([Refused(500, "got timeout", "x")], "kept"),
+        ([TimedOut("no answer in 15 s")], "kept"),
+        ([Refused(500, "QEMU guest agent is not running", "x"), "off"], "kept"),
+        ([], "kept"),
+    ],
+    ids=["once", "silent", "none given", "refused", "timed out", "turned off", "shared"],
+)
+def test_a_vm_with_no_address_goes_unsaved_only_where_its_agent_gave_none(monkeypatch, answers, end):
+    """Review 297's findings 1 and 2: never for one failed call, nor for what another VM's agent says. The address is
+    asked for again, and what Proxmox answers for any other reason says nothing of the VM."""
+    off = "off" in answers
+    left = [answer for answer in answers if answer != "off"]
+
+    def asked(node, vmid, deadline):
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    config = SimpleNamespace(agent=not off, vmid=ALPHA, values={"agent": "0"})
+    client = SimpleNamespace(agent_interfaces=asked, agent_call_most=1.0, config=lambda *_: config)
+    monkeypatch.setattr(fleet, "address", lambda host, target: VM.address)
+    monkeypatch.setattr(destroy, "ASKED", 5.0 if end == "reached" else 0.0)
+    monkeypatch.setattr(destroy, "PAUSE", 0.0)
+    shared = "" if answers else VM.address
+    owned = SimpleNamespace(node="pve", vmid=ALPHA)
+    target = SimpleNamespace(owned=owned, mac=MAC, shared=shared)
+    ctx = SimpleNamespace(cancelled=asyncio.Event())
+    address = destroy._address(ctx, SimpleNamespace(client=client), target, False, "x")  # type: ignore[arg-type]
+    if end == "kept":
+        with pytest.raises(destroy.Kept) as found:
+            asyncio.run(address)
+        assert found.value.unreached and (off or not left)
+    else:
+        assert (asyncio.run(address), left) == (VM.address if end == "reached" else "", [])
+
+
+def test_a_vm_whose_address_another_s_agent_reports_too_is_kept(fake, stand, job, heard, tmp_path):
+    """Review 297's finding 1: the root of beta chooses what its guest agent says, never what becomes of alpha."""
+    made = stand.on(ALPHA, "alpha")
+    mac = proxmox.net_mac(str(fake.config(BETA).get("net0", "")))
+    _pve(fake.base, "PUT", "fake/agent-answer", vmid=BETA, result=json.dumps(interfaces(mac, made.address)))
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved", release=True) == EXITS["failed"]
+    [(_, text, _)] = _ends(heard)
+    assert ALPHA in fake.listed() and text.startswith(KEPT) and "another VM reports its address" in text, text
+    assert "set destroy_release: false and destroy_save_sessions: false" in text, text
+
+
+def test_a_live_connection_whose_command_fails_is_an_sshd_that_answered(monkeypatch):
+    async def ensure(target):
+        return connections.Master(True, False, "")
+
+    async def run(*_):
+        return runner.TimedOut((), "")
+
+    monkeypatch.setattr(runner, "run", run)
+    ctx, host = SimpleNamespace(job=None), SimpleNamespace(environ={})
+    why, spoke = asyncio.run(destroy._answer(ctx, host, SimpleNamespace(ensure=ensure), None))  # type: ignore[arg-type]
+    assert spoke and "a command on its open connection did not end" in why
 
 
 def test_the_folder_and_the_size_are_held_before_anything_is_sent(fake) -> None:
