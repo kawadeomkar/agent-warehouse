@@ -986,6 +986,18 @@ def test_ssh_keys_longer_than_a_field_are_compared_whole(tmp_path, fake_pve, key
     assert "alpha" not in said and "beta" in said
 
 
+def test_a_size_tag_past_what_the_report_keeps_of_the_tags_still_counts(tmp_path, fake_pve) -> None:
+    tags = ["agent-warehouse", *(f"a-tag-of-a-person-{each}" for each in range(8))]
+    sized = ";".join([*tags, "agent-warehouse-sized"])
+    assert len(";".join(tags)) > S.FIELD_LIMIT
+    for vmid, has in ((9010, sized), (9011, ";".join(tags))):
+        _pve(fake_pve, "PUT", f"nodes/pve/qemu/{vmid}/config", tags=has, cores="7")
+    report, model = _status_run(tmp_path, fake_pve, "--only", "vms")
+    assert report["rc"] == 0, report["stderr"][-2000:]
+    alpha, beta = model["vms"][:2]
+    assert alpha["drift"]["hardware"] == [] and "cores" in [one["setting"] for one in beta["drift"]["hardware"]]
+
+
 def test_a_proxmox_that_refuses_the_token_is_said_not_failed(tmp_path, fake_pve) -> None:
     report, model = _status_run(tmp_path, fake_pve, settings={"vault_proxmox_api_token_secret": "wrong"})
     assert report["rc"] == 0, report["stderr"][-2000:]

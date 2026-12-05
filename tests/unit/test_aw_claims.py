@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,7 @@ from claude_vm.engine import record as records
 from claude_vm.fleet import hosts, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
+from claude_vm.pve.client import Unsent
 from claude_vm.runs import computer
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
@@ -63,6 +65,8 @@ def test_a_job_line_is_read_back_as_it_was_written_and_a_job_alone_is_one(monkey
     # Two computers of one name: "a run from laptop.local" would read as this one's (card G47).
     monkeypatch.setattr(block.socket, "gethostname", lambda: "laptop.local")
     assert held.said() == "a run from another computer named laptop.local since 2026-11-29T10:00:00Z"
+    nameless = dataclasses.replace(held, computer=block.UNNAMED)
+    assert nameless.said() == "a run from another computer since 2026-11-29T10:00:00Z"
 
 
 @pytest.mark.parametrize(
@@ -289,6 +293,12 @@ def test_a_run_s_end_leaves_a_line_another_computer_took_over(made, tmp_path) ->
     assert made.record(FIRST).job == theirs.line()
     _on_delta(lambda client, owned: claims.give_back(client, owned, theirs))
     assert made.record(FIRST).job == ""
+    # A stopped run's line is not written (review 298, finding 5).
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(Unsent):
+        _on_delta(lambda client, owned: claims.take(client, owned, mine, claims.INFORM, False, stop))
+    assert made.record(FIRST).job == ""
 
 
 @pytest.mark.parametrize("rule", [claims.REFUSE, claims.INFORM])
@@ -300,14 +310,14 @@ def test_of_two_computers_that_begin_at_once_the_first_s_line_stands(made, tmp_p
     mine = claims.this(_job(_here()))
     real, applied = records.write, []
 
-    def raced(client, vm, change):
+    def raced(client, vm, change, stop=None):
         def first(now):
             if not applied:
                 real(client, vm, lambda found: dataclasses.replace(found, job=theirs.line()))
             applied.append(now.job)
             return change(now)
 
-        return real(client, vm, first)
+        return real(client, vm, first, stop)
 
     monkeypatch.setattr(claims.record, "write", raced)
     if rule == claims.REFUSE:

@@ -577,7 +577,10 @@ class Configuring:
             if ended.is_set() or self.ctx.cancelled.is_set():
                 return
             with contextlib.suppress(ProxmoxError, TransportError, record.Unreadable, record.TooLong, ValueError):
-                self.claimed = await self.call(claims.take, self.host.client, owned, mine, claims.INFORM, False) is None
+                met = await self.call(
+                    claims.take, self.host.client, owned, mine, claims.INFORM, False, self.ctx.stopping
+                )
+                self.claimed = met is None
 
     async def _give_back(self) -> None:
         """The run's line cleared from the VM (claims.give_back), but after a stop, which sends nothing more."""
