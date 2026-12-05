@@ -301,6 +301,7 @@ def test_a_signal_is_taken_once_never_while_a_read_starts_and_one_ignored_stays_
             assert all(signal.getsignal(each) is signal.SIG_IGN for each in ignored)
             with pytest.raises(KeyboardInterrupt):
                 proc._held_off(lambda: (signal.raise_signal(signal.SIGQUIT), ended.append(1)))
+            assert signal.getsignal(signal.SIGINT) == given[signal.SIGINT]
             with contextlib.suppress(KeyboardInterrupt):
                 signal.raise_signal(second)
                 ended.append(2)
@@ -310,13 +311,15 @@ def test_a_signal_is_taken_once_never_while_a_read_starts_and_one_ignored_stays_
             signal.signal(each, handler)
 
 
-@pytest.mark.parametrize("where", ["sections", "made", "merge"], ids=["before-the-screen", "as-it-is-made", "merge"])
+@pytest.mark.parametrize(
+    "where", ["sections", "made", "merge", "twice"], ids=["before-the-screen", "as-it-is-made", "merge", "twice"]
+)
 def test_an_interrupt_before_the_reads_or_in_their_merge_is_said_once_the_screen_is_finished(
     monkeypatch, where
 ) -> None:
     """No read is started yet, or every one has been waited for: nothing is left to end but the run. The line is said
     after the region is finished, whose erase at exit would otherwise take it; a signal as the screen is made waits
-    for it to be whole."""
+    for it to be whole, and a second while the reads are ended finds it finished."""
     said: list[str] = []
 
     class Screen(across.HostsScreen):
@@ -333,6 +336,8 @@ def test_an_interrupt_before_the_reads_or_in_their_merge_is_said_once_the_screen
     monkeypatch.setattr(across, "HostsScreen", Screen)
     if where != "made":
         monkeypatch.setattr(*((settings, "sections") if where == "sections" else (across, "reconcile")), interrupted)
+    if where == "twice":
+        monkeypatch.setattr(across, "_ended", lambda _children: signal.raise_signal(signal.SIGINT))
     monkeypatch.setattr(sys, "stderr", SimpleNamespace(write=said.append, flush=lambda: None))
     every = [{"name": name, "current": name == HOST, "problem": "its files cannot be used"} for name in (HOST, OTHER)]
     found = signal.signal(signal.SIGINT, signal.default_int_handler)
