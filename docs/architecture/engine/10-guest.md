@@ -1043,17 +1043,18 @@ ansible-core's version, so that a changed setting, role file, template, plugin o
 three). What the probe reads is `TABLE`, a row for each task file the play runs (`golden.reached`), each keeping the
 SHA-256 of its task file, and of the vars files a literal path of it copies (`held`), as it was last read against them
 (a changed one fails `tests/unit/test_aw_desired.py` until its row is read again and the hash moved), each listing the
-files read (kind, mode, owner, a link's target and a file's SHA-256), the files that must be there, the packages dpkg
-must hold installed, the units' load, file and active states, npm's global packages by name and version, the account and
-the hostname, and what makes layer 1 due whatever it reads: apt's upgrades (what `apt-get -s --with-new-pkgs upgrade`
-would install, as `apt.yml`'s `upgrade: safe` does), its lists older than the cache's valid time, a download left in
-apt's cache; and cloud-init where the play waits for it. What only the child does is `CHILD_ONLY`, and a row's `child`:
-passwordless sudo off, whose password the child puts in place. A task file with no row, or an option a row cannot read,
-is no state the probe reads, so the child runs (`ask`'s `child`). The helper's verb `present` reads a machine for `ask`,
-as root, changing nothing, its programs its own `ALLOWED` (`dpkg-query --show`, `systemctl show`, `cloud-init status`,
-the safe upgrade's simulation) and the probe's `run`, packed with it (`bundle.WITH_PROBE`). `decide(converged, present,
-wanted, ask, found)` gives why the child runs, "" where it is left out: no digest recorded, a digest that differs, a row
-that leaves it to the child, nothing read, a due state, or a read whose digest (`seen`) is not the one the last converge
+files read (kind, mode, owner, a link's target and a file's SHA-256; Tailscale's installed marker under its 1.x folder
+among them, which `ownership.yml` looks for), the files that must be there, the packages dpkg must hold installed, the
+units' load, file and active states, npm's global packages by name and version, the account and the hostname, and what
+makes layer 1 due whatever it reads: apt's upgrades (what `apt-get -s --with-new-pkgs upgrade` would install, as
+`apt.yml`'s `upgrade: safe` does), its lists older than the cache's valid time, a download left in apt's cache; and
+cloud-init where the play waits for it. What only the child does is `CHILD_ONLY`, and a row's `child`: passwordless sudo
+off, whose password the child puts in place. A task file with no row, or an option a row cannot read, is no state the
+probe reads, so the child runs (`ask`'s `child`). The helper's verb `present` reads a machine for `ask`, as root,
+changing nothing, its programs its own `ALLOWED` (`dpkg-query --show`, `systemctl show`, `cloud-init status`, the safe
+upgrade's simulation) and the probe's `run`, packed with it (`bundle.WITH_PROBE`). `decide(converged, present, wanted,
+ask, found)` gives why the child runs, "" where it is left out: no digest recorded, a digest that differs, a row that
+leaves it to the child, nothing read, a due state, or a read whose digest (`seen`) is not the one the last converge
 recorded. Configure records both after a whole converge
 ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and `aw status` says the VMs whose digest differs.
 `tests/unit/test_aw_desired.py` holds the digest's inputs one by one, the table against the play, each state the verb
