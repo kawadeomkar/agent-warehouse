@@ -781,6 +781,23 @@ def test_a_converged_vm_s_other_module_failed_at_a_later_start_fails_with_no_fir
     assert "aw deploy delta --only configure" in why and "--set configure_wait_for_cloud_init=false" in why
 
 
+def test_a_converged_vm_s_cloud_init_that_names_no_module_fails_in_one_play_with_no_package_step(
+    made, job, heard, swapped
+) -> None:
+    """Review 308's finding 1: an error of no module, the shape a cloud-init of another version may give, is no
+    package step: the VM fails with CLOUD_INIT_LATER's sentence, naming no module, and nothing is passed."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    said = _cloud_init_said("Datasource DataSourceNone. Up 3.1 seconds")
+    _converged_with_cloud_init_saying(made, machine, vmid, said)
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    [(_, why, outcome)] = _ends(heard)
+    assert (done.outcome, outcome, len(swapped.calls)) == ("failed", "failed", 1), why
+    assert "cloud-init ended in an error at the VM's last start, a new" in why and "Repair it by hand" in why, why
+    assert not [said for said in _reports(heard) if "package step" in said]
+
+
 def test_a_vm_whose_host_key_changed_fails_at_once_in_the_product_s_words(
     made, job, heard, swapped, monkeypatch
 ) -> None:

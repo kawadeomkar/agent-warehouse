@@ -643,9 +643,10 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
     command = model._drift_item({"name": "alpha"}, drift, road)["command"]
     assert "runs as a new cloud-init instance)" in command and "regenerates" not in command, command
     assert "which regenerates its SSH host keys)" in model._drift_item({"name": "alpha"}, drift, {})["command"]
-    # Review 304's finding 6: a VM never configured has no drop-in yet, so a new instance makes it new keys.
+    # Reviews 304 and 308: a VM whose first deploy did not finish may have no drop-in yet (its image's or a configure
+    # of some parts may have written it), so a new instance may make it new keys.
     unfinished = model._drift_item({"name": "alpha", "unfinished": True}, drift, road)["command"]
-    assert "which regenerates its SSH host keys)" in unfinished, unfinished
+    assert "which may regenerate its SSH host keys)" in unfinished, unfinished
 
 
 def test_a_vm_whose_key_was_filed_on_another_computer_is_told_how_this_one_takes_it(tmp_path) -> None:
@@ -677,9 +678,10 @@ def test_a_changed_host_key_is_put_in_its_line_s_place_and_never_taken_out_where
     vm, ssh = {"name": "alpha", "key_alias": "agent-warehouse-x"}, {"refusal": "changed"}
     _, way = model._ssh_refusal(vm, ssh, {"lines": {"configure": "aw deploy alpha"}, "known_hosts": "/k"})
     assert "ssh-keygen -R" not in way and "on the line that begins agent-warehouse-x in /k" in way, way
-    # X42: a configured VM keeps its host keys over a rename (card F22's drop-in); one never configured does not.
+    # X42: a VM keeps its host keys over a rename once a configure or its image wrote card F22's drop-in.
     said, way = model._ssh_refusal(vm, ssh, {"lines": {"configure": "aw deploy alpha"}, "known_hosts": "/k"})
-    assert "alpha was renamed before it was ever configured," in said and "If alpha was renamed before" in way, way
+    renamed = "renamed before a configure or its image set it to keep its keys"
+    assert f"alpha was {renamed}," in said and f"If alpha was {renamed}, its" in way, (said, way)
 
 
 def test_a_pool_s_mark_that_refuses_this_computer_s_changes_is_a_problem_said(tmp_path) -> None:

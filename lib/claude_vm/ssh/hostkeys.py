@@ -85,9 +85,9 @@ def changed(path: Path | str, identity: str, filed: tuple[str, ...], offered: st
     elif offered:
         said = f"the {kind} host key of {identity} is {offered}, where {path} holds {', '.join(filed)} for it"
     return (
-        f"{said}: nothing was filed. A machine's key changes when it is made again, or renamed before it was ever"
-        " configured, or when something else answers at its address; if you know why it changed, put the new key in"
-        f" place of the old on the line that begins {identity} in {where}"
+        f"{said}: nothing was filed. A machine's key changes when it is made again, or renamed before a configure or"
+        " its image set it to keep its keys, or when something else answers at its address; if you know why it"
+        f" changed, put the new key in place of the old on the line that begins {identity} in {where}"
     )
 
 
