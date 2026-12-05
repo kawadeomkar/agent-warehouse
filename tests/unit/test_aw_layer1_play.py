@@ -143,8 +143,9 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     assert SYSTEM["roles"] == roles == _guest_play()["roles"][: len(roles)]
     # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
     # never main, which today's play runs (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
-    # under the tag image alone (card F20).
-    assert SYSTEM["tasks"] == [
+    # under the tag image alone (card F20). The cloud-init drop-in first, under every tag (card F22).
+    assert SYSTEM["tasks"][:2] == [DROP_IN_FOLDER, DROP_IN]
+    assert SYSTEM["tasks"][2:] == [
         {
             "name": "Install Tailscale where it is the VPN",
             "ansible.builtin.import_role": {"name": "tailscale", "tasks_from": "system"},
@@ -174,6 +175,56 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     ]
     assert not {"post_tasks", "handlers"} & set(SYSTEM)
     assert system.PLAY == REPO.resolve() / "playbooks" / "system.yml"
+
+
+# Card F22: the drop-in a later cloud-init instance reads, written where cloud-init's settings folder is.
+DROP_IN_FOLDER = {
+    "name": "Look for cloud-init's settings folder",
+    "ansible.builtin.stat": {"path": "/etc/cloud/cloud.cfg.d"},
+    "register": "system_cloud_cfg_d",
+    "tags": ["always"],
+}
+DROP_IN = {
+    "name": "Keep a later cloud-init instance from making new host keys or locking the password",
+    "ansible.builtin.copy": {
+        "dest": "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg",
+        "content": "# agent-warehouse: a later cloud-init instance keeps the SSH host keys\n"
+        "# and leaves the default user's password as it is.\n"
+        "ssh_deletekeys: false\n"
+        "system_info:\n"
+        "  default_user:\n"
+        "    lock_passwd: false\n",
+        "owner": "root",
+        "group": "root",
+        "mode": "0644",
+    },
+    "when": "system_cloud_cfg_d.stat.isdir | default(false)",
+    "tags": ["always"],
+}
+
+
+def test_every_converge_writes_the_drop_in_that_keeps_the_host_keys_and_the_password_at_a_later_instance() -> None:
+    """Card F22, from X42: without it a new cloud-init instance (sshkeys changed in Proxmox, a rename, a repair) made
+    all three host keys anew and locked the account's password; with it the keys were kept over five new instances.
+    Its two settings, as cloud-init reads the file; a cfg.d file sorted later outranks it key by key, and the role's
+    own (common_cloud_init_user_cfg, passwordless sudo off) sets lock_passwd alike, so neither undoes the other."""
+    [written] = [task for task in SYSTEM["tasks"] if task["name"] == DROP_IN["name"]]
+    copied = written["ansible.builtin.copy"]
+    assert yaml.safe_load(copied["content"]) == {
+        "ssh_deletekeys": False,
+        "system_info": {"default_user": {"lock_passwd": False}},
+    }
+    assert copied["dest"].startswith("/etc/cloud/cloud.cfg.d/") and copied["dest"].endswith(".cfg")
+    assert (copied["owner"], copied["group"], copied["mode"]) == ("root", "root", "0644")
+    # Under every tag: a configure of one part writes it too, and the converge of an image (whose generalise deletes
+    # the host keys, which cloud-init then makes for each clone) as well.
+    assert written["tags"] == ["always"] and "always" in DROP_IN_FOLDER["tags"]
+    role = yaml.safe_load((REPO / "roles" / "common" / "tasks" / "sudo.yml").read_text())
+    tasks = [inner for task in role for inner in task.get("block", [task])]
+    [kept] = [
+        task for task in tasks if task["name"] == "sudo | Keep a new cloud-init instance from giving the rule back"
+    ]
+    assert "lock_passwd: false" in kept["ansible.builtin.copy"]["content"]
 
 
 class Loaded(Exception):

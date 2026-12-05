@@ -306,6 +306,17 @@ setting no `ansible_` variable. `system.variables(path, document, secrets=...)` 
 its name a setting the run cannot serve: `common_user_passwordless_sudo` other than a boolean, or false where the run
 holds no password to become root with (`become=`, the vault's `vm_password`).
 
+**A later cloud-init instance.** A VM's cloud-init runs as a new instance at a start after its data changed in Proxmox
+(its `sshkeys`, its `cipassword`, a rename, a repair that writes its settings): by default that makes all three SSH host
+keys anew, which every computer that filed the old ones then refuses, and locks the account's password (experiment
+X42). So every converge writes `/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg`, root's, mode 0644, under
+every tag, where cloud-init's settings folder is: `ssh_deletekeys: false` and the default user's `lock_passwd: false`.
+X42 saw the host keys kept over five new instances with it. A `cipassword` set in Proxmox (the console password the
+create's settings call sends) still puts that password back at each new instance, over one changed on the VM. A cfg.d
+file named later outranks it key by key, and `common`'s own drop-in (`common_cloud_init_user_cfg`, passwordless sudo
+off) sets `lock_passwd` alike. An image's converge writes it too; its generalise deletes the host keys, which cloud-init
+makes for each clone whatever `ssh_deletekeys` says (`tests/unit/test_aw_layer1_play.py`, `molecule/system/`).
+
 Layer 1 is held to state modules, and reaches nothing of this computer: `tests/unit/test_aw_layer1_ratchet.py` holds
 what the play reaches through a walk of its own that reads what Ansible reads. It follows the play's pre-tasks, tasks,
 post-tasks and handlers, a block's three parts among them; an include or import of tasks in any spelling (short,
