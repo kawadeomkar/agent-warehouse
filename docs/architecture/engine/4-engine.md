@@ -454,8 +454,9 @@ that line had its add refused, and nothing is deleted. What it made of the engin
 the token, the three roles and their grants for the engine's user or token, is recorded in `host.yml`'s `made` with
 this engine its maker, read from the commands the script said it ran (its `+` lines). No, Esc, Enter, root SSH that
 does not answer, a script that refuses, nothing missing, and a token there whose secret is held nowhere here, in a
-pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then asked. With nobody there
-no offer is made.
+pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then asked. Where root SSH does not
+answer a fleet with no ID yet, and at a no after a take-over was chosen, what is said is to run `init` again, never
+`--print-commands`, whose new ID would shut the take-over. With nobody there no offer is made.
 
 **The pool's mark on the offer** (card E8). Before the dry run the pool is read as root reads it (`pvesh get /pools
 --poolid`, `pve/script.py`'s `pool_read`); it decides only what is asked, and the script decides again. A pool whose
@@ -470,7 +471,8 @@ asks its name and, where no token was named, the token's full ID, never the othe
 this fleet's ID), and makes a fleet of this computer's own there. Enter or Esc does neither (16.8), and neither, or
 no pool named, ends `init` with nothing written and nothing more asked, so that the next run asks the same. So does a
 token or a pool that can never be this fleet's (another fleet's, or one with a control VM): no secret of it is asked for
-or sent, and the way on names `host.yml`'s `token_id` where that file names the token. Where
+or sent, and the way on names `host.yml`'s `token_id` where that file names the token. Where `fleet.json` names a fleet
+of which nothing is sealed here, the words say that deleting it opens the take-over, and what that forgets. Where
 the mark's ID is `fleet.json`'s, a run of this computer's cut before the secret was kept or another computer of the
 fleet's, the first is asked as making the fleet's own token's secret again, never as a take-over. A token whose secret
 the run said it makes again (`token modify`) is never deleted where the vault cannot be written: the run did not
