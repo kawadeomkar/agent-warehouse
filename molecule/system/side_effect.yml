@@ -1,4 +1,43 @@
 ---
+# First, after the idempotence stage, whether a configure leaves layer 1 out (lib/claude_vm/guest/desired.py): skip.py
+# decides as the next configure would and starts no child; with a package of common's taken off it names the package,
+# and the child it starts, converge.py, puts it back.
+- name: Leave layer 1 out where nothing changed, and run it once a package is gone
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Decide as a configure decides, then again with a package taken off
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/skip.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_skip
+      changed_when: true
+
+    - name: Assert the second configure starts no child, and the one after the package went starts it
+      ansible.builtin.assert:
+        that:
+          - (system_side_effect_skip.stdout_lines | last | from_json).again == ''
+          - (system_side_effect_skip.stdout_lines | last | from_json).removed is search('package jq')
+        quiet: true
+
+    - name: Run the child the decision starts
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_child
+      changed_when: true
+
+    - name: Assert the child put the package back
+      ansible.builtin.assert:
+        that: (system_side_effect_child.stdout_lines | last | from_json).changed > 0
+        quiet: true
+
 # The person's keys, after the idempotence stage (lib/claude_vm/guest/keys.py; docs/architecture/testing.md §11.3):
 # keys vm_ssh_public_keys does not list put on the account - two keys, the first commented out too, and two lines of
 # the second whose comment or forced command names the listed key - then the system play converged again, which keeps

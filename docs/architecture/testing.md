@@ -942,7 +942,10 @@ scenario's own Ansible was given, which the configuration names in place of its 
 [§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The task is changed exactly
 when the play changed something, so that the idempotence stage holds the second converge to no change; `verify.yml`
 reads the driver's record of each converge, the first having changed the container, then what the three roles left
-there. Between them, `side_effect.yml` holds the person's keys
+there. Between them, `side_effect.yml` first holds whether a configure leaves layer 1 out: `molecule/system/skip.py`
+asks the helper's `present` on the container through `docker exec`, as a converge's end and then the next configure
+ask it, and `guest/desired.py`'s `decide` starts no child; with a package of `common`'s taken off by `apt-get`, it
+names the package, and the driver's converge that follows puts it back. Then it holds the person's keys
 ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
 not name put on the account, one commented out too and two lines of the second whose comment or forced command names the
 listed key, are kept by a third converge that changes nothing; then `molecule/system/remove_key.py` takes the first off

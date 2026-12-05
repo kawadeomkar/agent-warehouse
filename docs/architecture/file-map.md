@@ -362,6 +362,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   directory; system.py, the system play (playbooks/system.yml),
                                   its parts, and its variables' writer, which refuses what the run cannot serve;
                                   wiring.py, the play's variables for one machine, a pure function of the settings;
+                                  desired.py, what a machine should be as a digest, the table of what the helper's
+                                  present (helper/present.py) reads of it, and whether layer 1 runs;
                                   keys.py, one key taken off a machine's account by its fingerprint, through a
                                   one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
                                   machine's Claude Code sessions exists only there, its tar received under bounds;
@@ -454,7 +456,8 @@ molecule/
                                   (in both, group_vars/all/defaults.yml is a symlink to the real one; keep it a git checkout)
   system/                         the new engine's system play in a container, converged by its layer-1 child from
                                   converge.py, the scenario's driver, over the child's test-only connection; its
-                                  side effect a key kept and one taken off by remove_key.py, through guest/keys.py;
+                                  side effect whether a configure leaves layer 1 out, by skip.py, then a key kept
+                                  and one taken off by remove_key.py, through guest/keys.py;
                                   last, an image's system layer and the generalise play by image_build.py
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .config/ansible-lint-rules/       agent_warehouse_module_utils.py, no rule: puts playbooks/module_utils/ on the

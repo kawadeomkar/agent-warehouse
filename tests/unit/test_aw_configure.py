@@ -16,16 +16,18 @@ and a configure of delta beside a run that holds the whole fleet. In this proces
 swapped for a play of one task a part that touches only the stand-in's own directory and run over F3's test-only local
 connection (F30's layer1_host), which the test alone hands layer 1 (the real roles converge only in F6's
 molecule/system/ scenario, never here): a VM left by G3 has its three parts run and, layer 2's steps none, becomes
-finished, its digest empty, its user's home and workspace read, every connection to it by its
+finished, its digest recorded, its user's home and workspace read, every connection to it by its
 identity, its key checked strictly and the person's vm_ssh_options given; --tags common runs that part alone and --tags
 with no names finds every VM (tests/unit/test_configure_tags.py's case); a failed task fails the VM naming the task,
 cloud-init's in this engine's lines; a callback of the product's name beside the play, which ran in its place, refused;
 every secret the run holds struck from what layer 1 says; a stopped VM started where the plan says, and a stop during
 its agent's wait ending it stopped; a task that failed as the stop came still the VM's failure, drawn failed (review
-83's finding 3). Through the kit at a terminal, the play swapped the same way in the run's own process (aw_kit.Layer1):
-a Ctrl-C in the middle of a task of layer 1's child drawn stopped, never failed (the first checkpoint's finding 3). And,
-over the stand-in's real SSH connection (as G7 proved its route), a configure through the stand-in hop reaches the VM
-only through it, and with the hop's login refused stops before the VM.
+83's finding 3); a whole configure's digest recorded, the next one leaving layer 1 out where nothing is due and the
+read is the same, and a due state running it, the digests cleared before it and a failure recording none (card F28).
+Through the kit at a terminal, the play swapped the same way in the run's own process (aw_kit.Layer1): a Ctrl-C in the
+middle of a task of layer 1's child drawn stopped, never failed (the first checkpoint's finding 3). And, over the
+stand-in's real SSH connection (as G7 proved its route), a configure through the stand-in hop reaches the VM only
+through it, and with the hop's login refused stops before the VM.
 """
 
 from __future__ import annotations
@@ -63,7 +65,7 @@ from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
-from claude_vm.guest import layer1, remote, system
+from claude_vm.guest import desired, layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -324,7 +326,8 @@ def heard(job) -> list[jobs.Event]:
 class Swapped:
     """The system play swapped for a play of the test's own, in its own folder, which layer 1 takes the play's names
     for, and layer 2's steps none; and layer 1's run wrapped to hand it F3's test-only local connection on the machine
-    its target names - the test's alone to give - with every call it was given kept."""
+    its target names - the test's alone to give - with every call it was given kept; the helper's present read as found
+    says."""
 
     def __init__(self, monkeypatch, folder: Path, local: bool) -> None:
         self.folder = folder
@@ -349,6 +352,15 @@ class Swapped:
             return await real(job, target, play, variables_file, **given)
 
         monkeypatch.setattr(layer1, "run", run)
+        # What the helper's present finds on the machine, None (not read) unless a test sets it; each read's due kept.
+        self.found: desired.Found | None = None
+        self.reads: list[bool] = []
+
+        async def read(job, target, user, ask, *, due, **given):
+            self.reads.append(due)
+            return self.found
+
+        monkeypatch.setattr(desired, "read", read)
 
     def write(self, tasks: list[dict]) -> None:
         self.play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": tasks}]))
@@ -427,10 +439,12 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert not [name for name in variables if name.startswith("ansible_")]
     # Its user's real home and its workspace, read over its connection, for G8's alias.
     assert (done.home, done.workspace) == (str(machine.home), f"{machine.home}/projects")
-    # Every part ran, so the stage is finished, in one write, its digest still empty; no line says a part was not run.
+    # Every part ran, so the stage is finished, in one write with its digest, nothing read of it; no line says a part
+    # was not run.
     assert not [line for line in _reports(heard) if "were not run" in line], _reports(heard)
     # Between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
-    assert len(made.writes(sent)) == 3 and made.record(vmid).stage == "finished" and made.record(vmid).converged == ""
+    assert len(made.writes(sent)) == 3 and made.record(vmid).stage == "finished"
+    assert block.DIGEST.fullmatch(made.record(vmid).converged) and made.record(vmid).present == ""
     assert made.record(vmid).job == ""
     # Every connection to it by its identity, its key checked strictly in the product's file, with the person's own
     # options.
@@ -742,6 +756,41 @@ def test_a_stop_during_the_agent_s_wait_of_a_vm_it_starts_ends_that_vm_stopped(m
     assert _ends(heard) == [(machine.identity, "stopped", "cancelled")], _ends(heard)
     ended = _fed(heard).outcomes[machine.identity]
     assert (ended.outcome, ended.stage) == ("cancelled", "configure")
+
+
+def test_a_whole_configure_records_its_digest_the_next_leaves_layer_1_out_and_a_due_state_runs_it(
+    made, job, heard, swapped
+) -> None:
+    # Card F28: the digest and what was read recorded after a whole converge; the next configure, nothing due and the
+    # read the same, starts no child; a package gone is due, so the child runs, the digests cleared before it, and its
+    # failed task records none.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.found = desired.Found({"common": {"paths": {}}}, ())
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    held = made.record(vmid)
+    assert done.stage == "finished" and block.DIGEST.fullmatch(held.converged) and len(swapped.calls) == 1
+    assert held.present == desired.seen(swapped.found.found) and swapped.reads == [False]
+    [again] = _configured(("delta",), configure.Plan.read(), job)
+    assert again.outcome == "succeeded" and len(swapped.calls) == 1 and swapped.reads == [False, True, False]
+    assert made.record(vmid) == held
+    [step] = [event for event in heard if event.kind == "step" and event.text == "system"][-1:]
+    assert step.data.get("outcome") == "skipped", step
+    assert configure.LEFT_AS_IT_IS.format(name="delta") in [event.text for event in heard if event.kind == "step"]
+    assert _fed(heard).mark(machine.identity, "configure") == "done"
+    swapped.found = dataclasses.replace(swapped.found, due=("the package jq is not installed",))
+    swapped.write([{"name": "Check the disk", "ansible.builtin.fail": {"msg": "the disk is full"}, "tags": ["common"]}])
+    [failed] = _configured(("delta",), configure.Plan.read(), job)
+    assert failed.outcome == "failed" and len(swapped.calls) == 2
+    said = configure.RUNS_BECAUSE.format(name="delta", why="the package jq is not installed")
+    assert said in [event.text for event in heard if event.kind == "step"]
+    assert (made.record(vmid).converged, made.record(vmid).present) == ("", "")
+
+
+def test_tags_naming_its_parts_run_layer_1_whatever_its_digest() -> None:
+    assert configure.Plan.read().named is False
+    assert configure.Plan.read(",".join(CONFIGURE_ROLES)).named is True
+    assert configure.Plan.read(",".join(CONFIGURE_ROLES)).parts == configure.Plan.read().parts
 
 
 def test_a_task_that_failed_as_the_stop_came_is_still_the_vm_s_failure_drawn_failed(

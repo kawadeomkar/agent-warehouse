@@ -1094,8 +1094,10 @@ says the Tailscale this project installed is left as it is, where its marker is 
 `finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`
 (`record_joined`, the join field's one writer, which Tailscale's sign-in calls too): Tailscale's
 plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
-login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. The
-converged digest stays empty, and so unwritten, until F28. Before anything reaches a VM the run reads the fleet by a
+login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. In
+that write too, after such a configure whose Tailscale did not fail, the two digests a later configure leaves layer 1
+out by (below): `converged`, what the VM should be (`guest/desired.py`'s `digest`), and `present`, what the helper's
+`present` read of it at the end ("" where it was not read). Before anything reaches a VM the run reads the fleet by a
 changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out and said
 where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, each VM
 the body of a run over several machines (`fleet_run.each`, at most `run_forks` at once, one layer-1 child a VM), whose
@@ -1116,6 +1118,17 @@ of that machine's work:
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
   each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
+- **Layer 1 left out.** Once the VM is reached, `desired.decide`
+  ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
+  whether layer 1's child runs: it is left out, its steps drawn skipped and one line saying so, only where the run
+  names no `--tags` (`Plan.named`) and no `--remove-key`, the record's `converged` is the digest the settings and code
+  make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file with no row), and the
+  helper's `present`, as root, finds nothing due (apt's upgrades, its lists past their age, a download left, a package
+  or a file layer 1 installs gone, npm's packages at another version, cloud-init not done) and every state it reads as
+  the record's `present` says the last converge left it. Else the reason is one line, where the record held a digest,
+  and both digests are cleared in one write before a layer-1 child or a key's removal runs, so that a failed child, or
+  one a Ctrl-C ended, leaves none: a VM cloned from a golden image holds none of its own and runs layer 1 whole.
+  `--tags` naming all six parts is the way past the decision: a whole configure that runs every child as before.
 - **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
   child's `--tags`) and written in the run's directory through `system.variables`, held to every secret of the vault's
   the run opened (`Configuring.secrets`: each host's token, the console password and each secret the vault holds for
