@@ -76,10 +76,12 @@ def _one(path: str) -> dict[str, Any] | None:
     except OSError:
         return None
     kind = "link" if stat.S_ISLNK(info.st_mode) else "dir" if stat.S_ISDIR(info.st_mode) else "file"
-    found: dict[str, Any] = {"kind": kind, "mode": stat.S_IMODE(info.st_mode), "owner": [info.st_uid, info.st_gid]}
+    found: dict[str, Any] = {"kind": kind, "owner": [info.st_uid, info.st_gid]}
     if kind == "link":
         found["to"] = os.readlink(path)
-    elif kind == "file" and stat.S_ISREG(info.st_mode):
+        return found
+    found["mode"] = stat.S_IMODE(info.st_mode)
+    if kind == "file" and stat.S_ISREG(info.st_mode):
         try:
             found["sha256"] = _digest(path)
         except OSError as error:
