@@ -778,7 +778,8 @@ def test_a_whole_configure_records_its_digest_the_next_leaves_layer_1_out_and_a_
     assert made.record(vmid) == held
     [step] = [event for event in heard if event.kind == "step" and event.text == "system"][-1:]
     assert step.data.get("outcome") == "skipped", step
-    assert configure.LEFT_AS_IT_IS.format(name="delta") in [event.text for event in heard if event.kind == "step"]
+    [left] = [event.text for event in heard if event.kind == "step" and event.text.startswith("delta: layer 1 did not")]
+    assert f"deploy delta --tags {','.join(CONFIGURE_ROLES)}" in left and left.endswith(" runs it"), left
     assert _fed(heard).mark(machine.identity, "configure") == "done"
     swapped.found = dataclasses.replace(swapped.found, due=("the package jq is not installed",))
     swapped.write([{"name": "Check the disk", "ansible.builtin.fail": {"msg": "the disk is full"}, "tags": ["common"]}])
@@ -810,7 +811,7 @@ def test_a_run_that_left_layer_1_out_records_no_state_that_changed_as_it_ran(mad
 
 
 def test_tags_naming_its_parts_run_layer_1_whatever_its_digest() -> None:
-    assert ",".join(CONFIGURE_ROLES) in configure.LEFT_AS_IT_IS
+    assert "{again}" in configure.LEFT_AS_IT_IS
     assert configure.Plan.read().named is False
     assert configure.Plan.read(",".join(CONFIGURE_ROLES)).named is True
     assert configure.Plan.read(",".join(CONFIGURE_ROLES)).parts == configure.Plan.read().parts

@@ -12,8 +12,8 @@ names none, or those it names. The system play runs the three of layer 1 (`SYSTE
 run, well or not, and the run ends failed (`Configured.late`). The record's stage becomes `finished` only where one
 configure ran all six (`stage_after`), with keyed (the VM was reached over a key filed) and joined (Tailscale's plan of
 members, lib/claude_vm/vpn/, made from what `vpn-join` saw), in one write; there too, after such a configure whose
-Tailscale did not fail, the digest the VM converged to and what the helper's present read right after its child
-(guest/desired.py; step 5), or, where layer 1 was left out, that read cleared if the VM reads otherwise at the end.
+Tailscale did not fail, the digest the VM converged to and what the helper's present read after its last layer-1
+child (guest/desired.py; step 5); where layer 1 was left out, that read cleared if the VM reads otherwise at the end.
 
 **The steps of one VM**, each an event of the run:
 
@@ -168,7 +168,7 @@ NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account ({lines} {noun} of ~/.ssh/authorized_keys)."
 LEFT_AS_IT_IS = (
     "{name}: layer 1 did not run: its settings and code are those it last converged to, and every state it keeps reads"
-    " as that converge left it; --tags " + ",".join(CONFIGURE_ROLES) + " runs it"
+    " as that converge left it; {again} runs it"
 )
 RUNS_BECAUSE = "{name}: layer 1 runs: {why}"
 
@@ -393,6 +393,7 @@ class Configuring:
     key_removed: bool = False
     sudo_password: remote.Password | None = None
     kept: tuple[str, str] = ("", "")
+    after: tuple[str, str] | None = None
 
     @property
     def name(self) -> str:
@@ -555,21 +556,23 @@ class Configuring:
         left = await self._left(reached, found)
         await self._remove_key(reached)
         ran = [*await self._system(reached, self.plan.system_parts, left=left)]
-        after = None if left or stage_after(self.plan.parts) != FINISHED else await self._converged(reached)
+        whole = not left and stage_after(self.plan.parts) == FINISHED
+        if whole and not (TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE):
+            self.after = await self._converged(reached)
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
                 await self._layer_2(reached, part)
                 ran.append(part)
         vpns = found.joined
         if TAILSCALE in self.plan.parts:
-            vpns = await self._tailscale(reached, left)
+            vpns = await self._tailscale(reached, left, read=whole)
             ran.append(TAILSCALE)
         try:
             await self._home(reached)
             stage = stage_after(ran)
             converged = None
             if stage == FINISHED and not self.late:
-                converged = await self._still(reached) if left else after
+                converged = await self._still(reached) if left else self.after
             changed = converged is not None and converged != self.kept
             if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined or changed:
                 await self._record(stage or self.stage, vpns, converged)
@@ -697,9 +700,7 @@ class Configuring:
             if found.converged == wanted and found.present and not ask.child:
                 read = await self._read(reached, ask, due=True)
             why = desired.decide(found.converged, found.present, wanted, ask, read)
-            self.emit(
-                "step", RUNS_BECAUSE.format(name=self.name, why=why) if why else LEFT_AS_IT_IS.format(name=self.name)
-            )
+            self.emit("step", RUNS_BECAUSE.format(name=self.name, why=why) if why else self._left_said())
         if not why:
             return True
         vpn = TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE
@@ -709,6 +710,10 @@ class Configuring:
             await self.call(record_joined, self.host.client, owned, (), converged=("", ""))
             self.kept = ("", "")
         return False
+
+    def _left_said(self) -> str:
+        again = Line("deploy", {"names": [self.name], "tags": ",".join(CONFIGURE_ROLES)}, host_flag=self.host.host_flag)
+        return said(LEFT_AS_IT_IS, {"name": self.name, "again": again})
 
     def _wanted(self) -> str:
         from ..guest import desired
@@ -893,14 +898,17 @@ class Configuring:
     async def _layer_2(self, reached: runner.Target, part: str) -> None:
         await self._steps(reached, layer_2(part))
 
-    async def _tailscale(self, reached: runner.Target, left: bool = False) -> tuple[str, ...]:
-        """Tailscale, last: the system play's part where vpn is tailscale, then its join. Its failure is the run's to
-        raise at its end (late), never the VM's; a stop is the VM's. The VPNs its record names after (joined)."""
+    async def _tailscale(self, reached: runner.Target, left: bool = False, *, read: bool = False) -> tuple[str, ...]:
+        """Tailscale, last: the system play's part where vpn is tailscale, the VM read after it where read, then its
+        join. Its failure is the run's to raise at its end (late), never the VM's; a stop is the VM's. The VPNs its
+        record names after (joined)."""
         join = layer_2(TAILSCALE)
         where = "its package"
         try:
             if self.values.get("vpn") == TAILSCALE:
                 await self._system(reached, (TAILSCALE,), TAILSCALE, left=left)
+                if read:
+                    self.after = await self._converged(reached)
             where = ", ".join(each.name for each in join)
             await self._steps(reached, join)
         except Failed as failed:
