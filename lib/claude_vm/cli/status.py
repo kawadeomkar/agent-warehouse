@@ -1,35 +1,24 @@
 """aw status's entry (docs/architecture/engine.md §16.3): today's status engine, lib/claude_vm/status/engine.py, run in
-this process with the settings cli/status_inputs.py works out from the fleet's files, in place of the ones today's
-status/settings.py asks Ansible for or keeps.
-
-`main` is the handler words.py's row of status names: the VMs named, the
-host, the sections and --json, and the run's --set words as the top layer of the settings. A refusal is said before the
-engine starts, so nothing is drawn or sent first, and exits 1 as the parser's does (EXITS' refused, as today); then the
-engine reads and draws as tools/status does, and its exit status is the run's. apt's answers for a VM are kept in the
-host's folder of the fleet's state (fleet/paths.py's status_cache), as tools/status keeps them in its --cache; nothing
-else is kept.
-
-The engine reads the fleet through cli/status_pool.py's reader, the pool's members and their records, where
-tools/status reads a tag, and every line it says names aw (the engine's program). The run reads the host status_inputs
-picks: reading every host at once, a child each as tools/status does, is a card's of its own (G16's Notes).
-
-Of today's status it takes one name, run, never the module whole (tests/unit/test_aw_vendor_trust.py's CONTEXTS).
+this process with the settings cli/status_inputs.py works out; and with more than one host, and none nor a VM named, a
+child of the program for each, drawn as one report (lib/claude_vm/status/hosts.py).
 """
 
 from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from claude_vm.cli import status_inputs, status_pool
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, vaultkey
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
+from claude_vm.secret import Secret
 from claude_vm.status.engine import run as read
 
-# The program's root, where fleet/paths.py works out the fleet's home from: a checkout or an installed release.
+# §16.3
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -43,31 +32,75 @@ def main(
     json: bool = False,
 ) -> int:
     """aw status: the report, on screen or as JSON with --json; its exit status (STATUS_EXITS, or EXITS'
-    refused). names are the VMs named, under the field status's row of words.py gives them (cli/habits.py puts them
-    there); with none it reads every VM the fleet made, which is what default_vm false says for it."""
+    refused). names are the VMs named; with none it reads every VM the fleet made, of every host where host names none.
+    Under run's emit it is one host's read, which another aw status draws."""
     environ = os.environ
+    emit = getattr(run, "emit", False) is True
     opts = status_inputs.Opts(
         names=",".join(names or ()),
         only=only or "",
         json=json is True,
         set=tuple(str(word) for word in getattr(run, "set", ())),
+        emit=emit,
     )
     try:
         home = paths.home(PROGRAM_ROOT, environ)
-        config = status_inputs.load(home, host, opts, environ=environ, noted=_noted)
+        if not (emit or host or opts.names) and (every := status_inputs.every(home, environ=environ)):
+            return _across(opts, every, status_inputs.unlocked(home, opts, environ=environ))
+        key = _handed() if emit else None
+        config = status_inputs.load(home, host, opts, environ=environ, noted=_noted, key=key)
     except status_inputs.Refused as refused:
         for note in refused.notes:
             _noted(note)
         return _refused(refused.sentence)
-    except paths.Refused as error:
+    except (paths.Refused, vaultkey.Refused) as error:
         return _refused(str(error))
     hop, given = config["hop"], config.pop("pool")
     assert isinstance(hop, dict) and isinstance(given, dict)
     kept = paths.status_cache(home) / hop["name"]
-    opts = status_inputs.Opts(names=opts.names, only=opts.only, json=opts.json, cache=str(kept))
+    opts = status_inputs.Opts(names=opts.names, only=opts.only, json=opts.json, cache=str(kept), emit=emit)
     reader = status_pool.Pool(given)
     with reader.client:
         return read(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
+
+
+def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secret) -> int:
+    """Every host read at once, a child each, handed the vault's key on its standard input; the run's exit status."""
+    from claude_vm.runs import children
+    from claude_vm.status.hosts import run as read_each
+
+    env = {**os.environ, **printer.handed()}
+
+    def start(host: Mapping[str, Any]) -> Any:
+        reading, writing = os.pipe()
+        try:
+            try:
+                os.write(writing, key.reveal().encode())
+            finally:
+                os.close(writing)
+            return children.start_read(_command(opts, host["name"]), env, os.curdir, reading)
+        finally:
+            os.close(reading)
+
+    return read_each(opts, every, start, status_inputs.PROGRAM)
+
+
+def _command(opts: status_inputs.Opts, host: str) -> list[str]:
+    """The read of host that _across starts: this Python, isolated, this program, and the run's words for host alone."""
+    values: dict[str, object] = {"host": host}
+    if opts.only:
+        values["only"] = opts.only
+    if opts.set:
+        values["set"] = list(opts.set)
+    words = printer.argv("status", values, refused=False, host_flag="", before={"emit": True})
+    return [sys.executable, "-I", str(PROGRAM_ROOT / "tools" / "aw"), *words[1:]]
+
+
+def _handed() -> Secret | None:
+    """The vault's key as _across hands it on standard input; None where there is none."""
+    vaultkey.undumpable()
+    given = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+    return Secret(given) if given else None
 
 
 def _noted(note: Any) -> None:

@@ -70,6 +70,8 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/engine/init.py": "the token's secret given, compared in _same alone with the one the vault holds for"
     " its host, so that init never writes over it; and a hidden answer typed at init's question, held to its kind in"
     " _kind_of alone and wrapped again at once (card E5): never sent on, written or said",
+    "lib/claude_vm/cli/status.py": "the vault's key, read in _across alone and written to each host's read it starts,"
+    " on its standard input (card G44): never in a file, a command's words or said",
     "lib/claude_vm/cli/status_inputs.py": "aw status's settings, handed to today's status engine as its own were: the"
     " VM user's sudo password, read when the"
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"

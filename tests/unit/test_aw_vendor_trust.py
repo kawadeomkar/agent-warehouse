@@ -75,9 +75,9 @@ CONTEXTS: dict[str, str] = {
     "lib/claude_vm/guest/layer2/tailscale.py": "Tailscale's join: one name of today's status, lines.py's"
     " tailscale_report, the words aw status says of the VPN too, which makes no context and imports none of status that"
     " does; it makes no context itself",
-    "lib/claude_vm/cli/status.py": "aw status's entry: one name of today's status, its engine's run, whose reads of the"
-    " Proxmox API its reader of the pool sends (cli/status_pool.py), by the engine's own client; it makes no context"
-    " itself",
+    "lib/claude_vm/cli/status.py": "aw status's entry: two names of today's status, its engine's run, whose reads of"
+    " the Proxmox API its reader of the pool sends (cli/status_pool.py), by the engine's own client, and hosts.py's,"
+    " which reads every host by a child of this program each; it makes no context itself",
 }
 # What makes a TLS context or gives one roots, by any written spelling but as a type: the class, the standard library's
 # ready-made contexts and its unverified ones (_create_stdlib_context is another name of one), get_server_certificate,

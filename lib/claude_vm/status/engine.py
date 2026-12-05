@@ -227,7 +227,7 @@ class Emitter(Screen):
     @override
     def finish(self, report: Part) -> None:
         self.out.finish()
-        self.emit({"end": {"exit": report["exit"], "fleet_at": self.fleet_at, "done_at": self.done_at}})
+        self.emit({"end": {"report": report, "fleet_at": self.fleet_at, "done_at": self.done_at}})
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -1167,7 +1167,8 @@ def run(
             fleet = config["fleet"]
             keys = ("ssh_config", "ssh_config_file", "ssh_config_legacy")
             assert isinstance(screen, Emitter)
-            screen.emit({"settings": {key: fleet.get(key) for key in keys}})
+            lines = fleet["settings"].get("lines")
+            screen.emit({"settings": {**{key: fleet.get(key) for key in keys}, "lines": lines}})
         if config["run"].get("only") and not opts.only:
             screen.sections = sections = settings.sections(config["run"]["only"])
         reading = Run(opts, screen, config, reader, program)
