@@ -273,7 +273,9 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     record = made.record(vmid)
     assert (record.stage, record.keyed, record.joined) == ("finished", True, ("tailscale",))
     assert parts.joins[-1].seen == {machine.identity: True}
-    assert called == [(("tailscale",), {"stage": "finished", "keyed": True})]
+    # With its digest (card F28), nothing read of it here.
+    assert called == [(("tailscale",), {"stage": "finished", "keyed": True, "converged": (record.converged, "")})]
+    assert len(record.converged) == 64 and record.present == ""
     # The record's one write, between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
     assert len(made.writes(sent)) == 3 and made.record(vmid).job == ""
     assert "Host delta" in config.read_text()
@@ -282,7 +284,9 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     done, _ = _configured(job, machine, configure.Plan.read())
     assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", "")
     changed = [event.text for event in _steps(heard, again) if event.text in ORDER and event.data.get("changed")]
-    assert changed == [] and len(made.writes(sent)) == 2 and made.record(vmid).job == ""
+    # The run's line, its digests cleared before layer 1 runs (nothing was read of it), recorded after, the line
+    # cleared.
+    assert changed == [] and len(made.writes(sent)) == 4 and made.record(vmid).job == ""
 
 
 @pytest.mark.parametrize("where", ["package", "join"])

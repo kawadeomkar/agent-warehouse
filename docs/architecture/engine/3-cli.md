@@ -466,8 +466,10 @@ token may not read is not read. A record's job that is no job's line (`pve/recor
 leaves the record unread, a problem line, never a `logs` line; another computer's run on a VM is said as a run from
 that computer since its start, with the `logs` line to run there. Its record gives what today's tags gave: its stage,
 its own repositories, whether it joined the tailnet, whether it was made with a size of its own, and whether an agent's
-run made it, each JSON row's `made_by_agent`; an unapplied change is shown "not known" while the record keeps no digest
-to compare, and the template
+run made it, each JSON row's `made_by_agent`; an unapplied change (`unapplied`) is "yes" where the record's
+`converged` is not the digest the host's settings and the code make now (`guest/desired.py`'s, given as `desired`),
+said with the `deploy --only configure` line that applies it, "no" where it is, and "not known" while the record keeps
+no digest to compare, and the template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
 none): its SSH sections are one line, naming the run that files its key; where its record says a key was filed before
 and the fleet's vault holds none, the line that puts it there, run on the computer that made it. Where the pool's mark

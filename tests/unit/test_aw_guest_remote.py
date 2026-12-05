@@ -459,7 +459,7 @@ def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_g
     answer = _helper(job, alpha, "nosuch", stdin=b"\nnever said = (\n")
     verbs = (
         "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
-        " git_checkouts_info, probe"
+        " git_checkouts_info, present, probe"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "nosuch": the verbs are {verbs}'), answer
 
@@ -537,7 +537,7 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
     )
     verbs = (
         "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
-        " git_checkouts_info, probe"
+        " git_checkouts_info, present, probe"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "canary-verb": the verbs are {verbs}'), answer
     # Two connections: sudo -n, refused for want of the password, then -S with it.

@@ -22,8 +22,9 @@ repositories, whether it joined the tailnet before, and whether it was made with
 `Record.sized`), against which its size is never drift; and its mark that an agent's run made it, each JSON row's
 made_by_agent, which the agents' server counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the
 design names: an observed difference (today's), a deep diff (deploy --check's, card G20), and an unapplied change, whose
-digests differ, shown as "not known" while the record keeps no digest to compare (card F28). The template is judged by
-pve/template.py's `judge`, on the engine's record, never today's notes line.
+digests differ (the record's against guest/desired.py's of the settings and code now, `desired` given), said with
+the line that applies it, and "not known" while the record keeps no digest to compare (card F28). The template is
+judged by pve/template.py's `judge`, on the engine's record, never today's notes line.
 
 **Lines.** Every command a line names says aw: the model's and Tailscale's through the program they are given, and
 each of this module's through the printer (schema/printer.py), a whole line or a sentence `said` writes. New lines: a
@@ -93,8 +94,13 @@ COUNTING: Final = frozenset({"storage", "capacity"})
 # The key the document gains beside today's read_at and now: a control VM's age of what it shows, here the run's own
 # time, since nothing is older than the run.
 KNOWN_AT: Final = "known_at"
-# What a VM's row says of an unapplied change while its record keeps no digest of what it converged to (card F28).
+# What a VM's row says of an unapplied change: none, one, or not known while its record keeps no digest (card F28).
 NOT_KNOWN: Final = "not known"
+UNAPPLIED: Final = ("no", "yes")
+CHANGED_SINCE: Final = (
+    "the settings or layer 1's code changed since {name} last converged, so its system layer is not what they make it:"
+    " the line beside this converges it"
+)
 # What a storage's figure counts, where it counts less than every VM's.
 FLOOR: Final = "a floor: the VMs outside the pool are counted by their configurations, so a disk none names is not"
 POOL_ALONE: Final = "its disks' figure counts the pool's guests alone (proxmox_audit_scope: pool)"
@@ -166,6 +172,7 @@ class Pool:
         self.vault_keys: frozenset[str] = given["vault_keys"]
         self.host = str(given["host"])
         self.host_flag = str(given["host_flag"])
+        self.desired: Callable[[str], str] | None = given.get("desired")
         self.read: dict[int, _Read] = {}
         self.configs: dict[int, dict[str, Any]] = {}
         self.listing: list[dict[str, Any]] = []
@@ -427,7 +434,7 @@ class Pool:
                 repositories = fields.get("repositories")
                 row["own_repos"] = list(repositories) if repositories is not None else None
                 row["made_by_agent"] = fields.get("made_by_agent") == block.YES
-            row["unapplied"] = NOT_KNOWN
+            row["unapplied"] = self._unapplied(str(row.get("name") or ""), str(fields.get("converged") or ""))
             rows.append(row)
         fleet["vms"] = rows
         fleet["pool_outside"], fleet["pool_read"] = list[dict[str, object]](), True
@@ -439,6 +446,21 @@ class Pool:
         if results:
             fleet["template"] = self._template(run, dict(fleet.get("template") or {}), results)
         return fleet
+
+    def _unapplied(self, name: str, converged: str) -> str:
+        """Whether the VM named name has a change to apply: its record's digest against the settings' and code's now
+        (guest/desired.py's), said with the line that applies it; not known where either is not known."""
+        if not name or not converged or self.desired is None:
+            return NOT_KNOWN
+        try:
+            wanted = self.desired(name)
+        except ValueError:
+            return NOT_KNOWN
+        if wanted == converged:
+            return UNAPPLIED[0]
+        line = printer.line("deploy", {"names": [name], "only": "configure"}, refused=False, host_flag=self.host_flag)
+        self.said.append(_item("todo", name, CHANGED_SINCE.format(name=_plain(name)), line))
+        return UNAPPLIED[1]
 
     def _template(self, run: Any, shown: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The template's row, its drift pve/template.py's judgement of it on the engine's record: what differs, or

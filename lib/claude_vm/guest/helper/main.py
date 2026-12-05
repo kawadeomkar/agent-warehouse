@@ -11,6 +11,7 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   known_hosts (clones.py), run as the machine's account: one JSON document.
 - export: what of the account's Claude Code sessions a save reads, its transcripts' summaries and its auto memory
   folders (export.py), run as the machine's account: one JSON document.
+- present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry: today's
   module of playbooks/library by that name, its own main given what it is asked as its parameters (basic.py): one JSON
   document, as Ansible would have returned.
@@ -35,7 +36,7 @@ MODULES = (
     "claude_config_info",
     "claude_config_carry",
 )
-VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export"}
+VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export", "present": "present"}
 VERBS.update({name: name for name in MODULES})
 BASIC = "ansible.module_utils.basic"
 # The exit status of a verb not run: it, its words or what it was asked are not what it takes.
