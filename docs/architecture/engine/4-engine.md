@@ -1115,7 +1115,10 @@ home, alias), and layer 1's own events lines of that machine's work:
   the VM fails before any connection, naming the fleet's vault and the line that puts the key there. Its `Target` is the
   route's (`Route.targets`, one VM
   a call, so that one refused fails it alone), the hop's master and its own made sure of (`Route.ready`, `Route.ensure`)
-  and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most.
+  and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most. A login no wait changes ends
+  the reach at once (`runner.ended_at_once`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)): a key refused, no
+  signature, and a host key other than the one filed under its identity, said in `hostkeys.Changed`'s sentence with
+  both fingerprints and the line to change, never `ssh-keygen -R` (card G49).
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
@@ -1140,7 +1143,15 @@ home, alias), and layer 1's own events lines of that machine's work:
   whatever parts it runs, so that layer 1 and every step are struck of them. A failed task fails the VM
   with the task named, the machine's name in place of its identity; cloud-init's own failure (`CLOUD_INIT_TASK`) is
   said in this engine's lines, `aw destroy` and the provision and configure lines with
-  `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`; a VM layer 1 could not reach,
+  `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`. A VM whose record shows a
+  configure that converged it (`Configuring.converged`: its stage `finished`, or a converged digest) meets cloud-init
+  again only as a new instance at a later start (X42: a changed instance ID after a restore), so its failure is never
+  a first boot's: the probe reads cloud-init's own JSON once (`cloud-init status --format json`, the probe's `cloud_init`
+  read), and where its errors name the package step alone (`PACKAGE_STEP`, whose snap refresh finds snapd masked on
+  such a VM) the configure says so and runs the play again without the wait, since layer 1 upgrades the packages;
+  where they name another module, or cannot be read, the VM fails with `CLOUD_INIT_LATER`'s sentence, which names its
+  last start and the modules, says to repair it by hand and gives the configure line with the wait left out, never
+  `aw destroy`. A VM with no converge recorded keeps the first boot's sentence. A VM layer 1 could not reach,
   and a child that ended otherwise before any task failed (a play that did not load among them), fail with its words;
   and a run that ended well with no recap heard from the product's callback fails too, since a callback of the same
   name beside the play or in a role was loaded in its place. A child the run's own stop ended (ansible-core's "User

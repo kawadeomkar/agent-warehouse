@@ -50,7 +50,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import LOOPBACK, SSH_FOLDER, Machine, hop, hop_modes, layer1_host, ssh_stand_in
+from aw_machine import LOOPBACK, SSH_FOLDER, Machine, _made_up_key, hop, hop_modes, layer1_host, ssh_stand_in
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
 from live_kit import ESCAPES
@@ -73,7 +73,7 @@ from claude_vm.runs import locks, model, rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import MARK, Secret
-from claude_vm.ssh import runner
+from claude_vm.ssh import hostkeys, runner
 
 CONFIGURE_PY = REPO / "lib" / "claude_vm" / "engine" / "configure.py"
 # The UUID of a VM no stand-in is: a record that names it is a copy of another VM's notes.
@@ -629,6 +629,145 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert outcome == "failed" and "cloud-init's first boot ended in an error" in why, why
     assert "aw destroy delta, then aw deploy delta --only provision and aw deploy delta --only configure" in why
     assert "--set configure_wait_for_cloud_init=false" in why and "just" not in why and "ANSIBLE_ARGS" not in why
+
+
+# X42's error on a VM a restore gave a new instance ID (its snapd masked), as `cloud-init status --long` showed it, cut
+# where X42's record cuts it (experiments/X42-keys-cloud-init/from-vm/B2-cloud-init-error.txt); --format json gives the
+# same fields.
+X42_ERROR = (
+    r"""('package_update_upgrade_install', ProcessExecutionError('Unexpected error while running command.\nCommand: """
+    r"""[\'snap\', \'refresh\']\nExit code: 1\nReason: -\nStdout: \nStderr: error: cannot communicate with server: """
+    r"""Post "http://localhost/v2/snaps": dial uni"""
+)
+X42_RECOVERABLE = {
+    "DEPRECATED": [
+        "'user' of type string is deprecated in 22.2 and scheduled to be removed in 27.2. Use 'users' list instead."
+    ]
+    * 2,
+    "WARNING": [
+        "Package upgrade failed",
+        "1 failed with exceptions, re-raising the last one",
+        "Running module package_update_upgrade_install (<module 'cloudinit.config.cc_package_update_upgrade_install'"
+        " from '/usr/lib/python3/dist-packages/cloudinit/config/cc_package_update_upgrade_install.py'>) failed",
+    ],
+}
+
+
+def _cloud_init_said(*errors: str) -> dict:
+    """cloud-init 26.2's `status --format json` for a run that ended in errors, X42's fields (card G49)."""
+    return {
+        "boot_status_code": "enabled-by-generator",
+        "datasource": "nocloud",
+        "detail": "DataSourceNoCloud [seed=/dev/sr0]",
+        "errors": list(errors),
+        "extended_status": "error - done",
+        "last_update": "Thu, 01 Jan 1970 00:02:13 +0000",
+        "recoverable_errors": X42_RECOVERABLE,
+        "status": "error",
+    }
+
+
+def _read(said: object) -> dict:
+    return {"user": {"cloud_init": {"rc": 1, "stdout": said if isinstance(said, str) else json.dumps(said)}}}
+
+
+@pytest.mark.parametrize(
+    ("found", "modules"),
+    [
+        (_read(_cloud_init_said(X42_ERROR)), ("package_update_upgrade_install",)),
+        (
+            _read(_cloud_init_said(X42_ERROR, "('scripts_user', RuntimeError('x'))", X42_ERROR)),
+            ("package_update_upgrade_install", "scripts_user"),
+        ),
+        (_read(_cloud_init_said(X42_ERROR, "Datasource DataSourceNone. Up 3.1 seconds")), ()),
+        (_read(_cloud_init_said()), ()),
+        (_read("Traceback (most recent call last):"), ()),
+        (_read({"errors": "('package_update_upgrade_install', x)"}), ()),
+        ({"user": {"cloud_init": {"failed": True, "msg": "it took longer than 20 s"}}}, ()),
+        ({"unreachable": True, "msg": "gone"}, ()),
+    ],
+    ids=["x42", "two-modules", "one-of-no-module", "none", "no-json", "not-a-list", "read-failed", "unreached"],
+)
+def test_the_modules_cloud_init_s_errors_name_are_read_once_each_and_none_where_one_names_none(found, modules) -> None:
+    assert configure.cloud_init_failed(found) == modules
+
+
+def _converged_with_cloud_init_saying(made, machine: Machine, vmid: int, said: dict) -> None:
+    """The VM's record finished, as one configure leaves it, and its cloud-init's status said as said, its last run
+    failed."""
+    finished = dataclasses.replace(made.record(vmid), stage="finished")
+    _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", description=block.render("", finished.fields()))
+    (machine.directory / "cloud-init.json").write_text(json.dumps(said))
+    program = machine.bin / "cloud-init"
+    program.write_text(
+        '#!/bin/sh\n[ "$*" = "status --format json" ] || exit 2\n'
+        f"cat {shlex.quote(str(machine.directory / 'cloud-init.json'))}\nexit 1\n"
+    )
+    program.chmod(0o755)
+
+
+# The play's wait, as system.yml's pre_tasks end it: cloud-init's failure, skipped where the wait is left out.
+WAITED = {
+    "name": configure.CLOUD_INIT_TASK,
+    "ansible.builtin.fail": {"msg": "cloud-init status: error"},
+    "when": "configure_wait_for_cloud_init | bool",
+    "tags": ["always"],
+}
+
+
+def test_a_converged_vm_s_package_step_failed_at_a_later_start_is_said_and_its_configure_goes_on(
+    made, job, heard, swapped
+) -> None:
+    """Card G49: X42's restored VM, a new cloud-init instance whose package step met snapd masked."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    _converged_with_cloud_init_saying(made, machine, vmid, _cloud_init_said(X42_ERROR))
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert (done.outcome, done.stage) == ("succeeded", "finished"), _ends(heard)
+    assert configure.PACKAGES_PASSED.format(name="delta") in _reports(heard)
+    # The play ran twice: the second without the wait, the rest of it as the first.
+    first, again = swapped.calls
+    assert json.loads(Path(first["variables"]).read_text())[configure.CLOUD_INIT_WAIT] is True
+    assert json.loads(Path(again["variables"]).read_text())[configure.CLOUD_INIT_WAIT] is False
+    for part in configure.SYSTEM_PARTS:
+        assert (machine.home / TOUCHED.format(part=part)).is_file(), part
+
+
+def test_a_converged_vm_s_other_module_failed_at_a_later_start_fails_with_no_first_boot_or_destroy(
+    made, job, heard, swapped
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    _converged_with_cloud_init_saying(made, machine, vmid, _cloud_init_said(X42_ERROR, "('scripts_user', OSError())"))
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    [(_, why, outcome)] = _ends(heard)
+    assert (done.outcome, outcome) == ("failed", "failed") and len(swapped.calls) == 1
+    assert "at the VM's last start (in package_update_upgrade_install, scripts_user)" in why, why
+    assert "first boot" not in why and "destroy" not in why and "Repair it by hand" in why
+    assert "aw deploy delta --only configure" in why and "--set configure_wait_for_cloud_init=false" in why
+
+
+def test_a_vm_whose_host_key_changed_fails_at_once_in_the_product_s_words(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    """Card G49: X42's restored VM answered with new host keys; the reach said ssh's warning's sentence at once, never
+    ssh-keygen -R, and never waited out SSHD."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    filed = machine.key
+    made.machines[:] = [dataclasses.replace(each, key=_made_up_key()) for each in made.machines]
+    ssh_stand_in(made.root, made.machines)
+    monkeypatch.setattr(configure, "SSHD", 30.0)
+    started = time.monotonic()
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert time.monotonic() - started < 15
+    [(_, why, outcome)] = _ends(heard)
+    assert done.outcome == "failed" and swapped.calls == [], why
+    offered = hostkeys.parse(made.machines[0].key).fingerprint
+    assert f"host key of {machine.identity} is {offered}, where" in why and "ssh-keygen" not in why, why
+    assert f"holds {hostkeys.parse(filed).fingerprint} for it" in why
+    assert f"put the new key in place of the old on the line that begins {machine.identity}" in why
 
 
 def test_a_vm_whose_sshd_took_no_key_offered_it_fails_at_once_saying_what_to_do(
