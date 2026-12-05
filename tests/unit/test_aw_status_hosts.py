@@ -38,7 +38,7 @@ from claude_vm.fleet import hosts, overrides, paths, vaultkey
 from claude_vm.runs import children
 from claude_vm.schema.words import STATUS_EXITS, VERBS
 from claude_vm.secret import Secret
-from claude_vm.status import engine
+from claude_vm.status import engine, settings
 from claude_vm.status import hosts as across
 from claude_vm.status.model import FIELD_LIMIT, status_clean
 from claude_vm.text import one_line
@@ -276,18 +276,29 @@ def test_a_run_stopped_ends_every_host_s_read_and_what_it_started(two, home, sen
     assert len(reads) >= 2 and left == []
 
 
-@pytest.mark.parametrize("ignored", [signal.SIGHUP, signal.SIGTERM], ids=["sighup", "sigterm"])
+@pytest.mark.parametrize(
+    "ignored",
+    [
+        (signal.SIGHUP,),
+        (signal.SIGTERM,),
+        (signal.SIGTERM, signal.SIGHUP),
+        (signal.SIGTERM, signal.SIGHUP, signal.SIGINT),
+    ],
+    ids=["sighup", "sigterm", "both", "both-and-sigint"],
+)
 def test_a_signal_is_taken_once_never_while_a_read_starts_and_one_ignored_stays_ignored(ignored) -> None:
     """A SIGQUIT is not among the signals proc.py holds off while a read starts and is stored, so it waits as a SIGTERM,
-    or as a SIGHUP where SIGTERM is ignored; a second signal does not cut short the end of the reads."""
+    as a SIGHUP where SIGTERM is ignored, and as a SIGINT where both are, ignored or not; a second signal does not cut
+    short the end of the reads."""
     ended = []
     given = {signal.SIGHUP: signal.SIG_DFL, signal.SIGTERM: signal.SIG_DFL, signal.SIGQUIT: signal.SIG_DFL}
-    given[ignored] = signal.SIG_IGN
-    second = signal.SIGHUP if ignored == signal.SIGTERM else signal.SIGTERM
+    given |= {signal.SIGINT: signal.default_int_handler} | dict.fromkeys(ignored, signal.SIG_IGN)
+    second = next((each for each in (signal.SIGTERM, signal.SIGHUP) if each not in ignored), signal.SIGQUIT)
     found = {each: signal.signal(each, handler) for each, handler in given.items()}
     try:
         with status._taken():
-            assert signal.getsignal(ignored) is signal.SIG_IGN
+            assert signal.getsignal(signal.SIGQUIT) is not signal.SIG_DFL
+            assert all(signal.getsignal(each) is signal.SIG_IGN for each in ignored)
             with pytest.raises(KeyboardInterrupt):
                 proc._held_off(lambda: (signal.raise_signal(signal.SIGQUIT), ended.append(1)))
             with contextlib.suppress(KeyboardInterrupt):
@@ -299,20 +310,40 @@ def test_a_signal_is_taken_once_never_while_a_read_starts_and_one_ignored_stays_
             signal.signal(each, handler)
 
 
-@pytest.mark.parametrize("where", ["HostsScreen", "reconcile"], ids=["before-the-reads", "in-the-merge"])
-def test_a_signal_before_the_reads_or_in_their_merge_ends_the_run_as_a_ctrl_c_does(monkeypatch, capsys, where) -> None:
-    """No read is started yet, or every one has been waited for: nothing is left to end but the run."""
+@pytest.mark.parametrize("where", ["sections", "made", "merge"], ids=["before-the-screen", "as-it-is-made", "merge"])
+def test_an_interrupt_before_the_reads_or_in_their_merge_is_said_once_the_screen_is_finished(
+    monkeypatch, where
+) -> None:
+    """No read is started yet, or every one has been waited for: nothing is left to end but the run. The line is said
+    after the region is finished, whose erase at exit would otherwise take it; a signal as the screen is made waits
+    for it to be whole."""
+    said: list[str] = []
+
+    class Screen(across.HostsScreen):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)
+            finish = self.out.finish
+            self.out.finish = lambda: (said.append("finished"), finish())
+            if where == "made":
+                signal.raise_signal(signal.SIGINT)
 
     def interrupted(*_args: object, **_kwargs: object) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(across, where, interrupted)
+    monkeypatch.setattr(across, "HostsScreen", Screen)
+    if where != "made":
+        monkeypatch.setattr(*((settings, "sections") if where == "sections" else (across, "reconcile")), interrupted)
+    monkeypatch.setattr(sys, "stderr", SimpleNamespace(write=said.append, flush=lambda: None))
     every = [{"name": name, "current": name == HOST, "problem": "its files cannot be used"} for name in (HOST, OTHER)]
+    found = signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         ended = status._across(status_inputs.Opts(), every, Secret("the-key"))
     except KeyboardInterrupt:
         pytest.fail("the interrupt passed aw status by")
-    assert ended == STATUS_EXITS["cancelled"] and capsys.readouterr().err.endswith("aw status: interrupted\n")
+    finally:
+        signal.signal(signal.SIGINT, found)
+    line = said.index("aw status: interrupted")
+    assert ended == STATUS_EXITS["cancelled"] and ("finished" in said[:line]) is (where != "sections"), said
 
 
 def test_the_key_reaches_a_read_on_its_standard_input_alone_and_no_core_holds_it(monkeypatch) -> None:
