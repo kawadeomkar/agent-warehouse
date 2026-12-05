@@ -189,16 +189,19 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="fd90862734e88e2f27cfb52961ac0a412a9da52ed3333e9e9d89a011e34c483b"
         ),
         "roles/tailscale/tasks/ownership.yml": Read(
-            sha256="06f51a75df35a969c97c3693cbf0ab0f5d5a1a75b072c26212625f8317c6451d",
+            sha256="fb9372fca7a337040168dc43c2c18594e2695188bfd32086d4cbbc6ec792b7d3",
+            held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "{tailscale_foreign_paths}",
                 "{tailscale_marker_dir}/tailscale-installed",
+                "/var/lib/claude-on-proxmox/tailscale-installed",
                 "{tailscale_marker_dir}/tailscale-joined",
             ),
             when="tailscale_wanted",
         ),
         "roles/tailscale/tasks/install.yml": Read(
-            sha256="42d092bd8a145e35a6632d3f9bbeb263d51cf7fddd7cb3964798d412a0535c03",
+            sha256="4eace74e00dd29b90b2cf66389ef10c283898dd3472cbf75c16717d66de3036c",
+            held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "/etc/systemd/system/tailscaled.service.d/*",
                 "/etc/apt/sources.list.d/tailscale.list",
