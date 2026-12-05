@@ -297,13 +297,14 @@ outlives its starter however that ends, SIGKILL included: unmarked, in a session
 it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
 alone holds, which the kernel closes when the starter is gone, its standard output and error `/dev/null`, the signals at
 their defaults and nothing else open, a lock's descriptor refused; in no registry. `aw vault`'s is the one ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
-**A read** that no run starts, `aw install --newer`'s (`cli/newer.py`, 16.3), is `start_read(argv, env, cwd)`'s:
-unmarked, in a session of its own, so that no terminal stops it, hangs it up or reaches it with a Ctrl-C, and a question
-it asks there fails at once in its own words, its standard input `/dev/null`, its standard output and error each a pipe
-of its own, the signals at their defaults and nothing else open, a lock's descriptor refused; in no registry. Its caller
-waits for it within a limit and ends its tree with `proc.end` where it does not end in time or the caller is stopped,
-holding the Ctrl-C and the signals it takes as one blocked while it starts, so that none comes between the start and the
-`try` that ends it.
+**A read** that no run starts, `aw install --newer`'s (`cli/newer.py`, 16.3) or a host's of `aw status`
+(`cli/status.py`, 16.3), is `start_read(argv, env, cwd, given=None)`'s: unmarked, in a session of its own, so that no
+terminal stops it, hangs it up or reaches it with a Ctrl-C, and a question it asks there fails at once in its own words,
+its standard input `/dev/null` or `given`, a pipe's read end, its standard output and error each a pipe of its own, the
+signals at their defaults and nothing else open, a lock's descriptor refused; in no registry. Its caller waits for it
+within a limit and ends its tree with `proc.end` where it does not end in time or the caller is stopped, holding the
+Ctrl-C and the signals it takes as one blocked while it starts, so that none comes between the start and the `try` that
+ends it.
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine

@@ -41,7 +41,7 @@ from claude_vm.fleet import opened as opened_hosts
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import claude_settings, remote_control
-from claude_vm.hosts import model
+from claude_vm.hosts import choose, model
 from claude_vm.pve import template
 from claude_vm.pve.client import Proxmox
 from claude_vm.schema import printer
@@ -119,9 +119,9 @@ class Refused(Exception):
 @dataclass(frozen=True)
 class Opts:
     """The run's words, as today's engine reads its options: the VMs named, comma-joined; the sections; --json; and the
-    folder apt's answers are kept in, "" for none. set is the run's --set words as typed, which load types. The rest are
-    today's options that aw status has no word for, each as tools/status has it given none: no child per host (emit), no
-    vault file nor its password file, no -e, no --private-key and no -i."""
+    folder apt's answers are kept in, "" for none. set is the run's --set words as typed, which load types. emit is a
+    host's read's, which another run draws. The rest are today's options that aw status has no word for, each as
+    tools/status has it given none: no vault file nor password file, no -e, no --private-key, no -i and no --taken."""
 
     names: str = ""
     only: str = ""
@@ -134,6 +134,7 @@ class Opts:
     extra: tuple[str, ...] = ()
     private_key: str = ""
     inventory: tuple[str, ...] = ()
+    taken: bool = False
 
 
 def _words(error: BaseException) -> str:
@@ -534,6 +535,38 @@ def _run_values(opts: Opts, known: Sequence[Secret], environ: Mapping[str, str])
         raise Refused(_words(error)) from None
 
 
+def every(fleet: paths.Home, *, environ: Mapping[str, str]) -> list[dict[str, object]]:
+    """Each host of a fleet of several, as status/hosts.py's run takes one: its name, whether it is the current one, and
+    why it cannot be read; none for a fleet of one host or none. Refused as a run that names no host is, where no host
+    is this computer's current one."""
+    layout = hosts.Layout(fleet, environ)
+    try:
+        if not layout.many():
+            return []
+        current = layout.current_name()
+        if current not in layout.folders():
+            choose.pick(layout)
+        return [
+            {"name": one.name, "current": one.name == current, "problem": one.problem or ""} for one in layout.every()
+        ]
+    except hosts.Refused as refused:
+        raise Refused(_words(refused), refused.notes) from None
+
+
+def unlocked(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> Secret:
+    """The vault's key, opened once for every host's read (load's key). Refused as load refuses: a --set word, the
+    vault that does not open."""
+    run = _run_values(opts, (), environ)
+    try:
+        key_file, key_command = overrides.vault_key(overrides.resolve(fleet, None, run, environ=environ))
+        key = vaultkey.open(fleet, key_file=key_file, key_command=key_command, environ=environ)
+        opened = sealed.read(fleet, key) or {}
+    except (overrides.Refused, paths.Refused, sealed.Refused) as error:
+        raise Refused(_words(error)) from None
+    _run_values(opts, list(opened.values()), environ)
+    return key
+
+
 def load(
     fleet: paths.Home,
     host: str | None,
@@ -541,12 +574,13 @@ def load(
     *,
     environ: Mapping[str, str],
     noted: Callable[[model.Note], None] | None = None,
+    key: Secret | None = None,
 ) -> dict[str, object]:
     """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as today's settings.load gives them,
     for a run against host (None: the one fleet/hosts.py's reach picks) of the fleet at fleet, with opts' --set values
-    on top; each note said on choosing the host handed to noted. Refused, in one sentence, before anything is sent: a
-    --set word refused, the fleet's files not what they may be, no host, the vault that does not open or holds no token
-    for the host."""
+    on top; each note said on choosing the host handed to noted; key is the vault's where another run opened it.
+    Refused, in one sentence, before anything is sent: a --set word refused, the fleet's files not what they may be, no
+    host, the vault that does not open or holds no token for the host."""
     # Typed before any file is read: a refused word is said first, and no value of it is said.
     run = _run_values(opts, (), environ)
     layout = hosts.Layout(fleet, environ)
@@ -562,8 +596,9 @@ def load(
     try:
         values = overrides.resolve(fleet, name, run, environ=environ)
         machines = _machines(fleet, name, environ)
-        key_file, key_command = overrides.vault_key(values)
-        key = vaultkey.open(fleet, key_file=key_file, key_command=key_command, environ=environ)
+        if key is None:
+            key_file, key_command = overrides.vault_key(values)
+            key = vaultkey.open(fleet, key_file=key_file, key_command=key_command, environ=environ)
         opened = sealed.read(fleet, key) or {}
         control_dir = str(paths.control_dir(environ))
         known_hosts = str(paths.user_home(environ).joinpath(*hosts.ALIASES).parent / KNOWN_HOSTS)

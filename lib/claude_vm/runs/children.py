@@ -34,9 +34,10 @@ error the one pipe its starter reads, the agents' server's descriptor where the 
 and in no registry. A guard, which ends at the end of the pipe
 whose write end its starter alone holds, so that it outlives the starter however that ends (fleet/vault_verb.py's), is
 `start_guard`'s: unmarked, in a session of its own, its standard input that pipe's read end, never a lock, and in no
-registry. A read that no run starts, `aw install --newer`'s (cli/newer.py), is `start_read`'s: unmarked, in a session
-of its own, so that a question it asks at the terminal fails at once, its standard input /dev/null, its standard output
-and error each a pipe its caller reads, never a lock, and in no registry; its caller waits for it and ends its tree.
+registry. A read that no run starts, `aw install --newer`'s (cli/newer.py) or a host's of `aw status`
+(cli/status.py), is `start_read`'s: unmarked, in a session of its own, so that a question it asks at the terminal fails
+at once, its standard input /dev/null or a pipe's read end, its standard output and error each a pipe its caller reads,
+never a lock, and in no registry; its caller waits for it and ends its tree.
 Nothing here reads the process table, and nothing is written to a file.
 
 Standard library only; asyncio and subprocess are imported inside the functions that start a child.
@@ -492,14 +493,16 @@ def start_guard(argv: Sequence[str], env: Mapping[str, str], end: int) -> subpro
     return _in_a_session(_argv(argv), env, subprocess.DEVNULL, end)
 
 
-def start_read(argv: Sequence[str], env: Mapping[str, str], cwd: str | os.PathLike[str]) -> subprocess.Popen[bytes]:
-    """argv started in cwd as a read that no run starts (cli/newer.py's), and its process: unmarked, in a session of
-    its own, so that no terminal stops it, hangs it up or reaches it with a Ctrl-C and a question it asks there fails at
-    once, its standard input /dev/null, its standard output and error each a pipe of its own, the signals at their
-    defaults and no other descriptor open, never a lock's; in no registry. Its caller waits for it and ends its tree."""
+def start_read(
+    argv: Sequence[str], env: Mapping[str, str], cwd: str | os.PathLike[str], given: int | None = None
+) -> subprocess.Popen[bytes]:
+    """argv started in cwd as a read that no run starts, and its process: unmarked, in a session of its own, where a
+    question at the terminal fails at once, its standard input /dev/null or given, a pipe's read end, its output and
+    error each a pipe, the signals at their defaults and no other descriptor open, never a lock's; in no registry. Its
+    caller waits for it and ends its tree."""
     import subprocess
 
-    return _in_a_session(_argv(argv), env, subprocess.PIPE, err=subprocess.PIPE, cwd=cwd)
+    return _in_a_session(_argv(argv), env, subprocess.PIPE, given, err=subprocess.PIPE, cwd=cwd)
 
 
 def _in_a_session(
