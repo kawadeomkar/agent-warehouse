@@ -5,9 +5,8 @@ The engine is not safe to run twice in one process: reach ends every probe at on
 route.py every ssh of the hop's at a failure or a Ctrl-C (route._OVER), each starting none after for the rest of the
 process; and Ansible's GlobalCLIArgs is one per process. So each host's read is a process of its own, run with --emit,
 which writes what it lands as JSON lines on its standard output and draws nothing; this process holds what each host
-found, builds each host's report with the same model, and draws them all through the one live region, every VM filling
-in as its host's child reads it. A host that does not answer costs no more than its own timeout, the others drawn
-meanwhile.
+found and draws it by the same model, all through the one live region, every VM filling in as its host's child reads it.
+A host that does not answer costs no more than its own timeout, the others drawn meanwhile.
 
 A caller may give run how a host's read is started and the program's name: its hosts are drawn and merged the same way.
 
@@ -110,6 +109,7 @@ class HostsScreen:
         log_path: str,
         draw: bool = True,
         commands: int = model.FIELD_LIMIT,
+        note: str = "",
     ) -> None:
         self.children = children
         self.hosts = hosts
@@ -118,6 +118,7 @@ class HostsScreen:
         self.quiet = quiet
         # How long a command a frame keeps (engine.py's Run.commands): whole where the caller starts the reads.
         self.commands = commands
+        self.note = note
         self.started = time.monotonic()
         self.display = Display(log_path)
         self.lock = threading.RLock()
@@ -195,7 +196,7 @@ class HostsScreen:
         self.out.redraw()
 
     def text(self, reports: Mapping[str, Part | None], color: bool) -> str:
-        lines = [self.title(reports), ""]
+        lines = [self.title(reports), *([_said(self.note, None)] if self.note else []), ""]
         for name in self.order:
             lines += [self.block(name, reports.get(name), color), ""]
         lines.append(f"read in {time.monotonic() - self.started:.1f} s")
@@ -320,7 +321,7 @@ def combined(reports: Mapping[str, Part | None], problems: Mapping[str, Part], f
     """The JSON: the current host's report, every key 1.0 promised where it was, and every host's rows with their
     host's name as host; each host whole under hosts, its row naming it name, as just host --json's rows do. The exit
     is the highest of the hosts', a host that did not answer counting only where it is the current one (decided: plan
-    D4)."""
+    D4), or with none current where no host answered."""
     current = next((name for name, one in problems.items() if one.get("current")), None)
     own = reports.get(current) if current is not None else None
     base = dict(own or next((one for one in reports.values() if one), {}) or {})
@@ -328,6 +329,7 @@ def combined(reports: Mapping[str, Part | None], problems: Mapping[str, Part], f
     rows: list[Record] = []
     out["hosts"] = rows
     exits: list[int] = []
+    answered = any(report is not None and not report["proxmox"].get("unread") for report in reports.values())
     for name, report in reports.items():
         unread = report is None or bool(report["proxmox"].get("unread"))
         exit_code = 3 if failed.get(name) else 2 if report is None else report["exit"]
@@ -340,7 +342,7 @@ def combined(reports: Mapping[str, Part | None], problems: Mapping[str, Part], f
                 "report": report,
             }
         )
-        if unread and not problems[name].get("current"):
+        if unread and (answered if current is None else name != current):
             exit_code = 1 if report and report["counts"]["problem"] else 0
         exits.append(exit_code)
     for key in ("vms", "storages", "capacity", "attention"):
@@ -350,10 +352,11 @@ def combined(reports: Mapping[str, Part | None], problems: Mapping[str, Part], f
     return out
 
 
-def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, program: str = "just") -> int:
+def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, program: str = "just", note: str = "") -> int:
     """Every host's read at once, drawn as one report; its exit code. With --taken, nothing drawn: a line for each of
     the names a host has a VM of (taken <name> <host>), and one for each host that did not answer (unread <host>).
-    ``start`` starts a host's read, tools/status's unless given, and ``program`` is the name the run's own lines say."""
+    ``start`` starts a host's read, tools/status's unless given, ``program`` is the name the run's own lines say, and
+    ``note`` a line under the report's title."""
     from . import settings
 
     if opts.inventory:
@@ -373,9 +376,14 @@ def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, progra
     # it asks, and the report is drawn once they have all ended.
     asks = start is None and settings.may_ask(opts)
     commands = model.FIELD_LIMIT if start is None else model.LINE_LIMIT
-    screen = HostsScreen(children, problems, sections, opts.json or opts.taken, log, draw=not asks, commands=commands)
+    quiet = opts.json or opts.taken
+    screen = HostsScreen(children, problems, sections, quiet, log, draw=not asks, commands=commands, note=note)
     try:
         _ran(opts, children, screen, asks, start)
+    except Exception:
+        proc._held_off(functools.partial(_ended, children))
+        screen.out.finish()
+        raise
     except KeyboardInterrupt:
         proc._held_off(functools.partial(_ended, children))
         screen.out.finish()
