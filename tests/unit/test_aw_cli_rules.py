@@ -112,12 +112,12 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
     "deploy.13-1": (
         ["deploy", "--check", "--take-over", "alpha"],
         1,
-        "error: --check is a dry run, which writes nothing, and --take-over writes on a machine: aw deploy --check",
+        "error: --check is a dry run, which changes no machine, and --take-over does: aw deploy --check",
     ),
     "deploy.13-2": (
         ["deploy", "--check", f"--remove-key={FINGERPRINT}", "alpha"],
         1,
-        "error: --check is a dry run, which writes nothing, and --remove-key writes on a machine: aw deploy --check",
+        "error: --check is a dry run, which changes no machine, and --remove-key does: aw deploy --check",
     ),
     "deploy.9-1": (
         ["deploy", "--only=template", "alpha"],
@@ -517,7 +517,7 @@ def test_a_dry_run_takes_no_option_that_writes_on_a_machine_and_each_is_taken_wi
         value = FINGERPRINT if field == "remove_key" else True
         assert rule.check({field: value, "names": ["alpha"]}) is None
         assert rule.check({"check": True, field: value, "names": ["alpha"]}) == (
-            f"error: --check is a dry run, which writes nothing, and {option} writes on a machine: aw deploy --check"
+            f"error: --check is a dry run, which changes no machine, and {option} does: aw deploy --check"
         )
     assert rule.check({"check": True, "names": ["alpha"]}) is None
     assert rule.check({"check": True, "remove_key": "", "take_over": False}) is None

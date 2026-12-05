@@ -394,7 +394,7 @@ class Pool:
         if self._keyed(name) and key_alias not in self.vault_keys:
             return (
                 "its host key, filed before, is neither here nor in the fleet's vault, and no run takes one again",
-                f"on the computer that made it, {files}; then copy the fleet's folder here from there",
+                f"on the computer that made it, {files}; then copy the fleet's folder here in place of this one",
             )
         return (
             f"no host key of {_plain(name)} is filed here and status takes none, so its SSH sections are not read; the"

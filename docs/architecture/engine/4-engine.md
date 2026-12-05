@@ -790,8 +790,11 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   one), the record then made `keyed`, and only then is the machine's master made sure of (`Route.ensure`). A `keyed`
   VM with no key filed, here or in the fleet's vault, is never taken at first use again: whatever answers at its address
   would be trusted, so the step
-  fails with `layer1.REKEY`, which names the fleet's vault and the provision line that puts its key there from the
-  computer that made it (and so does a configure's `key_filed`); it never says a key was taken where it took none. Last,
+  fails with `layer1.REKEY`, which names the fleet's vault, the provision line that puts its key there from the
+  computer that made it, and the VM's console where nothing holds the key any more (and so does a configure's
+  `key_filed`); it never says a key was taken where it took none. A machine that takes no
+  shared connection, its key taken by no first use of this run, is logged in to once (`Route.take`), which checks it.
+  Last,
   the key is kept in the fleet's vault where that holds none of the machine's (`fleet_keys.keep`,
   [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)).
 
@@ -1212,10 +1215,11 @@ VM with no address (stopped, booting, without its agent) keeps the alias it had,
 (`playbooks/tasks/ssh_config.yml`), between `# BEGIN agent-warehouse: <name>` and its `# END`: `# origin: <host>`,
 `Host`, `HostName` (the address, or `<name>.<claude_ssh_host_domain>`, a domain never used through the hop), `User`,
 `ProxyJump` where it goes through the host, `HostKeyAlias` (the VM's identity), `UserKnownHostsFile` (the product's
-known-hosts file), `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking` (accept-new, or a stricter one the
-options give), `IdentityFile`, `ForwardAgent`, then `claude_ssh_options`. So a VM's key is looked up under its
-identity, never an address, in the product's file alone, which the alias never writes but through the person's own ssh
-taking a key at first use under that identity; a deleted VM's key stays there. Refused before anything is written: a
+known-hosts file), `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking yes` (for a VM with no
+identity, accept-new or a stricter one the options give), `IdentityFile`, `ForwardAgent`, then `claude_ssh_options`. So
+a VM's key is looked up under its
+identity, never an address, in the product's file alone, which the alias never writes; a deleted VM's key stays there.
+Refused before anything is written: a
 name, an account, an address, an identity (`checks.HOST_KEY_ALIAS_RE`) or a jump that is not one plain word; an option
 the block writes itself, or a `StrictHostKeyChecking` looser than accept-new; a name a `Host` line of the person's own
 config names; and, named, a name `ssh` would take for another host (`checks.ssh_alias_refusals`: an address, a name

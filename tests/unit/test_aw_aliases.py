@@ -217,7 +217,8 @@ def test_each_alias_names_its_key_under_its_identity_in_the_product_s_file(job, 
     assert alpha["hostkeyalias"] == IDENTITY and "hostkeyalias" not in beta
     assert alpha["userknownhostsfile"] == beta["userknownhostsfile"] == str(files.known_hosts)
     assert (alpha["checkhostip"], alpha["updatehostkeys"], alpha["forwardagent"]) == ("no", "false", "no")
-    assert alpha["stricthostkeychecking"] == "accept-new"
+    # A key the person's own ssh took at first use would go from that file in the fleet's vault.
+    assert alpha["stricthostkeychecking"] == "true" and beta["stricthostkeychecking"] == "accept-new"
     # The write files no key: the product's file and the person's own are left as they were.
     assert not files.known_hosts.exists() and not (files.config.parent / "known_hosts").exists()
 
@@ -250,15 +251,15 @@ def test_identity_file_agent_forwarding_and_options_are_written_when_set(job, fi
 def test_a_changed_key_is_refused_whatever_a_host_star_of_the_user_s_says(job, files, ssh, home, tmp_path) -> None:
     # ssh takes the first value it reads, and the managed file is read before the user's own entries.
     _write(job, files, [ALPHA], _rules(ssh, home, include=False))
-    assert "    StrictHostKeyChecking accept-new\n" in files.config.read_text()
+    assert "    StrictHostKeyChecking yes\n" in files.config.read_text()
     both = tmp_path / "both.conf"
     both.write_text(files.config.read_text() + "Host *\n    StrictHostKeyChecking no\n    ForwardAgent yes\n")
     said = _resolve(ssh, home, both)
-    assert said["stricthostkeychecking"] == "accept-new" and said["forwardagent"] == "no"
+    assert said["stricthostkeychecking"] == "true" and said["forwardagent"] == "no"
 
 
-def test_host_key_checking_may_be_made_stricter_through_the_options(job, files, ssh, home) -> None:
-    _write(job, files, [ALPHA], _rules(ssh, home, include=False, options={"StrictHostKeyChecking": "yes"}))
+def test_host_key_checking_is_never_made_looser_through_the_options(job, files, ssh, home) -> None:
+    _write(job, files, [ALPHA], _rules(ssh, home, include=False, options={"StrictHostKeyChecking": "accept-new"}))
     assert files.config.read_text().count("StrictHostKeyChecking") == 1
     assert _resolve(ssh, home, files.config)["stricthostkeychecking"] == "true"
 
@@ -732,7 +733,8 @@ def test_aw_deploy_only_ssh_config_gives_the_file_today_s_refresh_gives_for_the_
     managed.unlink()
     ran = _deploy(fake, "--set", "claude_ssh_config_include=false")
     _ok(ran)
-    assert managed.read_text() == today
+    # Today's alias takes a VM's key at first use, which the engine's never does: its vault would keep that key.
+    assert managed.read_text() == today.replace("StrictHostKeyChecking accept-new", "StrictHostKeyChecking yes")
     said = _said(ran)
     assert "2 aliases refreshed in" in said
     assert "Not refreshed, no address (stopped, booting, or without the agent): gamma" in said

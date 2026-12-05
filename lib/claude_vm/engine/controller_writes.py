@@ -66,10 +66,9 @@ ROWS: tuple[Row, ...] = (
         writer=(
             "the engine, once a VM's first connection took its key into a scratch file of the run's own: one line"
             " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`), or the key the fleet's"
-            " vault holds for a VM another computer made (engine/fleet_keys.py); and your own ssh through"
-            " an alias, which takes a key at first use under the VM's identity alone"
+            " vault holds for a VM another computer made (engine/fleet_keys.py)"
         ),
-        when="every run that makes or first reaches a VM, and `ssh <vm>` through its alias",
+        when="every run that makes or first reaches a VM",
         removed_by=(
             "nothing: a deleted VM's key stays under its identity, which no VM made later has, so that any VM given it"
             " again is refused, never taken on first use. `ssh-keygen -R <identity> -f"

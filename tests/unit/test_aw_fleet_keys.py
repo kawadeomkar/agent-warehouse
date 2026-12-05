@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import shutil
@@ -18,11 +19,12 @@ from fleet_fixture import Template
 from harness import REPO
 from pki import proxmox_pki
 from pyrage import x25519
-from test_aw_create import FIRST, _making, _ok
+from test_aw_create import FIRST, _first_use, _FirstUse, _making, _nothing, _ok
 from test_aw_hostkeys import IDENTITY, ONE, OTHER, RSA, TWO
 
-from claude_vm.engine import fleet, fleet_keys
+from claude_vm.engine import create, fleet, fleet_keys
 from claude_vm.fleet import hosts, paths, record, sealed
+from claude_vm.guest import layer1
 from claude_vm.hosts.model import Request
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
@@ -70,6 +72,14 @@ def test_a_second_computer_reaches_a_vm_the_first_made_and_refuses_a_key_not_the
     _ok(made.deploy("delta"))
     second, calls = _second(made, short), len(alpha.calls())
     known = second / ".ssh" / runner.KNOWN_HOSTS.name
+    words = {"home": second, "first_on_path": (ssh_stand_in(short, [alpha]),), "timeout": 60}
+    unkeyed = run_aw("status", "delta", **words)
+    assert "no host key of delta is filed here" in " ".join(unkeyed.stdout.split()), unkeyed.stdout
+    # A read that changes nothing files it too, and the alias leaves no first use to the person's own ssh.
+    _ok(run_aw("deploy", "delta", "--only", "ssh-config", **words))
+    assert known.read_text() == alpha.line + "\n"
+    assert "StrictHostKeyChecking yes" in (second / ".ssh" / "agent-warehouse.conf").read_text()
+    known.unlink()
     play = tmp_path / "system.yml"
     tasks = [{"ansible.builtin.debug": {"msg": "nothing of the machine is changed"}}]
     play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": tasks}]))
@@ -89,6 +99,25 @@ def test_a_second_computer_reaches_a_vm_the_first_made_and_refuses_a_key_not_the
     ran = run_aw("status", "delta", home=second, first_on_path=(ssh_stand_in(short, [other]),), timeout=60)
     assert "is not the one this machine holds for delta" in " ".join(ran.stdout.split()), ran.stdout + ran.stderr
     assert known.read_text() == alpha.line + "\n"
+
+
+def test_a_provision_vouches_for_no_key_that_no_connection_checked(made) -> None:
+    """This home's path is too long for a shared connection's socket, so a keyed VM's provision makes its one login."""
+    where = paths.home(REPO)
+    vault = sealed.path(where)
+    older = vault.read_bytes()
+    alpha = made.stand_in("one", FIRST)
+    _ok(made.deploy("delta"))
+    vault.write_bytes(older)
+    known = made.home / ".ssh" / runner.KNOWN_HOSTS.name
+    known.write_text(f"{alpha.identity} {ONE.text}\n")
+    ran = made.deploy("delta")
+    _ok(ran, EXITS["failed"])
+    assert "Host key verification failed" in " ".join((ran.stdout + ran.stderr).split()), ran.stdout
+    assert vault.read_bytes() == older
+    known.write_text(alpha.line + "\n")
+    _ok(made.deploy("delta"))
+    assert vault.read_bytes() != older
 
 
 # ---------------------------------------------------------------- in this process ----
@@ -114,31 +143,50 @@ def _forgotten() -> None:
 
 def test_a_key_is_kept_once_and_taken_where_this_computer_files_none(opened) -> None:
     _filed(IDENTITY, ONE, RSA)
-    assert fleet_keys.keep(opened, IDENTITY) == ""
+    assert fleet_keys.keep(opened, IDENTITY) == "this computer files 2 keys for it, and a connection checks one"
+    _forgotten()
+    _filed(IDENTITY, ONE)
+    assert fleet_keys.keep(opened, IDENTITY) == fleet_keys.keep(opened, IDENTITY) == ""
     _forgotten()
     # Another key under the identity here: the fleet's is not replaced by it, nor it by the fleet's.
     _filed(IDENTITY, TWO)
-    assert fleet_keys.keep(opened, IDENTITY) == ""
-    fleet_keys.taken(opened, [IDENTITY, OTHER])
-    assert sealed.host_keys(opened.home, opened.vault_key) == {IDENTITY: (ONE.text, RSA.text)}
+    assert "the vault holds another key for it" in fleet_keys.keep(opened, IDENTITY)
+    assert fleet_keys.taken(opened, [IDENTITY, OTHER]) == ""
+    assert sealed.host_keys(opened.home, opened.vault_key) == {IDENTITY: (ONE.text,)}
     assert hostkeys.kept(runner.KNOWN_HOSTS, IDENTITY) == (TWO,)
     _forgotten()
-    fleet_keys.taken(opened, [IDENTITY, OTHER])
-    assert hostkeys.kept(runner.KNOWN_HOSTS, IDENTITY) == (ONE, RSA)
+    assert fleet_keys.taken(opened, [IDENTITY, OTHER]) == ""
+    assert hostkeys.kept(runner.KNOWN_HOSTS, IDENTITY) == (ONE,)
     assert hostkeys.kept(runner.KNOWN_HOSTS, OTHER) == ()
 
 
-def test_a_vault_that_does_not_open_is_said_and_no_key_taken_as_if_the_fleet_had_none(opened) -> None:
+def test_a_vault_or_a_known_hosts_file_that_cannot_be_read_is_said_and_ends_nothing(opened) -> None:
     _filed(IDENTITY, ONE)
     shut = SimpleNamespace(home=opened.home, vault_key=Secret(str(x25519.Identity.generate())))
     assert "does not open with this key" in fleet_keys.keep(shut, IDENTITY)
-    with pytest.raises(fleet.Refused, match="does not open with this key"):
-        fleet_keys.taken(shut, [OTHER])
+    assert "were not taken from its vault" in (said := fleet_keys.taken(shut, [OTHER]))
+    assert "does not open with this key" in said
     # A host opened without the vault's key keeps and takes none, and says nothing of it.
     none = SimpleNamespace(home=opened.home, vault_key=None)
     assert fleet_keys.keep(none, IDENTITY) == ""
-    fleet_keys.taken(none, [OTHER])
+    assert fleet_keys.taken(none, [OTHER]) == ""
     assert sealed.host_keys(opened.home, opened.vault_key) == {}
+    runner.KNOWN_HOSTS.expanduser().chmod(0)
+    for said in (fleet_keys.taken(opened, [IDENTITY]), fleet_keys.keep(opened, IDENTITY)):
+        assert "Permission denied" in said
+    with pytest.raises(layer1.Refused, match="cannot be read"):
+        layer1.key_filed(runner.KNOWN_HOSTS, IDENTITY, "delta", "")
+
+
+def test_a_key_the_vault_does_not_take_is_said_and_fails_nothing(monkeypatch) -> None:
+    monkeypatch.setattr(create.hostkeys, "taken", lambda *_: None)
+    monkeypatch.setattr(create.hostkeys, "file", lambda *_: None)
+    monkeypatch.setattr(create.Making, "_keyed", _nothing)
+    monkeypatch.setattr(create.fleet_keys, "keep", lambda *_: "a made-up reason")
+    said: list[str] = []
+    monkeypatch.setattr(create.report, "say", lambda _ctx, _key, _part, text, _then: said.append(text))
+    asyncio.run(_first_use(_FirstUse([runner.Done(0, (), "")]))._key("192.0.2.38"))
+    assert len(said) == 1 and said[0].endswith("takes it: a made-up reason."), said
 
 
 def test_a_host_s_repr_holds_nothing_of_the_vault_s_key(made) -> None:
