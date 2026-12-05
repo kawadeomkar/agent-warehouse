@@ -126,7 +126,8 @@ class GitHub:
                 return self._left(target, UNASKED)
             choices = (ask.Choice(YES, "yes"), ask.Choice(NO, "no"))
             question = QUESTION.format(name=target.name)
-            if await ask.ask(target.run, question, YES if how == ENTER else NO, choices, machine=target.key) != YES:
+            enter = YES if how == ENTER else NO
+            if await ask.ask(target.run, question, NO, choices, machine=target.key, enter=enter) != YES:
                 return self._left(target, ANSWERED_NO)
         given = self.show is not None or device.at_terminal(target.ctx.job)
         if not given and target.ctx.settings.get("login_desktop") is not True:

@@ -182,12 +182,12 @@ def test_no_verb_option_or_word_of_the_table_lacks_a_round_trip_case() -> None:
 
 
 def test_the_words_before_the_verb_come_back_from_the_line() -> None:
-    for before in [{"attended": "1"}, {"detached_run": True}]:
+    for before in [{"attended": "1"}, {"detached_run": True}, {"emit": True}]:
         printed = _argv("deploy", {"names": ["alpha"]}, before=before)
         assert parse.read(printed[1:]) == parse.Reading("deploy", before, {"names": ["alpha"]})
     everything = {option.field: SAMPLES.get(option.pattern or "", True) for option in BEFORE}
     printed = _argv("status", {}, before=everything)
-    assert printed == ["aw", "--attended", "1", "--detached-run", "status"]
+    assert printed == ["aw", "--attended", "1", "--detached-run", "--emit", "status"]
     assert parse.read(printed[1:]).before == everything
 
 

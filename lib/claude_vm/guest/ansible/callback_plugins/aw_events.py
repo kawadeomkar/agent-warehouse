@@ -55,6 +55,7 @@ DOCUMENTATION = """
 import functools
 import json
 import os
+import re
 import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Concatenate, override
@@ -82,6 +83,7 @@ WARNINGS_MOST = 20
 CHAIN_MOST = 10
 MASK = "$REDACTED$"
 MASKING = "mask_secrets"
+ESCAPE = re.compile(r"(?:\\x[0-9a-f]{2})+|\\(?:[\\'nrt]|u[0-9a-f]{4}|U00(?:0[0-9a-f]|10)[0-9a-f]{4})")
 OWN = ("event", "hook", "error", "hosts")
 _UNMASKED: list[str] = []
 
@@ -93,11 +95,35 @@ def _whole(fd: int, data: memoryview) -> None:
         data = data[os.write(fd, data) :]
 
 
+def _character(found: re.Match[str]) -> str:
+    """What an escape of repr's stands for: a string's characters, or a run of the bytes of UTF-8."""
+    read = found[0].encode().decode("unicode_escape")
+    try:
+        return read.encode("latin-1").decode()
+    except UnicodeError:
+        return read
+
+
+def _quotes(line: str) -> bool:
+    """Whether line holds a registered secret in the form repr gives it, which mask_secrets() does not know: one found
+    once its escapes are read that masking line as it is leaves, whole or in part."""
+    read = ESCAPE.sub(_character, line)
+    return read != line and mask_secrets(read) not in (read, ESCAPE.sub(_character, mask_secrets(line)))
+
+
 def masked(text: str) -> str:
-    """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK; MASK alone
+    """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK, and a line
+    that quotes one in repr's form MASK whole, or the text where a secret of several lines is in it too; MASK alone
     where the masking fails, the error's type kept in _UNMASKED for the callback to say."""
     try:
-        return mask_secrets(text, mask_placeholder=MASK)
+        said = mask_secrets(text, mask_placeholder=MASK)
+        quoting = [_quotes(line) for line in text.split("\n")]
+        if not any(quoting):
+            return said
+        lines = said.split("\n")
+        if len(lines) != len(quoting):
+            return MASK
+        return "\n".join(MASK if quotes else line for quotes, line in zip(quoting, lines, strict=True))
     except Exception as error:
         _UNMASKED.append(type(error).__name__)
         return MASK

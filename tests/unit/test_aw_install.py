@@ -1306,21 +1306,21 @@ def _fleet_record(vault: int) -> None:
 
 
 def _raised_kept(world: World, *, jobs: bool = False) -> None:
-    """v1.2.0 published, whose fleet/record.py reads the vault up to format 2, where v1.0.0's and v1.1.0's read 1; with
+    """v1.2.0 published, whose fleet/record.py reads the vault up to format 3, where v1.0.0's and v1.1.0's read 2; with
     jobs, it writes its jobs in format 2 as well."""
     found = world.work / "lib" / "claude_vm" / "fleet" / "record.py"
     text = found.read_text()
-    assert text.count('MappingProxyType({"vault": 1,') == 1 and text.count('"jobs": 1})') == 1
-    text = text.replace('MappingProxyType({"vault": 1,', 'MappingProxyType({"vault": 2,')
+    assert text.count('MappingProxyType({"vault": 2,') == 1 and text.count('"jobs": 1})') == 1
+    text = text.replace('MappingProxyType({"vault": 2,', 'MappingProxyType({"vault": 3,')
     found.write_text(text.replace('"jobs": 1})', '"jobs": 2})') if jobs else text)
     _release(world, "v1.2.0", world.owner, world.owner)
 
 
 def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_format_it_does_not_read(world) -> None:
     """--rollback after a first install alone is refused. Then v1.2.0, whose record.py reads more than v1.0.0's: a
-    rollback to v1.0.0 with its files changed is refused as any kept release is; with the vault in format 2, which
+    rollback to v1.0.0 with its files changed is refused as any kept release is; with the vault in format 3, which
     only v1.2.0 reads, it is refused, and so are --version back and a rollback with current gone, each by asking v1.0.0;
-    in format 1 it switches as kept, with no network, no sync and no step 6, and names the line back."""
+    in format 2 it switches as kept, with no network, no sync and no step 6, and names the line back."""
     _installed_first(world)
     releases, kept = world.data / "releases", world.data / "releases" / "v1.0.0"
     alone = _installed(world, "install", "--rollback")
@@ -1339,9 +1339,9 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert f"{kept} is kept as it is, and nothing is switched." in changed.stdout.splitlines(), changed.stdout
     assert _current(world) == "releases/v1.2.0"
     (kept / "NEWS").write_text("v1.0.0\n")
-    _fleet_record(2)
+    _fleet_record(3)
     raised = (
-        "error: this fleet keeps its vault in format 2, where v1.0.0 reads 1 at most: going back to v1.0.0 is refused,"
+        "error: this fleet keeps its vault in format 3, where v1.0.0 reads 2 at most: going back to v1.0.0 is refused,"
         " and v1.2.0 stays installed"
     )
     for words in (("--rollback",), ("--version", "1.0.0")):
@@ -1361,7 +1361,7 @@ def test_rollback_goes_back_to_the_release_kept_checked_and_never_across_a_forma
     assert gone.stderr.splitlines()[-1] == raised, gone.stderr
     assert not (world.data / "current").is_symlink()
     (world.data / "current.aside").rename(world.data / "current")
-    _fleet_record(1)
+    _fleet_record(2)
     world.source.rename(world.top / "gone.git")
     back = _installed(world, "install", "--rollback")
     assert back.returncode == EXITS["done"], back.stderr

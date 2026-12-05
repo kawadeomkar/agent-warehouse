@@ -391,7 +391,9 @@ vouches for them; and, where the secret was given, reads the pool with it throug
 a token Proxmox takes for a pool whose comment carries a mark with `controller=none` is the authority: `fleet.json`
 takes the mark's fleet ID. A mark that names a control VM, another fleet than `fleet.json`'s, none or none that reads,
 and a pool or a token Proxmox refuses, are refusals with nothing written; with no secret given the fleet keeps its ID,
-or a new one gets one. Then each file through its one writer, none of whose locks is held around another's, each only
+and a new one gets none yet, so no vault and no default pool either: an ID made then would shut a later run out of
+taking over the fleet the pool's mark names. Then each file through its one writer, none of whose locks is held around
+another's, each only
 where nothing is set: the key (`vaultkey.make_key` at `vault_key_file`'s place), `fleet.json`, the vault
 (`sealed.create`, then the secret as the host's `token`), `host.yml` and its anchor (`hosts.write`), with `made`
 recording by ID what the administrator made by hand where the secret was given, or what the offer made (below), the
@@ -415,11 +417,10 @@ second asking says); E3's question whether to trust a certificate nothing on the
 safe answer is no; the token's secret, hidden, where the vault holds none and none is given; the node, the storage and
 the bridge, each a menu of what the host lists to the token, read with it, today's rows above it saying what the token
 lacks on each (`init.init_candidates`, against the privileges `pve/privileges.py`'s `needed` gives each kind), a yes or
-no where only one can be used, yes marked first, so that Enter at the menu writes the name the host reported and no or
-Esc leaves it (typed, where no menu can be drawn, Enter there leaves it, as its prompt says, since `ask` gives a typed
-Enter and Esc the one default); the SSH key, asked only where `vm_ssh_public_keys` is unset and `~/.ssh/id_ed25519.pub`,
-which its default reads at every run, gives none, as a menu of the other public keys in `~/.ssh` (each a regular file of
-its own, never read through a link or waited on as a pipe); whose repositories are cloned; the VPN, a menu, `none`
+no where only one can be used, yes marked first, so that Enter writes the name the host reported and no or Esc leaves
+it, and a menu of several, which Enter leaves; the SSH key, asked only where `vm_ssh_public_keys` is unset and
+`~/.ssh/id_ed25519.pub`, which its default reads at every run, gives none, as a menu of the other public keys in
+`~/.ssh`, which Enter leaves (each a regular file of its own, never read through a link or waited on as a pipe); whose repositories are cloned; the VPN, a menu, `none`
 first, then `tailscale`, written as `vpn`; and Tailscale's auth key, hidden, only once `tailscale` is chosen, given or
 set, where the vault holds none and `tailscale_auth_method` is not `web`, sealed in the vault and never taken from the
 command line. A typed answer is held to its kind, asked once more saying the rule where it does not fit, and left where
@@ -453,8 +454,9 @@ that line had its add refused, and nothing is deleted. What it made of the engin
 the token, the three roles and their grants for the engine's user or token, is recorded in `host.yml`'s `made` with
 this engine its maker, read from the commands the script said it ran (its `+` lines). No, Esc, Enter, root SSH that
 does not answer, a script that refuses, nothing missing, and a token there whose secret is held nowhere here, in a
-pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then asked. With nobody there
-no offer is made.
+pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then asked. Where root SSH does not
+answer a fleet with no ID yet, and at a no after a take-over was chosen, what is said is to run `init` again, never
+`--print-commands`, whose new ID would shut the take-over. With nobody there no offer is made.
 
 **The pool's mark on the offer** (card E8). Before the dry run the pool is read as root reads it (`pvesh get /pools
 --poolid`, `pve/script.py`'s `pool_read`); it decides only what is asked, and the script decides again. A pool whose
@@ -465,13 +467,18 @@ token's secret is held or given and the comment carries a mark with no control V
 its token there, `init` asks which of two things is meant and does neither unasked: taking the fleet over (where
 `fleet.json` names no fleet or the mark's) runs the script with the mark's ID and `--regenerate`, every other copy of the
 token's secret then failing, and `fleet.json` keeps the mark's ID; using another pool (where `settings.yml` names none)
-asks its name and, where no token was named, the token's full ID, and makes a fleet of this computer's own there. Where
+asks its name and, where no token was named, the token's full ID, never the other fleet's (Enter takes one named after
+this fleet's ID), and makes a fleet of this computer's own there. Enter or Esc does neither (16.8), and neither, or
+no pool named, ends `init` with nothing written and nothing more asked, so that the next run asks the same. So does a
+token or a pool that can never be this fleet's (another fleet's, or one with a control VM): no secret of it is asked for
+or sent, and the way on names `host.yml`'s `token_id` where that file names the token. Where `fleet.json` names a fleet
+of which nothing is sealed here, the words say that deleting it opens the take-over, and what that forgets. Where
 the mark's ID is `fleet.json`'s, a run of this computer's cut before the secret was kept or another computer of the
 fleet's, the first is asked as making the fleet's own token's secret again, never as a take-over. A token whose secret
 the run said it makes again (`token modify`) is never deleted where the vault cannot be written: the run did not
 make it, and deleting it would leave the fleet with none; the next `init` asks again. One a take-over adds, the token
-gone, is the run's own, and deleted as any token the run made (review 76). Enter or Esc does neither; a mark naming a control VM is the script's
-refusal, nothing asked. `aw init --print-commands` prints the same script on standard output, and on standard error how to
+gone, is the run's own, and deleted as any token the run made (review 76).
+`aw init --print-commands` prints the same script on standard output, and on standard error how to
 run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Its one write
 (card E8): with no `fleet.json`, the fleet's ID it renders is written there and said, so that a second print and the
 offer render the same ID, and a by-hand run again after a partial one is never refused as another fleet's.
@@ -571,7 +578,9 @@ members with one UUID, both; and a template.
   below, never refused, and its description, Proxmox's placeholder (`qmclone temporary file`) for a moment, never read
   as a record. And it asks each other host whether the name is a VM of its pool, refusing one found there with today's
   sentence, which names the line that deploys it on that host, and saying and passing a host that does not answer, or
-  whose files say no client that can be made.
+  whose files say no client that can be made. Where it asks the machines' addresses, it ends by filing here the
+  fleet's host keys of those this computer has none for (`fleet_keys.taken`,
+  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)).
 - Whether a VM runs is read from its own endpoint, never a listing's status, the cluster's or a pool's, which lags a
   run's own change; where that read is refused or fails, it reads as not running, said (`Target.state_unread`, which
   `login`, `code` and configure say in place of "stopped", failing that VM, and `Target.runs_unread` gives with why a
@@ -779,9 +788,15 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   up, and for `GRACE` (60 s) from the first refusal of every key offered it
   ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)); the key is read back (`hostkeys.taken`) and filed under the identity (`hostkeys.file`, which refuses a second
   one), the record then made `keyed`, and only then is the machine's master made sure of (`Route.ensure`). A `keyed`
-  VM with no key filed is never taken at first use again: whatever answers at its address would be trusted, so the step
-  fails with `layer1.REKEY`, which says how to file its key knowingly from the VM's own console (and so does a
-  configure's `key_filed`); it never says a key was taken where it took none.
+  VM with no key filed, here or in the fleet's vault, is never taken at first use again: whatever answers at its address
+  would be trusted, so the step
+  fails with `layer1.REKEY`, which names the fleet's vault, the provision line that puts its key there from the
+  computer that made it, and the VM's console where nothing holds the key any more (and so does a configure's
+  `key_filed`); it never says a key was taken where it took none. A machine that takes no
+  shared connection, its key taken by no first use of this run, is logged in to once (`Route.take`), which checks it.
+  Last,
+  the key is kept in the fleet's vault where that holds none of the machine's (`fleet_keys.keep`,
+  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)).
 
 A step that fails fails its VM alone, said; the run then exits 2 (`EXITS`' `failed`). A step a stop ended ends its VM
 stopped (`cancelled` in the job's record, the stage it reached kept), never failed, and so does a wait of the run's own
@@ -868,7 +883,9 @@ with three parts replaced, so every refusal of a configure is the configure's ow
 (`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
 is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
 steps; a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
-counts none. It files no VM's host key: the host's own, over the hop's login and the template's root SSH, is taken at first use
+counts none. It takes no VM's host key at first use, and files the fleet's own copy of one, from its vault, where this
+computer has none (`fleet_keys.taken`): the host's own, over the hop's login and the template's root SSH, is taken at
+first use
 into the person's `known_hosts`, as a real run takes it (`ssh/runner.py`). A VM whose key was never filed is said as one whose provision is not finished,
 or refused as a configure refuses it. `tests/unit/test_aw_dry_run.py` holds it: a new name said and no link run, a
 refusal of the whole run, each refusal of one VM, layer 2's differences on a stand-in with no Claude login, and, against
@@ -908,9 +925,9 @@ line that answers it, exit 1. In the run, the live view made first:
   after the question (`routes.settle`; one that cannot be used keeps every VM, said, and starts none). A stopped VM is
   started for it (`start`, followed, its address waited for) and owned again through `_again`, as after a stop; whether
   it runs is read from its own endpoint, never the listing, which lags. Reached: `true` over the route, a VM this run
-  started waited for up to `SSHD` (180 s), but never a host key the product's known-hosts file does not hold, said in
-  this engine's sentence rather than ssh's banner; through the hop those words may be the hop's own key, so there the
-  forward's verdict decides, as below. Its sudo is asked in a step of its own (`true` as root); where it works Remote
+  started waited for up to `SSHD` (180 s), but not past a login that no wait changes: a host key the product's
+  known-hosts file does not hold, said in this engine's sentence rather than ssh's banner, a key refused or not signed
+  with. Its sudo is asked in a step of its own (`true` as root); where it works Remote
   Control's path unit, then its service, are stopped where active (`systemctl` as root); a sudo or a pause that fails
   fails nothing. **Every root command of destroy's** - the sudo step, the pause, the release's and the resume - goes
   through `remote.run_as_root` (section 16.10) with one `remote.Password` for the VM in the run, made from the vault's
@@ -942,16 +959,17 @@ line that answers it, exit 1. In the run, the live view made first:
   memory, the folder and `claude --resume`; or none. A save that fails keeps the VM, neither released nor deleted, with
   `aw destroy <name>` and `destroy_save_sessions: false` as the ways on; so is one whose connection this computer cannot
   make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control directory, an ssh
-  that would not go through the hop), said with that refusal. A VM that does not answer is deleted, said unsaved, with
-  what `route.py`'s `vm_gone_said` adds; but through the host it is kept while the road is what fails (`route.py`'s
-  `vm_kept_said`, a refused forward in this engine's words): a forward of its own (`Route.verdict`) `prohibited`,
-  `failed` or `stalled`, or `answered` and then the hop's connection, told `-O stop` and made again once a run
-  (`Route.made_again`), not made, or the reach again unanswered (`hop_unanswered`). A VM this run started and that is
-  not deleted is stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the shield
-  refuses. A Ctrl-C ends at once the save's tries of `true`, its sudo, its pause and its export, each raced against the
-  run's stopping and its ssh ended by the runner, then Remote Control is started again where it was paused and the VM
-  runs, for 10 s at most; a body the run cancels, at its grace's end or at a signal, sends that stop, then that resume,
-  within the `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced: each is held to its own limit.
+  that would not go through the hop), said with that refusal.
+  **A running VM is deleted unsaved only where this run tried its `sshd` and nothing answered**, or where its guest
+  agent was silent, asked for an address to try (the owner's word): the table after this list has a row for each state.
+  A VM kept before it was reached names every setting that is on and needs the reach, `destroy_release: false` and
+  `destroy_save_sessions: false`: with both off it is deleted as it is. A VM this run started and that is not deleted is
+  stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the shield refuses. A Ctrl-C
+  ends at once the save's tries of `true`, its sudo, its pause and its export, each raced against the run's stopping and
+  its ssh ended by the runner, then Remote Control is started again where it was paused and the VM runs, for 10 s at
+  most; a body the run cancels, at its grace's end or at a signal, sends that stop, then that resume, within the
+  `SETTLE` seconds it is given. The hop's forward and its connection made again are not raced: each is held to its own
+  limit.
 - **Its release**, with `destroy_release` on (it is by default), `engine/release.py`'s three steps after the save, in a
   stage `release` of its own (with the save off, it holds the start, the reach, the sudo and the pause the save would
   have: one route, one reach, one sudo step and one `Password` serve both). A release never stops the deletion: each step is caught
@@ -971,12 +989,11 @@ line that answers it, exit 1. In the run, the live view made first:
   token), and only where its name is the VM's machine name (`tailscale_hostname`) or Tailscale's `-<n>` of it that no
   other VM joins as (`vpn/tailscale.py`'s `tailscale_sibling_labels` of the pool's other names and those the aliases
   record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
-  deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM with no
-  address, unreached or whose sudo step fails (its sudo asking for a password with none held, or not taking it) is
-  saved where the save is on, then deleted unreleased, said with what stays; so is one deleted with `destroy_release:
-  false`. A Ctrl-C ends a release step as it ends the save's, and
-  Remote Control is started again as above; each step's work is made only when the step runs, so a Ctrl-C leaves none
-  unawaited.
+  deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM deleted unreached
+  is deleted unreleased, said with what stays; one whose sudo step fails (its sudo asking for a password with none held,
+  or not taking it) is saved where the save is on, then deleted so; and so is one deleted with `destroy_release: false`.
+  A Ctrl-C ends a release step as it ends the save's, and Remote Control is started again as above; each step's work is
+  made only when the step runs, so a Ctrl-C leaves none unawaited.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -1007,14 +1024,37 @@ given; a name two VMs carry; a member the token may not read; one VM of two fail
 file lock refused sent once more, and one that failed otherwise never; the question at a terminal, yes and no, and the
 names typed; a Ctrl-C during the deletion; a VM owned again after a stop that changed it, held to the VM confirmed; and,
 without the fake, the names' validator, the question's words and what takes it, and the override's rule.
+What `aw destroy` does with a running VM it is to save or release, the first row that fits:
+
+| The running VM | What `aw destroy` does |
+| --- | --- |
+| Another VM reports its address too | Kept |
+| No address: its guest agent is silent for `ASKED` seconds | Deleted unsaved |
+| No address: its guest agent answers, so the VM is up, and gives no address | Kept |
+| No address: the agent's call failed for any other reason, the agent is off in its configuration, or it has no network card | Kept |
+| Its address, but no connection this computer can make to it (`Route.targets` refused) | Kept, said with the refusal |
+| Its login worked | Saved and released, then deleted |
+| An `sshd` answered one of its logins (`Master.spoke`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) | Kept, whatever the login's words |
+| None did, reached directly: refused, timed out, no route to it, or no answer (`_NOTHING`) | Deleted unsaved |
+| None did, reached directly: any other words, as ssh's own failure on this computer | Kept |
+| None did, through the host: a forward of its own (`Route.verdict`) says `refused` or `silent` | Deleted unsaved |
+| None did, through the host: it says `prohibited`, `failed` or `stalled`, or `answered` once the hop was made again (`Route.made_again`) | Kept |
+| None did, through a jump of the person's own (`Route.jumped`), which says `open failed: connect failed: ...` and whose own connection held | Deleted unsaved |
+| None did, through such a jump, which says anything else | Kept |
+
+A VM this run started is waited for first (`SSHD`), and its address asked for once more after that wait. A master's open
+hides a jump's words, so one login alone hears them (`Connections.take`), once the wait has ended. What is deleted
+unsaved is said with what `route.py`'s `vm_gone_said` adds.
+
 `tests/unit/test_aw_destroy_save.py` holds the save on F30's stand-in machines planted on the fake's VMs: two sessions
 saved as they were and the VM deleted, Remote Control paused as root; a save that fails, and a VM that stops answering
 part way, kept with Remote Control resumed; one whose connection the route refuses, kept; a route that cannot be used,
 every VM kept and none started; a stopped VM started for it and stopped again, the listing's lag on, and at a Ctrl-C
 during its start or its sshd's wait, under a shield that refuses as the run's does, at a Ctrl-C a reach or an export of
 60 s would outlast the grace by, and where the run ends its body at once; a VM unreached under `direct` deleted unsaved,
-and under `host` deleted or kept by the hop's forward; the road's table, a changed host key never waited for, and
-through the hop decided by the forward, and the folder and size refused before anything is sent.
+and under `host` deleted or kept by the hop's forward; a login the agent never signs, kept, then deleted with both
+settings off; the table of every end of the reach, and of every end of the asking for an address; a VM whose address
+another's agent reports, kept; and the folder and size refused before anything is sent.
 `tests/unit/test_aw_release.py` holds the release on those stand-ins and the fake Tailscale API over TLS: a VM signed in
 to all three released and deleted, the credential never in a command line; each release failing alone, the deletion
 going on; each step's read lost, timed out or exiting 1, said could not be read and left; a device named as another
@@ -1068,7 +1108,8 @@ of that machine's work:
   said and left, never waited on, unless the plan starts it (`start`, which only the whole chain gives: `deploy`
   refuses `--start` beside `--only configure`), through its Owned, its address then waited for.
 - **Reached.** Its identity's key filed in the product's known-hosts file is held first (`layer1.key_filed`): with none,
-  the VM fails before any connection, with the line that files it. Its `Target` is the route's (`Route.targets`, one VM
+  the VM fails before any connection, naming the fleet's vault and the line that puts the key there. Its `Target` is the
+  route's (`Route.targets`, one VM
   a call, so that one refused fails it alone), the hop's master and its own made sure of (`Route.ready`, `Route.ensure`)
   and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most.
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
@@ -1139,11 +1180,13 @@ start), so a provision that changes nothing writes nothing, while a configure, w
 leaves the line for the next run. A line of this computer's own is replaced, since the kernel's locks keep this
 computer's runs apart. Another computer's is met by the setting `machine_claims`: `inform`, the default, goes on, says
 so, and leaves that line in place, so that `status` on any computer shows the other run (`a run from <computer> since
-<time>`); `refuse` stands back, the VM failed with nothing sent and the line that takes it over, which is the run's own
-line, every option it was given (`--start`, `--repos`, the size, `--tags`, `--remove-key`) with `--take-over` added
-(`again`), but `--set`, whose values the printer never prints, so the refusal names each setting it leaves out, by name
-alone, for the line to be given again (`given`), but `machine_claims`, which `--take-over` goes on past under either
-rule; and `--take-over` on that one command puts this run's line in its place, said, which is how a line a computer left
+<time>`, `another computer named <computer>` where the two have one name), and a configure writes its own once that one
+is gone, looked for every `AGAIN` seconds; `refuse` stands back, the VM failed with nothing sent and the line that takes
+it over, which is the run's own line, every option it was given (`--start`, `--repos`, the size, `--tags`,
+`--remove-key`) with `--take-over` added (`again`), but `--set`, whose values the printer never prints, so the refusal
+names each setting it leaves out, by name alone, for the line to be given again (`given`), but `machine_claims`, which
+`--take-over` goes on past under either rule; and `--take-over` on that one command puts this run's line in its place,
+said, which is how a line a computer left
 behind is cleared. Under refuse the check and the write are one write under the digest, so of two computers that begin
 at once the second reads the first's line and stands back; under inform it leaves the first's line in place. `give_back`
 clears only a line that still names this run's job, so a run whose line another computer took over leaves that
@@ -1172,10 +1215,11 @@ VM with no address (stopped, booting, without its agent) keeps the alias it had,
 (`playbooks/tasks/ssh_config.yml`), between `# BEGIN agent-warehouse: <name>` and its `# END`: `# origin: <host>`,
 `Host`, `HostName` (the address, or `<name>.<claude_ssh_host_domain>`, a domain never used through the hop), `User`,
 `ProxyJump` where it goes through the host, `HostKeyAlias` (the VM's identity), `UserKnownHostsFile` (the product's
-known-hosts file), `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking` (accept-new, or a stricter one the
-options give), `IdentityFile`, `ForwardAgent`, then `claude_ssh_options`. So a VM's key is looked up under its
-identity, never an address, in the product's file alone, which the alias never writes but through the person's own ssh
-taking a key at first use under that identity; a deleted VM's key stays there. Refused before anything is written: a
+known-hosts file), `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking yes` (for a VM with no
+identity, accept-new or a stricter one the options give), `IdentityFile`, `ForwardAgent`, then `claude_ssh_options`. So
+a VM's key is looked up under its
+identity, never an address, in the product's file alone, which the alias never writes; a deleted VM's key stays there.
+Refused before anything is written: a
 name, an account, an address, an identity (`checks.HOST_KEY_ALIAS_RE`) or a jump that is not one plain word; an option
 the block writes itself, or a `StrictHostKeyChecking` looser than accept-new; a name a `Host` line of the person's own
 config names; and, named, a name `ssh` would take for another host (`checks.ssh_alias_refusals`: an address, a name

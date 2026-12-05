@@ -7,7 +7,7 @@ settings it leaves out; and `said` the sentence for another computer's line met.
 from __future__ import annotations
 
 import dataclasses
-import socket
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -44,7 +44,7 @@ __all__ = [
 
 RULES = ("inform", "refuse")
 INFORM, REFUSE = RULES
-UNNAMED = "unnamed"
+AGAIN = 10.0
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 REFUSED = (
@@ -61,6 +61,7 @@ GOES_ON = (
     " it"
 )
 PASSED = "{name}: {met} is recorded on it, and --take-over goes on past it"
+CONTESTED = "{name}: {why}. {line} runs it again."
 GIVEN_AGAIN = "; give it its --set values again: {settings}"
 SET_AGAIN = " That line leaves out this run's --set values: give them again ({settings})."
 UNASKED = ("names", "name", "host", "set")
@@ -85,16 +86,16 @@ def this(job: Job) -> Claim:
         own = computer.own(Path(job.folder).parent.parent)
     except (OSError, ValueError) as error:
         raise Refused(f"this computer's ID could not be kept, so no VM is given this run's line: {error}") from None
-    name = socket.gethostname()
-    named = name if block.COMPUTER.fullmatch(name) else UNNAMED
-    return Claim(job.id, named, own, pid, time.strftime(STAMP, time.gmtime(started)))
+    return Claim(job.id, block.here(), own, pid, time.strftime(STAMP, time.gmtime(started)))
 
 
 def _theirs(held: Claim | None, mine: Claim) -> Claim | None:
     return held if held is not None and held.job != mine.job and held.computer_id != mine.computer_id else None
 
 
-def take(client: Proxmox, vm: Owned, mine: Claim, rule: str, take_over: bool) -> Claim | None:
+def take(
+    client: Proxmox, vm: Owned, mine: Claim, rule: str, take_over: bool, stop: threading.Event | None = None
+) -> Claim | None:
     """mine written as vm's job line under the digest of the read, where the line read is none, this computer's or
     another's that take_over clears; another's left in place under inform. The other computer's line met, else None.
     Claimed under refuse without take_over, nothing sent; record.write's errors as it raises them."""
@@ -116,7 +117,7 @@ def take(client: Proxmox, vm: Owned, mine: Claim, rule: str, take_over: bool) ->
         line = mine.line()
         return None if now.job == line else dataclasses.replace(now, job=line)
 
-    record.write(client, vm, change)
+    record.write(client, vm, change, stop)
     return met[0]
 
 

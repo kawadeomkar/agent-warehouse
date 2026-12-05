@@ -297,13 +297,15 @@ outlives its starter however that ends, SIGKILL included: unmarked, in a session
 it, hangs it up or reaches it with a Ctrl-C, its standard input `end`, the read end of a pipe whose write end its starter
 alone holds, which the kernel closes when the starter is gone, its standard output and error `/dev/null`, the signals at
 their defaults and nothing else open, a lock's descriptor refused; in no registry. `aw vault`'s is the one ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
-**A read** that no run starts, `aw install --newer`'s (`cli/newer.py`, 16.3), is `start_read(argv, env, cwd)`'s:
-unmarked, in a session of its own, so that no terminal stops it, hangs it up or reaches it with a Ctrl-C, and a question
-it asks there fails at once in its own words, its standard input `/dev/null`, its standard output and error each a pipe
-of its own, the signals at their defaults and nothing else open, a lock's descriptor refused; in no registry. Its caller
-waits for it within a limit and ends its tree with `proc.end` where it does not end in time or the caller is stopped,
-holding the Ctrl-C and the signals it takes as one blocked while it starts, so that none comes between the start and the
-`try` that ends it.
+**A read** that no run starts, `aw install --newer`'s (`cli/newer.py`, 16.3) or a host's of `aw status`
+(`cli/status.py`, 16.3), is `start_read(argv, env, cwd, given=None)`'s: unmarked, in a session of its own, so that no
+terminal stops it, hangs it up or reaches it with a Ctrl-C, and a question it asks there fails at once in its own words,
+its standard input `/dev/null` or `given`, a pipe's read end, its standard output and error each a pipe of its own, the
+signals at their defaults and nothing else open, a lock's descriptor refused; in no registry. Its caller waits for it
+within a limit and ends its tree with `proc.end` where it does not end in time or the caller is stopped, holding the
+Ctrl-C and the signals it takes as one blocked while it starts, so that none comes between the start and the `try` that
+ends it. `aw status` sets its reads no limit of its own: each request and each connection of a host's read has one, so
+the read ends by itself, and a person waiting on it, or the agents' server, ends the run sooner.
 
 **A child the terminal stopped.** `watched(job)` gives the job's children still running and, beside them, `route.py`'s
 `ssh` still running in a process group of its own (`route.leading`: the hop's and its `ssh -G`, which the new engine
@@ -1100,8 +1102,8 @@ stop reaching the model, what an event says and standard error's lines said whol
 after, a second view refused, a stream gone written no more, and nothing said after the end; and by a scan, that no
 module of `runs/` names an escape sequence or `/dev/tty`.
 
-**A question: `ask.py`.** `await ask(context, question, default, choices, hidden, machine=...)` asks the person at the
-run's terminal, from a verb's body on the run's loop. Every question has a default, the safe answer it takes where it is
+**A question: `ask.py`.** `await ask(context, question, default, choices, hidden, machine=..., enter=...)` asks the
+person at the run's terminal, from a verb's body on the run's loop. Every question has a default, the safe answer it takes where it is
 not answered, and one without cannot be built (`Question` refuses it, with whatever else is malformed: no words, a
 hidden question with choices, a default that is none of the choices, a hidden answer's default that is no `Secret`). It
 gives back the default itself where nothing was answered (Enter, the end of the input, Esc at the menu, no terminal),
@@ -1123,11 +1125,17 @@ without `NOFLSH`: with nothing typed on the screen to keep, each signal key thro
 either question's line is ended wherever the person's Enter did not end it on the
 screen, however its read ends (a hidden answer, the end of the input, a Ctrl-C, a SIGTERM), so that what the view kept
 while it was up is said from a line of its own; a choice is `tui/choose.py`'s menu where the terminal can draw it
-(`choose.can_choose`), picked with the arrow keys through `choose.asked`, the menu's keys read as a read on the loop
-gives them (`choose.split` cuts them as `choose.ask` reads them one at a time), its keys raw, where Ctrl-C is a byte:
+(`choose.can_choose`), picked with the arrow keys through `choose.asked`. **A menu opens on the answer that changes
+nothing**, which Enter and Esc then both are: its default, or, where that is none of its choices, "leave it for later",
+which the menu adds. Only a question given `enter`, the choice Enter alone takes, opens elsewhere, and Esc is its
+default all the same: the only node, storage or bridge the host reports, `none` as the VPN, and GitHub's sign-in right
+after Claude's. A line under each menu's question says what Enter and Esc do, a choice's own words
+quoted; typed, Enter is what it is at the menu.
+The menu's keys are read as a read on the loop gives them (`choose.split` cuts them as `choose.ask` reads them one at a
+time), and raw, where Ctrl-C is a byte:
 the terminal's settings, its signal keys among them, are put back first and the run is then sent SIGINT, as for a
 Ctrl-C anywhere else; where the menu cannot be drawn, the choice is typed, a number, a value or its words, asked once
-more where it is none of them, and left at its default after a second. A choice's words and its note are one line of
+more where it is none of them, and taken as Enter after a second. A choice's words and its note are one line of
 plain text (`Choice`, through `text.one_line`), as the question's own words are: a node, a storage, a bridge or a
 machine's name comes from Proxmox or a machine and may hold an escape sequence or a newline, which the menu would
 otherwise write to the terminal as it is; the value is given back as it was given. The terminal's settings are put back

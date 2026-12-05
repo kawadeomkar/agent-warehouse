@@ -48,11 +48,11 @@ from test_aw_destroy import CSI
 from test_aw_login import OFF as LOGIN_OFF
 from test_aw_login import _native
 
-from claude_vm.engine import aliases, code, configure, create, deploy, fleet, golden, login, routes, template
+from claude_vm.engine import aliases, claims, code, configure, create, deploy, fleet, golden, login, routes, template
 from claude_vm.fleet import hosts, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
-from claude_vm.pve.client import ProxmoxError
+from claude_vm.pve.client import DigestMismatch, ProxmoxError
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, Line
@@ -404,6 +404,74 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     said = configuring._failed(ended)  # type: ignore[arg-type]
     assert "run aw deploy delta --only configure again." in said and "--remove-key" not in said, said
     assert said.endswith("give them again (vm_cores)."), said
+
+
+def test_a_write_refused_at_every_try_says_the_run_s_own_line_to_run_again() -> None:
+    """X50's fault 4: the refusal was Proxmox's alone, with no line."""
+    asked = {"names": ["delta"], "only": "provision", "set": ["vm_cores=4"]}
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None)
+    open_route = SimpleNamespace(stopped="")
+    making = create.Making(Run(), _host(), open_route, create.Plan(asked=asked), None, "delta", "delta")  # type: ignore[arg-type]
+    making.target = target  # type: ignore[assignment]
+    plan = configure.Plan(asked=asked)
+    configuring = configure.Configuring(Run(), _host(), None, plan, target, configure.Failures())  # type: ignore[arg-type]
+
+    async def refused(*_):
+        raise DigestMismatch(9001, "PUT its configuration", 3)
+
+    making._converge = configuring._configure = refused  # type: ignore[method-assign]
+    for work, failed in ((making._made, create.Failed), (configuring._run, configure.Failed)):
+        with pytest.raises(failed, match="changing the VM. aw deploy delta --only provision runs it again.*vm_cores"):
+            asyncio.run(work())
+
+
+def test_a_configure_beside_another_computer_s_line_writes_its_own_once_that_one_is_gone(monkeypatch) -> None:
+    """X50's fault 6: once the first run ended, nothing said the second still changed the VM. A run that ends before
+    then clears nothing; a look that fails is left to the next; a stopped run looks no more."""
+    theirs = claims.Claim("0123456789abcdef", "twin", "0a1b2c3d4e5f6071", 1, "2026-12-04T10:00:00Z")
+    monkeypatch.setattr(claims, "AGAIN", 0.01)
+    monkeypatch.setattr(configure.layer1, "key_filed", lambda *_, **__: None)
+    host = _host(machine_claims=claims.INFORM)
+    host.environ, host.tokens, host.password, host.client = {}, {}, None, None
+    record = SimpleNamespace(provisioned=True, stage="finished", keyed=True)
+    target = SimpleNamespace(name="delta", identity="id-delta", record=record, runs_unread="", running=True, owned=1)
+    to_the_end = ["take", "take", "take", "give back"]
+    for second, goes, stops, want in (
+        (theirs, True, False, to_the_end),
+        (theirs, False, False, ["take"]),
+        (ProxmoxError("no answer"), True, False, to_the_end),
+        (theirs, True, True, ["take"]),
+    ):
+        met, did, given = [theirs, second, None], [], []
+
+        def take(*words, met=met, did=did, given=given):
+            did.append("take")
+            given.append(words[5:])
+            found = met.pop(0)
+            if isinstance(found, Exception):
+                raise found
+            return found
+
+        monkeypatch.setattr(claims, "take", take)
+        monkeypatch.setattr(claims, "give_back", lambda *_, did=did: did.append("give back"))
+        run = Run()
+        run.stopping = threading.Event()  # type: ignore[attr-defined]
+        run.redact = lambda *_: None  # type: ignore[attr-defined]
+        configuring = configure.Configuring(run, host, None, configure.Plan(), target, configure.Failures())  # type: ignore[arg-type]
+        configuring.mine = dataclasses.replace(theirs, computer_id="f" * 16)
+
+        async def change(_, configuring=configuring, goes=goes, stops=stops, run=run):
+            if stops:
+                run.cancelled.set()
+            for _ in range(20 if stops else 500 * goes):
+                if configuring.claimed:
+                    break
+                await asyncio.sleep(0.01)
+
+        configuring._change = change  # type: ignore[method-assign]
+        asyncio.run(configuring._configure())
+        assert did == want, did
+        assert all(one == (run.stopping,) for one in given[1:]), given  # type: ignore[attr-defined]
 
 
 def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:

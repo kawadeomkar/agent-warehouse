@@ -46,6 +46,8 @@
   at), its master's open writes that file or is refused as a login, and a forward through it (-W) meets the host
   refusing to forward, ssh failing to use it, a machine that says nothing, a login that never ends, or the machine's
   sshd's first words.
+- `unsigned(machine)` makes every login to the machine, or to a hop with no shared connection live, one its sshd
+  answers and the person's agent never signs.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
   `target(machine)` is the machine as B3's runner reaches it, its key checked strictly in the file `filed` writes by
   default, marked as a route marks one (runner.Target.routed_as, with what it was decided from): straight at it, or
@@ -714,6 +716,9 @@ if control is not None:
         if held == "stale":
             said(f"Control socket connect({socket}): Connection refused\r", 255)
         said(f"Control socket connect({socket}): No such file or directory\r", 255)
+    if control == "check" and os.path.exists(os.path.join(machine["directory"], "unsigned")):
+        log(calls, "-O check")
+        said(f"Control socket connect({socket}): No such file or directory\r", 255)
     if control == "check":
         log(calls, "-O check")
         said(f"Master running (pid={os.getpid()})\r", 0)
@@ -790,6 +795,13 @@ if found == "new" and files:
 if account != machine["account"]:
     log(calls, "refused: another account")
     said(f"{account}@{address}: Permission denied (publickey).", 255)
+if os.path.exists(os.path.join(machine["directory"], "unsigned")) and (hop is None or master() != "live"):
+    log(calls, "unsigned")
+    if (first(options, "loglevel") or "").upper() == "DEBUG1":
+        sys.stderr.write("debug1: Remote protocol version 2.0, remote software version stand-in\n")
+        sys.stderr.write("debug1: Server accepts key: user@here ED25519 SHA256:stand-in agent\n")
+        sys.stderr.flush()
+    time.sleep(3600)
 if hop is not None and valued.get("W"):
     # A forward through the hop (-W): on its shared connection where one is live, else a login of its own, refused in
     # its mode; a ProxyCommand's (ControlMaster=auto) with none live becomes the master, as ssh's does.
@@ -1247,6 +1259,12 @@ def hop(
         made = dataclasses.replace(made, address=LOOPBACK)
     hop_modes(made, login=login, forward=forward)
     return made
+
+
+def unsigned(made: Machine) -> None:
+    """Every login to made from now on waits on an agent that never signs, as ssh's words at DEBUG1 show one; a hop's
+    live shared connection goes on."""
+    (made.directory / "unsigned").touch()
 
 
 def forward_held(made: Machine, address: str) -> None:

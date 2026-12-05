@@ -154,6 +154,8 @@ AGENT_READ = 10.0
 NOT_RUNNING = re.compile(r"VM ([0-9]+) is not running")
 # test: tests/unit/test_aw_pve_agent.py::test_proxmox_says_no_agent_only_for_a_configuration_with_no_agent_key
 NO_AGENT = re.compile(r"No QEMU guest agent configured")
+# test: tests/unit/test_aw_destroy_save.py::test_a_vm_with_no_address_goes_unsaved_only_where_its_agent_is_silent
+AGENT_SILENT = re.compile(r"QEMU guest agent is not running")
 # OpenSSL's verify codes for a certificate that does not name the address it was reached at:
 # X509_V_ERR_HOSTNAME_MISMATCH and X509_V_ERR_IP_ADDRESS_MISMATCH. What to change is the address, or what the host
 # keeps: never the certificate's roots.
@@ -257,11 +259,12 @@ class DigestMismatch(ProxmoxError):
     """Proxmox refused a write of a VM's configuration: another writer changed it after the read whose digest the write
     sent. Nothing was written; the writer reads it again, as edit_config does."""
 
-    def __init__(self, vmid: int, asked: str) -> None:
+    def __init__(self, vmid: int, asked: str, tries: int = 1) -> None:
         self.vmid = vmid
-        super().__init__(
-            f"Proxmox refused {asked}: VM {vmid}'s configuration changed since it was read, and nothing was written"
-        )
+        self.asked = asked
+        said = f"Proxmox refused {asked}: VM {vmid}'s configuration changed since it was read"
+        busy = f", at each of {tries} tries, and nothing was written: another run may be changing the VM"
+        super().__init__(f"{said}, and nothing was written" if tries == 1 else said + busy)
 
 
 class Changed(ProxmoxError):
@@ -1035,10 +1038,11 @@ class Proxmox:
     ) -> Mapping[str, Any]:
         """Read the configuration of vm, an Owned, apply edit to it - a function of the VmConfig read that returns
         write_config's changes, or nothing for none - and write them with the digest that read gave. Where another
-        writer changed it in between, read it again and apply edit again, EDITS times in all, then raise the last
-        DigestMismatch. Each read is held to vm's SMBIOS UUID first: Changed, with nothing sent and edit not applied,
-        where another VM holds its VMID now. stop, the run's Context.stopping where it is given, is asked after each
-        read: Unsent, nothing sent, once it is set. Returns the changes written, {} where edit asked for none."""
+        writer changed it in between, read it again and apply edit again, EDITS times in all, then raise
+        DigestMismatch, which says so. Each read is held to vm's SMBIOS UUID first: Changed, with nothing sent and edit
+        not applied, where another VM holds its VMID now. stop, the run's Context.stopping where it is given, is asked
+        after each read: Unsent, nothing sent, once it is set. Returns the changes written, {} where edit asked for
+        none."""
         node, vmid = _owned(vm)
         if not callable(edit):
             raise TypeError("edit is a function of the configuration read")
@@ -1056,7 +1060,7 @@ class Proxmox:
                 continue
             return dict(changes)
         assert stale is not None
-        raise stale
+        raise DigestMismatch(stale.vmid, stale.asked, EDITS)
 
     def resize(self, vm: Owned, disk: str, size: str, stop: threading.Event | None = None) -> Task:
         """PUT a disk of vm, an Owned, grown to size (40G), or by it (+8G): the Task. Its configuration is read first

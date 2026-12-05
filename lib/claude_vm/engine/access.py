@@ -75,6 +75,7 @@ from ..text import one_line
 __all__ = [
     "ACL_PATH",
     "ANSWERS",
+    "ANOTHERS",
     "AUDIT_ROLE",
     "CLONE_ROLE",
     "MISSING",
@@ -148,6 +149,8 @@ COMMENT_MOST = 4096
 # A person's own template, by the name proxmox_template_custom gives it: a name Proxmox gives a guest, a DNS name's
 # characters, from and to a letter or a digit, at most 63.
 TEMPLATE_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,61}[A-Za-z0-9])?")
+
+ANOTHERS = "carries a mark in its comment that is not this fleet's"
 
 # What check answers.
 MISSING, OWN = ANSWERS = ("missing", "own")
@@ -475,11 +478,10 @@ def _token(token: Token, found: Found, *, host_flag: str) -> Answer:
         beside = Line("init", {"token_id": PLACEHOLDER}, host_flag=host_flag)
         raise NotOwn(
             said(
-                "The token {token} of {user} carries a mark in its comment that is not this fleet's: another"
-                " fleet's, one naming a control VM, or one that does not read, and init never grants it on this"
-                " fleet's pool, since two fleets never share a token. {line}, with an ID of the fleet's own, makes one"
-                " beside it.",
-                {"token": token.name, "user": token.user, "line": beside},
+                "The token {token} of {user} {another}: another fleet's, one naming a control"
+                " VM, or one that does not read, and init never grants it on this fleet's pool, since two fleets never"
+                " share a token. {line}, with an ID of the fleet's own, makes one beside it.",
+                {"token": token.name, "user": token.user, "another": ANOTHERS, "line": beside},
             )
         )
     return Answer(OWN)

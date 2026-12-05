@@ -49,13 +49,13 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import proxmox, sessions
-from .. import route as hop_words
 from ..fleet import hosts, overrides, paths, registry, sealed
 from ..guest import bundle, remote
 from ..hosts import model
@@ -113,6 +113,7 @@ PYTHON = bundle.PYTHON
 UNITS = "/etc/systemd/system"
 METHOD = "claude_code_install_method"
 SSHD = 180.0
+ASKED = 20.0
 PAUSE = 2.0
 QUICK = runner.Limits(seconds=30.0, silent=None)
 RESUMED = 10.0
@@ -141,8 +142,29 @@ KEY_CHANGED = (
 )
 KEPT_UNSAVED = (
     "kept, neither released nor deleted - its Claude Code sessions could not be saved ({why}). Run {line} again once"
-    " that is fixed, or set destroy_save_sessions: false to delete it without them.{given}"
+    " that is fixed, or set {off} to delete it without them.{given}"
 )
+SAVE_OFF = "destroy_save_sessions: false"
+BOTH_OFF = f"destroy_release: false and {SAVE_OFF}"
+NOT_REACHED = (
+    "your ssh, with any jump its settings give, did not reach {name} at {address} ({why}), and nothing said it was not"
+    " there"
+)
+NOT_LET_IN = "an SSH server answered for {name} at {address}, but this run could not use it ({why})"
+SHARED = (
+    "another VM reports its address, {address}, too, so neither is reached: nothing here can tell which is telling the"
+    " truth"
+)
+NOT_ASKED = "its address could not be asked for ({why})"
+NO_ADDRESS = "its guest agent answered, so it is up, but gave no address to reach it at"
+NO_CARD = "its configuration gives no network card to read it on"
+# test: tests/unit/test_aw_destroy_save.py::test_a_vm_goes_unsaved_only_where_its_sshd_was_tried_and_nothing_answered
+_NOTHING = re.compile(
+    r"port [0-9]+(?:: Connection refused|: No route to host|: Host is down|(?:: \w+)? timed out)"
+    r"|timed out during banner exchange|no answer within "
+)
+_NOT_THERE = "open failed: connect failed: "
+_JUMP_ENDED = "kex_exchange_identification"
 KEPT_UNRELEASED = (
     "kept, neither released nor deleted - it could not be released ({why}). Run {line} again once that is fixed, or"
     " set destroy_release: false to delete it unreleased.{given}"
@@ -192,11 +214,11 @@ class Stood(Failed):
 
 class Kept(Exception):
     """One VM kept by its save or its reach, neither released nor deleted: why, and whether the road through the host
-    is what failed (road), not the save."""
+    is what failed (road), not the save, or it was never reached (unreached), which its release needs too."""
 
-    def __init__(self, sentence: str, road: bool = False) -> None:
+    def __init__(self, sentence: str, road: bool = False, unreached: bool = False) -> None:
         super().__init__(sentence)
-        self.sentence, self.road = sentence, road
+        self.sentence, self.road, self.unreached = sentence, road, unreached
 
 
 class _Step(Protocol):
@@ -709,7 +731,7 @@ async def _one(
         raise
     except Kept as kept:
         await _as_found(ctx, host, target, reached, paused, started, password)
-        return _kept(ctx, host, key, name, kept, at, again, how.named)
+        return _kept(ctx, host, key, name, kept, at, again, how)
     except Stood as stood:
         await _as_found(ctx, host, target, reached, paused, started, password)
         return _not_deleted(ctx, key, stood.sentence, stood.over, at, told=True)
@@ -924,14 +946,14 @@ async def _start_ended(host: fleet.Host, start: Started) -> str:
     return ""
 
 
-def _kept(
-    ctx: Context, host: fleet.Host, key: str, name: str, kept: Kept, stage: str, again: Line, settings: Sequence[str]
-) -> str:
+def _kept(ctx: Context, host: fleet.Host, key: str, name: str, kept: Kept, stage: str, again: Line, how: How) -> str:
     """The VM's one line where its save or its road kept it, neither released nor deleted, in stage, and its end:
-    failed, or cancelled as _not_deleted says one where the run was stopped; again and settings as _not_deleted's."""
+    failed, or cancelled as _not_deleted says one where the run was stopped; again as _not_deleted's. It names every
+    setting that deletes it as it is."""
     if ctx.cancelled.is_set():
-        return _not_deleted(ctx, key, kept.sentence.rstrip("."), again, stage, settings)
-    fields = {"why": kept.sentence.rstrip("."), "line": again, "given": _given_again(settings)}
+        return _not_deleted(ctx, key, kept.sentence.rstrip("."), again, stage, how.named)
+    off = BOTH_OFF if kept.unreached and how.release else SAVE_OFF
+    fields = {"why": kept.sentence.rstrip("."), "line": again, "off": off, "given": _given_again(how.named)}
     if kept.road:
         status = Line("status", {"names": [name]}, host_flag=host.host_flag)
         text = said(KEPT_ROAD, {**fields, "status": status})
@@ -1201,11 +1223,10 @@ async def _reached(
     started: bool,
     before: str = BEFORE_SAVED,
 ) -> runner.Target | str:
-    """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str). Kept where
-    the road through the host is what does not answer, or where this computer cannot make its connection (§16.4). A
-    VM this run started is waited for, up to SSHD, or Failed once the run is stopping, but not past an sshd that took
-    no key offered it (runner.key_refused); through the hop, the first reach's words never decide it, a refused host
-    key or login included: its forward's verdict does."""
+    """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str), which only
+    one whose sshd was tried and where nothing answered does, or a silent agent: Kept for any other (§16.4's table).
+    One this run started is waited for, up to SSHD, or Failed once the run is stopping, but not past a login that no
+    wait changes."""
     import asyncio
     import contextlib
     import time
@@ -1215,66 +1236,120 @@ async def _reached(
     assert reach is not None
     name, address = target.name, target.address
     if not address:
-        return "it had no address to reach it at"
+        address = await _address(ctx, host, target, started, before)
+        if not address:
+            return "it had no address to reach it at"
+        target = dataclasses.replace(target, address=address)
     try:
         [reached] = await reach.targets([target])
     except routes.Unusable as unusable:
         raise Kept(unusable.sentence, road=True) from None
     except routes.Refused as refused:
-        raise Kept(f"{one_line(refused.sentence, 300).rstrip('.')}, so nothing was dialled") from None
-    end, keyed = time.monotonic() + (SSHD if started else 0.0), False
-    untaken = runner.KEY_NOT_TAKEN.format(name=name, address=address)
+        sentence = f"{one_line(refused.sentence, 300).rstrip('.')}, so nothing was dialled"
+        raise Kept(sentence, unreached=True) from None
+    end, why, spoke = time.monotonic() + (SSHD if started else 0.0), "", False
+
+    async def answers() -> bool:
+        nonlocal why, spoke
+        why, heard = await _raced(ctx, _answer(ctx, host, reach, reached), before)
+        spoke = spoke or heard
+        return not why
+
+    def unsaved(*given: Any) -> str:
+        return f"{name} at {address} did not answer ({_short(why)}). {reach.gone(*given)}".rstrip()
+
     while True:
         if ctx.cancelled.is_set():
             raise Failed(f"the run was stopped {before}")
-        why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
-        if not why:
+        if await answers():
             return reached
-        if HOST_KEY_FAILED in why:
-            if reached.hop is None:
-                return KEY_CHANGED.format(identity=target.identity)
-            keyed = True
+        if HOST_KEY_FAILED in why or runner.ended_at_once(name, address, why) or time.monotonic() >= end:
             break
-        if runner.key_refused(why):
-            if reached.hop is None:
-                return untaken
-            break
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
+    if not spoke and reached.hop is None:
+        jumped = await _raced(ctx, reach.jumped(reached), before)
+        if jumped and reached.shared:
+            alone = await _raced(ctx, reach.take(reached, alone=True), before)
+            why, spoke = alone.said, alone.ok or alone.spoke
+            if alone.ok and await answers():
+                return reached
+        if not spoke:
+            if (_NOT_THERE in why and why.count(_JUMP_ENDED) == 1) if jumped else _NOTHING.search(why):
+                return unsaved(False)
+            raise Kept(NOT_REACHED.format(name=name, address=address, why=_short(why)), unreached=True)
+    elif not spoke:
+        verdict = await reach.verdict(reached)
+        held: Mapping[str, object] | None = None
+        again: Mapping[str, object] | None = None
+        if verdict.get("why") in ("refused", "silent"):
+            return unsaved(True, verdict)
+        if verdict.get("why") == "answered":
+            held = await reach.made_again()
+            if held.get("ok"):
+                if await answers():
+                    return reached
+                again = {"unreachable": True, "msg": why}
+        if not spoke and (road := reach.kept(name, address, verdict, held, again)):
+            raise Kept(road, road=True)
+    changed = KEY_CHANGED.format(identity=target.identity) if HOST_KEY_FAILED in why else ""
+    told = changed or runner.ended_at_once(name, address, why)
+    raise Kept(told or NOT_LET_IN.format(name=name, address=address, why=_short(why)), unreached=True)
+
+
+async def _address(ctx: Context, host: fleet.Host, target: fleet.Target, started: bool, before: str) -> str:
+    """The address of a target that runs and gave none, asked for again for ASKED seconds, once where this run started
+    it: "" where its guest agent is silent each time. Kept where the agent answered and gave none, another VM reports
+    it, or the agent was not heard for a reason that is not the VM's (§16.4's table)."""
+    import asyncio
+    import contextlib
+    import time
+
+    from ..pve import agent
+
+    owned = target.owned
+    assert owned is not None
+    end, why, shared = time.monotonic() + (0.0 if started else ASKED), NO_CARD, target.shared
+    answered = False
+    while target.mac and not shared:
+        try:
+            why = ""
+            given = await _raced(ctx, _call(agent.reported, host.client, owned, target.mac), before)
+            answered = answered or given is not None
+            if given and (found := await _raced(ctx, _call(fleet.address, host, target), before)):
+                return found
+        except fleet.Shared as met:
+            shared = met.address
+        except (fleet.Refused, ProxmoxError, TransportError) as error:
+            why = _short(fleet.sentence(error))
         if time.monotonic() >= end:
             break
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
-    did = f"{name} at {address} did not answer ({one_line(why, 300).rstrip('.')})"
-    if reached.hop is None:
-        return " ".join(part for part in (did + ".", reach.gone(False)) if part)
-    verdict, refused = await reach.verdict(reached), False
-    if verdict.get("why") in ("prohibited", "failed", "stalled"):
-        raise Kept(reach.kept(name, address, verdict), road=True)
-    if verdict.get("why") == "answered":
-        held = await reach.made_again()
-        if not held.get("ok"):
-            raise Kept(reach.kept(name, address, verdict, held), road=True)
-        why = await _raced(ctx, _answer(ctx, host, reach, reached), before)
-        if not why:
-            return reached
-        keyed, refused = HOST_KEY_FAILED in why, runner.key_refused(why)
-        if not keyed and hop_words.hop_unanswered(why):
-            raise Kept(reach.kept(name, address, verdict, held, {"unreachable": True, "msg": why}), road=True)
-    if keyed:
-        return KEY_CHANGED.format(identity=target.identity)
-    if refused:
-        return untaken
-    return " ".join(part for part in (did + ".", reach.gone(True, verdict)) if part)
+    if shared or why or answered:
+        sentence = NOT_ASKED.format(why=why) if why else NO_ADDRESS
+        raise Kept(SHARED.format(address=shared) if shared else sentence, unreached=True)
+    return ""
 
 
-async def _answer(ctx: Context, host: fleet.Host, reach: routes.Route, reached: runner.Target) -> str:
-    """One reach of reached, its master made sure of and `true` run: "" where it answered, else why not, as ssh said."""
+def _short(why: str) -> str:
+    return one_line(why, 300).rstrip(".")
+
+
+async def _answer(ctx: Context, host: fleet.Host, reach: routes.Route, reached: runner.Target) -> tuple[str, bool]:
+    """One reach of reached, its master made sure of and `true` run, or the one login of a machine that takes no shared
+    connection (Route.take): "" where it answered, else why not, as ssh said; and whether its sshd spoke."""
     master = await reach.ensure(reached)
-    if master is not None and not master.ok:
-        return master.said or "its shared connection could not be made"
+    if master is None:
+        master = await reach.take(reached)
+        if master.ok:
+            return "", True
+    if not master.ok:
+        return master.said or "its shared connection could not be made", master.spoke
     result = await runner.run(ctx.job, reached, ["true"], None, QUICK, dict(host.environ))
     if isinstance(result, runner.Done) and result.status == 0:
-        return ""
-    return getattr(result, "said", "") or "it did not answer"
+        return "", True
+    return getattr(result, "said", "") or "a command on its open connection did not end", True
 
 
 def _given_again(settings: Sequence[str]) -> str:

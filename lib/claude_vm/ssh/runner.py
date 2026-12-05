@@ -818,17 +818,17 @@ Result = Done | Cut | Silent | TimedOut | Unreachable
 
 # §16.6
 OPEN = 45.0
-_KEY_REFUSED = re.compile(r"Permission denied \([\w@.,-]+\)")
+_KEY_REFUSED = re.compile(r"Permission denied \([\w@.,-]+\)|: Too many authentication failures")
 KEY_NOT_TAKEN = (
-    "{name} at {address} answered and took no key this computer's ssh offered it: add your key to your ssh-agent, or"
+    "{name} at {address} answered and let in no key this computer's ssh offered it: add your key to your ssh-agent, or"
     " set claude_ssh_identity_file to the key's file"
 )
 
 
 def key_refused(said: str) -> bool:
-    """Whether ssh said that the machine's sshd answered and took none of the keys offered it (OpenSSH's `Permission
-    denied` with the ways the sshd takes): a refusal no wait changes, where a refused connection or a time-out is a
-    machine still booting."""
+    """Whether ssh said that the machine's sshd answered and let in none of the keys offered it (OpenSSH's
+    `Permission denied` with the ways the sshd takes, or its limit of tries met): a refusal no wait changes, where a
+    refused connection or a time-out is a machine still booting."""
     return isinstance(said, str) and _KEY_REFUSED.search(said) is not None
 
 

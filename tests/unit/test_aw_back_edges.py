@@ -601,7 +601,7 @@ def test_a_raise_anywhere_in_status_s_reads_of_its_hosts_ends_every_child_it_sta
     class Process:
         def __init__(self, *_args: object, **kwargs: object) -> None:
             self.pid, self.returncode = next(pids), None
-            self.stdout, self.stderr = iter(()), io.StringIO("")
+            self.stdout, self.stderr = iter(()), io.BytesIO()
             unheld.append(kwargs.get("preexec_fn") is proc.unheld)
             made.append(self)
 

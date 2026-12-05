@@ -171,10 +171,10 @@ def test_no_two_options_of_a_verb_share_a_spelling_or_a_name_and_none_is_detach(
     assert VERBS[verb.name] is verb
 
 
-def test_the_words_before_a_verb_are_the_two_ruled_and_none_is_detach() -> None:
+def test_the_words_before_a_verb_are_the_three_ruled_and_none_is_detach() -> None:
     # No word makes a run take no lock (the clean slate's decision 8): each verb's run takes the locks its row gives.
-    assert [_spelled(option) for option in BEFORE] == ["--attended", "--detached-run"]
-    assert [option.help is None for option in BEFORE] == [False, True]
+    assert [_spelled(option) for option in BEFORE] == ["--attended", "--detached-run", "--emit"]
+    assert [option.help is None for option in BEFORE] == [False, True, True]
 
 
 @pytest.mark.parametrize("verb", list(VERBS.values()), ids=list(VERBS))
@@ -595,6 +595,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
     assert [fate(option.agent, "any") for option in BEFORE] == [
         words.ATTENDED,
         words.refused(words.DETACHED_RUN_REFUSED),
+        words.refused(words.EMIT_REFUSED),
     ]
     assert DETACH_AGENT == words.fixed(True, DETACH_AGENT.why) and DETACH_AGENT.why
     assert VERBS["cancel"].words.agent == PROPERTY

@@ -227,7 +227,7 @@ class Emitter(Screen):
     @override
     def finish(self, report: Part) -> None:
         self.out.finish()
-        self.emit({"end": {"exit": report["exit"], "fleet_at": self.fleet_at, "done_at": self.done_at}})
+        self.emit({"end": {"report": report, "fleet_at": self.fleet_at, "done_at": self.done_at}})
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -1030,12 +1030,13 @@ class Run:
             name = vm["name"]
             listed = next((one for one in whole["vms"] if one["name"] == name), vm)
             vmid = listed["vmid"]
-            mine = [one for one in results if one["item"].get("kind") == "api" and one["item"]["vmid"] == vmid]
+            mine = [one for one in results if one["item"].get("vmid") == vmid]
+            # Its config as Proxmox answered it: in the fleet's, every value is cut to what the report shows.
+            config = _data((_picked(mine, "config") or [{}])[0]) or {}
             part = {
-                "api": model.status_vm_api(mine, time.time(), listed.get("created")),
+                "api": model.status_vm_api(_picked(mine, "api"), time.time(), listed.get("created")),
                 "drift": proxmox_reads.proxmox_vm_drift(
-                    listed.get("config") or {},
-                    self.reader.wanted(self, settings.for_vm(self.config, name), listed, listed.get("config")),
+                    config, self.reader.wanted(self, settings.for_vm(self.config, name), listed, config)
                 ),
             }
             self.screen.land(name, self.clean(part), merge=True)
@@ -1166,7 +1167,8 @@ def run(
             fleet = config["fleet"]
             keys = ("ssh_config", "ssh_config_file", "ssh_config_legacy")
             assert isinstance(screen, Emitter)
-            screen.emit({"settings": {key: fleet.get(key) for key in keys}})
+            lines = fleet["settings"].get("lines")
+            screen.emit({"settings": {**{key: fleet.get(key) for key in keys}, "lines": lines}})
         if config["run"].get("only") and not opts.only:
             screen.sections = sections = settings.sections(config["run"]["only"])
         reading = Run(opts, screen, config, reader, program)

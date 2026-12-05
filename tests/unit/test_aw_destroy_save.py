@@ -19,27 +19,27 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import LOOPBACK, Machine, filed, hop, hop_modes, interfaces, machine, planted, ssh_stand_in
+from aw_machine import LOOPBACK, Machine, filed, hop, hop_modes, interfaces, machine, planted, ssh_stand_in, unsigned
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _executable, _pve
 from pki import proxmox_pki
 from test_aw_claude_settings import SYSTEMCTL
-from test_aw_destroy import ALPHA, GAMMA, Fake, _flat, _fleet, _ok, _record
+from test_aw_destroy import ALPHA, BETA, GAMMA, Fake, _flat, _fleet, _ok, _record
 from test_aw_export import CONTINUED, GNU, SAVED, STARTED, VM_FOLDER, _archive, _member, _sessions, _tree
 from test_aw_routes import _set
 
-from claude_vm import proxmox
+from claude_vm import proxmox, route
 from claude_vm.engine import destroy, fleet, routes
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import export
 from claude_vm.hosts.model import Request
 from claude_vm.pve import agent
-from claude_vm.pve.client import TaskTimedOut
+from claude_vm.pve.client import Refused, TaskTimedOut
 from claude_vm.runs import children, model, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
-from claude_vm.ssh import runner
-from claude_vm.vendors.transport import Unknown
+from claude_vm.ssh import connections, runner
+from claude_vm.vendors.transport import TimedOut, Unknown
 
 SERVICE = "claude-remote-control"
 UNITS = (f"{SERVICE}.path", f"{SERVICE}.service")
@@ -125,6 +125,7 @@ def stand(fake, tmp_path, monkeypatch, engine_guard) -> Stand:
     monkeypatch.setattr(destroy, "SUDO", "sudo")
     monkeypatch.setattr(destroy, "PYTHON", "python3")
     monkeypatch.setattr(destroy, "SSHD", 5.0)
+    monkeypatch.setattr(destroy, "ASKED", 0.0)
     monkeypatch.setattr(destroy, "PAUSE", 0.2)
     return Stand(fake, root, monkeypatch)
 
@@ -362,7 +363,7 @@ def test_a_ctrl_c_during_the_save_stops_again_the_vm_this_run_started(
 
         async def answer(ctx, host, reach, reached):
             ctx.cancelled.set()
-            return "Connection timed out during banner exchange"
+            return "Connection timed out during banner exchange", False
 
         monkeypatch.setattr(destroy, "_answer", answer)
     written = len(fake.writes())
@@ -452,6 +453,43 @@ def test_a_vm_whose_connection_this_computer_cannot_make_is_kept_never_deleted_u
     assert f"({refusal}, so nothing was dialled)" in text and "destroy_save_sessions: false" in text, text
 
 
+@pytest.mark.parametrize(
+    ("vmid", "through", "silent", "how"),
+    [
+        (GAMMA, "direct", "vm", {"save": False, "release": True}),
+        (ALPHA, "host", "vm", {"release": True}),
+        (ALPHA, "host", "hop", {"release": True}),
+    ],
+    ids=["a stopped VM, direct", "through the hop", "the hop's own login"],
+)
+def test_a_vm_whose_login_the_agent_never_signs_is_kept_as_it_was_found(
+    fake, stand, job, heard, tmp_path, short, monkeypatch, vmid, through, silent, how
+):
+    """Card G45: its sshd answered and the person's agent gave no signature, so the fault is this computer's. Tried
+    once, never waited for; nothing on it run, paused or released, and its power as it was."""
+    name = "gamma" if vmid == GAMMA else "alpha"
+    made, found = stand.on(vmid, name), _status(fake, vmid)
+    pve = stand.hop() if through == "host" else None
+    _set(ROUTE, through)
+    asked = made if silent == "vm" else pve
+    assert asked is not None
+    unsigned(asked)
+    monkeypatch.setattr(runner, "OPEN", 1.0)
+    written = len(fake.writes())
+    assert _destroyed((name,), job, short, sessions=tmp_path / "saved", **how) == EXITS["failed"]
+    assert vmid in fake.listed() and _status(fake, vmid) == found and not (tmp_path / "saved").exists()
+    sent = [entry["path"].rpartition("/")[2] for entry in fake.writes(written)]
+    assert sent == (["start", "stop"] if found == "stopped" else []), sent
+    [(_, text, outcome)] = _ends(heard)
+    assert outcome == "failed" and text.startswith(KEPT), text
+    assert "answered, but your ssh-agent gave no signature for its key within 1 s: touch or confirm your key" in text
+    both = "or set destroy_release: false and destroy_save_sessions: false"
+    assert (both if how.get("save", True) else "set destroy_release: false to delete it unreleased") in text, text
+    assert [call["outcome"] for call in asked.calls()].count("unsigned") == 1
+    assert "ran" not in [call["outcome"] for call in made.calls()] and _systemctl(made) == []
+    assert _destroyed((name,), job, short, save=False, release=False) == EXITS["done"] and vmid not in fake.listed()
+
+
 def test_a_route_that_cannot_be_used_keeps_every_vm_and_starts_none(fake, job, heard, tmp_path, monkeypatch):
     """The builder's point 6 (review 109's Later 1): nothing is deleted unsaved for a road fault, and a stopped VM is
     not started only to be stopped again."""
@@ -508,21 +546,31 @@ def test_through_the_host_a_vm_is_deleted_unsaved_where_it_is_at_fault_and_kept_
 
 
 class Road:
-    """A route through the host whose answers the test gives: the reach's, each "" where it answered, the forward's
-    verdict and the hop's connection made again."""
+    """A route whose answers the test gives: each login's, why it failed ("" where it answered) and whether its sshd
+    spoke, the forward's verdict and the hop's connection made again."""
 
     kept = routes.Route.kept
     gone = routes.Route.gone
     _prohibited = routes.Route._prohibited
 
-    def __init__(self, answers: list[str], verdict: dict | None = None, held: dict | None = None) -> None:
-        self.answers, self.given, self.held = answers, verdict, held
+    def __init__(self, way: str, logins: list[tuple[str, bool]], verdict: dict | None, held: dict | None) -> None:
+        self.way, self.logins, self.given, self.held, self.alone = way, logins, verdict, held, 0
         hop = {"label": "pve (root@pve)", "user": "root", "host": "pve", "port": 0, "key": ""}
         self.settled = {"route": "host", "setting": "host", "hop": hop}
-        self.label, self.asked = "pve (root@pve)", 0
+        if way != "host":
+            self.settled = {"route": "direct", "setting": "direct"}
+        self.label = "pve (root@pve)"
 
     async def targets(self, machines):
-        return [SimpleNamespace(hop=object())]
+        return [SimpleNamespace(hop=object() if self.way == "host" else None, shared=True)]
+
+    async def jumped(self, target):
+        return self.way == "jump"
+
+    async def take(self, target, alone):
+        self.alone += 1
+        why, spoke = self.logins.pop(0)
+        return connections.Master(not why, False, why, spoke)
 
     async def verdict(self, target):
         return self.given
@@ -532,134 +580,172 @@ class Road:
 
 
 VM = SimpleNamespace(name="alpha", address="192.0.2.5", identity="agent-warehouse-0a1b")
-
-
-def _ctx() -> SimpleNamespace:
-    return SimpleNamespace(cancelled=asyncio.Event())
-
-
-TIMED_OUT = "kex_exchange_identification: Connection closed by remote host"
-DISCONNECTED = "Received disconnect from 192.0.2.5 port 22:2: Too many authentication failures"
-
-
-@pytest.mark.parametrize(
-    ("answers", "verdict", "held", "kept", "words"),
-    [
-        ([TIMED_OUT], {"why": "prohibited", "said": "administratively prohibited"}, None, True, "jump, in the host's"),
-        ([TIMED_OUT], {"why": "failed", "said": "Session open refused"}, None, True, "ssh could not use pve"),
-        ([TIMED_OUT], {"why": "stalled", "said": ""}, None, True, "for a forward of its own to alpha at"),
-        ([TIMED_OUT], {"why": "answered"}, {"ok": False, "said": "it is down"}, True, "could not be made again"),
-        ([TIMED_OUT, TIMED_OUT], {"why": "answered"}, {"ok": True}, True, "but not this run's connection, made again"),
-        ([TIMED_OUT, ""], {"why": "answered"}, {"ok": True}, None, ""),
-        ([TIMED_OUT, DISCONNECTED], {"why": "answered"}, {"ok": True}, False, "the VM's own"),
-        ([TIMED_OUT], {"why": "refused", "said": "connect failed: No route"}, None, False, "it was refused"),
-        ([TIMED_OUT], {"why": "silent", "said": ""}, None, False, "it said nothing to the host"),
-    ],
-    ids=["prohibited", "failed", "stalled", "unmade", "unanswered", "answered", "own", "refused", "silent"],
-)
-def test_through_the_host_the_road_keeps_a_vm_only_while_it_is_what_fails(
-    monkeypatch, answers, verdict, held, kept, words
-):
-    """route.py's vm_kept_said and vm_gone_said read from a forward of its own: kept while the road fails, the
-    VM's own fault said and let go, reached where the connection made again answers."""
-    road = Road(list(answers), verdict, held)
-
-    async def answer(ctx, host, reach, reached):
-        reach.asked += 1
-        return reach.answers.pop(0)
-
-    monkeypatch.setattr(destroy, "_answer", answer)
-    if kept:
-        with pytest.raises(destroy.Kept) as found:
-            asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
-        assert found.value.road and words in found.value.sentence, found.value.sentence
-        assert "vm_ssh_jump" not in found.value.sentence
-    else:
-        got = asyncio.run(destroy._reached(_ctx(), None, VM, road, False))
-        if kept is None:
-            assert not isinstance(got, str), got
-        else:
-            assert isinstance(got, str) and got.startswith("alpha at 192.0.2.5 did not answer") and words in got, got
-    assert road.answers == []
-
-
+ENDED = "kex_exchange_identification: Connection closed by remote host"
+MANY = "Received disconnect from 192.0.2.5 port 22:2: Too many authentication failures"
 CHANGED = "@@@\nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."
-
-
-@pytest.mark.parametrize(
-    ("route", "verdict", "answers", "kept"),
-    [
-        ("direct", None, [CHANGED, "never"], False),
-        ("host", {"why": "failed", "said": "Host key verification failed."}, [CHANGED, "never"], True),
-        ("host", {"why": "answered"}, [CHANGED, CHANGED, "never"], False),
-    ],
-    ids=["direct", "the-hop-s-key", "the-vm-s-key"],
-)
-def test_a_changed_host_key_is_never_waited_for_and_is_said_in_this_engine_s_words(
-    monkeypatch, route, verdict, answers, kept
-):
-    """Finding 7 of G4's review: ssh's banner is no sentence, and a key that changed does not change in 180 s. Through
-    the hop the same words may be the hop's own key (review 109): its forward's verdict decides, never the first
-    reach's words."""
-    road = Road(list(answers), verdict, {"ok": True})
-    if route == "direct":
-        road.settled = {"route": "direct", "setting": "direct"}
-
-    async def answer(ctx, host, reach, reached):
-        return reach.answers.pop(0)
-
-    async def targets(machines):
-        return [SimpleNamespace(hop=None if route == "direct" else object())]
-
-    road.targets = targets
-    monkeypatch.setattr(destroy, "_answer", answer)
-    monkeypatch.setattr(destroy, "SSHD", 600.0)
-    if kept:
-        with pytest.raises(destroy.Kept) as found:
-            asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
-        assert found.value.road and "ssh could not use pve" in found.value.sentence, found.value.sentence
-    else:
-        got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
-        assert got.startswith("its SSH host key is not the one filed under agent-warehouse-0a1b"), got
-        assert "WARNING" not in got
-    assert road.answers == ["never"]
-
-
 DENIED = "user@192.0.2.5: Permission denied (publickey)."
+BOOTS = "Connection closed by 192.0.2.5 port 22"
+GONE = "channel 0: open failed: connect failed: No route to host\nstdio forwarding failed\n"
+SILENT = "no answer within 45 s"
+HERE = "ssh: connect to host 192.0.2.5 port 22: "
+ANSWERED, MADE = {"why": "answered"}, {"ok": True}
+NO_KEY, OTHER = "let in no key this computer's ssh offered it", "its SSH host key is not the one filed under"
+NOT_LET_IN, NOT_REACHED = "an SSH server answered for alpha at", "your ssh, with any jump its settings give, did not"
+UNANSWERED = "did not answer"
 
 
 @pytest.mark.parametrize(
-    ("route", "verdict", "answers", "untaken"),
+    ("way", "logins", "verdict", "held", "end", "words"),
     [
-        ("direct", None, [DENIED, "never"], True),
-        ("host", {"why": "answered"}, [DENIED, DENIED, "never"], True),
-        ("host", {"why": "refused", "said": "connect failed: No route"}, [DENIED, "never"], False),
+        ("direct", [(DENIED, True), "never"], None, None, "kept", NO_KEY),
+        ("direct", [(MANY, True), "never"], None, None, "kept", NO_KEY),
+        ("direct", [(CHANGED, True), "never"], None, None, "kept", OTHER),
+        ("direct", [(route.UNSIGNED.format(seconds=45.0), True), "never"], None, None, "kept", "touch or confirm"),
+        ("direct", [(BOOTS, True), ("", True)], None, None, "reached", ""),
+        ("direct", [(BOOTS, True), (ENDED, False), "late"], None, None, "kept", NOT_LET_IN),
+        ("direct", [(SILENT, False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}Connection refused", False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}Connection timed out", False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}No route to host", False), "late"], None, None, "unsaved", UNANSWERED),
+        ("direct", [(f"{HERE}Network is unreachable", False), "late"], None, None, "kept", NOT_REACHED),
+        ("direct", [(f"{HERE}Cannot assign requested address", False), "late"], None, None, "kept", NOT_REACHED),
+        ("direct", [("the control directory /x: Permission denied", False), "late"], None, None, "kept", NOT_REACHED),
+        ("direct", [("/x/awh-1: Connection refused", False), "late"], None, None, "kept", NOT_REACHED),
+        ("jump", [(ENDED, False), ("", True)], None, None, "reached", ""),
+        ("jump", [(ENDED, False), "late", (GONE + ENDED, False)], None, None, "unsaved", UNANSWERED),
+        ("jump", [(ENDED, False), "late", (f"{GONE}{ENDED}\n{ENDED}", False)], None, None, "kept", NOT_REACHED),
+        ("jump", [(ENDED, False), "late", (f"{DENIED}\n{ENDED}", False)], None, None, "kept", NOT_REACHED),
+        ("jump", [(SILENT, False), "late", (SILENT, False)], None, None, "kept", NOT_REACHED),
+        ("jump", [(ENDED, False), "late", (DENIED, True)], None, None, "kept", NO_KEY),
+        ("jump", [(ENDED, False), "late", ("", True), ("", True)], None, None, "reached", ""),
+        ("host", [(DENIED, True), "never"], None, None, "kept", NO_KEY),
+        ("host", [(BOOTS, True), (ENDED, False), "late"], {"why": "refused"}, None, "kept", NOT_LET_IN),
+        ("host", [(CHANGED, False), "never"], {"why": "failed", "said": "x"}, None, "road", "ssh could not use pve"),
+        ("host", [(DENIED, False), "never"], {"why": "refused", "said": ""}, None, "unsaved", "it was refused"),
+        ("host", [(ENDED, False), "late"], {"why": "prohibited", "said": "x"}, None, "road", "jump, in the host's"),
+        ("host", [(ENDED, False), "late"], {"why": "stalled", "said": ""}, None, "road", "a forward of its own to"),
+        ("host", [(ENDED, False), "late"], {"why": "silent", "said": ""}, None, "unsaved", "it said nothing to the"),
+        ("host", [(ENDED, False), "late"], ANSWERED, {"ok": False, "said": "x"}, "road", "could not be made again"),
+        ("host", [(ENDED, False), "late", (ENDED, False)], ANSWERED, MADE, "road", "but not this run's connection"),
+        ("host", [(ENDED, False), "late", (SILENT, False)], ANSWERED, MADE, "kept", NOT_LET_IN),
+        ("host", [(ENDED, False), "late", (CHANGED, True)], ANSWERED, MADE, "kept", OTHER),
+        ("host", [(ENDED, False), "late", ("", True)], ANSWERED, MADE, "reached", ""),
     ],
-    ids=["direct", "the-vm-s-login", "the-host-s-own"],
 )
-def test_a_key_the_vm_took_none_of_is_never_waited_for_and_says_what_to_do(
-    monkeypatch, route, verdict, answers, untaken
+def test_a_vm_goes_unsaved_only_where_its_sshd_was_tried_and_nothing_answered(
+    monkeypatch, way, logins, verdict, held, end, words
 ):
-    """Card B38: an sshd that answered and took no key offered it does not take one in 180 s. Through the hop the
-    forward's verdict decides, never the first reach's words."""
-    road = Road(list(answers), verdict, {"ok": True})
-    if route == "direct":
-        road.settled = {"route": "direct", "setting": "direct"}
+    """The owner's word of 2026-12-04 (card G45): a VM whose sshd answered and whose login failed is kept, whatever ssh
+    said of it, and so is one this computer could not dial. One this run started is waited for until late, but not past
+    a login no wait changes; a jump of the person's own is heard alone once, when that wait has ended; and through the
+    host a forward of its own says whether the road is what fails."""
+    road = Road(way, list(logins), verdict, held)
+    clock = SimpleNamespace(now=0.0)
 
     async def answer(ctx, host, reach, reached):
-        return reach.answers.pop(0)
+        login = reach.logins.pop(0)
+        if reach.logins[:1] == ["late"]:
+            reach.logins.pop(0)
+            clock.now = destroy.SSHD
+        return login
 
-    async def targets(machines):
-        return [SimpleNamespace(hop=None if route == "direct" else object())]
-
-    road.targets = targets
     monkeypatch.setattr(destroy, "_answer", answer)
-    monkeypatch.setattr(destroy, "SSHD", 600.0)
-    got = asyncio.run(destroy._reached(_ctx(), None, VM, road, True))
-    said = runner.KEY_NOT_TAKEN.format(name="alpha", address="192.0.2.5")
-    assert (got == said) is untaken, got
-    assert untaken or got.startswith("alpha at 192.0.2.5 did not answer"), got
-    assert road.answers == ["never"]
+    monkeypatch.setattr(destroy, "PAUSE", 0.0)
+    monkeypatch.setattr(time, "monotonic", lambda: clock.now)
+    ctx = SimpleNamespace(cancelled=asyncio.Event())
+    reach = destroy._reached(ctx, None, VM, road, True)  # type: ignore[arg-type]
+    if end in ("kept", "road"):
+        with pytest.raises(destroy.Kept) as found:
+            asyncio.run(reach)
+        got = found.value.sentence
+        assert (found.value.road, found.value.unreached) == (end == "road", end == "kept"), got
+        assert "vm_ssh_jump" not in got
+    else:
+        got = asyncio.run(reach)
+        assert isinstance(got, str) is (end == "unsaved"), got
+    assert words in str(got) and "WARNING" not in str(got), got
+    assert road.logins == (["never"] if "never" in logins else []) and road.alone <= (way == "jump")
+
+
+MAC = "bc:24:11:00:00:05"
+CARD = {"hardware-address": MAC, "ip-addresses": [{"ip-address": VM.address, "ip-address-type": "ipv4"}]}
+NO_AGENT = Refused(500, "QEMU guest agent is not running", "x")
+
+
+@pytest.mark.parametrize(
+    ("answers", "end"),
+    [
+        ([Refused(500, "got timeout", "x"), [CARD], VM.address], "reached"),
+        ([NO_AGENT], "unsaved"),
+        ([[]], "gave no address"),
+        ([[], NO_AGENT], "gave no address"),
+        ([[CARD], "", NO_AGENT], "gave no address"),
+        ([[CARD], fleet.Shared("x", VM.address)], "another VM reports its address"),
+        ([Refused(500, "got timeout", "x")], "got timeout"),
+        ([TimedOut("no answer in 15 s")], "no answer in 15 s"),
+        ([NO_AGENT, "off"], "no QEMU guest agent configured"),
+        ([], "another VM reports its address"),
+    ],
+    ids="once,silent,none,none then silent,given once,met shared,refused,timed out,turned off,shared".split(","),
+)
+def test_a_vm_with_no_address_goes_unsaved_only_where_its_agent_is_silent(monkeypatch, answers, end):
+    """Reviews 297 and 299: never for one failed call, nor for what another VM's agent says. The address is asked for
+    again; an agent that answered once is a VM that is up, and what Proxmox answers for any other reason says nothing of
+    the VM."""
+    off = "off" in answers
+    left = [answer for answer in answers if answer != "off"]
+
+    def asked(*_):
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def config(*_):
+        if off:
+            left.clear()
+        return SimpleNamespace(agent=not off, vmid=ALPHA, values={"agent": "0"})
+
+    client = SimpleNamespace(agent_interfaces=asked, agent_call_most=1.0, config=config)
+    monkeypatch.setattr(fleet, "address", asked)
+    monkeypatch.setattr(time, "monotonic", lambda: 0.0 if left else destroy.ASKED)
+    monkeypatch.setattr(destroy, "PAUSE", 0.0)
+    shared = "" if answers else VM.address
+    owned = SimpleNamespace(node="pve", vmid=ALPHA)
+    target = SimpleNamespace(owned=owned, mac=MAC, shared=shared)
+    ctx = SimpleNamespace(cancelled=asyncio.Event())
+    address = destroy._address(ctx, SimpleNamespace(client=client), target, False, "x")  # type: ignore[arg-type]
+    if end in ("reached", "unsaved"):
+        assert asyncio.run(address) == (VM.address if end == "reached" else "")
+    else:
+        with pytest.raises(destroy.Kept) as found:
+            asyncio.run(address)
+        assert found.value.unreached and end in found.value.sentence, found.value.sentence
+    assert not left
+
+
+def test_a_vm_whose_address_another_s_agent_reports_too_is_kept(fake, stand, job, heard, tmp_path):
+    """Review 297's finding 1: the root of beta chooses what its guest agent says, never what becomes of alpha."""
+    made = stand.on(ALPHA, "alpha")
+    mac = proxmox.net_mac(str(fake.config(BETA).get("net0", "")))
+    _pve(fake.base, "PUT", "fake/agent-answer", vmid=BETA, result=json.dumps(interfaces(mac, made.address)))
+    assert _destroyed(("alpha",), job, sessions=tmp_path / "saved", release=True) == EXITS["failed"]
+    [(_, text, _)] = _ends(heard)
+    assert ALPHA in fake.listed() and text.startswith(KEPT) and "another VM reports its address" in text, text
+    assert "set destroy_release: false and destroy_save_sessions: false" in text, text
+
+
+def test_a_live_connection_whose_command_fails_is_an_sshd_that_answered(monkeypatch):
+    async def ensure(target):
+        return connections.Master(True, False, "")
+
+    async def run(*_):
+        return runner.TimedOut((), "")
+
+    monkeypatch.setattr(runner, "run", run)
+    ctx, host = SimpleNamespace(job=None), SimpleNamespace(environ={})
+    why, spoke = asyncio.run(destroy._answer(ctx, host, SimpleNamespace(ensure=ensure), None))  # type: ignore[arg-type]
+    assert spoke and "a command on its open connection did not end" in why
 
 
 def test_the_folder_and_the_size_are_held_before_anything_is_sent(fake) -> None:

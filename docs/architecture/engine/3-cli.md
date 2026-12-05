@@ -19,7 +19,7 @@ only ever runs as a child, nor `control/` or pydantic. `tools/aw` imports it, an
 once it is built; that server runs `aw` as a child for every run.
 
 **Reading the words: `parse.py`.** `read(words)` takes the words typed after `aw`: first the words before the verb
-(`--attended`, the hidden `--detached-run`), then the verb, then its words and options, split by
+(`--attended`, the hidden `--detached-run` and `--emit`), then the verb, then its words and options, split by
 `argparse` into the table's slots for the one verb typed only. No verb is `help`, as `just` alone lists the recipes.
 `argparse` is set as the design requires: abbreviations off, so a prefix of an option is an option the verb has not
 got; its own help off; its errors raised rather than printed and exited on; its colours off from Python 3.14; and which
@@ -56,9 +56,9 @@ it is refused in today's sentences, and a Ctrl-C there exits 130.
 
 **The run's own words: `before.py`.** `RunWords` is one frozen record every handler receives first: `-v`'s count and
 the `--set` words as typed, from after the verb; `--detach`; `--attended=1`, the agents' server's word that someone is
-at the screen with no terminal; `--detached-run`; and `LOG_DIR` and `LOG_RETENTION_DAYS`, read from the environment as
-today. Nothing else is read from the environment: an exported `RUN_LOCK` or `ATTENDED` changes nothing, and no word
-makes a run take no lock (16.8).
+at the screen with no terminal; `--detached-run`; `--emit`, a host's read's (below); and `LOG_DIR` and
+`LOG_RETENTION_DAYS`, read from the environment as today. Nothing else is read from the environment: an exported
+`RUN_LOCK` or `ATTENDED` changes nothing, and no word makes a run take no lock (16.8).
 
 **The dispatch: `dispatch.py`.** The handler the verb's row names, `module:function` under `claude_vm`, is imported only
 when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
@@ -86,12 +86,12 @@ error and exit status 1.
 `just help` does, from the one table, whole from the first day: a verb no card has built yet is listed and helped as
 today, and refused only when it runs. `aw help` lists every verb in the table's order, `help` first and then each group
 under its name, each with the words it takes and its doc; then the options given before any verb, but the hidden
-`--detached-run`, since the one check's refusal of such an option sends a person there; then a closing paragraph, with
-`-v` and `--set`, each named on the verbs whose row has it, and `LOG_DIR`. `aw help <verb>` prints the verb's usage line
-as today's command reference writes a recipe's (`aw deploy [<name>...]`), its doc, each option with its value's
-placeholder and its help (`-t, --tags <roles>`, the same `placeholder` a line's form writes, as the reference's rows
-do), `--detach` last on a verb whose run is a job, and then its words with their help. After the help of each option
-and of the words the table holds to a pattern comes what a value may be, in words and with an example
+`--detached-run` and `--emit`, since the one check's refusal of such an option sends a person there; then a closing
+paragraph, with `-v` and `--set`, each named on the verbs whose row has it, and `LOG_DIR`. `aw help <verb>` prints the
+verb's usage line as today's command reference writes a recipe's (`aw deploy [<name>...]`), its doc, each option with
+its value's placeholder and its help (`-t, --tags <roles>`, the same `placeholder` a line's form writes, as the
+reference's rows do), `--detach` last on a verb whose run is a job, and then its words with their help. After the help
+of each option and of the words the table holds to a pattern comes what a value may be, in words and with an example
 (`[a whole number from 1 to 999 with no leading 0, e.g. 8]`, 16.2), the option's own example and words where the table
 gives them (`--bridge <bridge>` says `e.g. vmbr1`, not a storage's name), never the pattern itself, as the refusal of a
 value outside it says it, but for the words of a verb that refuses any; an empty default, which says nothing, is not
@@ -431,8 +431,21 @@ a refusal is said before the engine starts, and exits 1, as the parser's does (1
 the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
 of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
 one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
-`cli/status.py` takes one name of it, `run`. One host is read: reading every host at once, a child each as
-`tools/status` does, needs the table's word that starts the child, and is not built.
+`cli/status.py` takes two names of it, the engine's `run` and `status/hosts.py`'s.
+
+With more than one host, and neither `--host` nor a VM named, `aw status` reads every host at once, a child each, as
+`tools/status` does: the engine is not safe twice in one process. `status/hosts.py`'s `run` draws and merges them, as it
+does today's, given how a host's read is started and the program's name. A child is `aw --emit status --host <host>`
+with the run's `--only` and `--set`, started by `children.start_read` (16.8): it reads its host alone, as `aw status
+--host <host>` does, from that host's settings, anchor and token and into that host's folder of `status_cache`, and
+writes what lands, then its finished report, as JSON lines. The vault's key is opened once, by the run that draws, where
+a `vault_key_command` may ask at the terminal, and handed to each child on its standard input; so a vault that does not
+open, or a refused `--set`, is one refusal, exit 1. A host whose files cannot be used, or that does not answer, is said
+in its own part, and fails the run only as the current host. Where no host is this computer's current one they are read
+all the same, a line under the report's title says how to make one current, and only a run no host answered fails by it.
+A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT; one the
+run was started with ignored stays ignored. A child given no key on its standard input is refused: it never opens the
+vault itself.
 
 The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
@@ -456,9 +469,13 @@ its own repositories, whether it joined the tailnet, whether it was made with a 
 run made it, each JSON row's `made_by_agent`; an unapplied change is shown "not known" while the record keeps no digest
 to compare, and the template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
-none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
-has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw
-logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only where the token holds
+none): its SSH sections are one line, naming the run that files its key; where its record says a key was filed before
+and the fleet's vault holds none, the line that puts it there, run on the computer that made it. Where the pool's mark
+refuses this
+computer's changes (`fleet/mark.py`'s `refusal`, every changing run's rule), that is a problem line too. A job a VM's
+record names that this computer has no record of is said as another computer's run, and one of this computer's that was
+lost as lost, each with its `aw logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only
+where the token holds
 `VM.Config.Disk` on it, which the grant on `/vms` does not give: so each VM outside the pool's configuration is read,
 after every read of the fleet's and only where the storage or capacity section is asked for, and only each disk's
 storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,
@@ -472,8 +489,8 @@ JSON or the log.
 `tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
 difference by difference with why, for E4's fleet folder beside the example files and with a setting of each file's
 and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
-its own API, token and settings; `tests/unit/test_aw_status_live.py` runs `aw status --json` against the fake beside
-`tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
+its own API, token and settings, and both at once; `tests/unit/test_aw_status_live.py` runs `aw status --json` against
+the fake beside `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
 `lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the

@@ -37,9 +37,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
 8. The route settled once a run (engine/routes.py); the VM's Target taken from Route.targets; for a VM whose record
    says no key was filed (keyed), one connection in the runner's first-use mode, retried with the same Target while
    its sshd comes up, its key read back (hostkeys.taken) and filed under its identity (hostkeys.file, which refuses a
-   second key for it), and keyed written; a keyed VM with no key filed fails, saying how to file one knowingly
-   (guest/layer1.py's REKEY), since no first use takes one again; then its master made sure of. Every other connection
-   is held to the key filed.
+   second key for it), and keyed written; a keyed VM with no key filed, here or in the fleet's vault, fails, naming the
+   fleet's copy (guest/layer1.py's REKEY), since no first use takes one again; then its master made sure of, and its key
+   kept in the vault where that holds none (fleet_keys.keep). Every other connection is held to the key filed.
 
 **Needs configuration.** `need_configuration(record, config, force)` is the one function that decides whether the
 settings call, the start and its record write are made: a VM whose configuration has no cloud-init user, whose record
@@ -72,7 +72,7 @@ from ..guest import system
 from ..pve import agent
 from ..pve import record as block
 from ..pve.answers import Task, VmConfig
-from ..pve.client import DEADLINES, Denied, Exists, ProxmoxError, Stopped, TaskFailed, TaskTimedOut
+from ..pve.client import DEADLINES, Denied, DigestMismatch, Exists, ProxmoxError, Stopped, TaskFailed, TaskTimedOut
 from ..pve.client import Locked as SourceLocked
 from ..pve.client import Refused as Answered
 from ..runs import lock_sets
@@ -84,7 +84,7 @@ from ..secret import Secret
 from ..ssh import hostkeys, runner
 from ..text import one_line
 from ..vendors.transport import TransportError, Unknown
-from . import claims, fleet, golden, record, report, routes, template
+from . import claims, fleet, fleet_keys, golden, record, report, routes, template
 
 if TYPE_CHECKING:
     from ..runs import fleet_run
@@ -183,6 +183,10 @@ NO_RECORD = (
 LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) already exists and is stopped. Re-running does not start a VM that was shut down, so it'
     " was left as it is, with no address. Start it in Proxmox, or run {line}, which starts it and finishes its deploy."
+)
+KEPT_HERE = (
+    "{name}'s SSH host key, as this computer files it, is not in the fleet's vault, so no other computer of the fleet's"
+    " takes it: {why}."
 )
 
 
@@ -459,6 +463,9 @@ class Making:
             await self._converge()
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
+        except DigestMismatch as error:
+            filled = {"name": self.name, "why": fleet.sentence(error), "line": self.line()}
+            raise Failed(self.again(claims.CONTESTED, filled)) from None
         except (ProxmoxError, TransportError, fleet.Refused, record.Unreadable, record.TooLong) as error:
             raise Failed(f"{self.name}: {fleet.sentence(error)}") from None
         except ValueError as error:
@@ -823,13 +830,13 @@ class Making:
         """Step 8: the key taken at first use and filed under the identity where the record says none was filed
         (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY), and so does one
         whose sshd took no key offered it for GRACE seconds from its first refusal (runner.key_refused). Then its master
-        made sure of."""
+        made sure of, or one login where it takes none, and its key kept in the fleet's vault."""
         from ..guest import layer1
 
         target = self.target
         assert target is not None
         [base] = await self.route.targets([target])
-        keyed = target.record is not None and target.record.keyed
+        keyed, checked = target.record is not None and target.record.keyed, False
         self.step("key")
         if keyed:
             try:
@@ -847,11 +854,16 @@ class Making:
                     hostkeys.file(base.known_hosts, target.identity, key, paths.state(self.host.home))
                 except (hostkeys.Refused, hostkeys.Changed) as refused:
                     raise Failed(f"{self.name}'s SSH host key was not filed: {one_line(str(refused), None)}") from None
+                checked = True
             await self._keyed()
         master = await self.route.ensure(base)
+        if master is None and not checked:
+            master = await self.route.take(base)
         if master is not None and not master.ok:
             told = runner.ended_at_once(self.name, address, master.said)
             raise Failed(told + "." if told else f"{self.name} at {address} could not be reached: {master.said}")
+        if why := await self.call(fleet_keys.keep, self.host, target.identity):
+            report.say(self.ctx, self.key, "vm", said(KEPT_HERE, {"name": self.name, "why": why}), "")
         self.step("key", "done")
 
     async def _keyed(self) -> None:

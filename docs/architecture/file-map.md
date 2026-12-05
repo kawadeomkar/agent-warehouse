@@ -286,7 +286,9 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   refused, and the Owned of each a changing read may change; access.py, the one list of
                                   what init makes on a host, the check of each against what is there, and the script
                                   that makes them, rendered; create.py, a VM made or resumed: cloned, recorded, set,
-                                  started, its host key filed; configure.py, a VM configured, the frame: reached, its
+                                  started, its host key filed; fleet_keys.py, each machine's host key kept in the
+                                  fleet's vault and taken from it; configure.py, a VM configured, the frame: reached,
+                                  its
                                   system layer run by layer 1, its home read, its stage written; deploy.py, deploy's
                                   handler; dry_run.py, deploy --check: what a deploy would change, read alone;
                                   destroy.py, destroy's handler: the names
@@ -343,7 +345,8 @@ lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, th
                                   record.py, fleet.json: the fleet's ID and every store's format number;
                                   mark.py, the pool's mark and the one rule a changing run reads it by;
                                   secrets.py, the vault's closed list of named secrets, each with its scope and kind;
-                                  sealed.py, vault.age: the named secrets in one age file, encrypted whole;
+                                  sealed.py, vault.age: the named secrets and the machines' SSH host keys in one
+                                  age file, encrypted whole;
                                   vaultkey.py, the vault's key: made once in a file of this computer's own, or
                                   printed by the person's command, found in one order, and changed by --rotate;
                                   opened.py, a host opened from these files, its client among them, the

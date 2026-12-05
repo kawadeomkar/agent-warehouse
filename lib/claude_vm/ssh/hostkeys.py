@@ -65,7 +65,7 @@ class Changed(Exception):
             f"the {offered.type} host key of {identity} is {offered.fingerprint}, where {path} holds"
             f" {', '.join(key.fingerprint for key in filed)} for it: nothing was filed. A machine's key changes when it"
             " is made again or renamed, or when something else answers at its address; if you know why it changed,"
-            f" take the old key out with ssh-keygen -R {identity} -f {where}"
+            f" put the new key in place of the old on the line that begins {identity} in {where}"
         )
 
 
@@ -222,6 +222,8 @@ def _read(path: Path) -> str:
         return path.read_bytes().decode("utf-8", errors="replace")
     except FileNotFoundError:
         return ""
+    except OSError as error:
+        raise Refused(f"{path} cannot be read ({error.strerror or error})") from None
 
 
 def kept(path: Path | str, identity: str) -> tuple[Key, ...]:

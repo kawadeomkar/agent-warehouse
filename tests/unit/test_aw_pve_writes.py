@@ -365,7 +365,7 @@ def test_a_writer_that_always_loses_raises_after_three_tries(fleet) -> None:
         _pve(fleet.base, "PUT", "nodes/pve/qemu/9010/config", cores=len(applied))
         return {"description": "never"}
 
-    with fleet.client() as client, pytest.raises(DigestMismatch):
+    with fleet.client() as client, pytest.raises(DigestMismatch, match="3 tries.*another run may be changing the VM"):
         client.edit_config(fleet.owned(9010), loses)
     assert len(applied) == EDITS == 3 and len(set(applied)) == 3
     assert len(fleet.sent("PUT", "nodes/pve/qemu/9010/config")) == 3

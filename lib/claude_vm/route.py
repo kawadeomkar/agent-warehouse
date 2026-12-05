@@ -772,7 +772,11 @@ _SIGNING = (
 )
 _COUNTED = (_DEBUG, "Authenticated to ", "Transferred: ", "Bytes per second: ")
 UNSIGNED = "your ssh-agent gave no signature for its key within {seconds:g} s"
-_UNSIGNED = re.compile(re.escape(UNSIGNED).replace(re.escape("{seconds:g}"), r"[0-9.e+]+"))
+DECLINED = "your key gave no signature: {why}"
+_UNSIGNED = re.compile(re.sub(r"\\{.*?\\}", ".+", f"{re.escape(UNSIGNED)}|{re.escape(DECLINED)}"))
+_SIGNING_FAILED = re.compile(r'^sign_and_send_pubkey: signing failed for .*"(?: from agent)?: (.+)', re.MULTILINE)
+_VERSION = f"{_DEBUG}Remote protocol version "
+_SPOKE = (_VERSION, f"{_DEBUG}kex_exchange_identification: banner line ")
 
 
 def signing(said: str) -> bool:
@@ -781,12 +785,26 @@ def signing(said: str) -> bool:
     return bool(did) and did[-1].startswith(_SIGNING)
 
 
+def spoke(said: str) -> bool:
+    """Whether a login run at SIGNS heard the machine's own sshd, whatever came of it."""
+    return any(line.startswith(_SPOKE) for line in said.splitlines())
+
+
 def login_words(said: str, killed: bool, seconds: float) -> str:
-    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, else the words after ssh's
-    last debug line, else those said once it was let in; never a machine's banner, which comes before."""
+    """Why a login run at SIGNS failed: UNSIGNED where it was ended as its agent was asked, DECLINED where a signing
+    failed and no key was let in, else ssh's own words (_said_last)."""
+    from .text import one_line
+
     if killed and signing(said):
         return UNSIGNED.format(seconds=seconds)
-    lines = said.splitlines()
+    words = _said_last(said.splitlines())
+    failed = _SIGNING_FAILED.search(said, max(said.rfind(_VERSION), 0)) if "Permission denied (" in words else None
+    return DECLINED.format(why=one_line(failed[1], 200).rstrip(".")) if failed else words
+
+
+def _said_last(lines: Sequence[str]) -> str:
+    """The words after ssh's last debug line, else those said once it was let in; never a machine's banner, which comes
+    before."""
     for mark in (_DEBUG, "Authenticated to "):
         last = max((at for at, line in enumerate(lines) if line.startswith(mark)), default=None)
         if last is None and mark != _DEBUG:
@@ -798,7 +816,7 @@ def login_words(said: str, killed: bool, seconds: float) -> str:
 
 
 def unsigned(said: object) -> bool:
-    """Whether said is UNSIGNED's: a login that answered and waited on the person's agent alone."""
+    """Whether said is UNSIGNED's or DECLINED's: a login that answered, and no signature from the person's side."""
     return isinstance(said, str) and _UNSIGNED.fullmatch(said) is not None
 
 

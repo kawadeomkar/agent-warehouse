@@ -899,8 +899,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which give
   `StrictHostKeyChecking` only as `yes` and none of `REFUSED_OPTIONS` (what the product writes, `GlobalKnownHostsFile`,
   `KnownHostsCommand`) or `UNDOING_OPTIONS`. `accept-new` only for a first use, into a scratch file, and for the
-  Proxmox host, into the person's own `known_hosts`; a key is filed only by `lib/claude_vm/ssh/hostkeys.py`, by no
-  address, replacing nothing. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a
+  Proxmox host, into the person's own `known_hosts`; a key is filed only by `lib/claude_vm/ssh/hostkeys.py`, and kept in
+  the fleet's vault (`engine/fleet_keys.py`), by no address, replacing nothing. A secret reaches a child on standard
+  input alone, and after a 255 (`Unreachable`) a
   command that changes something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
 
 ## Architecture, and why it looks like this

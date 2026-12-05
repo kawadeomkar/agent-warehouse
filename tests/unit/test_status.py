@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 import yaml
@@ -229,6 +230,15 @@ def test_drift_names_each_hardware_setting_and_what_differs_in_cloud_init() -> N
     )
     assert [d["setting"] for d in drift["hardware"]] == ["cores", "memory", "balloon"]
     assert drift["cloud_init"] == ["SSH keys"]
+
+
+def test_an_entry_that_holds_two_keys_is_compared_as_both() -> None:
+    both = {**CONFIG, "sshkeys": "ssh-ed25519%20AAAA%20dev%40mac%0Assh-ed25519%20BBBB%20dev%40laptop"}
+    for end in ("\n", "\r\n"):
+        for comment, differs in (("dev@laptop", []), ("dev@desk", ["SSH keys"])):
+            entry = f"ssh-ed25519 AAAA dev@mac{end}ssh-ed25519 BBBB {comment}{end}"
+            drift = proxmox_filters.proxmox_vm_drift(both, {**WANTED, "sshkeys": [entry]})
+            assert drift["cloud_init"] == differs, (end, comment)
 
 
 def test_a_disk_is_compared_in_bytes_and_only_when_smaller() -> None:
@@ -948,6 +958,44 @@ def test_a_template_of_your_own_is_compared_with_nothing(tmp_path, fake_pve, cus
     assert report["rc"] == 0, report["stderr"][-2000:]
     assert model["template"]["name"] == "ubuntu-24.04-cloudinit" and model["template"].get("vmid") == 9000
     assert bool(model["template"]["drift"]) == (not custom), model["template"]
+
+
+ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        [f"{ED25519}{'a' * 43} dev@mac", f"{ED25519}{'b' * 43} dev@laptop"],
+        [f"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ{'c' * 500} dev@mac"],
+        [f"{ED25519}{'a' * 43} dev@mac\n{ED25519}{'b' * 43} dev@laptop"],
+    ],
+    ids=["two-ed25519", "rsa", "two-in-one-entry"],
+)
+def test_ssh_keys_longer_than_a_field_are_compared_whole(tmp_path, fake_pve, keys: list[str]) -> None:
+    # Proxmox keeps them percent-encoded, past the 120 characters the report keeps of a value: alpha has the settings'
+    # own, and beta's differ in the last key's last character alone.
+    assert len(quote("\n".join(keys), safe="")) > S.FIELD_LIMIT
+    for vmid, has in ((9010, keys), (9011, [*keys[:-1], f"{keys[-1]}2"])):
+        _pve(fake_pve, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=quote("\n".join(has), safe=""))
+    report, model = _status_run(tmp_path, fake_pve, "--only", "vms", settings={"vm_ssh_public_keys": keys})
+    assert report["rc"] == 0, report["stderr"][-2000:]
+    alpha, beta = model["vms"][:2]
+    assert alpha["drift"]["cloud_init"] == [] and beta["drift"]["cloud_init"] == ["SSH keys"]
+    said = [item["vm"] for item in model["attention"] if "cloud-init SSH keys differ" in item["text"]]
+    assert "alpha" not in said and "beta" in said
+
+
+def test_a_size_tag_past_what_the_report_keeps_of_the_tags_still_counts(tmp_path, fake_pve) -> None:
+    tags = ["agent-warehouse", *(f"a-tag-of-a-person-{each}" for each in range(8))]
+    sized = ";".join([*tags, "agent-warehouse-sized"])
+    assert len(";".join(tags)) > S.FIELD_LIMIT
+    for vmid, has in ((9010, sized), (9011, ";".join(tags))):
+        _pve(fake_pve, "PUT", f"nodes/pve/qemu/{vmid}/config", tags=has, cores="7")
+    report, model = _status_run(tmp_path, fake_pve, "--only", "vms")
+    assert report["rc"] == 0, report["stderr"][-2000:]
+    alpha, beta = model["vms"][:2]
+    assert alpha["drift"]["hardware"] == [] and "cores" in [one["setting"] for one in beta["drift"]["hardware"]]
 
 
 def test_a_proxmox_that_refuses_the_token_is_said_not_failed(tmp_path, fake_pve) -> None:

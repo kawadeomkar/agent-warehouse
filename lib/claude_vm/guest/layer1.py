@@ -6,8 +6,8 @@ architecture/engine.md §16.10).
 configuration, `layer1.cfg`, and an inventory of one host, `inventory-<identity>.yml`, so that a run over several
 machines starts one child a machine, each with an inventory of its own. The configuration names the stdout callback
 (`CALLBACK`) and no other, one fork, facts kept under `ansible_facts`, pipelining, the `yaml` inventory plugin alone,
-the roles of this checkout or release (`ROLES`), Ansible's local temporary files in the run's directory, and every
-folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
+the roles of this checkout or release (`ROLES`), Ansible's home and local temporary files in the run's directory, and
+every folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
 filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - never
 today's filter_plugins/, whose filters reach out from this computer - and its one lookup, `LOOKUPS`' aw_secret), and an
 empty folder of the run's directory
@@ -109,6 +109,7 @@ if TYPE_CHECKING:
 # there: one of each for a run, whatever its machines.
 CONFIG = "layer1.cfg"
 LOCAL_TMP = "ansible-local"
+ANSIBLE_HOME = "ansible-home"
 # An inventory's name in the run's directory, before the machine's identity: one for each machine of the run.
 INVENTORY_PREFIX = "inventory-"
 INVENTORY_SUFFIX = ".yml"
@@ -240,10 +241,13 @@ class Refused(ValueError):
 
 
 REKEY = (
-    "{name}'s SSH host key was filed before, as its record in Proxmox keeps, and none is filed under {identity} in"
-    " {known_hosts} now, so no run takes one at first use again: whatever answers at its address would be trusted. To"
-    " take its key knowingly, read it on the VM's own console (cat /etc/ssh/ssh_host_ed25519_key.pub) and add it to"
-    " that file as one line, {identity} and then the key, then run {line} again."
+    "{name}'s SSH host key was filed before, as its record in Proxmox keeps, and neither {known_hosts} here nor the"
+    " fleet's vault holds one under {identity}, so no run takes one at first use again: whatever answers at its address"
+    " would be trusted. Run {files} on the computer that made it, which puts its key in the vault, copy the fleet's"
+    " folder from there in place of this one, then run {line} again. Where nothing holds its key any more (that"
+    " computer is gone, or its known-hosts file is lost), read it on the VM's own console (cat"
+    " /etc/ssh/ssh_host_ed25519_key.pub), add it to {known_hosts} as one line, {identity} and then the key, and run"
+    " {line} again."
 )
 
 
@@ -302,18 +306,27 @@ def _key_filed(target: runner.Target, name: str, host_flag: str) -> None:
 def key_filed(known_hosts: Path | str | None, identity: str, name: str, host_flag: str, *, keyed: bool = False) -> None:
     """NoKey where the product's known-hosts file at known_hosts files no key under identity: its first connection
     files it, before its first configure, and the line that makes it is said; where its record says a key was filed
-    (keyed), no first use takes one again, and REKEY says how to file one knowingly. The line is made first, so a host's
+    (keyed), no first use takes one again, and REKEY names the fleet's copy. The line is made first, so a host's
     flag the printer would refuse is refused here too. Asked before any connection to a machine; run asks it again."""
     files = Line("deploy", {"names": [name], "only": "provision"}, host_flag=host_flag)
     try:
         printer.line(files.verb, files.values, refused=True, host_flag=files.host_flag)
     except ValueError as error:
         raise Refused(f"the line that files a machine's key cannot be made: {error}") from None
-    if known_hosts is not None and hostkeys.kept(known_hosts, identity):
-        return
+    try:
+        if known_hosts is not None and hostkeys.kept(known_hosts, identity):
+            return
+    except hostkeys.Refused as error:
+        raise Refused(str(error)) from None
     if keyed:
         configures = Line("deploy", {"names": [name], "only": "configure"}, host_flag=host_flag)
-        filled = {"name": name, "identity": identity, "known_hosts": known_hosts, "line": configures}
+        filled = {
+            "name": name,
+            "identity": identity,
+            "known_hosts": known_hosts,
+            "files": files,
+            "line": configures,
+        }
         raise NoKey(printer.said(REKEY, filled))
     raise NoKey(
         printer.said(
@@ -453,6 +466,7 @@ def configuration_text(directory: Path, collections: Path | None = None) -> str:
             "forks = 1",
             "inject_facts_as_vars = false",
             f"roles_path = {_ini(ROLES, 'the roles path')}",
+            f"home = {_ini(directory / ANSIBLE_HOME, 'the home of Ansible')}",
             f"local_tmp = {_ini(directory / LOCAL_TMP, 'the local temporary folder')}",
             "",
             "[inventory]",
