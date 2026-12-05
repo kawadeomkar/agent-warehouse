@@ -34,12 +34,14 @@ from typing import TYPE_CHECKING, Any
 from .. import checks, proxmox
 from ..vendors.transport import TimedOut, Unreachable, Untrusted
 from .answers import Interfaces, ProxmoxError, VmConfig
-from .client import NoAgent, Proxmox, Refused
+from .client import AGENT_SILENT, NoAgent, Proxmox, Refused
 
 if TYPE_CHECKING:
     import asyncio
 
-__all__ = ["NoAddress", "address", "wait_for_address"]
+    from .ownership import Owned
+
+__all__ = ["NoAddress", "address", "reported", "wait_for_address"]
 
 # How long a VM's address is waited for, where the workflow names no other: today's, 60 polls five seconds apart
 # (roles/proxmox_vm's proxmox_vm_agent_retries and proxmox_vm_agent_delay).
@@ -158,6 +160,19 @@ async def wait_for_address(
                 await asyncio.wait_for(cancelled.wait(), pause)
             except TimeoutError:
                 pass
+
+
+def reported(client: Proxmox, owned: Owned, mac: str) -> str:
+    """The address a VM's guest agent reports on its card mac, asked once: "" where the agent is silent or gives none.
+    Every other answer is raised, as it says nothing of the VM: NoAgent too, where its configuration turns none on."""
+    _configured(client.config(owned.node, owned.vmid))
+    try:
+        cards = client.agent_interfaces(owned.node, owned.vmid, client.agent_call_most)
+    except Refused as refused:
+        if AGENT_SILENT.fullmatch(refused.reason.strip()):
+            return ""
+        raise
+    return address(cards, mac) or ""
 
 
 def _configured(config: VmConfig) -> None:
