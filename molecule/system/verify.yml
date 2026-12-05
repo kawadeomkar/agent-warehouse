@@ -51,6 +51,17 @@
         - /etc/apt/preferences.d/nodesource
       register: system_verify_files
 
+    # Card F22: the drop-in a later cloud-init instance reads, which prepare.yml's cloud-init folder lets in.
+    - name: Read the cloud-init drop-in
+      ansible.builtin.slurp:
+        src: /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
+      register: system_verify_drop_in
+
+    - name: Stat the cloud-init drop-in
+      ansible.builtin.stat:
+        path: /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
+      register: system_verify_drop_in_stat
+
     - name: Run the tools the user would use
       ansible.builtin.command:
         argv: "{{ item }}"
@@ -71,7 +82,16 @@
           - "'molecule@test' in (system_verify_keys.content | b64decode)"
           - system_verify_files.results | map(attribute='stat.exists') | list == [true] * 5
           - system_verify_tools.results | map(attribute='rc') | list == [0] * 4
+          - (system_verify_drop_in.content | b64decode | from_yaml) == system_verify_drop_in_wanted
+          - system_verify_drop_in_stat.stat.mode == '0644'
+          - system_verify_drop_in_stat.stat.pw_name == 'root'
         quiet: true
+      vars:
+        system_verify_drop_in_wanted:
+          ssh_deletekeys: false
+          system_info:
+            default_user:
+              lock_passwd: false
 
 # Last, since it leaves the container a machine of no one: an image's system layer built on it and the generalise play
 # run, through image_build.py (lib/claude_vm/guest/image.py), once a login of each kind the scrub deletes is there. A gh

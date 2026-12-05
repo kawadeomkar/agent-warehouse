@@ -596,7 +596,8 @@ def test_the_page_writer_is_its_two_lines_installed_by_layer_1_and_no_sign_in() 
     assert claude.PAGE_WRITER == '#!/bin/sh\nprintf \'\\n%s\\n\' "$1" > "/proc/$PPID/fd/1"\n'
     assert claude.PAGE_WRITER_PATH == "/usr/local/bin/aw-signin-page"
     play = yaml.safe_load((REPO / "playbooks" / "system.yml").read_text())[0]
-    tasks = [task for task in play["tasks"] if "ansible.builtin.copy" in task]
+    # The play's other copy, card F22's cloud-init drop-in (tests/unit/test_aw_layer1_play.py), writes no program.
+    tasks = [task for task in play["tasks"] if "aw-signin-page" in str(task.get("ansible.builtin.copy"))]
     written = {"dest": claude.PAGE_WRITER_PATH, "content": claude.PAGE_WRITER, "owner": "root", "group": "root"}
     assert [task["ansible.builtin.copy"] for task in tasks] == [{**written, "mode": "0755"}]
     assert tasks[0]["tags"] == ["common"]
