@@ -454,7 +454,7 @@ class Pool:
             return NOT_KNOWN
         try:
             wanted = self.desired(name)
-        except ValueError:
+        except (ValueError, OSError):
             return NOT_KNOWN
         if wanted == converged:
             return UNAPPLIED[0]
