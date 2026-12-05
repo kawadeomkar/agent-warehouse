@@ -218,8 +218,8 @@ class Claim:
         """The run another computer's line names, as a sentence does: said so where its name is this computer's too."""
         if not self.computer:
             return f"a run of job {self.job}"
-        other = "another computer named " if self.computer == here() else ""
-        return f"a run from {other}{self.computer} since {self.since}"
+        named = f"another computer named {self.computer}" if self.computer == here() else self.computer
+        return f"a run from {'another computer' if self.computer == UNNAMED else named} since {self.since}"
 
 
 def here() -> str:

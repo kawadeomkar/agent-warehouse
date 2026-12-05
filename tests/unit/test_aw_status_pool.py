@@ -550,14 +550,19 @@ def test_a_claude_code_npm_installed_is_found_by_status_s_own_probe(made, home, 
     assert not [item for item in report["attention"] if "Claude Code is not installed" in item["text"]]
 
 
-def test_a_vm_s_ssh_keys_are_compared_whole_on_aw_s_road(made, home, tmp_path) -> None:
-    # X50's fault 3: two keys, or one RSA key, were cut before they were compared, so they never matched.
+@pytest.mark.parametrize("entry", [False, True], ids=["set", "this-computer-s-file"])
+def test_a_vm_s_ssh_keys_are_compared_whole_on_aw_s_road(made, home, tmp_path, entry) -> None:
+    # X50's fault 3: two keys, or one RSA key, were cut before they were compared, so they never matched; and, not set,
+    # this computer's key file of two lines is one entry (review 298, finding 1).
     keys = [f"{ED25519}{'a' * 43} dev@mac", f"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ{'c' * 500} dev@laptop"]
-    for vmid, has in ((9010, keys), (9011, keys[:1])):
+    for vmid, has in ((9010, keys), (9011, [keys[0], f"{keys[1]}2"])):
         sent = urllib.parse.quote("\n".join(has), safe="")
         _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=sent)
-    words = ("--json", "--only", "vms", "--set", f"vm_ssh_public_keys={json.dumps(keys)}")
-    report = _report(_aw(made, home, tmp_path, *words))
+    words = () if entry else ("--set", f"vm_ssh_public_keys={json.dumps(keys)}")
+    if entry:
+        (home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+        (home / ".ssh" / "id_ed25519.pub").write_text("\n".join(keys) + "\n")
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "vms", *words))
     drift = {vm["name"]: vm["drift"]["cloud_init"] for vm in report["vms"][:2]}
     assert "SSH keys" not in drift["alpha"] and "SSH keys" in drift["beta"], drift
 
@@ -569,6 +574,9 @@ def test_a_vm_whose_key_was_filed_on_another_computer_is_told_how_this_one_takes
     said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-x")
     assert len(said) <= model.FIELD_LIMIT and "filed before" in said, said
     assert "--only provision" not in way and f"{tmp_path}/known_hosts" in way and "agent-warehouse-x" in way, way
+    # Another VM's record says nothing of one never keyed.
+    reader.read[9011] = status_pool._Read({"vmid": 9011, "name": "beta"}, {})
+    assert "--only provision" in reader.unkeyed(None, "beta", {}, "agent-warehouse-y")[1]
 
 
 def test_a_pool_s_mark_that_refuses_this_computer_s_changes_is_a_problem_said(tmp_path) -> None:

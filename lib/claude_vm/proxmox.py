@@ -570,7 +570,7 @@ def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
     if "ciuser" in wanted and str(config.get("ciuser", "")) != str(wanted.get("ciuser") or ""):
         cloud_init.append("user")
     has_keys = {k.strip() for k in unquote(str(config.get("sshkeys", ""))).splitlines() if k.strip()}
-    want_keys = {str(k).strip() for k in wanted.get("sshkeys") or [] if str(k).strip()}
+    want_keys = {k.strip() for entry in wanted.get("sshkeys") or [] for k in str(entry).splitlines() if k.strip()}
     if "sshkeys" in wanted and has_keys != want_keys:
         cloud_init.append("SSH keys")
     if "ipconfig0" in wanted and str(config.get("ipconfig0", "")) != str(wanted.get("ipconfig0") or ""):
