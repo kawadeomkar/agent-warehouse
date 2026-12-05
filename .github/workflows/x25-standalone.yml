@@ -1,0 +1,53 @@
+---
+# Experiment X25 (S-14 and N-24's M-7), its macOS half (O11a): every verb of the built aw typed as a person types it,
+# and the mark's cases, on a hosted macOS runner against the fakes, as the Linux half ran them on an experiment VM. It
+# runs only on a push to its own throwaway branch, which holds nothing but this experiment and is never merged.
+#
+# No account, and nothing reached past loopback. The Proxmox host is the unit kit's fake API with root over an sshd of
+# the trial's own running the kit's pveum and pvesh; the VM is an account the trial makes (x25dev) behind a second
+# sshd; both on loopback addresses of the documentation range. Every vendor's name is led to loopback in /etc/hosts,
+# where a sink logs any connection and answers nothing. Root is used, with sudo, for those alone (.github/x25/root.sh):
+# the two addresses, /etc/hosts, the account, the two sshd (Remote Login stays off), the host's certificate under
+# /etc/pve and the machine's claude in /usr/local/bin; each is undone at the end. No keychain is touched: the vault key
+# is the engine's default, a file, and `security` is a refusing stand-in first on PATH.
+#
+# Two jobs, so that a slow part loses only its own: verbs and mark. Each prints its cases' verdict lines and output,
+# scrubbed, between markers, and uploads nothing. The scripts are .github/x25/, run once on a Linux lane before the push.
+name: X25 standalone
+
+"on":
+  push:
+    branches: [x/x25-standalone]
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    runs-on: macos-26
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [verbs, mark]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The built aw's environment: the job's virtualenv, just install into it.
+      - uses: ./.github/actions/setup
+
+      - name: The cases
+        timeout-minutes: 75
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          sw_vers -productVersion
+          /bin/bash .github/x25/run.sh "$PART" "$GITHUB_WORKSPACE" "$VIRTUAL_ENV/bin/python" "$RUNNER_TEMP/x25"
+
+      - name: The table
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/x25/conf.sh" ] || { echo "no trial was made"; exit 1; }
+          /bin/bash .github/x25/cases.sh "$RUNNER_TEMP/x25/conf.sh" table

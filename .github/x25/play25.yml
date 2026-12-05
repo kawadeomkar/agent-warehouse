@@ -1,0 +1,12 @@
+---
+# X25's macOS half: the play run in the system play's place (x25swap.py). One task by raw, which needs no Python on
+# the machine and no root: the trial's machine is an account of the runner's, not an Ubuntu VM, so the real roles are
+# never run there. It shows layer 1's child, its inventory and its ssh as the engine makes them, from macOS.
+- name: X25 stand-in system play
+  hosts: all
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Say which machine was reached
+      ansible.builtin.raw: uname -s; id -un; echo x25-layer1-reached
+      changed_when: false
