@@ -15,7 +15,10 @@ a module with any other `request.getfixturevalue` stays one group, since no stat
 module's `EACH_WORKER` names the fixtures cheap enough to make again on each worker that needs one - a fake server
 no test reads back from, inventories nothing writes - which join nothing. And `tryfirst`, since xdist's own hook turns the marks into groups
 and, run first, would see none and rebuild the fixtures test by test. Grouped by module until 2026-11, a shard's
-last minutes were one worker's: `test_claude_login.py` alone held one for 500 s. Plain `pytest` runs one test at a
+last minutes were one worker's: `test_claude_login.py` alone held one for 500 s. pytest 9.2's `nodeid` no longer
+reads the `_nodeid` that xdist 3.8.0 writes a test's `@<group>` onto, which made loadgroup plain load again, so pytest
+is held at 9.1.1 by an `ignore` in `.github/dependabot.yml`, and `test_shards.py`'s
+`test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if a pytest or xdist stops grouping. Plain `pytest` runs one test at a
 time, for one test or one file. `just test unit --shard <i>/<n>` runs one of n shards, each group whole in one,
 balanced by `tests/unit/durations.json` (`tools/unit_durations.py`, from each shard's report as CI runs them); CI
 runs six, `CI result` fails unless all six passed, and `test_shards.py` holds that the shards together collect

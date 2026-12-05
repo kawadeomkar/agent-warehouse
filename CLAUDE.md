@@ -1089,7 +1089,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   quietly became plain load, rebuilding every module-scoped fixture test by test (37.5 minutes against 9.8). It
   groups the tests that reach one fixture's run, not whole modules, and keeps a module whole only where a test asks
   for a fixture by name other than through a `fixture` parameter; `EACH_WORKER` names a module's cheap fixtures,
-  made on each worker, and `test_shards.py` holds it to real ones. A test that sends Ctrl-C starts its child through `harness._default_signals`, since
+  made on each worker, and `test_shards.py` holds it to real ones. pytest 9.2's `nodeid` no longer reads the
+  `_nodeid` that xdist 3.8.0 writes its `@<group>` onto, so loadgroup again quietly became plain load: pytest is held
+  at 9.1.1 (Dependabot's `ignore`), and `test_shards.py`'s
+  `test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if it happens again. A test that sends Ctrl-C starts its child through `harness._default_signals`, since
   a suite started with `&` or under nohup has SIGINT, SIGQUIT and SIGHUP ignored in every child
   ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
 - **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a playbook's group leaves the task in flight.**
