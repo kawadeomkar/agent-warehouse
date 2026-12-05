@@ -7,11 +7,12 @@ variable is made from, and the play's own wait, do not; the version is every fil
 task file, the engine's plugins, the modules they import and ansible-core's version, and nothing beside (a molecule
 folder, bytecode, a dot file); every file the layer-1 ratchet's walk finds the play reaching is among them. The table:
 every task file the play runs has its row, and one without a row, a row's options it cannot read, or passwordless sudo
-off leaves the run to the child. Each state the verb reads, and its absence: a path's kind, mode, owner, target and
-digest, a glob matching nothing; a package dpkg does not hold installed; the units where systemd runs the machine, none
-where it does not; npm's packages missing or at another version; the account; apt's lists past their age, its upgrades,
-a download left; cloud-init not done; every program it starts one of its ALLOWED reads, through the probe's run alone;
-and each file it carries is Python 3.10, run there. The decision: each reason the child runs, and none.
+off leaves the run to the child. Each state the verb reads, and its absence: a path's kind, owner, mode (none of a
+link's), target and digest, a glob matching nothing; a package dpkg does not hold installed; the units where systemd
+runs the machine, none where it does not; npm's packages missing or at another version; the account; apt's lists past
+their age, its upgrades, a download left; cloud-init not done; every program it starts one of its ALLOWED reads, through
+the probe's run alone; and each file it carries is Python 3.10, run there. The decision: each reason the child runs, and
+none.
 """
 
 from __future__ import annotations
@@ -275,7 +276,8 @@ def test_a_path_is_its_kind_mode_owner_target_and_digest_and_one_not_there_match
             "sha256": hashlib.sha256(b"held\n").hexdigest(),
         },
         str(tmp_path / "folder"): {"kind": "dir", "mode": 0o777 & ~_umask(), "owner": me},
-        str(tmp_path / "link"): {"kind": "link", "mode": 0o777, "owner": me, "to": "file"},
+        # A link's mode is no state: Linux never checks it (0o777 always), macOS gives it its own.
+        str(tmp_path / "link"): {"kind": "link", "owner": me, "to": "file"},
     }
     assert found[str(tmp_path / "gone")] == {} and list(found["~/file"]) == [str(tmp_path / "file")]
     assert list(found["~"]) == [str(tmp_path)]
