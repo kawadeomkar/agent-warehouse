@@ -232,6 +232,15 @@ def test_drift_names_each_hardware_setting_and_what_differs_in_cloud_init() -> N
     assert drift["cloud_init"] == ["SSH keys"]
 
 
+def test_an_entry_that_holds_two_keys_is_compared_as_both() -> None:
+    both = {**CONFIG, "sshkeys": "ssh-ed25519%20AAAA%20dev%40mac%0Assh-ed25519%20BBBB%20dev%40laptop"}
+    for end in ("\n", "\r\n"):
+        for comment, differs in (("dev@laptop", []), ("dev@desk", ["SSH keys"])):
+            entry = f"ssh-ed25519 AAAA dev@mac{end}ssh-ed25519 BBBB {comment}{end}"
+            drift = proxmox_filters.proxmox_vm_drift(both, {**WANTED, "sshkeys": [entry]})
+            assert drift["cloud_init"] == differs, (end, comment)
+
+
 def test_a_disk_is_compared_in_bytes_and_only_when_smaller() -> None:
     # Proxmox stores 1024G as 1T: a string comparison would call that a difference on every run.
     same = proxmox_filters.proxmox_vm_drift({**CONFIG, "scsi0": "x:y,size=1T"}, {**WANTED, "disk": "1024G"})
@@ -959,8 +968,9 @@ ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"
     [
         [f"{ED25519}{'a' * 43} dev@mac", f"{ED25519}{'b' * 43} dev@laptop"],
         [f"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ{'c' * 500} dev@mac"],
+        [f"{ED25519}{'a' * 43} dev@mac\n{ED25519}{'b' * 43} dev@laptop"],
     ],
-    ids=["two-ed25519", "rsa"],
+    ids=["two-ed25519", "rsa", "two-in-one-entry"],
 )
 def test_ssh_keys_longer_than_a_field_are_compared_whole(tmp_path, fake_pve, keys: list[str]) -> None:
     # Proxmox keeps them percent-encoded, past the 120 characters the report keeps of a value: alpha has the settings'
