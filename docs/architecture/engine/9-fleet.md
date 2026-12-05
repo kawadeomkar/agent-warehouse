@@ -392,7 +392,8 @@ VM: change it there, or retire it", which the base never writes and always refus
 a folder, and that each imports the standard library alone.
 
 **The vault: `secrets.py` and `sealed.py`.** The fleet's secrets are one file, `fleet/vault.age`: one JSON document,
-`{"format": 1, "secrets": {"<entry>": "<value>"}}`, encrypted whole with age, armored, to the X25519 recipient of one
+`{"format": 2, "secrets": {"<entry>": "<value>"}, "host_keys": {"<identity>": ["<type> <base64>"]}}`, encrypted whole
+with age, armored, to the X25519 recipient of one
 random key, through `pyrage`, which only the functions that need it import, by `sealed.age` (its compiled module
 declares no types: `age` gives it as `Age`, what of it the vault calls). A read decrypts the whole file and returns
 the map, each value a `Secret`, and a write encrypts the whole map again, so no value can be read or swapped inside the
@@ -417,7 +418,12 @@ an API token. `fleet.json`'s number for the vault is the one
 `record.refuse_newer` reads, before anything is decrypted, and the most the vault may be in: the vault's own `format`
 at or below it is read, as after a newer program raised the record over a vault an older one wrote, and one above it
 is refused by name (`Newer`), with the way out of the program that runs (`record.way_out`, above), so no program
-reads or writes a vault above its record, as a copied or restored file can be. `create` writes an empty vault beside the fleet's record, once; `write` replaces the
+reads or writes a vault above its record, as a copied or restored file can be. Format 2 added `host_keys`, each
+machine's SSH
+host keys under its identity (16.6), which are no secret: a vault in format 1 is read as holding none, `read` and the
+caller's map of secrets never hold them, and every write of the secrets, a rotation's among them, carries them on.
+`keep_host_keys` adds a machine's where the vault holds none under that identity, and replaces and removes nothing.
+`create` writes an empty vault beside the fleet's record, once; `write` replaces the
 map, only while the vault still holds `expect`, the map its caller read, compared under the lock, so a caller that read
 before another's put is refused (`Changed`) and the put kept, as the overrides' writer is; `put` and `remove` change one
 entry of the map they read under the lock. Each holds `fleet.json`'s short lock, the one its writer holds, across reading `fleet.json`, opening the vault with the key and replacing it through `files.write`, and

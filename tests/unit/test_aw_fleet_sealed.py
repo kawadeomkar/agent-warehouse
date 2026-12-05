@@ -75,6 +75,9 @@ NOT_A_UUID = "00000000-0000-4000-8000-00000000D7D7"
 NOT_A_WORD = "made-up token 0000"
 API_TOKEN = "tskey-api-made-up-0000-0000"
 FAKES = (TOKEN, PASSWORD, WORD, AUTH_KEY, OTHER_WORD, NOT_A_UUID, NOT_A_WORD, API_TOKEN)
+# A machine's identity and a made-up host key of it, as the vault holds them.
+MACHINE = "agent-warehouse-0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
+HOST_KEYS = {MACHINE: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAA"]}
 # The two writers' tokens, one for each of thirty hosts on each side.
 WRITERS = 30
 WRITTEN = {f"token@{side}{n}": f"00000000-0000-4000-8000-{side}{n:011d}" for side in "ab" for n in range(WRITERS)}
@@ -396,7 +399,8 @@ def test_the_file_is_one_armored_age_file_of_the_whole_map_at_0600_beside_fleet_
     text = found.read_text(encoding="ascii")
     assert text.startswith("-----BEGIN AGE ENCRYPTED FILE-----\n")
     assert text.endswith("-----END AGE ENCRYPTED FILE-----\n")
-    assert _plaintext(fleet, key) == {"format": 1, "secrets": {"anthropic_api_key": WORD, "token@lab2": TOKEN}}
+    secret = {"anthropic_api_key": WORD, "token@lab2": TOKEN}
+    assert _plaintext(fleet, key) == {"format": 2, "secrets": secret, "host_keys": {}}
     # The whole map in one ciphertext to one recipient: the age header under the armor holds one X25519 stanza, beside
     # the stanza of random grease age adds to every header.
     binary = base64.b64decode("".join(text.splitlines()[1:-1]))
@@ -656,9 +660,9 @@ def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(
     monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
     sealed.create(fleet, key)
     before = sealed.path(fleet).read_bytes()
-    record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 2}))
+    record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 3}))
     sentence = (
-        "error: this fleet keeps its vault in format 2, where this program reads 1 at most: run the release of"
+        "error: this fleet keeps its vault in format 3, where this program reads 2 at most: run the release of"
         " agent-warehouse that wrote it, or a newer one"
     )
     for attempt in (
@@ -694,6 +698,7 @@ NUMBERS = [
     pytest.param(1, 1, 1, False, id="at-the-record"),
     pytest.param(2, 2, 1, False, id="below-a-raised-record"),
     pytest.param(3, 3, 1, False, id="two-below"),
+    pytest.param(2, 2, 2, False, id="at-the-record-with-host-keys"),
     pytest.param(1, 1, 2, False, id="above-the-record"),
     pytest.param(2, 3, 3, True, id="above-the-record-not-what-it-reads"),
 ]
@@ -717,7 +722,10 @@ def test_a_vault_at_or_below_fleet_json_s_number_is_read_and_written_at_it_and_o
     stores = {**record.KNOWN, "vault": number}
     record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
     kept = record.path(fleet).read_bytes()
-    document = json.dumps({"format": own, "secrets": {"github_token": WORD}}).encode()
+    # Every write carries the host keys on, which a vault below format 2 has none of.
+    kept_keys = {"host_keys": HOST_KEYS if own >= 2 else {}} if number >= 2 else {}
+    held = {"host_keys": HOST_KEYS} if own >= 2 else {}
+    document = json.dumps({"format": own, "secrets": {"github_token": WORD}, **held}).encode()
     _seal_by_hand(fleet, key, document)
     before = sealed.path(fleet).read_bytes()
     if own <= number:
@@ -734,7 +742,7 @@ def test_a_vault_at_or_below_fleet_json_s_number_is_read_and_written_at_it_and_o
         ):
             _seal_by_hand(fleet, key, document)
             write()
-            assert _plaintext(fleet, opener) == {"format": number, "secrets": holds}, named
+            assert _plaintext(fleet, opener) == {"format": number, "secrets": holds, **kept_keys}, named
         assert record.path(fleet).read_bytes() == kept
         return
     sentence = (
@@ -775,13 +783,31 @@ def test_a_key_opens_whatever_vault_it_decrypts_whatever_the_record_says(fleet, 
     assert not sealed.opens(fleet, _key(seen))
 
 
+def test_a_host_key_is_kept_once_in_its_form_and_only_in_a_format_that_holds_it(fleet, key: Secret) -> None:
+    sealed.create(fleet, key)
+    [line] = HOST_KEYS[MACHINE]
+    for machine, keys in (("192.0.2.9", [line]), (MACHINE, []), (MACHINE, [f"{MACHINE} {line}"])):
+        with pytest.raises(sealed.Refused, match="no host key under a machine's identity"):
+            sealed.keep_host_keys(fleet, key, machine, keys)
+    assert sealed.keep_host_keys(fleet, key, MACHINE, [line]) is True
+    assert sealed.keep_host_keys(fleet, key, MACHINE, [line + "AAAA"]) is False
+    assert sealed.host_keys(fleet, key) == {MACHINE: (line,)} and sealed.read(fleet, key) == {}
+    stores = {**record.KNOWN, "vault": 1}
+    record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    _seal_by_hand(fleet, key, b'{"format": 1, "secrets": {}}')
+    before = sealed.path(fleet).read_bytes()
+    with pytest.raises(sealed.Refused, match="in format 1, which holds no host keys"):
+        sealed.keep_host_keys(fleet, key, MACHINE, [line])
+    assert sealed.path(fleet).read_bytes() == before
+
+
 def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fleet, key: Secret) -> None:
     written = record.path(fleet).read_bytes()
     sealed.create(fleet, key)
     sealed.put(fleet, key, "github_token", Secret(WORD))
     sealed.remove(fleet, key, "github_token")
-    assert record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 1
-    assert _plaintext(fleet, key)["format"] == 1
+    assert record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 2
+    assert _plaintext(fleet, key)["format"] == 2
     assert record.path(fleet).read_bytes() == written
 
 
@@ -808,6 +834,20 @@ def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fl
             "holds github_token, whose value is not one word",
         ),
         (b'{"format": 1, "secrets": {"github_token": 42}}', "holds github_token, whose value is not one word"),
+        (b'{"format": 1, "secrets": {}, "host_keys": {}}', "the map of secrets, and nothing else"),
+        (b'{"format": 2, "secrets": {}}', "the map of secrets and the map of host keys, and nothing else"),
+        *[
+            (json.dumps({"format": 2, "secrets": {}, "host_keys": given}).encode(), "a host key, or its machine, that")
+            for given in (
+                [],
+                {"192.0.2.9": HOST_KEYS[MACHINE]},
+                {MACHINE + "\n": HOST_KEYS[MACHINE]},
+                {MACHINE: []},
+                {MACHINE: HOST_KEYS[MACHINE][0]},
+                {MACHINE: ["command=x " + HOST_KEYS[MACHINE][0]]},
+                {MACHINE: [HOST_KEYS[MACHINE][0] + "\n"]},
+            )
+        ],
     ],
 )
 def test_a_vault_that_opens_and_holds_what_is_no_vault_s_is_refused_without_saying_it(

@@ -64,6 +64,13 @@ def _known(number: int, **stores: int) -> MappingProxyType:
     return MappingProxyType({**dict.fromkeys(record.STORES, number), **stores})
 
 
+@pytest.fixture(autouse=True)
+def older(monkeypatch) -> None:
+    """This process's program reads every store in format 1 alone, whatever the tree's record.KNOWN is, until a test
+    makes it a newer one."""
+    monkeypatch.setattr(record, "KNOWN", _known(1))
+
+
 def _fleet(stores: dict[str, int]) -> paths.Home:
     """The test's fleet, as a fleet keeps it: fleet.json numbering stores, the vault an older program wrote (format 1,
     whatever fleet.json says) with its key, a setting, a job and the fleet's lock."""
@@ -218,7 +225,8 @@ def test_a_newer_program_s_first_run_over_an_older_vault_lists_it_and_its_first_
     given.write_text(GITHUB + "\n")
     given.chmod(0o600)
     assert _aw(capsys, "vault", "github_token", "--file", str(given)) == (EXITS["done"], [])
-    assert _plaintext(where) == {"format": 2, "secrets": {"anthropic_api_key": API_KEY, "github_token": GITHUB}}
+    held = {"anthropic_api_key": API_KEY, "github_token": GITHUB}
+    assert _plaintext(where) == {"format": 2, "secrets": held, "host_keys": {}}
     monkeypatch.setattr(record, "KNOWN", older)
     assert _aw(capsys, "vault", "--list") == (EXITS["refused"], [record.refuse_newer(record.read(where), older)])
     # fleet.json put back at the older numbers by hand, the vault left at 2: above its record.

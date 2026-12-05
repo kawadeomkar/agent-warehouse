@@ -89,7 +89,7 @@ from ..schema.printer import said
 from ..schema.words import Line
 from ..text import one_line
 from ..vendors.transport import TimedOut, TransportError, Unreachable
-from . import record
+from . import fleet_keys, record
 
 __all__ = [
     "IDENTITY",
@@ -409,7 +409,7 @@ def open_for_run(
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, name, run, environ=environ)
-    return connect(home, reached, values, environ=environ, vault=vault)
+    return connect(home, reached, values, environ=environ, vault=vault, vault_key=key)
 
 
 # ----------------------------------------------------------------------------------------- the members ----
@@ -1009,5 +1009,7 @@ def requested(
         lines += more
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
+    if addresses:
+        fleet_keys.taken(host, [target.identity for target in targets if target.identity])
     listed = tuple(each.name for each in everyone if each.name)
     return Requested(addressed, tuple(new), tuple(lines), outside, listed, waiting, tuple(left))

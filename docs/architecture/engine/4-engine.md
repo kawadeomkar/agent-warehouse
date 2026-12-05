@@ -578,7 +578,9 @@ members with one UUID, both; and a template.
   below, never refused, and its description, Proxmox's placeholder (`qmclone temporary file`) for a moment, never read
   as a record. And it asks each other host whether the name is a VM of its pool, refusing one found there with today's
   sentence, which names the line that deploys it on that host, and saying and passing a host that does not answer, or
-  whose files say no client that can be made.
+  whose files say no client that can be made. Where it asks the machines' addresses, it ends by filing here the
+  fleet's host keys of those this computer has none for (`fleet_keys.taken`,
+  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)).
 - Whether a VM runs is read from its own endpoint, never a listing's status, the cluster's or a pool's, which lags a
   run's own change; where that read is refused or fails, it reads as not running, said (`Target.state_unread`, which
   `login`, `code` and configure say in place of "stopped", failing that VM, and `Target.runs_unread` gives with why a
@@ -786,9 +788,12 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   up, and for `GRACE` (60 s) from the first refusal of every key offered it
   ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)); the key is read back (`hostkeys.taken`) and filed under the identity (`hostkeys.file`, which refuses a second
   one), the record then made `keyed`, and only then is the machine's master made sure of (`Route.ensure`). A `keyed`
-  VM with no key filed is never taken at first use again: whatever answers at its address would be trusted, so the step
-  fails with `layer1.REKEY`, which says how to file its key knowingly from the VM's own console (and so does a
-  configure's `key_filed`); it never says a key was taken where it took none.
+  VM with no key filed, here or in the fleet's vault, is never taken at first use again: whatever answers at its address
+  would be trusted, so the step
+  fails with `layer1.REKEY`, which names the fleet's vault and the provision line that puts its key there from the
+  computer that made it (and so does a configure's `key_filed`); it never says a key was taken where it took none. Last,
+  the key is kept in the fleet's vault where that holds none of the machine's (`fleet_keys.keep`,
+  [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)).
 
 A step that fails fails its VM alone, said; the run then exits 2 (`EXITS`' `failed`). A step a stop ended ends its VM
 stopped (`cancelled` in the job's record, the stage it reached kept), never failed, and so does a wait of the run's own
@@ -875,7 +880,9 @@ with three parts replaced, so every refusal of a configure is the configure's ow
 (`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
 is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
 steps; a VM not reached fails. A check takes no lock and no input of its job names a VM, so the agents' cap (16.3)
-counts none. It files no VM's host key: the host's own, over the hop's login and the template's root SSH, is taken at first use
+counts none. It takes no VM's host key at first use, and files the fleet's own copy of one, from its vault, where this
+computer has none (`fleet_keys.taken`): the host's own, over the hop's login and the template's root SSH, is taken at
+first use
 into the person's `known_hosts`, as a real run takes it (`ssh/runner.py`). A VM whose key was never filed is said as one whose provision is not finished,
 or refused as a configure refuses it. `tests/unit/test_aw_dry_run.py` holds it: a new name said and no link run, a
 refusal of the whole run, each refusal of one VM, layer 2's differences on a stand-in with no Claude login, and, against
@@ -1098,7 +1105,8 @@ of that machine's work:
   said and left, never waited on, unless the plan starts it (`start`, which only the whole chain gives: `deploy`
   refuses `--start` beside `--only configure`), through its Owned, its address then waited for.
 - **Reached.** Its identity's key filed in the product's known-hosts file is held first (`layer1.key_filed`): with none,
-  the VM fails before any connection, with the line that files it. Its `Target` is the route's (`Route.targets`, one VM
+  the VM fails before any connection, naming the fleet's vault and the line that puts the key there. Its `Target` is the
+  route's (`Route.targets`, one VM
   a call, so that one refused fails it alone), the hop's master and its own made sure of (`Route.ready`, `Route.ensure`)
   and `true` run through the runner until its `sshd` answers, for `SSHD` seconds at most.
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`

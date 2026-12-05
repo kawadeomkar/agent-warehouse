@@ -545,7 +545,7 @@ def _touched(rig: Rig, monkeypatch, where: str, mode: str) -> str:
             asyncio.run(conns.stop_hop(settled))
         return ""
     machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
-    host = SimpleNamespace(environ=env, home=SimpleNamespace(state=rig.folder), host_flag="")
+    host = SimpleNamespace(environ=env, home=SimpleNamespace(state=rig.folder), host_flag="", vault_key=None)
     try:
         if where == "configure":
             reach = _Reach(rig, env)
