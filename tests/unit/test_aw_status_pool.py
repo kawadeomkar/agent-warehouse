@@ -35,6 +35,8 @@ from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
+from test_aw_hostkeys import IDENTITY
+from test_aw_hostkeys import OTHER as UNKEPT
 from test_status import ED25519, status_command, status_root
 from test_status_vms import CASES
 
@@ -648,18 +650,27 @@ def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_
 
 def test_a_vm_whose_key_was_filed_on_another_computer_is_told_how_this_one_takes_it(tmp_path) -> None:
     # X50's faults 1 and 2: a run from here takes the fleet's key from its vault; where that holds none, none is taken.
-    reader = status_pool.Pool(_given(tmp_path) | {"vault_keys": frozenset({"agent-warehouse-x"})})
+    reader = status_pool.Pool(_given(tmp_path) | {"vault_keys": frozenset({IDENTITY})})
     reader.read[9010] = status_pool._Read({"vmid": 9010, "name": "alpha"}, {"keyed": block.YES})
-    said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-x")
+    said, way = reader.unkeyed(None, "alpha", {}, IDENTITY)
     assert "the first run from here that reaches it, files it" in said and way == "aw deploy alpha --only provision"
-    said, way = reader.unkeyed(None, "alpha", {}, "agent-warehouse-y")
+    said, way = reader.unkeyed(None, "alpha", {}, UNKEPT)
     assert len(said) <= model.FIELD_LIMIT and "neither here nor in the fleet's vault" in said, said
     assert way.startswith("on the computer that made it, aw deploy alpha --only provision;") and "folder" in way, way
 
     # Another VM's record says nothing of one never keyed (review 298's finding 6).
     reader.read[9011] = status_pool._Read({"vmid": 9011, "name": "beta"}, {})
-    said, way = reader.unkeyed(None, "beta", {}, "agent-warehouse-y")
+    said, way = reader.unkeyed(None, "beta", {}, UNKEPT)
     assert "fleet's vault" not in said and way == "aw deploy beta --only provision", (said, way)
+
+
+def test_a_known_hosts_file_that_cannot_be_read_is_said_with_its_path_never_as_no_key_filed(tmp_path) -> None:
+    reader = status_pool.Pool(_given(tmp_path))
+    known = Path(reader.known_hosts)
+    known.write_text("")
+    known.chmod(0)
+    said, way = reader.unkeyed(None, "alpha", {}, IDENTITY)
+    assert said.startswith(f"{known} cannot be read (Permission denied)") and way == "", said
 
 
 def test_a_changed_host_key_is_put_in_its_line_s_place_and_never_taken_out_where_the_vault_would_give_it_back() -> None:
