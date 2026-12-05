@@ -45,8 +45,15 @@ SCRATCH_MOST = 64 * 1024
 SCRATCH_PREFIX = "known_hosts-"
 # A key's body as base64: KNOWN_KEY_RE's characters, in groups of four as base64 has them.
 _BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+_SSH_FAMILIES = {
+    "ED25519": "ssh-ed25519",
+    "RSA": "ssh-rsa",
+    "ECDSA": "ecdsa",
+    "ED25519-SK": "sk-ssh-ed25519@openssh.com",
+    "ECDSA-SK": "sk-ecdsa-sha2-nistp256@openssh.com",
+}
 _OFFERED = re.compile(
-    r"The fingerprint for the (?P<kind>[A-Z0-9]+) key sent by the remote host is"
+    r"The fingerprint for the (?P<kind>[A-Z0-9-]+) key sent by the remote host is"
     r"\s+(?P<fingerprint>SHA256:[A-Za-z0-9+/]{43})"
 )
 
@@ -78,9 +85,9 @@ def changed(path: Path | str, identity: str, filed: tuple[str, ...], offered: st
     elif offered:
         said = f"the {kind} host key of {identity} is {offered}, where {path} holds {', '.join(filed)} for it"
     return (
-        f"{said}: nothing was filed. A machine's key changes when it is made again or renamed, or when something else"
-        " answers at its address; if you know why it changed, put the new key in place of the old on the line that"
-        f" begins {identity} in {where}"
+        f"{said}: nothing was filed. A machine's key changes when it is made again, or renamed before it was ever"
+        " configured, or when something else answers at its address; if you know why it changed, put the new key in"
+        f" place of the old on the line that begins {identity} in {where}"
     )
 
 
@@ -90,9 +97,11 @@ def met(path: Path | str, identity: str, said: str) -> str:
     identity = _identity(identity)
     found = _OFFERED.search(said)
     try:
-        filed = tuple(key.fingerprint for key in kept(path, identity))
+        keys = kept(path, identity)
     except Refused:
-        filed = ()
+        keys = ()
+    family = _SSH_FAMILIES.get(found["kind"], "") if found is not None else ""
+    filed = tuple(key.fingerprint for key in (tuple(k for k in keys if _family(k.type) == family) or keys))
     if found is None or not filed:
         return changed(path, identity, filed)
     return changed(path, identity, filed, found["fingerprint"], found["kind"])

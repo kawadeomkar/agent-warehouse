@@ -631,9 +631,9 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert "--set configure_wait_for_cloud_init=false" in why and "just" not in why and "ANSIBLE_ARGS" not in why
 
 
-# X42's error on a VM a restore gave a new instance ID (its snapd masked), as `cloud-init status --long` showed it, cut
-# where X42's record cuts it (experiments/X42-keys-cloud-init/from-vm/B2-cloud-init-error.txt); --format json gives the
-# same fields.
+# X42's error at a new cloud-init instance of a configured VM (its snapd masked), as `cloud-init status --long` showed
+# it, cut where X42's record cuts it (experiments/X42-keys-cloud-init/from-vm/B2-cloud-init-error.txt); --format json
+# gives the same fields.
 X42_ERROR = (
     r"""('package_update_upgrade_install', ProcessExecutionError('Unexpected error while running command.\nCommand: """
     r"""[\'snap\', \'refresh\']\nExit code: 1\nReason: -\nStdout: \nStderr: error: cannot communicate with server: """
@@ -685,18 +685,35 @@ def _read(said: object) -> dict:
         (_read({"errors": "('package_update_upgrade_install', x)"}), ()),
         ({"user": {"cloud_init": {"failed": True, "msg": "it took longer than 20 s"}}}, ()),
         ({"unreachable": True, "msg": "gone"}, ()),
+        # Review 304's finding 3: a number, a boolean, and nesting deeper than json reads, each failed as unread.
+        (_read({"errors": 1}), ()),
+        (_read({"errors": True}), ()),
+        (_read('{"errors": ' + "[" * 100_000 + "]" * 100_000 + "}"), ()),
     ],
-    ids=["x42", "two-modules", "one-of-no-module", "none", "no-json", "not-a-list", "read-failed", "unreached"],
+    ids=[
+        "x42",
+        "two-modules",
+        "one-of-no-module",
+        "none",
+        "no-json",
+        "not-a-list",
+        "read-failed",
+        "unreached",
+        "a-number",
+        "a-boolean",
+        "too-deep",
+    ],
 )
 def test_the_modules_cloud_init_s_errors_name_are_read_once_each_and_none_where_one_names_none(found, modules) -> None:
     assert configure.cloud_init_failed(found) == modules
 
 
-def _converged_with_cloud_init_saying(made, machine: Machine, vmid: int, said: dict) -> None:
-    """The VM's record finished, as one configure leaves it, and its cloud-init's status said as said, its last run
-    failed."""
-    finished = dataclasses.replace(made.record(vmid), stage="finished")
-    _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", description=block.render("", finished.fields()))
+def _converged_with_cloud_init_saying(made, machine: Machine, vmid: int, said: dict, converged: bool = True) -> None:
+    """The VM's record finished, as one configure leaves it (left as provision left it, unless converged), and its
+    cloud-init's status said as said, its last run failed."""
+    if converged:
+        finished = dataclasses.replace(made.record(vmid), stage="finished")
+        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", description=block.render("", finished.fields()))
     (machine.directory / "cloud-init.json").write_text(json.dumps(said))
     program = machine.bin / "cloud-init"
     program.write_text(
@@ -718,20 +735,35 @@ WAITED = {
 def test_a_converged_vm_s_package_step_failed_at_a_later_start_is_said_and_its_configure_goes_on(
     made, job, heard, swapped
 ) -> None:
-    """Card G49: X42's restored VM, a new cloud-init instance whose package step met snapd masked."""
+    """Card G49: X42's configured VM at a new cloud-init instance, whose package step met snapd masked."""
     [(vmid, machine)] = _provisioned(made, "delta").values()
     swapped.machines[machine.identity] = machine
     swapped.write([WAITED, *_tasks()])
     _converged_with_cloud_init_saying(made, machine, vmid, _cloud_init_said(X42_ERROR))
     [done] = _configured(("delta",), configure.Plan.read(), job)
     assert (done.outcome, done.stage) == ("succeeded", "finished"), _ends(heard)
-    assert configure.PACKAGES_PASSED.format(name="delta") in _reports(heard)
+    assert configure.PACKAGES_PASSED.format(name="delta") + configure.PACKAGES_UPGRADED in _reports(heard)
     # The play ran twice: the second without the wait, the rest of it as the first.
     first, again = swapped.calls
     assert json.loads(Path(first["variables"]).read_text())[configure.CLOUD_INIT_WAIT] is True
     assert json.loads(Path(again["variables"]).read_text())[configure.CLOUD_INIT_WAIT] is False
     for part in configure.SYSTEM_PARTS:
         assert (machine.home / TOUCHED.format(part=part)).is_file(), part
+
+
+def test_a_new_vm_s_package_step_failed_at_its_first_boot_fails_as_a_first_boot_in_one_play(
+    made, job, heard, swapped
+) -> None:
+    """Review 304's finding 1: with no converge recorded, cloud-init's word is never asked and nothing is passed."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.write([WAITED, *_tasks()])
+    _converged_with_cloud_init_saying(made, machine, vmid, _cloud_init_said(X42_ERROR), converged=False)
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    [(_, why, outcome)] = _ends(heard)
+    assert (done.outcome, outcome, len(swapped.calls)) == ("failed", "failed", 1), why
+    assert "cloud-init's first boot ended in an error" in why and "aw destroy delta" in why, why
+    assert not [said for said in _reports(heard) if "package step" in said]
 
 
 def test_a_converged_vm_s_other_module_failed_at_a_later_start_fails_with_no_first_boot_or_destroy(
@@ -752,8 +784,8 @@ def test_a_converged_vm_s_other_module_failed_at_a_later_start_fails_with_no_fir
 def test_a_vm_whose_host_key_changed_fails_at_once_in_the_product_s_words(
     made, job, heard, swapped, monkeypatch
 ) -> None:
-    """Card G49: X42's restored VM answered with new host keys; the reach said ssh's warning's sentence at once, never
-    ssh-keygen -R, and never waited out SSHD."""
+    """Card G49: a VM that answers with new host keys (X42's repair of a VM never configured); the reach said ssh's
+    warning's sentence at once, never ssh-keygen -R, and never waited out SSHD."""
     [(vmid, machine)] = _provisioned(made, "delta").values()
     filed = machine.key
     made.machines[:] = [dataclasses.replace(each, key=_made_up_key()) for each in made.machines]

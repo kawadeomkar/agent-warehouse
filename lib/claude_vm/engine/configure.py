@@ -166,8 +166,13 @@ CLOUD_INIT_LATER = (
 )
 PACKAGES_PASSED = (
     "{name}: cloud-init's package step failed at the VM's last start, a new cloud-init instance on a VM configured"
-    " before, whose snap refresh finds snapd masked; layer 1 upgrades its packages, so the configure goes on"
+    " before, so the configure goes on past it"
 )
+PACKAGES_WOULD_PASS = (
+    "{name}: cloud-init's package step failed at the VM's last start, a new cloud-init instance on a VM configured"
+    " before, so a configure would go on past it"
+)
+PACKAGES_UPGRADED = ", and layer 1's common part upgrades the packages"
 LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
@@ -320,11 +325,13 @@ def cloud_init_failed(found: Mapping[str, object]) -> tuple[str, ...]:
     said = user.get("cloud_init") if isinstance(user, dict) else None
     try:
         status = json.loads(str(said.get("stdout") or "")) if isinstance(said, dict) else None
-    except ValueError:
+    except (ValueError, RecursionError):
         return ()
     errors = status.get("errors") if isinstance(status, dict) else None
-    named = [_FAILED_MODULE.match(error) if isinstance(error, str) else None for error in errors or ()]
-    if not isinstance(errors, list) or None in named:
+    if not isinstance(errors, list):
+        return ()
+    named = [_FAILED_MODULE.match(error) if isinstance(error, str) else None for error in errors]
+    if None in named:
         return ()
     return tuple(dict.fromkeys(match[1] for match in named if match is not None))
 
@@ -865,7 +872,7 @@ class Configuring:
             self.step(key, "skipped")
             return parts
         ended = await self._play(layer1.run, reached, parts, key)
-        if await self._past_the_package_step(reached):
+        if await self._past_the_package_step(reached, parts, PACKAGES_PASSED):
             ended = await self._play(layer1.run, reached, parts, f"{key}-again", wait=False)
         sentence = self._failed(ended)
         if sentence and self.ctx.cancelled.is_set() and not self._task_failed(ended):
@@ -880,9 +887,10 @@ class Configuring:
         self.step(key, "done")
         return parts
 
-    async def _past_the_package_step(self, reached: runner.Target) -> bool:
+    async def _past_the_package_step(self, reached: runner.Target, parts: Sequence[str], sentence: str) -> bool:
         """Whether the play ended at cloud-init's failure on a converged VM whose cloud-init names its package step
-        alone (said, and the failure forgotten, so the play runs again without the wait); the modules kept."""
+        alone (sentence said, the upgrade named where common is among parts, and the failure forgotten, so the play
+        runs again without the wait); the modules kept."""
         from ..guest import states
 
         task, _ = self.failures.found.get(self.key, ("", ""))
@@ -894,7 +902,8 @@ class Configuring:
         if self.cloud_init_failed != (PACKAGE_STEP,):
             return False
         del self.failures.found[self.key]
-        report.say(self.ctx, self.key, "configure", PACKAGES_PASSED.format(name=self.name), "")
+        upgraded = PACKAGES_UPGRADED if "common" in parts else ""
+        report.say(self.ctx, self.key, "configure", sentence.format(name=self.name) + upgraded, "")
         return True
 
     def _task_failed(self, ended: layer1.Ended) -> bool:
