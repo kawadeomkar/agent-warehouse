@@ -39,6 +39,7 @@ from claude_vm.editors.registry import editor_servers
 from claude_vm.fleet import hosts, overrides, paths, registry, sealed, secrets, vaultkey
 from claude_vm.fleet import opened as opened_hosts
 from claude_vm.fleet import record as fleet_record
+from claude_vm.guest import keys as guest_keys
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import claude_settings, remote_control
 from claude_vm.hosts import model
@@ -281,6 +282,12 @@ def _listed(value: object) -> list[str]:
     return list(value)
 
 
+def _keys(value: object) -> list[str]:
+    """The listed keys as the probe compares them, `<type> <base64>`, each a key sshd would read (guest/keys.py)."""
+    found = (guest_keys.parsed(str(line)) for line in _listed(value))
+    return [f"{key.type} {key.data}" for key in found if key is not None]
+
+
 def _count(value: object) -> int:
     assert isinstance(value, int)
     return int(value)
@@ -326,7 +333,6 @@ def _vm(
             "onboot": True,
             "disk": value["vm_disk_size"],
             "ciuser": user,
-            "sshkeys": _listed(value["vm_ssh_public_keys"]),
             "ipconfig0": value["vm_ipconfig"],
             "nameserver": _listed(value["vm_nameservers"]),
             "searchdomain": value["vm_searchdomain"],
@@ -385,6 +391,7 @@ def _vm(
             "claude": {"unit": str(unit), **({"npm": True} if claude_method == "npm" else {})},
             "github": {"marker": GH_MARKER, "marker_1x": ""},
             "work": {"dir": projects},
+            "keys": {"listed": _keys(value["vm_ssh_public_keys"])},
             "tailscale": {
                 "wanted": tailscale,
                 "foreign": list(TAILSCALE_FOREIGN),

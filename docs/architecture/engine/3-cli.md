@@ -455,7 +455,13 @@ name printed whole by the printer, with the host's flag (`status_inputs.lines`, 
 name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
 was not read, the way on is the one whose key came with the reason (`engine.py`'s `Run.unread`): the reader's own, of
 the client's error, or the engine's, never one told by the reason's words. A disk smaller than `vm_disk_size` is no
-difference to apply: no run resizes a VM's disk, which `engine/create.py` sizes at its making alone. The fleet is the pool's
+difference to apply: no run resizes a VM's disk, which `engine/create.py` sizes at its making alone. Nor is Proxmox's
+copy of the keys (`sshkeys`), which configure never changes (card G50, from X42, where every VM said its keys
+differed): the probe reads the VM user's `authorized_keys` instead (its `keys` read, sent with the access section by
+`Run.asked`, today's settings asking none), and each key of `vm_ssh_public_keys` the account lacks, compared by its
+type and base64 alone, is a line naming its fingerprint, with the configure line that puts it there; no repair line is
+given for keys. A repair's note says no more that a new cloud-init instance regenerates the VM's host keys: the system
+play's drop-in keeps them (16.10). The fleet is the pool's
 members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
 (`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
 `ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never
