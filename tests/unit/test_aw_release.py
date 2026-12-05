@@ -623,9 +623,9 @@ def test_with_destroy_release_off_the_vm_is_deleted_unreleased_and_said(fake, st
     assert _calls(alpha) == {"claude": "", "gh": "", "tailscale": ""} and api.asked() == []
 
 
-def test_a_vm_with_no_address_is_deleted_unreleased(fake, stand, job, heard) -> None:
-    """A VM its guest agent gives no address for is deleted, said unreleased with what stays."""
-    _pve(fake.base, "PUT", "fake/agent-answer", vmid=ALPHA, result="[]")
+def test_a_vm_whose_agent_is_silent_is_deleted_unreleased(fake, stand, job, heard) -> None:
+    """A VM whose guest agent never answers is deleted, said unreleased with what stays."""
+    _pve(fake.base, "PUT", "fake/agent-ready-after", polls=99)
     assert _released(("alpha",), job) == EXITS["done"] and ALPHA not in fake.listed()
     said = _reports(heard)
     assert f"Not released - it had no address to reach it at - so {LEFT}" in said, said

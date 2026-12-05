@@ -156,6 +156,7 @@ SHARED = (
     " truth"
 )
 NOT_ASKED = "its address could not be asked for ({why})"
+NO_ADDRESS = "its guest agent answered, so it is up, but gave no address to reach it at"
 NO_CARD = "its configuration gives no network card to read it on"
 # test: tests/unit/test_aw_destroy_save.py::test_a_vm_goes_unsaved_only_where_its_sshd_was_tried_and_nothing_answered
 _NOTHING = re.compile(
@@ -1223,7 +1224,7 @@ async def _reached(
     before: str = BEFORE_SAVED,
 ) -> runner.Target | str:
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str), which only
-    one whose sshd was tried and where nothing answered does, or with no address: Kept for any other (§16.4's table).
+    one whose sshd was tried and where nothing answered does, or a silent agent: Kept for any other (§16.4's table).
     One this run started is waited for, up to SSHD, or Failed once the run is stopping, but not past a login that no
     wait changes."""
     import asyncio
@@ -1298,8 +1299,8 @@ async def _reached(
 
 async def _address(ctx: Context, host: fleet.Host, target: fleet.Target, started: bool, before: str) -> str:
     """The address of a target that runs and gave none, asked for again for ASKED seconds, once where this run started
-    it: "" where its guest agent is silent or gives none. Kept where another VM reports it, or its agent was not heard
-    for a reason that is not the VM's (§16.4's table)."""
+    it: "" where its guest agent is silent each time. Kept where the agent answered and gave none, another VM reports
+    it, or the agent was not heard for a reason that is not the VM's (§16.4's table)."""
     import asyncio
     import contextlib
     import time
@@ -1309,13 +1310,14 @@ async def _address(ctx: Context, host: fleet.Host, target: fleet.Target, started
     owned = target.owned
     assert owned is not None
     end, why, shared = time.monotonic() + (0.0 if started else ASKED), NO_CARD, target.shared
+    answered = False
     while target.mac and not shared:
         try:
             why = ""
-            if await _raced(ctx, _call(agent.reported, host.client, owned, target.mac), before):
-                if found := await _raced(ctx, _call(fleet.address, host, target), before):
-                    return found
-                why = "its guest agent gave it once, and not again"
+            given = await _raced(ctx, _call(agent.reported, host.client, owned, target.mac), before)
+            answered = answered or given is not None
+            if given and (found := await _raced(ctx, _call(fleet.address, host, target), before)):
+                return found
         except fleet.Shared as met:
             shared = met.address
         except (fleet.Refused, ProxmoxError, TransportError) as error:
@@ -1324,9 +1326,9 @@ async def _address(ctx: Context, host: fleet.Host, target: fleet.Target, started
             break
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
-    if shared or why:
-        sentence = SHARED.format(address=shared) if shared else NOT_ASKED.format(why=why)
-        raise Kept(sentence, unreached=True)
+    if shared or why or answered:
+        sentence = NOT_ASKED.format(why=why) if why else NO_ADDRESS
+        raise Kept(SHARED.format(address=shared) if shared else sentence, unreached=True)
     return ""
 
 

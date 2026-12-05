@@ -944,8 +944,8 @@ line that answers it, exit 1. In the run, the live view made first:
   make (`Route.targets` refused it: its `vm_ssh_options`, the person's ssh configuration, the control directory, an ssh
   that would not go through the hop), said with that refusal.
   **A running VM is deleted unsaved only where this run tried its `sshd` and nothing answered**, or where its guest
-  agent, asked, gave no address to try (the owner's word): the table after this list has a row for each state. A VM kept
-  before it was reached names every setting that is on and needs the reach, `destroy_release: false` and
+  agent was silent, asked for an address to try (the owner's word): the table after this list has a row for each state.
+  A VM kept before it was reached names every setting that is on and needs the reach, `destroy_release: false` and
   `destroy_save_sessions: false`: with both off it is deleted as it is. A VM this run started and that is not deleted is
   stopped again, and said: in the run's shield, or without it once a Ctrl-C has come, which the shield refuses. A Ctrl-C
   ends at once the save's tries of `true`, its sudo, its pause and its export, each raced against the run's stopping and
@@ -972,12 +972,11 @@ line that answers it, exit 1. In the run, the live view made first:
   token), and only where its name is the VM's machine name (`tailscale_hostname`) or Tailscale's `-<n>` of it that no
   other VM joins as (`vpn/tailscale.py`'s `tailscale_sibling_labels` of the pool's other names and those the aliases
   record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
-  deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM with no
-  address, unreached or whose sudo step fails (its sudo asking for a password with none held, or not taking it) is
-  saved where the save is on, then deleted unreleased, said with what stays; so is one deleted with `destroy_release:
-  false`. A Ctrl-C ends a release step as it ends the save's, and
-  Remote Control is started again as above; each step's work is made only when the step runs, so a Ctrl-C leaves none
-  unawaited.
+  deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM deleted unreached
+  is deleted unreleased, said with what stays; one whose sudo step fails (its sudo asking for a password with none held,
+  or not taking it) is saved where the save is on, then deleted so; and so is one deleted with `destroy_release: false`.
+  A Ctrl-C ends a release step as it ends the save's, and Remote Control is started again as above; each step's work is
+  made only when the step runs, so a Ctrl-C leaves none unawaited.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -1013,7 +1012,8 @@ What `aw destroy` does with a running VM it is to save or release, the first row
 | The running VM | What `aw destroy` does |
 | --- | --- |
 | Another VM reports its address too | Kept |
-| No address: its guest agent is silent, or gives none, for `ASKED` seconds | Deleted unsaved |
+| No address: its guest agent is silent for `ASKED` seconds | Deleted unsaved |
+| No address: its guest agent answers, so the VM is up, and gives no address | Kept |
 | No address: the agent's call failed for any other reason, the agent is off in its configuration, or it has no network card | Kept |
 | Its address, but no connection this computer can make to it (`Route.targets` refused) | Kept, said with the refusal |
 | Its login worked | Saved and released, then deleted |
@@ -1022,7 +1022,7 @@ What `aw destroy` does with a running VM it is to save or release, the first row
 | None did, reached directly: any other words, as ssh's own failure on this computer | Kept |
 | None did, through the host: a forward of its own (`Route.verdict`) says `refused` or `silent` | Deleted unsaved |
 | None did, through the host: it says `prohibited`, `failed` or `stalled`, or `answered` once the hop was made again (`Route.made_again`) | Kept |
-| None did, through a jump of the person's own (`Route.jumped`), which says `open failed: connect failed: ...` | Deleted unsaved |
+| None did, through a jump of the person's own (`Route.jumped`), which says `open failed: connect failed: ...` and whose own connection held | Deleted unsaved |
 | None did, through such a jump, which says anything else | Kept |
 
 A VM this run started is waited for first (`SSHD`), and its address asked for once more after that wait. A master's open
