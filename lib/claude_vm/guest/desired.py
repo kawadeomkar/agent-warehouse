@@ -30,7 +30,15 @@ REPO = Path(__file__).resolve().parents[3]
 FORM = b"agent-warehouse desired (1)\n"
 PASSWORDLESS = system.PASSWORDLESS
 # §16.10
-CODE = ("playbooks/system.yml", "playbooks/tasks/remote_tmp.yml", "lib/claude_vm/guest/ansible")
+CODE = (
+    "playbooks/system.yml",
+    "playbooks/tasks/remote_tmp.yml",
+    "lib/claude_vm/guest/ansible",
+    "lib/claude_vm/plugin.py",
+    "lib/claude_vm/text.py",
+    "lib/claude_vm/checks.py",
+)
+ANSIBLE = "ansible_core-*.dist-info"
 SKIPPED_FOLDERS = frozenset({"molecule", "__pycache__"})
 ENTRY = {"tailscale": "system"}
 LISTS_MOST = 3600
@@ -49,7 +57,8 @@ MOVED = "a state layer 1 keeps changed since it last converged"
 class Read:
     """One row: the globs read (paths), those that must match (needs), the packages and units, whether the account and
     the hostname, npm's packages by an option; what makes it due (dues, lists' most age); read only where its option
-    (when) is true; and the option's value (child) under which only the child does it."""
+    (when) is true; the option's value (child) under which only the child does it; and the sha256 of its task file
+    as the row was last read against it."""
 
     paths: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
@@ -61,50 +70,95 @@ class Read:
     lists: str | int = 0
     when: str = ""
     child: tuple[str, object] | None = None
+    sha256: str = ""
 
 
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
-        "playbooks/system.yml": Read(paths=("{aw_page_writer}",)),
-        "playbooks/tasks/remote_tmp.yml": Read(),
-        "roles/common/tasks/main.yml": Read(paths=("/etc/hostname",), account=True),
+        "playbooks/system.yml": Read(
+            sha256="c49c647b144527c53c2d7e6e2e3a060eb4e1098b728033042c054ebb1f54266a", paths=("{aw_page_writer}",)
+        ),
+        "playbooks/tasks/remote_tmp.yml": Read(
+            sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
+        ),
+        "roles/common/tasks/main.yml": Read(
+            sha256="f5fbb70fd17d6279d1a830f125d9b5e57b9a6646e6b825f62c6a1e024f6b5805",
+            paths=("/etc/hostname",),
+            account=True,
+        ),
         "roles/common/tasks/names.yml": Read(
-            paths=("/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "/etc/cloud/cloud.cfg.d/*", *SSHD)
+            sha256="545f2b43fcee80b039afcbf20d4b12f7f58d5c76e443ebd90eb275ef64bea09e",
+            paths=("/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "/etc/cloud/cloud.cfg.d/*", *SSHD),
         ),
         "roles/common/tasks/apt.yml": Read(
+            sha256="eb92de0201cd7b3c56927d9be81d7cd8149683033619c9641fd29a9dfcbac6d3",
             paths=("/etc/apt/apt.conf.d/90agent-warehouse-downloads",),
             packages=("{common_packages}", "{common_extra_packages}"),
             dues=("lists", "upgrades", "downloads"),
             lists="common_apt_cache_valid_time",
         ),
-        "roles/common/tasks/timezone.yml": Read(paths=("/etc/localtime", "/etc/timezone")),
-        "roles/common/tasks/user.yml": Read(account=True),
+        "roles/common/tasks/timezone.yml": Read(
+            sha256="6910682097daa280a4439f4607cb8705247e0bf655bd80e49f7fc2362b5c3a7e",
+            paths=("/etc/localtime", "/etc/timezone"),
+        ),
+        "roles/common/tasks/user.yml": Read(
+            sha256="be5060ec46c7ccc8b3d8e24c1d15e4ddc8268ed41f5faa09c19afa7d1ef0ec43", account=True
+        ),
         "roles/common/tasks/sudo.yml": Read(
-            paths=("/etc/sudoers", "/etc/sudoers.d/*", "/etc/cloud/cloud.cfg.d/*"), child=(PASSWORDLESS, False)
+            sha256="771c3f1c4015ada87f5b253e72b3520fa38745e391e42ad5d7e1500364242c21",
+            paths=("/etc/sudoers", "/etc/sudoers.d/*", "/etc/cloud/cloud.cfg.d/*"),
+            child=(PASSWORDLESS, False),
         ),
-        "roles/common/tasks/keys.yml": Read(paths=("~/.ssh", "~/.ssh/authorized_keys")),
-        "roles/common/tasks/sshd.yml": Read(paths=SSHD),
-        "roles/common/tasks/profile.yml": Read(paths=("/etc/profile.d/local-bin-path.sh",)),
-        "roles/common/tasks/ssh_path.yml": Read(paths=("/etc/environment", *SSHD), account=True),
-        "roles/common/tasks/tmux.yml": Read(paths=("/etc/tmux.conf",)),
+        "roles/common/tasks/keys.yml": Read(
+            sha256="b4d811352f65b1536f962c511eb371e4015413556da6208c5edf7d60d7a666b2",
+            paths=("~/.ssh", "~/.ssh/authorized_keys"),
+        ),
+        "roles/common/tasks/sshd.yml": Read(
+            sha256="f0b845d6cafcca92995acc728d8185b66d1469878671299d517e4b596eb81958", paths=SSHD
+        ),
+        "roles/common/tasks/profile.yml": Read(
+            sha256="5296f104f4dd34c6f95f89cce88172e119d8c86bffd1c7e91c57f5d57287d432",
+            paths=("/etc/profile.d/local-bin-path.sh",),
+        ),
+        "roles/common/tasks/ssh_path.yml": Read(
+            sha256="93c4e537ecdffce135ac3817f86cb30ca6967e65c5b6a7d3cc69b4c46100301e",
+            paths=("/etc/environment", *SSHD),
+            account=True,
+        ),
+        "roles/common/tasks/tmux.yml": Read(
+            sha256="4e0b97257495c56e8ef60d0b6f249a607ffc01a328743c4dba7389d075fba161", paths=("/etc/tmux.conf",)
+        ),
         "roles/common/tasks/services.yml": Read(
-            paths=("/dev/virtio-ports/org.qemu.guest_agent.0",), units=("{common_enabled_services}",)
+            sha256="8f31303c28818a42c3ad4f1db6902f93ccc4c782c8304474bd6fab14704857b1",
+            paths=("/dev/virtio-ports/org.qemu.guest_agent.0",),
+            units=("{common_enabled_services}",),
         ),
-        "roles/common/tasks/masked_units.yml": Read(units=("{common_masked_units}",)),
+        "roles/common/tasks/masked_units.yml": Read(
+            sha256="07133ddecbe8a0da0d67135fa18978324093ca30315537b8e30db9ecc3159335",
+            paths=("/var/lib/snapd/snaps/*.snap",),
+            units=("{common_masked_units}",),
+        ),
         "roles/vscode_server/tasks/main.yml": Read(
+            sha256="8c2f044e097502526dbfd00031402439ae3a1a3063fd5420d3b0338365afc422",
             paths=(*SSHD, "/etc/sysctl.d/60-vscode-server.conf", "/proc/sys/fs/inotify/max_user_watches"),
             packages=("bash", "tar"),
         ),
         "roles/dev_tools/tasks/main.yml": Read(
-            packages=("{dev_tools_apt_packages}",), account=True, dues=("lists",), lists=LISTS_MOST
+            sha256="f5ecf0e94c938d8f0de173e7f3eb356040d5c679dd93ad726bce91be415ef293",
+            packages=("{dev_tools_apt_packages}",),
+            account=True,
+            dues=("lists",),
+            lists=LISTS_MOST,
         ),
         "roles/dev_tools/tasks/node.yml": Read(
+            sha256="36e8ffc69adb69e894e0df02be4fad4ca5143c15e74e48fdc97df6efa763d269",
             paths=("/etc/apt/sources.list.d/nodesource.sources", "/etc/apt/preferences.d/nodesource"),
             packages=("nodejs",),
             npm="dev_tools_npm_global_packages",
             when="dev_tools_install_node",
         ),
         "roles/dev_tools/tasks/docker.yml": Read(
+            sha256="233b73f2c1d3ec4f006edea6ae964920b8e2801da80de604832a89f53407ecab",
             paths=("/etc/apt/sources.list.d/docker.sources",),
             packages=("{dev_tools_docker_packages}",),
             units=("docker.service",),
@@ -112,19 +166,28 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="dev_tools_install_docker",
         ),
         "roles/dev_tools/tasks/gh.yml": Read(
-            paths=("/etc/apt/sources.list.d/github-cli.sources",), packages=("gh",), when="dev_tools_install_gh"
+            sha256="880601ee30abca486e6f0d63aa91e0fb545217135cc5ac77de1e4c91c4b1e786",
+            paths=("/etc/apt/sources.list.d/github-cli.sources",),
+            packages=("gh",),
+            when="dev_tools_install_gh",
         ),
         "roles/dev_tools/tasks/uv.yml": Read(
-            needs=("{dev_tools_uv_install_dir}/uv", "{dev_tools_uv_install_dir}/uvx"), when="dev_tools_install_uv"
+            sha256="27f4a997f56421586036ff969c820455b059988ed0d3501ca373fdef89c70feb",
+            needs=("{dev_tools_uv_install_dir}/uv", "{dev_tools_uv_install_dir}/uvx"),
+            when="dev_tools_install_uv",
         ),
         "roles/dev_tools/tasks/rust.yml": Read(
+            sha256="3a84c49e50368cd3b06da7672265b1872d351bd936d56c56a2b411d8c5f84231",
             paths=("/etc/profile.d/cargo-bin-path.sh",),
             needs=("~/.rustup/toolchains/{dev_tools_rust_toolchain}-*/lib/rustlib/components",),
             packages=("rustup",),
             when="dev_tools_install_rust",
         ),
-        "roles/tailscale/tasks/system.yml": Read(),
+        "roles/tailscale/tasks/system.yml": Read(
+            sha256="fd90862734e88e2f27cfb52961ac0a412a9da52ed3333e9e9d89a011e34c483b"
+        ),
         "roles/tailscale/tasks/ownership.yml": Read(
+            sha256="06f51a75df35a969c97c3693cbf0ab0f5d5a1a75b072c26212625f8317c6451d",
             paths=(
                 "/usr/sbin/tailscaled",
                 "/usr/local/sbin/tailscaled",
@@ -136,6 +199,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="tailscale_wanted",
         ),
         "roles/tailscale/tasks/install.yml": Read(
+            sha256="42d092bd8a145e35a6632d3f9bbeb263d51cf7fddd7cb3964798d412a0535c03",
             paths=(
                 "/etc/systemd/system/tailscaled.service.d/*",
                 "/etc/apt/sources.list.d/tailscale.list",
@@ -154,7 +218,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
 HELD: Mapping[str, str] = MappingProxyType(
     {
         "settings": "wiring.role_variables of every part of the play, the play's own wait left out",
-        "code": "version(): every file of the play's roles, the play, its tasks and the engine's plugins",
+        "code": "version(): every file of the play's roles, the play, its tasks, the plugins, ansible-core's version",
         "choices": "the machine's name, and the VMs' password keyed by the host's token where sudo asks for it",
     }
 )
@@ -162,7 +226,8 @@ CHILD_ONLY: Mapping[str, str] = MappingProxyType(
     {
         "the password sudo asks for": f"{PASSWORDLESS} false: the VMs' password put in place",
         "a run's own wait": "the play's wait for the machine and its temporary directory, which leave no state",
-        "a role's checks": "each assert re-runs on what the probe reads, so a state read the same passes them again",
+        "a role's checks": "each assert, on the states the probe reads, or on what it does not (vscode_server's"
+        " SSH_CONNECTION and sshd -T -C, ssh_path's sshd -T -C), which run again only with the child",
         "a role's handlers": "each runs only where a task of the child's changed something",
     }
 )
@@ -220,14 +285,23 @@ def _files(repo: Path) -> list[Path]:
     for where in (*(f"roles/{part}" for part in system.PARTS), *CODE):
         top = repo / where
         walked = top.rglob("*") if top.is_dir() else [top]
-        found += [path for path in walked if path.is_file() and not SKIPPED_FOLDERS & set(path.parts)]
+        found += [path for path in walked if path.is_file() and not SKIPPED_FOLDERS & set(path.relative_to(repo).parts)]
     return sorted(found)
+
+
+def _ansible() -> str:
+    """ansible-core's version where this engine runs it, by its dist-info folder's name: "" where there is none."""
+    import sysconfig
+
+    return ",".join(sorted(path.name for path in Path(sysconfig.get_paths()["purelib"]).glob(ANSIBLE)))
 
 
 @functools.cache
 def version(repo: Path = REPO) -> str:
-    """The digest of layer 1's code: every file of the play's roles, the play, its tasks and the engine's plugins."""
+    """The digest of layer 1's code: every file of the play's roles, the play, its tasks, the plugins and what they
+    import of the engine, and the version of ansible-core that runs them."""
     digest = hashlib.sha256(FORM)
+    digest.update(f"{_ansible()}\n".encode())
     for path in _files(repo):
         held = hashlib.sha256(path.read_bytes()).hexdigest()
         digest.update(f"{path.relative_to(repo).as_posix()}\0{held}\n".encode())

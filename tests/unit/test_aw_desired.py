@@ -139,7 +139,7 @@ def _copy(to: Path) -> None:
             shutil.copy2(source, to / where)
 
 
-def test_the_version_is_every_file_layer_1_runs_and_nothing_beside(tmp_path) -> None:
+def test_the_version_is_every_file_layer_1_runs_and_nothing_beside(tmp_path, monkeypatch) -> None:
     version = desired.version.__wrapped__
     _copy(tmp_path)
     assert version(tmp_path) == desired.version() == version(REPO)
@@ -147,6 +147,17 @@ def test_the_version_is_every_file_layer_1_runs_and_nothing_beside(tmp_path) -> 
     (tmp_path / "roles" / "common" / "tasks" / "__pycache__").mkdir()
     (tmp_path / "roles" / "common" / "tasks" / "__pycache__" / "x.pyc").write_bytes(b"\0")
     assert version(tmp_path) == desired.version()
+    # Review 303's H2: a checkout under a folder of those names is read whole.
+    for above in ("molecule", "__pycache__"):
+        copy = tmp_path / above / "checkout"
+        _copy(copy)
+        assert version(copy) == desired.version(), above
+        (copy / "roles" / "common" / "tasks" / "tmux.yml").write_text("---\n")
+        assert version(copy) != desired.version(), above
+    assert desired._ansible().startswith("ansible_core-")
+    monkeypatch.setattr(desired, "_ansible", lambda: "ansible_core-0.0.dist-info")
+    assert version(tmp_path) != desired.version()
+    monkeypatch.undo()
     for changed in ("roles/common/templates/sudoers.j2", "playbooks/system.yml", "lib/claude_vm/guest/ansible"):
         copy = tmp_path / f"copy-{len(changed)}"
         _copy(copy)
@@ -168,6 +179,8 @@ def test_every_file_the_play_reaches_is_in_the_version() -> None:
         for path in folder.rglob("*.py")
         if "__pycache__" not in path.parts
     }
+    # What the filter plugins import of the engine.
+    reached |= {REPO / "lib" / "claude_vm" / name for name in ("plugin.py", "text.py", "checks.py")}
     assert sorted(str(path.relative_to(REPO)) for path in reached - files) == []
 
 
@@ -197,6 +210,8 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     common, tools = asked.parts["common"], asked.parts["dev_tools"]
     assert {"jq", "openssh-server"} <= set(common["packages"]) and "/etc/tmux.conf" in common["paths"]
     assert {"fwupd.service", "qemu-guest-agent"} <= set(common["units"]) and common["account"] is True
+    # Review 303's M2: the snaps whose absence has masked_units.yml mask snapd.
+    assert "/var/lib/snapd/snaps/*.snap" in common["paths"]
     assert "/usr/local/bin/uv" in tools["needs"] and "nodejs" in tools["packages"] and "gh" in tools["packages"]
     assert asked.due == {"cloud_init": False, "lists": 3600, "upgrades": True, "downloads": True}
     assert desired.ask(_document(where), wait=True).due["cloud_init"] is True
@@ -208,6 +223,16 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     assert unread == desired.Ask(child="what dev_tools_npm_global_packages names is no state the probe reads")
     sudo = desired.ask(_document(where, "common_user_passwordless_sudo=false"), wait=False)
     assert sudo == desired.Ask(child="common_user_passwordless_sudo is false")
+
+
+def test_each_row_was_read_against_its_task_file_as_it_is() -> None:
+    # Review 303's M1: a task file changed is read again, its row with it, before its hash moves.
+    moved = {
+        path: hashlib.sha256((REPO / path).read_bytes()).hexdigest()
+        for path, row in desired.TABLE.items()
+        if hashlib.sha256((REPO / path).read_bytes()).hexdigest() != row.sha256
+    }
+    assert moved == {}, "read each row again against its task file, then set its sha256"
 
 
 # ---------------------------------------------------------------- what present reads ----
@@ -298,23 +323,21 @@ def test_each_reason_layer_1_is_due_whatever_it_reads_and_its_absence(ran, monke
     stamp, lists = tmp_path / "stamp", tmp_path / "lists"
     monkeypatch.setattr(present, "LISTS", (str(stamp), str(lists)))
     monkeypatch.setattr(present, "ARCHIVES", str(tmp_path))
-    upgrades = {"upgrades": 0}
-    monkeypatch.setattr(present, "upgrades", lambda timeout: upgrades if isinstance(upgrades, dict) else upgrades())
     assert present.due({"lists": 60}) == ["apt's lists are older than 60 s"]
     lists.mkdir()
     assert present.due({"lists": 60}) == []
     stamp.write_text("")
     os.utime(stamp, (time.time() - 120, time.time() - 120))
     assert present.due({"lists": 60}) == ["apt's lists are older than 60 s"] and present.due({}) == []
-    assert present.due({"upgrades": True}) == []
-    upgrades = {"upgrades": 2}
+    assert present.due({"upgrades": True}) == [] and ran.calls == [list(present.APT)]
+    # What apt.yml's upgrade: safe installs, never dist-upgrade's.
+    assert present.APT[-2:] == ("--with-new-pkgs", "upgrade")
+    inst = "Inst jq [1.6] (1.7 Ubuntu:24.04/noble-updates [amd64])\nConf jq (1.7 Ubuntu:24.04/noble-updates [amd64])"
+    ran.answers[present.APT[0]] = {"rc": 0, "stdout": inst, "stderr": ""}
     assert present.due({"upgrades": True}) == ["apt has upgrades to install"] and present.due({"upgrades": False}) == []
-
-    def fails():
-        raise OSError("E: the lists are locked")
-
-    upgrades = fails
+    ran.answers[present.APT[0]] = {"rc": 100, "stdout": "", "stderr": "E: the lists are locked"}
     assert present.due({"upgrades": True}) == ["apt's upgrades were not read: E: the lists are locked"]
+    del ran.calls[:]
     assert present.due({"downloads": True}) == []
     (tmp_path / "jq_1.7_amd64.deb").write_bytes(b"")
     assert present.due({"downloads": True}) == ["apt's download cache holds packages"]

@@ -352,13 +352,15 @@ class Swapped:
             return await real(job, target, play, variables_file, **given)
 
         monkeypatch.setattr(layer1, "run", run)
-        # What the helper's present finds on the machine, None (not read) unless a test sets it; each read's due kept.
+        # What the helper's present finds on the machine, None (not read) unless a test sets it, a read not due ended's
+        # where set; each read's due kept.
         self.found: desired.Found | None = None
+        self.ended: desired.Found | None = None
         self.reads: list[bool] = []
 
         async def read(job, target, user, ask, *, due, **given):
             self.reads.append(due)
-            return self.found
+            return self.ended if self.ended is not None and not due else self.found
 
         monkeypatch.setattr(desired, "read", read)
 
@@ -787,7 +789,28 @@ def test_a_whole_configure_records_its_digest_the_next_leaves_layer_1_out_and_a_
     assert (made.record(vmid).converged, made.record(vmid).present) == ("", "")
 
 
+def test_a_run_that_left_layer_1_out_records_no_state_that_changed_as_it_ran(made, job, heard, swapped) -> None:
+    # Review 303's H1: a state changed while a run that left layer 1 out ran is never recorded as converged; its read
+    # is cleared, so the next configure runs the child, which records what it reads straight after it.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    swapped.found = desired.Found({"common": {"paths": {"~/.ssh/authorized_keys": {"sha256": "1" * 64}}}}, ())
+    _configured(("delta",), configure.Plan.read(), job)
+    held = made.record(vmid)
+    swapped.ended = desired.Found({"common": {"paths": {"~/.ssh/authorized_keys": {}}}}, ())
+    [left] = _configured(("delta",), configure.Plan.read(), job)
+    assert left.outcome == "succeeded" and len(swapped.calls) == 1 and swapped.reads == [False, True, False]
+    assert (made.record(vmid).converged, made.record(vmid).present) == (held.converged, "")
+    swapped.found = swapped.ended
+    [ran] = _configured(("delta",), configure.Plan.read(), job)
+    assert ran.outcome == "succeeded" and len(swapped.calls) == 2 and swapped.reads[3:] == [False]
+    assert made.record(vmid).present == desired.seen(swapped.ended.found)
+    said = configure.RUNS_BECAUSE.format(name="delta", why=desired.UNREAD)
+    assert said in [event.text for event in heard if event.kind == "step"]
+
+
 def test_tags_naming_its_parts_run_layer_1_whatever_its_digest() -> None:
+    assert ",".join(CONFIGURE_ROLES) in configure.LEFT_AS_IT_IS
     assert configure.Plan.read().named is False
     assert configure.Plan.read(",".join(CONFIGURE_ROLES)).named is True
     assert configure.Plan.read(",".join(CONFIGURE_ROLES)).parts == configure.Plan.read().parts

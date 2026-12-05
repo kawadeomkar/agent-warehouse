@@ -1097,7 +1097,9 @@ plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checke
 login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. In
 that write too, after such a configure whose Tailscale did not fail, the two digests a later configure leaves layer 1
 out by (below): `converged`, what the VM should be (`guest/desired.py`'s `digest`), and `present`, what the helper's
-`present` read of it at the end ("" where it was not read). Before anything reaches a VM the run reads the fleet by a
+`present` read of it straight after its child, before layer 2 ("" where it was not read); a run that left layer 1
+out keeps the record's two, `present` cleared where the VM reads otherwise at the run's end, so that the next
+configure runs the child. Before anything reaches a VM the run reads the fleet by a
 changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out and said
 where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, each VM
 the body of a run over several machines (`fleet_run.each`, at most `run_forks` at once, one layer-1 child a VM), whose
@@ -1128,7 +1130,8 @@ of that machine's work:
   the record's `present` says the last converge left it. Else the reason is one line, where the record held a digest,
   and both digests are cleared in one write before a layer-1 child or a key's removal runs, so that a failed child, or
   one a Ctrl-C ended, leaves none: a VM cloned from a golden image holds none of its own and runs layer 1 whole.
-  `--tags` naming all six parts is the way past the decision: a whole configure that runs every child as before.
+  `--tags` naming all six parts is the way past the decision, which the line that says it was left out names: a
+  whole configure that runs every child as before.
 - **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
   child's `--tags`) and written in the run's directory through `system.variables`, held to every secret of the vault's
   the run opened (`Configuring.secrets`: each host's token, the console password and each secret the vault holds for
