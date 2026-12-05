@@ -185,8 +185,8 @@ LEFT_STOPPED = (
     " was left as it is, with no address. Start it in Proxmox, or run {line}, which starts it and finishes its deploy."
 )
 KEPT_HERE = (
-    "{name}'s SSH host key is filed on this computer and is not in the fleet's vault ({why}): another computer of the"
-    " fleet's does not take it until {line} has run here again."
+    "{name}'s SSH host key, as this computer files it, is not in the fleet's vault, so no other computer of the fleet's"
+    " takes it: {why}."
 )
 
 
@@ -830,13 +830,13 @@ class Making:
         """Step 8: the key taken at first use and filed under the identity where the record says none was filed
         (keyed), and keyed written once one is filed; a keyed VM with none filed fails (layer1.REKEY), and so does one
         whose sshd took no key offered it for GRACE seconds from its first refusal (runner.key_refused). Then its master
-        made sure of."""
+        made sure of, or one login where it takes none, and its key kept in the fleet's vault."""
         from ..guest import layer1
 
         target = self.target
         assert target is not None
         [base] = await self.route.targets([target])
-        keyed = target.record is not None and target.record.keyed
+        keyed, checked = target.record is not None and target.record.keyed, False
         self.step("key")
         if keyed:
             try:
@@ -854,14 +854,16 @@ class Making:
                     hostkeys.file(base.known_hosts, target.identity, key, paths.state(self.host.home))
                 except (hostkeys.Refused, hostkeys.Changed) as refused:
                     raise Failed(f"{self.name}'s SSH host key was not filed: {one_line(str(refused), None)}") from None
+                checked = True
             await self._keyed()
         master = await self.route.ensure(base)
+        if master is None and not checked:
+            master = await self.route.take(base)
         if master is not None and not master.ok:
             told = runner.ended_at_once(self.name, address, master.said)
             raise Failed(told + "." if told else f"{self.name} at {address} could not be reached: {master.said}")
         if why := await self.call(fleet_keys.keep, self.host, target.identity):
-            filled = {"name": self.name, "why": why, "line": self.line()}
-            report.say(self.ctx, self.key, "vm", said(KEPT_HERE, filled), "")
+            report.say(self.ctx, self.key, "vm", said(KEPT_HERE, {"name": self.name, "why": why}), "")
         self.step("key", "done")
 
     async def _keyed(self) -> None:

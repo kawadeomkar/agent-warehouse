@@ -244,7 +244,10 @@ REKEY = (
     "{name}'s SSH host key was filed before, as its record in Proxmox keeps, and neither {known_hosts} here nor the"
     " fleet's vault holds one under {identity}, so no run takes one at first use again: whatever answers at its address"
     " would be trusted. Run {files} on the computer that made it, which puts its key in the vault, copy the fleet's"
-    " folder from there, or from a copy made since, then run {line} again."
+    " folder from there in place of this one, then run {line} again. Where nothing holds its key any more (that"
+    " computer is gone, or its known-hosts file is lost), read it on the VM's own console (cat"
+    " /etc/ssh/ssh_host_ed25519_key.pub), add it to {known_hosts} as one line, {identity} and then the key, and run"
+    " {line} again."
 )
 
 
@@ -310,8 +313,11 @@ def key_filed(known_hosts: Path | str | None, identity: str, name: str, host_fla
         printer.line(files.verb, files.values, refused=True, host_flag=files.host_flag)
     except ValueError as error:
         raise Refused(f"the line that files a machine's key cannot be made: {error}") from None
-    if known_hosts is not None and hostkeys.kept(known_hosts, identity):
-        return
+    try:
+        if known_hosts is not None and hostkeys.kept(known_hosts, identity):
+            return
+    except hostkeys.Refused as error:
+        raise Refused(str(error)) from None
     if keyed:
         configures = Line("deploy", {"names": [name], "only": "configure"}, host_flag=host_flag)
         filled = {

@@ -359,7 +359,8 @@ lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, th
                                   record.py, fleet.json: the fleet's ID and every store's format number;
                                   mark.py, the pool's mark and the one rule a changing run reads it by;
                                   secrets.py, the vault's closed list of named secrets, each with its scope and kind;
-                                  sealed.py, vault.age: the named secrets in one age file, encrypted whole;
+                                  sealed.py, vault.age: the named secrets and the machines' SSH host keys in one
+                                  age file, encrypted whole;
                                   vaultkey.py, the vault's key: made once in a file of this computer's own, or
                                   printed by the person's command, found in one order, and changed by --rotate;
                                   opened.py, a host opened from these files, its client among them, the
