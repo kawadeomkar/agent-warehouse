@@ -1,0 +1,41 @@
+---
+# Experiment X21a (N-15's U-1), its macOS half (O11a): a release as a signed git tag, verified offline by macOS's own
+# git and OpenSSH, and by Homebrew's git, beside the product's own check. It runs only on a push to its own throwaway
+# branch, which holds nothing but this experiment and is never merged. Nothing reaches anything but the runner itself:
+# every key and repository is made there, and the cases run with every IP address denied. Its scripts are
+# .github/x21a/, the Linux half's prototype.
+name: X21a signed tag
+
+"on":
+  push:
+    branches: [x/x21a-signed-tag]
+
+permissions:
+  contents: read
+
+jobs:
+  signed-tag:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Python 3.14 for the product's own check, which is standard library alone: nothing is installed.
+      - uses: ./.github/actions/setup
+        with:
+          install: "false"
+
+      - name: The cases, offline
+        run: |
+          sw_vers -productVersion
+          bash .github/x21a/run.sh "$GITHUB_WORKSPACE" "$(command -v python3)" "$RUNNER_TEMP/x21a" "$RUNNER_TEMP/out"
+
+      - name: What each case said
+        if: always()
+        run: |
+          for each in "$RUNNER_TEMP"/out/*.jsonl; do
+            echo "=== ${each##*/}"
+            cat "$each"
+          done
