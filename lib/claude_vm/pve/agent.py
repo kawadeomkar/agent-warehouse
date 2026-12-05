@@ -162,15 +162,16 @@ async def wait_for_address(
                 pass
 
 
-def reported(client: Proxmox, owned: Owned, mac: str) -> str:
-    """The address a VM's guest agent reports on its card mac, asked once: "" where the agent is silent or gives none.
-    Every other answer is raised, as it says nothing of the VM: NoAgent too, where its configuration turns none on."""
+def reported(client: Proxmox, owned: Owned, mac: str) -> str | None:
+    """The address a VM's guest agent reports on its card mac, asked once: "" where it gives none, None where the agent
+    is silent. Every other answer is raised, as it says nothing of the VM: NoAgent too, where its configuration turns
+    none on."""
     _configured(client.config(owned.node, owned.vmid))
     try:
         cards = client.agent_interfaces(owned.node, owned.vmid, client.agent_call_most)
     except Refused as refused:
         if AGENT_SILENT.fullmatch(refused.reason.strip()):
-            return ""
+            return None
         raise
     return address(cards, mac) or ""
 
