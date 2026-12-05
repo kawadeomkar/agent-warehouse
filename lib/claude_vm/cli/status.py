@@ -96,20 +96,30 @@ def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secre
 @contextlib.contextmanager
 def _taken() -> Iterator[None]:
     """The first SIGTERM, SIGHUP or SIGQUIT taken as a Ctrl-C, which ends every read, and those after it as none; one
-    ignored on the way in stays ignored. A SIGQUIT goes on as the first of SIGTERM and SIGHUP taken, which proc.py's
-    hold keeps off a start, and is taken only where one of them is."""
+    ignored on the way in stays ignored. A SIGQUIT goes on as a signal proc.py's hold keeps off a start: the first of
+    SIGTERM and SIGHUP taken, else SIGINT, handed to a KeyboardInterrupt where it is not Python's own."""
     came: list[int] = []
+    found = signal.getsignal(signal.SIGINT)
 
     def once(signum: int, _frame: object) -> None:
-        if signum == signal.SIGQUIT:
+        if came:
+            return
+        if signum == signal.SIGQUIT and taken[0] != signal.SIGQUIT:
             signal.raise_signal(taken[0])
-        elif not came:
-            came.append(signum)
+            return
+        came.append(signum)
+        if signum != signal.SIGQUIT:
             raise KeyboardInterrupt
+        if not callable(signal.getsignal(signal.SIGINT)):
+            signal.signal(signal.SIGINT, relayed)
+        signal.raise_signal(signal.SIGINT)
 
-    taken = [each for each in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(each) is signal.SIG_DFL]
-    if taken and signal.getsignal(signal.SIGQUIT) is signal.SIG_DFL:
-        taken.append(signal.SIGQUIT)
+    def relayed(_signum: int, _frame: object) -> None:
+        signal.signal(signal.SIGINT, found)
+        raise KeyboardInterrupt
+
+    ends = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+    taken = [each for each in ends if signal.getsignal(each) is signal.SIG_DFL]
     try:
         for each in taken:
             signal.signal(each, once)
@@ -117,6 +127,8 @@ def _taken() -> Iterator[None]:
     finally:
         for each in taken:
             signal.signal(each, signal.SIG_DFL)
+        if signal.getsignal(signal.SIGINT) is relayed:
+            signal.signal(signal.SIGINT, found)
 
 
 def _command(opts: status_inputs.Opts, host: str) -> list[str]:
