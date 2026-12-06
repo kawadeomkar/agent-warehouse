@@ -1016,6 +1016,34 @@ def test_an_identity_that_is_not_one_is_refused_before_any_child_starts(tmp_path
     assert _calls(stand_in) == []
 
 
+LISTED = "agent-warehouse-machine-pi"
+
+
+@pytest.mark.parametrize("address", ["192.0.2.50", "pi.example.net", "127.0.0.1"])
+def test_a_listed_machine_is_checked_under_its_identity_in_the_product_s_file_never_by_address(
+    tmp_path, address
+) -> None:
+    # Card J3: BatchMode, its port, strict checking in the product's known-hosts file, under HostKeyAlias; an owner's
+    # host name is taken, so that their own ~/.ssh/config applies to it, and is never the alias.
+    known = tmp_path / "known_hosts"
+    target = _marked(runner.machine(LISTED, address, "pi", CONTROL, port=2222, known_hosts=known))
+    words = runner.argv(target, ["true"])
+    assert words[-7:] == ["-l", "pi", "-p", "2222", "--", address, "true"]
+    options = words[: words.index("-l")]
+    assert {"BatchMode=yes", "StrictHostKeyChecking=yes", f"HostKeyAlias={LISTED}"} <= set(options), options
+    assert f"UserKnownHostsFile={checks.vm_ssh_word(known)}" in options, options
+    assert not any(address in word for word in options), options
+
+
+@pytest.mark.parametrize("address", ["10.1", "0.0.0.0", "pi..net", "-oProxyCommand=x", "224.0.0.1"])
+def test_a_listed_machine_s_address_that_is_none_is_refused_before_any_child_starts(
+    tmp_path, stand_in, address
+) -> None:
+    with pytest.raises(runner.Refused):
+        runner.machine(LISTED, address, "pi", CONTROL, known_hosts=tmp_path / "known_hosts")
+    assert _calls(stand_in) == []
+
+
 @pytest.mark.parametrize(
     ("over", "said"),
     [

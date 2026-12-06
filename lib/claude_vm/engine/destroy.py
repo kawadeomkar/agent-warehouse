@@ -355,13 +355,16 @@ def destroy(run: Any, **values: object) -> int:
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
+        machines = fleet.listed_refusal("destroy", values, fleet.listed(home, names))
+        if machines is not None:
+            return _refused(machines)
         reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
         many = layout.many()
         for note in reached.notes:
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
         given = overrides.run_values(words, secrets=(), environ=environ)
         settings = overrides.resolve(home, reached.host.name, given, environ=environ)
-    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+    except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(_error(error))
 
     host_name = reached.host.name

@@ -323,6 +323,26 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["pi", "_x", "Pi.X-1", "a" * 64],
         ["", "-pi", ".pi", "pi x", "pi{{ x }}", "pi\x85x", "a" * 65, "pi\n", "pi/x", "pi@x"],
     ),
+    # A listed machine's host name (card J1's, card J3's runner): a trailing dot, an underscore, 63 between dots and 253
+    # in all taken; a leading hyphen or dot, an empty label, a port, an account, a space, a pattern's character or a
+    # newline refused, and 64 between dots or 254 in all.
+    "machine_address": (
+        ["build.example.net", "NAS", "my_box.example.", "b" * 63, ".".join(["c" * 63] * 4)[:253]],
+        [
+            "",
+            "-oProxyCommand=x",
+            ".lan",
+            "a..b",
+            "box:22",
+            "me@box",
+            "box lan",
+            "box*",
+            "box\n",
+            "b" * 64,
+            ".".join(["c" * 63] * 4)[:254],
+            "[::1]",
+        ],
+    ),
 }
 
 TAKEN = [
@@ -431,6 +451,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
     "account": {"pi": "-pi"},
+    "machine_address": {"build.example.net": "build.example..net"},
 }
 # What a pattern is written with, which no words may hold: a person reads the words, never a regular expression.
 PATTERN_CHARACTERS = "[]{}\\|?*^$"

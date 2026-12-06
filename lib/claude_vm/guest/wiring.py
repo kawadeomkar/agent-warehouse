@@ -36,13 +36,14 @@ task.
 guest/system.py's `variables` writes: `settings` is fleet/overrides.py's `resolve` for the machine's run (each name's
 `Value`, with the layer that set it); `target` the machine's name, one VM name as layer 1 holds it; `parts` the play's
 parts the run asks for (guest/system.py's `PARTS`), whose roles' variables it gives, after the play's own; and
-`profile` what a kind of machine lays under a person's settings (`profile(kind, account)`, from `PROFILES`: empty for a
-VM): by a setting's name or an option's, each laid only where the person set nothing, a row still at its default and an
-option set nowhere. Every value is a copy. Refused, naming it, before anything is made: a part that is none of the
-play's, or given twice; a target that is no VM name; a profile's name that is no setting or option of the table, or one
-`NEVER_LAID` names; and a name of the settings that is a role variable made here and no row of its own name -
-`common_user`, made from `vm_user`, `common_hostname`, the machine's name, or the internal `common_user_password` -
-which a run whose overrides set it never hands the play.
+`profile` what a kind of machine lays over a person's settings (`profile(kind, account, own)`, from `PROFILES`: empty
+for a VM): by a setting's name or an option's, each laid over a value the fleet's files set for every machine, and
+under one given for the run (`--set`) or set for that one machine, which the caller leaves out of it (`own`); the
+machine's account (`FIXED`) is its own whatever any layer says. Every value is a copy. Refused, naming it, before
+anything is made: a part that is none of the play's, or given twice; a target that is no VM name; a profile's name that
+is no setting or option of the table, or one `NEVER_LAID` names; and a name of the settings that is a role variable made
+here and no row of its own name - `common_user`, made from `vm_user`, `common_hostname`, the machine's name, or the
+internal `common_user_password` - which a run whose overrides set it never hands the play.
 tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs and to today's wiring, and its output, setting by
 setting, to what Ansible gives the same roles from today's inventory.
 
@@ -69,9 +70,9 @@ CHOSEN = "chosen"
 MACHINE = "machine"
 OPTION = "option"
 KINDS = (SETTING, CHOSEN, MACHINE, OPTION)
-# The layer of a row's value that no file and no run set: the table's default (fleet/overrides.py's DEFAULT), the one a
-# profile is laid over.
+# The layers of a row's value that no file and no run set, and that a run set (fleet/overrides.py's DEFAULT and RUN).
 DEFAULT = "default"
+RUN = "run"
 
 
 @dataclass(frozen=True)
@@ -238,6 +239,8 @@ PROFILES: Mapping[str, Mapping[str, object]] = MappingProxyType(
     }
 )
 # §16.10
+FIXED = frozenset({"vm_user"})
+# §16.10
 NEVER_LAID = MappingProxyType(
     {"vm_ssh_public_keys": "whose default is this computer's key, which a profile would take away without a word"}
 )
@@ -332,8 +335,8 @@ def role_variables(
     profile: Mapping[str, object] = MappingProxyType({}),
 ) -> dict[str, object]:
     """The play's variables for the machine named target: its own, then each variable of the roles of parts, as TABLE
-    makes them from settings (fleet/overrides.py's resolve), profile laid where the person set nothing.
-    Each value a copy; Refused, before anything is made, as the module says."""
+    makes them from settings (fleet/overrides.py's resolve), profile laid over every value but one given for the run
+    (and over that too for FIXED). Each value a copy; Refused, before anything is made, as the module says."""
     held = _settings(settings)
     name = _target(target)
     roles = _parts(parts)
@@ -344,7 +347,7 @@ def role_variables(
             raise Refused(
                 f"the settings hold no value of {row}, which {variable} is made from: give fleet/overrides.py's resolve"
             )
-        if held[row].layer == DEFAULT and row in laid:
+        if row in laid and (held[row].layer != RUN or row in FIXED):
             return laid[row]
         return held[row].value
 
@@ -362,20 +365,25 @@ def role_variables(
                 made[variable] = setting(str(source.setting), variable) == source.chosen
             elif source.kind == MACHINE:
                 made[variable] = name
+            elif variable in laid and (variable not in held or held[variable].layer != RUN):
+                made[variable] = laid[variable]
             elif variable in held:
                 made[variable] = held[variable].value
-            elif variable in laid:
-                made[variable] = laid[variable]
     return copy.deepcopy(made)
 
 
-def profile(kind: str, account: str | None = None) -> dict[str, object]:
-    """What a kind of machine lays under a person's settings (role_variables' profile): PROFILES' for kind, and for a
-    machine its own account as vm_user. A copy; Refused, naming it, for a kind PROFILES has not, and for an account
-    given for a VM or not an account's name (schema/patterns.py's account) for a machine."""
+def profile(kind: str, account: str | None = None, own: frozenset[str] = frozenset()) -> dict[str, object]:
+    """What a kind of machine lays over a person's settings (role_variables' profile): PROFILES' for kind less own, the
+    options set for that one machine (fleet/overrides.py's listed_own), and for a machine its own account as vm_user. A
+    copy; Refused, naming it, for a kind PROFILES has not, and for an account given for a VM or not an account's name
+    (schema/patterns.py's account) for a machine."""
     if not isinstance(kind, str) or kind not in PROFILES:
         raise Refused(f"a kind of machine is one of {', '.join(PROFILES)}")
-    laid = {name: list(value) if isinstance(value, tuple) else value for name, value in PROFILES[kind].items()}
+    laid = {
+        name: list(value) if isinstance(value, tuple) else value
+        for name, value in PROFILES[kind].items()
+        if name not in own
+    }
     if kind == KIND_VM:
         if account is not None:
             raise Refused("a VM's account is vm_user's, never its profile's")

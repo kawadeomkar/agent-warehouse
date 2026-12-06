@@ -759,17 +759,25 @@ class Configuring:
         again = Line("deploy", {"names": [self.name], "tags": ",".join(CONFIGURE_ROLES)}, host_flag=self.host.host_flag)
         return said(LEFT_AS_IT_IS, {"name": self.name, "again": again})
 
+    def _profile(self) -> dict[str, object]:
+        """What the machine's kind lays over the settings (wiring.profile): nothing for a VM; a listed machine's, its
+        account its own and the options set for it alone left to the person (§16.10)."""
+        if self.target.kind != fleet.MACHINE:
+            return wiring.profile(wiring.KIND_VM)
+        own = overrides.listed_own(self.host.home, self.target.name, environ=self.host.environ)
+        return wiring.profile(wiring.KIND_MACHINE, self.target.user, own)
+
     def _wanted(self) -> str:
         from ..guest import desired
 
         key = self.host.tokens.get(self.host.name)
         chosen = desired.choices(self.name, self.host.values, password=self.host.password, key=key)
-        return desired.digest(self.host.values, chosen, desired.version())
+        return desired.digest(self.host.values, chosen, desired.version(), self._profile())
 
     def _ask(self) -> desired.Ask:
         from ..guest import desired
 
-        document = wiring.role_variables(self.host.values, self.name, system.PARTS)
+        document = wiring.role_variables(self.host.values, self.name, system.PARTS, self._profile())
         return desired.ask(document, wait=document.get(CLOUD_INIT_WAIT) is not False)
 
     async def _read(self, reached: runner.Target, ask: desired.Ask, *, due: bool) -> desired.Found | None:
@@ -843,7 +851,7 @@ class Configuring:
         values = self.host.values
         if not wait:
             values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
-        document = wiring.role_variables(values, self.name, parts)
+        document = wiring.role_variables(values, self.name, parts, self._profile())
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)

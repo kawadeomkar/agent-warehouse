@@ -363,6 +363,9 @@ def deploy(run: Any, **values: object) -> int:
         home = paths.home(PROGRAM_ROOT, environ)
         request = model.Request(host=str(values.get("host") or ""), names=names)
         layout = hosts.Layout(home, environ)
+        machines = fleet.listed_refusal("deploy", values, fleet.listed(home, names), proxmox=bool(layout.folders()))
+        if machines is not None:
+            return _refused(machines)
         reached = hosts.reach(layout, request)
         many = layout.many()
         for note in reached.notes:
@@ -375,7 +378,7 @@ def deploy(run: Any, **values: object) -> int:
             why = keys.refusal(configuring.remove_key, listed, environ)
             if why is not None:
                 raise keys.Refused(why)
-    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+    except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
 
     from .. import runs

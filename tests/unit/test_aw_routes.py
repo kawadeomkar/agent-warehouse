@@ -625,13 +625,31 @@ def test_a_line_that_would_lose_the_product_s_options_is_refused_before_anything
 
 def test_only_a_proxmox_vm_takes_the_hop(made_fleet, short, run, stand_ins):
     _set(ROUTE, "host")
+    # Card J3: a machine machines.yml lists, as fleet.listed makes it, under vm_ssh_route: host. A run of such machines
+    # alone makes no hop login at its start; each is direct, checked under its own identity, at its own port.
+    (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(
+        f"pi:\n  address: {stand_ins.alpha.address}\n  user: {stand_ins.alpha.account}\n  port: 2222\n"
+    )
+    (pi,) = fleet.listed(paths.home(REPO), ["pi"])
 
     async def body() -> list[object]:
+        with _host(short, "pve") as host:
+            alone = await routes.settle(run, host, vms=False)
+            mine = await alone.targets([pi])
+        heard = _outcomes(stand_ins.pve)
         found = await _settled(run, short)
-        return [at.hop for at in await found.targets([_vm(stand_ins.alpha, kind="machine"), _vm(stand_ins.beta)])]
+        return [mine[0], heard, *[at.hop for at in await found.targets([pi, _vm(stand_ins.beta)])]]
 
-    other, vm = asyncio.run(body())
-    assert other is None and vm is not None
+    machine, heard, other, vm = asyncio.run(body())
+    assert heard == [] and other is None and vm is not None
+    assert (machine.hop, machine.routed_as, machine.identity, machine.port) == (
+        None,
+        "direct",
+        "agent-warehouse-machine-pi",
+        2222,
+    )
+    words = runner.options(machine)
+    assert f"HostKeyAlias={machine.identity}" in words and machine.address not in " ".join(words)
 
 
 # ---------------------------------------------------------------- the shared connection ----

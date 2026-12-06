@@ -56,6 +56,15 @@ the pool, the targets asked or not, so that a VM asked alone is never given its 
 road for one VM a run just started, `Shared`. A token Proxmox refuses the agent's call (`Denied`, by its status alone)
 ends the read at once; anything else one VM's agent says leaves that VM without an address.
 
+**Machines listed.** A name machines.yml lists (fleet/machines.py) is a machine of kind `machine` (card J3): `listed`
+makes its target from the file alone, its identity `agent-warehouse-machine-<its name>` (ssh/runner.py's
+`listed_identity`), its host the word `machines` (`LISTED`, which its lock and its own settings are named under), its
+own account, address and port, and no member, so that ownership is never judged of it. `requested` asks no Proxmox for
+a request whose every name is listed; refuses a listed machine that carries a VM's name, as its alias records it, or as
+the pool lists it where the pool is read for the request's other names; and refuses every changing run of one until it
+is adopted. A run with no names reads no listed machine. `listed_refusal` is what deploy and destroy ask before anything
+else: an option only a VM takes, by name, and a deletion of a listed machine.
+
 `count_made_by_agent(host)` counts the members the fleet owns whose record says an agent's run made them (card I's cap).
 
 `elsewhere(host)` lists each other host of the fleet's pool once, with that host's own token, and gives its VMs the
@@ -63,8 +72,8 @@ listing does not call stopped, and each host it could not read with why (GitHub'
 judging no ownership.
 
 Every refusal is `Refused`, one sentence with no "error: " before it, which never says the token or a secret. Blocking,
-as the client is: a workflow calls these in a thread. Standard library, fleet/, pve/, schema/, vendors/transport.py,
-engine/record.py and today's checks.py, hosts/ and text.py at import.
+as the client is: a workflow calls these in a thread. Standard library, fleet/, pve/, schema/, ssh/runner.py,
+vendors/transport.py, engine/record.py and today's checks.py, hosts/ and text.py at import.
 """
 
 from __future__ import annotations
@@ -76,7 +85,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 
 from .. import checks
-from ..fleet import hosts, mark, overrides, paths, sealed, vaultkey
+from ..fleet import hosts, machines, mark, overrides, paths, sealed, vaultkey
 from ..fleet.opened import LOCALHOST, Host, Refused, client_for, connect, sentence
 from ..hosts import model
 from ..pve import agent, answers, ownership
@@ -87,6 +96,7 @@ from ..pve.ownership import IDENTITY, KIND, Owned
 from ..schema.patterns import PATTERNS, full
 from ..schema.printer import said
 from ..schema.words import Line
+from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TimedOut, TransportError, Unreachable
 from . import fleet_keys, record
@@ -95,6 +105,7 @@ __all__ = [
     "IDENTITY",
     "KIND",
     "LOCALHOST",
+    "MACHINE",
     "Elsewhere",
     "Host",
     "Lost",
@@ -113,6 +124,8 @@ __all__ = [
     "count_made_by_agent",
     "elsewhere",
     "forks",
+    "listed",
+    "listed_refusal",
     "lost_clones",
     "members",
     "open_for_run",
@@ -121,6 +134,10 @@ __all__ = [
     "requested",
 ]
 
+# §16.4
+MACHINE = "machine"
+LISTED = overrides.ADOPTED
+SIZED = ("cores", "memory", "disk")
 # A pool's member that is a VM, as Proxmox lists it.
 QEMU = "qemu"
 # What the VM's own endpoint says of one that runs.
@@ -167,14 +184,16 @@ class Target:
     """A machine a run reads: a Proxmox VM (kind vm), its name, its identity (agent-warehouse-<its SMBIOS UUID>, ""
     where its configuration gives none), the host's name, its node and VMID, the account a run logs in as (vm_user), its
     address ("" for none: stopped, not answering, or one another member reports too), its record (None for none), and
-    whether it runs, from its own endpoint (state_unread: why not, where that could not be read). Beside them, what
-    refusal() reads: whether it is a template; why its configuration or record could not be read ("" where they were);
-    the VMIDs of the other members that carry its UUID; the MAC of its own network card, which its address is read on;
-    the address another member reported too; the digest of the configuration it was read from; and its sizes as the
-    pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none). It is for reading: a change is made
-    on its Owned, which a changing read gives it (owned, None in any other read) and owned() makes (built() and aged()
-    an image's), from the Member its read made (member, which no constructor takes and dataclasses.replace leaves None:
-    see the module's docstring)."""
+    whether it runs, from its own endpoint (state_unread: why not, where that could not be read); or a machine
+    machines.yml lists (kind MACHINE, made by `listed` alone): its name, its identity (runner.listed_identity), host
+    LISTED, no node, its own account, address and port, and no member, so that refusal() and owned() take none.
+    Beside them, what refusal() reads: whether it is a template; why its configuration or record could not be read (""
+    where they were); the VMIDs of the other members that carry its UUID; the MAC of its own network card, which its
+    address is read on; the address another member reported too; the digest of the configuration it was read from; and
+    its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none). It is for reading: a
+    change is made on its Owned, which a changing read gives it (owned, None in any other read) and owned() makes
+    (built() and aged() an image's), from the Member its read made (member, which no constructor takes and
+    dataclasses.replace leaves None: see the module's docstring)."""
 
     kind: str
     name: str
@@ -197,12 +216,21 @@ class Target:
     maxdisk: int | None = None
     state_unread: str = ""
     owned: Owned | None = None
+    port: int = 22
     member: ownership.Member | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
 
     @property
     def said(self) -> str:
-        """The target as a sentence names it: its name and VMID."""
+        """The target as a sentence names it: its name and VMID, or a listed machine's name."""
+        if self.kind == MACHINE:
+            return f"the machine {self.name}"
         return f"{self.name} (VMID {self.vmid})" if self.name else f"the VM with no name (VMID {self.vmid})"
+
+    @property
+    def lock(self) -> tuple[str, str]:
+        """Its host and its name, which its lock is named by (runs/locks.py's machine_lock): a listed machine's host is
+        LISTED, the word runs/locks.py's ADOPTED is."""
+        return self.host, self.name
 
     @property
     def runs_unread(self) -> str:
@@ -943,6 +971,114 @@ def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
     return lines
 
 
+def _listed_target(machine: machines.Machine) -> Target:
+    return Target(
+        kind=MACHINE,
+        name=machine.name,
+        identity=runner.listed_identity(machine.name),
+        host=LISTED,
+        node="",
+        vmid=0,
+        user=machine.user,
+        address=machine.address,
+        port=machine.port or 22,
+    )
+
+
+def listed(home: paths.Home, names: Sequence[str] = (), *, vms: Sequence[str] = ()) -> tuple[Target, ...]:
+    """The machines machines.yml lists, as targets, in the file's order: of names alone where names are given (by name,
+    in any case), none where the file is not there; vms the fleet's VMs' names that no listed machine may carry.
+    Refused, with machines.yml's own sentence, where the file cannot be held to its shape. Nothing asks Proxmox."""
+    try:
+        found = machines.load(home, vms=tuple(vms))
+    except machines.Refused as error:
+        raise Refused(sentence(error)) from None
+    asked = {name.lower() for name in names}
+    return tuple(_listed_target(each) for each in found if not names or each.name.lower() in asked)
+
+
+def _them_listed(names: Sequence[str]) -> str:
+    return f"{', '.join(names)} {'is a machine' if len(names) == 1 else 'are machines'} machines.yml lists"
+
+
+def _not_adopted(names: Sequence[str]) -> str:
+    return (
+        f"{_them_listed(names)}, not adopted, and nothing changes a listed machine before it is adopted. Nothing was"
+        " done."
+    )
+
+
+def listed_refusal(
+    verb: str, values: Mapping[str, object], every: Sequence[Target], *, proxmox: bool = True
+) -> str | None:
+    """The sentence that refuses, by name, what a verb asks of a listed machine that only a VM takes, before anything
+    else of the run (card J3): deploy's --cores, --memory, --disk, --start, --repos (with the line machines.yml takes)
+    and --host beside one; any changing deploy of one, until adoption; destroy of one; release of a VM; and a deploy
+    that names nothing in a fleet with no Proxmox host. every is what listed() gave, the run's names among values; None
+    where nothing is refused."""
+    asked = values.get("names") or ()
+    assert isinstance(asked, (list, tuple))
+    given = [str(name) for name in asked]
+    named = {target.name.lower(): target.name for target in every}
+    mine = [named[name.lower()] for name in given if name.lower() in named]
+    if verb == "release":
+        vms = [name for name in given if name.lower() not in named]
+        if not vms:
+            return None
+        return said(
+            "error: {names} {be} no machine machines.yml lists, and release lets go of a listed machine alone: a VM is"
+            " deleted by {destroy}",
+            {
+                "names": ", ".join(vms),
+                "be": "is" if len(vms) == 1 else "are",
+                "destroy": Line("destroy", {"names": vms}, host_flag=""),
+            },
+        )
+    if verb == "deploy" and not given and not proxmox and every:
+        return said(
+            "error: this fleet has no Proxmox host, so a deploy that names no machine has no VM to make: name the"
+            " machines to deploy, as {line} does ({listed} {be} listed)",
+            {
+                "line": Line("deploy", {"names": [every[0].name]}, host_flag=""),
+                "listed": ", ".join(target.name for target in every),
+                "be": "is" if len(every) == 1 else "are",
+            },
+        )
+    if not mine:
+        return None
+    them = _them_listed(mine)
+    if verb == "destroy":
+        return (
+            f"error: {them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed"
+            " machine is never deleted, stopped or started by it. Nothing was done."
+        )
+    if verb != "deploy":
+        return None
+    plain = Line("deploy", {"names": mine}, host_flag="")
+    for option in (*SIZED, "start"):
+        if values.get(option) not in (None, False, ""):
+            what = "sizes a new VM" if option in SIZED else "starts a VM Proxmox holds"
+            return said(
+                "error: --{option} {what}, and {them}, which the product never makes, sizes, starts or stops: run"
+                " {line} without it",
+                {"option": option, "what": what, "them": them, "line": plain},
+            )
+    if values.get("repos") not in (None, ""):
+        repos = ", ".join(name for name in str(values["repos"]).split(",") if name)
+        lines = "".join(f"\n  {name}:\n    repos: [{repos}]" for name in mine)
+        return (
+            f"error: --repos gives a new VM its repositories, and {them}: a listed machine's are its repos line in"
+            f" machines.yml, so write{lines}"
+        )
+    if values.get("host") not in (None, ""):
+        return said(
+            "error: --host names the Proxmox host whose VMs a run is against, and {them}, reached at its own address"
+            " and never through a host: run {line}",
+            {"them": them, "line": plain},
+        )
+    return f"error: {_not_adopted(mine)}"
+
+
 # ------------------------------------------------------------------------------------------- the request ----
 
 
@@ -965,8 +1101,9 @@ def requested(
     refuses, a changing read's alone that creates nothing (ValueError otherwise); whole, refused while any member of
     the pool could not be read, since one unread may carry a target's UUID and nothing would tell the two apart (one
     that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion that ended); and
-    addresses=False, no guest agent asked, for a run that reaches no VM. Refused, Missing or NotOwned, in one sentence,
-    before anything is changed."""
+    addresses=False, no guest agent asked, for a run that reaches no VM. A name machines.yml lists is that machine
+    (`listed`), asked of no Proxmox where every name is one, and refused to a changing run until it is adopted (card
+    J3). Refused, Missing or NotOwned, in one sentence, before anything is changed."""
     if create and not change:
         raise ValueError("a deploy that would create changes something: create is asked with change")
     if unrecorded and (create or not change):
@@ -975,6 +1112,13 @@ def requested(
         )
     chosen = tuple(names) or ((host.default_name,) if create else ())
     _hold(host, chosen, create)
+    mine = _asked_listed(host, chosen)
+    if mine and change:
+        raise Refused(_not_adopted([target.name for target in mine]))
+    if mine and len(mine) == len({name.lower() for name in chosen}):
+        return Requested(_in_order(mine, chosen))
+    theirs = {target.name.lower() for target in mine}
+    vms = tuple(name for name in chosen if name.lower() not in theirs)
     lost = lost_clones(host, chosen) if create else ()
     lines: list[str] = []
     try:
@@ -984,10 +1128,12 @@ def requested(
             if rule is not None:
                 raise Refused(sentence(rule))
         everyone = _members(host, pool)
+        if mine:
+            listed(host.home, vms=tuple(each.name for each in everyone if each.name))
         new: list[str] = []
         left: list[tuple[Target, str]] = []
         if chosen:
-            targets, new = _by_name(host, everyone, chosen, create)
+            targets, new = _by_name(host, everyone, vms, create)
         else:
             targets, lines, left = _every(host, everyone, change, unrecorded)
         if change:
@@ -1028,5 +1174,27 @@ def requested(
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
     if addresses and (why := fleet_keys.taken(host, [target.identity for target in targets if target.identity])):
         lines.append(why)
-    listed = tuple(each.name for each in everyone if each.name)
-    return Requested(addressed, tuple(new), tuple(lines), outside, listed, waiting, tuple(left))
+    found = tuple(each.name for each in everyone if each.name)
+    if mine:
+        addressed = _in_order((*addressed, *mine), chosen)
+    return Requested(addressed, tuple(new), tuple(lines), outside, found, waiting, tuple(left))
+
+
+def _asked_listed(host: Host, chosen: Sequence[str]) -> tuple[Target, ...]:
+    """Of the names chosen, the machines machines.yml lists, read with no call to Proxmox: a listed machine that carries
+    a name a VM's alias records is refused (listed)."""
+    if not chosen:
+        return ()
+    try:
+        placed = tuple(host.layout.origins(list(chosen)))
+    except hosts.Refused as error:
+        raise Refused(sentence(error)) from None
+    return listed(host.home, chosen, vms=placed)
+
+
+def _in_order(targets: Sequence[Target], chosen: Sequence[str]) -> tuple[Target, ...]:
+    """targets in the order their names were chosen in, compared in lower case as a lock compares them."""
+    order: dict[str, int] = {}
+    for index, name in enumerate(chosen):
+        order.setdefault(name.lower(), index)
+    return tuple(sorted(targets, key=lambda target: order.get(target.name.lower(), len(chosen))))

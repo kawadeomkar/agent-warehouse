@@ -17,9 +17,10 @@ written by hand: the pattern's inner text, with no anchor, which holds a value; 
 as a person reads it; and values it takes, as examples, with whether the form shows the first. The table of verbs and
 options names a pattern for each option and for a verb's words, and nothing else in the new engine writes one: a rule or
 a habit that holds a part of a value to a pattern, `host --for`'s names and each name a verb's words are split into,
-holds it with `full`. Two patterns no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
-carry, a UUID in its lowercase canonical form (16.9), and `account`, an account as ssh logs in with one, a Proxmox
-host's and a machine's own, which a machine's profile lays as `vm_user` (16.10). `full(name, value)` is the one way to hold a value to a pattern:
+holds it with `full`. Three patterns no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
+carry, a UUID in its lowercase canonical form (16.9); `account`, an account as ssh logs in with one, a Proxmox
+host's and a machine's own, which a machine's profile lays as `vm_user` (16.10); and `machine_address`, a host name a
+machine listed in `machines.yml` is reached at, which the file's reader (16.9) and the runner (16.6) both hold it to. `full(name, value)` is the one way to hold a value to a pattern:
 it holds the value whole, with `re.fullmatch` of the named pattern's text compiled once on its first use, so a value
 with a newline after it is refused, and a name `PATTERNS` does not have raises `KeyError`. An option's pattern takes the
 empty value where today's does, since an empty value is no value given. A rule that is more than one pattern is the

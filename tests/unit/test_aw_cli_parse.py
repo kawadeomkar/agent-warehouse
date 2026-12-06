@@ -109,6 +109,7 @@ SAMPLES = {
     "release_tree": ".",
     "fleet_id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
     "account": "pi",
+    "machine_address": "build.example.net",
 }
 # What a refusal never has: argparse's own usage block.
 USAGE = "usage:"

@@ -12,7 +12,7 @@ link's), target and digest, a glob matching nothing; a package dpkg does not hol
 runs the machine, none where it does not; npm's packages missing or at another version; the account; apt's lists past
 their age, its upgrades, a download left; cloud-init not done; every program it starts one of its ALLOWED reads, through
 the probe's run alone; and each file it carries is Python 3.10, run there. The decision: each reason the child runs, and
-none.
+none; and a machine machines.yml lists, converged once under its profile, found current (card J3).
 """
 
 from __future__ import annotations
@@ -239,6 +239,23 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     assert unread == desired.Ask(child="what dev_tools_npm_global_packages names is no state the probe reads")
     sudo = desired.ask(_document(where, "common_user_passwordless_sudo=false"), wait=False)
     assert sudo == desired.Ask(child="common_user_passwordless_sudo is false")
+
+
+def test_a_machine_converged_once_under_its_profile_is_found_current(where) -> None:
+    # Card J3 (review 318): the probe lays the machine's profile as its converge did (configure's _profile), so its
+    # digest is the converge's and apt's upgrades and downloads, which the profile leaves, are not asked of it.
+    from claude_vm.engine import configure, fleet
+
+    settings = _settings(where)
+    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="pi")
+    made = configure.Configuring._profile(SimpleNamespace(target=pi, host=SimpleNamespace(home=where, environ={})))
+    assert made == wiring.profile(wiring.KIND_MACHINE, "pi")
+    converged = desired.digest(settings, desired.Choices("pi", ""), "v1", made)
+    asked = desired.ask(wiring.role_variables(settings, "pi", system.PARTS, made), wait=False)
+    assert (asked.child, asked.due["upgrades"], asked.due["downloads"]) == ("", False, False)
+    assert desired.decide(converged, desired.seen(READ.found), converged, asked, READ) == ""
+    # As a VM's, its digest is another, and apt is asked of again: the child would run at every configure.
+    assert _digest(settings, "pi") != converged and desired.ask(_document(where), wait=False).due["upgrades"] is True
 
 
 def _read_against(path: str, row: desired.Read) -> str:

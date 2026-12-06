@@ -11,9 +11,10 @@ value the pattern takes and a rule refuses (--project's . and ..), a list of nam
 (--tags).
 
 A pattern of the developer's recipes (lint, test, docs, vagrant, clean) is not the command line's, and stays the
-justfile's. Two patterns here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker carry,
-and `account`, an account as ssh logs in with one, which every reader of either in the new engine holds a value to
-here, so that the readers never differ (2.x's route.py keeps its own copy until the cutover).
+justfile's. Three patterns here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
+carry; `account`, an account as ssh logs in with one; and `machine_address`, a host name a machine listed in
+machines.yml is reached at: every reader of one in the new engine holds a value to it here, so that the readers never
+differ (2.x's route.py keeps its own copy of `account` until the cutover).
 
 `form(name)` is how help and a refusal say what a value may be, after the option's or the words' help: its words and
 an example, `[a whole number from 1 to 999 with no leading 0, e.g. 8]`, or its words alone where they list the values,
@@ -242,6 +243,13 @@ PATTERNS: dict[str, Pattern] = {
         "an account's name: letters, digits, dots, hyphens and underscores, starting with a letter, a digit or an"
         " underscore, at most 64 characters",
         ("pi",),
+    ),
+    # §16.2
+    "machine_address": Pattern(
+        r"(?=.{1,253}\Z)[A-Za-z0-9_][A-Za-z0-9_-]{0,62}(?:\.[A-Za-z0-9_][A-Za-z0-9_-]{0,62})*\.?",
+        "a host name: letters, digits, hyphens and underscores between dots, starting with a letter, a digit or an"
+        " underscore, at most 63 between dots and 253 in all",
+        ("build.example.net",),
     ),
 }
 

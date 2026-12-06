@@ -165,7 +165,10 @@ name.
 engine, never sealed, each a YAML mapping of setting names to values and nothing else: no expression, no anchor, alias,
 merge or key given twice, no line break inside a value but a `text`'s. Each row is read from the file of its home
 alone: the fleet's `fleet/settings.yml` (a row of scope `machine` in its map `machines`, by `<host>/<machine>`, never at
-its top level, which would give every machine one value), each host's `fleet/hosts/<name>/settings.yml`, which no other
+its top level, which would give every machine one value; and a role's option for one machine `machines.yml` lists, in
+that map by `machines/<machine>` (`ADOPTED`), which a run against that machine, `resolve(home, ADOPTED,
+machine=...)`, reads before the top level's, and `listed_own` names, so that its profile leaves it to the person: card
+J3, 16.10), each host's `fleet/hosts/<name>/settings.yml`, which no other
 host reads, and this computer's `client.yml` (a row of scope `host` in its map `hosts`, by the host's name, never at its
 top level; `vm_ssh_options` at its top level for every machine and in its map `machines` for one, which outranks it). A
 setting in a file that is not its home is refused by name, with its line and where it belongs; a row of home `run` is in no file.
@@ -321,7 +324,8 @@ as an address (`checks.ADDRESS_LIKE_RE`, which `checks.ssh_alias_refusal` holds 
 host's name or address, the one list the opener holds a VM's name to too (`hosts.Layout.named_hosts`), nor the name of a
 VM the caller lists, nor another machine's address, nor a second machine's in other letters' case: each compared in
 lower case, as ssh compares a host's name. A name YAML reads as a number, a boolean or a null is refused by its own
-line. An address is one IPv4 address or one host name, never a spelling ssh would read as an address
+line. An address is one IPv4 address or one host name (`schema/patterns.py`'s `machine_address`, which the runner holds
+a listed machine's address to too), never a spelling ssh would read as an address
 (`checks.ADDRESS_LIKE_RE`), nor an IPv4 address no machine is reached at (all zeros, multicast, or reserved, the
 broadcast address among them; loopback is kept, for a tunnel); a user is an account alone (`hosts.ACCOUNT`); a port is 1
 to 65535; each repository is held to `--repos`' pattern. A key file is one computer's and is refused here by name, for

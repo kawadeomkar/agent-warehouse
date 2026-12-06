@@ -23,7 +23,6 @@ OPTIONAL = ("port", "repos")
 KEY_FILE_WORDS = ("key", "identity")
 
 IPV4 = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}\Z")
-HOST_NAME = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9_][A-Za-z0-9_-]{0,62}(?:\.[A-Za-z0-9_][A-Za-z0-9_-]{0,62})*\.?\Z")
 
 EXAMPLE = """\
 pi:
@@ -63,7 +62,7 @@ def _address(value: object) -> str:
         return value
     if (
         not isinstance(value, str)
-        or HOST_NAME.match(value) is None
+        or not patterns.full("machine_address", value)
         or checks.ADDRESS_LIKE_RE.fullmatch(value.rstrip(".")) is not None
     ):
         raise ValueError(

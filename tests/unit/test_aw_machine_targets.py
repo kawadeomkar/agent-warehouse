@@ -1,0 +1,83 @@
+"""A machine machines.yml lists as a target of the engine (lib/claude_vm/engine/fleet.py's `listed_refusal`, card J3;
+docs/architecture/engine.md §16.4). All in this process, nothing started: each refusal's sentence by name, before
+anything else of a run, for what only a VM takes (--cores, --memory, --disk, --start, --repos with the line to write,
+--host beside a listed machine), a deletion of one, a changing deploy of one until it is adopted, a release of a VM
+(J13's verb), and a deploy that names nothing in a fleet with no Proxmox host; and nothing refused of a VM. The word a
+listed machine's host is (`fleet.LISTED`) is the one its lock and its settings are named under and no host may take.
+The reads with a Proxmox that refuses every request, and `aw deploy pi --cores 4` and `aw destroy pi`, are
+tests/unit/test_aw_fleet.py's, on a whole fleet.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from claude_vm.engine import fleet
+from claude_vm.fleet import overrides
+from claude_vm.hosts import model
+from claude_vm.runs import locks
+from claude_vm.ssh import runner
+
+
+def _listed(name: str) -> fleet.Target:
+    return fleet.Target(
+        kind=fleet.MACHINE,
+        name=name,
+        identity=runner.listed_identity(name),
+        host=fleet.LISTED,
+        node="",
+        vmid=0,
+        user="pi",
+        address="192.0.2.50",
+    )
+
+
+EVERY = (_listed("pi"), _listed("nas"))
+NOT_ADOPTED = "error: pi is a machine machines.yml lists, not adopted, and nothing changes a listed machine before it"
+
+
+@pytest.mark.parametrize(
+    ("verb", "values", "proxmox", "said"),
+    [
+        ("deploy", {"names": ["pi"], "cores": 4}, True, "error: --cores sizes a new VM, and pi is a machine"),
+        ("deploy", {"names": ["pi"], "memory": 4096}, True, "error: --memory sizes a new VM"),
+        ("deploy", {"names": ["pi"], "disk": 40}, True, "error: --disk sizes a new VM"),
+        ("deploy", {"names": ["Pi"], "start": True}, True, "error: --start starts a VM Proxmox holds, and pi is"),
+        (
+            "deploy",
+            {"names": ["pi", "alpha"], "repos": "a/b,c/d"},
+            True,
+            "error: --repos gives a new VM its repositories, and pi is a machine machines.yml lists: a listed"
+            " machine's are its repos line in machines.yml, so write\n  pi:\n    repos: [a/b, c/d]",
+        ),
+        ("deploy", {"names": ["pi"], "host": "pve"}, True, "error: --host names the Proxmox host"),
+        ("deploy", {"names": ["pi"]}, True, NOT_ADOPTED),
+        ("deploy", {"names": []}, False, "error: this fleet has no Proxmox host, so a deploy that names no machine"),
+        ("destroy", {"names": ["pi", "nas"]}, True, "error: pi, nas are machines machines.yml lists, which the"),
+        ("release", {"names": ["alpha"]}, True, "error: alpha is no machine machines.yml lists, and release lets"),
+        ("deploy", {"names": ["alpha"], "cores": 4}, True, None),
+        ("deploy", {"names": []}, True, None),
+        ("destroy", {"names": ["alpha"]}, True, None),
+        ("release", {"names": ["pi"]}, True, None),
+    ],
+)
+def test_what_only_a_vm_takes_is_refused_of_a_listed_machine_by_name(verb, values, proxmox, said) -> None:
+    sentence = fleet.listed_refusal(verb, values, EVERY, proxmox=proxmox)
+    if said is None:
+        assert sentence is None
+        return
+    assert sentence is not None and sentence.startswith(said), sentence
+    assert "\n" not in sentence or verb == "deploy" and "repos" in values
+    # A command a sentence names is a Line the printer writes: the run's own, less the option refused.
+    if "cores" in values or "host" in values:
+        assert sentence.endswith(" deploy pi without it") or sentence.endswith(" deploy pi"), sentence
+    if verb == "release":
+        assert sentence.endswith(" destroy alpha"), sentence
+    if not values["names"]:
+        assert " deploy pi " in sentence and "(pi, nas are listed)" in sentence, sentence
+
+
+def test_a_listed_machine_s_host_is_the_word_its_lock_and_settings_are_named_under_and_no_host_takes() -> None:
+    assert fleet.LISTED == overrides.ADOPTED == locks.ADOPTED and fleet.LISTED in model.RESERVED
+    assert locks.machine_lock(*EVERY[0].lock) == "machine-machines@pi"
+    assert EVERY[0].said == "the machine pi"

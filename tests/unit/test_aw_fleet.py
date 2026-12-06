@@ -28,6 +28,9 @@ entry the listing gives with no name is read by its configuration; and the first
 run that cloned it, by its own job and its own clone's task, never by the job its record names. And review 51's: what
 is judged is the Member a target's read made, so a target changed after its read (a record given to it by
 dataclasses.replace above all) and a Member made by hand of a VM outside the pool are refused, nothing sent.
+And card J3's: a machine machines.yml lists is a target of its own kind, read with a Proxmox that refuses every
+request, refused to a changing run, and refused where a VM of the pool carries its name; and `aw deploy pi --cores 4`
+and `aw destroy pi` are refused with their sentences, nothing sent.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ import socket
 from pathlib import Path
 
 import pytest
+from aw_kit import run_aw
 from fleet_fixture import Template, mark_pool, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
@@ -61,12 +65,14 @@ from claude_vm import proxmox
 from claude_vm.engine import fleet
 from claude_vm.engine import record as engine_record
 from claude_vm.engine.record import Record
-from claude_vm.fleet import hosts, opened, overrides, paths
+from claude_vm.fleet import hosts, machines, opened, overrides, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, ownership, pin, privileges
 from claude_vm.pve import record as block
 from claude_vm.pve.client import Changed
+from claude_vm.runs import locks
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 FLEET = REPO / "lib" / "claude_vm" / "engine" / "fleet.py"
 OWNERSHIP = REPO / "lib" / "claude_vm" / "pve" / "ownership.py"
@@ -991,3 +997,62 @@ def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> 
     assert labels == [] and named == []
     # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's.
     assert _reading("status") == {"_running", "elsewhere"}
+
+
+# ------------------------------------------------------------ the machines machines.yml lists ----
+
+LISTED = "nas:\n  address: nas.example.net\n  user: admin\npi:\n  address: 192.0.2.50\n  user: pi\n  port: 2222\n"
+
+
+class _Refusing:
+    """A Proxmox client that refuses every request: anything asked of it fails the test."""
+
+    def __getattr__(self, name: str) -> object:
+        raise AssertionError(f"Proxmox was asked for {name}")
+
+
+def _listing(text: str) -> None:
+    (paths.fleet_dir(paths.home(REPO)) / machines.FILE).write_text(text)
+
+
+def test_a_listed_machine_is_a_target_of_its_own_read_with_no_proxmox_call_and_never_changed(fake) -> None:
+    _listing(LISTED)
+    before = fake.sent()
+    with _host() as host:
+        refusing = dataclasses.replace(host, client=_Refusing())
+        found = fleet.requested(refusing, ["pi", "NAS"], change=False)
+        with pytest.raises(fleet.Refused, match=r"\Api is a machine machines.yml lists, not adopted, .* done\.\Z"):
+            fleet.requested(refusing, ["pi"])
+        assert fake.sent() == before
+        mixed = fleet.requested(host, ["alpha", "pi"], change=False)
+    pi, nas = found.targets
+    assert (pi.kind, pi.identity, pi.host, pi.address, pi.user, pi.port, pi.vmid) == (
+        fleet.MACHINE,
+        runner.listed_identity("pi"),
+        fleet.LISTED,
+        "192.0.2.50",
+        "pi",
+        2222,
+        0,
+    )
+    assert (nas.identity, nas.address, nas.port) == ("agent-warehouse-machine-nas", "nas.example.net", 22)
+    assert pi.member is None and pi.owned is None and locks.machine_lock(*pi.lock) == "machine-machines@pi"
+    assert [(each.name, each.kind) for each in mixed.targets] == [("alpha", fleet.KIND), ("pi", fleet.MACHINE)]
+
+
+def test_a_listed_machine_that_carries_a_vm_s_name_is_refused(fake) -> None:
+    _listing(LISTED + "beta:\n  address: 192.0.2.51\n  user: pi\n")
+    with pytest.raises(fleet.Refused, match="beta is the name of a VM of the fleet's"):
+        _requested("alpha", "pi", change=False)
+
+
+def test_a_hypervisor_s_option_and_a_deletion_of_a_listed_machine_are_refused_and_nothing_is_sent(fake, home) -> None:
+    _listing(LISTED)
+    before = fake.sent()
+    sized = run_aw("deploy", "pi", "--cores", "4", home=home)
+    deleted = run_aw("destroy", "pi", home=home)
+    assert fake.sent() == before
+    assert sized.returncode == deleted.returncode != 0, (sized, deleted)
+    assert "\nerror: --cores sizes a new VM, and pi is a machine machines.yml lists" in sized.stderr, sized
+    assert sized.stderr.endswith(" deploy pi without it\n"), sized
+    assert "\nerror: pi is a machine machines.yml lists, which the product never owns" in deleted.stderr, deleted

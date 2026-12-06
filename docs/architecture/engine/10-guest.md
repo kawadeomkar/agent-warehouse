@@ -495,9 +495,9 @@ host, and nothing else: no `group_vars` or `host_vars`, and none of today's wiri
 `role_variables(settings, target, parts, profile={})` makes that file's document as a pure function of the settings:
 `settings` is `overrides.resolve`'s for the machine's run, `target` the machine's name, one VM name as layer 1 holds it,
 `parts` the play's parts asked for, whose roles' variables it gives after the play's own
-(`configure_wait_for_cloud_init`, its row's value), and `profile` what a kind of machine lays under a person's settings
-(empty for a VM), by a setting's or an option's name, each laid only where the person set nothing: a row at its default,
-an option set nowhere. Its `TABLE`, written by hand as plain data and evaluating no template, gives each variable of the
+(`configure_wait_for_cloud_init`, its row's value), and `profile` what a kind of machine lays over a person's settings
+(empty for a VM), by a setting's or an option's name, each laid over a value the fleet's files set and under one given
+for the run, or set for that one machine, which the profile then leaves out (below). Its `TABLE`, written by hand as plain data and evaluating no template, gives each variable of the
 three roles' specs, every entry point's, its source: a row of the settings table (`common_user`, `vscode_server_user`
 and `dev_tools_user` are `vm_user`'s value, `common_user_ssh_public_keys` `vm_ssh_public_keys`', `common_extra_packages`
 `vm_extra_packages`', `vscode_server_enabled` `vscode_remote`'s, and the six of `dev_tools` that are rows of their own
@@ -525,7 +525,7 @@ The
 `system` scenario converges its container from `role_variables` alone, its settings written into a fleet home of its own
 and given with `--set`, with no `group_vars` or `host_vars` beside the play or the inventory.
 
-**A kind of machine's profile.** `wiring.profile(kind, account)` gives what a kind lays under a person's settings, from
+**A kind of machine's profile.** `wiring.profile(kind, account, own)` gives what a kind lays over a person's settings, from
 `PROFILES`, written by hand as plain data. A VM's is empty, so its variables are what they were: none of the switches
 below is handed the play, and each stands at its role default, today's behaviour. A machine of the person's own (card
 J2; adopted, never owned) keeps what its owner set, so its profile is the machines plan's, with its own account as
@@ -540,9 +540,14 @@ role's (`dev_tools_keep_existing`, which says which it left: `docker-ce` conflic
 stops the machine's containers) and neither adds the account to the docker group nor, where Docker is off, takes it out
 (`dev_tools_docker_group`). The person's keys still reach the account, by the list (`common_user_ssh_public_keys`), and
 the profile never lays `vm_ssh_public_keys` (`NEVER_LAID`), whose default is this computer's key. Each value is one a
-person's hold takes, a row's or an option's, and a person's own value, in the fleet's file or for the run, outranks the
-profile's: options are passed through at scope `global` alone, so a value set in the fleet's file reaches every machine
-and every VM, never one machine. The golden image reads `common_guest_agent`, `dev_tools_keep_existing` and
+person's hold takes, a row's or an option's. The precedence (card J3): a machine is adopted to be changed as little as
+its profile says, so the profile is laid over every value the fleet's files set for every machine (a fleet-wide
+`common_harden_ssh: true` meant for the VMs never reaches it), and under a value given for the run (`--set`) and one set
+for that one machine, a role's option in the fleet's `settings.yml` under `machines/<its name>` (16.9), which
+`overrides.listed_own` names and `profile` leaves out (`own`); its account is its own (`FIXED`), whatever any layer
+says, since a run logs in as `machines.yml`'s `user`. Configure lays the target's kind's profile in its converge, its
+digest and its probe alike (`desired.digest(..., profile)`): a machine's digest is its own, and a machine converged once
+is found current, its apt policy and upgrades left as the profile leaves them (`tests/unit/test_aw_desired.py`). The golden image reads `common_guest_agent`, `dev_tools_keep_existing` and
 `dev_tools_docker_group`, which its `image_options` record. `tests/unit/test_aw_guest_wiring.py` holds both profiles,
 the roles' scenarios (`roles/common/molecule/default/`, `roles/dev_tools/molecule/default/`) run each role under the
 machine's switches, and the `system` scenario converges its container under the machine's profile, leaving

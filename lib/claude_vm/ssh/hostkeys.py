@@ -2,14 +2,16 @@
 file, and taken at a first connection from a scratch file of its own (docs/architecture/engine.md §16.6).
 
 A machine is named by its identity, `agent-warehouse-<its SMBIOS UUID>` (`checks.HOST_KEY_ALIAS_RE`), which Proxmox
-holds and the machine cannot change, never by the address it reports: no function here takes an address. `parse` holds
-one line of a public key, `<type> <base64> [comment]`, to a type OpenSSH files (`checks.KNOWN_KEY_TYPES`) and to a body
-that is base64 (`checks.KNOWN_KEY_RE`) of a key of that very type; `line` is the known-hosts line under an identity.
-`kept` reads the product's file (`runner.KNOWN_HOSTS`) as `ssh` reads it - a plain name, a list of patterns, or a name
-`ssh` hashed (`HashKnownHosts`), as a person's own `ssh` writes there for the editor's alias - and returns the keys
-filed under the identity. `file` adds the line under the file's short lock (runs/locks.py's), only where no key of that
-type is filed for the identity, and raises `Changed` where another is: a changed key is a person's decision, and nothing
-here ever replaces or removes a line, so a deleted machine's key stays under an identity no machine made later has.
+holds and the machine cannot change, or for a machine listed in machines.yml `agent-warehouse-machine-<its name>`
+(`runner.LISTED_IDENTITY`), never by the address it reports or is listed at: no function here takes an address. `parse`
+holds one line of a public key, `<type> <base64> [comment]`, to a type OpenSSH files (`checks.KNOWN_KEY_TYPES`) and to a
+body that is base64 (`checks.KNOWN_KEY_RE`) of a key of that very type; `line` is the known-hosts line under an
+identity. `kept` reads the product's file (`runner.KNOWN_HOSTS`) as `ssh` reads it - a plain name, a list of patterns,
+or a name `ssh` hashed (`HashKnownHosts`), as a person's own `ssh` writes there for the editor's alias - and returns the
+keys filed under the identity. `file` adds the line under the file's short lock (runs/locks.py's), only where no key of
+that type is filed for the identity, and raises `Changed` where another is: a changed key is a person's decision, and
+nothing here ever replaces or removes a line, so a deleted machine's key stays under an identity no machine made later
+has.
 
 A first connection (`runner.Target`'s `first_use`) takes the key into a scratch file that `fresh` makes empty, 0600, in
 a directory of the run's; `taken` reads back exactly the one line `ssh` wrote there under the identity, and the caller
@@ -174,9 +176,10 @@ def parse(text: str) -> Key:
 
 
 def _identity(identity: object) -> str:
-    """A machine's identity, agent-warehouse-<its SMBIOS UUID>: never an address, which the machine reports."""
-    if not isinstance(identity, str) or not checks.HOST_KEY_ALIAS_RE.fullmatch(identity):
-        raise Refused(f"{identity!r} is not a machine's identity, agent-warehouse-<its UUID>")
+    """A machine's identity, a VM's or a listed machine's (runner.is_identity): never an address."""
+    if not runner.is_identity(identity):
+        raise Refused(f"{identity!r} is not a machine's identity, {runner.IDENTITY_WORDS}")
+    assert isinstance(identity, str)
     return identity
 
 

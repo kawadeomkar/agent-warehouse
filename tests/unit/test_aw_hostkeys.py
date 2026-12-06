@@ -6,7 +6,9 @@ its path, which reads and writes only the test's own directory and dials nothing
 reads one (ssh-keygen -F) and a name as ssh hashes one (ssh-keygen -H). Every known-hosts file is in the test's own
 directory, and HOME is the test's own (engine_guard), so the person's own files the module refuses are the test's. The
 rules with a test of their own: no function takes an address, by its signatures; the person's own known-hosts files are
-neither read nor written; nothing here removes or replaces a line, a deleted machine's above all.
+neither read nor written; nothing here removes or replaces a line, a deleted machine's above all. A machine
+machines.yml lists has an identity of its own shape (card J3), runner.py's one constant, filed and found as a VM's is,
+and a shape with a dot, a capital, a comma or a pattern character is refused by both modules.
 """
 
 from __future__ import annotations
@@ -168,6 +170,36 @@ def test_a_key_is_filed_once_under_the_identity_and_found(tmp_path) -> None:
     before = product.read_bytes()
     assert hostkeys.file(product, IDENTITY, ONE, _state()) is False
     assert product.read_bytes() == before
+
+
+LISTED = runner.listed_identity("Pi")
+
+
+def test_a_listed_machine_s_identity_is_one_constant_both_read_and_its_key_is_filed_under_it(tmp_path) -> None:
+    # Card J3: one shape, LISTED_IDENTITY, that the runner's Target and every function here take.
+    assert LISTED == "agent-warehouse-machine-pi" and runner.LISTED_IDENTITY.fullmatch(LISTED)
+    product = _product(tmp_path)
+    assert hostkeys.file(product, LISTED, ONE, _state()) is True
+    assert hostkeys.kept(product, LISTED) == (ONE,) and hostkeys.kept(product, IDENTITY) == ()
+    assert product.read_text() == f"{LISTED} {ONE.text}\n"
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        "agent-warehouse-machine-pi.lan",
+        "agent-warehouse-machine-Pi",
+        "agent-warehouse-machine-pi,192.0.2.9",
+        "agent-warehouse-machine-*",
+        "agent-warehouse-machine-",
+        "agent-warehouse-machine-" + "a" * 64,
+    ],
+)
+def test_a_listed_identity_with_a_dot_a_capital_a_comma_or_a_pattern_is_refused(tmp_path, identity) -> None:
+    with pytest.raises(hostkeys.Refused, match="not a machine's identity"):
+        hostkeys.kept(_product(tmp_path), identity)
+    with pytest.raises(runner.Refused, match="not a machine's identity"):
+        runner.machine(identity, "192.0.2.9", "dev", Path("/aw-test/cp"), known_hosts=tmp_path / "known_hosts")
 
 
 def test_a_key_of_another_type_is_filed_beside_the_first(tmp_path) -> None:

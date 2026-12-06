@@ -7,9 +7,14 @@ of a file it makes, and `secret.py`; of today's modules what `REUSED` names (`ch
 nothing of `status/`, which makes TLS contexts; nothing of `engine/`, `cli/` or `control/`, and no pydantic.
 
 **A target: `runner.py`'s `Target`.** A frozen record of everything a connection is made from, each value held before
-any child starts: the machine's identity (`checks.HOST_KEY_ALIAS_RE`, `agent-warehouse-<its SMBIOS UUID>`); the one IPv4
-address it is reached at, the one value a machine supplies, held with `ipaddress.IPv4Address` and never `0.0.0.0`,
-loopback, multicast, the reserved range or broadcast; the account and the port; the known-hosts file its key is checked
+any child starts: the machine's identity (`checks.HOST_KEY_ALIAS_RE`, `agent-warehouse-<its SMBIOS UUID>`; or, for a
+machine listed in `machines.yml`, `LISTED_IDENTITY`, `agent-warehouse-machine-<its name in lower case>`, a shape no IPv4
+address, pattern character of a known-hosts line or comma can take, which `hostkeys.py` files a key under too:
+`is_identity`); the one IPv4 address it is reached at, the one value a machine supplies, held with
+`ipaddress.IPv4Address` and never `0.0.0.0`, loopback, multicast, the reserved range or broadcast (a listed machine's is
+the owner's, as `machines.yml` gives it, by `listed_address`: one IPv4 address, loopback kept for a tunnel, or one host
+name, `schema/patterns.py`'s `machine_address`, never a spelling `ssh` reads as an address, so that the person's own
+`~/.ssh/config` applies to it as to their own `ssh`; its key is checked under `HostKeyAlias` all the same); the account and the port; the known-hosts file its key is checked
 against, the product's own `~/.ssh/agent-warehouse.known_hosts` (`KNOWN_HOSTS`), one file for every fleet beside the
 person's own, which the editor's alias names too, or a scratch file; the one shared control directory, of plain
 characters, where a machine whose socket's path would pass 86 bytes (a long home: 103, the most macOS binds a socket's

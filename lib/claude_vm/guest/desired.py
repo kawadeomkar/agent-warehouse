@@ -227,7 +227,8 @@ TABLE: Mapping[str, Read] = MappingProxyType(
 # §16.10
 HELD: Mapping[str, str] = MappingProxyType(
     {
-        "settings": "wiring.role_variables of every part of the play, the play's own wait left out",
+        "settings": "wiring.role_variables of every part of the play under the machine's profile, the play's own wait"
+        " left out",
         "code": "version(): every file of the play's roles, the play, its tasks, the plugins, the helper it installs,"
         " ansible-core's version",
         "choices": "the machine's name, and the VMs' password keyed by the host's token where sudo asks for it",
@@ -323,12 +324,18 @@ def version(repo: Path = REPO) -> str:
     return digest.hexdigest()
 
 
-def digest(settings: Mapping[str, Value], choices: Choices, version: str) -> str:
-    """What the machine should be: the play's variables for every part but the play's own, its choices and version.
-    wiring.Refused where the settings are not what the variables are made from."""
+def digest(
+    settings: Mapping[str, Value],
+    choices: Choices,
+    version: str,
+    profile: Mapping[str, object] = MappingProxyType({}),
+) -> str:
+    """What the machine should be: the play's variables for every part but the play's own, under its kind's profile
+    (wiring.profile, as its converge lays it), its choices and version. wiring.Refused where the settings are not what
+    the variables are made from."""
     if not isinstance(choices, Choices) or not isinstance(version, str) or not version:
         raise Refused("a digest is made from the settings, a Choices and the code's version")
-    document = wiring.role_variables(settings, choices.name, system.PARTS)
+    document = wiring.role_variables(settings, choices.name, system.PARTS, profile)
     held = {name: value for name, value in document.items() if name not in wiring.PLAY}
     text = json.dumps(
         {"choices": dataclasses.asdict(choices), "variables": held, "version": version},

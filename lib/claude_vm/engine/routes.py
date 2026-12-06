@@ -10,14 +10,14 @@ and never kept. The hop is the Proxmox host as `ssh` reaches it: host.yml's addr
 account there) and `ssh_port`, and this computer's `ssh_identity_file` and `ssh_executable` for it; `host_target` is the
 one function that makes the host's own `Target`, for the hop and for root SSH alike. Where the route goes through the
 host and `vm_ssh_options` for every machine names no jump of its own, the hop's login is made there, before anything
-else of the run; otherwise it is put off to the first machine that takes the hop, and never made where none does. A hop
-that cannot be used stops the run (`Unusable`, a `Refused`), with the sentence that names `vm_ssh_route`, and nothing
-dials a machine: there is no fallback either way.
+else of the run, but in a run of listed machines alone (`vms=False`); otherwise it is put off to the first machine
+that takes the hop, and never made where none does. A hop that cannot be used stops the run (`Unusable`, a `Refused`),
+with the sentence that names `vm_ssh_route`, and nothing dials a machine: there is no fallback either way.
 
 `Route.targets(machines)` is the one function that makes a machine's SSH arguments, a `runner.Target` for each: its
-identity, its one address, the account a run logs in as, this computer's `ssh_executable` and the key its
-`claude_ssh_identity_file` names (none where it names none: then ssh offers what the person's agent and files hold),
-the person's own
+identity, its one address, the account a run logs in as and its port (a listed machine's own, from machines.yml), this
+computer's `ssh_executable` and the key its `claude_ssh_identity_file` names (none where it names none: then ssh offers
+what the person's agent and files hold), the person's own
 `vm_ssh_options` for it (client.yml's for that machine, else for every machine, else the run's), and, where the route
 goes through the host and the machine brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than
 `none` among those options, or in what `ssh -G` resolves for its address from the person's own `~/.ssh/config` - the
@@ -147,11 +147,12 @@ class Run(report.Run, Protocol):
     def job(self) -> Job: ...
 
 
-async def settle(run: Run, host: fleet.Host) -> Route:
+async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     """The run's route to host's machines, settled once (see the module's docstring): Unusable, with the sentence that
     names vm_ssh_route, where it cannot be settled or the hop's login made at its start fails; Refused where the host's
     settings or the control directory are not what a connection is made from. Says the route's line once, where it goes
-    through the host, and the connections' notes."""
+    through the host, and the connections' notes. vms False: the run reaches listed machines alone, which never take
+    the hop, so no login is made at its start (card J3)."""
     import asyncio
 
     setting = host.values[SETTING].value
@@ -182,7 +183,7 @@ async def settle(run: Run, host: fleet.Host) -> Route:
         found.say(said(THROUGH, {"label": found.label, "status": Line("status", {}, host_flag=host.host_flag)}))
         # The login at the run's start, where what every machine is given holds no jump: a hop that cannot be used then
         # stops the run before anything else of it. Otherwise the first machine that takes the hop makes it.
-        if not route.ssh_jump(_words(host.values[OPTIONS].value)):
+        if vms and not route.ssh_jump(_words(host.values[OPTIONS].value)):
             await found.login()
     return found
 
@@ -390,12 +391,13 @@ class Route:
 
     def _options(self, machine: fleet.Target) -> Mapping[str, str]:
         """The person's own options for machine's connections: the run's, given for every machine; else client.yml's
-        for that machine, else for every machine."""
+        for that machine (a listed machine's by machines/<its name>), else for every machine."""
         if self.values[OPTIONS].layer == overrides.RUN:
             given = self.values[OPTIONS].value
         else:
             try:
-                own = overrides.resolve(self.home, self.host, machine=machine.name, environ=self.environ)
+                at = machine.host if machine.kind == fleet.MACHINE else self.host
+                own = overrides.resolve(self.home, at, machine=machine.name, environ=self.environ)
             except overrides.Refused as refused:
                 raise Refused(f"{machine.said}'s {OPTIONS} cannot be read: {one_line(str(refused), None)}") from None
             given = own[OPTIONS].value
@@ -430,6 +432,7 @@ class Route:
                     machine.address,
                     machine.user,
                     self.connections.control_dir,
+                    port=machine.port,
                     identity_file=identity or None,
                     ssh=program or runner.SSH_PROGRAM,
                 )

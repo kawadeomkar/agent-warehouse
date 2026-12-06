@@ -1,17 +1,19 @@
 """The SSH runner: one bounded command on a machine, or one held for a sign-in, over OpenSSH's own ssh as a child
 (docs/architecture/engine.md §16.6).
 
-A machine is a `Target`, a frozen record of everything its connection is made from: the machine's identity, the one
-IPv4 address it is reached at, the account and the port, the known-hosts file its key is checked against, the one
-shared control directory, an identity file or none, the hop through the Proxmox host or none, the person's own options
-for it (the setting `vm_ssh_options`), whether this is a first use, and the route's mark (`routed_as`): how the route a
-run settled reaches it, straight to its address, through the hop or by a jump of its own, which `connections.py`'s
-`target_for` alone gives (engine/routes.py's `Route.targets` calls it), with what the route decided it from
-(`routed_from`: its address, account, port, ssh program and options, and the hop it gave). A machine's `Target` is made
-unmarked (`machine`), and the runner makes no command line of one: a `Target` made anywhere but through the route is
-refused before anything starts, and so is one marked through the hop that no longer has it, or one whose address,
-account, port, ssh program, options or hop are no longer what the route decided from (a `dataclasses.replace`, or any
-other way of changing one), so that nothing dials a machine by a road the route did not give it: a first use's
+A machine is a `Target`, a frozen record of everything its connection is made from: the machine's identity (a Proxmox
+VM's `agent-warehouse-<its SMBIOS UUID>`, or a machine listed in machines.yml, `agent-warehouse-machine-<its name>`:
+`LISTED_IDENTITY`, which ssh/hostkeys.py reads too), the one address it is reached at (a VM's one IPv4 address; a listed
+machine's as the owner wrote it, one IPv4 address or one host name), the account and the port, the known-hosts file its
+key is checked against, the one shared control directory, an identity file or none, the hop through the Proxmox host or
+none, the person's own options for it (the setting `vm_ssh_options`), whether this is a first use, and the route's mark
+(`routed_as`): how the route a run settled reaches it, straight to its address, through the hop or by a jump of its own,
+which `connections.py`'s `target_for` alone gives (engine/routes.py's `Route.targets` calls it), with what the route
+decided it from (`routed_from`: its address, account, port, ssh program and options, and the hop it gave). A machine's
+`Target` is made unmarked (`machine`), and the runner makes no command line of one: a `Target` made anywhere but through
+the route is refused before anything starts, and so is one marked through the hop that no longer has it, or one whose
+address, account, port, ssh program, options or hop are no longer what the route decided from (a `dataclasses.replace`,
+or any other way of changing one), so that nothing dials a machine by a road the route did not give it: a first use's
 known-hosts file is all that changes after the route. The Proxmox host itself is the second form of it
 (`proxmox_host`), for root SSH and as the hop: no identity, its key in the person's own known-hosts file, taken at first
 use as `ssh` reaches it today, and no mark.
@@ -61,7 +63,8 @@ machine's state again before it tries the machine again.
 
 A secret reaches a child only on its standard input: a `Secret` is revealed in `_bytes` alone, never in a word or a
 variable. Only the address is a value a machine supplied, held to one IPv4 address; nothing else of a machine's reaches
-an option. Standard library only; asyncio is imported inside the functions that start or read a child.
+an option. A listed machine's address is the owner's own, held to one IPv4 address or one host name (`listed_address`).
+Standard library only; asyncio is imported inside the functions that start or read a child.
 """
 
 from __future__ import annotations
@@ -179,6 +182,9 @@ STRICT_OPTION = "stricthostkeychecking"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # §16.2
 _ACCOUNT = re.compile(patterns.PATTERNS["account"].text)
+# §16.6
+LISTED_PREFIX = "agent-warehouse-machine-"
+LISTED_IDENTITY = re.compile(r"agent-warehouse-machine-[a-z0-9][a-z0-9_-]{0,62}")
 # A program, or a directory whose socket path ssh expands: plain characters, never % (one of ssh's tokens), a space or
 # a quote.
 _PLAIN = re.compile(r"[A-Za-z0-9_./+@,=-]{1,4096}")
@@ -293,9 +299,11 @@ class Target:
         return self.identity is None
 
     def _as_a_machine(self) -> None:
-        if not isinstance(self.identity, str) or not checks.HOST_KEY_ALIAS_RE.fullmatch(self.identity):
-            raise Refused(f"{self.identity!r} is not a machine's identity, agent-warehouse-<its UUID>")
-        object.__setattr__(self, "address", _ipv4(self.address))
+        if not is_identity(self.identity):
+            raise Refused(f"{self.identity!r} is not a machine's identity, {IDENTITY_WORDS}")
+        object.__setattr__(
+            self, "address", _ipv4(self.address) if is_vm(self.identity) else listed_address(self.address)
+        )
         if self.known_hosts is None:
             raise Refused("a machine's key is checked against a known-hosts file: the product's own, or a scratch one")
         object.__setattr__(self, "known_hosts", _file(self.known_hosts, "the known-hosts file"))
@@ -362,6 +370,45 @@ class Target:
         object.__setattr__(self, "control_dir", _directory(self.control_dir))
         if self.identity_file is not None:
             object.__setattr__(self, "identity_file", Path(settled["key"]))
+
+
+IDENTITY_WORDS = "agent-warehouse-<its UUID>, or a listed machine's agent-warehouse-machine-<its name>"
+
+
+def is_vm(identity: object) -> bool:
+    """Whether identity is a Proxmox VM's, agent-warehouse-<its SMBIOS UUID> (checks.HOST_KEY_ALIAS_RE)."""
+    return isinstance(identity, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(identity) is not None
+
+
+def is_identity(identity: object) -> bool:
+    """Whether identity names a machine: a Proxmox VM's, or a listed machine's (LISTED_IDENTITY), the one shape
+    ssh/hostkeys.py files a key under too. Neither can be an address, a pattern of ssh's or a list."""
+    return is_vm(identity) or (isinstance(identity, str) and LISTED_IDENTITY.fullmatch(identity) is not None)
+
+
+def listed_identity(name: str) -> str:
+    """A listed machine's identity: LISTED_PREFIX and its name in machines.yml, in lower case, as ssh compares one."""
+    identity = f"{LISTED_PREFIX}{name.lower()}" if isinstance(name, str) else ""
+    if not LISTED_IDENTITY.fullmatch(identity):
+        raise Refused("a listed machine's name is letters, digits, underscores and hyphens, at most 63")
+    return identity
+
+
+def listed_address(address: object) -> str:
+    """The address a listed machine is reached at, as the owner wrote it in machines.yml: one IPv4 address that reaches
+    a machine (loopback too: a tunnel's), or one host name (schema/patterns.py's machine_address) that ssh reads as no
+    address, so that the person's own ~/.ssh/config applies to it as it does to their own ssh."""
+    if isinstance(address, str) and checks.ADDRESS_LIKE_RE.fullmatch(address.rstrip(".")):
+        try:
+            ip = ipaddress.IPv4Address(address)
+        except ValueError:
+            ip = None
+        if ip is None or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+            raise Refused(f"{address!r} is not one IPv4 address a listed machine is reached at")
+        return str(ip)
+    if not isinstance(address, str) or not patterns.full("machine_address", address):
+        raise Refused(f"{address!r} is not one host name or IPv4 address a listed machine is reached at")
+    return address
 
 
 def machine(
@@ -535,7 +582,9 @@ def _control_name(target: Target) -> str:
         road = target.hop.name
     else:
         road = route.ssh_jump(given_words(target)) or ("own" if target.routed_as == "own" else "")
-    return checks.vm_control_name(target.identity, target.address, road)
+    if is_vm(target.identity):
+        return checks.vm_control_name(target.identity, target.address, road)
+    return checks.vm_control_name("", f"{target.identity} {target.address}", road)
 
 
 def _host_socket(target: Target) -> str:
@@ -646,7 +695,7 @@ def options(target: Target, forward: bool = False) -> list[str]:
     else:
         _routed(target)
         socket = f"{target.control_dir}/{_control_name(target)}-%r-%p"
-        words = shlex.split(checks.vm_ssh_args(target.identity, target.known_hosts))
+        words = _identified(target)
         words += [word for option in MACHINE_FIRST for word in ("-o", option)]
         if target.rides:
             words = ["-o", NO_LOGIN, *words]
@@ -658,6 +707,14 @@ def options(target: Target, forward: bool = False) -> list[str]:
     if target.hop is not None:
         words += ["-o", f"ProxyCommand={target.hop.proxy_command}"]
     return words + given_words(target)
+
+
+def _identified(target: Target) -> list[str]:
+    """The host key's options of a machine's connection (checks.vm_ssh_args): its key checked in its known-hosts file
+    under its identity alone, a VM's or a listed machine's, never its address."""
+    if is_vm(target.identity):
+        return shlex.split(checks.vm_ssh_args(target.identity, target.known_hosts))
+    return [*shlex.split(checks.vm_ssh_args("", target.known_hosts)), "-o", f"HostKeyAlias={target.identity}"]
 
 
 def _command(command: object) -> str:

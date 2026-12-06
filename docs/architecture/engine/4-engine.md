@@ -540,7 +540,17 @@ gives any other test a whole fleet folder in one call, made by this run.
 (16.9), which `status` opens one by too; `fleet.py` gives it, its `Host` and its `Refused` as its own. A `Target` is a
 machine a run reads: its kind (`vm`), name, identity (`agent-warehouse-<its SMBIOS UUID>`), host, node, VMID, the
 account a run logs in as, its address, its record, whether it runs, and the digest of the configuration it was read
-from. What is the fleet's is its pool's members with a valid record, never a label, by `pve/ownership.py`'s one rule
+from; or a machine `machines.yml` lists (16.9), of kind `machine` (`MACHINE`, card J3), which `listed` alone makes from
+the file: its identity `agent-warehouse-machine-<its name>` (16.6), its host the word `machines` (`LISTED`), under which
+its lock is `machine-machines@<its name>` (16.8) and its own options are kept (16.9), its own account, address and port,
+and no `Member`, so that `refusal` and `owned` take none of it. `requested` asks no Proxmox for a request whose every name
+is listed, refuses a listed machine that carries a VM's name (as its alias records it, or as the pool lists it where the
+pool is read for the request's other names), refuses every changing run of one until it is adopted (card J7), and reads
+none in a run with no names. Before anything else of its run, deploy and destroy ask `listed_refusal`, which refuses by
+name what only a VM takes: `--cores`, `--memory`, `--disk` and `--start`, `--repos` (with the `repos:` line
+`machines.yml` takes), `--host` beside a listed machine, a destroy of one, and a deploy that names nothing in a fleet with
+no Proxmox host, naming the machines listed. `tests/unit/test_aw_machine_targets.py` holds it, with a Proxmox that
+refuses every request. What is the fleet's is its pool's members with a valid record, never a label, by `pve/ownership.py`'s one rule
 (16.5), which `status` judges by too. Each target a read makes carries the `Member` that module's `Member.read` made of
 its configuration as the client read it, with the other members of the pool that carry its UUID (`Target.member`; the
 one call of `Member.read` in `lib/`), which no constructor takes and `dataclasses.replace` leaves none of;
@@ -612,7 +622,8 @@ it, a `HostName` of the person's among it, then that name's addresses here - wor
 hop is the Proxmox host as `ssh` reaches it, its own `Target` made by `host_target`, which root SSH's read of the host's
 certificates takes too: `host.yml`'s address, `ssh_user` (or `jump`, another account there) and `ssh_port`, this
 computer's `ssh_identity_file` and `ssh_executable` for it. Where the route goes through the host and `vm_ssh_options`
-for every machine names no jump, the hop's login is made there, before anything else of the run; otherwise the first
+for every machine names no jump, the hop's login is made there, before anything else of the run, but in a run that
+reaches listed machines alone (`settle(run, host, vms=False)`), which never take the hop; otherwise the first
 machine that takes the hop makes it, and a run where none does makes none. A route that cannot be settled - an `ssh -G`
 under `auto` that gave no answer or exited with an error (a line of the person's configuration it refuses for the host,
 said in `ssh`'s own words), the route through the host from a home too long for its socket - and a hop whose login fails
@@ -620,8 +631,9 @@ stop the run (`Unusable`, a `Refused`) with the sentence that names `vm_ssh_rout
 is no fallback either way.
 
 `Route.targets(machines)` is the one function that makes a machine's SSH arguments: a `runner.Target` of its identity,
-its one address, the account a run logs in as, `ssh_executable`, and the person's `vm_ssh_options` for it (the run's,
-else `client.yml`'s for that machine, else for every machine); where the route goes through the host and the machine
+its one address, the account a run logs in as and its port (a listed machine's own), `ssh_executable`, and the person's
+`vm_ssh_options` for it (the run's, else `client.yml`'s for that machine, a listed one's by `machines/<its name>`, else
+for every machine); where the route goes through the host and the machine
 brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than `none` among those options, or in what
 `ssh -G` resolves for its address from the person's own `~/.ssh/config` - the hop's `ProxyCommand` to its own address,
 after the product's options, which `ssh` keeps since they come first (`target_for`), which marks each `Target` with the

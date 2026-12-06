@@ -66,7 +66,7 @@
   "lib/claude_vm/guest/states.py": 6,
   "lib/claude_vm/guest/system.py": 4,
   "lib/claude_vm/guest/variables.py": 24,
-  "lib/claude_vm/guest/wiring.py": 16,
+  "lib/claude_vm/guest/wiring.py": 15,
   "lib/claude_vm/pve/__init__.py": 1,
   "lib/claude_vm/pve/agent.py": 5,
   "lib/claude_vm/pve/answers.py": 25,

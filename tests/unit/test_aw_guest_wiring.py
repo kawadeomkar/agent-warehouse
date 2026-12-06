@@ -302,7 +302,7 @@ def test_the_machine_is_one_vm_name(where, target) -> None:
         wiring.role_variables(_settings(where), target, ROLES)
 
 
-def test_a_profile_is_laid_where_the_person_set_nothing_and_holds_no_other_name(where) -> None:
+def test_a_profile_is_laid_over_the_fleet_s_files_and_under_the_run_and_holds_no_other_name(where) -> None:
     profile = MappingProxyType(
         {
             "vm_user": "pi",
@@ -316,14 +316,20 @@ def test_a_profile_is_laid_where_the_person_set_nothing_and_holds_no_other_name(
     assert (laid["common_user"], laid["dev_tools_user"], laid["dev_tools_install_docker"]) == ("pi", "pi", False)
     assert (laid["common_timezone"], laid["dev_tools_deb_arch"]) == ("Europe/London", "arm64")
     assert laid["configure_wait_for_cloud_init"] is False
-    # What the person set, in a file or for the run, stays theirs.
+    # A value the fleet's file sets for every machine is laid over (card J3); one given for the run outranks it, but
+    # the machine's account (FIXED).
     fleet = paths.fleet_dir(where) / "settings.yml"
     fleet.parent.mkdir(parents=True, exist_ok=True)
     fleet.write_text("vm_user: pat\ncommon_timezone: UTC\n")
-    settings = _settings(where, ("dev_tools_install_docker=true",))
+    settings = _settings(where, ("dev_tools_install_docker=true", "vm_user=sam"))
     kept = wiring.role_variables(settings, NAME, ROLES, profile)
-    assert (kept["common_user"], kept["common_timezone"], kept["dev_tools_install_docker"]) == ("pat", "UTC", True)
+    assert (kept["common_user"], kept["common_timezone"], kept["dev_tools_install_docker"]) == (
+        "pi",
+        "Europe/London",
+        True,
+    )
     assert kept["dev_tools_deb_arch"] == "arm64"
+    assert wiring.role_variables(settings, NAME, ROLES)["common_user"] == "sam"
     # A value laid is a copy too.
     listed = {"vm_extra_packages": ["jq"]}
     made = wiring.role_variables(_settings(where), NAME, ROLES, listed)
@@ -352,7 +358,8 @@ def test_a_vm_s_profile_is_empty_and_its_variables_hand_no_switch_of_a_machine_s
 def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value_held_as_a_person_s(where) -> None:
     """A machine's profile is feat/machines' as plain data with apt's own policy kept, its account its own, the play's
     cloud-init drop-in off; each value is one a person could set, held as the overrides hold theirs; a person's value
-    outranks it; and vm_ssh_public_keys, whose default is this computer's key, is never laid."""
+    outranks it for the run, and for that one machine in the fleet's settings.yml (card J3), never for every machine;
+    and vm_ssh_public_keys, whose default is this computer's key, is never laid."""
     laid = wiring.profile(wiring.KIND_MACHINE, "pi")
     assert laid == {"vm_user": "pi", **MACHINE_PROFILE, **dict.fromkeys(PLAY_OPTIONS, False)}
     made = wiring.role_variables(_settings(where), NAME, ROLES, laid)
@@ -370,16 +377,31 @@ def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value
     assert {name: held[name].value for name in laid if name not in PLAY or name in RUN_ROWS} == {
         name: value for name, value in laid.items() if name not in PLAY_OPTIONS
     }
-    # A person's own value, in the fleet's file or for the run, outranks the profile's.
+    # A value for every machine in the fleet's file is the profile's on a machine; one for the run, or one for that one
+    # machine in the file's map machines, is the person's.
     fleet = paths.fleet_dir(where) / "settings.yml"
-    fleet.write_text("common_harden_ssh: true\ncommon_masked_units: [snapd.service]\n")
-    kept = wiring.role_variables(_settings(where, ("configure_wait_for_cloud_init=true",)), NAME, ROLES, laid)
-    assert (kept["common_harden_ssh"], kept["common_masked_units"], kept["configure_wait_for_cloud_init"]) == (
-        True,
-        ["snapd.service"],
+    fleet.write_text(
+        "common_harden_ssh: true\ncommon_masked_units: [snapd.service]\n"
+        f"machines:\n  {overrides.ADOPTED}/pi:\n    common_masked_units: [fwupd.service]\n"
+    )
+    every = wiring.role_variables(_settings(where, ("configure_wait_for_cloud_init=true",)), NAME, ROLES, laid)
+    assert (every["common_harden_ssh"], every["common_masked_units"], every["configure_wait_for_cloud_init"]) == (
+        False,
+        [],
         True,
     )
+    own = overrides.listed_own(where, "pi")
+    assert own == frozenset({"common_masked_units"})
+    mine = overrides.resolve(where, overrides.ADOPTED, machine="pi")
+    kept = wiring.role_variables(mine, NAME, ROLES, wiring.profile(wiring.KIND_MACHINE, "pi", own))
+    assert (kept["common_harden_ssh"], kept["common_masked_units"]) == (False, ["fwupd.service"])
     assert kept["common_manage_user"] is False
+    assert overrides.resolve(where, None)["common_masked_units"].value == ["snapd.service"]
+    # The road is a listed machine's alone: a role's option for one VM of a host is refused by name.
+    fleet.write_text("machines:\n  pve/alpha:\n    common_masked_units: [fwupd.service]\n")
+    with pytest.raises(overrides.Refused, match="common_masked_units"):
+        overrides.resolve(where, None)
+    fleet.unlink()
     # A copy each time: a caller's change reaches neither the table nor the next profile.
     laid["common_masked_units"].append("x")
     assert wiring.profile(wiring.KIND_MACHINE, "pi")["common_masked_units"] == []
