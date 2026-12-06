@@ -111,11 +111,12 @@ def _table(rows: list[tuple[str, ...]], columns: int | None = None) -> list[str]
 
 
 def _columns() -> int | None:
-    """The width of the terminal standard output is, None where it is none."""
+    """The width of the terminal standard output is, None where it is none or says none (0, a size never set)."""
     try:
-        return os.get_terminal_size(sys.stdout.fileno()).columns if sys.stdout.isatty() else None
+        columns = os.get_terminal_size(sys.stdout.fileno()).columns if sys.stdout.isatty() else None
     except (OSError, ValueError, AttributeError):
         return None
+    return columns or None
 
 
 def _listed(jobs_dir: Path) -> int:
@@ -133,6 +134,8 @@ def _listed(jobs_dir: Path) -> int:
         return EXITS["done"]
     for line in _table(rows, _columns()):
         print(line)
+    if any(row[1] == "lost" for row in rows[1:]):
+        print(f"\n{jobs.LOST_LISTED}")
     return EXITS["done"]
 
 

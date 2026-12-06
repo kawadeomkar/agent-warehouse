@@ -182,7 +182,9 @@ engine's.
 
 **`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
 (`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its
-start, how long it ran or has run, its command and its log's path; a lost job is said so, its record never written.
+start, how long it ran or has run, its command and its log's path; a lost job is said so, its record never written,
+and where any row is lost, one line under the table says what a lost job may have left (`job.py`'s `LOST_LISTED`).
+A terminal that says 0 columns, a pseudo-terminal whose size was never set, is read as no width.
 At a terminal the command is cut to what the other columns leave it, the table its width, its whole form the log's first
 line; through a pipe, which the agents' server reads, nothing is cut. With a job, its text log as written, each line
 made plain, and for a lost job after it the one sentence a lost job is said in, wherever it is read (`job.py`'s `LOST`,
@@ -229,7 +231,9 @@ comes first, and says the job's state and exit. Where the run still lives it say
 the same rule, which the ladder takes as a second Ctrl-C and ends at once from the signal's handler: the tree under it
 ended but what it meant to outlive it (`children.outlive`'s `outliving`, `aw code`'s editor), its end written,
 `cancelled`, `Ctrl-C twice` (`Ctrl-C` where the body had ended first, as the ladder's row says), its terminal put
-back, even where its loop is blocked, since the first Ctrl-C is the loop's to take. Where the run has written its end
+back; where the record's stop is a cancel's, the why says so in place of a Ctrl-C nobody typed: `stopped by aw cancel`,
+or `stopped by aw cancel, then ended at once by a second` (`attached.BY_A_CANCEL`),
+even where its loop is blocked, since the first Ctrl-C is the loop's to take. Where the run has written its end
 and is closing still, its state its outcome, it is sent nothing more and has
 `SETTLE` more to close, as the ladder's own end of its grace and the cancel's wait end together. Only where the lock is
 still held `SETTLE` after that does it say so, with what it was sent (`KILLED` after a second Ctrl-C, `CLOSING` after an
@@ -844,10 +848,14 @@ own limit.
   session's processes when the session ends (its `KillUserProcesses`, asked with `busctl` as a read no run starts,
   `ASKED_WITHIN` 5 seconds at most) and `/proc/self/cgroup` puts the starter in a session's scope
   (`session-<id>.scope`),
-  which the run, its child, is in too, it says one line more on its standard error (`at_the_session_s_end`): this
-  computer ends a session's processes when the session ends, so this run ends when you log out or this SSH session
-  closes. Where logind does not, does not answer, or the starter is in no session's scope, and on macOS, nothing is
-  added. That is all of it (experiment 58, the owner's choice (a)): no systemd scope, no linger, no second way to start
+  which the run, its child, is in too, it says one line more on its standard error once the run is under way
+  (`at_the_session_s_end`): this computer ends a session's processes when the session ends, so this run ends when you
+  log out or this SSH session closes. logind is asked before the run is started, so a Ctrl-C while it is asked starts
+  no run, and the starter says `the detached run was not started` and exits 130; `busctl` is ended on any end of its
+  wait. Where logind does not, does not answer, or the starter is in no session's scope, and on macOS, nothing is
+  added. The agents' server puts what the starter said on its standard error, this line among it, made plain, after
+  the first line of its run tool's result (`mcp_runs.told`).
+  That is all of it (experiment 58, the owner's choice (a)): no systemd scope, no linger, no second way to start
   a run. The run is started by
   `sys.executable`, the environment's `bin/python`, which names uv's minor link of 3.14, so it runs on the patch the
   link names then and keeps it for its life; a Python child it starts later takes the patch the link names then, so
@@ -891,7 +899,12 @@ else, but under `login_desktop` to the clipboard (card I8); its locks are taken 
   gives none is held to 120 minutes): the record's `deadline` says when by the computer's clock, and the run counts it
   itself on the loop's monotonic clock from its ladder's start (`attached.run(..., limit=)`):
   `clock_gettime(CLOCK_MONOTONIC)` on Linux and `mach_absolute_time()` on macOS, neither of which counts a time the
-  computer slept, so the limit counts time awake only, as experiment 61's interim found across a closed lid. At it the
+  computer slept, so the limit counts time awake only, as experiment 61's interim found across a closed lid. The tests
+  hold, with no real sleep, that ten hours on every clock a sleep moves on do not bring the limit and that it comes
+  with those clocks held still, which a limit read from them at any interval would not; and, by the source, that the
+  limit's one timer is the loop's `call_later` and the loop's clock `time.monotonic` (a relative timer on
+  `CLOCK_BOOTTIME` no test without a sleep tells apart). That a real sleep is not counted, and that the limit does not
+  come early on waking, only experiment 61's night leg shows. At it the
   run stops as at a SIGTERM and its record says `failed`, the deadline as why (the ladder's table above). A run at a
   terminal has no limit, as today.
 
