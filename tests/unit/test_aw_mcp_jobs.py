@@ -647,10 +647,12 @@ def test_job_cancel_and_jobs_read_no_jobs_store_newer_than_the_program_reads(wor
 
 def test_a_failed_run_s_error_stays_under_the_limit_with_the_sdk_s_words_before_it(world) -> None:
     # Review 119, 4: the SDK puts "Error executing tool deploy: " before an error's text.
-    world.told("loud", "fail")
+    world.told("loud", "fail", "say-at-start")
     (result,) = _calls(world, ("deploy", {"names": ["alpha"]}))
     text = _text(result)
     assert result.is_error and ": failed" in text and "characters cut from the middle" in text, text[:2000]
+    # Review 315: what the starter said (§16.8's session line) reaches an error as a result.
+    assert "\nstandin: said at its start\n" in text, text[:2000]
     assert len(text) <= LIMIT and text.endswith(NOTE), len(text)
 
 

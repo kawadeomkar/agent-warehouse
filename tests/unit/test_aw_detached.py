@@ -187,6 +187,24 @@ error) echo "b true"; exit 1 ;;
 esac
 """
 SCOPE = "0::/user.slice/user-1000.slice/session-4.scope\n"
+# What reads a clock other than the loop's, or sets a timer on one, by its name (time's, datetime's, os's).
+WALL_CLOCKS = {
+    "time_ns",
+    "clock_gettime",
+    "clock_gettime_ns",
+    "localtime",
+    "gmtime",
+    "ctime",
+    "asctime",
+    "utcnow",
+    "today",
+    "fromtimestamp",
+    "timerfd_create",
+    "timerfd_settime",
+    "CLOCK_BOOTTIME",
+    "CLOCK_REALTIME",
+    "CLOCK_TAI",
+}
 # The words each verb the table marks changes is started detached with.
 CHANGING = {
     "deploy": ["alpha"],
@@ -459,8 +477,20 @@ def test_the_limit_s_one_timer_is_the_run_loop_s_call_later_on_the_monotonic_clo
         and any(isinstance(arg, ast.Attribute) and arg.attr == "at_the_limit" for arg in node.args)
     ]
     assert timers == ["self.loop.call_later"]
-    named = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
-    assert not named & {"timerfd_create", "CLOCK_BOOTTIME", "CLOCK_REALTIME", "clock_gettime"}
+    # Review 315: nor any other clock read in the module, the wall's through datetime among them.
+    read = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            read += [alias.name for alias in node.names if alias.name.split(".")[0] in ("datetime", "time")]
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in ("datetime", "time"):
+            read.append(f"from {node.module}")
+        elif isinstance(node, ast.Name) and node.id in ("__import__", "importlib", "datetime"):
+            read.append(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in WALL_CLOCKS:
+            read.append(ast.unparse(node))
+        elif isinstance(node, ast.Attribute) and node.attr == "time" and ast.unparse(node.value) != "self.loop":
+            read.append(ast.unparse(node))
+    assert read == []
     monkeypatch.setattr(time, "monotonic", lambda: 1234.5)
     loop = asyncio.new_event_loop()
     try:
