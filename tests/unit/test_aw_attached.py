@@ -2455,3 +2455,31 @@ def test_an_end_that_raises_nothing_still_tells_the_terminals_hold_it_waits_no_m
     ladder.signalled(signum, None)
     assert told == [True], told
     assert ended == [signal.SIGTERM if signum == signal.SIGQUIT else signum] and ladder.dies_of == signum
+
+
+def test_a_first_stop_says_who_stopped_the_run_from_where_and_what_ends_it_now(jobs_dir, monkeypatch) -> None:
+    # Experiment 63's W3 and W8: a cancel's stop is said as one, from its terminal or else its pid; a detached run,
+    # which has no Ctrl-C to type, is ended now by a second cancel.
+    from claude_vm.runs import stop
+    from claude_vm.schema import printer
+
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    assert attached.BY_CANCEL == stop.BY
+    job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
+    try:
+        ladder = attached._Ladder(job)
+        try:
+            here = attached.STOPPING.format(grace=attached.STOP_GRACE, again="Ctrl-C")
+            assert ladder.stopping_line({"by": attached.BY_TERMINAL}) == f"aw: {here}"
+            by_cancel = {"by": stop.BY, "terminal": "/dev/pts/4", "pid": 4242}
+            assert ladder.stopping_line(by_cancel) == f"aw: stopped by aw cancel from /dev/pts/4: {here}"
+            by_cancel["terminal"] = None
+            assert ladder.stopping_line(by_cancel) == f"aw: stopped by aw cancel from pid 4242: {here}"
+            ladder.away = True
+            away = attached.STOPPING.format(grace=attached.STOP_GRACE, again=f"aw cancel {job.id}")
+            assert ladder.stopping_line(None) == f"aw: {away}" and "Ctrl-C" not in away
+        finally:
+            ladder.loop.close()
+            rundir.remove(job)
+    finally:
+        jobs.drop(job)
