@@ -1359,6 +1359,9 @@ OWN_SSH: dict[str, str] = {
     "test_aw_engine_init.py": "a recording ssh that keeps the whole environment root SSH's child was started with,"
     " which ssh_stand_in keeps the names of alone, so that the token's secret init takes out of its own is looked for"
     " under every name: what a child carries, not a machine",
+    "test_aw_repo_sync.py": "a recording ssh that keeps every word git send-pack hands it from GIT_SSH_COMMAND, a line"
+    " git runs through a shell: that each word of the run's own line, one with a space and a $, reaches ssh whole, not"
+    " a machine (card G54)",
 }
 # What writes a file: a method of the path written, or a call given the path.
 WRITTEN_BY = {"write_text", "write_bytes", "symlink_to", "hardlink_to", "touch"}

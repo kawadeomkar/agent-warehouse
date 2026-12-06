@@ -21,16 +21,18 @@ size (engine/repository.py's `refused`), before anything is read. The schema ref
 `--project` that is not one folder name before the handler runs (schema/rules.py's `code.2` and `check.project.2`).
 
 **Then, in order**: the session handoff's reads (engine/handoff.py), which with `--session` settle the folder, and the
-carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); what a repository sync would carry, read
-and said (engine/repository.py); the editor found on this computer, by its
+carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); what a repository sync would carry, read,
+and why it carries nothing said (engine/repository.py); the editor found on this computer, by its
 row's commands on PATH (each asked `--version` where the row says what it must answer, the first that does taken), and
 for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
 plan made, and refused where it refuses; then the writes on the VM, as its account, every one in `code`'s own directory:
 that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
-then the carry's; the session notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor
-whose window runs no task), those there read for their live section, kept as it is, the rest rendered from
+then the carry's; then the repository sync's directory, and beyond code's own directory `git send-pack` into the
+checkout's own refs and today's `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
+notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor whose window runs no
+task), those there read for their live section, kept as it is, the rest rendered from
 vm_session.md.j2 by jinja2 alone with `aw` the program (`PRODUCT`, the product's name as text, as controller_writes.py's
 list says it: files read on the VM later, never this run's lines) (`notes_text`), written as `session/<name>-session.md`
 (0600, its directory 0700 where new); the plan's directories (as code's own), the helpers it names (files of
@@ -103,6 +105,7 @@ BUILT = (
     "editor-here",
     "directory",
     "copy-sessions",
+    "carry-repo",
     "notes",
     "window",
 )
@@ -662,7 +665,7 @@ class Opening:
         notes_on = self.settings.get("editor_session_notes") is not False
         notes = (terminal or not self.editor.get("window_tasks")) and notes_on
         writes = (terminal and claude == "started") or task_written or notes or bool(self.handoff.plan.get("sessions"))
-        writes = writes or self.carry.writes
+        writes = writes or self.carry.writes or self.repository.on
         sessions_on = self.handoff.on or self.carry.on
         if not _plain_absolute(root):
             raise Failed(
@@ -949,6 +952,12 @@ class Opening:
             raise Failed(stopped.sentence, refused=stopped.refused) from None
         self.step("copy-sessions", "done")
 
+    async def carry_repo(self) -> None:
+        """What the repository sync read carried and said (repository.Sync's carry), never the run's end."""
+        self.step("carry-repo")
+        await self.repository.carry()
+        self.step("carry-repo", "done")
+
     async def notes(
         self, target: fleet.Target, settled: Mapping[str, Any], plan: Mapping[str, Any], through: bool, where: str
     ) -> None:
@@ -1012,6 +1021,7 @@ class Opening:
         plan = await self.editor_here(target, settled, where)
         await self.directory(settled, plan, where)
         await self.copy_sessions()
+        await self.carry_repo()
         await self.notes(target, settled, plan, route.through, where)
         await self.window(settled, plan)
 

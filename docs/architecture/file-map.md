@@ -318,8 +318,9 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   copied to the VM, and --session's checkout fast-forwarded there; carry.py, code's
                                   carry beside them: the auto memory, instructions, settings, plugins, prompt history
                                   and extensions of this computer's Claude Code, each part behind its switch;
-                                  repository.py, code's repository sync, its read: what a sync would carry from
-                                  the folder aw was started in to the VM's checkout of the same repository, said;
+                                  repository.py, code's repository sync: what it carries from the folder aw was
+                                  started in to the VM's checkout of the same repository, by git send-pack and
+                                  today's git_sync_apply there, said;
                                   controller_writes.py, the one list of what the engine writes on this computer outside
                                   the checkout; mcp.py, aw mcp's handler: the agents' server registered with
                                   Claude Code, every value an argument; claims.py, a run's line on each VM it

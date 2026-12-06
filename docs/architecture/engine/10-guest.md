@@ -26,13 +26,13 @@ status 2, nothing executed. Its verbs are `probe`, today's status probe unchange
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
 (`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below, and
 `present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below; and
-`claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info`, `claude_config_carry` and
-`git_sync_info`, today's modules of `playbooks/library/` by those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
+`claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info`, `claude_config_carry`,
+`git_sync_info` and `git_sync_apply`, today's modules of `playbooks/library/` by those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
 Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
 spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
 `exit_json` or `fail_json`, one JSON document, exit 0 or 1; an exception `main` raises is one document naming its
 type alone, never its text, exit 1; `run_command` given standard input and answering bytes where Ansible's does), for
-`aw code`'s handoff, its carry and its repository sync's read
+`aw code`'s handoff, its carry and its repository sync
 ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); each script packs
 its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files, `MODULES` one of today's
 modules with the module_utils it imports), so that the probe's,

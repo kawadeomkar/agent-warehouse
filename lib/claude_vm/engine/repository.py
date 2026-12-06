@@ -1,27 +1,44 @@
-"""`code`'s repository sync, its read (card G53; §16.4): what a sync would carry from the folder `aw` was started in
-(cli/started.py's source) to the VM's checkout of the same repository, said in today's words. The decisions are
-repo_sync.py's; the reads are today's git_sync_info, run by the helper here and on the VM through the handoff's
-helper_here and helper_there. Nothing is written at either end, and nothing it meets fails the run.
-"""
+"""`code`'s repository sync (cards G53 and G54; §16.4): what it carries from the folder `aw` was started in
+(cli/started.py's source) to the VM's checkout of the same repository. The decisions are repo_sync.py's; the reads are
+today's git_sync_info, run by the helper here and on the VM; the branches and tags go by git send-pack into the
+checkout's refs/agent-warehouse/sent/, and today's git_sync_apply, run there, alone writes in it. Nothing it meets
+fails the run: it is said, and the window opens."""
 
 from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Mapping
+import shlex
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .. import repo_sync, sessions
 from ..schema import printer
-from ..text import and_list, plain_text, plural
+from ..ssh import runner
+from ..text import one_line, plain_text
 from . import handoff, report
 
 SIZE = "256M"
 SUBDIR = "repo-sync"
 MATTER = "repository"
 VERB = "git_sync_info"
+APPLY = "git_sync_apply"
 ELSEWHERE = "elsewhere"
 DIRECTORY = re.compile(r"/[A-Za-z0-9._/-]+")
+RECEIVE_PACK = "/usr/bin/git-receive-pack"
+REPO_DIR = """set -u
+d=$1
+for p in "$d" "$d/$2"; do
+  if [ -L "$p" ] || { [ -e "$p" ] && [ ! -d "$p" ]; }; then echo refused; exit 0; fi
+done
+for p in "$d/$2/manifest.json" "$d/$2/manifest.json.tmp"; do
+  if [ -L "$p" ] || [ -d "$p" ]; then echo refused; exit 0; fi
+done
+mkdir -p -- "$d/$2"
+chmod 0700 -- "$d/$2"
+echo ok
+"""
+COMMANDS = {"repo-dir": REPO_DIR}
 
 
 def on(settings: Mapping[str, object], asked: Any) -> bool:
@@ -68,44 +85,6 @@ def directory_said(files_dir: str, root: str, project: str) -> str:
     )
 
 
-def said(plan: Mapping[str, Any], vm: str, project: str) -> str:
-    """What a read says of plan (repo_sync_plan's) before anything is sent, in main's words of e50abdd1: what project
-    on vm would get, the files' bytes, why its tree stays, what .worktreeinclude opted in and what stays here, and the
-    switch; the plan's one line where it does not sync."""
-    if not plan.get("sync"):
-        return str(plan.get("why") or "")
-    branches, tags, head = plan.get("branches") or {}, plan.get("tags") or {}, plan.get("head") or {}
-    on_head = f"on {head['branch']}" if head.get("branch") else "on a detached HEAD"
-    parts = [
-        f"{plural(len(branches), 'branch', 'branches')} and {plural(len(tags), 'tag')}, {on_head} at "
-        f"{str(head.get('commit') or '')[:8]}"
-    ]
-    if not plan.get("send") and plan.get("refs"):
-        parts[0] = "no branch"
-    ignored = plan.get("ignored") or []
-    if ignored:
-        parts.append(f"{plural(len(ignored), 'ignored file')} ({repo_sync._some(ignored)})")
-    tree = plan.get("tree") or {}
-    changed = sum(len(tree.get(key) or []) for key in ("modified", "deleted", "new", "links"))
-    if tree.get("bring") and changed:
-        parts.append(f"{plural(changed, 'change')} not committed")
-    text = f"Read only, nothing sent: {project} on {vm} would get {plan['source']}'s {and_list(parts)}."
-    if plan.get("file_bytes"):
-        text += f" {repo_sync._size(plan['file_bytes'])} of files."
-    if not tree.get("bring") and tree.get("why"):
-        text += f" Its tree stays as it is there: {plain_text(str(tree['why']))}."
-    included = plan.get("included") or []
-    if included:
-        named = repo_sync._some(included)
-        text += f" Carried because .worktreeinclude names them, credentials by their names: {named}."
-    left = [f"{item['what']} ({item['why']})" for item in plan.get("left") or []]
-    if plan.get("stashes"):
-        left.append(plural(plan["stashes"], "stash", "stashes"))
-    if left:
-        text += f" Left here: {repo_sync._some(left, 'more things')}."
-    return text + " repo_sync: false turns this off."
-
-
 def next_line(plan: Mapping[str, Any], opening: Any, project: str, applied: Mapping[str, Any] | None) -> str:
     """NEXT STEPS' repository line for plan: repo_sync_next's, given what the apply answered (none before the write,
     so ""), ending in code's line for project, with --editor where it is not the setting's and the host's flag."""
@@ -126,29 +105,97 @@ def _names(there: Mapping[str, Any], key: str, folder: str, vm: str) -> list[str
     raise handoff.Stopped(f"The read of {folder} on {vm} answered its {key} as no list of names", refused=False)
 
 
+def ssh_line(target: runner.Target) -> str:
+    """The run's own ssh line to target as the engine's rsync has it (handoff's), the hop among its options, but for
+    the address and the command, which git adds: each word quoted for the shell git runs GIT_SSH_COMMAND through."""
+    return shlex.join([target.ssh, *runner.options(target), "-l", target.account, "-p", str(target.port)])
+
+
+def send_command(
+    source: str, target: runner.Target, folder: str, environ: Mapping[str, str]
+) -> tuple[list[str], dict[str, str]]:
+    """git send-pack's argv and environment, from source here into folder, the VM's checkout, over ssh_line(target):
+    never git push, and the refs on its standard input. ValueError where folder is no plain absolute path."""
+    if not repo_sync._PLAIN_PATH.fullmatch(folder) or "/../" in f"{folder}/" or "/./" in f"{folder}/":
+        raise ValueError(f"{plain_text(folder)} is no plain absolute path a send could go to")
+    argv = ["git", "--no-optional-locks", "-C", source, "send-pack", "--force", "--stdin",
+            f"--receive-pack={RECEIVE_PACK}", f"{target.address}:{folder}"]  # fmt: skip
+    extra = {
+        "GIT_SSH_COMMAND": ssh_line(target),
+        "GIT_SSH_VARIANT": runner.SSH_PROGRAM,
+        "GIT_TERMINAL_PROMPT": "0",
+        "LC_ALL": "C",
+    }
+    return argv, {**environ, **extra}
+
+
+def applied_asked(plan: Mapping[str, Any], folder: str, manifest: str) -> dict[str, object]:
+    """What git_sync_apply is given for plan: its branches, tags, head, session_branch and upstreams, and of its tree
+    whether it may be brought and why not. The changes, the mirror and the files stay empty (cards G55, G56)."""
+    tree = plan.get("tree") or {}
+    return {
+        "checkout": folder,
+        "manifest": manifest,
+        "source": str(plan["source"]),
+        "branches": dict(plan.get("branches") or {}),
+        "tags": dict(plan.get("tags") or {}),
+        "head": dict(plan.get("head") or {}),
+        "session_branch": str(plan.get("session_branch") or ""),
+        "tree": {"bring": bool(tree.get("bring")), "why": str(tree.get("why") or "")},
+        "upstreams": dict(plan.get("upstreams") or {}),
+    }
+
+
+def sending(plan: Mapping[str, Any], vm: str) -> str:
+    """What is said before send-pack starts, which shows nothing while it sends."""
+    return (
+        f"Sending {len(plan['refs'])} of {plan['source']}'s branches and tags to {vm},"
+        f" {repo_sync._size(int(plan.get('send_bytes') or 0))} of git objects it lacks: repo_sync: false sends none,"
+        " repo_sync_max_size bounds it."
+    )
+
+
+def answered(applied: object) -> bool:
+    """Whether what git_sync_apply answered is one repo_sync_said reads: its four parts' mappings and its error."""
+    return (
+        isinstance(applied, Mapping)
+        and all(isinstance(applied.get(key), Mapping) for key in ("branches", "tags", "tree", "files"))
+        and isinstance(applied.get("error"), str)
+    )
+
+
+def _why(result: runner.Result) -> str:
+    if isinstance(result, runner.Done):
+        return one_line(result.said, 300) or f"it ended with exit {result.status}"
+    return one_line(getattr(result, "said", "") or getattr(result, "why", "") or "it did not answer", 300)
+
+
 def _repo(document: Mapping[str, Any]) -> dict[str, Any]:
     found = document.get("repo")
     return dict(found) if isinstance(found, Mapping) else {}
 
 
 class Sync:
-    """One run's repository sync, for opening (engine/code.py's Opening): read after the alias and said there."""
+    """One run's repository sync, for opening (engine/code.py's Opening): read after the alias, carried after the
+    session copies, and said there."""
 
     def __init__(self, opening: Any) -> None:
         self.opening = opening
         self.on = on(opening.settings, opening.asked)
         self.plan: dict[str, Any] = {}
         self.text = ""
+        self.folder = self.project = self.files_dir = ""
 
     async def read(self, settled: Mapping[str, Any]) -> None:
-        """The match, the selection and the estimate, each where the one before allows, then what they found said
-        under MATTER with NEXT STEPS' line; a read that fails said there too, never the run's end."""
+        """The match, the selection and the estimate, each where the one before allows, kept for the carry; why
+        nothing is carried said under MATTER, a read that fails too, never the run's end. Nothing is written."""
         if not self.on:
             return
         opening = self.opening
         folder = str(settled["target"])
         project = posixpath.basename(folder)
         source = folder_of(opening.asked)
+        self.folder, self.project, self.files_dir = folder, project, str(settled["files_dir"])
         try:
             self.text = await self._read(settled, folder, project, source)
         except handoff.Stopped as stopped:
@@ -189,4 +236,88 @@ class Sync:
         session = (helper.plan.get("session") or {}).get("branch", "") if opening.asked.session else ""
         cap = sessions.claude_sessions_cap(values.get("repo_sync_max_size", SIZE))
         self.plan = repo_sync.repo_sync_plan(selected, match, cap, int(size.get("bytes") or 0), str(session), there)
-        return said(self.plan, vm, project)
+        return ""
+
+    async def carry(self) -> None:
+        """Where the read settled a sync: its directory on the VM made (0700), the branches and tags sent, the apply
+        run there as the account, and what it did said under MATTER with NEXT STEPS' line by its reason; what stops
+        it said there, never the run's end."""
+        if not self.plan.get("sync"):
+            return
+        opening, plan, project = self.opening, self.plan, self.project
+        vm, source = str(opening.asked.name), str(plan["source"])
+        applied: dict[str, Any] | None = None
+        try:
+            text, applied = await self._carry(vm, source)
+        except handoff.Stopped as stopped:
+            text = f"{stopped.sentence.rstrip('.')}, so nothing of {source} was carried to {project} there (repo_sync)."
+        report.say(opening.ctx, opening.machine, MATTER, text, next_line(plan, opening, project, applied))
+
+    async def _carry(self, vm: str, source: str) -> tuple[str, dict[str, Any] | None]:
+        opening, plan, project = self.opening, self.plan, self.project
+        directory = f"{self.files_dir}/{SUBDIR}/{project}"
+        look = await self.on_machine("repo-dir", [f"{self.files_dir}/{SUBDIR}", project])
+        if not (isinstance(look, runner.Done) and look.status == 0 and look.lines[-1:] in (("ok",), ("refused",))):
+            raise handoff.Stopped(f"{directory} on {vm} could not be looked at: {_why(look)}.", refused=False)
+        if look.lines[-1] == "refused":
+            return (
+                f"{directory} on {vm}, or its manifest, is a link or no folder: code writes only in a directory of its"
+                f" own, never where a link leads, so nothing of {source} was carried to {project} there (repo_sync)."
+                " Move it away, then run this again.",
+                None,
+            )
+        sent: dict[str, object] = {}
+        if plan.get("send"):
+            report.say(opening.ctx, opening.machine, MATTER, sending(plan, vm), "")
+            status, words = await self.send(plan["refs"])
+            sent = {"rc": status, "words": words}
+        asked = applied_asked(plan, self.folder, f"{directory}/manifest.json")
+        try:
+            applied = await opening.handoff.helper_there(APPLY, asked, handoff.READING)
+        except handoff.Stopped as stopped:
+            stage = "after git send-pack sent its refs, " if sent else ""
+            return (
+                f"{stopped.sentence.rstrip('.')}, {stage}so {project} there was left as the apply left it (repo_sync).",
+                None,
+            )
+        if not answered(applied):
+            return (
+                f"What {APPLY} on {vm} answered is no answer code reads, so what it carried to {project} there is not"
+                " said (repo_sync).",
+                None,
+            )
+        return repo_sync.repo_sync_said(plan, vm, project, applied, sent), applied
+
+    async def on_machine(self, name: str, words: Sequence[str]) -> runner.Result:
+        """The script COMMANDS names, given words, run on the VM as its account."""
+        opening = self.opening
+        command, environ = ["sh", "-c", COMMANDS[name], "sh", *words], dict(opening.host.environ)
+        return await runner.run(opening.ctx.job, opening.reached, command, None, handoff.QUICK, environ)
+
+    async def send(self, refs: Sequence[str]) -> tuple[int, str]:
+        """git send-pack of refs (send_command), a child of the run in its own group as handoff's rsync is (C27):
+        its exit status and what it said, plain; a folder that is no plain path is git's refusal, 128."""
+        import asyncio
+
+        from ..runs import children
+
+        opening = self.opening
+        try:
+            argv, env = send_command(str(self.plan["source"]), opening.reached, self.folder, opening.host.environ)
+        except ValueError as error:
+            return 128, f"fatal: {error}"
+        pipe, job = asyncio.subprocess.PIPE, opening.ctx.job
+        try:
+            process = await children.start(job, argv, children.GROUP, env, pipe, pipe, pipe, children.PROGRAM)
+        except OSError as error:
+            return 127, f"git: {error.strerror or error}"
+        try:
+            _, err = await asyncio.wait_for(process.communicate("\n".join(refs).encode()), handoff.SENDING)
+        except TimeoutError:
+            runner._kill(process)
+            await process.wait()
+            return -1, f"it took longer than {handoff.SENDING:g} s"
+        except BaseException:
+            runner._kill(process)
+            raise
+        return int(process.returncode or 0), plain_text(err.decode(errors="replace")).strip()
