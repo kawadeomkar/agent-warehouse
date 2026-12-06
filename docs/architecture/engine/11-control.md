@@ -8,3 +8,11 @@ of `pyproject.toml` (fido2, segno, Starlette and uvicorn; [§13](../toolchain.md
 and segno, and every other subpackage imports without them; Starlette and uvicorn come with the `mcp` group too. No
 module outside `control/` and the add-on's own tests imports one of the four, or `control/` itself
 (`tests/unit/test_aw_guards.py`).
+
+Every name the add-on gives a controller is spelled once, in `lib/claude_vm/control/names.py`: its seven accounts and
+their two groups, its units, its sockets, its directories and files, the roles a peer can have, and the job kind that
+renews GitHub's login. Each socket sits in one root-owned runtime directory and is held by its own owner, group and
+mode; every account, group and unit begins with `aw-`, the one prefix needrestart is told to leave alone. The module
+is constants of the standard library alone, so that the bridge's programs and the updater read it with no package of
+a release installed. No other file of `control/`, and none of the controller's role, spells a name of it
+(`tests/unit/test_control_names.py`).
