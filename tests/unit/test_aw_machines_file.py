@@ -91,6 +91,9 @@ FAULTS = [
     (ENTRY + "yes:\n  address: 192.0.2.41\n  user: me\n", 4, "YAML reads this one as a number, a boolean or a null"),
     (ENTRY + "~:\n  address: 192.0.2.41\n  user: me\n", 4, "YAML reads this one as a number, a boolean or a null"),
     (ENTRY + "007:\n  address: 192.0.2.41\n  user: me\n", 4, "YAML reads this one as a number, a boolean or a null"),
+    # A quoted key and a plain one of one text are two keys: the plain one is refused on its own line, last or not.
+    ('"yes":\n  address: 192.0.2.40\n  user: me\nyes:\n  address: 192.0.2.41\n  user: me\n', 4, "YAML reads"),
+    ('"null":\n  address: 192.0.2.40\n  user: me\nnull:\n  address: 192.0.2.41\n  user: me\n' + ENTRY, 4, "YAML"),
     (f"{'b' * 61}odd:\n  address: 192.0.2.40\n  user: me\n", 1, "at most 63 characters"),
     ("pi:\n  address: 0.0.0.0\n  user: me\n", 2, "address takes an address a machine is reached at"),
     ("pi:\n  address: 255.255.255.255\n  user: me\n", 2, "address takes an address a machine is reached at"),
@@ -190,7 +193,8 @@ def _reaches_the_file(tree: ast.AST) -> bool:
     )
 
 
-# What the reader may import, by module and name: none of them writes a file of the fleet's.
+# What the reader may import, by module and name. hosts and overrides hold writers of the fleet's files too, so each
+# call the reader makes through what it imports is held to READER_CALLS by name.
 READER_IMPORTS = {
     ("__future__", "annotations"),
     ("ipaddress", None),
@@ -205,6 +209,20 @@ READER_IMPORTS = {
     ("claude_vm.fleet", "overrides"),
     ("claude_vm.fleet", "paths"),
     ("claude_vm.schema", "patterns"),
+    ("yaml", None),
+}
+READER_CALLS = {
+    "dataclass",
+    "ipaddress.IPv4Address",
+    "checks.ADDRESS_LIKE_RE.fullmatch",
+    "hosts.ACCOUNT.fullmatch",
+    "hosts.Layout",
+    "overrides.literals",
+    "overrides._bytes",
+    "paths.fleet_dir",
+    "patterns.full",
+    "re.compile",
+    "yaml.SafeLoader",
 }
 # A call that writes, makes, moves or removes a file, or reaches a name nobody reads here: by a word of its name, or
 # by the module it is called on.
@@ -221,6 +239,31 @@ def _imports(tree: ast.AST) -> set[tuple[str, str | None]]:
             found.update(("." * node.level + (node.module or ""), alias.name) for alias in node.names)
         elif isinstance(node, ast.Import):
             found.update((alias.name, None) for alias in node.names)
+    return found
+
+
+def _dotted(node: ast.expr) -> list[str] | None:
+    """An attribute chain off a name, as its words (hosts.fleet_files.folder); None where it starts elsewhere."""
+    if isinstance(node, ast.Name):
+        return [node.id]
+    if isinstance(node, ast.Attribute):
+        under = _dotted(node.value)
+        return None if under is None else [*under, node.attr]
+    return None
+
+
+def _calls_through_imports(tree: ast.AST) -> list[str]:
+    """Each call a module makes through a name it imports, by its dotted name."""
+    imported = {
+        alias.asname or alias.name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for alias in node.names
+    }
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (words := _dotted(node.func)) and words[0] in imported:
+            found.append(".".join(words))
     return found
 
 
@@ -248,6 +291,7 @@ def test_the_product_never_writes_machines_yml():
     module = lib / "fleet" / "machines.py"
     tree = ast.parse(module.read_text())
     assert _imports(tree) <= READER_IMPORTS
+    assert set(_calls_through_imports(tree)) <= READER_CALLS
     assert _writes(tree) == []
     naming = [
         str(path.relative_to(REPO))
@@ -278,6 +322,12 @@ def test_the_scan_finds_each_way_a_module_names_the_file(source, reaches):
 def test_the_scan_finds_each_way_the_reader_could_write():
     found = _writes(ast.parse('open(p, "w")\nshutil.copyfile(a, b)\nos.replace(a, b)\nPath(p).write_text("")\n'))
     assert found == ["open", "copyfile", "replace", "write_text"]
+    source = "from claude_vm.fleet import hosts, overrides\nhosts.fleet_files.folder(x)\noverrides.set(h, 'a', 'b')\n"
+    assert _calls_through_imports(ast.parse(source + "hosts.Layout(h).named_hosts()\nlocal.write(x)\n")) == [
+        "hosts.fleet_files.folder",
+        "overrides.set",
+        "hosts.Layout",
+    ]
     assert _imports(ast.parse("import shutil\nfrom claude_vm.fleet import files\n")) == {
         ("shutil", None),
         ("claude_vm.fleet", "files"),

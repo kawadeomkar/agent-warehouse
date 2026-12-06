@@ -160,6 +160,26 @@ def _machine(name: str, entry: object, lines: Mapping[tuple[str, ...], int], pat
     )
 
 
+def _key_line(path: Path, index: int) -> int | None:
+    """The line the file's index-th top-level key is on, from its composed node; None where it no longer reads so."""
+    import yaml
+
+    try:
+        data = overrides._bytes(path, WHAT)
+        if data is None:
+            return None
+        loader = yaml.SafeLoader(data.decode("utf-8"))
+        try:
+            root = loader.get_single_node()
+        finally:
+            loader.dispose()
+    except (overrides.Refused, yaml.YAMLError, UnicodeDecodeError, RecursionError):
+        return None
+    if not isinstance(root, yaml.MappingNode) or index >= len(root.value):
+        return None
+    return root.value[index][0].start_mark.line + 1
+
+
 def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:
     """The machines home's machines.yml lists, in its order; none where it is not there. vms is the fleet's VMs'
     names (never one string: TypeError), which no machine may carry, nor localhost, a host's name or address, or another
@@ -173,15 +193,16 @@ def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:
         raise Refused(str(error)) from None
     taken = {vm.lower() for vm in vms}
     named, reached_by = _apart(home, path) if raw else (set(), set())
-    tops = [line for keys, line in lines.items() if len(keys) == 1]
     found: list[tuple[Machine, int]] = []
     seen: dict[str, int] = {}
-    for (name, entry), at in zip(raw.items(), tops, strict=True):
+    for index, (name, entry) in enumerate(raw.items()):
         if not isinstance(name, str):
+            line = _key_line(path, index)
             raise Refused(
-                f"{path} line {at}: a machine's name is text, and YAML reads this one as a number, a boolean or a null:"
-                " put it in quotes"
+                f"{path}{'' if line is None else f' line {line}'}: a machine's name is text, and YAML reads this one as"
+                " a number, a boolean or a null: put it in quotes"
             )
+        at = lines.get((name,), 1)
         refusal = _name_refusal(name, taken, named, reached_by)
         if refusal:
             raise Refused(f"{path} line {at}: {refusal}")
