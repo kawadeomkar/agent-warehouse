@@ -32,13 +32,16 @@
   when: dev_tools_install_docker and not (dev_tools_docker_foreign | bool)
 
 # Off on a VM an earlier run gave Docker: the engine stays, but its group is
-# root, so the user leaves it.
+# root, so the user leaves it. Never where the role leaves the group alone
+# (dev_tools_docker_group off, as on a machine): there its owner put them in.
 - name: Read the docker group
   ansible.builtin.getent:
     database: group
     key: docker
     fail_key: false
-  when: not dev_tools_install_docker
+  when:
+    - not dev_tools_install_docker
+    - dev_tools_docker_group | bool
 
 - name: Take the user out of the docker group
   ansible.builtin.command:
@@ -46,6 +49,7 @@
   changed_when: true
   when:
     - not dev_tools_install_docker
+    - dev_tools_docker_group | bool
     - dev_tools_user in ((ansible_facts['getent_group'] | default({}))['docker'] | default(['', '', ''], true))[2].split(',')
 
 - name: Install GitHub CLI

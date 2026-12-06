@@ -151,7 +151,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             packages=("bash", "tar"),
         ),
         "roles/dev_tools/tasks/main.yml": Read(
-            sha256="1d08560c7911860ebe323de25e0b542b38bd5a32c41c00aa7dbc9be2011e2d92",
+            sha256="d1d7876336aeba364a64ce2c6588f6ab241675015d88a93be1829f5400e6b2e8",
             packages=("{dev_tools_apt_packages}",),
             account=True,
             dues=("lists",),
