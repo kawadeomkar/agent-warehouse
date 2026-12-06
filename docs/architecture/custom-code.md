@@ -1745,3 +1745,147 @@ Covered by `tests/unit/test_route.py`, against stand-ins that play OpenSSH's con
 of the real ssh, given no config, whose `ProxyCommand` reaches a recorder, and each forward's verdict from the real ssh
 against a throwaway sshd of the test's own on the loopback, its words at `VERBOSE` held to those at `INFO`; the task
 files and the publishers by `tests/unit/test_vm_route.py`.
+
+## 7.18 `lib/claude_vm/repo_sync.py` and `git_sync_info` — the repository sync
+
+`just deploy` and `just code`, given `--project` and started from a checkout of the same repository, carry it to the
+VM's checkout of it ([§4.9](lifecycle.md#49-playbookscodeyml)). Who decides what:
+
+| Decided | By | Why there |
+|---|---|---|
+| Whether to sync at all, and the one line when not | `repo_sync_match`, here | both origins are plain values |
+| Which files git does not track may go | `git_sync_info`, here (`playbooks/module_utils/git_sync.py`'s `select`) | it needs git's matcher over the files |
+| The refs to send, both bounds, what is left here | `repo_sync_refs` and `repo_sync_plan`, here | this machine's refs and sizes alone |
+| A branch's row, the tree's verdict | `git_sync_apply`, on the VM (`git_sync.py`'s `branch_row`) | they compare commits only the VM is sure to have, after the send |
+| The report's words | `repo_sync_said` and `repo_sync_next`, here | one place for every line |
+
+Which files git does not track may go, in order:
+
+1. **Never** (tier 0, `NEVER`): this project's own secrets and this machine's records - the patterns of
+   `tests/check_no_local_files.sh` less five (`docs/`, which is what a sync is for; `.env` and `*.log`, which are
+   tier 1; Claude Code's `.claude/settings.local.json`, which a sync carries, and `.claude/worktrees/`, which it leaves
+   as repositories) and with the whole of `.cache/` - and any file that starts as an Ansible vault or a private key does.
+   Applied to every repository: a fork or a copy of this project is covered without being recognised. A wholly
+   ignored, or wholly new, folder that holds one anywhere inside is left whole. `tests/unit/test_repo_sync.py`
+   holds the list to the guard over the same names, and counts the guard's patterns.
+2. **Structure**: a repository inside the repository (git lists it as one name and never looks inside), an
+   ignored link, and a name with a control character or that is not UTF-8, since macOS's rsync has no `--from0`.
+   A new link among the changes travels as its target's text.
+3. **Tier 1, unless named**: credentials by their names (`.env*`, `*.pem`, `id_*`, `credentials*` ...) and derived
+   trees (`node_modules/`, `.venv/`, `__pycache__/`, `target/` ...), left file by file unless the repository's
+   `.worktreeinclude` names the file - the file Claude Code reads to decide which ignored files a new worktree
+   gets. It can never name tier 0, and each credential it lets through is named in the report every run.
+4. **`repo_sync_exclude`**, the person's own patterns.
+
+The parts, one by one:
+
+- **One repository, by origin.** `repo_sync_match` takes `git_sync_info`'s read of the checkout just was started in
+  and of the project's folder on the VM: here any origin names a repository (`git_repository`), since a clone here may
+  reach GitHub through an SSH alias of the user's own; on the VM only a GitHub one (`github_repository`), as just
+  deploy clones it, and only where the folder is its checkout's top level (`at_top`). Where they differ, it says so
+  only for a run started in another repository (`vm_repo_elsewhere`).
+- **Which files.** The unit is the file, at any depth: git lists a wholly ignored folder as one entry, and a rule that
+  read only that entry's name would carry a `backup/` with a vault's password in it. So the candidates are listed file
+  by file (`git ls-files --others`, the ignored ones with `repo_sync_ignored`), and each list above is asked of git's
+  own matcher over the same files (`git ls-files --others --ignored -x <pattern>`, with `core.ignoreCase`), never of a
+  matcher written for this. By the four rules above, in order. Every such file is under an entry git lists for it
+  (`--directory`), the outermost one its unit (`entry_index`), and each listing is asked only under those entries,
+  as written (`--literal-pathspecs`): a folder git lists as one entry whose every file is derived - a `node_modules/`
+  of 200,000 files - is left as one name, never listed file by file, unless every file of it is of tier 0 too (said
+  as never carried) or a `.worktreeinclude` could name one inside. What is left is said a folder at a time only where
+  every file of it is left for one reason and none of its files goes, else by the folders git lists inside it, then
+  file by file; a repository inside is one name, counted as a repository.
+- **Changes not committed** are read against HEAD (`git diff --name-status HEAD` and the untracked files), so a file
+  staged and never committed is a new file, its name asked of the index (`git ls-files --cached --ignored -x`), and
+  one taken out of the index and kept (`git rm --cached`) is no deletion, but a file git does not track, judged as
+  one. A new file the rules leave stays here, said, and the rest of the changes go. So do three kinds of tracked
+  change: a path `repo_sync_exclude` names (asked of the index, `git ls-files --cached --ignored -x`), its deletion
+  too, since the person's own patterns hold for every repository; a tracked file committed as an Ansible vault and
+  decrypted here (`committed_vaults`, by the committed blob's first bytes), whose change would carry the vault's
+  secrets in plain text; and a tracked path that is a folder here, a submodule moved or a file made a folder, which
+  files cannot bring the VM to. The built-in names hold only for files git does not track: a tracked `.env.example`
+  or `local.yml.example` changed here goes.
+- **The bound.** `repo_sync_max_size` holds the git objects (`git rev-list --objects --disk-usage` of the refs beyond
+  the commits the VM has: the VM's commits, each held to a full ID and looked up here, are only left out of the count,
+  each as a `^<id>` line, since git before 2.42 refuses `--not` in `--stdin` mode)
+  and, again, the files: the changes first, all or none, then the ignored files by the entry git lists each under -
+  single files first, in path order, then folders by their total size, smallest first. An entry that does not fit is
+  left whole, and named with its size.
+- **What is sent** is this machine's refs alone, each named in full into the VM checkout's
+  `refs/agent-warehouse/sent/`: a name that could be read as anything else - a line of its own, an option - is left
+  out. Nothing the VM reports becomes an argument here.
+- **The send.** `git send-pack --force --stdin` (`playbooks/tasks/repo_write.yml`), never `git push`: it runs no
+  `pre-push` hook, obeys no `url.<base>.pushInsteadOf`, and writes nothing here. Its lines are this machine's refs,
+  each into `refs/agent-warehouse/sent/` in the VM's checkout - git refuses a push to a checked-out branch - over the
+  alias to a path held to `/[A-Za-z0-9._/-]+` with no `..`, never an `ssh://` URL, in which git decodes `%`. A branch a
+  shallow clone there refuses (one that forks behind its shallow point) is that branch alone: the exit code - 1 from git
+  2.56, 255 from 2.43, whose send-pack then fails its own walk too - never fails the task, and the apply says it did
+  not arrive, with `git fetch --unshallow` there as the way to have it. What changed is read from the ref lines it
+  prints, never from its exit code.
+- **The apply** (`playbooks/library/git_sync_apply.py`), the one writer in the checkout. Two sets of refs of its own,
+  kept apart: what a send delivered (`sent/`, every send overwrites it) and where the apply last left, or found, each
+  branch (`refs/agent-warehouse/sync/heads/`, the record, written by the apply alone), so that a run that sent and
+  died before its apply never makes the record run ahead of the branch. Every name it is handed is held to git's own
+  rules for a ref's name (`ref_name`, `check-ref-format`'s, in its own process: one `git` per branch and tag took
+  seconds where a repository has thousands of tags). In order: the branches the VM lacks, created (`git branch`, which
+  fails where one exists), each tracking the branch of origin it tracks here (`upstreams`) where the checkout has a
+  remote origin, set in its configuration, which needs no fetch of the branch first; the checkout - only with no claude working in it, nothing in its
+  `git status` but what the last sync wrote and still holds those bytes (staged there is the VM's own), a HEAD a ref
+  holds, nothing under way and nothing git does not track in the way (`overwrites`) - the last sync's changes taken back
+  out (`git restore --source=HEAD --staged --worktree`, its new files removed), moved on its branch (`merge --ff-only`, or
+  `reset --keep` where the row moves it aside or back) or switched to the branch here (`git switch`), and this
+  machine's changes not committed written over it from the mirror, unstaged, all or none - but a new file whose copy
+  did not arrive as sent, one written all the time here, which is left out and said (`late`) while the rest goes - a
+  link by its target's text, the manifest's `tree` written before any of them and after - never over a file the VM's git ignores there,
+  which `git status` cannot show, but one the sync wrote. A copy the sync carried as an ignored file, which the commit
+  now tracks, is the sync's: it gives way, and the move brings the file. A detached `HEAD` the apply brought the
+  checkout to is held by `refs/agent-warehouse/sync/detached`, which also tells the next run it is the sync's to move.
+  Each reason the checkout stays has a word beside its words (`reason`; `own` for changes of its own), which NEXT
+  STEPS decides by: a branch whose commits not here are every one of them on its upstream there is `upstream`, said
+  as commits this machine has not fetched, with a pull here as the way on;
+  then every other branch by `git branch --force`, which refuses one checked out, being rebased or being bisected in
+  any worktree, where `update-ref` would move it under them; then the tags the VM lacks. It deletes only what a send
+  delivered that is gone here, under `sent/`; a record, a branch or a tag never. Its git verbs are a fixed list
+  (`WRITES`), `update-ref` only under `refs/agent-warehouse/`, `config` only a new branch's upstream.
+- **The ignored files** go by rsync, with the changes' files (`--files-from=-`, a list of plain files the reader
+  looked at, each line `./<path>`, since rsync takes a line that starts with `#` or `;` for a comment), into a mirror
+  in just code's own directory on the VM, `repo-sync/<project>/tree/`, never into the checkout. macOS's rsync sends
+  nothing at all of a list with one name gone since, and a connection can drop, so a failure is said with rsync's last
+  words, and the apply takes a copy only as the plain file of the size and modification time the reader saw
+  (`stamps`; `-a` keeps the time): a copy an earlier run left is never this run's, and a file that did not arrive is
+  said. The apply then puts each
+  in place by `file_verdict`: written where the checkout has no file at the path, or one still holding what the last
+  sync wrote (the manifest's digest); never at a path git tracks there, in HEAD or the index; never through a link, in
+  the mirror or on the way into the checkout; a file the VM changed or made is left, and counted. The manifest
+  (`repo-sync/<project>/manifest.json`, 0600) is written before any file, with what each path held and is about to
+  hold, and again after, so that after a run that stopped part way a file matching either is still the sync's. Each
+  entry records the folder here it came from: a copy is removed only when that folder says the file is gone - the
+  reader is handed the paths the VM's manifest names and answers only for plain ones, nothing reached through a link -
+  and the copy is still the sync's, so a sync from a worktree, which has none of the main folder's ignored files,
+  removes nothing, and a file only left out of a run (`repo_sync_ignored` off, past the bound, excluded) stays, the
+  sync's still; one at a path git tracks there now is git's, and so is one the folder it came from has and no longer
+  ignores (`unignored`, told from the reader's own listing of the ignored files, never by a command given the VM's
+  names): the file stays, and its line leaves the block. A write or a removal the VM refuses is said, file by
+  file, and what stops a part is the run's one `error`, never a traceback. Then a block of the checkout's
+  `.git/info/exclude`, between two lines of its own, names each such
+  file the VM's git would not ignore without it - `git check-ignore -v` names where a match comes from - so that
+  `git status` there says what it says here; everything outside the block is the VM's, and where git cannot say, the
+  file is left as it is. What the mirror holds that was
+  not sent this run is removed from it; what was, a file the VM changed among it, stays, so rsync sends it again only
+  once it changes here.
+
+Each branch's row on the VM, the first that fits (`branch_row`):
+
+| The VM's branch | Then |
+|---|---|
+| does not exist | created at the commit sent |
+| is at it | nothing |
+| is exactly where the last sync left it | moved to it, forward, aside or back: amended, rebased or reset here |
+| is an ancestor of it | moved forward |
+| has it as an ancestor | left, and counted: the VM is ahead |
+| anything else | left, and said: it has commits of its own, or of its upstream's there, which this machine has not fetched |
+
+`git_sync_info` runs every git command as `git --no-optional-locks`, takes its path as written, and changes nothing.
+Covered by `tests/unit/test_repo_sync.py` (the core on made-up inputs, the module against scratch repositories with
+git's config of the developer's off) and `tests/unit/test_code_session.py` (the window step's reads, which write
+nothing on the VM).

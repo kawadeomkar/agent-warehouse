@@ -854,7 +854,8 @@ sessions copied to the VM on the way (**The session handoff**, below). In order:
    message: a missing project lists what the workspace holds and, for a name that differs only in
    case, suggests the right one, since the VM's paths are case-sensitive; a missing workspace means a
    VM never configured, and says to run `just deploy --only configure`. These are there so a typo is said in the
-   terminal, not in an editor window opened on a folder that does not exist. Then, wherever anything goes into
+   terminal, not in an editor window opened on a folder that does not exist. Then the repository sync's reads
+   (`tasks/repo_read.yml`, **The repository sync**, below). Then, wherever anything goes into
    just code's own directory, refuse one inside a checkout of the projects directory, for every editor: a `.git`
    in any folder from the first below the projects directory down to that directory, looked for with `stat` on
    the VM by the path as written. Only those folders, so a home directory kept in git refuses nothing - nor does
@@ -1043,6 +1044,46 @@ and every window under a `editor_files_dir` outside the projects directory, keep
 they open the notes from outside it, which VS Code asks about once per workspace
 (`requestOpenFilesTrust`, remembered on *Open*) unless a trusted folder covers them - the projects
 directory, trusted in its own window - and `just code`'s message says so.
+
+**The repository sync.** With `repo_sync` (the default) and `--project`, a run started from a checkout of the
+project's repository reads it, against the VM's checkout of the same repository, and says what a sync would carry:
+every local branch and tag, the branch checked out here and its changes not committed - read against HEAD, all or
+none, arriving unstaged - and with `repo_sync_ignored` the files git ignores - each by the rule of [§7.18](custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync).
+The branches and tags go by `git send-pack` into the VM checkout's own refs of the sync's, and `git_sync_apply` on the
+VM creates and moves its branches, and switches its checkout to the branch here, where nothing of the VM's own is in
+the way (`tasks/repo_write.yml`, after the session handoff's writes). Where just was started is the justfile's `STARTED_IN`, the folder it was started in unless the
+command line names another, handed to the playbook as `vm_repo_from` - with `vm_repo_elsewhere`, whether it is another
+repository than this checkout - only with `--project`, or `just code`'s `--session`, whose checkout is the project,
+only from a folder in a repository, and never one whose path opens a template (`{{`, `{%`, `{#`), since Ansible
+renders an extra var's text as one: the justfile refuses it. `code.yml` never looks
+for a source itself, so without `vm_repo_from` there is none, and no test reads the developer's checkout. The two
+checkouts must name the same repository by their git origins, never by their folders' names: here any origin names
+one, on the VM only a GitHub one, as the session copy matches. Where they do not and just was started in another
+repository, one line says so; from this checkout, with another project's name, as every run is, nothing is said.
+`tasks/repo_read.yml` reads in three parts, each only where the one before allows, so a run that will not sync costs
+two cheap reads: the match (`git_sync_info` at both ends, asked little, the VM's end also the ignored files its
+manifest says the last sync carried there, of which the selection says only which are gone here), the selection
+(here, asked everything), and
+the estimate (here again: the bytes the branches hold beyond the commits the VM has, `git rev-list --objects
+--disk-usage`). `repo_sync_max_size` that is no size is refused before anything is read. Nothing the VM reports
+becomes an argument or input of a command here but its commits, each held to a full hex ID and looked up here
+first, and only left out of the estimate. The writes: just code's own directory gets `repo-sync/<project>/`, 0700, for
+the sync's manifest; `git send-pack --force --stdin` sends this machine's refs alone, over the alias to the checkout's
+path held to one plain form, `git-receive-pack` by its path there, never failing the step - a branch a shallow clone
+refuses is that branch alone, whatever the exit code, and changed is read from the ref lines it printed; rsync brings
+the changes' files and the ignored ones into the mirror in that directory, `tree/`, never into the checkout, each
+line of its list `./<path>`; then the apply, given each file's size and time to hold the copy to, and one report,
+which says a failed rsync with its last words, and whose NEXT STEPS record names a branch or a checkout left because
+the VM has work of its own there, by the apply's `reason`. `code_writes_its_directory` counts the sync; a directory of just code's that
+the refusal before the reads did not look at is one more reason not to sync, said as the one line.
+
+With `--session`, the match runs earlier, inside `tasks/session_read.yml` (`tasks/repo_match.yml`, after the session's
+checkout on the VM is found), since it decides one of `--session`'s refusals: where the sync carries the session's
+repository - from the session's own checkout here, on its branch, with a directory of just code's to keep it in
+(`code_repo_carries_session`) - the work need not be
+committed and pushed, `--session`'s own fetch and fast-forward are skipped (`code_session_moves`), the sync's apply is
+the one thing that moves the checkout, and `tasks/repo_write.yml` checks afterwards that it is on the session's branch
+at its commit. Otherwise `--session` keeps its branch and the tree, and the sync carries the rest.
 
 **The session handoff.** With `claude_sessions_sync` (the default) every run copies this machine's
 Claude Code sessions of the last 30 days - Claude Code's own `cleanupPeriodDays` by default, by their file
