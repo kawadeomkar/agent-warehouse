@@ -1427,3 +1427,13 @@ def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> Non
         assert "--confirm" in _refused("destroy", *args), args
     # Without it, the question is destroy's own (G5).
     assert _values("destroy", "alpha") == {"names": ["alpha"]}
+
+
+def test_a_word_that_is_no_job_s_id_is_refused_in_a_job_s_own_words(monkeypatch) -> None:
+    # Experiment 63's W7: the ID's form and where the jobs are listed, never the word, nor the help's sentence.
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    example = patterns.PATTERNS["job_id"].examples[0]
+    for verb in ("cancel", "logs"):
+        form = f"a job's ID, sixteen lower-case hex digits such as {example}"
+        said = f"error: aw {verb} takes {form}: aw logs lists the jobs"
+        assert checks.check(verb, {"job": "nope"}) == said == checks.word_not_held(verb, VERBS[verb].words)

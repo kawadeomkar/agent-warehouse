@@ -618,7 +618,9 @@ def test_cancel_refuses_a_terminal_s_job_and_another_server_s_by_name(world) -> 
     with contextlib.ExitStack() as held:
         made = [held.enter_context(_held(world, starter)) for starter in starters]
         results = _calls(world, *[("cancel", {"job": job.id}) for job in made], ("cancel", {"job": "nothing"}))
-        refused = zip(made, results[:3], ("at a terminal", "at a terminal", "by another agents' server"), strict=True)
+        # Experiment 63's W5: another server's job may be this server's own from before it restarted.
+        another = "by another agents' server, or by this one before it restarted"
+        refused = zip(made, results[:3], ("at a terminal", "at a terminal", another), strict=True)
         for job, result, by in refused:
             text = _text(result)
             assert result.is_error and f"job {job.id} was started {by}" in text, text

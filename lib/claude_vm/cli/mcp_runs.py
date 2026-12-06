@@ -41,6 +41,8 @@ CANCEL_FOLLOWED = 45
 RUN_TOOLS = ("deploy", "login", "code", "install", "init")
 GATED_TOOLS = ("install", "init", "destroy", "settings_set")
 BUSY = "A run whose machines another run holds is refused at once, naming that run, which jobs lists."
+# §16.3
+ANOTHER_SERVER = "by another agents' server, or by this one before it restarted"
 FOREIGN = (
     "This server did not start this run, so it was not handed the code: only the agents' server that started a run is."
     " The wait ends when the code expires; the user ends the run sooner at a terminal, {cancel}, and a login once it"
@@ -477,7 +479,7 @@ def ended(server: Any, job: jobs.Job, record: jobs.Record, state: str, lines: li
     parts = ["\n".join(lines), "\n".join(said)]
     parts.append("NEXT STEPS\n" + "\n".join(f"  {step}" for step in steps) if steps else "")
     if state == "lost":
-        parts.append("Its run ended without saying how: it was killed, or its computer stopped.")
+        parts.append(jobs.LOST.format(id=job.id))
     body = "\n\n".join(part for part in parts if part)
     if state in fine:
         return text_result(first, body)
@@ -868,7 +870,7 @@ def tools(server: Any) -> "list[Tool]":
         if not mine(record, server.backend.server_id):
             starter = record.get("starter")
             kind = starter.get("kind") if isinstance(starter, dict) else None
-            by = "by another agents' server" if kind == "mcp" else "at a terminal"
+            by = ANOTHER_SERVER if kind == "mcp" else "at a terminal"
             raise ToolError(
                 printer.said(
                     "job {job} was started {by}, and this server stops only the runs it started: the user stops it "

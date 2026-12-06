@@ -646,5 +646,6 @@ def run(given: Any, **values: object) -> int:
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, given),
         detached_limit=detached.limit_of(settings["run_detached_limit"].value),
+        ready=fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)

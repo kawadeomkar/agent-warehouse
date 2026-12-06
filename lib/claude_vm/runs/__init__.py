@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -58,7 +58,9 @@ class Draft:
     minutes (detached.limit_of), 0 for no limit, and the setting's default where a verb gives none. starter and
     attached are a run's at a terminal: a detached run's job is made with detached.starter's, `detach` or the
     agents' server's that started it, and not attached, whatever a verb gives. own_dir is a folder the run owns, outside
-    the fleet, that holds its jobs_dir: removed at the run's end, as its directory is, a signal's end included."""
+    the fleet, that holds its jobs_dir: removed at the run's end, as its directory is, a signal's end included. ready
+    is what a detached run checks before its job is made, so that its starter says the refusal: the sentence, or None
+    where it holds (the vault's key's place and mode, engine/fleet.py's key_ready)."""
 
     jobs_dir: Path
     verb: str
@@ -75,6 +77,7 @@ class Draft:
     logs: Logs | None = field(default=None, kw_only=True)
     detached_limit: float = field(default=DETACHED_LIMIT, kw_only=True)
     own_dir: Path | None = field(default=None, kw_only=True)
+    ready: Callable[[], str | None] | None = field(default=None, kw_only=True)
 
 
 def run(draft: Draft, body: Body) -> int:
@@ -92,7 +95,7 @@ def run(draft: Draft, body: Body) -> int:
 
     from claude_vm.runs import attached, detached, lock_sets, locks, rundir
     from claude_vm.runs import job as jobs
-    from claude_vm.schema.words import VERBS
+    from claude_vm.schema.words import EXITS, VERBS
 
     row = VERBS.get(draft.verb)
     if row is None or not row.changes:
@@ -106,6 +109,11 @@ def run(draft: Draft, body: Body) -> int:
     if away:
         starter = detached.starter()
     at_a_terminal = draft.attached and not away
+    if away and draft.ready is not None:
+        refusal = draft.ready()
+        if refusal is not None:
+            print(refusal, file=sys.stderr)
+            return EXITS["refused"]
     # Held off while the ladder's handlers are not yet set: in between, a signal would leave the job made, never ended.
     found = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
@@ -148,7 +156,7 @@ def run(draft: Draft, body: Body) -> int:
                     print(f"warning: job {made.id}'s record cannot say its deadline: {error}", file=sys.stderr)
             detached.under_way(made)
         try:
-            return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir)
+            return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir, away=away)
         finally:
             from claude_vm.runs import textlog
 

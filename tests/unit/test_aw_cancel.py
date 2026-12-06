@@ -354,7 +354,7 @@ def test_a_run_that_does_not_end_at_its_ctrl_c_is_ended_after_the_wait_with_the_
     assert stop.cancel(None, job=job.id) == EXITS["done"]
     out, err = capsys.readouterr()
     assert stop.AGAIN.format(id=job.id, wait=2) in err and stop.KILLED.format(id=job.id, settle=2) in err, err
-    assert out == f"Job {job.id} lost.\n", out
+    assert out == jobs.LOST.format(id=job.id) + "\n", out
     assert process.wait(timeout=30) == -signal.SIGKILL
     assert not jobs.lock_held(job) and _stop_of(job)["by"] == stop.BY
     for pid in [int(each) for each in said[1:]]:
@@ -388,6 +388,9 @@ def test_no_id_with_one_job_running_stops_that_one(home, jobs_dir, started) -> N
     process, said = _job(started, jobs_dir, "waits")
     ran = run_aw("cancel", home=home, timeout=120)
     assert ran.returncode == EXITS["done"] and ran.stdout == f"Job {said[0]} cancelled, exit 130.\n", ran
+    # Experiment 63's W4: the line names the job's command and what started it, which may be another than this person.
+    named = f"{said[0]} (aw deploy alpha, started detached)"
+    assert ran.stderr == _drives(home) + stop.STOPPING.format(id=named, grace=stop.GRACE) + "\n", ran.stderr
     assert process.wait(timeout=60) == 130
 
 
@@ -424,7 +427,7 @@ def test_a_lost_job_and_an_ended_job_are_said_so_and_their_records_left_as_they_
     job = jobs.Job(jobs_dir / said[0])
     kept = job.record.read_bytes()
     ran = run_aw("cancel", job.id, home=home, timeout=120)
-    lost = f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.\n"
+    lost = jobs.LOST.format(id=job.id) + "\n"
     ended = f"Job {job.id} has ended already: succeeded.\n"
     said = (EXITS["done"], lost if mode == "lost" else ended, _drives(home))
     assert (ran.returncode, ran.stdout, ran.stderr) == said, ran
@@ -515,7 +518,7 @@ def test_a_run_that_ends_just_before_its_stop_is_written_gets_no_stop_and_no_sig
         assert (out, err) == (f"Job {job.id} has ended already: succeeded.\n", ""), (out, err)
         assert process.communicate(timeout=60)[0] == "", "the run had a SIGINT after its end"
     else:
-        lost = f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.\n"
+        lost = jobs.LOST.format(id=job.id) + "\n"
         assert (out, err) == (lost, ""), (out, err)
     assert job.read().get("stop") is None, job.read()
 
@@ -570,7 +573,7 @@ def test_what_left_the_run_s_tree_during_the_wait_is_ended_by_the_read_before_th
     left, child = int(said[1]), int(said[2])
     try:
         assert stop.cancel(None, job=job.id) == EXITS["done"]
-        assert capsys.readouterr().out == f"Job {job.id} lost.\n"
+        assert capsys.readouterr().out == jobs.LOST.format(id=job.id) + "\n"
         assert process.wait(timeout=30) == -signal.SIGKILL
         _until(lambda: not _alive(left), what=f"the end of {left}, left by {child}")
     finally:
@@ -597,7 +600,7 @@ def test_a_run_under_a_shell_that_does_not_end_is_ended_and_the_shell_s_group_sp
         pid = job.read()["pid"]
         assert (os.getpgid(sibling), os.getpgid(pid)) == (shell.pid, shell.pid) and pid != shell.pid
         assert stop.cancel(None, job=job.id) == EXITS["done"]
-        assert capsys.readouterr().out == f"Job {job.id} lost.\n"
+        assert capsys.readouterr().out == jobs.LOST.format(id=job.id) + "\n"
         out = shell.communicate(timeout=60)[0]
         assert (shell.returncode, out) == (0, "exit 137\n"), (shell.returncode, out)
         assert _alive(sibling), "the shell's other process was ended"
