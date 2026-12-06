@@ -3,16 +3,17 @@ registry.py; docs/architecture/engine.md §16.9).
 
 Every setting today's example documents (inventory/group_vars/all/local.yml.example, read by its own rule,
 lib/claude_vm/wiring.py's parse_example) has exactly one row, but the five older names and the four the engine keeps
-elsewhere or has no use for, which have none, each named with where it went: a setting added to the example without a
-row fails here by its name. Each row's type and choices are the argument spec's of the role variable it feeds
-(lib/claude_vm/wiring.py's set_by), or, for a setting that feeds none, its literal default's type and the choices
-today's checks hold it to (lib/claude_vm/catalogue.py's CHOICES); every literal default equals today's, and each
-default that is an expression today is the literal or the function this file names for it; each row's group is the
-role today's just settings gives it; and a setting each host sets for itself today (lib/claude_vm/hosts/kinds.py) is
-each host's own. A row names a secret where the role variable it feeds is no_log today, and is made from the machine's
-name where today's default is; the rows an agent may change are today's server's ALLOWED, with VALUES' rule, and every
-name of ALLOWED and REFUSED is a row but the nine (lib/claude_vm/mcp/confirm.py); and the settings the engine adds
-that stand for today's variables keep their types, defaults and groups, run_forks ansible.cfg's forks.
+elsewhere or has no use for, which have none, each named with where it went, and today's repository sync's four, which
+have none yet (REPO_SYNC): a setting added to the example without a row fails here by its name. Each row's type and
+choices are the argument spec's of the role variable it feeds (lib/claude_vm/wiring.py's set_by), or, for a setting that
+feeds none, its literal default's type and the choices today's checks hold it to (lib/claude_vm/catalogue.py's CHOICES);
+every literal default equals today's, and each default that is an expression today is the literal or the function this
+file names for it; each row's group is the role today's just settings gives it; and a setting each host sets for itself
+today (lib/claude_vm/hosts/kinds.py) is each host's own. A row names a secret where the role variable it feeds is no_log
+today, and is made from the machine's name where today's default is; the rows an agent may change are today's server's
+ALLOWED, with VALUES' rule, and every name of ALLOWED and REFUSED is a row but the nine and REPO_SYNC's four
+(lib/claude_vm/mcp/confirm.py); and the settings the engine adds that stand for today's variables keep their types,
+defaults and groups, run_forks ansible.cfg's forks.
 """
 
 from __future__ import annotations
@@ -48,6 +49,9 @@ LEFT = {
     "proxmox_validate_certs": "no setting: the new client always checks the API's certificate",
 }
 NO_ROW = (*OLDER, OLDER_VPN, *LEFT)
+# Today's repository sync's settings (main's #299 to #305), three an agent may change and one it may not, with no row
+# yet: the repo-sync port card gives them one.
+REPO_SYNC = ("repo_sync", "repo_sync_ignored", "repo_sync_max_size", "repo_sync_exclude")
 # The settings the engine adds that stand for a variable of today's, by that variable's name: one that today's vault
 # held and is no secret, one today's role takes, and two the repository prints for one run.
 STANDS_FOR = {
@@ -150,7 +154,7 @@ def test_every_documented_setting_has_exactly_one_row_but_nine_each_named() -> N
     assert set(NO_ROW) <= set(documented), "the nine are still documented today"
     assert all(where.strip() for where in LEFT.values())
     rows = [each.name for each in ROWS]
-    wanted = [name for name in documented if name not in NO_ROW]
+    wanted = [name for name in documented if name not in NO_ROW and name not in REPO_SYNC]
     assert sorted(name for name in wanted if name not in rows) == [], (
         "give each a row in lib/claude_vm/fleet/registry.py"
     )
@@ -266,7 +270,8 @@ def test_a_row_is_each_machine_s_own_where_today_s_default_is_made_from_its_name
 
 
 def test_the_rows_an_agent_may_change_are_today_s_allowed_with_today_s_rule() -> None:
-    assert sorted(each.name for each in registry.rows() if each.agent) == sorted(confirm.ALLOWED)
+    allowed = set(confirm.ALLOWED) - set(REPO_SYNC)
+    assert sorted(each.name for each in registry.rows() if each.agent) == sorted(allowed)
     assert sorted(each.name for each in registry.rows() if each.values is not None) == sorted(confirm.VALUES)
     for name, (pattern, said) in confirm.VALUES.items():
         rule = registry.row(name).values
@@ -279,7 +284,7 @@ def test_the_column_covers_both_of_today_s_lists() -> None:
     # Every name today's server allows or refuses is a row, but the nine with none, which it refuses.
     listed = set(confirm.ALLOWED) | confirm.REFUSED
     assert set(NO_ROW) <= confirm.REFUSED
-    assert sorted(listed - {each.name for each in ROWS} - set(NO_ROW)) == []
+    assert sorted(listed - {each.name for each in ROWS} - set(NO_ROW) - set(REPO_SYNC)) == []
     assert sorted({each.name for each in ROWS} - listed) == []
 
 
