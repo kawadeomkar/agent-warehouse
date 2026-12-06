@@ -635,9 +635,10 @@ class Layout:
         except paths.Refused as error:
             raise Refused(str(error)) from None
 
-    def origins(self, names: list[str]) -> dict[str, str]:
+    def origins(self, names: list[str], *, any_case: bool = False) -> dict[str, str]:
         """Of names, those whose alias records one of the fleet's hosts, and that host: where each VM is. A name with
-        no alias, or one recording a host the fleet does not have, is none of them."""
+        no alias, or one recording a host the fleet does not have, is none of them. any_case: an alias matches a name in
+        any letters' case, as ssh matches a host's name."""
         path = self.alias_file()
         try:
             text = path.read_text(encoding="utf-8") if path else ""
@@ -647,6 +648,9 @@ class Layout:
 
         known = {name for name in self.folders() if not model.name_refusal(name)}
         recorded = {block["name"]: block["origin"] for block in ssh_config_blocks(text)}
+        if any_case:
+            folded = {name.lower(): origin for name, origin in recorded.items()}
+            return {name: folded[name.lower()] for name in names if folded.get(name.lower()) in known}
         return {name: recorded[name] for name in names if recorded.get(name) in known}
 
 

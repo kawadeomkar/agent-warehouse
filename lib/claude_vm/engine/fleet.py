@@ -363,10 +363,11 @@ def _kept(target: Target, *, address: str, shared: str, owned: Owned | None) -> 
 
 
 def refusal(target: Target, job: str = "", clone: Task | None = None, *, unrecorded: bool = False) -> str:
-    """Why target is not the fleet's to change, "" where it is: pve/ownership.py's one check, of what its read read.
-    job and clone: the run's own job and its own clone's task, which own the first form of the clone it made;
-    unrecorded, destroy's override alone (destroy_allow_unrecorded), which lifts the refusal of a member with no
-    record and no other."""
+    """Why target is not the fleet's to change, "" where it is: pve/ownership.py's one check, of what its read read (a
+    listed machine, never the fleet's: its sentence). job and clone: the run's own job and its own clone's task, which
+    own the first form of the clone it made; unrecorded, destroy's override alone (destroy_allow_unrecorded)."""
+    if isinstance(target, Target) and target.kind == MACHINE and target.member is None:
+        return f"{_them_listed([target.name])}, which the fleet never owns"
     return ownership.refusal(_read(target), job, clone, unrecorded=unrecorded)
 
 
@@ -376,6 +377,8 @@ def owned(target: Target, *, job: str = "", clone: Task | None = None, unrecorde
     clone: the run's own job and its own clone's task (the clone call's answer, or its job record's), which own the
     first form of the clone it made, so that it writes the rest: never read from the record judged; unrecorded,
     destroy's override alone (refusal()). The one gate every change passes."""
+    if isinstance(target, Target) and target.kind == MACHINE and target.member is None:
+        raise NotOwned(refusal(target))
     member = _read(target)
     try:
         return ownership.owned(member, job=job, clone=clone, unrecorded=unrecorded)
@@ -1012,11 +1015,11 @@ def listed_refusal(
     verb: str, values: Mapping[str, object], every: Sequence[Target], *, proxmox: bool = True
 ) -> str | None:
     """The sentence that refuses, by name, what a verb asks of a listed machine that only a VM takes, before anything
-    else of the run (card J3): deploy's --cores, --memory, --disk, --start, --repos (with the line machines.yml takes)
-    and --host beside one; any changing deploy of one, until adoption; destroy of one; release of a VM; and a deploy
-    that names nothing in a fleet with no Proxmox host. every is what listed() gave, the run's names among values; None
-    where nothing is refused."""
-    asked = values.get("names") or ()
+    else of the run, its lock and its host (card J3): deploy's sizes, --start, --repos (with the line machines.yml
+    takes) and --host beside one, and any deploy of one, until adoption; destroy of one; any other verb's run of one;
+    release of a VM; a deploy naming nothing in a fleet with no Proxmox host. every: what listed() gave, the run's names
+    (or name) among values. None where nothing is refused."""
+    asked = values.get("names") or ([values["name"]] if values.get("name") else [])
     assert isinstance(asked, (list, tuple))
     given = [str(name) for name in asked]
     named = {target.name.lower(): target.name for target in every}
@@ -1053,7 +1056,10 @@ def listed_refusal(
             " machine is never deleted, stopped or started by it. Nothing was done."
         )
     if verb != "deploy":
-        return None
+        return (
+            f"error: {them}, and {verb} reaches the fleet's VMs alone until a listed machine is adopted. Nothing was"
+            " done."
+        )
     plain = Line("deploy", {"names": mine}, host_flag="")
     for option in (*SIZED, "start"):
         if values.get(option) not in (None, False, ""):
@@ -1186,7 +1192,7 @@ def _asked_listed(host: Host, chosen: Sequence[str]) -> tuple[Target, ...]:
     if not chosen:
         return ()
     try:
-        placed = tuple(host.layout.origins(list(chosen)))
+        placed = tuple(host.layout.origins(list(chosen), any_case=True))
     except hosts.Refused as error:
         raise Refused(sentence(error)) from None
     return listed(host.home, chosen, vms=placed)

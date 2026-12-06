@@ -1041,9 +1041,35 @@ def test_a_listed_machine_is_a_target_of_its_own_read_with_no_proxmox_call_and_n
 
 
 def test_a_listed_machine_that_carries_a_vm_s_name_is_refused(fake) -> None:
+    # As a VM's alias records it, in any letters' case (review 326's low 6), Proxmox asked nothing; as the pool lists
+    # it, where the pool is read for the request's other names.
+    _listing(LISTED)
+    _aliases(("pi", "pve"))
+    before = fake.sent()
+    with pytest.raises(fleet.Refused, match="pi is the name of a VM of the fleet's"):
+        _requested("PI", change=False)
+    assert fake.sent() == before
     _listing(LISTED + "beta:\n  address: 192.0.2.51\n  user: pi\n")
     with pytest.raises(fleet.Refused, match="beta is the name of a VM of the fleet's"):
-        _requested("alpha", "pi", change=False)
+        _requested("alpha", "nas", change=False)
+
+
+def test_a_verb_that_reaches_vms_alone_refuses_a_listed_machine_before_its_lock_and_its_host(fake, home) -> None:
+    # Review 326's high 2 and low 8: code and login refuse a listed name in one sentence, no job made, nothing sent;
+    # a bare deploy in a fleet with no Proxmox host names the machines listed.
+    _listing(LISTED)
+    before, jobs = fake.sent(), paths.jobs_dir(paths.home(REPO))
+    made = sorted(jobs.iterdir()) if jobs.exists() else []
+    code, login = run_aw("code", "pi", home=home), run_aw("login", "pi", home=home)
+    assert fake.sent() == before and (sorted(jobs.iterdir()) if jobs.exists() else []) == made
+    for ran, verb in ((code, "code"), (login, "login")):
+        assert ran.returncode == 1 and "Traceback" not in ran.stderr, ran
+        assert f"\nerror: pi is a machine machines.yml lists, and {verb} reaches the fleet's VMs alone" in ran.stderr
+    hosts_dir = paths.fleet_dir(paths.home(REPO)) / "hosts"
+    hosts_dir.rename(hosts_dir.with_name("hosts-aside"))
+    bare = run_aw("deploy", home=home)
+    assert bare.returncode == 1 and "error: this fleet has no Proxmox host, so a deploy" in bare.stderr, bare
+    assert "(nas, pi are listed)" in bare.stderr, bare
 
 
 def test_a_hypervisor_s_option_and_a_deletion_of_a_listed_machine_are_refused_and_nothing_is_sent(fake, home) -> None:

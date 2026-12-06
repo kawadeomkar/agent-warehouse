@@ -581,13 +581,16 @@ def run(given: Any, **values: object) -> int:
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
+        machine = fleet.listed_refusal("login", values, fleet.listed(home, names) if names else ())
+        if machine is not None:
+            return _refused(machine)
         reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
         many = layout.many()
         for note in reached.notes:
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
         given_values = overrides.run_values(words, secrets=(), environ=environ)
         settings = overrides.resolve(home, reached.host.name, given_values, environ=environ)
-    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+    except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(str(error))
 
     from .. import runs

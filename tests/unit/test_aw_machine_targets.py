@@ -1,10 +1,11 @@
 """A machine machines.yml lists as a target of the engine (lib/claude_vm/engine/fleet.py's `listed_refusal`, card J3;
 docs/architecture/engine.md §16.4). All in this process, nothing started: each refusal's sentence by name, before
 anything else of a run, for what only a VM takes (--cores, --memory, --disk, --start, --repos with the line to write,
---host beside a listed machine), a deletion of one, a changing deploy of one until it is adopted, a release of a VM
-(J13's verb), and a deploy that names nothing in a fleet with no Proxmox host; and nothing refused of a VM. The word a
-listed machine's host is (`fleet.LISTED`) is the one its lock and its settings are named under and no host may take.
-The reads with a Proxmox that refuses every request, and `aw deploy pi --cores 4` and `aw destroy pi`, are
+--host beside a listed machine), a deletion of one, a changing deploy of one until it is adopted, any other verb's run
+of one (code's, login's), a release of a VM (J13's verb), and a deploy that names nothing in a fleet with no Proxmox
+host; and nothing refused of a VM. The one check (fleet.refusal, owned) says a listed machine is never the fleet's. The
+word a listed machine's host is (`fleet.LISTED`) is the one its lock and its settings are named under and no host may
+take. The reads with a Proxmox that refuses every request, and `aw deploy pi --cores 4` and `aw destroy pi`, are
 tests/unit/test_aw_fleet.py's, on a whole fleet.
 """
 
@@ -59,6 +60,9 @@ NOT_ADOPTED = "error: pi is a machine machines.yml lists, not adopted, and nothi
         ("deploy", {"names": []}, True, None),
         ("destroy", {"names": ["alpha"]}, True, None),
         ("release", {"names": ["pi"]}, True, None),
+        ("code", {"name": "pi"}, True, "error: pi is a machine machines.yml lists, and code reaches the fleet's VMs"),
+        ("login", {"names": ["nas"]}, True, "error: nas is a machine machines.yml lists, and login reaches the"),
+        ("code", {"name": "alpha"}, True, None),
     ],
 )
 def test_what_only_a_vm_takes_is_refused_of_a_listed_machine_by_name(verb, values, proxmox, said) -> None:
@@ -73,7 +77,7 @@ def test_what_only_a_vm_takes_is_refused_of_a_listed_machine_by_name(verb, value
         assert sentence.endswith(" deploy pi without it") or sentence.endswith(" deploy pi"), sentence
     if verb == "release":
         assert sentence.endswith(" destroy alpha"), sentence
-    if not values["names"]:
+    if verb == "deploy" and not values["names"]:
         assert " deploy pi " in sentence and "(pi, nas are listed)" in sentence, sentence
 
 
@@ -81,3 +85,10 @@ def test_a_listed_machine_s_host_is_the_word_its_lock_and_settings_are_named_und
     assert fleet.LISTED == overrides.ADOPTED == locks.ADOPTED and fleet.LISTED in model.RESERVED
     assert locks.machine_lock(*EVERY[0].lock) == "machine-machines@pi"
     assert EVERY[0].said == "the machine pi"
+
+
+def test_a_listed_machine_is_never_the_fleet_s_and_is_judged_without_a_traceback() -> None:
+    # Review 326's high 2: the one check says so of a listed machine, where a target no read made raises.
+    assert fleet.refusal(EVERY[0]) == "pi is a machine machines.yml lists, which the fleet never owns"
+    with pytest.raises(fleet.NotOwned, match="which the fleet never owns"):
+        fleet.owned(EVERY[0])
