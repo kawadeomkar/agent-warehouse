@@ -10,7 +10,6 @@ import json
 import os
 import re
 import stat
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -199,6 +198,8 @@ def _written(target: Path, data: bytes) -> None:
 def _work_tree(folder: Path) -> str | None:
     """The top of the git work tree folder lies in, as git reads it from there (`rev-parse --show-toplevel`, as
     engine/mcp.py reads a project's), no GIT_ variable of the run's steering it; None where it lies in none."""
+    import subprocess
+
     environ = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     try:
         ran = subprocess.run(
