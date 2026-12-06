@@ -997,6 +997,21 @@ WINDOWS = {
     "deploy, fleet, --editor zed": {"keep": ONE_VM, "in_deploy": True, "vm_name": "alpha,beta", "vm_editor": "zed"},
     "just code, fleet, --editor zed": {"keep": ONE_VM, "in_deploy": False, "vm_name": "alpha,beta", "vm_editor": "zed"},
     "deploy, stopped": {"keep": UP, "in_deploy": True, "vm_name": "beta", "claude_vm_addressed": STOPPED},
+    # just deploy --project: both lines that open the window later keep the folder.
+    "deploy, no code, a project": {
+        "keep": [*ONE_VM, FIND, REFUSE],
+        "in_deploy": True,
+        "vm_name": "alpha",
+        "vm_project": "discord-music-bot",
+        **OPENED,
+    },
+    "deploy, stopped, a project": {
+        "keep": UP,
+        "in_deploy": True,
+        "vm_name": "beta",
+        "vm_project": "discord-music-bot",
+        "claude_vm_addressed": STOPPED,
+    },
     "just code, stopped": {"keep": UP, "in_deploy": False, "vm_name": "beta", "claude_vm_addressed": STOPPED},
     "just code, stopped, another host": {
         "keep": UP,
@@ -1267,6 +1282,17 @@ def test_a_deploy_that_left_its_vm_stopped_names_the_deploy_that_starts_it(windo
     )
     # Recorded as the VM's own matter, in the place of provision's line about the same thing.
     assert run["left"] == {"beta": {"vm": run["later"]}}
+
+
+def test_both_lines_that_open_the_window_later_keep_its_project(windows):
+    # Without it, the retry would open another folder.
+    run = windows["deploy, no code, a project"]
+    assert run["rc"] == 0 and not run["reached"], run["output"]
+    assert run["later"].endswith(f"{LATER} --project discord-music-bot"), run["later"]
+    stopped = windows["deploy, stopped, a project"]
+    assert stopped["later"].endswith(
+        "To start it and finish the deploy: just deploy beta --start --project discord-music-bot"
+    ), stopped["later"]
 
 
 def test_just_code_refuses_a_stopped_vm(windows):
@@ -2054,10 +2080,14 @@ COMMANDS_HERE = {
     ("{{ code_zed_candidate }}", "--version"),
     # The sessions and the rest of Claude Code, sent to the VM's mirrors: read here, written there.
     ("rsync", "-az"),
+    # The repository sync's branches, sent into the VM checkout's own refs of the sync's: git send-pack alone
+    # (test_the_one_git_command_here_is_send_pack).
+    ("git", "--no-optional-locks"),
 }
 READS_ON_VM = {"ansible.builtin.getent", "ansible.builtin.stat", "ansible.builtin.find", "ansible.builtin.slurp"}
-# The session handoff's readers (playbooks/library/), run here and on the VM alike: they change nothing.
-READS_EITHER = {"claude_sessions_info", "git_checkouts_info", "claude_config_info"}
+# The session handoff's, the carry's and the repository sync's readers (playbooks/library/), run here and on the VM
+# alike: they change nothing.
+READS_EITHER = {"claude_sessions_info", "git_checkouts_info", "claude_config_info", "git_sync_info"}
 # On the VM: whether Remote Control runs, with --session git in the one checkout it moves, and once, the move of just
 # code's directory from its 1.x name, which never replaces anything (-n).
 COMMANDS_ON_VM = {
@@ -2067,7 +2097,13 @@ COMMANDS_ON_VM = {
     # This machine's plugins, installed by the VM's own Claude Code, found at the installers' paths, under a time limit.
     ("/usr/bin/timeout", "-k", "30", "300", "{{ code_config_claude }}", "plugin"),
 }
-WRITES_ON_VM = {"ansible.builtin.file", "ansible.builtin.copy", "claude_sessions_copy", "claude_config_carry"}
+WRITES_ON_VM = {
+    "ansible.builtin.file",
+    "ansible.builtin.copy",
+    "claude_sessions_copy",
+    "claude_config_carry",
+    "git_sync_apply",
+}
 # What each writer runs under: VS Code's workspace and helpers with the terminal; just code's own directory
 # when anything goes into it; the notes with their own switch; the sessions' directory when there is a session to
 # copy and nothing but a folder is in its place, and the copies with the sync or --session; a listed task's shared
@@ -2088,6 +2124,8 @@ WRITERS_WHEN = (
     "code_helper in code_plan.helpers",
     # The run that moves just code's directory from its 1.x name: the shared helper's 1.x path, as a link.
     "code_ws_dir_moves | bool",
+    # The repository sync: its directory and its apply, once the checkouts matched and the plan carries.
+    "code_repo_sync | bool",
 )
 # The one command whose argv is no literal list: the window's, which the core built over the editor's command as its
 # check found it, run here.
@@ -2117,16 +2155,18 @@ SHARED = {
 }
 
 
-def _tasks(items, imports_from=None):
+def _tasks(items, imports_from=None, here=None):
     # Every task, through block/rescue/always; a block itself has no action. With imports_from, the
-    # directory imports are relative to, through code.yml's own imports too, and theirs in turn.
+    # directory imports are relative to, through code.yml's own imports too, and theirs in turn - a task file's
+    # own imports beside it first (here), as Ansible looks for them.
     for item in items:
         if "block" in item:
             for section in ("block", "rescue", "always"):
-                yield from _tasks(item.get(section) or [], imports_from)
+                yield from _tasks(item.get(section) or [], imports_from, here)
         elif imports_from and item.get("ansible.builtin.import_tasks") not in (None, *SHARED):
-            path = imports_from / item["ansible.builtin.import_tasks"]
-            yield from _tasks(yaml.safe_load(path.read_text()), imports_from)
+            name = item["ansible.builtin.import_tasks"]
+            path = here / name if here is not None and (here / name).is_file() else imports_from / name
+            yield from _tasks(yaml.safe_load(path.read_text()), imports_from, path.parent)
         else:
             yield item
 
@@ -2158,12 +2198,15 @@ def test_code_yml_imports_its_own_task_files_and_the_shared_ones_alone():
         for task in _tasks(_play()["tasks"])
         if "ansible.builtin.import_tasks" in task
     }
-    assert imported == SHARED | {
+    own = {
         "tasks/session_read.yml",
         "tasks/session_write.yml",
         "tasks/claude_config_read.yml",
         "tasks/claude_config_write.yml",
-    } | set(EDITOR_FILES)
+        "tasks/repo_read.yml",
+        "tasks/repo_write.yml",
+    }
+    assert imported == SHARED | own | set(EDITOR_FILES)
 
 
 def test_the_editors_are_one_list_their_files_and_just_code_s_option_agree_on():
@@ -2268,6 +2311,35 @@ def test_every_task_reads_this_machine_or_is_delegated_to_the_vm(task):
         pytest.fail(f"{task.get('name')} uses {action}, which just code may not")
 
 
+def test_the_one_git_command_here_is_send_pack():
+    # Into the VM checkout's own refs of the sync's, its refs on stdin; never git push, which runs a pre-push hook and
+    # obeys pushInsteadOf, and never with a word the VM chose but the path its checkout is held to.
+    gits = [
+        task
+        for task in _every_task()
+        if _action(task) == "ansible.builtin.command"
+        and "delegate_to" not in task
+        and task["ansible.builtin.command"]["argv"][0] == "git"
+    ]
+    assert [task["name"] for task in gits] == ["repo_write | Send the branches to the VM"]
+    argv = gits[0]["ansible.builtin.command"]["argv"]
+    assert argv == [
+        "git",
+        "--no-optional-locks",
+        "-C",
+        "{{ code_repo_plan.source }}",
+        "send-pack",
+        "--force",
+        "--stdin",
+        "--receive-pack={{ code_repo_receive_pack }}",
+        "{{ code_repo_target }}",
+    ]
+    assert gits[0]["ansible.builtin.command"]["stdin"] == "{{ code_repo_plan.refs | join('\n') }}"
+    assert gits[0]["environment"]["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+    assert gits[0]["failed_when"] is False
+    assert _vars()["code_repo_receive_pack"].startswith("{{ 'git-receive-pack' if code_repo_local")
+
+
 def test_every_task_of_the_window_step_is_in_the_block_just_deploy_rescues():
     # A task outside it would fail a deploy whose VM is done. Before it is
     # only the fleet's end, which opens nothing.
@@ -2328,6 +2400,8 @@ def test_just_code_writes_exactly_the_directory_and_the_file():
         "session_write | Write the copies the VM resumes",
         "claude_config_write | Make the directory for what is carried on the VM",
         "claude_config_write | Write what is carried on the VM",
+        "repo_write | Make the directory for the repository sync on the VM",
+        "repo_write | Bring the VM's checkout to what was sent",
         "Make the directory for the session notes on the VM",
         "Write the session notes on the VM",
         "editor_open | Make just code's directories on the VM",
@@ -2425,9 +2499,16 @@ def test_git_on_the_vm_runs_only_for_session_and_moves_its_checkout_only_forward
         "branch",
         "rev-parse",
     ]
+    # And only where --session moves the checkout itself: where the repository sync carries its repository, the sync's
+    # apply is the one thing that does (code_session_moves).
     for task in git:
         when = task["when"] if isinstance(task["when"], list) else [task["when"]]
-        assert when[0] == "code_session_id | length > 0", task["name"]
+        assert when[0] == "code_session_moves | bool", task["name"]
+    assert _vars()["code_session_moves"].startswith("{{ code_session_id | length > 0 and not code_repo_carries_session")
+    # The sync carries it only where every condition its writes run under holds - a directory to keep it in among
+    # them - or --session would resume on a checkout nothing moved.
+    carries = _vars()["code_repo_carries_session"]
+    assert "code_repo_matched | bool and code_repo_dir_said | length == 0" in carries, carries
     merge = next(t for t in git if t["ansible.builtin.command"]["argv"][4] == "merge")
     assert "--ff-only" in merge["ansible.builtin.command"]["argv"]
 
@@ -2471,6 +2552,21 @@ def test_no_window_run_reads_or_writes_the_developer_s_claude_code(tmp_path):
     )
     source = inspect.getsource(_start)
     assert '"HOME": str(tmp_path)' in source and '"CLAUDE_CONFIG_DIR": str(config)' in source
+
+
+def test_no_run_carries_the_developer_s_repository(tmp_path):
+    # code.yml finds no source itself - no working directory, no environment - so a run given none carries nothing,
+    # and every run that syncs names a repository of its own world.
+    assert "vm_repo_from" not in _window_extra(tmp_path)
+    assert not [name for name, case in WINDOWS.items() if "vm_repo_from" in case]
+    assert "vm_repo_from=str(world[" in inspect.getsource(_read_runs)
+    assert "vm_repo_from=str(demo)" in inspect.getsource(_session_synced)
+    code = CODE.read_text()
+    assert "code_repo_from: \"{{ vm_repo_from | default('', true) | string }}\"" in code
+    assert "'PWD'" not in code and "'OLDPWD'" not in code
+    # The provision scenario's one sync, from a repository in its ephemeral directory.
+    scenario = (PROVISION / "just_code.yml").read_text()
+    assert scenario.count("'vm_repo_from':") == 1 and "'vm_repo_from': verify_ssh_dir ~ '/sync/here/demo'" in scenario
 
 
 # What the provision scenario pins into its ephemeral directory on every run of code.yml: the VS Code settings file,
@@ -3757,3 +3853,236 @@ def test_a_sync_whose_rsync_fails_says_so_and_still_opens_the_window(handoffs):
     assert "rsync could not send them all to alpha (it exited " in run["opened"]
     assert f"Not copied: {SESSION_ID[:8]}, rsync did not bring it." in run["opened"]
     assert not (world["vm"] / ".claude" / "projects" / world["folder"].name / f"{SESSION_ID}.jsonl").exists()
+
+
+# ------------------------------------------------------------------- the repository sync, in the window ---
+REPO_KEEP = [
+    "Reach the VM the way just deploy --only configure does",
+    # Which reads the match too (tasks/repo_match.yml), before --session's refusals.
+    "Read the sessions to carry to the VM",
+    "Settle the folder to open",
+    "Read the repository to carry to the VM",
+    "Look for just code's own directory on the VM",
+    "Make just code's own directory on the VM",
+    "Carry the repository to the VM",
+]
+REPO_SAID = "repo_write | Say what was carried"
+REPO_WHY = "repo_read | Say why the repository is not carried"
+
+
+def _repo_world(root: Path) -> dict:
+    """The session handoff's world, with what a sync would carry here: a branch never pushed, two ignored documents -
+    one named as an editor's autosave is, which rsync would take for a comment in its list - a vault's password beside
+    them, and a change not committed."""
+    world = _world(root)
+    demo = world["demo"]
+    (demo / ".gitignore").write_text("plans/plan-*.md\n.vault_pass\n\\#*#\n")
+    _git(demo, "add", ".gitignore")
+    _git(demo, "-c", "user.name=Dev", "-c", "user.email=dev@example.com", "commit", "--quiet", "-m", "ignore")
+    _git(demo, "branch", "never-pushed")
+    (demo / "plans").mkdir()
+    (demo / "plans" / "plan-a.md").write_text("the plan\n")
+    (demo / "#draft.md#").write_text("autosaved\n")
+    (demo / ".vault_pass").write_text("hunter2\n")
+    (demo / "README").write_text("changed here\n")
+    return world
+
+
+def _repo_window(world: dict, run: str, **extra) -> dict:
+    return _window(
+        world["root"] / run,
+        REPO_KEEP,
+        in_deploy=False,
+        vm_name="alpha",
+        code_reach="192.0.2.51",
+        ansible_connection="local",
+        vm_projects_dir=str(world["vm"] / "projects"),
+        claude_vm_addressed=ADDRESSED,
+        vm_project="demo",
+        **extra,
+    )
+
+
+def _vm_state(world: dict) -> tuple:
+    """Everything a run could change in the VM's checkout: its refs, HEAD, status and files."""
+    checkout = world["checkout"]
+    files = sorted(str(path.relative_to(checkout)) for path in checkout.rglob("*") if ".git" not in path.parts)
+    return (
+        _git(checkout, "for-each-ref", "--format=%(refname) %(objectname)"),
+        _head(checkout),
+        _git(checkout, "status", "--porcelain", "--ignored"),
+        files,
+    )
+
+
+def _read_runs(root: Path) -> dict:
+    """The runs that read and do not sync, against one world, and two that sync, against one of their own."""
+    world = _repo_world(root)
+    other = world["here"] / "src" / "other"
+    before = _vm_state(world)
+    runs = {
+        "elsewhere": _repo_window(world, "elsewhere", vm_repo_from=str(other), vm_repo_elsewhere=True),
+        "this checkout": _repo_window(world, "this", vm_repo_from=str(other), vm_repo_elsewhere=False),
+        "off": _repo_window(world, "off", vm_repo_from=str(world["demo"]), local={"repo_sync": False}),
+        "no source": _repo_window(world, "none"),
+        "no size": _repo_window(world, "no-size", vm_repo_from=str(world["demo"]), repo_sync_max_size="lots"),
+    }
+    after = _vm_state(world)
+    synced = _repo_world(root / "synced")
+    first = _repo_window(synced, "first", vm_repo_from=str(synced["demo"]), vm_repo_elsewhere=True)
+    first |= {
+        "commit": _git(synced["demo"], "rev-parse", "HEAD"),
+        "there": _head(synced["checkout"]),
+        "branches": _git(synced["checkout"], "branch", "--format=%(refname:short)").splitlines(),
+        "status": _git(synced["checkout"], "status", "--porcelain"),
+    }
+    second = _repo_window(synced, "second", vm_repo_from=str(synced["demo"]), vm_repo_elsewhere=True)
+    # A commit made on the VM, on the branch it is on, and more work here: the VM's is left, and said.
+    _commit(synced["checkout"], "vm-work")
+    _commit(synced["demo"], "more-here")
+    third = _repo_window(synced, "third", vm_repo_from=str(synced["demo"]), vm_repo_elsewhere=True)
+    return {"world": world, "before": before, "after": after, "synced": synced, **runs} | {
+        "here": first,
+        "again": second,
+        "vm work": third,
+    }
+
+
+@pytest.fixture(scope="module")
+def repo_reads(tmp_path_factory):
+    return _read_runs(tmp_path_factory.mktemp("repo-reads"))
+
+
+def test_a_run_started_in_a_checkout_of_the_project_carries_its_branches(repo_reads):
+    run, world = repo_reads["here"], repo_reads["synced"]
+    assert run["rc"] == 0 and run["reached"], run["output"]
+    said = _said(run["output"], REPO_SAID)
+    commit = run["commit"]
+    assert said.startswith(
+        f"demo on alpha has {world['demo']}'s 3 branches (2 new there) and 0 tags, 2 ignored files"
+        f" (#draft.md# and plans/plan-a.md) and 1 change not committed, its checkout on feat/x at {commit[:8]}."
+    ), said
+    assert said.endswith(" repo_sync: false turns this off."), said
+    # The vault's password is never named as carried: it is left, and said so.
+    assert ".vault_pass (this project's own secrets and records, never carried)" in said, said
+    assert run["there"] == (commit, "feat/x")
+    assert "never-pushed" in run["branches"]
+    # The documents are there, ignored there as here; the vault's password is not.
+    assert (world["checkout"] / "plans" / "plan-a.md").read_text() == "the plan\n"
+    assert (world["checkout"] / "#draft.md#").read_text() == "autosaved\n"
+    assert not (world["checkout"] / ".vault_pass").exists() and run["status"] == "M README"
+    assert (world["checkout"] / "README").read_text() == "changed here\n"
+    assert _said(run["output"], REPO_WHY) is None
+    # Its manifest, in just code's own directory there, the VM user's alone.
+    folder = world["vm"] / "projects" / ".agent-warehouse" / "repo-sync" / "demo"
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700 and (folder / "manifest.json").exists()
+
+
+def test_a_second_sync_of_an_unchanged_repository_changes_nothing(repo_reads):
+    run = repo_reads["again"]
+    assert run["rc"] == 0 and run["reached"], run["output"]
+    assert _changed(run) == 0, _what_changed(run)
+
+
+def test_a_branch_the_vm_committed_to_is_left_and_kept_for_next_steps(repo_reads):
+    run, world = repo_reads["vm work"], repo_reads["synced"]
+    assert run["rc"] == 0 and run["reached"], run["output"]
+    said = _said(run["output"], REPO_SAID)
+    assert "Left there as it is: feat/x (commits of its own)." in said, said
+    assert run["left"]["alpha"]["repository"].startswith("demo on alpha: feat/x there has commits of its own"), run
+    assert _git(world["checkout"], "log", "-1", "--format=%s") == "vm-work"
+
+
+def test_a_run_started_in_another_repository_says_its_one_line(repo_reads):
+    run = repo_reads["elsewhere"]
+    assert run["rc"] == 0 and run["reached"], run["output"]
+    assert _said(run["output"], REPO_SAID) is None
+    said = _said(run["output"], REPO_WHY)
+    other = repo_reads["world"]["here"] / "src" / "other"
+    assert said == (
+        f"{other} is a checkout of octo/other, and {repo_reads['world']['checkout']} on alpha of octo/demo, so nothing"
+        f" of {other} was carried to demo there (repo_sync)."
+    ), said
+
+
+@pytest.mark.parametrize("name", ["this checkout", "off", "no source"])
+def test_a_run_that_does_not_sync_says_nothing_of_it(repo_reads, name):
+    run = repo_reads[name]
+    assert run["rc"] == 0 and run["reached"], run["output"]
+    assert _said(run["output"], REPO_SAID) is None and _said(run["output"], REPO_WHY) is None
+    # Off, or with no source, nothing is read at all.
+    if name != "this checkout":
+        assert _skipped(run["output"], "repo_match | Read the checkout just was started in"), run["output"]
+
+
+def test_a_sync_bound_that_is_no_size_is_refused_before_anything_is_read(repo_reads):
+    run = repo_reads["no size"]
+    assert run["rc"] != 0 and not run["reached"]
+    assert "repo_sync_max_size is the most one repository sync sends, a size such as 256M" in run["output"]
+
+
+def test_a_run_that_does_not_sync_writes_nothing_on_the_vm_or_here(repo_reads):
+    # The VM's checkout as it was, and no writer of the sync's run: just code's own directory is the editor's.
+    assert repo_reads["after"] == repo_reads["before"]
+    writers = ("Make the directory for the repository sync on the VM", "Bring the VM's checkout to what was sent")
+    for name in ("elsewhere", "this checkout", "off", "no source"):
+        for task in writers:
+            assert _skipped(repo_reads[name]["output"], f"repo_write | {task}"), (name, task)
+    demo = repo_reads["world"]["demo"]
+    assert _git(demo, "status", "--porcelain") == "M README"
+
+
+def _skipped(output: str, task: str) -> bool:
+    """Whether the task ran and was skipped, and did nothing else."""
+    for part in output.split("TASK [")[1:]:
+        if part.startswith(task + "]"):
+            return "skipping:" in part and "ok:" not in part and "changed:" not in part
+    return False
+
+
+# ------------------------------------------------------------------- --session through the repository sync ---
+SESSION_SYNC_KEEP = [*SESSION_KEEP[:3], "Read the repository to carry to the VM", *SESSION_KEEP[3:6]]
+SESSION_SYNC_KEEP += ["Carry the repository to the VM", FIND, SAID]
+
+
+def _session_synced(root: Path) -> dict:
+    """--session from the session's own checkout, its last commit never pushed and a change not committed: the sync
+    carries both, and --session asks for no push."""
+    world = _world(root)
+    demo = world["demo"]
+    unpushed = _commit(demo, "unpushed")
+    (demo / "README").write_text("not committed\n")
+    run = _window(
+        world["root"] / "run",
+        SESSION_SYNC_KEEP,
+        in_deploy=False,
+        vm_name="alpha",
+        code_reach="192.0.2.51",
+        ansible_connection="local",
+        vscode_claude_sessions=False,
+        vm_projects_dir=str(world["vm"] / "projects"),
+        code_session_source_dir=str(world["here"] / ".claude"),
+        code_session_dest_dir=str(world["vm"] / ".claude"),
+        code_claude_candidates=[str(world["vm"] / ".local" / "bin" / "claude")],
+        code_here=True,
+        claude_vm_addressed=ADDRESSED,
+        vm_session=SESSION_ID,
+        vm_repo_from=str(demo),
+        vm_repo_elsewhere=True,
+    )
+    return {"world": world, "run": run, "unpushed": unpushed}
+
+
+@pytest.fixture(scope="module")
+def session_synced(tmp_path_factory):
+    return _session_synced(tmp_path_factory.mktemp("session-synced"))
+
+
+def test_a_session_the_sync_carries_needs_no_push_and_continues_with_its_changes(session_synced):
+    world, run = session_synced["world"], session_synced["run"]
+    assert run["rc"] == 0 and run["reached"], run["output"]
+    assert _head(world["checkout"]) == (session_synced["unpushed"], "feat/x")
+    assert (world["checkout"] / "README").read_text() == "not committed\n"
+    # The sync's apply moved the checkout: --session's own fetch and fast-forward never ran.
+    assert _skipped(run["output"], "session_write | Fetch the session's branch on the VM"), run["output"]
+    assert not _skipped(run["output"], "repo_write | Fail unless the VM checkout is at the session's commit")
