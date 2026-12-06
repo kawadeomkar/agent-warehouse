@@ -102,15 +102,10 @@ def main(argv: list[str]) -> int:
 
 
 def _sourced(verb: str, values: dict[str, object], run: before.RunWords, root: Path) -> before.RunWords | None:
-    """run with the folder a repository sync carries from, cli/started.py's source, loaded only where a value it reads
-    is given (--project, --session) or aw's start cannot be read; None, said, where it cannot."""
-    try:
-        os.getcwd()
-    except OSError:
-        pass
-    else:
-        if not any(values.get(option) for option in ("project", "session")):
-            return run
+    """run with what a repository sync carries from, cli/started.py's source, loaded only where a value it reads is
+    given (--project, --session); None, said, where aw's start cannot be read."""
+    if not any(values.get(option) for option in ("project", "session")):
+        return run
     from claude_vm.cli import started
 
     try:

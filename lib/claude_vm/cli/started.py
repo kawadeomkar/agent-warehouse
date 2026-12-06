@@ -8,46 +8,61 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from claude_vm.schema import printer
 
 WORDS = ("this", "none", "elsewhere", "inside")
 SOURCES = {"code": ("project", "session"), "deploy": ("project",)}
 GIT_WITHIN = 10.0
+CARRIED = ("this", "elsewhere")
 UNREAD = "error: aw was started in {folder}, which cannot be read"
+GONE = "error: aw was started in a folder that is gone, which cannot be read"
 
 
 class Unread(Exception):
-    """A start that cannot be read: its folder is gone, or cannot be entered."""
+    """A start that cannot be read: its folder is gone, or cannot be entered. Its folder, "" where none is known."""
+
+
+class Source(NamedTuple):
+    """A repository sync's source: the folder, by its real path, and its word, of CARRIED."""
+
+    folder: str
+    word: str
 
 
 def said(unread: Unread) -> str:
     """unread's sentence, its folder as a shell reads it back, or as Python writes it where a terminal would not show
-    it as it is."""
+    it as it is; GONE where no folder is known."""
     name = str(unread)
+    if not name:
+        return GONE
     return UNREAD.format(folder=printer.quoted(name) if printer.shown(name) else ascii(name))
 
 
 def here(environ: Mapping[str, str]) -> str:
-    """The process's working folder, by its physical path; Unread, naming the folder PWD says, where it is gone."""
+    """The process's working folder, by its physical path; Unread where it is gone, naming the folder PWD says, or
+    where it cannot be entered."""
     try:
-        return os.getcwd()
+        folder = os.getcwd()
     except OSError:
-        raise Unread(environ.get("PWD") or "a folder that is gone") from None
+        raise Unread(environ.get("PWD") or "") from None
+    if not os.access(folder, os.X_OK):
+        raise Unread(folder)
+    return folder
 
 
 def _top(folder: str, environ: Mapping[str, str]) -> str:
-    """The top of the work tree git finds folder in, with no GIT_ variable of environ's, "" where it finds none or does
-    not answer within GIT_WITHIN; its tree ended where it does not end."""
+    """The top of the work tree git finds folder in, with environ as tools/check started has it, "" where it finds none
+    or does not answer within GIT_WITHIN; its tree ended where it does not end."""
     import subprocess
 
     from claude_vm import proc
     from claude_vm.runs import children
 
     argv = ["git", "-C", folder, "rev-parse", "--show-toplevel"]
-    env = {name: value for name, value in environ.items() if not name.startswith("GIT_")}
     try:
-        process = children.start_read(argv, env, "/")
+        process = children.start_read(argv, environ, "/")
     except OSError:
         return ""
     with process:
@@ -97,9 +112,11 @@ def word(start: str, checkout: Path, environ: Mapping[str, str]) -> str:
 
 def source(
     verb: str, values: Mapping[str, object], start: str, checkout: Path, environ: Mapping[str, str]
-) -> str | None:
-    """The folder a run of verb with values carries from, start by its real path: only code's and deploy's, given an
-    option of SOURCES, and only from another repository than checkout's, outside its folder (word). None otherwise."""
+) -> Source | None:
+    """What a run of verb with values carries from: start by its real path and its word, only code's and deploy's,
+    given an option of SOURCES, and only from checkout's repository or one outside its folder (CARRIED). None
+    otherwise: a folder in no repository, or another repository inside checkout's folder."""
     if not any(values.get(option) for option in SOURCES.get(verb, ())):
         return None
-    return os.path.realpath(start) if word(start, checkout, environ) == "elsewhere" else None
+    found = word(start, checkout, environ)
+    return Source(os.path.realpath(os.path.join(checkout, start)), found) if found in CARRIED else None

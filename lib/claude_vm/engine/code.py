@@ -238,7 +238,7 @@ class Failed(Exception):
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
     key ("" for the editor setting's), --session's ID ("" without), --take-over, the settings --set gave, and the
-    folder a repository sync carries from (cli/started.py's source; None for none)."""
+    folder a repository sync carries from and its word (cli/started.py's source; None for none)."""
 
     name: str
     project: str = ""
@@ -246,7 +246,7 @@ class Asked:
     session: str = ""
     take_over: bool = False
     given: tuple[str, ...] = ()
-    source: str | None = None
+    source: tuple[str, str] | None = None
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:

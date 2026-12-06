@@ -63,16 +63,17 @@ from where `aw` was started (below).
 
 **Where `aw` was started: `started.py`.** Before the dispatch, `main.py` reads the folder it was started in (`here`),
 which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing.
-A folder that is gone refuses every verb in one sentence, exit 1 (`UNREAD`), and one that cannot be entered every run
-that asks its word; `started.py` is loaded only then, or where `--project` or `--session` is given, so that no other
-run asks git anything. Its word is `tools/check
-started`'s, one of four (`word`): `none` for a folder in no repository, `this` in the checkout's own repository,
+`started.py` is loaded only where `--project` or `--session` is given, so that no other run asks git anything or reads
+the folder: there a folder that is gone, or cannot be entered, refuses the run in one sentence, exit 1 (`UNREAD`, or
+`GONE` where no folder is known), and every other run, `aw help` among them, runs as it would anywhere. Its word is
+`tools/check started`'s, with the environment as it has it, `GIT_` variables and all, one of four (`word`): `none` for a folder in no repository, `this` in the checkout's own repository,
 `inside` in another under the checkout's folder (a worktree under `.claude/worktrees/`), else `elsewhere`; folders are
 compared by identity, never by name, and each folder's repository is git's (`rev-parse --show-toplevel`, a read no run
 starts). The word is asked only where it decides something: `code` given `--project` or `--session`, and `deploy` given
-`--project`, whose run is handed the folder, by its real path, as `RunWords.source` where the word is `elsewhere`, and
-no folder for every other word and verb (`source`). So a run started inside the checkout's folder runs, and that folder
-is never a source; a path that holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. The agents'
+`--project`, whose run is handed the folder, by its real path, and its word as `RunWords.source` where the word is
+`this` or `elsewhere` (`CARRIED`), as `main`'s justfile hands `vm_repo_from` and `vm_repo_elsewhere`, and nothing for
+`none`, `inside` and every other verb (`source`). So a run started in this checkout carries it, as `just code` there
+does, with `vm_repo_elsewhere` false, and a worktree under its folder is never a source; a path that holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. The agents'
 server's children run from the checkout, so no tool's run has a source. `code` and `deploy` keep it in their `Asked`,
 which nothing reads before the repository sync. `tests/unit/test_aw_started.py` holds it.
 
@@ -166,8 +167,11 @@ launcher to it for each other kind of Python. Started in another repository, out
 `PATH` is that project's virtualenv and is never taken, as `tools/env-run --started=elsewhere` takes none: where
 `PYTHON` is unset and `python3` would be taken, told or named by `tools/env-run --which`, the launcher asks once, from
 the checkout's folder, where it was started (`tools/check started`), and for `elsewhere` takes `tools/env-run
---started=elsewhere --which`'s answer, `PYTHON` or the checkout's own, never `told`'s. A start it cannot read says
-nothing there: the program refuses it. The checkout's own environment named by a relative path (a relative
+--started=elsewhere --which`'s answer, `PYTHON` or the checkout's own, never `told`'s. It asks that first, so that
+started elsewhere no `python3` on `PATH` is run at all. There, where the checkout's own is not made yet, it is made
+only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `tools/env-run --started=elsewhere --bin`
+names it, since that project's virtualenv may be the one a person meant. A start it cannot read is no `elsewhere`
+there: the program refuses it where it asks the word, and `aw install` before its run. The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
 finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
@@ -209,7 +213,8 @@ other: in a checkout (`fleet/paths.py`'s `kind`: a `justfile` and a `.git` at th
 `runs.run` under the fleet's lock, exclusively, so it is refused, naming the run that holds it, while any run that
 changes something lives, and its job has a record and a text log (16.8). The run's one step is a child of
 `runs/children.py`, which marks it with the job's ID: the launcher by its path, under `/bin/sh`, with `--install-env`,
-and `--lock` where it was given, in the folder `aw` was started in, so that the launcher's question of where it was
+and `--lock` where it was given, in the folder `aw` was started in, which is refused before the run where it is gone or
+cannot be entered (`UNREAD`), so that the launcher's question of where it was
 started is the person's (`install_env` goes to the checkout's top itself); each line the child says is an event of the
 run and is said on the stream the child said it on (but in a detached run, whose output is its log), and the run ends as
 the child does, `succeeded` or `failed` with exit status 2. The child's process group is its own, which neither a

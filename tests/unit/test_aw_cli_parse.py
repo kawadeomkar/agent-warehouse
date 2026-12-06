@@ -1135,9 +1135,9 @@ def test_the_python_the_launcher_runs_is_the_one_env_run_names(home, tmp_path, m
 @pytest.mark.parametrize("how", ["told, from its project", "asked, from its project", "told, from no repository"])
 def test_started_in_another_repository_the_launcher_never_takes_its_virtualenv_on_path(home, tmp_path, how) -> None:
     # PYTHON unset and python3 on PATH another project's virtualenv: told by the launcher with no Python started, or
-    # named by tools/env-run --which through a wrapper it cannot tell. Started in that project, the checkout's own
-    # runs, as tools/check started and tools/env-run --started=elsewhere say; from a folder in no repository, that
-    # virtualenv, as before.
+    # named by tools/env-run --which through a wrapper it cannot tell, which records each run. Started in that project,
+    # the checkout's own runs, as tools/check started and tools/env-run --started=elsewhere say, and that python3 is
+    # never run; from a folder in no repository, that virtualenv, as before.
     checkout = _checkout(tmp_path, "mine")
     (checkout / "tools" / "aw").write_text(SAYS_PYTHON)
     project = tmp_path / "project"
@@ -1148,7 +1148,7 @@ def test_started_in_another_repository_the_launcher_never_takes_its_virtualenv_o
     if how.startswith("asked"):
         bin_dir = tmp_path / "wrapper"
         bin_dir.mkdir()
-        (bin_dir / "python3").write_text(f'#!/bin/sh\nexec "{theirs}" "$@"\n')
+        (bin_dir / "python3").write_text(f'#!/bin/sh\necho ran >> "{tmp_path}/ran"\nexec "{theirs}" "$@"\n')
         (bin_dir / "python3").chmod(0o755)
     env = {"PYTHON": "", **NO_GIT_CONFIG}
     data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
@@ -1157,6 +1157,28 @@ def test_started_in_another_repository_the_launcher_never_takes_its_virtualenv_o
     result = run_launcher("status", home=home, launcher=checkout / "aw", cwd=start, env=env, first_on_path=(bin_dir,))
     assert (result.returncode, result.stderr) == (0, ""), result.stderr
     assert Path(result.stdout.strip()).parent == (own if how.endswith("its project") else theirs).parent
+    assert not (tmp_path / "ran").exists()
+
+
+def test_started_in_another_repository_with_no_environment_the_launcher_makes_none_unasked(home, tmp_path) -> None:
+    # As tools/env-run --started=elsewhere --bin refuses: python3 on PATH, that project's virtualenv, may be the one a
+    # person meant, so PYTHON is named, and the checkout's own is made only by aw install.
+    checkout = _checkout(tmp_path, "mine")
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, "init", "--quiet")
+    theirs = _made_by_uv(project / ".venv")
+    _uv(tmp_path)
+    env = {"PYTHON": "", "UV": str(tmp_path / "uv-bin" / "uv"), **NO_GIT_CONFIG}
+    result = run_launcher(
+        "status", home=home, launcher=checkout / "aw", cwd=project, env=env, first_on_path=(theirs.parent,)
+    )
+    assert (result.returncode, result.stdout, _uv_runs(tmp_path)) == (1, "", [])
+    assert result.stderr == (
+        "error: this checkout has no Python environment yet, and aw was started in another repository, so python3 on"
+        " PATH, which may be that project's virtualenv, is not taken: set PYTHON to a virtualenv of this project's, or"
+        f" run {shlex.quote(str(checkout / 'aw'))} install, which makes this checkout's own\n"
+    )
 
 
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])
