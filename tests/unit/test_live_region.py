@@ -562,6 +562,19 @@ def test_while_it_draws_the_terminal_keeps_its_output_at_an_interrupt_and_its_se
         os.close(master)
 
 
+# The state bit a BSD kernel sets in the local flags whenever canonical mode comes back on (its ttioctl: PENDIN, input
+# to be retyped at the next read), whatever the settings made said: no setting of anyone's, so never compared as one.
+# Linux leaves it to the settings made.
+KERNELS_OWN = termios.PENDIN if sys.platform == "darwin" else 0
+
+
+def _as_made(fd: int) -> list:
+    """fd's settings as tcgetattr reads them, the kernel's own state bit (KERNELS_OWN) left out."""
+    settings = termios.tcgetattr(fd)
+    settings[3] &= ~KERNELS_OWN
+    return settings
+
+
 def _at_a_terminal_of_its_own(monkeypatch):
     """A pseudo-terminal of the test's own as the region's standard input: (master, slave, its file)."""
     master, slave = os.openpty()
@@ -667,7 +680,7 @@ def test_in_the_background_the_region_neither_changes_the_terminals_settings_nor
         made(slave, termios.TCSANOW, found)
         group["of"] = os.getpgrp()
         later.finish()
-        assert changes == [] and termios.tcgetattr(slave) == found
+        assert changes == [] and _as_made(slave) == found
     finally:
         terminal.close()
         os.close(master)
@@ -717,7 +730,7 @@ def test_a_signal_that_lands_while_the_settings_go_back_is_delivered_once_they_a
         else:
             with pytest.raises(KeyboardInterrupt if signum == signal.SIGINT else SystemExit):
                 region.finish()
-        assert landed and termios.tcgetattr(slave) == found
+        assert landed and _as_made(slave) == found
     finally:
         signal.signal(signum, previous)
         terminal.close()
@@ -770,11 +783,11 @@ def test_a_ctrl_z_or_a_ctrl_backslash_while_the_region_draws_puts_the_terminal_b
         assert taken == [(signum, found, False, 0)], taken
         assert stream.getvalue().endswith("\r\x1b[J"), stream.getvalue()
         if signum == signal.SIGTSTP:
-            assert termios.tcgetattr(slave) == quiet
+            assert _as_made(slave) == quiet
             region.redraw()
             assert region._drawn == 1
         region.finish()
-        assert termios.tcgetattr(slave) == found
+        assert _as_made(slave) == found
     finally:
         for number, handler in defaults.items():
             signal.signal(number, handler)
