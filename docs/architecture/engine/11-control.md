@@ -54,9 +54,13 @@ one connection that one worker thread owns, which the loop awaits, so every call
 never stalls the loop. Before any transaction the connection enforces foreign keys, trusts no schema, keeps a rollback
 journal (not WAL: with one connection WAL buys nothing and adds two files that must travel with the database) and syncs
 at `EXTRA`. The file carries the service's `application_id` and its schema's version in `user_version`: a file of
-another program's, or one newer than the code, is refused before anything writes it. Migrations run in order, each in a
+another program's, or one newer than the code, is refused from its first 100 bytes, read before SQLite opens it, so
+that neither the file nor a journal or WAL beside it is written, by SQLite's own recovery either; a damaged file is
+refused too. Migrations run in order, each in a
 transaction of its own, after a backup of the file as the last release left it. Every table is `STRICT`, which needs
 SQLite 3.37.0, so the interpreter's own SQLite is read at open and an older one refused; a JSON document is `TEXT`,
 never queried into. Every write is a function run in one `BEGIN IMMEDIATE`, all of it or none, and a read refuses
 writes. A backup is the connection's own copy into a scratch file, synced, checked by `quick_check` and only then
-renamed over the last, its folder synced after (`tests/unit/test_control_store.py`).
+renamed over the last, its folder synced after; a scratch copy a killed backup left is removed by the next. An open
+that is cancelled closes what it opened on the store's thread, the loop never waiting for it
+(`tests/unit/test_control_store.py`).

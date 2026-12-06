@@ -4,10 +4,13 @@ One SQLite file in the service's state directory, on one connection that one wor
 journal and synchronous=EXTRA: with one connection WAL would buy nothing and add two files that must travel with the
 database. Every table is STRICT, which needs SQLite 3.37.0, so a library below that is refused at open. The file
 carries the service's application_id and its schema's version in user_version: a file of another program's, or one
-newer than the code, is refused and left as it was, so that an older release never writes over what a newer one made.
-Each migration runs in a transaction of its own, after a backup of the file as it was. Every write is one transaction
-of BEGIN IMMEDIATE, all of it or none; a backup is the connection's own copy, synced, checked by quick_check and only
-then renamed over the last one, its folder synced after.
+newer than the code, is refused from its first 100 bytes, before SQLite opens it, so that neither it nor a journal or
+WAL beside it is written, not even by SQLite's own recovery, and an older release never writes over what a newer one
+made. Each migration runs in a transaction of its own, after a backup of the file as it was. Every write is one
+transaction of BEGIN IMMEDIATE, all of it or none; a backup is the connection's own copy, synced, checked by
+quick_check and only then renamed over the last one, its folder synced after. Two details no test here can see, with
+one connection: that a write's transaction is IMMEDIATE rather than deferred, and that the check opens its copy
+read-only; both are what the design says (N-13), kept for a second connection, which the design forbids.
 """
 
 from __future__ import annotations
@@ -187,8 +190,8 @@ def test_a_migration_that_fails_leaves_the_version_before(tmp_path) -> None:
 
 
 def test_a_newer_file_is_refused_and_left_unchanged(tmp_path) -> None:
-    state = _state(tmp_path)
     """An older release never writes over a store a newer one migrated: it refuses it before any write."""
+    state = _state(tmp_path)
     path = state / "store.sqlite"
     asyncio.run(_opened(path, (*store.MIGRATIONS, LATER)))
     before = _folder(path)
@@ -222,18 +225,77 @@ def _no_sqlite(path: Path) -> None:
     path.write_bytes(b"not a database, " * 256)
 
 
+def _left(path: Path, application: int, version: int, mode: str) -> None:
+    """A file whose writer died: with a hot rollback journal beside it (its transaction's pages spilled into the file)
+    or a WAL with frames never checkpointed, copied as they stood while that writer's connection was still open."""
+    source = path.parent.parent / "source"
+    source.mkdir()
+    made = sqlite3.connect(source / path.name, autocommit=True)
+    made.execute(f"PRAGMA journal_mode = {mode}")
+    made.execute("PRAGMA wal_autocheckpoint = 0")
+    made.execute(f"PRAGMA application_id = {application}")
+    made.execute(f"PRAGMA user_version = {version}")
+    made.execute("CREATE TABLE theirs (a TEXT)")
+    if mode == "DELETE":
+        made.execute("BEGIN")
+        made.execute("INSERT INTO theirs VALUES (?)", ("x" * (8 << 20),))
+    else:
+        made.execute("INSERT INTO theirs VALUES ('committed')")
+    for child in source.iterdir():
+        (path.parent / child.name).write_bytes(child.read_bytes())
+    if made.in_transaction:
+        made.execute("ROLLBACK")
+    made.close()
+    left = {child.name for child in path.parent.iterdir()}
+    assert ({f"{path.name}-journal"} if mode == "DELETE" else {f"{path.name}-wal", f"{path.name}-shm"}) <= left
+    assert (path.parent / f"{path.name}-{'journal' if mode == 'DELETE' else 'wal'}").stat().st_size > 0
+
+
+def _id_with_journal(path: Path) -> None:
+    _left(path, 1234, 0, "DELETE")
+
+
+def _id_with_wal(path: Path) -> None:
+    _left(path, 1234, 0, "WAL")
+
+
+def _newer_with_journal(path: Path) -> None:
+    _left(path, store.APPLICATION_ID, 2, "DELETE")
+
+
+def _newer_with_wal(path: Path) -> None:
+    _left(path, store.APPLICATION_ID, 2, "WAL")
+
+
+def _zeros_with_journal(path: Path) -> None:
+    path.write_bytes(bytes(4096))
+    Path(f"{path}-journal").write_bytes(store.JOURNAL_MAGIC + bytes(8) + (5).to_bytes(4) + bytes(492))
+
+
+def _short(path: Path) -> None:
+    path.write_bytes(b"SQLite format 3\x00")
+
+
 @pytest.mark.parametrize(
     ("make", "said"),
     [
         (_foreign_id, "its application_id is 1234"),
         (_foreign_schema, "its application_id is 0"),
-        (_foreign_wal, "its application_id is 1234"),
+        (_foreign_wal, "keeps a write-ahead log"),
         (_no_sqlite, "is not an SQLite file"),
+        (_short, "is not an SQLite file"),
+        (_zeros_with_journal, "is not an SQLite file"),
+        (_id_with_journal, "its application_id is 1234"),
+        (_id_with_wal, "keeps a write-ahead log"),
+        (_newer_with_journal, "at version 2, newer than this release's 1"),
+        (_newer_with_wal, "keeps a write-ahead log"),
     ],
 )
 def test_a_file_of_another_program_s_is_refused_and_left_unchanged(tmp_path, make, said) -> None:
     """The application_id tells the service's file from any other SQLite file: an empty file is taken as new, and any
-    other is refused before a pragma that could write it (a WAL file's journal mode among them)."""
+    other is refused from its header, read before SQLite opens it. Opened read-write, SQLite would first recover a file
+    whose writer died, rolling a hot journal back into it or checkpointing a WAL's frames, and only then could a pragma
+    refuse it; so the file, its journal, its WAL and its shared memory are each left byte for byte (review 333, H1)."""
     state = _state(tmp_path)
     path = state / "store.sqlite"
     make(path)
@@ -371,10 +433,7 @@ def test_a_backup_is_synced_and_its_folder_after_the_rename(tmp_path, monkeypatc
     assert synced == [(False, "scratch"), (True, "renamed")]
 
 
-def test_a_copy_that_fails_its_check_leaves_the_last_backup(tmp_path, monkeypatch) -> None:
-    state = _state(tmp_path)
-    path = state / "store.sqlite"
-    target = state / "copy.sqlite"
+def _unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
     copy = store._copy
 
     def broken(connection: sqlite3.Connection, scratch: str) -> None:
@@ -383,14 +442,161 @@ def test_a_copy_that_fails_its_check_leaves_the_last_backup(tmp_path, monkeypatc
             stream.seek(4096)
             stream.write(b"\xff" * 4096)
 
+    monkeypatch.setattr(store, "_copy", broken)
+
+
+class _Reported(sqlite3.Connection):
+    def execute(self, sql: str, *arguments: object) -> sqlite3.Cursor:
+        if sql == "PRAGMA quick_check":
+            return self.cursor().execute("SELECT 'row 1 missing from index i'")
+        return super().execute(sql, *arguments)
+
+
+def _reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    connect = sqlite3.connect
+
+    def checked(*arguments: object, **options: object) -> sqlite3.Connection:
+        if options.get("uri"):
+            options["factory"] = _Reported
+        return connect(*arguments, **options)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(sqlite3, "connect", checked)
+
+
+@pytest.mark.parametrize(("damage", "said"), [(_unreadable, "SQLITE_CORRUPT"), (_reported, "row 1 missing")])
+def test_a_copy_that_fails_its_check_leaves_the_last_backup(tmp_path, monkeypatch, damage, said) -> None:
+    """quick_check says damage two ways: an error where it cannot read a page, and a row for each fault it finds where
+    it can (review 333, M3); either keeps the last backup."""
+    state = _state(tmp_path)
+    path = state / "store.sqlite"
+    target = state / "copy.sqlite"
+
     async def run() -> None:
         async with await store.Store.open(path) as opened:
             await opened.backup(target)
             last = target.read_bytes()
-            monkeypatch.setattr(store, "_copy", broken)
-            with pytest.raises(store.Unusable, match="failed its check"):
+            damage(monkeypatch)
+            with pytest.raises(store.Unusable, match=f"failed its check: {said}"):
                 await opened.backup(target)
             assert target.read_bytes() == last
 
     asyncio.run(run())
     assert sorted(child.name for child in state.iterdir()) == ["copy.sqlite", "store.sqlite"]
+
+
+def test_a_backup_before_a_migration_that_fails_stops_the_migration(tmp_path, monkeypatch) -> None:
+    """No migration runs without its backup (review 333, L1)."""
+    state = _state(tmp_path)
+    path = state / "store.sqlite"
+    asyncio.run(_opened(path))
+    _unreadable(monkeypatch)
+    with pytest.raises(store.Unusable, match="failed its check"):
+        asyncio.run(_opened(path, (*store.MIGRATIONS, LATER)))
+    assert _header(path) == (store.APPLICATION_ID, 1, "ok")
+    assert [child.name for child in state.iterdir()] == ["store.sqlite"]
+
+
+def test_a_backup_removes_the_scratch_copy_a_killed_backup_left(tmp_path) -> None:
+    """A process killed between the copy and its rename leaves a full-size scratch file; the next backup to that
+    target removes it, and nothing of another target's (review 333, L2)."""
+    state = _state(tmp_path)
+    (state / ".copy.sqlite.k1lled.tmp").write_bytes(b"x" * 4096)
+    (state / ".other.sqlite.k1lled.tmp").write_bytes(b"x")
+
+    async def run() -> None:
+        async with await store.Store.open(state / "store.sqlite") as opened:
+            await opened.backup(state / "copy.sqlite")
+
+    asyncio.run(run())
+    left = sorted(child.name for child in state.iterdir())
+    assert left == [".other.sqlite.k1lled.tmp", "copy.sqlite", "store.sqlite"]
+
+
+def test_a_damaged_store_is_unusable(tmp_path) -> None:
+    """A store whose schema SQLite cannot read is refused as the one kind of refusal the service's entry catches
+    (review 333, L3)."""
+    state = _state(tmp_path)
+    path = state / "store.sqlite"
+    asyncio.run(_opened(path))
+    made = sqlite3.connect(path, autocommit=True)
+    made.execute("PRAGMA writable_schema = ON")
+    made.execute("UPDATE sqlite_schema SET sql = 'CREATE TABLE settings (' WHERE name = 'settings'")
+    made.close()
+    with pytest.raises(store.Unusable, match="is damaged: SQLITE_CORRUPT"):
+        asyncio.run(_opened(path))
+
+
+def test_a_store_whose_first_migration_was_killed_opens_from_its_journal(tmp_path, monkeypatch) -> None:
+    """The file and its journal are taken as they stood in the middle of a new store's first migration, past SQLite's
+    cache: the file's first page has not reached it, so it holds no header, and its journal says it was empty before;
+    so it is taken as new, as an empty file is, and SQLite rolls the journal back before the migration runs again."""
+    state = _state(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    connect = sqlite3.connect
+
+    def snap() -> int:
+        for child in work.iterdir():
+            (state / child.name).write_bytes(child.read_bytes())
+        return 0
+
+    def snapped(*arguments: object, **options: object) -> sqlite3.Connection:
+        made = connect(*arguments, **options)  # type: ignore[arg-type]
+        made.create_function("snap", 0, snap)
+        return made
+
+    monkeypatch.setattr(sqlite3, "connect", snapped)
+    killed = (
+        "INSERT INTO settings VALUES ('big', replace(hex(zeroblob(4194304)), '0', 'x'), 0);"
+        " SELECT snap(); SELECT * FROM nowhere;"
+    )
+    with pytest.raises(sqlite3.OperationalError, match="no such table: nowhere"):
+        asyncio.run(_opened(work / "store.sqlite", (store.SCHEMA_1 + killed,)))
+    monkeypatch.undo()
+    assert not (state / "store.sqlite").read_bytes().startswith(store.MAGIC)
+    assert (state / "store.sqlite-journal").stat().st_size > 0
+
+    async def after() -> str | None:
+        async with await store.Store.open(state / "store.sqlite") as opened:
+            return await opened.read(lambda c: _setting(c, "big"))
+
+    assert asyncio.run(after()) is None
+    assert _header(state / "store.sqlite") == (store.APPLICATION_ID, 1, "ok")
+    assert sorted(child.name for child in state.iterdir()) == ["store.sqlite"]
+
+
+def test_a_cancelled_open_neither_holds_the_loop_nor_leaves_its_connection_open(tmp_path, monkeypatch) -> None:
+    """A service stopped, or a wait_for given up, in the middle of an open (a long migration): the task ends at once,
+    and the connection the open then makes is closed on the store's thread (review 333, M2)."""
+    state = _state(tmp_path)
+    gate, closed, finished = threading.Event(), threading.Event(), threading.Event()
+    connect = sqlite3.connect
+
+    class Recorded(sqlite3.Connection):
+        def close(self) -> None:
+            closed.set()
+            super().close()
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **o: connect(*a, factory=Recorded, **o))
+    real = store._open
+
+    def held(*arguments: object) -> sqlite3.Connection:
+        gate.wait(5)
+        made = real(*arguments)  # type: ignore[arg-type]
+        finished.set()
+        return made
+
+    monkeypatch.setattr(store, "_open", held)
+
+    async def run() -> bool:
+        task = asyncio.create_task(store.Store.open(state / "store.sqlite"))
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return finished.is_set()
+
+    assert asyncio.run(run()) is False
+    gate.set()
+    assert closed.wait(5)
+    assert finished.is_set()

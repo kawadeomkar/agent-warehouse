@@ -9,7 +9,7 @@ import os
 import sqlite3
 import tempfile
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Final
 
@@ -18,6 +18,9 @@ from claude_vm.control import names
 PATH: Final = Path(names.SERVICE_STATE) / "store.sqlite"
 APPLICATION_ID: Final = int.from_bytes(b"awsv", "big")
 MINIMUM: Final = (3, 37, 0)
+MAGIC: Final = b"SQLite format 3\x00"
+JOURNAL_MAGIC: Final = bytes.fromhex("d9d505f920a163d7")
+DAMAGED: Final = frozenset({"SQLITE_NOTADB", "SQLITE_CORRUPT"})
 CONNECTION_PRAGMAS: Final = (("foreign_keys", "ON", 1), ("trusted_schema", "OFF", 0), ("synchronous", "EXTRA", 3))
 JOURNAL: Final = ("journal_mode", "DELETE", "delete")
 
@@ -99,7 +102,9 @@ MIGRATIONS: Final = (SCHEMA_1,)
 
 
 class Unusable(Exception):
-    """A file, a library or a copy this code may not use as the service's store; the file is left as it was."""
+    """A library, a file or a copy this code may not use as the service's store. A file of another program's or one
+    newer than the code is refused from its header, before SQLite opens it, so it and its journal are left as they were.
+    """
 
 
 def check_version(version: tuple[int, int, int]) -> None:
@@ -122,13 +127,18 @@ class Store:
     @classmethod
     async def open(cls, path: Path | str = PATH, migrations: Sequence[str] = MIGRATIONS) -> Store:
         """The store at path, migrated to the last of migrations, made 0600 where it does not exist; Unusable when
-        the library is too old or the file is no store of this service's, or newer than migrations."""
+        the library is too old, or the file is damaged, no store of this service's, or newer than migrations. Where
+        the open is cancelled, what it opened is closed on the store's thread, the loop never waiting for it."""
+        import asyncio
+
         where = Path(path)
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="store")
+        opening = executor.submit(_open, where, tuple(migrations))
         try:
-            connection = await _on(executor, _open, where, tuple(migrations))
+            connection = await asyncio.wrap_future(opening)
         except BaseException:
-            executor.shutdown()
+            executor.submit(_discard, opening)
+            executor.shutdown(wait=False)
             raise
         return cls(where, executor, connection)
 
@@ -141,15 +151,16 @@ class Store:
         return await _on(self._executor, _read, self._connection, work)
 
     async def backup(self, target: Path | str) -> None:
-        """target replaced by a copy of the store that passed quick_check, synced with its folder; Unusable, and
-        target as it was, where the copy fails its check."""
+        """target replaced by a copy of the store that passed quick_check, synced with its folder, after removing
+        any scratch copy beside it that a killed backup left; Unusable, and target as it was, where the copy fails
+        its check."""
         await _on(self._executor, _backup, self._connection, Path(target))
 
     async def close(self) -> None:
         try:
             await _on(self._executor, self._connection.close)
         finally:
-            self._executor.shutdown()
+            self._executor.shutdown(wait=False)
 
     async def __aenter__(self) -> Store:
         return self
@@ -161,12 +172,17 @@ class Store:
 async def _on[T](executor: ThreadPoolExecutor, function: Callable[..., T], *arguments: object) -> T:
     import asyncio
 
-    return await asyncio.get_running_loop().run_in_executor(executor, functools.partial(function, *arguments))
+    return await asyncio.wrap_future(executor.submit(function, *arguments))
+
+
+def _discard(opening: Future[sqlite3.Connection]) -> None:
+    if not opening.cancelled() and opening.exception() is None:
+        opening.result().close()
 
 
 def _open(path: Path, migrations: tuple[str, ...]) -> sqlite3.Connection:
     check_version(sqlite3.sqlite_version_info)
-    os.close(os.open(path, os.O_RDONLY | os.O_CREAT, 0o600))
+    _header(path, len(migrations))
     connection = sqlite3.connect(path, autocommit=True)
     try:
         try:
@@ -174,8 +190,8 @@ def _open(path: Path, migrations: tuple[str, ...]) -> sqlite3.Connection:
                 _pragma(connection, *pragma)
             version = _owned(connection, path, len(migrations))
         except sqlite3.DatabaseError as error:
-            if error.sqlite_errorname == "SQLITE_NOTADB":
-                raise Unusable(f"{path} is not an SQLite file") from error
+            if error.sqlite_errorname in DAMAGED:
+                raise Unusable(f"{path} is damaged: {error.sqlite_errorname}") from error
             raise
         _pragma(connection, *JOURNAL)
         _migrate(connection, path, migrations, version)
@@ -191,15 +207,46 @@ def _pragma(connection: sqlite3.Connection, name: str, value: str, taken: object
         raise Unusable(f"SQLite did not take PRAGMA {name} = {value}")
 
 
+def _header(path: Path, known: int) -> None:
+    handle = os.open(path, os.O_RDONLY | os.O_CREAT, 0o600)
+    try:
+        head = os.read(handle, 100)
+    finally:
+        os.close(handle)
+    if not head or (not head.startswith(MAGIC) and _was_empty(path)):
+        return
+    if len(head) < 100 or not head.startswith(MAGIC):
+        raise Unusable(f"{path} is not an SQLite file")
+    if 2 in head[18:20]:
+        raise Unusable(f"{path} is not the service's store: it keeps a write-ahead log")
+    _refused(path, int.from_bytes(head[68:72]), int.from_bytes(head[60:64]), int.from_bytes(head[40:44]), known)
+
+
+def _was_empty(path: Path) -> bool:
+    try:
+        handle = os.open(f"{path}-journal", os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    try:
+        head = os.read(handle, 20)
+    finally:
+        os.close(handle)
+    return head.startswith(JOURNAL_MAGIC) and head[16:20] == bytes(4)
+
+
 def _owned(connection: sqlite3.Connection, path: Path, known: int) -> int:
     application = connection.execute("PRAGMA application_id").fetchone()[0]
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     objects = connection.execute("SELECT count(*) FROM sqlite_schema").fetchone()[0]
-    if application != APPLICATION_ID and (application, version, objects) != (0, 0, 0):
+    _refused(path, application, version, objects, known)
+    return version
+
+
+def _refused(path: Path, application: int, version: int, schema: int, known: int) -> None:
+    if application != APPLICATION_ID and (application, version, schema) != (0, 0, 0):
         raise Unusable(f"{path} is not the service's store: its application_id is {application}")
     if version > known:
         raise Unusable(f"{path} is at version {version}, newer than this release's {known}")
-    return version
 
 
 def _migrate(connection: sqlite3.Connection, path: Path, migrations: tuple[str, ...], version: int) -> None:
@@ -240,6 +287,8 @@ def _read[T](connection: sqlite3.Connection, work: Callable[[sqlite3.Connection]
 
 
 def _backup(connection: sqlite3.Connection, target: Path) -> None:
+    for stale in target.parent.glob(f".{target.name}.*.tmp"):
+        stale.unlink(missing_ok=True)
     handle, scratch = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     os.close(handle)
     try:
