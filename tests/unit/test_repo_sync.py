@@ -402,7 +402,7 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         "sub/.logs/x.txt", ".cache/status/x.json", ".cache/live/s", ".cache/run.lock", ".cache/mcp/jobs/1/out",
         ".cache/init/c.pem", ".cache/golden/k", "hosts.json", "sub/hosts.ini", ".env", "sub/.env.local", "run.log",
         "docs/plan-x.md", "src/local_settings.py", "locale.yml", "inventory/group_vars/all/defaults.yml",
-        ".cache/other/file",
+        ".cache/other/file", ".aw/fleet/x", "sub/.aw/y",
     ]  # fmt: skip
     top = _repository(tmp_path / "names")
     for name in names:
@@ -428,7 +428,7 @@ def test_the_guard_s_patterns_each_have_a_counterpart_on_the_never_list():
     text = (REPO / "tests" / "check_no_local_files.sh").read_text()
     patterns = text.split("patterns=(", 1)[1].split("\n)", 1)[0]
     rules = [line.strip() for line in patterns.splitlines() if line.strip().startswith("'")]
-    assert len(rules) == 21, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+    assert len(rules) == 22, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
 
 
 # ------------------------------------------------------------------------------------------ the module ---

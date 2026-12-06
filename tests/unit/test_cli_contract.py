@@ -25,7 +25,7 @@ AGAIN = (
     "(--measure, where the tests run, for a case's status or sentence)"
 )
 # The lines of the justfile that print error:, each a rule's: one more fails here, naming it.
-ERROR_LINES = 52
+ERROR_LINES = 55
 
 
 @functools.cache
@@ -61,8 +61,8 @@ def test_the_recipes_are_the_justfile_s() -> None:
     assert said == [], "\n".join([*said, AGAIN])
 
 
-def test_thirteen_recipes_and_sixty_parameters() -> None:
-    # 69 [arg( attributes, less the nine of the developer's recipes, which stay the task runner's own.
+def test_thirteen_recipes_and_sixty_one_parameters() -> None:
+    # 70 [arg( attributes, less the nine of the developer's recipes, which stay the task runner's own.
     held = _held()["recipes"]
     assert [recipe["name"] for recipe in held] == [
         "help",
@@ -79,12 +79,12 @@ def test_thirteen_recipes_and_sixty_parameters() -> None:
         "logs",
         "mcp",
     ]
-    assert sum(len(recipe["options"]) for recipe in held) == 60
+    assert sum(len(recipe["options"]) for recipe in held) == 61
     names = {recipe["name"] for recipe in held}
     developer = {name: recipe for name, recipe in public_recipes().items() if name not in names}
     assert set(developer) == {"lint", "test", "docs", "vagrant", "clean"}
     assert sum(len(recipe["parameters"]) for recipe in developer.values()) == 9
-    assert len(re.findall(r"^\[arg\(", contract.JUSTFILE.read_text(), re.M)) == 69
+    assert len(re.findall(r"^\[arg\(", contract.JUSTFILE.read_text(), re.M)) == 70
 
 
 def test_a_help_string_changed_in_the_justfile_is_named_by_its_recipe_and_option(tmp_path) -> None:
@@ -154,7 +154,7 @@ def test_codes_are_one_each_and_every_rule_has_a_case() -> None:
     for code in cases:
         assert contract._rule_of(code) in codes or code.startswith("exit."), code
     # deploy.1 is the refusal of a stage word with no terminal to ask, as the card that made the contract has it.
-    assert next(rule for rule in _held()["rules"] if rule["code"] == "deploy.1")["line"] == 570
+    assert next(rule for rule in _held()["rules"] if rule["code"] == "deploy.1")["line"] == 593
 
 
 # ---------------------------------------------------------------------------------------------------- the cases ----

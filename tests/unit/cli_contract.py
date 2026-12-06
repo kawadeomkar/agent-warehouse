@@ -90,6 +90,9 @@ RULES = [
     ("deploy.11", "deploy", "justfile", "--cores, --memory and --disk size a VM the run creates"),
     ("deploy.12", "deploy", "justfile", "--repos gives a VM its list as it is provisioned"),
     ("deploy.13", "deploy", "justfile", "a VM name belongs to one host"),
+    ("deploy.14", "deploy", "justfile", "whose path holds {{, {% or {#, which Ansible would run as a template"),
+    ("deploy.15", "deploy", "justfile", "only a whole just deploy opens, not beside --only, --check or --tags"),
+    ("deploy.16", "deploy", "justfile", "and a deploy for several VMs opens none"),
     ("code.1", "code", "justfile", "error: code opens one VM:"),
     ("code.2", "code", "justfile", "error: code opens one VM at a time"),
     ("settings.1", "settings", "justfile", "takes one role or variable, and --value its value"),
@@ -178,6 +181,16 @@ CASES = [
     case("deploy.11-1", "deploy", "--only=configure", "--cores=8"),
     case("deploy.12-1", "deploy", "--only=configure", "--repos=my-app"),
     case("deploy.13-1", "deploy", "newvm", setup="hosts", given="a second host, nuc, which has a VM named newvm"),
+    case(
+        "deploy.14-1",
+        "deploy",
+        "alpha",
+        "--project=demo",
+        setup="templated",
+        given="started in a repository at <tmp>/code/{{ 6 * 7 }}/app (STARTED_IN)",
+    ),
+    case("deploy.15-1", "deploy", "alpha", "--only=configure", "--project=demo"),
+    case("deploy.16-1", "deploy", "alpha", "beta", "--project=demo"),
     case("code.1-1", "code"),
     case("code.2-1", "code", "alpha", "beta"),
     case("settings.1-1", "settings", "vm_cores", "vm_memory_mb"),
@@ -566,7 +579,8 @@ def rules(cases: list[dict]) -> list[dict]:
 
 def pattern_of(sentence: str) -> re.Pattern:
     """A sentence as written made a pattern for what is printed: each $name, ${...}, $(...) and {{ ... }} in it any
-    text, the rest itself, to the end of a line."""
+    text, the rest itself (a {{ that nothing closes too, as a sentence naming the brace says it), to the end of a
+    line."""
     out, literal, i = [], [], 0
 
     def closing(i: int, opening: str, closing: str) -> int:
@@ -583,7 +597,7 @@ def pattern_of(sentence: str) -> re.Pattern:
 
     while i < len(sentence):
         rest = sentence[i:]
-        if rest.startswith("{{"):
+        if rest.startswith("{{") and "}}" in rest:
             end = sentence.index("}}", i) + 2
         elif rest.startswith("$("):
             end = closing(i + 1, "(", ")")
@@ -658,6 +672,17 @@ def _space(item: dict, words: list[str], tmp: Path) -> tuple[int, str]:
     folder = tmp / "a b"
     folder.mkdir()
     result = tj._just(f"--justfile={JUSTFILE}", *words, settings=tj._recording(tmp), cwd=folder)
+    return result.returncode, result.stderr + result.stdout
+
+
+def _templated(item: dict, words: list[str], tmp: Path) -> tuple[int, str]:
+    """Started in a repository whose path opens an Ansible template, {{ 6 * 7 }}, as STARTED_IN names it."""
+    import test_justfile as tj
+
+    folder = tmp / "code" / "{{ 6 * 7 }}" / "app"
+    folder.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(folder)], check=True, env=tj._git_env())
+    result = tj._just(*words, settings=[*tj._recording(tmp), f"STARTED_IN={folder}"])
     return result.returncode, result.stderr + result.stdout
 
 
@@ -775,6 +800,7 @@ def _report(item: dict, words: list[str], tmp: Path) -> tuple[int, str]:
 SETUPS = {
     "just": _plain,
     "space": _space,
+    "templated": _templated,
     "hosts": _hosts,
     "mcp": _mcp,
     "elsewhere": _elsewhere,
