@@ -1019,7 +1019,7 @@ def listed_refusal(
     takes) and --host beside one, and any deploy of one, until adoption; destroy of one; any other verb's run of one;
     release of a VM; a deploy naming nothing in a fleet with no Proxmox host. every: what listed() gave, the run's names
     (or name) among values. None where nothing is refused."""
-    asked = values.get("names") or ([values["name"]] if values.get("name") else [])
+    asked = values.get("names") or ((values["name"],) if values.get("name") else ())
     assert isinstance(asked, (list, tuple))
     given = [str(name) for name in asked]
     named = {target.name.lower(): target.name for target in every}
