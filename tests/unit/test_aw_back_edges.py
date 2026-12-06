@@ -376,6 +376,7 @@ def test_a_probe_s_connection_started_on_a_thread_of_the_pool_takes_the_interrup
 THREADS = {
     ("ansible/parts.py", "Part.work"): (1, "hold", "the poller"),
     ("cli/mcp_runs.py", "stop"): (1, "none", "the agents' server's, which takes no hold"),
+    ("control/service/store.py", "Store.open"): (1, "none", "the service's store, whose process takes no hold"),
     ("guest/helper/clones.py", "run"): (1, "none", "the machine's helper, which takes no hold"),
     ("mcp/cancels.py", "tee_stdin"): (1, "none", "the agents' server's, which takes no hold"),
     ("route.py", "addresses_of"): (1, "maker", "a lookup: on status's pools, or the new engine's _Threads"),

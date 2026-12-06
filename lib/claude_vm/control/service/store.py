@@ -1,0 +1,281 @@
+"""The service's store: one SQLite file on one connection that one worker thread owns, migrated by its user_version,
+every write one transaction of its own, and a backup made by the connection's own copy and checked before it replaces
+the last (docs/architecture/engine.md §16.11)."""
+
+from __future__ import annotations
+
+import functools
+import os
+import sqlite3
+import tempfile
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Final
+
+from claude_vm.control import names
+
+PATH: Final = Path(names.SERVICE_STATE) / "store.sqlite"
+APPLICATION_ID: Final = int.from_bytes(b"awsv", "big")
+MINIMUM: Final = (3, 37, 0)
+CONNECTION_PRAGMAS: Final = (("foreign_keys", "ON", 1), ("trusted_schema", "OFF", 0), ("synchronous", "EXTRA", 3))
+JOURNAL: Final = ("journal_mode", "DELETE", "delete")
+
+SCHEMA_1: Final = """
+CREATE TABLE devices (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('computer', 'agent', 'editor')),
+    public_key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL UNIQUE,
+    added_at INTEGER NOT NULL,
+    revoked_at INTEGER
+) STRICT;
+CREATE TABLE sessions (
+    digest BLOB PRIMARY KEY,
+    device INTEGER NOT NULL REFERENCES devices (id),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    changed_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE approvals (
+    id TEXT PRIMARY KEY,
+    device INTEGER NOT NULL REFERENCES devices (id),
+    operation TEXT NOT NULL,
+    digest BLOB NOT NULL,
+    nonce BLOB NOT NULL,
+    state TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    consumed_at INTEGER
+) STRICT;
+CREATE TABLE jobs (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL,
+    device INTEGER REFERENCES devices (id),
+    request_id TEXT UNIQUE,
+    approval TEXT REFERENCES approvals (id)
+) STRICT;
+CREATE TABLE job_locks (
+    job TEXT NOT NULL REFERENCES jobs (id),
+    resource TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('shared', 'exclusive')),
+    PRIMARY KEY (job, resource)
+) STRICT;
+CREATE TABLE audit (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    device INTEGER,
+    account TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    subject TEXT,
+    job TEXT,
+    approval TEXT,
+    outcome TEXT NOT NULL,
+    detail TEXT,
+    prev_hash BLOB NOT NULL,
+    hash BLOB NOT NULL
+) STRICT;
+CREATE TABLE schedules (
+    name TEXT PRIMARY KEY,
+    period INTEGER,
+    due_at INTEGER,
+    started_at INTEGER,
+    ended_at INTEGER,
+    outcome TEXT
+) STRICT;
+CREATE TABLE attention_marks (
+    kind TEXT NOT NULL,
+    machine TEXT NOT NULL,
+    dismissed_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, machine)
+) STRICT;
+"""
+MIGRATIONS: Final = (SCHEMA_1,)
+
+
+class Unusable(Exception):
+    """A file, a library or a copy this code may not use as the service's store; the file is left as it was."""
+
+
+def check_version(version: tuple[int, int, int]) -> None:
+    if version < MINIMUM:
+        raise Unusable(
+            f"SQLite {'.'.join(map(str, version))} is older than {'.'.join(map(str, MINIMUM))}, the first whose "
+            "tables can be STRICT"
+        )
+
+
+class Store:
+    """The open store. Every call runs on its one thread, in the order made; write is the one way to change it."""
+
+    def __init__(self, path: Path, executor: ThreadPoolExecutor, connection: sqlite3.Connection) -> None:
+        self.path = path
+        self.sqlite_version = sqlite3.sqlite_version
+        self._executor = executor
+        self._connection = connection
+
+    @classmethod
+    async def open(cls, path: Path | str = PATH, migrations: Sequence[str] = MIGRATIONS) -> Store:
+        """The store at path, migrated to the last of migrations, made 0600 where it does not exist; Unusable when
+        the library is too old or the file is no store of this service's, or newer than migrations."""
+        where = Path(path)
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="store")
+        try:
+            connection = await _on(executor, _open, where, tuple(migrations))
+        except BaseException:
+            executor.shutdown()
+            raise
+        return cls(where, executor, connection)
+
+    async def write[T](self, work: Callable[[sqlite3.Connection], T]) -> T:
+        """work's result, its statements committed together in one BEGIN IMMEDIATE, or none of them where it raises."""
+        return await _on(self._executor, _transaction, self._connection, work)
+
+    async def read[T](self, work: Callable[[sqlite3.Connection], T]) -> T:
+        """work's result, read in one transaction in which any write is refused."""
+        return await _on(self._executor, _read, self._connection, work)
+
+    async def backup(self, target: Path | str) -> None:
+        """target replaced by a copy of the store that passed quick_check, synced with its folder; Unusable, and
+        target as it was, where the copy fails its check."""
+        await _on(self._executor, _backup, self._connection, Path(target))
+
+    async def close(self) -> None:
+        try:
+            await _on(self._executor, self._connection.close)
+        finally:
+            self._executor.shutdown()
+
+    async def __aenter__(self) -> Store:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.close()
+
+
+async def _on[T](executor: ThreadPoolExecutor, function: Callable[..., T], *arguments: object) -> T:
+    import asyncio
+
+    return await asyncio.get_running_loop().run_in_executor(executor, functools.partial(function, *arguments))
+
+
+def _open(path: Path, migrations: tuple[str, ...]) -> sqlite3.Connection:
+    check_version(sqlite3.sqlite_version_info)
+    os.close(os.open(path, os.O_RDONLY | os.O_CREAT, 0o600))
+    connection = sqlite3.connect(path, autocommit=True)
+    try:
+        try:
+            for pragma in CONNECTION_PRAGMAS:
+                _pragma(connection, *pragma)
+            version = _owned(connection, path, len(migrations))
+        except sqlite3.DatabaseError as error:
+            if error.sqlite_errorname == "SQLITE_NOTADB":
+                raise Unusable(f"{path} is not an SQLite file") from error
+            raise
+        _pragma(connection, *JOURNAL)
+        _migrate(connection, path, migrations, version)
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
+def _pragma(connection: sqlite3.Connection, name: str, value: str, taken: object) -> None:
+    connection.execute(f"PRAGMA {name} = {value}")
+    if connection.execute(f"PRAGMA {name}").fetchone()[0] != taken:
+        raise Unusable(f"SQLite did not take PRAGMA {name} = {value}")
+
+
+def _owned(connection: sqlite3.Connection, path: Path, known: int) -> int:
+    application = connection.execute("PRAGMA application_id").fetchone()[0]
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    objects = connection.execute("SELECT count(*) FROM sqlite_schema").fetchone()[0]
+    if application != APPLICATION_ID and (application, version, objects) != (0, 0, 0):
+        raise Unusable(f"{path} is not the service's store: its application_id is {application}")
+    if version > known:
+        raise Unusable(f"{path} is at version {version}, newer than this release's {known}")
+    return version
+
+
+def _migrate(connection: sqlite3.Connection, path: Path, migrations: tuple[str, ...], version: int) -> None:
+    if 0 < version < len(migrations):
+        _backup(connection, path.with_name(f"{path.stem}.v{version}{path.suffix}"))
+    for number, script in enumerate(migrations[version:], start=version + 1):
+        _transaction(connection, functools.partial(_step, script, number))
+
+
+def _step(script: str, number: int, connection: sqlite3.Connection) -> None:
+    connection.executescript(script)
+    connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
+    connection.execute(f"PRAGMA user_version = {number}")
+
+
+def _transaction[T](connection: sqlite3.Connection, work: Callable[[sqlite3.Connection], T]) -> T:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        result = work(connection)
+        connection.execute("COMMIT")
+    except BaseException:
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
+        raise
+    return result
+
+
+def _read[T](connection: sqlite3.Connection, work: Callable[[sqlite3.Connection], T]) -> T:
+    connection.execute("PRAGMA query_only = ON")
+    try:
+        connection.execute("BEGIN")
+        try:
+            return work(connection)
+        finally:
+            connection.execute("ROLLBACK")
+    finally:
+        connection.execute("PRAGMA query_only = OFF")
+
+
+def _backup(connection: sqlite3.Connection, target: Path) -> None:
+    handle, scratch = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    os.close(handle)
+    try:
+        _copy(connection, scratch)
+        _sync(scratch)
+        _check(scratch)
+        os.replace(scratch, target)
+    except BaseException:
+        Path(scratch).unlink(missing_ok=True)
+        raise
+    _sync(target.parent)
+
+
+def _copy(connection: sqlite3.Connection, scratch: str) -> None:
+    copy = sqlite3.connect(scratch, autocommit=True)
+    try:
+        connection.backup(copy)
+    finally:
+        copy.close()
+
+
+def _sync(path: Path | str) -> None:
+    handle = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+
+
+def _check(scratch: str) -> None:
+    copy = sqlite3.connect(f"{Path(scratch).resolve().as_uri()}?mode=ro", uri=True, autocommit=True)
+    try:
+        found = copy.execute("PRAGMA quick_check").fetchall()
+    except sqlite3.DatabaseError as error:
+        raise Unusable(f"the store's copy failed its check: {error.sqlite_errorname}") from error
+    finally:
+        copy.close()
+    if found != [("ok",)]:
+        raise Unusable(f"the store's copy failed its check: {found[0][0]}")

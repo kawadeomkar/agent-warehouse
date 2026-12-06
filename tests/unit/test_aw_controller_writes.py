@@ -43,8 +43,10 @@ WRITES = re.compile(
     r"|\bos\.makedirs\(|\btempfile\.mk|\bmkstemp\(|\bmkdtemp\(|\bos\.symlink\(|\.symlink_to\(|\bos\.rename\("
     r"|\bshutil\.(?:copy|move)|\bopen\([^)\n]*[\"'][wax]b?\+?[\"']"
 )
-# A file of the new engine that writes nothing on this computer though WRITES finds it, and why: none yet.
-NOT_HERE: dict[str, str] = {}
+# A file of the new engine that writes nothing on this computer though WRITES finds it, and why.
+NOT_HERE: dict[str, str] = {
+    "lib/claude_vm/control/service/store.py": "the service's store and its backups, on the control VM alone (L3)",
+}
 # The launcher at the checkout's top, which is shell: MADE_BY reads it, WRITES does not.
 LAUNCHER = REPO / "aw"
 HELPER = "lib/claude_vm/guest/helper/"
@@ -145,7 +147,7 @@ def test_a_write_to_a_place_no_row_names_is_found() -> None:
     # A module of the engine that writes, with no row naming it, is what the scan exists for.
     texts = {**_engine(), "lib/claude_vm/engine/planted.py": "Path(where).write_text(text)\n"}
     named = {source for row in ROWS for source in row.sources}
-    assert _writers(texts) - named == {"lib/claude_vm/engine/planted.py"}
+    assert _writers(texts) - named - set(NOT_HERE) == {"lib/claude_vm/engine/planted.py"}
 
 
 def test_the_rows_name_the_aliases_files_as_the_aliases_write_them() -> None:

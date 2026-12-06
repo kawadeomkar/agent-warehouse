@@ -48,3 +48,15 @@ What a client must keep: every request has an ID, an integer within plus or minu
 and `._:-`, which the reply carries back, and a request without one is answered `request.invalid` with a null ID,
 where JSON-RPC 2.0 has a server not reply to a notification (every method of the service answers); a line holds one
 request, never a batch; and a member given twice, in the envelope or the arguments, is refused.
+
+The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
+one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync
+never stalls the loop. Before any transaction the connection enforces foreign keys, trusts no schema, keeps a rollback
+journal (not WAL: with one connection WAL buys nothing and adds two files that must travel with the database) and syncs
+at `EXTRA`. The file carries the service's `application_id` and its schema's version in `user_version`: a file of
+another program's, or one newer than the code, is refused before anything writes it. Migrations run in order, each in a
+transaction of its own, after a backup of the file as the last release left it. Every table is `STRICT`, which needs
+SQLite 3.37.0, so the interpreter's own SQLite is read at open and an older one refused; a JSON document is `TEXT`,
+never queried into. Every write is a function run in one `BEGIN IMMEDIATE`, all of it or none, and a read refuses
+writes. A backup is the connection's own copy into a scratch file, synced, checked by `quick_check` and only then
+renamed over the last, its folder synced after (`tests/unit/test_control_store.py`).
