@@ -180,6 +180,22 @@ def _repos_given(values: Values) -> Filled | None:
     return {} if _on(values, "repos") and _creates_nothing(values) else None
 
 
+def _window(values: Values, names: list[str]) -> Line:
+    """The whole deploy of names that opens --project's folder, on the host given."""
+    host = {"host": _text(values, "host")} if _on(values, "host") else {}
+    return Line("deploy", {"names": names, "project": _text(values, "project"), **host}, host_flag="")
+
+
+def _project_no_window(values: Values) -> Filled | None:
+    narrowed = any(_on(values, field) for field in ("only", "check", "tags"))
+    return {"line": _window(values, _words(values, "names"))} if _on(values, "project") and narrowed else None
+
+
+def _project_several(values: Values) -> Filled | None:
+    names = ",".join(_words(values, "names")).split(",")
+    return {"line": _window(values, names[:1])} if _on(values, "project") and len(names) > 1 else None
+
+
 # ---------------------------------------------------------------- the other verbs ----
 
 
@@ -369,6 +385,21 @@ _ALL: tuple[Rule, ...] = (
         {"deploy": _DEPLOY, "provision": _PROVISION},
     ),
     Rule(
+        "deploy.15",
+        ("deploy",),
+        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one "
+        "VM, as {line}",
+        _project_several,
+    ),
+    Rule(
+        "deploy.14",
+        ("deploy",),
+        "error: --project is the folder the editor's window opens, which only a whole {deploy} opens, not beside "
+        "--only, --check or --tags: {line}",
+        _project_no_window,
+        {"deploy": _DEPLOY},
+    ),
+    Rule(
         "code.1",
         ("code",),
         "error: code opens one VM: {code}",
@@ -488,7 +519,12 @@ _ALL: tuple[Rule, ...] = (
         _a_name,
     ),
     Rule("check.repos.2", ("deploy",), "error: --repos is longer than the 2000 characters it may be", _repos_long),
-    Rule("check.project.2", ("code",), "error: --project names one project folder, not [{value}]", _project_folder),
+    Rule(
+        "check.project.2",
+        ("code", "deploy"),
+        "error: --project names one project folder, not [{value}]",
+        _project_folder,
+    ),
 )
 
 # Every rule, by its code.

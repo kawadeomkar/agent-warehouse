@@ -162,15 +162,17 @@ gives nothing or the sentence, said, so each command in it is the printer's line
 more than one pattern: `host --for`'s VM names, split at its commas and each held with `full` to the one pattern of a
 VM's name, the 2000 characters of `--repos`, and the `.` and `..` of `--project`. One is the new engine's own:
 `deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes neither `--take-over` nor
-`--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`. `RULES` holds them by code,
-and `run` runs the codes a row names in order and stops at the first sentence. No rule repeats a value's own pattern:
-`tools/check`'s other checks of one value (the size, the repositories' spelling, the project's characters and length,
-the session, status's sections, every other VM name) held the JSON the `justfile`'s scripts join, behind `just`'s
-pattern, and are the pattern's alone here, and so is a token file's name, named relative to the working folder whatever
-its path. A sentence says back no value that may be a secret, and only a value that has met its pattern first, as `just`
-holds a value to its pattern before a recipe's script runs. What reads more than the values is no rule here but its
-verb's own: the fleet's files (`vault`'s, and `deploy`'s VM name another host's alias records), the file system,
-`claude` and the branch (`mcp`'s), and a terminal (`host --remove`'s question).
+`--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`; and `deploy --project`'s, as
+`just deploy`'s: `deploy.14`, that only a whole deploy opens the window, not beside `--only`, `--check` or `--tags`,
+`deploy.15`, that a deploy for several VMs opens none, and `check.project.2`, run for `deploy` as for `code`. `RULES`
+holds them by code, and `run` runs the codes a row names in order and stops at the first sentence. No rule repeats a
+value's own pattern: `tools/check`'s other checks of one value (the size, the repositories' spelling, the project's
+characters and length, the session, status's sections, every other VM name) held the JSON the `justfile`'s scripts join,
+behind `just`'s pattern, and are the pattern's alone here, and so is a token file's name, named relative to the working
+folder whatever its path. A sentence says back no value that may be a secret, and only a value that has met its pattern
+first, as `just` holds a value to its pattern before a recipe's script runs. What reads more than the values is no rule
+here but its verb's own: the fleet's files (`vault`'s, and `deploy`'s VM name another host's alias records), the file
+system, `claude` and the branch (`mcp`'s), and a terminal (`host --remove`'s question).
 
 **The printer of a command: `printer.py`.** The one way the new engine writes a command line a person types, for NEXT
 STEPS, `status`'s repair lines, a refusal's way out, the lines a detached run's start prints and the session notes on a

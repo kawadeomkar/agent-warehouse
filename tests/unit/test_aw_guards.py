@@ -45,7 +45,18 @@ import aw_kit
 import harness
 import pytest
 import tomllib
-from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
+from aw_kit import (
+    AW,
+    ENTRY,
+    Offline,
+    aw_at_a_terminal,
+    environment,
+    imports_of,
+    run_aw,
+    run_launcher,
+    searched_for,
+    stand_ins,
+)
 from harness import PASSED_ON, REPO, repo_files
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
@@ -1485,6 +1496,15 @@ def test_run_aw_never_reads_this_terminal_or_runs_another_program(home, tmp_path
     (tmp_path / "tools" / "aw").write_text("print('another')\n")
     with pytest.raises(AssertionError, match="is not tools/aw"):
         run_aw("--version", home=home, cwd=tmp_path, program="tools/aw")
+
+
+def test_a_run_starts_in_a_temporary_folder_or_this_checkout_alone(home) -> None:
+    # A run from one of the developer's own repositories would carry it to a VM as a repository sync's source.
+    for run in (run_aw, run_launcher):
+        with pytest.raises(pytest.fail.Exception, match="a run of aw starts in a temporary folder"):
+            run("--version", home=home, cwd=Path("/"))
+    with pytest.raises(pytest.fail.Exception, match="a run of aw starts in a temporary folder"):
+        aw_at_a_terminal("--version", home=home, cwd=Path("/"), timeout=60)
 
 
 def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch) -> None:

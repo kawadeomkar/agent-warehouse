@@ -8,7 +8,8 @@
 # of your own (PYTHON, or python3 where it is one), else the checkout's own, which uv makes in the checkout's folder
 # outside it - or, for an activated virtualenv, tells the same answer with no Python started (told) - and runs tools/aw
 # with that Python by its absolute path, isolated (-I), with the words as typed. Nothing of the folder you run it from
-# decides which Python runs: not a version manager's choice there, nor a module there.
+# decides which Python runs: not a version manager's choice there, nor a module there; and started in another
+# repository, as tools/check started tells it, python3 on PATH, that project's virtualenv, is never taken.
 #
 # install_env is install's one home: what just install does to the environment, from uv.lock, and git's pre-commit
 # hook, as just init puts it. It runs in three cases and no other: by itself, once, where the checkout's own
@@ -122,15 +123,34 @@ told() {
   kind=own
 }
 
+# Whether aw was started in another repository, outside the checkout's folder, where python3 on PATH is that project's
+# virtualenv, never taken: asked only where PYTHON is unset, which python3 could then be, and once, from the checkout's
+# folder as tools/env-run is, as tools/check started tells it (elsewhere). A start that cannot be read says nothing
+# here: the program refuses it.
+where=
+elsewhere() {
+  [ -z "${PYTHON:-}" ] || return 1
+  if [ -z "$where" ]; then
+    where=$( (here=$(pwd -P) && cd "$checkout" && tools/check started "$here") 2>/dev/null) || where=unread
+  fi
+  [ "$where" = elsewhere ]
+}
+
 # Which environment the checkout runs, asked from the checkout's own folder - a version manager picks python3 by the
 # folder it is run in, and python puts that folder first on sys.path - as tools/env-run --which says it there: $kind,
 # own or managed, $named the Python it names, and $python that Python by its absolute path. A Python of your own is
 # asked there which interpreter it is, so that the one run is the one tools/env-run found there, whatever the folder
 # aw is run from: a bare name, a relative path (the checkout's, as for just) or a version manager's shim alike. Empty
-# where it cannot be run.
+# where it cannot be run. Started in another repository, python3 is not told or taken (elsewhere), as tools/env-run
+# --started=elsewhere takes none: PYTHON, or the checkout's own.
 pick() {
-  ! told || return 0
+  if told && ! elsewhere; then
+    return 0
+  fi
   which=$(cd "$checkout" && tools/env-run --which)
+  if [ "$which" = "own python3" ] && elsewhere; then
+    which=$(cd "$checkout" && tools/env-run --started=elsewhere --which)
+  fi
   kind=${which%% *}
   named=${which#* }
   python=$named
@@ -240,6 +260,8 @@ if [ "${1:-}" = --install-env ]; then
     exit 1
   fi
   shift
+  # Where aw install was started, which its run starts this step in, asked before install_env goes to the checkout.
+  elsewhere || :
   (install_env "$@")
   exit 0
 fi

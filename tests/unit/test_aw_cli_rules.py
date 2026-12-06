@@ -142,6 +142,24 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --repos gives a VM its list as it is provisioned, which only aw deploy and aw deploy --only provision"
         " do",
     ),
+    "deploy.14-1": (
+        ["deploy", "alpha", "--only=provision", "--project=demo"],
+        1,
+        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
+        " --only, --check or --tags: aw deploy alpha --project demo",
+    ),
+    "deploy.15-1": (
+        ["deploy", "alpha,beta", "--project=demo"],
+        1,
+        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
+        " VM, as aw deploy alpha --project demo",
+    ),
+    "deploy.15-2": (
+        ["deploy", "alpha", "beta", "--only=provision", "--project=demo", "--host=lab"],
+        1,
+        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
+        " VM, as aw deploy alpha --host lab --project demo",
+    ),
     "code.1-1": (["code"], 1, "error: code opens one VM: aw code <name>"),
     "code.2-1": (["code", "alpha", "beta"], 1, "error: code opens one VM at a time, not [alpha beta]"),
     "settings.1-1": (
@@ -233,6 +251,11 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         ["code", "alpha", "--project=.."],
         1,
         "error: --project names one project folder, not [..]",
+    ),
+    "check.project.2-2": (
+        ["deploy", "alpha", "--project=."],
+        1,
+        "error: --project names one project folder, not [.]",
     ),
 }
 # The program, as a field of the parser's sentences below: each says aw and then the verb's words, which the check of
@@ -1147,11 +1170,15 @@ def test_the_session_check_takes_a_session_id_or_none(value: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("option", "value"),
-    [("--project", "repo"), ("--session", SESSION_ID), ("--editor", "vscode")],
-    ids=["project", "session", "editor"],
+    ("recipe", "option", "value"),
+    [
+        pytest.param(recipe, option, value, id=f"{recipe}-{option.removeprefix('--')}")
+        for recipe in ("deploy", "login", "status", "destroy")
+        for option, value in (("--project", "repo"), ("--session", SESSION_ID), ("--editor", "vscode"))
+        # deploy opens --project's folder at its end, as code does (deploy.14, deploy.15).
+        if (recipe, option) != ("deploy", "--project")
+    ],
 )
-@pytest.mark.parametrize("recipe", ["deploy", "login", "status", "destroy"])
 def test_only_code_takes_its_options(recipe: str, option: str, value: str) -> None:
     assert _refused(recipe, "alpha", option, value) == checks.no_option(recipe, option)
 

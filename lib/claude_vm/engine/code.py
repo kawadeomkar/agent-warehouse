@@ -237,7 +237,8 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
-    key ("" for the editor setting's), --session's ID ("" without), --take-over and the settings --set gave."""
+    key ("" for the editor setting's), --session's ID ("" without), --take-over, the settings --set gave, and the
+    folder a repository sync carries from (cli/started.py's source; None for none)."""
 
     name: str
     project: str = ""
@@ -245,6 +246,7 @@ class Asked:
     session: str = ""
     take_over: bool = False
     given: tuple[str, ...] = ()
+    source: str | None = None
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:
@@ -424,7 +426,11 @@ class Opening:
         return claims.again("code", asked, self.host.host_flag, name=self.asked.name)
 
     def start(self) -> Line:
-        return Line("deploy", {"names": [self.asked.name], "start": True}, host_flag=self.host.host_flag)
+        """The deploy that starts the VM and opens this window: its --project where a deploy opens one (deploy_code)."""
+        values: dict[str, object] = {"names": [self.asked.name], "start": True}
+        if self.asked.project and self.settings.get("deploy_code") is True:
+            values["project"] = self.asked.project
+        return Line("deploy", values, host_flag=self.host.host_flag)
 
     def step(self, key: str, outcome: str | None = None, why: str = "") -> None:
         """A step of the editor stage begun, or ended so, for the VM (the run's own before it is found)."""
@@ -1094,7 +1100,7 @@ def run(given: Any, **values: object) -> int:
     words = tuple(str(word) for word in getattr(given, "set", ()) or ())
     asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
                   str(values.get("session") or ""), values.get("take_over") is True,
-                  claims.given({"set": list(words)}))  # fmt: skip
+                  claims.given({"set": list(words)}), getattr(given, "source", None))  # fmt: skip
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)

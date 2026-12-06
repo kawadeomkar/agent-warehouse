@@ -837,7 +837,9 @@ the sign-ins come next, so configure says none of their lines); where `deploy_si
 the `aw login` line said in NEXT STEPS and the deploy still done, and where the fleet refuses the queue's read of them,
 the sign-ins skipped with the `aw login` line (`SKIPPED`) and the deploy going on; with `deploy_code` on, the editor's
 window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any failure, a read that failed among them,
-skips the window with the line that opens it later), and for a deploy of several no window but each VM's `code` line,
+skips the window with the line that opens it later), which opens `--project`'s folder where one is given, said in
+`opening` as `<project> on <name>` and kept by every line that opens the window later (`Opening.again`, and
+`Opening.start` where `deploy_code` is on), and for a deploy of several no window but each VM's `code` line,
 counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a

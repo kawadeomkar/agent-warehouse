@@ -579,6 +579,13 @@ _VERBS: tuple[Verb, ...] = (
                 "github_projects setting: kept for that VM, and added to by a later --repos",
             ),
             _value(
+                "project",
+                "project",
+                "project",
+                "Open one project folder of the one VM in the editor at the end, rather than the whole projects "
+                "directory",
+            ),
+            _value(
                 "remove-key",
                 "ssh_fingerprint",
                 "fingerprint",
@@ -597,6 +604,7 @@ _VERBS: tuple[Verb, ...] = (
         ),
         rules=(
             "check.repos.2",
+            "check.project.2",
             "deploy.4",
             "deploy.5",
             "deploy.6",
@@ -607,6 +615,8 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.10",
             "deploy.11",
             "deploy.12",
+            "deploy.15",
+            "deploy.14",
         ),
         handler="engine.deploy:deploy",
         card="G3",

@@ -99,7 +99,7 @@ def _checkout(where: Path, name: str, *, program: str = "real") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
+    for tool in ("env-run", "check", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -222,18 +222,29 @@ def _ended(job: jobs.Job, within: float = 60) -> dict:
 # ---------------------------------------------------------------- the run ----
 
 
-@pytest.mark.parametrize("kind", ["your virtualenv", "the checkout's own"])
+# The third case alone holds that a run started in another repository, whose virtualenv is python3 on PATH, has the
+# launcher's step make the checkout's own and never sync that one: the step starts where aw was started.
+@pytest.mark.parametrize("kind", ["your virtualenv", "the checkout's own", "the checkout's own, from another project"])
 def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_path, kind) -> None:
     checkout = _checkout(tmp_path, "co")
     env = {**_uv(tmp_path), **NO_GIT_CONFIG}
     first_on_path: tuple[Path, ...] = ()
+    start = tmp_path
     if kind == "your virtualenv":
         env["PYTHON"] = sys.executable
-    else:
+    elif kind == "the checkout's own":
         venv = _managed(home, checkout)
         env["PYTHON"], first_on_path = "", (_no_virtualenv(tmp_path),)
+    else:
+        venv = _managed(home, checkout)
+        start = tmp_path / "project"
+        start.mkdir()
+        _git(start, "init", "--quiet")
+        theirs = start / ".venv"
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(theirs)], check=True, timeout=120)
+        env["PYTHON"], first_on_path = "", (theirs / "bin",)
     result = run_launcher(
-        "install", home=home, launcher=checkout / "aw", cwd=tmp_path, env=env, first_on_path=first_on_path
+        "install", home=home, launcher=checkout / "aw", cwd=start, env=env, first_on_path=first_on_path
     )
     assert result.returncode == EXITS["done"], result.stderr
     # Today's just install's words for each kind of environment, from the checkout's top, once.
