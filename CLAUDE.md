@@ -200,6 +200,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       by its own packet's fingerprint, never revoked or expired by its own self-signature, a signature no later than a
       day ahead. `tests/unit/test_pins.py` holds every armored block of each vendored key file to its vendor's
       fingerprints; `test_signed_downloads.py` runs both task files against `fake_downloads.py` with keys of its own.
+    - The new engine verifies both in `lib/claude_vm/vendors/downloads.py` alone, which only returns a release's
+      version and digests, or an image's digest, once the signature verifies, with the caps and checks of the two task
+      files; it alone imports `openpgp`, and only `lib/claude_vm/vendors/keys.py` names a key file, which `test_pins.py`
+      holds to the same fingerprints (`tests/unit/test_aw_downloads.py`).
 - **Idempotence.** Molecule's idempotence stage re-runs converge and fails on any `changed` task.
 - **An API key and Remote Control are mutually exclusive.** `ANTHROPIC_API_KEY` outranks the
   claude.ai login in Claude Code's credential precedence, and only that login can establish a
@@ -701,9 +705,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
     - The session fails if a name `paths` owns (`OWN`, `BENEATH_STATE`) was made, changed or removed in a fleet
       folder of the developer's (`developers_folders`): the installed program's three, the checkout's own `.aw/` -
       their real fleet, its key included, whenever they work from a checkout - and the main worktree's where the suite
-      runs from another, and the `AGENT_WAREHOUSE_HOME` they exported, read before the session replaces it. It
-      watches nothing else there: a sign-in on a machine the product configured writes `RESERVED_ON_A_MACHINE`'s
-      names into that same folder, and no file there is opened, so no `fleet_home` is followed.
+      runs from another, and the `AGENT_WAREHOUSE_HOME` they exported, read before the session replaces it. In a
+      checkout's `.aw/` it watches `client.yml`, `fleet/` and the key alone (`CHECKOUT`), never its `state/`, where
+      the developer's own `aw` run from that checkout writes its jobs while a suite runs. It watches nothing else
+      there: a sign-in on a machine the product configured writes `RESERVED_ON_A_MACHINE`'s names into that same
+      folder, and no file there is opened, so no `fleet_home` is followed.
     - A home is the installed program's by the real path of both, never their text, so its key never lands in the
       config folder through a link; a home inside the installed program's state folder is refused.
     - Only `paths.py` names those folders and `AGENT_WAREHOUSE_HOME`; code on a machine names the folder there as
@@ -711,20 +717,30 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       the key file; outside `fleet/` nothing names `paths.KEY` or `paths.OWN` or removes what reaches the key, and a
       module reads `key_file` only where `READ_THE_KEY` lists it with why. Each change that removes files holds the key
       byte for byte in its own test. `tests/unit/test_aw_fleet_paths.py` holds all of it.
-- **Tests never touch the login keychain, and a test reaches `tools/aw` only through its kit.** Read
-  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
-    - Every run of `tools/aw` a test makes goes through `tests/unit/aw_kit.py` (`run_aw`, `aw_at_a_terminal`,
-      `imports_of`): `python -I`, an environment built from `harness.PASSED_ON`'s names and the test's own home
-      (the `home` fixture, `aw_home`'s directory with `HOME` and the XDG folders in it), and failing stand-ins first
+- **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
+  `tools/aw` only through its kit.** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
+    - `tests/unit/aw_kit.py`'s `engine_guard`, which no test asks for, holds every test the `engine` marker selects,
+      and no other, in its own process: `HOME` and the XDG folders in `aw_home`'s directory, failing stand-ins first
       on `PATH` for the desktop's openers and clipboards, this machine's `tailscale`, `gh` and `claude`, and its
-      `ssh`, `ansible-playbook` and login keychain - macOS's `security`, Linux's `secret-tool` (`harness._refused`).
-      One that was reached fails the test (`harness._fail_if_the_desktop_was_reached`).
+      `ssh`, `ansible-playbook` and login keychain - macOS's `security`, Linux's `secret-tool` (`harness._refused`) -
+      with `BROWSER` one of them, no variable but `harness.PASSED_ON`'s, the locale's, the kit's own and pytest's
+      `PYTEST_CURRENT_TEST`, and `socket.getaddrinfo` and `connect` refused past loopback. A stand-in reached or a
+      connection refused fails the test once it ends. It holds by `PATH`: a program started by its absolute path is
+      not caught; and the network refusal is the test process's, so for a child it starts only the fakes hold it.
+    - Every run of `tools/aw` a test makes goes through the kit (`run_aw`, `aw_at_a_terminal`, `imports_of`, and
+      `run_launcher` for the launcher at the checkout's top, `aw`): `python -I`, an environment built from
+      `harness.PASSED_ON`'s names and the test's own home (the `home` fixture makes it), and the same stand-ins first
+      on `PATH`. One that was reached fails the test (`harness._fail_if_the_desktop_was_reached`). A test's `env=` never sets `PATH`, `HOME`, `BROWSER`,
+      `AGENT_WAREHOUSE_HOME` or an `XDG_` variable: a program of its own goes ahead of the stand-ins, which stay, by
+      `first_on_path`.
     - Every test of a file `tests/unit/test_aw_*.py` is marked `engine` by `tests/unit/conftest.py`'s `tryfirst` hook,
       and `just test engine` runs them alone; `just test unit` still runs every test.
     - A secret the new engine holds is a `Secret` (`lib/claude_vm/secret.py`): a mark wherever it is shown, never
       pickled or turned into JSON. Only the modules `REVEALS` names call `reveal()`, each with why.
-    - `tests/unit/test_aw_guards.py` holds all of it: the marker and the home over every `test_aw_*.py` file, a
-      syntax-tree scan of every test file for a run of `tools/aw` outside the kit, the stand-ins, and `REVEALS`.
+    - `tests/unit/test_aw_guards.py` holds all of it: the marker and the home over every `test_aw_*.py` file, the
+      guard of a test's own process (in a pytest of its own, so that the failure is the one asserted), a syntax-tree
+      scan of every test file for a run of `tools/aw` outside the kit, the suite's own launchers among the starters,
+      the stand-ins, `env=` and `first_on_path`, and `REVEALS`.
 - **Every live output draws through one region and one way of drawing.** Read
   [§7.8](docs/architecture/custom-code.md#78-libclaude_vmtuilive_regionpy-and-screenpy--every-live-output)
   first.
@@ -978,10 +994,155 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   names.** Read [§16.1](docs/architecture/engine.md#161-the-rule-between-the-two-engines) first. The engine that
   replaces the playbooks at 3.0 is built beside them, in the subpackages `schema`, `cli`, `engine`, `pve`, `ssh`,
   `vendors`, `runs`, `fleet`, `guest` and `control` of `lib/claude_vm/`, and run by `tools/aw`. Nothing of today's
-  product (the `justfile`, `deploy.yml`, `playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`,
-  `inventory/`, `tools/` and today's modules of `lib/claude_vm/`) imports them or runs `tools/aw`. The new engine
-  imports of today's `lib/claude_vm/` only the modules `REUSED` names, each with its reason.
-  `tests/unit/test_aw_layout.py` holds both.
+  product (the `justfile`, `deploy.yml`, `ansible.cfg`, the `Vagrantfile`, `playbooks/`, `roles/`, `filter_plugins/`,
+  `callback_plugins/`, `inventory/`, `tools/` and today's modules of `lib/claude_vm/`) imports them or runs
+  `tools/aw`, and `ansible.cfg` never names the engine's Ansible folder. The new engine imports of today's
+  `lib/claude_vm/` only the modules `REUSED` names, each with its reason, and what those import in turn, all the way
+  down, is in `REUSED` or `REACHED`, with the reason it is brought in; never Ansible. `tests/unit/test_aw_layout.py`
+  holds both.
+- **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and
+  takes a proxy only as an argument.** Read
+  [§16.7](docs/architecture/engine.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads) first.
+    - `lib/claude_vm/vendors/transport.py` is the only module of the new engine that imports `http.client` or wraps a
+      socket. It builds no context and reads no variable or setting: the caller gives it the `ssl.SSLContext`, the
+      proxy (an `http://` URL or none, through a CONNECT tunnel the transport asks for and reads itself) and
+      `peer_check`, called with the peer's certificate before anything is written. A 3xx is an answer. A certificate
+      that does not verify is `Untrusted`, an `Unreachable`, never tried again, whose sentence names `tls_ca_file` only
+      where OpenSSL's verify code says the issuer is unknown (`UNKNOWN_ISSUER`), never for a wrong name or an expiry.
+    - A GET or HEAD is tried at most three times; any other method is sent once, and is `Unknown` once it has left. A
+      body that ends before its `Content-Length` is cut short, never an answer, as a chunk cut short is.
+      Closed, a transport sends nothing more: a request after `close()` is `Closed`, and one under way on another
+      thread ends at its first error, never tried again or on a new connection. `close()` closes only a connection
+      no request is under way on, and shuts down (`socket.socket.shutdown`, never `SSLSocket`'s) one that a request
+      is being written on or its answer read from, which wakes that thread at once: never a close under another
+      thread's wait, which on Linux would leave that wait, at its limit, reading and writing whatever took the
+      socket's number. A socket is closed by `_forget` alone, once its connection is out of what the transport holds,
+      and `_Wire` closes nothing. A request shut down so is cut: said in `CUT`'s words, whatever the shutdown made it
+      raise, and its answer never handed back. Every failure `close()` made - `Closed`, a cut, a `GET` whose next try
+      it forestalled - is marked `closed`, which a caller reads, never the words.
+      Every body is held to `most`, every wait to its limit and the whole call to its deadline, making the connection
+      included - each address in turn, a proxy's CONNECT and its answer, the handshake - but the name's lookup, which
+      the system's resolver alone bounds. `http.client` never makes a connection.
+    - A header's value, or a part of one, and a form's value may be a `Secret`, and a proxy's credentials are one,
+      revealed in `_plain` alone; a `Secret` anywhere else in a form or a query, at any depth, is refused. No error
+      says a header's value or a peer's words: one `http.client` would refuse is `NotMade`, "the request could not be
+      made"; what `http.client` raised of an answer is said by what it means, never in its words, which quote the
+      answer; of a proxy's answer only its status.
+    - The proxy is `lib/claude_vm/vendors/proxy.py`'s `choose`: today's, from the environment under `requests`' rule,
+      at `network_proxy: environment`, with `none` the opt-in. It reads only the environment it is given, and of
+      `urllib.request` only `proxy_bypass_environment` and macOS's two readers of the system's settings.
+    - The vendors' TLS context, and the Proxmox client's where a host keeps no anchor, is
+      `lib/claude_vm/vendors/trust.py`'s alone: `certifi`'s file by its path, and then the file the setting
+      `tls_ca_file` names, which adds to `certifi`'s list and never replaces it; never the system's store or a
+      certificate variable - a change from 2.x, whose vendor calls trust the system's store.
+    - Of the new engine only the modules `CONTEXTS` names, each with why, name what makes a TLS context or gives one
+      roots (`MAKERS`, by any spelling but as a type, or a call's `ssl=True`), set one of its checks (`CHECKS`:
+      `check_hostname`, `verify_mode`, `verify_flags`, `hostname_checks_common_name`), or import one of today's modules
+      that does (`TODAYS_CONTEXTS`); and no module of the new engine names the interpreter's own store or its paths
+      (`DEFAULT_STORE`). The transport takes any context, so one made elsewhere could check nothing.
+    - `tests/unit/test_aw_transport.py` holds the transport and the proxy, and `tests/unit/test_aw_vendor_trust.py`
+      the computer's certificates, `CONTEXTS` and `DEFAULT_STORE`.
+- **One class sends the Proxmox token, on a connection whose certificate verified.** Read
+  [§16.5](docs/architecture/engine.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+    - `lib/claude_vm/pve/client.py`'s `Proxmox` is the only place of the new engine that writes the `PVEAPIToken`
+      header: the engine's one `Token`, its secret a `Secret`, handed to the transport as parts and revealed there. No
+      method returns it, and no error says it: Proxmox's words an error quotes have it struck first (`Secret.struck`),
+      before they are cut, so a peer that echoes it has none of it said.
+    - It goes only on `lib/claude_vm/pve/pin.py`'s connection: the host's anchor alone where it keeps one, made by
+      today's `trust.anchored_context` (strict, a partial chain, the name checked, on every Python), else the
+      computer's certificates: `certifi`'s list, with `tls_ca_file`'s added (`lib/claude_vm/vendors/trust.py`); and
+      where the anchor is the node's own certificate, its recorded fingerprint checked through `peer_check` before a
+      byte is written. The certificate is always checked, with no unchecked mode; its name is not checked only where
+      a fingerprint is recorded, whatever the anchor, which names the one certificate, so a host reached at an address
+      its certificate does not name is reached through its node's own certificate; a `Pin`'s context then checks no
+      name of itself, and nothing but `pin.py` reads it, kept as `_context` and as no field of the dataclass
+      (`tests/unit/test_aw_vendor_trust.py`). No context logs its session's keys, or opens the file `SSLKEYLOGFILE`
+      names: both kinds are made by hand, with `keylog_filename` none.
+    - A certificate that is not what the host keeps is `Unverified`, anchor or none, and nothing was sent. Its remedy
+      is told by OpenSSL's verify code, never its words: a name or address mismatch (62, 64) is the address to change,
+      or the node's own certificate to keep; one out of its dates (9, 10) is said so, to renew on the host or a clock to
+      set right; any other names `aw init`, with `tls_ca_file` second, never alone, where no
+      anchor is kept and the issuer is unknown - the root of a Proxmox host's certificate is almost always its own CA.
+    - The first request is `GET /version`, with no lock held across it: a host below Proxmox VE 9 is refused before
+      any other. A 401 or a 403 is
+      `Denied` by its status alone, never by its words; a 3xx is an answer, never followed. A listing's status is never
+      read for what the same run changed: `current` reads the VM.
+    - `tests/unit/test_aw_pve_reads.py` holds it against the fake, a certificate that names another address than the
+      fake's among them, with the rules that `PVEAPIToken` is named in one module of the new engine, that no method
+      returns the token and that no error says it.
+- **Every write of a VM's configuration sends `digest`; no write is sent twice.** Read
+  [§16.5](docs/architecture/engine.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+    - `write_config` is one synchronous `PUT` with the digest of the read its changes were made from, never a `POST`,
+      whose check at the call and write in a task leave a window; a stale digest is `DigestMismatch`, nothing written,
+      and `edit_config` reads and applies again, three times at most. It sends only the keys the table's rows for it
+      cover (`privileges.keys`), each row the privilege Proxmox checks its keys with, which the fake holds key by key:
+      a key of another group needs its row first. A `PUT` or a `POST` to a configuration's
+      path with no `digest` of `DIGEST`'s form (an empty one is none to Proxmox) is refused in `_request`, where every
+      request passes, before anything is sent - the path read as Proxmox reads it, its `%`-escapes decoded, and sent
+      as it was given - and
+      `harness.fake_fleet(engine=True)` fails a test at its end where the fake was sent one of the client's.
+    - The transport sends no request but a `GET` twice: a write that left with no answer is `Unknown`, settled by
+      reading the VM again. A clone onto a VMID that is taken is `Exists`, at the call or in its task in any of
+      Proxmox's three sentences, and nothing is ever deleted at the VMID asked for, which on a host would be another
+      run's VM. A task is followed within a deadline of its kind and never longer, its log's read after its end
+      included, and one that ended `WARNINGS: <n>` is a success, as Proxmox counts it, its log's last lines kept for
+      the workflow to say; a log that cannot be read within that deadline, or once the run stops, never turns a
+      success into an error: a success is said with no lines, a failure with none, whatever stopped the read, and
+      `Stopped` is only for a task left before its end, and for a poll's failure after the run's stop only where the
+      run's close made it (the transport's mark, `closed`): a `Denied`, `Unverified` or `Malformed` is raised as itself.
+      A deletion sends `destroy-unreferenced-disks` alone: never `purge` unless a caller asks for it, which would
+      change the host's backup jobs, replication and HA, outside the VM.
+    - Proxmox answers every refusal of a write with a 500: `Locked`, `DigestMismatch` and `Exists` are told apart by its
+      words, each held equal to the fake's constant. Every route the client sends has its rows in `privileges.CALLS`,
+      and every row is one the fake decides a request it sends by (`decided.log`), never only a route it sends, which
+      the fake enforces as Proxmox checks it (a resize on its disk's storage, either of a row's alternatives, a
+      configuration key by key, an empty value too); `init` grants each row's first privilege on its first kind of path
+      alone. The client asks `/cluster/resources` only for the types Proxmox's schema takes, never `pool`. No route
+      writes a pool, and the role on the pool holds no `Pool.*` privilege but `Pool.Audit`: a new VM joins it through
+      its clone's `pool` (`tests/unit/test_aw_pve_privileges.py`).
+    - `tests/unit/test_aw_pve_writes.py` holds it against the fake under enforcement, with a syntax-tree test that every
+      method sending a `PUT` or a `POST` to a configuration's path sends `digest`.
+- **A job's state is derived from its record and its own kernel lock, never stored.** Read
+  [§16.8](docs/architecture/engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
+    - Every run of the new engine is a job, `jobs/<id>/` in the state folder (`lib/claude_vm/runs/job.py`). `create`
+      takes `flock(LOCK_EX)` on the job's `lock` before `job.json` is written and keeps the descriptor, which no child
+      inherits, for the life of the process that made the job: the kernel lets the lock go when that process ends,
+      however it ends, and nothing is ever left to clear.
+    - `state` reads `running` while that lock is held (`cancelling` with a stop recorded), the outcome the record holds,
+      and `lost` where it holds none and the lock is free; `lost` is never written. Where the record is gone it is
+      `None`, no such job, as `find` says, whatever the lock: a handle taken before a drop never reads `running` or
+      `lost` after it. It asks the lock before it reads the record, since a run writes its outcome before it ends:
+      asked the other way round, a run that ends just after its record was read would read `lost`. A job the reading
+      process made itself is read from what it holds, a shortcut, not a need: closing a second descriptor of a lock
+      file does not let the first's lock go, since a `flock` belongs to its open file description, as experiment 40
+      measured on Linux, on NFSv3 and NFSv4.2 as on a local disk (macOS's half is not measured yet). No module of
+      `runs/` decides a state from a pid, a process's start or the process table; the record's `pid` and `started` are
+      information, written by `create` alone, so that a pid `cancel` signals is the one `create` recorded.
+    - Every string the record and an event hold is made plain (`text.plain_text`), and a `Secret` is refused before
+      anything is written or heard. Only `create` writes a record from nothing. A change reads it strictly: one whose
+      record is gone, or is no record, raises `Gone`, and any other error of the read is raised as itself, so that
+      `Gone` is never said of a run that runs; a reader is never refused. A job dropped goes `job.json` first, unlinked
+      under `store.locked` as every change is, so a writer lands before it or is refused; then its lock; then its
+      folder, what cannot be removed left as it is, so that a refused run's refusal is never lost to a traceback, and
+      `drop` returns the line that says where the record is left, if it is. Removed with the lock still open, NFS keeps
+      the folder.
+    - `tests/unit/test_aw_job.py` holds it, each state made by a run in a child process, with a scan of `runs/`.
+- **Every process a run starts carries the job's marker, but a shared SSH master; no child is handed a lock.** Read
+  [§16.8](docs/architecture/engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
+    - A child of the new engine is started by `lib/claude_vm/runs/children.py`'s `start`, or by the SSH runner, which
+      marks its children with `children.env` and enters them with `register`: never another `Popen`,
+      `create_subprocess_exec` or any other of Python's ways. `start` gives the child `AGENT_WAREHOUSE_JOB`, the job's
+      ID, whatever environment it is handed, and takes it from a shared master, which other runs may ride after this
+      one ends; a process group or a session of its own; SIGINT, SIGTERM, SIGHUP and SIGQUIT at their defaults and
+      unblocked, since a run started under `nohup` ignores SIGINT; and standard input named, `/dev/null` in a session.
+    - Every descriptor is closed in a child but its standard streams and those `pass_fds` names, which is how a pipe
+      goes over on purpose; one of a lock the run holds, or a duplicate of it, is refused by the lock's name before
+      anything starts, since a child that held it would keep it past the run. A module of `runs/` that takes a lock
+      gives `children.HOLDERS` a function that lists them. Never `close_fds=False`, and never a fork with no exec
+      (`os.fork`, `os.forkpty`, `pty.fork`, a `fork` start method of `multiprocessing`): a forked child keeps every lock
+      until it execs. `pass_fds` and `set_inheritable(..., True)` appear only in `start`.
+    - `tests/unit/test_aw_children.py` holds it, with real children that report what they were given, and scans of the
+      new engine's code for each rule.
 
 ## Architecture, and why it looks like this
 
@@ -1190,7 +1351,17 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   anything is signalled (`lib/claude_vm/proc.py`), as `harness._end` and a part's second Ctrl-C
   (`lib/claude_vm/ansible/parts.py`) do; every pytest process takes SIGTERM and SIGHUP as a Ctrl-C, once
   (`tests/unit/interrupts.py`). `test_processes.py` holds all three, under xdist too
-  ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
+  ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)). The new engine's run ends its own tree with
+  `proc.end_under`, which signals everything under a process and what was remembered of it, and never the process, its
+  group or the caller's: `lib/claude_vm/runs/attached.py`'s ladder, on Ctrl-C, a hangup, a kill and an error, before
+  its loop closes, since asyncio kills an `ansible-playbook` it still holds and leaves its task workers
+  ([§16.8](docs/architecture/engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). Then nothing
+  holds the process: the engine's blocking calls run on daemon threads of the ladder's own, the loop's default
+  executor, each started with the signals the ladder takes blocked and never joined, and where one is still in a call
+  once the record is written the process ends by `os._exit`, since Python joins a `ThreadPoolExecutor`'s threads at
+  exit; a call in a thread that waits is handed the run's `Context.stopping` (the Proxmox client's `follow`), never a
+  phase inside a shield; a question reads on the loop (`Context.typed`), never in a thread, and one Ctrl-C there ends
+  the run. `tests/unit/test_aw_attached.py` holds it, each rule by a test that fails without it.
 - **A scenario's container is still booting when Molecule's create returns.** The boot empties `/tmp`
   (`systemd-tmpfiles-setup.service`, from `D /tmp` in the image's `tmp.conf`), where a module's payload is unpacked
   and read from while it runs: on a busy CI round five scenarios failed at their first fact gathering,

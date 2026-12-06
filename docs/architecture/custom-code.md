@@ -909,7 +909,9 @@ is drawn as one run, its parts in turn:
   prints, each process with its start, so a pid another process has by then is left alone), since one in a
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
-  from it finds them. SIGTERM or SIGHUP - a kill, a timeout, the tab closing - is sent on to the child's session,
+  from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the new engine's
+  ([§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)), and nothing of today's product
+  calls it. SIGTERM or SIGHUP - a kill, a timeout, the tab closing - is sent on to the child's session,
   which no terminal signals, and to everything under it, since a playbook sends its task worker a SIGTERM on but
   not a SIGHUP, which would leave the worker behind; the region goes,
   the echo comes back, the state is saved said stopped, and the part dies of the same signal. A child a signal ended
@@ -1529,6 +1531,14 @@ the vendors' files (`tests/unit/openpgp/`) and signatures a key made for the tes
 one way at a time, and `tests/unit/test_signed_downloads.py`, which runs both task files against stand-in hosts and a
 stand-in for the download server (`tests/molecule/fake_downloads.py`).
 
+The new engine calls `verify` directly, where the roles call the filter: `lib/claude_vm/vendors/downloads.py` fetches
+the same two documents and their signatures on this machine, with the same caps and checks in the same order, verifies
+them with the same keys, which `lib/claude_vm/vendors/keys.py` reads from the roles' own `files/`, and returns only the
+version and the digests of a document that verified
+([§16.7](engine.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)). `test_pins.py` holds that
+table of keys to the same fingerprints, and `tests/unit/test_aw_downloads.py` covers the rest, against the same
+stand-in for the download server over TLS.
+
 ## 7.16 `lib/claude_vm/trust.py` — the certificate the Proxmox API is checked against
 
 `just init` keeps the certificate that makes the API's verify, before the token is sent anywhere
@@ -1558,6 +1568,13 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
   sent after the handshake: what answers sees which request carries no token, and could say nothing to this one. So
   where root SSH read the host's certificates and none verified, `just init` holds the token unless what is presented
   is the host's, a certificate read or not.
+- **`anchored_context(pem)`** is the one public way to a context of the module's, for the new engine's Proxmox client
+  (`lib/claude_vm/pve/pin.py`, [§16.5](engine.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)),
+  so that there stays one way to make a context from a certificate the host gave: a client context over the
+  certificates of `pem` alone, a certificate required and the name checked, with Python 3.13's flags forced on whatever
+  the Python, and a `ValueError` where `pem` holds none. It is made by hand, not by `_context`: the standard library's
+  ready-made context, which `_context` makes, opens the file `SSLKEYLOGFILE` names as it is made, unless Python ignores
+  the environment, and the client that carries the token logs no session's keys. Nothing of today's product calls it.
 
 Only `-----BEGIN CERTIFICATE-----` blocks of what was read from the host are ever kept or tried (`pem_certificates`),
 and a file larger than a certificate file is none. A trust file there turns checking on, whatever

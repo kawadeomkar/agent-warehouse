@@ -69,6 +69,10 @@ VSCODE_ELSEWHERE = {
     "lib/claude_vm/editors/registry.py": 5,
     "lib/claude_vm/editors/zed.py": 1,
     "lib/claude_vm/run/recipes.py": 1,
+    # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
+    "lib/claude_vm/schema/patterns.py": 1,
+    # The new engine's table of verbs carries today's help sentences, which name the editors: code's and --editor's.
+    "lib/claude_vm/schema/words.py": 2,
     "playbooks/code.yml": 14,
     "playbooks/configure.yml": 1,
     "playbooks/destroy.yml": 1,
@@ -94,11 +98,13 @@ def test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now() -> None
     _held(_lines_naming(VSCODE_TERMS, VSCODE_OWN, VSCODE_PROMISED), VSCODE_ELSEWHERE, "VS Code")
 
 
-# Proxmox's own: its two roles, its filters and the script just init runs on the host as root. Anywhere else, a line
-# that names its API's settings, its collection or its raw cluster listing reads Proxmox directly - the reads a
-# second hypervisor would have to be put behind (docs/architecture/decisions.md §15.4).
+# Proxmox's own: its two roles, its filters, the script just init runs on the host as root, and the new engine's
+# subpackage of Proxmox's API, lib/claude_vm/pve/. Anywhere else, a line that names its API's settings, its collection
+# or its raw cluster listing reads Proxmox directly - the reads a second hypervisor would have to be put behind
+# (docs/architecture/decisions.md §15.4).
 PROXMOX_OWN = re.compile(
-    r"^(roles/proxmox_vm/|roles/proxmox_template/|filter_plugins/proxmox\.py$|lib/claude_vm/proxmox\.py$|tools/proxmox-access\.sh$)"
+    r"^(roles/proxmox_vm/|roles/proxmox_template/|filter_plugins/proxmox\.py$|lib/claude_vm/proxmox\.py$"
+    r"|tools/proxmox-access\.sh$|lib/claude_vm/pve/)"
 )
 # From 2.6 every request to the API checks its certificate by one value, proxmox_api_validate, against
 # proxmox_api_ca_path (custom-code.md §7.16): each validate_certs line read proxmox_validate_certs before, which named
@@ -172,6 +178,10 @@ ZED_ELSEWHERE = {
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 4,
     "lib/claude_vm/run/recipes.py": 1,
+    # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
+    "lib/claude_vm/schema/patterns.py": 1,
+    # The new engine's table of verbs carries today's help sentences, which name the editors: --editor's.
+    "lib/claude_vm/schema/words.py": 1,
     "playbooks/code.yml": 2,
     "playbooks/tasks/session_read.yml": 2,
     "roles/vscode_server/meta/argument_specs.yml": 1,

@@ -21,6 +21,9 @@ docs/                             the wiki (docs/development/docs.md): getting-s
                                   (generated in part), architecture/ (these pages), development/
 zensical.toml                     the wiki as a site: navigation, theme, GitHub-style anchors
 justfile                          every entry point: few recipes, each narrowed by an option or a word (just help)
+aw                                the new engine's launcher (§16.3): finds its checkout from its own path, runs
+                                  tools/aw with the checkout's environment, and makes that environment and the git
+                                  hook on first use, for aw install --lock and as aw install's step (install_env)
 tools/docs.py                     just docs: the generated reference sections; templates/role.md.j2 for docsible
 tools/env-run                     run a tool from the project's environment (the git hooks) - yours, or the checkout's own - or --bin: its bin (the justfile); --data, --collections: the checkout's folder
 tools/check                       the justfile's checks: the checkout, the run's host, the vaults, the collections, names, a project
@@ -244,14 +247,35 @@ lib/claude_vm/                    the controller's Python as one package (§7.10
                                   (§7.10)
 lib/claude_vm/schema/             the new engine (§16), built beside today's and reached through tools/aw alone until
                                   3.0, one subpackage each below: the command line's patterns and its one table of
-                                  verbs and options, literals written by hand
+                                  verbs and options, literals written by hand; patterns.py, the one home of the
+                                  patterns, and full, which holds a value to one; words.py, the table: each verb's
+                                  words, options, rules, handler, locks and agents' tools, and the exit statuses;
+                                  check.py, the one check every entry runs on a verb's values; rules.py, the rules
+                                  between options, each a function that says today's sentence
 lib/claude_vm/cli/                aw, the program: the command line read against the table, help, the dispatch;
-                                  main.py, the entry tools/aw runs, which answers --version until the parser is built
+                                  main.py, the entry tools/aw runs; parse.py, the words read with argparse; habits.py,
+                                  today's habits, deploy's question among them; before.py, RunWords, the run's own
+                                  words; dispatch.py, a verb handed to its handler or refused; inverse.py, the printer
+                                  of a command, the one way a line a person types is written; help.py, aw help's two
+                                  levels from the table; reference.py, the command reference's tables from it
 lib/claude_vm/engine/             the workflows, one module a verb, in place of the playbooks
-lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege
+lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
+                                  Proxmox, the one class that sends the token, and its reads and writes; answers.py,
+                                  each answer's frozen record and its parsing function; pin.py, the connection the token
+                                  goes on, verified against the host's anchor or the computer's certificate file;
+                                  privileges.py, the table init grants from and the fake enforces; agent.py, a started
+                                  VM's address from its guest agent, waited for
 lib/claude_vm/ssh/                the runner over OpenSSH: ssh as a child, host keys taken at first use, the control
                                   directory, the children a run holds
-lib/claude_vm/vendors/            one HTTPS transport, Tailscale's calls, downloads held to a signature or a digest
+lib/claude_vm/vendors/            one HTTPS transport, Tailscale's calls, downloads held to a signature or a digest;
+                                  transport.py, the one transport, over http.client: no redirect followed, no
+                                  certificate variable read, a proxy only as an argument; proxy.py, today's proxy
+                                  from the environment it is given; trust.py, the computer's certificates,
+                                  certifi's list with the file tls_ca_file names added, and the context made from them;
+                                  keys.py, the vendored signing keys by their fingerprints; downloads.py, Claude Code's
+                                  release and an Ubuntu image's digest, each held to its vendor's signature;
+                                  tailscale.py, Tailscale's API: an OAuth client exchanged for an access token, and a
+                                  device read and deleted by its node's ID
 lib/claude_vm/runs/               a run's record and text log, the kernel's file locks, a detached run
 lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, the settings table, the secrets, its mark;
                                   paths.py, the one resolver of a fleet's home, its state folder and its key file
@@ -328,7 +352,8 @@ tests/
                                   the host's commands tools/proxmox-access.sh runs; fake_github_api.py and
                                   fake_gh.sh; fake_claude.sh; fake_tailscale.sh and fake_tailscale_api.py;
                                   fake_anthropic_api.py, the Messages API for the real claude in configure;
-                                  fake_downloads.py, a vendor's download server for the signed downloads' tests.
+                                  fake_downloads.py, a vendor's download server for the signed downloads' tests,
+                                  over HTTP or, given a certificate, HTTPS.
                                   And the scenarios' shared task files: prepare_pve.yml and prepare_github.yml
                                   start the fake APIs, pve_vm.yml makes fixture VMs through the PVE one, and
                                   refused.yml runs a role where it must refuse and asserts why; and boot_wait.yml,
