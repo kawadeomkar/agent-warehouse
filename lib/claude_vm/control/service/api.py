@@ -12,12 +12,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.schema import check, rules
-from claude_vm.schema.patterns import full
 from claude_vm.schema.words import VERBOSITY_MOST, VERBS, Option, Verb, Words
 
 if TYPE_CHECKING:
     import asyncio
     import socket
+    from asyncio.trsock import TransportSocket
 
 LINE_MOST: Final = 262_144
 SCHEMA: Final = 1
@@ -114,7 +114,7 @@ class Api:
         self,
         release: str,
         operations: tuple[Operation, ...] = (),
-        fault: Callable[[str, Exception], None] | None = None,
+        fault: Callable[[str, BaseException], None] | None = None,
     ) -> None:
         self.release = release
         self.fault = fault
@@ -127,8 +127,10 @@ class Api:
                 raise ValueError(f"no verb of the table: {operation.verb!r}")
             if any(error.number != LIVE for error in operation.refusals.values()):
                 raise ValueError(f"a refusal of {operation.method} is not live state's")
-            own = {**_arguments(operation), **operation.refusals}
-            if own.keys() & self.errors.keys():
+            arguments = _arguments(operation)
+            own = {**arguments, **operation.refusals}
+            taken = arguments.keys() | self.errors.keys()
+            if taken & operation.refusals.keys() or arguments.keys() & self.errors.keys():
                 raise ValueError(f"a code of {operation.method} is in the table already")
             self.operations[operation.method] = operation
             self.errors.update(own)
@@ -143,7 +145,8 @@ class Api:
 
     async def dispatch(self, request: Request, caller: Caller) -> dict[str, object]:
         """The one way a request is served, the socket's and a form's alike: {"result": ...}, or {"error": ...} with a
-        code of the table; a refusal by a code or facts the table has not got, or any other exception, is internal."""
+        code of the table; a refusal by a code or facts the table has not got, or any other exception or a handler's
+        exit, is internal."""
         operation = self.operations.get(request.method)
         if operation is None:
             return {"error": self.error("method.unknown")}
@@ -155,8 +158,8 @@ class Api:
             known = self.errors.get(refused.code)
             if known is not None and set(refused.facts) == set(known.facts):
                 return {"error": self.error(refused.code, refused.facts)}
-            failed: Exception = refused
-        except Exception as error:
+            failed: Exception | SystemExit = refused
+        except (Exception, SystemExit) as error:
             failed = error
         if self.fault is not None:
             self.fault(operation.method, failed)
@@ -181,11 +184,13 @@ class Api:
             return _line(ident, {"error": self.error("internal")})
 
 
-async def serve(sock: socket.socket, api: Api, admit: Callable[[socket.socket], Caller]) -> asyncio.Server:
-    """Serves api on sock, a listening Unix socket, each connection's caller as admit states it from the connection's
-    socket. The socket's path is never removed; a line past LINE_MOST bytes is answered request.too_long and its
-    connection closed."""
+async def serve(sock: socket.socket, api: Api, admit: Callable[[TransportSocket], Caller]) -> asyncio.Server:
+    """Serves api on sock, a listening Unix socket held to the kernel's most connections waiting, each connection's
+    caller as admit states it from asyncio's wrapper of the connection's socket (getsockopt among its methods). The
+    socket's path is never removed; a line past LINE_MOST bytes is answered request.too_long and its connection
+    closed."""
     import asyncio
+    import socket
 
     async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -206,7 +211,9 @@ async def serve(sock: socket.socket, api: Api, admit: Callable[[socket.socket], 
         finally:
             writer.close()
 
-    return await asyncio.start_unix_server(connected, sock=sock, limit=LINE_MOST, cleanup_socket=False)
+    return await asyncio.start_unix_server(
+        connected, sock=sock, limit=LINE_MOST, backlog=socket.SOMAXCONN, cleanup_socket=False
+    )
 
 
 class _Twice(ValueError):
@@ -300,11 +307,11 @@ def _form(item: Option | Words) -> str:
     return f": {check.form_of(item)}"
 
 
-def _pieces_held(item: Option | Words, value: object) -> bool:
+def _one_name(item: Option | Words, value: object) -> bool:
     if not isinstance(item, Words) or item.pattern != rules.VM_NAME:
         return True
     words = value if isinstance(value, list) else [value]
-    return all(isinstance(word, str) and all(full(rules.VM_NAME, piece) for piece in word.split(",")) for word in words)
+    return all(isinstance(word, str) and "," not in word for word in words)
 
 
 def _arguments(operation: Operation) -> dict[str, Error]:
@@ -321,9 +328,6 @@ def _arguments(operation: Operation) -> dict[str, Error]:
         codes[f"{method}.{name}:type"] = Error(ARGUMENTS, f"{name} is to be {_TYPES[kind]}")
         if kind != "flag":
             codes[f"{method}.{name}:value"] = Error(ARGUMENTS, f"{name} is not a value {method} takes{_form(item)}")
-    if row.words is not None:
-        words = row.words.field
-        codes[f"{method}.{words}:number"] = Error(ARGUMENTS, f"{words} holds more than {method} takes")
     for code in row.rules:
         codes[f"{method}:{code}"] = Error(ARGUMENTS, f"the arguments break {method}'s rule {code}")
     return codes
@@ -343,7 +347,7 @@ def _decode(operation: Operation, params: object) -> dict[str, object]:
     if any(name not in fields for name in members):
         raise Refused(f"{method}:unknown")
     given = {name: value for name, value in members.items() if value is not None}
-    if check.check(row.name, given) is None and all(_pieces_held(fields[name], given[name]) for name in given):
+    if check.check(row.name, given) is None and all(_one_name(fields[name], given[name]) for name in given):
         return given
     raise Refused(_why(method, row, fields, given))
 
@@ -353,11 +357,9 @@ def _why(method: str, row: Verb, fields: Mapping[str, Option | Words], given: Ma
         item = fields[name]
         if not _typed(_kind(item), value):
             return f"{method}.{name}:type"
-        if check.formed(row.name, {name: value}) is not None or not _pieces_held(item, value):
+        if check.formed(row.name, {name: value}) is not None or not _one_name(item, value):
             return f"{method}.{name}:value"
     for code in row.rules:
         if rules.RULES[code].breaks(given) is not None:
             return f"{method}:{code}"
-    if row.words is None or row.words.field not in given:
-        raise RuntimeError(f"the check refused arguments of {method} that no code of the table names")
-    return f"{method}.{row.words.field}:number"
+    raise RuntimeError(f"the check refused arguments of {method} that no code of the table names")

@@ -4,11 +4,11 @@ One JSON-RPC 2.0 request a line on the socket the service is handed, a line at m
 a longer one is answered request.too_long and its connection closed, and the server never removes the socket's path,
 which systemd's socket unit holds. Each request is decoded strictly: the envelope's members exactly, an ID of its form,
 the arguments of an operation made from a verb of the table of verbs and options held by the one check with exact JSON
-types (schema/check.py), a member the operation does not take refused even as null, and a VM's names held to their
-pattern piece by piece, since the check takes alpha,-b whole. The page calls the same Api.dispatch the socket does, so a
-form's request meets the one decode and the one refusal. An error never carries the input: its data.code is a code of
-the API's one table, its message that code's in the table, and its facts the service's own values, so that a secret
-given anywhere in a request is said back by no refusal.
+types (schema/check.py), a member the operation does not take refused even as null, and a VM's name given as JSON
+holding no comma, since the check takes alpha,beta whole and a list already holds several names. The page calls the
+same Api.dispatch the socket does, so a form's request meets the one decode and the one refusal. An error never
+carries the input: its data.code is a code of the API's one table, its message that code's in the table, and its facts
+the service's own values, so that a secret given anywhere in a request is said back by no refusal.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from claude_vm.control.service import api
 SECRET = "zqcannedsecret"
 RELEASE = "3.1.0"
 HOLDER = "0123456789abcdef"
-METHODS = frozenset({"hello", "deploy", "locked", "lying", "broken", "opaque"})
+METHODS = frozenset({"hello", "deploy", "locked", "lying", "factless", "broken", "exits", "opaque", "nan"})
 EVERY = api.Caller(METHODS)
 
 
@@ -44,6 +44,18 @@ async def _lying(arguments: Mapping[str, object], caller: api.Caller) -> object:
     raise api.Refused("lock.held", holder=HOLDER, said=SECRET)
 
 
+async def _factless(arguments: Mapping[str, object], caller: api.Caller) -> object:
+    raise api.Refused("lock.held")
+
+
+async def _exits(arguments: Mapping[str, object], caller: api.Caller) -> object:
+    raise SystemExit(0)
+
+
+async def _nan(arguments: Mapping[str, object], caller: api.Caller) -> object:
+    return {"x": float("nan")}
+
+
 async def _broken(arguments: Mapping[str, object], caller: api.Caller) -> object:
     raise RuntimeError(SECRET)
 
@@ -52,13 +64,16 @@ async def _opaque(arguments: Mapping[str, object], caller: api.Caller) -> object
     return object()
 
 
-def _api(faults: list[tuple[str, Exception]] | None = None) -> api.Api:
+def _api(faults: list[tuple[str, BaseException]] | None = None) -> api.Api:
     operations = (
         api.Operation("deploy", "deploy", _echo),
         api.Operation("locked", None, _locked),
         api.Operation("lying", None, _lying),
+        api.Operation("factless", None, _factless),
         api.Operation("broken", None, _broken),
+        api.Operation("exits", None, _exits),
         api.Operation("opaque", None, _opaque),
+        api.Operation("nan", None, _nan),
     )
     if faults is None:
         return api.Api(RELEASE, operations)
@@ -95,6 +110,8 @@ REFUSED = [
     pytest.param(b'{"jsonrpc":"2.0","method":"hello"}\n', "request.invalid", id="no-id"),
     pytest.param(_line(ident=True), "request.invalid", id="id-bool"),
     pytest.param(_line(ident=1.5), "request.invalid", id="id-float"),
+    pytest.param(_line(ident=2**53), "request.invalid", id="id-past-its-most"),
+    pytest.param(_line(ident=-(2**53)), "request.invalid", id="id-past-its-least"),
     pytest.param(_line(ident=None), "request.invalid", id="id-null"),
     pytest.param(_line(ident="a b"), "request.invalid", id="id-out-of-form"),
     pytest.param(_line(jsonrpc="1.0"), "request.invalid", id="jsonrpc-1.0"),
@@ -106,7 +123,10 @@ REFUSED = [
     pytest.param(_line("hello", {"a": 1}), "hello:unknown", id="hello-takes-none"),
     pytest.param(_deploy(names="alpha"), "deploy.names:type", id="names-one-string"),
     pytest.param(_deploy(names=["alpha\n"]), "deploy.names:value", id="trailing-newline"),
-    pytest.param(_deploy(names=["alpha,-b"]), "deploy.names:value", id="names-piece-by-piece"),
+    pytest.param(_deploy(names=["alpha,-b"]), "deploy.names:value", id="names-piece-out-of-form"),
+    pytest.param(_deploy(names=["alpha,beta"]), "deploy.names:value", id="names-a-comma"),
+    pytest.param(_deploy(names=["alpha,"]), "deploy.names:value", id="names-an-empty-piece"),
+    pytest.param(_deploy(names=["alpha,,b"]), "deploy.names:value", id="names-an-empty-piece-within"),
     pytest.param(_deploy(names=["<name>"]), "deploy.names:value", id="placeholder"),
     pytest.param(_deploy(cores=8), "deploy.cores:type", id="cores-no-coercion"),
     pytest.param(_deploy(cores="0"), "deploy.cores:value", id="cores-pattern"),
@@ -115,8 +135,11 @@ REFUSED = [
     pytest.param(_deploy(names=None, cored=None), "deploy:unknown", id="unknown-even-null"),
     pytest.param(_line("locked"), "lock.held", id="locked"),
     pytest.param(_line("lying"), "internal", id="facts-not-the-table-s"),
+    pytest.param(_line("factless"), "internal", id="a-fact-missing"),
     pytest.param(_line("broken"), "internal", id="handler-fails"),
+    pytest.param(_line("exits"), "internal", id="handler-exits"),
     pytest.param(_line("opaque"), "internal", id="result-no-json"),
+    pytest.param(_line("nan"), "internal", id="result-nan"),
 ]
 
 
@@ -159,12 +182,14 @@ async def test_a_method_the_caller_is_not_admitted_to_is_refused() -> None:
 
 @pytest.mark.anyio
 async def test_an_internal_error_is_said_to_the_service_s_fault_alone() -> None:
-    faults: list[tuple[str, Exception]] = []
+    faults: list[tuple[str, BaseException]] = []
     served = _api(faults)
-    for method in ("lying", "broken", "opaque"):
+    methods = ["lying", "factless", "broken", "exits", "opaque", "nan"]
+    for method in methods:
         await served.answer(_line(method), EVERY)
-    assert [method for method, _ in faults] == ["lying", "broken", "opaque"]
-    assert [type(error) for _, error in faults] == [api.Refused, RuntimeError, TypeError]
+    assert [method for method, _ in faults] == methods
+    kinds = [api.Refused, api.Refused, RuntimeError, SystemExit, TypeError, ValueError]
+    assert [type(error) for _, error in faults] == kinds
 
 
 # A secret given in each place a request has, each refused.
@@ -312,7 +337,7 @@ def test_the_table_holds_each_class_and_an_operation_s_arguments_are_refused_as_
     assert api.LIVE == -32001 and api.ARGUMENTS == -32602
     own = {code: error for code, error in served.errors.items() if code not in api.ERRORS}
     assert own and all(error.number == api.ARGUMENTS for error in own.values())
-    assert all(code.startswith(("hello:", "deploy", "locked:", "lying:", "broken:", "opaque:")) for code in own)
+    assert {code.split(":")[0].split(".")[0] for code in own} == METHODS
 
 
 @pytest.mark.parametrize(
@@ -323,6 +348,7 @@ def test_the_table_holds_each_class_and_an_operation_s_arguments_are_refused_as_
         pytest.param((api.Operation("x", "nope", _echo),), id="no-verb"),
         pytest.param((api.Operation("x", None, _echo, {"x.taken": api.Error(api.LOCKED, "taken")}),), id="no-live"),
         pytest.param((api.Operation("x", None, _echo, {"internal": api.Error(api.LIVE, "taken")}),), id="code-taken"),
+        pytest.param((api.Operation("x", None, _echo, {"x:unknown": api.Error(api.LIVE, "taken")}),), id="own-code"),
     ],
 )
 def test_a_registry_out_of_its_rules_is_refused(operations: tuple[api.Operation, ...]) -> None:
@@ -334,3 +360,22 @@ def test_an_operation_s_live_refusals_join_the_table() -> None:
     taken = api.Error(api.LIVE, "a VM of that name exists")
     served = api.Api(RELEASE, (api.Operation("x", None, _echo, {"vm.name.taken": taken}),))
     assert served.errors["vm.name.taken"] == taken
+
+
+class _Listening(socket.socket):
+    backlog: int | None = None
+
+    def listen(self, backlog: int = 0, /) -> None:
+        self.backlog = backlog
+        super().listen(backlog)
+
+
+@pytest.mark.anyio
+async def test_the_server_keeps_the_kernel_s_backlog_as_systemd_s_socket_unit_does() -> None:
+    """asyncio listens again on the socket it is handed, at 100 unless told: the unit's Backlog= is the kernel's
+    SOMAXCONN by default, which a client with a timeout on its connect would otherwise meet as EAGAIN past 100."""
+    with tempfile.TemporaryDirectory(prefix="api-", dir="/tmp") as folder:
+        sock = _Listening(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.bind(str(Path(folder) / "s"))
+        async with await _serving(sock):
+            assert sock.backlog == socket.SOMAXCONN

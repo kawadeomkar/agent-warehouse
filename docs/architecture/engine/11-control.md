@@ -33,7 +33,8 @@ is handed, at most 262,144 bytes a line, a longer line answered and its connecti
 removed, since systemd's socket unit holds it. A request's arguments are decoded strictly against its operation: an
 operation of the registry names the verb of the table of verbs and options ([§16.2](2-schema.md)) whose options and words are its
 arguments, and the one check holds them, with exact JSON types and no coercion; a member the operation does not take is
-refused even as null, and a VM's names are held to their pattern piece by piece, since the check takes `alpha,-b` whole.
+refused even as null, and a VM's name given as JSON holds no comma,
+since the check takes `alpha,beta` whole and a list already holds several names.
 The base's table and check are used as they are; the registry, its coded refusals and the table of errors are the API's
 (pydantic is not used: the check on JSON is the one decode). `Api.dispatch` is the one way a request is served: the
 socket's server calls it for each line, and the page, in the same process, calls it for a form's request, so both meet
@@ -43,3 +44,7 @@ one decode and one refusal. An error is a code of the API's one table, in the cl
 its ID, the store sealed, the service's own fault), and its message is the table's for that code: the input is never
 copied into an error, so no refusal says back a value that may be a secret (`tests/unit/test_control_api.py`). `hello`
 answers with the release, the schema's version and the extensions, and is the one operation the API adds itself.
+What a client must keep: every request has an ID, an integer within plus or minus 2**53 or 1 to 64 of letters, digits
+and `._:-`, which the reply carries back, and a request without one is answered `request.invalid` with a null ID,
+where JSON-RPC 2.0 has a server not reply to a notification (every method of the service answers); a line holds one
+request, never a batch; and a member given twice, in the envelope or the arguments, is refused.
