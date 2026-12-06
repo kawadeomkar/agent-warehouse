@@ -308,6 +308,10 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
             "none",
         ],
     ),
+    "account": (
+        ["pi", "_x", "Pi.X-1", "a" * 64],
+        ["", "-pi", ".pi", "pi x", "pi{{ x }}", "pi\x85x", "a" * 65, "pi\n", "pi/x", "pi@x"],
+    ),
 }
 
 TAKEN = [
@@ -414,6 +418,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "dependency_group": {"mcp": "dev"},
     "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
+    "account": {"pi": "-pi"},
 }
 # What a pattern is written with, which no words may hold: a person reads the words, never a regular expression.
 PATTERN_CHARACTERS = "[]{}\\|?*^$"

@@ -82,6 +82,7 @@ from typing import TYPE_CHECKING, override
 
 from claude_vm import checks, route, text
 from claude_vm.runs import children
+from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
@@ -176,8 +177,8 @@ STRICT_OPTION = "stricthostkeychecking"
 
 # A word of a command line or a path that holds no control character: nothing that ends a line of ssh's config.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-# An account as ssh takes one, never starting with "-" (route.py's rule for the hop's).
-_ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+# §16.2
+_ACCOUNT = re.compile(patterns.PATTERNS["account"].text)
 # A program, or a directory whose socket path ssh expands: plain characters, never % (one of ssh's tokens), a space or
 # a quote.
 _PLAIN = re.compile(r"[A-Za-z0-9_./+@,=-]{1,4096}")
