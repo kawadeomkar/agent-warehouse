@@ -50,7 +50,7 @@ LEFT = {
 }
 NO_ROW = (*OLDER, OLDER_VPN, *LEFT)
 # Today's repository sync's settings (main's #299 to #305), three an agent may change and one it may not, with no row
-# yet: its port is cards of its own.
+# yet: the repo-sync port card gives them one.
 REPO_SYNC = ("repo_sync", "repo_sync_ignored", "repo_sync_max_size", "repo_sync_exclude")
 # The settings the engine adds that stand for a variable of today's, by that variable's name: one today's role takes,
 # and two the repository prints for one run.
