@@ -357,6 +357,8 @@ def _struck(result: runner.Result, forms: tuple[Secret, ...], bound: int) -> run
         return runner.Cut(struck_all(result.why, forms), lines, said)
     if isinstance(result, runner.TimedOut):
         return runner.TimedOut(lines, said)
+    if isinstance(result, runner.Lost):
+        return runner.Lost(said, lines)
     if isinstance(result, runner.Unreachable):
         return runner.Unreachable(said, lines)
     assert isinstance(result, runner.Done)

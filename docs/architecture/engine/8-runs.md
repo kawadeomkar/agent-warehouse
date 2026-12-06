@@ -27,7 +27,7 @@ fleet's folders (`fleet/files.py`).
 | `locks` | The names of the locks it holds |
 | `attached` | Whether it runs at a terminal |
 | `pid`, `started` | Its process and when it started: information for a person and for a machine's `job` line, never read to decide a state |
-| `deadline`, `stop` | When a detached run is stopped; a stop asked for, `{"by", "at"}` |
+| `stop` | A stop asked for, `{"by", "at"}` |
 | `directory`, `log` | The run's short-lived directory, and its plain-text log |
 | `unlogged` | Why a run given a `LOG_DIR` keeps no log: whatever kept the run from holding that folder or opening its log there (a link, another home's, a folder moved or replaced while it was held, an error of the file system such as a folder it may not enter), written only then |
 | `waiting` | What it waits for, such as a page in the browser, or nothing |
@@ -896,17 +896,18 @@ else, but under `login_desktop` to the clipboard (card I8); its locks are taken 
   kill)`; a SIGKILL leaves no exit record, and the job reads `lost` once its lock is free.
 - **The limit.** The setting `run_detached_limit`, in minutes, 120 by the owner's decision and 0 for none, which a
   verb gives `runs.Draft` as seconds (`limit_of`; `detached_limit` defaults to the setting's default, so a verb that
-  gives none is held to 120 minutes): the record's `deadline` says when by the computer's clock, and the run counts it
-  itself on the loop's monotonic clock from its ladder's start (`attached.run(..., limit=)`):
+  gives none is held to 120 minutes), which the run counts itself on the loop's monotonic clock from its ladder's start
+  (`attached.run(..., limit=)`):
   `clock_gettime(CLOCK_MONOTONIC)` on Linux and `mach_absolute_time()` on macOS, neither of which counts a time the
   computer slept, so the limit counts time awake only, as experiment 61's interim found across a closed lid. The tests
   hold, with no real sleep, that ten hours on every clock a sleep moves on do not bring the limit and that it comes
   with those clocks held still, which a limit read from them at any interval would not; and, by the source, that the
   limit's one timer is the loop's `call_later` and the loop's clock `time.monotonic` (a relative timer on
   `CLOCK_BOOTTIME` no test without a sleep tells apart). That a real sleep is not counted, and that the limit does not
-  come early on waking, only experiment 61's night leg shows. At it the
-  run stops as at a SIGTERM and its record says `failed`, the deadline as why (the ladder's table above). A run at a
-  terminal has no limit, as today.
+  come early on waking, experiment 61's night leg showed (eleven sleeps, 32,174 s asleep: a 180 s limit came 180.6 s
+  awake after its start, nine hours by the wall). So the record keeps no time of day the run ends by: one written from
+  the computer's clock would read a live run as overdue after a sleep. At it the run stops as at a SIGTERM and its
+  record says `failed`, the limit as why (the ladder's table above). A run at a terminal has no limit, as today.
 
 **A run over several machines: `fleet_run.py`.** `each(context, machines, body, most, names=...)` starts `body(machine)`
 for each machine, by the key its events name it by (its identity, or a VM's stand-in until its join), never more than
