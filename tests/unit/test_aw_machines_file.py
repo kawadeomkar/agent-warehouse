@@ -18,7 +18,7 @@ from harness import REPO
 from claude_vm.fleet import machines, paths
 from claude_vm.fleet.machines import Machine
 
-HOST_ADDRESS = "pve.example"
+HOST_ADDRESS = "pve-lab"
 VMS = ("Alpha",)
 
 
@@ -45,13 +45,21 @@ def test_the_example_init_prints_loads_two_machines(home):
 
 
 def test_what_the_shape_takes_beside_the_example(home):
-    """A name with a dot is the owner's own choice, so its alias is taken; a host name with a trailing dot and an
-    underscore is one word; an empty list of repositories is a list. No file, or an empty one, lists none."""
+    """A host name with a trailing dot and an underscore is one word; an empty list of repositories is a list; a name
+    of 63 characters is taken; loopback is an address (a tunnel's); a machine's name may be its own address. No file,
+    or an empty one, lists none."""
     assert machines.load(home, vms=VMS) == []
     assert _listed(home, "") == []
-    text = "box.lan:\n  address: my_box.example.\n  user: dev_1\n  port: 65535\n  repos: []\n"
-    taken = Machine(name="box.lan", address="my_box.example.", user="dev_1", port=65535, repos=())
-    assert _listed(home, text) == [taken]
+    long = "b" * 63
+    text = (
+        "box:\n  address: my_box.example.\n  user: dev_1\n  port: 65535\n  repos: []\n"
+        f"{long}:\n  address: 127.0.0.1\n  user: me\nnas:\n  address: NAS\n  user: me\n"
+    )
+    assert _listed(home, text) == [
+        Machine(name="box", address="my_box.example.", user="dev_1", port=65535, repos=()),
+        Machine(name=long, address="127.0.0.1", user="me"),
+        Machine(name="nas", address="NAS", user="me"),
+    ]
 
 
 ENTRY = "pi:\n  address: 192.0.2.40\n  user: me\n"
@@ -69,8 +77,24 @@ FAULTS = [
     ("pi:\n  address: 192.0.2.40\n", 1, "gives no user"),
     ("pi:\n", 1, "is no mapping"),
     ("- odd\n", 1, "is not a mapping of machines"),
-    ("10.0.0.1:\n  address: 192.0.2.40\n  user: me\n", 1, "is its SSH alias, and this one cannot be"),
-    ("nuc:\n  address: 192.0.2.40\n  user: me\n", 1, "is the name of a host of the fleet's"),
+    ("10.0.0.1:\n  address: 192.0.2.40\n  user: me\n", 1, "ssh reads this one as an address"),
+    ("'3232235777':\n  address: 192.0.2.40\n  user: me\n", 1, "ssh reads this one as an address"),
+    ("nuc:\n  address: 192.0.2.40\n  user: me\n", 1, "is a name no machine may take"),
+    (ENTRY + "localhost:\n  address: 192.0.2.41\n  user: me\n", 4, "is a name no machine may take (localhost"),
+    (ENTRY + "LOCALHOST:\n  address: 192.0.2.41\n  user: me\n", 4, "is a name no machine may take (localhost"),
+    ("odd.example:\n  address: 192.0.2.40\n  user: me\n", 1, "is its SSH alias and has no dot"),
+    (
+        "pi:\n  address: Store\n  user: me\nstore:\n  address: 192.0.2.41\n  user: me\n",
+        4,
+        "is another machine's address",
+    ),
+    (ENTRY + "yes:\n  address: 192.0.2.41\n  user: me\n", 4, "YAML reads this one as a number, a boolean or a null"),
+    (ENTRY + "~:\n  address: 192.0.2.41\n  user: me\n", 4, "YAML reads this one as a number, a boolean or a null"),
+    (ENTRY + "007:\n  address: 192.0.2.41\n  user: me\n", 4, "YAML reads this one as a number, a boolean or a null"),
+    (f"{'b' * 61}odd:\n  address: 192.0.2.40\n  user: me\n", 1, "at most 63 characters"),
+    ("pi:\n  address: 0.0.0.0\n  user: me\n", 2, "address takes an address a machine is reached at"),
+    ("pi:\n  address: 255.255.255.255\n  user: me\n", 2, "address takes an address a machine is reached at"),
+    ("pi:\n  address: 224.0.0.1\n  user: me\n", 2, "address takes an address a machine is reached at"),
     (f"{HOST_ADDRESS}:\n  address: 192.0.2.40\n  user: me\n", 1, "is the address of a host of the fleet's"),
     ("alpha:\n  address: 192.0.2.40\n  user: me\n", 1, "is the name of a VM of the fleet's"),
     (ENTRY + "Pi:\n  address: 192.0.2.41\n  user: me\n", 4, "is named on line 1 too, in other letters' case"),
@@ -98,6 +122,26 @@ def test_each_fault_is_refused_by_its_line_and_never_said_back(home, text, line,
     assert "odd" not in said
 
 
+def test_vms_given_as_one_string_is_a_caller_s_fault_never_read_letter_by_letter(home):
+    (paths.fleet_dir(home) / machines.FILE).write_text("a:\n  address: 192.0.2.40\n  user: me\n")
+    with pytest.raises(TypeError, match="never one string"):
+        machines.load(home, vms="alpha")
+
+
+def test_hosts_that_cannot_be_read_refuse_the_file_by_its_name(home):
+    """Where fleet/hosts/ cannot be read, no name can be held apart from the hosts': the file's own refusal says so."""
+    (paths.fleet_dir(home) / machines.FILE).write_text(ENTRY)
+    hosts_dir = paths.fleet_dir(home) / "hosts"
+    hosts_dir.chmod(0)
+    try:
+        with pytest.raises(machines.Refused) as refused:
+            machines.load(home, vms=VMS)
+    finally:
+        hosts_dir.chmod(0o700)
+    where = paths.fleet_dir(home) / machines.FILE
+    assert str(refused.value).startswith(f"{where}: no machine's name can be held apart from the fleet's hosts: ")
+
+
 def _strings(tree: ast.AST) -> list[str]:
     """Every string constant of a module but its docstrings."""
     docstrings = {
@@ -120,27 +164,121 @@ def _names_the_file(text: str) -> bool:
     return text == machines.FILE or text.endswith(f"/{machines.FILE}")
 
 
+def _reaches_the_file(tree: ast.AST) -> bool:
+    """Whether a module names the file: by a string outside its docstrings, by the reader's FILE imported, or by FILE
+    read off the reader however the reader is imported."""
+    if any(_names_the_file(text) for text in _strings(tree)):
+        return True
+    readers: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if (node.module or "").endswith("machines") and alias.name == "FILE":
+                    return True
+                if alias.name == "machines":
+                    readers.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            readers.update(alias.asname for alias in node.names if alias.asname and alias.name.endswith(".machines"))
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr == "FILE"
+        and (
+            (isinstance(node.value, ast.Name) and node.value.id in readers)
+            or (isinstance(node.value, ast.Attribute) and node.value.attr == "machines")
+        )
+        for node in ast.walk(tree)
+    )
+
+
+# What the reader may import, by module and name: none of them writes a file of the fleet's.
+READER_IMPORTS = {
+    ("__future__", "annotations"),
+    ("ipaddress", None),
+    ("re", None),
+    ("collections.abc", "Callable"),
+    ("collections.abc", "Iterable"),
+    ("collections.abc", "Mapping"),
+    ("dataclasses", "dataclass"),
+    ("pathlib", "Path"),
+    ("claude_vm", "checks"),
+    ("claude_vm.fleet", "hosts"),
+    ("claude_vm.fleet", "overrides"),
+    ("claude_vm.fleet", "paths"),
+    ("claude_vm.schema", "patterns"),
+}
+# A call that writes, makes, moves or removes a file, or reaches a name nobody reads here: by a word of its name, or
+# by the module it is called on.
+WRITING_WORDS = ("write", "replace", "unlink", "rename", "copy", "move", "remove", "rmdir", "mkdir", "touch", "chmod")
+WRITING_WORDS += ("truncate", "link", "open", "dump", "save")
+BARE = ("open", "exec", "eval", "compile", "__import__", "getattr", "setattr")
+WRITING_MODULES = ("os", "shutil", "io", "tempfile", "store", "files", "subprocess", "pathlib")
+
+
+def _imports(tree: ast.AST) -> set[tuple[str, str | None]]:
+    found: set[tuple[str, str | None]] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            found.update(("." * node.level + (node.module or ""), alias.name) for alias in node.names)
+        elif isinstance(node, ast.Import):
+            found.update((alias.name, None) for alias in node.names)
+    return found
+
+
+def _writes(tree: ast.AST) -> list[str]:
+    """Each call of a module that may write a file, by how it is called."""
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in BARE:
+            found.append(func.id)
+        elif isinstance(func, ast.Attribute) and (
+            any(word in func.attr.lower() for word in WRITING_WORDS)
+            or (isinstance(func.value, ast.Name) and func.value.id in WRITING_MODULES)
+        ):
+            found.append(func.attr)
+    return found
+
+
 def test_the_product_never_writes_machines_yml():
-    """The file is the owner's alone: the module that reads it imports no writer of the fleet's files and calls no
-    write, and no other module of the program names the file or a path to it, so none reaches it to write."""
+    """The file is the owner's alone: the reader imports nothing but what it reads by and calls no writer, and no other
+    module of the program names the file, by a path or by the reader's FILE, so none reaches it to write."""
     lib = REPO / "lib" / "claude_vm"
     module = lib / "fleet" / "machines.py"
     tree = ast.parse(module.read_text())
-    imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names}
-    assert not imported & {"files", "store", "record"}
-    called = {
-        node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-    }
-    assert not {name for name in called if "write" in name or name in ("replace", "open", "unlink")}
+    assert _imports(tree) <= READER_IMPORTS
+    assert _writes(tree) == []
     naming = [
         str(path.relative_to(REPO))
         for path in sorted(lib.rglob("*.py"))
-        if path != module and any(_names_the_file(text) for text in _strings(ast.parse(path.read_text())))
+        if path != module and _reaches_the_file(ast.parse(path.read_text()))
     ]
     assert naming == []
 
 
-def test_the_scan_reads_a_path_to_the_file_outside_a_docstring_alone():
-    """The scan above finds a path to the file in a module's string, and neither its docstring nor a sentence."""
-    tree = ast.parse('"""fleet/machines.yml"""\nWHERE = "fleet/machines.yml"\nSAID = "machines.yml, settings.yml"\n')
-    assert [text for text in _strings(tree) if _names_the_file(text)] == ["fleet/machines.yml"]
+@pytest.mark.parametrize(
+    ("source", "reaches"),
+    [
+        ('WHERE = "fleet/machines.yml"\n', True),
+        ("from claude_vm.fleet import machines\nmachines.FILE\n", True),
+        ("from claude_vm.fleet import machines as m\nm.FILE\n", True),
+        ("from . import machines\nmachines.FILE\n", True),
+        ("from claude_vm.fleet.machines import FILE\n", True),
+        ("import claude_vm.fleet.machines\nclaude_vm.fleet.machines.FILE\n", True),
+        ("import claude_vm.fleet.machines as m\nm.FILE\n", True),
+        ('"""fleet/machines.yml"""\nSAID = "machines.yml, settings.yml"\n', False),
+        ("from claude_vm.fleet import machines\nmachines.load(home, vms=())\nother.FILE\n", False),
+    ],
+)
+def test_the_scan_finds_each_way_a_module_names_the_file(source, reaches):
+    assert _reaches_the_file(ast.parse(source)) is reaches
+
+
+def test_the_scan_finds_each_way_the_reader_could_write():
+    found = _writes(ast.parse('open(p, "w")\nshutil.copyfile(a, b)\nos.replace(a, b)\nPath(p).write_text("")\n'))
+    assert found == ["open", "copyfile", "replace", "write_text"]
+    assert _imports(ast.parse("import shutil\nfrom claude_vm.fleet import files\n")) == {
+        ("shutil", None),
+        ("claude_vm.fleet", "files"),
+    }

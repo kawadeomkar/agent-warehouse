@@ -55,9 +55,11 @@ class Machine:
 def _address(value: object) -> str:
     if isinstance(value, str) and IPV4.match(value):
         try:
-            ipaddress.IPv4Address(value)
+            ip = ipaddress.IPv4Address(value)
         except ValueError:
             raise ValueError("takes an IPv4 address of four numbers from 0 to 255, with no leading 0") from None
+        if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+            raise ValueError("takes an address a machine is reached at: never all zeros, a multicast or a reserved one")
         return value
     if (
         not isinstance(value, str)
@@ -95,30 +97,34 @@ def _repos(value: object) -> tuple[str, ...]:
 
 
 TAKES = "a machine takes address and user, and optionally port and repos"
+NAME_MOST = 63
 
 
-def _apart(home: paths.Home) -> tuple[set[str], set[str]]:
-    """The fleet's hosts' names, and the addresses of those whose host.yml can be read, each in lower case."""
-    layout = hosts.Layout(home)
-    folders = layout.folders()
-    addresses = set()
-    for folder in folders:
-        try:
-            addresses.add(layout.fields(folder).address.lower())
-        except hosts.Refused:
-            continue
-    return {folder.lower() for folder in folders}, addresses
+def _apart(home: paths.Home, path: Path) -> tuple[set[str], set[str]]:
+    """The names no machine may take, and every name this computer reaches a host by, in lower case (Layout's)."""
+    try:
+        named, reached_by = hosts.Layout(home).named_hosts()
+    except hosts.Refused as error:
+        raise Refused(f"{path}: no machine's name can be held apart from the fleet's hosts: {error}") from None
+    return {each.lower() for each in named}, {each.lower() for each in reached_by}
 
 
-def _name_refusal(name: str, vms: set[str], names: set[str], addresses: set[str]) -> str:
-    if "," in name or not patterns.full("vm_name", name):
-        return "a machine's name is letters, digits, dots, underscores and hyphens, starting with a letter or a digit"
-    said = checks.ssh_alias_refusal(name, (), (name,))
-    if said:
-        return f"a machine's name is its SSH alias, and this one cannot be: {said}"
-    if name.lower() in names:
-        return f"{name} is the name of a host of the fleet's: give the machine another"
-    if name.lower() in addresses:
+def _name_refusal(name: str, vms: set[str], named: set[str], reached_by: set[str]) -> str:
+    if "," in name or len(name) > NAME_MOST or not patterns.full("vm_name", name):
+        return (
+            f"a machine's name is letters, digits, underscores and hyphens, starting with a letter or a digit, at most"
+            f" {NAME_MOST} characters"
+        )
+    if checks.ADDRESS_LIKE_RE.fullmatch(name):
+        return "a machine's name is its SSH alias, and ssh reads this one as an address: give the machine a name"
+    if "." in name:
+        return (
+            "a machine's name is its SSH alias and has no dot, so that ssh never takes it for a real host's name: give"
+            " the machine a name of its own, and its host name as its address"
+        )
+    if name.lower() in named:
+        return f"{name} is a name no machine may take (localhost, or a host of the fleet's): give the machine another"
+    if name.lower() in reached_by:
         return f"{name} is the address of a host of the fleet's, which ssh would then reach at the machine's address"
     if name.lower() in vms:
         return f"{name} is the name of a VM of the fleet's: give the machine another"
@@ -156,21 +162,27 @@ def _machine(name: str, entry: object, lines: Mapping[tuple[str, ...], int], pat
 
 def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:
     """The machines home's machines.yml lists, in its order; none where it is not there. vms is the fleet's VMs'
-    names, which no machine may carry, nor a host's name or address. Refused, by the file, the line and why."""
+    names (never one string: TypeError), which no machine may carry, nor localhost, a host's name or address, or another
+    machine's address. Refused, by the file, the line and why."""
+    if isinstance(vms, str):
+        raise TypeError("vms is the fleet's VMs' names, never one string")
     path = paths.fleet_dir(home) / FILE
     try:
         raw, lines = overrides.literals(path, WHAT)
     except overrides.Refused as error:
         raise Refused(str(error)) from None
     taken = {vm.lower() for vm in vms}
-    names, addresses = _apart(home) if raw else (set(), set())
-    found: list[Machine] = []
+    named, reached_by = _apart(home, path) if raw else (set(), set())
+    tops = [line for keys, line in lines.items() if len(keys) == 1]
+    found: list[tuple[Machine, int]] = []
     seen: dict[str, int] = {}
-    for name, entry in raw.items():
+    for (name, entry), at in zip(raw.items(), tops, strict=True):
         if not isinstance(name, str):
-            raise Refused(f"{path} line {lines.get((str(name),), 1)}: a machine's name is text, not a number or a null")
-        at = lines.get((name,), 1)
-        refusal = _name_refusal(name, taken, names, addresses)
+            raise Refused(
+                f"{path} line {at}: a machine's name is text, and YAML reads this one as a number, a boolean or a null:"
+                " put it in quotes"
+            )
+        refusal = _name_refusal(name, taken, named, reached_by)
         if refusal:
             raise Refused(f"{path} line {at}: {refusal}")
         if name.lower() in seen:
@@ -179,5 +191,11 @@ def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:
                 " ssh takes the two for one alias"
             )
         seen[name.lower()] = at
-        found.append(_machine(name, entry, lines, path))
-    return found
+        found.append((_machine(name, entry, lines, path), at))
+    for machine, at in found:
+        if any(other.address.lower() == machine.name.lower() for other, _ in found if other is not machine):
+            raise Refused(
+                f"{path} line {at}: machine {machine.name} is another machine's address, which ssh would then reach at"
+                " this machine's address"
+            )
+    return [machine for machine, _ in found]

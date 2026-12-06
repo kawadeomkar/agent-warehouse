@@ -68,6 +68,7 @@ from claude_vm.schema.words import PLACEHOLDER, Line
 # The folder of the hosts in the fleet's files, as a run names it; and each host's files in its folder.
 HOSTS_REL = "fleet/hosts"
 HOST_FILE = "host.yml"
+LOCALHOST = "localhost"
 ANCHOR = "proxmox-trust.pem"
 # A new anchor as write stages it beside the host's before it is put in place: read only where host.yml gives a kind
 # and the anchor's own file is not there, and otherwise left for the next write to take out.
@@ -411,6 +412,13 @@ class Layout:
                 f"{self.hosts_dir} cannot be read ({error.strerror or error}): the hosts are not known"
             ) from None
         return [entry.name for entry in entries if entry.is_dir() and not entry.name.startswith(".")]
+
+    def named_hosts(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """The names no VM or machine may take (localhost, and each host of the fleet's), and every name this computer
+        reaches one of them by: those, and each host's address. Refused, for the whole fleet, as every reads it."""
+        named = [LOCALHOST, *(name for name in self.folders() if not model.name_refusal(name))]
+        addresses = [one.address for one in self.every() if one.address]
+        return tuple(dict.fromkeys(named)), tuple(dict.fromkeys([*named, *addresses]))
 
     def many(self) -> bool:
         """Whether the fleet has more than one host."""

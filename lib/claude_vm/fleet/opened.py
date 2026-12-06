@@ -27,7 +27,6 @@ import os
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from ..hosts import model
 from ..pve import pin
 from ..pve.client import Proxmox, Token
 from ..schema.printer import said
@@ -42,7 +41,7 @@ from . import record as fleet_record
 __all__ = ["LOCALHOST", "Host", "Refused", "client_for", "connect", "sentence"]
 
 # The name every computer reaches itself by: no VM takes it, as no host of the fleet's.
-LOCALHOST = "localhost"
+LOCALHOST = hosts.LOCALHOST
 
 
 class Refused(Exception):
@@ -174,14 +173,6 @@ def client_for(
         raise Refused(f"{name}'s API cannot be reached as its files say: {sentence(error)}") from None
 
 
-def _named_hosts(layout: hosts.Layout) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The names no VM may take (localhost, and each host of the fleet's), and every name this computer reaches one of
-    them by: those, and each host's address."""
-    named = [LOCALHOST, *(name for name in layout.folders() if not model.name_refusal(name))]
-    addresses = [one.address for one in layout.every() if one.address]
-    return tuple(dict.fromkeys(named)), tuple(dict.fromkeys([*named, *addresses]))
-
-
 def connect(
     home: paths.Home,
     reached: hosts.Reached,
@@ -218,7 +209,7 @@ def connect(
         tokens = _tokens(vault)
         kept = _fleets(vault)
         password = vault.get(secrets.entry("vm_password"))
-        named, reached_by = _named_hosts(layout)
+        named, reached_by = layout.named_hosts()
     except (sealed.Refused, fleet_record.Refused, overrides.Refused, paths.Refused, hosts.Refused) as error:
         raise Refused(sentence(error)) from None
     pool = values["proxmox_pool"].value

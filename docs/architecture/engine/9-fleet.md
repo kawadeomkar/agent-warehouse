@@ -313,15 +313,23 @@ writer of the current host, the literal list of `host.yml`'s fields, and the sca
 its `repos`; the product reads it and never writes it, and `init` prints `EXAMPLE`, the block to copy. `load(home,
 vms=...)` reads it with the overrides' one reader of literals (`overrides.literals`: no expression, anchor, alias or key
 given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
-where the file is not there. A name is one VM's name (`schema/patterns.py`'s `vm_name`, with no comma) and an alias
-`checks.ssh_alias_refusal` takes (a name the owner wrote is chosen, so a dot is taken); it is never a host's name or
-address, nor the name of a VM the caller lists, nor a second machine's in other letters' case, since ssh takes the two
-for one alias. An address is one IPv4 address or one host name, never a spelling ssh would read as an address
-(`checks.ADDRESS_LIKE_RE`); a user is an account alone (`hosts.ACCOUNT`); a port is 1 to 65535; each repository is held
-to `--repos`' pattern. A key file is one computer's and is refused here by name, for `client.yml`; any other key is
-refused. Every refusal names the file and the line, and never says a value back. The file names addresses, so in a
+where the file is not there. A machine's name is its SSH alias, which every connection of this computer's meets first,
+so it is held tighter than a VM's: one VM's name (`schema/patterns.py`'s `vm_name`, with no comma) of at most 63
+characters, a DNS label's limit, since the pattern has none; no dot, since the file is no run's own choice of names and
+a name with one could be a real host's (`github.com`), whose host name belongs in `address`; never a spelling ssh reads
+as an address (`checks.ADDRESS_LIKE_RE`, which `checks.ssh_alias_refusal` holds an alias to); never `localhost` or a
+host's name or address, the one list the opener holds a VM's name to too (`hosts.Layout.named_hosts`), nor the name of a
+VM the caller lists, nor another machine's address, nor a second machine's in other letters' case: each compared in
+lower case, as ssh compares a host's name. A name YAML reads as a number, a boolean or a null is refused by its own
+line. An address is one IPv4 address or one host name, never a spelling ssh would read as an address
+(`checks.ADDRESS_LIKE_RE`), nor an IPv4 address no machine is reached at (all zeros, multicast, or reserved, the
+broadcast address among them; loopback is kept, for a tunnel); a user is an account alone (`hosts.ACCOUNT`); a port is 1
+to 65535; each repository is held to `--repos`' pattern. A key file is one computer's and is refused here by name, for
+`client.yml`; any other key is refused. Every refusal names the file and the line (where the fleet's hosts cannot be
+read, the file, and the hosts' own sentence), and never says a field's value back. The file names addresses, so in a
 checkout's `.aw/` it is refused by the tracked-file guard with the rest of the fleet's folder.
-`tests/unit/test_aw_machines_file.py` holds it.
+`tests/unit/test_aw_machines_file.py` holds it, and that no module but the reader names the file, by a path or by its
+`FILE`, and that the reader imports and calls no writer.
 
 **The fleet's folders: `files.py`.** Every folder of the fleet's and of its state is made by `folder(path)`: where it is
 missing, it and each missing folder above it at 0700, from the top down, the mode set and never left to the umask;
