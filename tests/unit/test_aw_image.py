@@ -435,6 +435,8 @@ def _generalised(
 
     monkeypatch.setattr(layer1, "run", run)
     at = target(alpha)
+    if not given.get("container"):
+        given.setdefault("uuid", "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50")
     done = asyncio.run(image.generalize(made, at, name="alpha", host_flag="", env={"PATH": "/bin"}, **given))
     return done, runs
 
@@ -461,6 +463,12 @@ def test_a_container_is_told_the_scrub_by_its_switch(monkeypatch, made, tmp_path
     _, [ran] = _generalised(monkeypatch, made, tmp_path, _ended(), container=True)
     assert set(ran["variables"]) == {"vm_user", "claude_vm_golden_container"}
     assert ran["variables"]["claude_vm_golden_container"] is True
+
+
+def test_an_empty_uuid_is_refused_and_never_made_the_container_s_switch(monkeypatch, made, tmp_path) -> None:
+    # The switch lets every command of the scrub past: an identity unknown must stop it, never turn its check off.
+    with pytest.raises(ValueError, match="no SMBIOS UUID"):
+        _generalised(monkeypatch, made, tmp_path, _ended(), uuid="")
 
 
 @pytest.mark.parametrize(

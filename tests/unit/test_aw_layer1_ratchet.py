@@ -434,17 +434,20 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the journal"): (
-        "journalctl --rotate --vacuum-time: the journal has no module",
-        "ansible.builtin.command",
+        "journalctl --rotate --vacuum-time, held to the machine's UUID as each deletion is: the journal has no module",
+        "ansible.builtin.shell",
         {
-            "argv": ["journalctl", "--rotate", "--vacuum-time=1s"],
+            "cmd": "{{ golden_generalize_held }} journalctl --rotate --vacuum-time=1s || :",
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the logs"): (
-        "every log truncated to nothing in one find, where a module would take each file by name",
-        "ansible.builtin.command",
+        (
+            "every log truncated to nothing in one find, held to the machine's UUID as each deletion is, where a "
+            "module would take each file by name"
+        ),
+        "ansible.builtin.shell",
         {
-            "argv": ["find", "/var/log", "-type", "f", "-name", "*.log", "-exec", "truncate", "-s", "0", "{}", "+"],
+            "cmd": "{{ golden_generalize_held }} find /var/log -type f -name '*.log' -exec truncate -s 0 {} +",
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Hand the free blocks back"): (

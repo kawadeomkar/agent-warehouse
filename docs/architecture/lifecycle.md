@@ -1590,9 +1590,12 @@ covers the build, and the vault's is never sent to it), and its host key goes in
 which a running VM of yours may have too, and the image and its scrub would be that VM's end. So the machine's SMBIOS
 UUID, read as root, must be the one Proxmox gave the build VM (`smbios1` in its config, anew for each clone), before
 anything changes it and again in the scrub straight before it deletes, since a connection made again in between may
-reach another machine. The scrub's commands that cannot be undone - the identities, `cloud-init clean`, the host keys -
-test it themselves too. Another UUID, or none on either side, is the image failed: the build VM is deleted and the
-deploy goes on. The scrub is in the digest, so the release that brought this rebuilds each golden once.
+reach another machine. The scrub's commands that cannot be undone - the identities, the journal, the logs,
+`cloud-init clean`, the host keys - test it themselves too. Another UUID, or none on either side, is the image failed:
+the build VM is deleted and the deploy goes on. The UUID wanted is the one this play recorded, handed to the shared
+tasks by its imports as `claude_vm_golden_held_to`; that name set anywhere else - an inventory or extra var, a fact -
+fails the image too, since it would say which machine may be scrubbed. The scrub is in the digest, so the release
+that brought this rebuilds each golden once.
 
 **The scrub** (`tasks/golden_generalize.yml`, in the digest) first runs what a clone's first boot will, so a baked
 change that breaks it - as masked snapd units did - fails the build and not every deploy from the golden. It stops
