@@ -803,3 +803,26 @@ to what it first showed, written over the vault as it is then, so the other comm
 `n` writes nothing. The document is the one file that ever holds the values in the clear: where it falls back to the
 temporary directory, on a disk that is not encrypted, it can outlive its deletion. No tool of the agents' server runs `vault`. `tests/unit/test_aw_vault_verb.py`
 holds it.
+
+**An export: `export.py`** (the add-on's, on base-next). `aw init --export <file>` writes one age file that carries a
+fleet: a second computer's way in and the fleet's backup, since a copy of `fleet/` alone does not hold the key. Its
+plaintext is a ustar archive of `manifest.json` (the export's format, the fleet's ID, the mode, `standalone`, the
+installed release's name or none for a checkout, and the time, never an address), `export.key`, a new age key made for
+this export alone, `vault.age`, the vault's whole document as it lies sealed to that key in memory (`sealed.sealed_to`,
+through `_seal`, which writes nothing), and the files of `fleet/` that travel, each as it lies: `fleet.json`,
+`settings.yml`, `machines.yml` where there, and each host's `host.yml`, `settings.yml`, `proxmox-trust.pem` and a staged
+anchor where there. Nothing of one computer goes in: not `client.yml`, not the key file nor a rotation's `.old` and
+`.new` beside it, nothing of the state folder, no scratch file; so this computer's own key opens nothing in the file. The
+archive is sealed with a passphrase, asked twice, hidden, at a terminal (`vault_verb`'s hidden line), or to the age
+public key `--recipient` names, the one way with no terminal, and written `O_EXCL`, never through a link, at 0600
+whatever the umask, never in the fleet's folder, nothing left where a write fails. The handler holds the fleet's lock
+exclusively, as `init` does in every mode, opens the key as `vault` does, and is the dispatch's for `init --export`
+(16.3's `BY_OPTION`), so `engine/init.py` never sees it; `init.2` and `init.3` keep `--recipient` beside `--export` and
+`--export` from init's other options and `--detach`. `read(source, keys, ask)` is its one reader, for the import: the
+file's bytes in, the members by name out, nothing written; a file sealed with a passphrase is opened with the one `ask`
+gives, any other with the first of `keys` that opens it. It reads the archive itself, block by block, never with
+`tarfile`: an entry is a plain file at a name of the list (`TOP`, `HOST_MEMBER`), once, within `MOST_MEMBER` and all of
+them within `MOST_TOTAL`, its header's checksum right, and the four every export holds there, or the whole is refused
+in one sentence and nothing is returned; a link, a folder, a pax or GNU header, a name outside the list and a manifest
+in a newer format among them. `tests/unit/test_aw_fleet_export.py` holds it, with every file of a fleet `aw init` made
+either carried or named there as one computer's.

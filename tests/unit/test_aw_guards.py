@@ -84,6 +84,10 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
     " a write looks for none shorter than four characters in a value, as today's tools/settings does, and the key that"
     " opened it, read there for its data, which no value may hold: never sent on, written or said",
+    "lib/claude_vm/fleet/export.py": "an export's passphrase, read in _sealed and _opened alone for age's own call"
+    " that seals or opens the export, the key made for the export alone, read in write alone into the export's"
+    " archive, sealed before it is written, and each key given to open one, read in _opened alone into age's"
+    " identity (card D14): never in a file in the clear, a command's words or said",
     "lib/claude_vm/fleet/vault_verb.py": "the vault's values, read in _plain alone: written into the editor's document,"
     " the one file that holds them in the clear, at 0600 in a folder of its own and deleted once the editor ends, and"
     " compared with what the editor left (card D11): never sent on, in a command's words or said",

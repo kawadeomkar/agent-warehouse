@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
-from claude_vm.schema.words import PLACEHOLDER, Line
+from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
 
 # A verb's values, by the field the handler receives each by.
 Values = Mapping[str, object]
@@ -280,6 +280,23 @@ def _vault_rotate(values: Values) -> Filled | None:
     return {} if _on(values, "rotate") and others else None
 
 
+def _init_recipient(values: Values) -> Filled | None:
+    return {} if _on(values, "recipient") and not _on(values, "export") else None
+
+
+def _init_export(values: Values) -> Filled | None:
+    if not _on(values, "export"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    alone = ("export", "recipient", "no_prompt")
+    given = [
+        f"--{longs.get(field, field)}"
+        for field in (*longs, "detach")
+        if field not in alone and (_on(values, field) or _words(values, field))
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
 # The commands the rules' sentences name whatever the values.
 _DEPLOY = Line("deploy", host_flag="")
 _PROVISION = Line("deploy", {"only": "provision"}, host_flag="")
@@ -305,6 +322,20 @@ _ALL: tuple[Rule, ...] = (
             "help_init": Line("help", {"command": "init"}),
             "secret_file": Line("init", {"token_secret_file": PLACEHOLDER}),
         },
+    ),
+    Rule(
+        "init.2",
+        ("init",),
+        "error: --recipient names the key that {export} seals its file to: give it beside --export",
+        _init_recipient,
+        {"export": Line("init", {"export": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.3",
+        ("init",),
+        "error: {export} writes the fleet's export here and now, and nothing else: it takes no {given}",
+        _init_export,
+        {"export": Line("init", {"export": PLACEHOLDER})},
     ),
     Rule(
         "deploy.4",

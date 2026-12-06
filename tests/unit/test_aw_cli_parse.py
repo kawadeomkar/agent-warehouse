@@ -73,6 +73,7 @@ BAD = f"{TYPED}\x07"
 # One value each pattern takes, for an option or a verb's words that names it.
 SAMPLES = {
     "vm_name": "alpha",
+    "age_recipient": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
     "vm_names": "alpha,beta",
     "host_name": "lab2",
     "current_host": "lab2",

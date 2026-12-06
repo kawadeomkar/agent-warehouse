@@ -264,6 +264,9 @@ REMOVE_KEY_REFUSED = "it takes a key off each VM's account: the person's, at a t
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
 TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a machine: the person's, at a terminal"
 PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: the administrator's, by hand"
+EXPORT_REFUSED = (
+    "an export holds every secret of the fleet, sealed with a passphrase typed at a terminal: a person's own act"
+)
 FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
 FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
@@ -424,10 +427,26 @@ _VERBS: tuple[Verb, ...] = (
                 "The Proxmox pool that holds the fleet's VMs, when it is not aw-fleet",
                 example="dev-vms",
             ),
+            _value(
+                "export",
+                "secret_file",
+                "file",
+                "Write the fleet's files and its secrets into one new file, sealed with a passphrase asked twice at "
+                "the terminal, or to --recipient's key: the fleet's backup",
+                refused(EXPORT_REFUSED),
+                example="~/fleet.age",
+            ),
+            _value(
+                "recipient",
+                "age_recipient",
+                "key",
+                "Seal --export's file to this age public key rather than a passphrase: the one way with no terminal",
+                refused(EXPORT_REFUSED),
+            ),
             SET,
             VERBOSE,
         ),
-        rules=("init.1",),
+        rules=("init.1", "init.2", "init.3"),
         handler="engine.init:init",
         card="E4",
         locks="fleet",

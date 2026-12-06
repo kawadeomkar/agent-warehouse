@@ -36,6 +36,7 @@ SSH_FINGERPRINT = "SHA256:" + "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
 # options with a pattern of characters: --address, --host, --token-user, --token-id, --token-secret-file,
 # --github-user, --storage and --bridge.
 OUTSIDE_INIT_S = ["a'b", 'a"b', "a b", "$(x)", "a`b", "a;b", "a\nb", "ålpha"]
+AGE_RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 
 # What each pattern takes and refuses: (taken, refused). Each value comes from today's test that gives it to the same
 # pattern - tests/unit/test_justfile.py, unless the comment names test_vm_size.py, test_vm_repos.py or tools/check's own
@@ -231,6 +232,16 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["~/.config/pve-token", "pve-token", "", "~/my secrets/token", "a'b", "-lead"],
         ["a\nb", "a\tb", "a\rb", "\x7f", "\x00"],
     ),
+    "age_recipient": (
+        [AGE_RECIPIENT, ""],
+        [
+            AGE_RECIPIENT.upper(),
+            "age1" + "b" * 58,
+            AGE_RECIPIENT + "x",
+            "AGE-SECRET-KEY-1" + "Q" * 58,
+            AGE_RECIPIENT + " ",
+        ],
+    ),
     # GIVEN's off, the other host's on; test_tailscale_is_on_or_off.
     "on_off": (["on", "off", ""], ["yes"]),
     # This file's own: today's tests give --certificate none.
@@ -409,6 +420,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "token_user": {"ansible@pve": "ansible@pve!ansible"},
     "github_user": {"octocat": "octo_cat"},
     "secret_file": {"~/secrets/token": "~/secrets\ttoken"},
+    "age_recipient": {AGE_RECIPIENT: AGE_RECIPIENT[:-1]},
     "on_off": {"on": "yes"},
     "fingerprint": {EXAMPLE_FINGERPRINT: EXAMPLE_FINGERPRINT[:-3]},
     "assignment": {"vm_cores=8": "vm-cores=8"},

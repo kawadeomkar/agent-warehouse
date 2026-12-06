@@ -1,0 +1,415 @@
+"""init --export: one age file whose plaintext is a tar of the fleet's files that travel, its vault sealed to a key
+made for that export alone, and a manifest (§16.9). `write` makes it, `O_EXCL` at 0600; `read(source, keys, ask)` is
+its one reader, bytes in and the members by name out, writing nothing; `export` is the handler cli/dispatch.py hands
+init --export to. Every refusal is a `Refused`, one sentence that says no secret."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import stat
+import sys
+import time
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Protocol, cast
+
+from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed
+from claude_vm.schema import patterns, printer
+from claude_vm.schema.printer import said
+from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
+from claude_vm.secret import Secret
+from claude_vm.text import plain_text
+
+PROGRAM_ROOT = Path(__file__).resolve().parents[3]
+FORMAT = 1
+MODE = "standalone"
+MANIFEST = "manifest.json"
+KEY = "export.key"
+TOP = (MANIFEST, KEY, record.FILE, sealed.FILE, overrides.SETTINGS, machines.FILE)
+NEEDED = (MANIFEST, KEY, record.FILE, sealed.FILE)
+HOST_FILES = (hosts.HOST_FILE, overrides.SETTINGS, hosts.ANCHOR, hosts.STAGED)
+HOST_MEMBER = re.compile(
+    rf"{overrides.HOSTS}/(?:{patterns.PATTERNS['current_host'].text})/(?:{'|'.join(map(re.escape, HOST_FILES))})"
+)
+BLOCK = 512
+MOST_MEMBER = sealed.MOST
+MOST_ENTRIES = 1024
+MOST_TOTAL = 8 << 20
+MOST_SOURCE = 2 * MOST_TOTAL
+NAME_SAID = 100
+AGE = b"age-encryption.org/v1\n"
+PASSPHRASE = b"-> scrypt "
+USTAR = b"ustar\x00"
+
+NOT_OPENED = "error: the export does not open with the passphrase given: nothing is read"
+NOT_YOURS = "error: the export is sealed to a key, and none of the keys here opens it: nothing is read"
+NO_PASSPHRASE = "error: the export is sealed with a passphrase, and none was given: nothing is read"
+NO_TERMINAL = (
+    "error: {export} asks for the export's passphrase twice at a terminal, and none is here: seal it to a key instead,"
+    " {recipient}"
+)
+ASK = "The export's passphrase, typed hidden, then Enter: "
+AGAIN = "The same passphrase again: "
+EMPTY = "error: an empty passphrase seals nothing: no export is written"
+DIFFER = "error: the two passphrases differ: no export is written"
+WRITTEN = "Wrote {target}: the fleet's files and its secrets, sealed {how}. Keep it apart from this computer."
+NOTHING = "Nothing was written."
+
+
+class Refused(ValueError):
+    """The export cannot be written or read as asked: the sentence says why, never a secret."""
+
+
+class _Passphrase(Protocol):
+    def encrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
+
+    def decrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
+
+
+class _Parsed(Protocol):
+    def from_str(self, text: str, /) -> object: ...
+
+
+class _Keys(Protocol):
+    @property
+    def Identity(self) -> _Parsed: ...
+
+    @property
+    def Recipient(self) -> _Parsed: ...
+
+
+class _Age(Protocol):
+    @property
+    def passphrase(self) -> _Passphrase: ...
+
+    @property
+    def x25519(self) -> _Keys: ...
+
+    @property
+    def IdentityError(self) -> type[Exception]: ...
+
+    @property
+    def RecipientError(self) -> type[Exception]: ...
+
+    @property
+    def DecryptError(self) -> type[Exception]: ...
+
+    def encrypt(self, data: bytes, recipients: Sequence[object], /) -> bytes: ...
+
+    def decrypt(self, data: bytes, identities: Sequence[object], /) -> bytes: ...
+
+
+def _age() -> _Age:
+    """pyrage, imported here, as `_Age` says what of it an export calls."""
+    import pyrage
+
+    return cast("_Age", pyrage)
+
+
+def _said(found: str | os.PathLike[str]) -> str:
+    return plain_text(os.fspath(found))
+
+
+def _file(found: Path) -> bytes | None:
+    """found's bytes, never through a link; None where it is not there. Refused where it is no plain file, cannot be
+    read, or is larger than an export carries."""
+    try:
+        handle = os.open(found, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        why = "it is a link, which is never followed" if os.path.islink(found) else error.strerror or "unreadable"
+        raise Refused(f"error: {_said(found)} cannot be read ({plain_text(why)}): no export is written") from None
+    with os.fdopen(handle, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise Refused(f"error: {_said(found)} is no plain file: no export is written")
+        data = stream.read(MOST_MEMBER + 1)
+    if len(data) > MOST_MEMBER:
+        raise Refused(f"error: {_said(found)} is larger than an export carries: no export is written")
+    return data
+
+
+def _host_folders(where: paths.Home) -> list[str]:
+    """The names of the folders of fleet/hosts/ that are no dot-file, as hosts.Layout reads them; Refused for a link
+    there or a folder whose name is no host's."""
+    found = paths.fleet_dir(where) / overrides.HOSTS
+    try:
+        entries = sorted(os.scandir(found), key=lambda entry: entry.name)
+    except FileNotFoundError:
+        return []
+    except NotADirectoryError:
+        raise Refused(f"error: {_said(found)} is no folder: no export is written") from None
+    names = []
+    for entry in entries:
+        if entry.name.startswith(".") or not (entry.is_dir() or entry.is_symlink()):
+            continue
+        if entry.is_symlink() or not patterns.full("current_host", entry.name):
+            raise Refused(
+                f"error: {_said(entry.path)} is no host's folder (a link, or a name no host has): move it away, then"
+                " export again"
+            )
+        names.append(entry.name)
+    return names
+
+
+def _carried(where: paths.Home) -> dict[str, bytes]:
+    """The fleet's files that travel, as they lie, by their member names: fleet.json, settings.yml and machines.yml
+    where there, and each host's files (HOST_FILES) where there."""
+    folder = paths.fleet_dir(where)
+    found = {name: _file(folder / name) for name in (record.FILE, overrides.SETTINGS, machines.FILE)}
+    for host in _host_folders(where):
+        for name in HOST_FILES:
+            found[f"{overrides.HOSTS}/{host}/{name}"] = _file(folder / overrides.HOSTS / host / name)
+    return {name: data for name, data in found.items() if data is not None}
+
+
+def _manifest(fleet: str, made: float) -> bytes:
+    """The manifest: the export's format, the fleet's ID, the mode it was made in, the program's version (the installed
+    release's, or None for a checkout, which has none) and the time, never an address."""
+    version = PROGRAM_ROOT.name if paths.kind(PROGRAM_ROOT) == "installed" else None
+    manifest = {
+        "format": FORMAT,
+        "fleet": fleet,
+        "mode": MODE,
+        "version": version,
+        "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(made)),
+    }
+    return (json.dumps(manifest, indent=2) + "\n").encode("ascii")
+
+
+def _archive(members: Mapping[str, bytes], made: float) -> bytes:
+    """members as a ustar archive, in their order, each a plain file at 0600 owned by nobody."""
+    import tarfile
+
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name, data in members.items():
+            entry = tarfile.TarInfo(name)
+            entry.size, entry.mode, entry.mtime = len(data), paths.FILE_MODE, int(made)
+            archive.addfile(entry, io.BytesIO(data))
+    return out.getvalue()
+
+
+def _recipient(text: str) -> object:
+    """text, an age public key a person gave, as age's recipient; Refused where it is none."""
+    pyrage = _age()
+    try:
+        return pyrage.x25519.Recipient.from_str(text)
+    except pyrage.RecipientError:
+        raise Refused("error: --recipient is not an age public key: no export is written") from None
+
+
+def _sealed(plain: bytes, passphrase: Secret | None, recipient: str | None) -> bytes:
+    """plain encrypted with passphrase, or to recipient."""
+    pyrage = _age()
+    if recipient is not None:
+        return pyrage.encrypt(plain, [_recipient(recipient)])
+    assert passphrase is not None
+    return pyrage.passphrase.encrypt(plain, passphrase.reveal())
+
+
+def _written(target: Path, data: bytes) -> None:
+    """data in a new file at target, O_EXCL and never through a link, at 0600 whatever the umask; on any raise, what
+    was made is taken out."""
+    try:
+        handle = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, paths.FILE_MODE)
+    except FileExistsError:
+        raise Refused(f"error: {_said(target)} is there already, and an export never writes over a file") from None
+    except OSError as error:
+        why = plain_text(error.strerror or type(error).__name__)
+        raise Refused(f"error: {_said(target)} cannot be made ({why}): no export is written") from None
+    try:
+        os.fchmod(handle, paths.FILE_MODE)
+        view = memoryview(data)
+        while view:
+            view = view[os.write(handle, view) :]
+        os.fsync(handle)
+    except BaseException as error:
+        os.close(handle)
+        os.unlink(target)
+        if isinstance(error, OSError):
+            why = plain_text(error.strerror or type(error).__name__)
+            raise Refused(f"error: {_said(target)} could not be written ({why}): nothing is left there") from None
+        raise
+    os.close(handle)
+
+
+def write(
+    where: paths.Home, key: Secret, target: Path, *, passphrase: Secret | None = None, recipient: str | None = None
+) -> str:
+    """The export of the fleet at where, its vault opened with key, written to target: sealed with passphrase, or to
+    recipient, one of them. Returns the fleet's ID. Refused, nothing left at target, where the fleet cannot be read
+    whole, target is in the fleet's folder or is there."""
+    if (passphrase is None) == (recipient is None):
+        raise ValueError("an export is sealed with a passphrase or to a recipient: one of them")
+    found = record.read(where)
+    if found is None:
+        raise Refused(f"error: {_said(record.path(where))} is not there: there is no fleet here to export")
+    if paths.inside(target, paths.fleet_dir(where)):
+        raise Refused(
+            f"error: {_said(target)} is in the fleet's folder, which a person copies and may publish: write the export"
+            " elsewhere"
+        )
+    made = time.time()
+    own = Secret(str(sealed.age().x25519.Identity.generate()))
+    members = {MANIFEST: _manifest(found.fleet, made), KEY: (own.reveal() + "\n").encode("ascii")}
+    members[sealed.FILE] = sealed.sealed_to(where, key, own)
+    members.update(_carried(where))
+    _written(target, _sealed(_archive(members, made), passphrase, recipient))
+    return found.fleet
+
+
+def _octal(field: bytes) -> int | None:
+    text = field.rstrip(b"\x00 ").lstrip(b" ")
+    return int(text, 8) if re.fullmatch(rb"[0-7]{1,12}", text) else None
+
+
+def _entry(header: bytes) -> tuple[str, int]:
+    """A ustar header's member name and size; Refused where it is no plain file's header at a name an export holds."""
+    if header[257:263] != USTAR or _octal(header[148:156]) != sum(header[:148]) + 8 * 32 + sum(header[156:]):
+        raise Refused("error: the export holds what is no archive's entry this program writes: nothing is read")
+    name, prefix = header[:100].split(b"\x00", 1)[0], header[345:500].split(b"\x00", 1)[0]
+    whole = (prefix + b"/" + name if prefix else name).decode("ascii", "replace")
+    said_name = plain_text(whole[:NAME_SAID])
+    kind = header[156:157]
+    if kind in (b"1", b"2"):
+        raise Refused(f"error: the export holds {said_name}, a link, which an export never holds: nothing is read")
+    if kind not in (b"0", b"\x00"):
+        raise Refused(f"error: the export holds {said_name}, which is no plain file: nothing is read")
+    if whole not in TOP and HOST_MEMBER.fullmatch(whole) is None:
+        raise Refused(f"error: the export holds {said_name}, which an export never carries: nothing is read")
+    size = _octal(header[124:136])
+    if size is None or size > MOST_MEMBER:
+        raise Refused(f"error: the export holds {said_name}, larger than an export carries: nothing is read")
+    return whole, size
+
+
+def _members(plain: bytes) -> dict[str, bytes]:
+    """The archive plain's members by name, each held as _entry holds it, once, and all within MOST_TOTAL."""
+    found: dict[str, bytes] = {}
+    at = total = 0
+    while (header := plain[at : at + BLOCK]) != bytes(BLOCK):
+        if len(header) < BLOCK or len(found) == MOST_ENTRIES:
+            raise Refused("error: the export ends before its archive does, or holds more than an export does")
+        name, size = _entry(header)
+        total += size
+        data = plain[at + BLOCK : at + BLOCK + size]
+        if name in found or total > MOST_TOTAL or len(data) < size:
+            raise Refused(f"error: the export holds {name} twice, cut short, or past its bound: nothing is read")
+        found[name] = data
+        at += BLOCK + -(-size // BLOCK) * BLOCK
+    return found
+
+
+def _held(members: Mapping[str, bytes]) -> None:
+    """Refused where a member every export holds is missing, or the manifest is none this program reads."""
+    missing = [name for name in NEEDED if name not in members]
+    if missing:
+        raise Refused(f"error: the export lacks {', '.join(missing)}, which every export holds: nothing is read")
+    try:
+        loaded = json.loads(members[MANIFEST].decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        loaded = None
+    manifest: dict[str, object] = loaded if isinstance(loaded, dict) else {}
+    number = manifest.get("format")
+    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+        raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")
+    if number > FORMAT:
+        raise Refused(
+            f"error: the export is in format {number}, where this program reads {FORMAT} at most:"
+            f" {record.way_out('it')}"
+        )
+    fleet = manifest.get("fleet")
+    if not isinstance(fleet, str) or not patterns.full("fleet_id", fleet):
+        raise Refused(f"error: the export's {MANIFEST} names no fleet's ID: nothing is read")
+
+
+def _opened(source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]) -> bytes:
+    """source's plaintext: with the passphrase ask gives where it is sealed with one, else with the first of keys."""
+    pyrage = _age()
+    lines = source.split(b"\n", 2)
+    if len(lines) > 1 and lines[1].startswith(PASSPHRASE):
+        passphrase = ask()
+        if passphrase is None:
+            raise Refused(NO_PASSPHRASE)
+        try:
+            return pyrage.passphrase.decrypt(source, passphrase.reveal())
+        except pyrage.DecryptError:
+            raise Refused(NOT_OPENED) from None
+    try:
+        identities = [pyrage.x25519.Identity.from_str(key.reveal()) for key in keys]
+    except pyrage.IdentityError:
+        raise Refused("error: a key given to open the export is not an age key: nothing is read") from None
+    if not identities:
+        raise Refused(NOT_YOURS)
+    try:
+        return pyrage.decrypt(source, identities)
+    except pyrage.DecryptError:
+        raise Refused(NOT_YOURS) from None
+
+
+def read(source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]) -> dict[str, bytes]:
+    """The members of the export source, by name: opened with the passphrase ask gives where it is sealed with one,
+    else with the first of keys that opens it. Refused, nothing returned, where none opens it, or an entry, a size, a
+    name or the manifest is none an export holds. Writes nothing."""
+    if len(source) > MOST_SOURCE or not source.startswith(AGE):
+        raise Refused("error: the file is no export: no age file of an export's size")
+    members = _members(_opened(source, keys, ask))
+    _held(members)
+    return members
+
+
+def _asked(fd: int, typed: Callable[[int, str], str]) -> Secret:
+    """The export's passphrase, typed twice at the terminal fd, hidden; Refused where it is empty or the two differ."""
+    first = typed(fd, ASK)
+    if not first:
+        raise Refused(EMPTY)
+    if typed(fd, AGAIN) != first:
+        raise Refused(DIFFER)
+    return Secret(first)
+
+
+def _refused(sentence: str) -> int:
+    print(f"error: {sentence.removeprefix('error: ')}", file=sys.stderr)
+    return EXITS["refused"]
+
+
+def export(run: Any, **values: Any) -> int:
+    """init --export's handler: the passphrase asked twice at a terminal unless --recipient names a key, then the
+    export written under the fleet's lock, held exclusively as init's every mode holds it. The exit status."""
+    from claude_vm.fleet import editor, vault_verb, vaultkey
+    from claude_vm.hosts import model
+    from claude_vm.runs import ask, locks
+
+    given, recipient = str(values["export"]), values.get("recipient") or None
+    try:
+        vaultkey.undumpable()
+        passphrase = None
+        if recipient is None:
+            fd = None if values.get("no_prompt") is True else ask.terminal()
+            if fd is None:
+                filled = {"export": Line("init", {"export": PLACEHOLDER})}
+                filled["recipient"] = Line("init", {"export": PLACEHOLDER, "recipient": PLACEHOLDER})
+                return _refused(said(NO_TERMINAL, filled))
+            with editor.quit_as_ctrl_c():
+                passphrase = _asked(fd, vault_verb._typed)
+        target = Path(os.path.abspath(os.path.expanduser(given)))
+        home = paths.home(PROGRAM_ROOT, os.environ)
+        with locks.exclusive(paths.state(home), printer.line("init", {"export": given}, refused=False)):
+            opened = vault_verb.open_vault(None)
+            write(opened.home, opened.key, target, passphrase=passphrase, recipient=recipient)
+    except KeyboardInterrupt:
+        print(NOTHING, file=sys.stderr)
+        return EXITS["cancelled"]
+    except model.Refused as refused:
+        for note in refused.notes:
+            print(f"{note.level}: {note.text}", file=sys.stderr)
+        return _refused(str(refused))
+    except (Refused, locks.Held, *vault_verb.REFUSALS) as refused:
+        return _refused(str(refused))
+    how = f"to {recipient}" if recipient else "with your passphrase"
+    print(WRITTEN.format(target=_said(target), how=how))
+    return EXITS["done"]

@@ -284,9 +284,22 @@ def _writes(tree: ast.AST) -> list[str]:
     return found
 
 
+CARRIERS = {
+    "lib/claude_vm/fleet/export.py": "init --export carries the file into an export as it lies, read by _file (D14)",
+}
+
+
+def _names_file(function: ast.AST) -> bool:
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == "FILE" and ast.unparse(node.value) == "machines"
+        for node in ast.walk(function)
+    )
+
+
 def test_the_product_never_writes_machines_yml():
     """The file is the owner's alone: the reader imports nothing but what it reads by and calls no writer, and no other
-    module of the program names the file, by a path or by the reader's FILE, so none reaches it to write."""
+    module of the program names the file, by a path or by the reader's FILE, so none reaches it to write, but a carrier
+    (CARRIERS), which reads it as it lies and whose functions that name it call no writer."""
     lib = REPO / "lib" / "claude_vm"
     module = lib / "fleet" / "machines.py"
     tree = ast.parse(module.read_text())
@@ -298,7 +311,11 @@ def test_the_product_never_writes_machines_yml():
         for path in sorted(lib.rglob("*.py"))
         if path != module and _reaches_the_file(ast.parse(path.read_text()))
     ]
-    assert naming == []
+    assert naming == sorted(CARRIERS) and all(CARRIERS.values())
+    for carrier in CARRIERS:
+        tree = ast.parse((REPO / carrier).read_text())
+        carrying = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and _names_file(node)]
+        assert carrying and [function.name for function in carrying if _writes(function)] == [], carrier
 
 
 @pytest.mark.parametrize(

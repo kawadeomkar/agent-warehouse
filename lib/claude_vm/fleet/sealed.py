@@ -41,7 +41,8 @@ writes nothing. Every name is held to the closed list and every value to its kin
 is replaced through `files.write`: written beside it, flushed and renamed over it, a new one at 0600 and one that is
 there keeping its mode, so that a writer killed part way leaves the old vault whole; each write takes out, under the
 lock, the scratch file such a writer left (`files.sweep`), a whole vault sealed to the key of its day. `reseal` seals
-the whole map to a new key, for vaultkey.py's `rotate`.
+the whole map to a new key, for vaultkey.py's `rotate`; `sealed_to` seals it to another key in memory alone, for an
+export (fleet/export.py), and writes nothing.
 
 Every refusal is a `Refused`, one sentence that names the file and never a value, nor anything of the plaintext but an
 entry the list holds; the key is said by nothing. `pyrage` is imported only inside the functions that need it, and
@@ -315,8 +316,9 @@ def _plaintext(held: _Held, number: int) -> bytes:
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("ascii")
 
 
-def _seal(where: paths.Home, identity: Identity, held: _Held, number: int) -> None:
-    """held encrypted whole to identity's recipient, armored, and put in place of the vault."""
+def _seal(where: paths.Home, identity: Identity, held: _Held, number: int, *, kept: bool = True) -> bytes:
+    """held encrypted whole to identity's recipient, armored, and, where kept, put in place of the vault: the
+    sealed text."""
     pyrage = age()
     text = pyrage.encrypt(_plaintext(held, number), [identity.to_public()], armored=True)
     if len(text) > MOST:
@@ -324,7 +326,9 @@ def _seal(where: paths.Home, identity: Identity, held: _Held, number: int) -> No
             f"error: {_said(path(where))} would be larger than a vault is read at: nothing is written, and the vault"
             " is as it was"
         )
-    files.write(path(where), text.decode("ascii"))
+    if kept:
+        files.write(path(where), text.decode("ascii"))
+    return text
 
 
 @contextlib.contextmanager
@@ -463,6 +467,15 @@ def reseal(where: paths.Home, key: Secret, new_key: Secret, *, then: Callable[[]
     with _locked(where) as number:
         _seal(where, new_identity, _there(where, identity, number), number)
         then()
+
+
+def sealed_to(where: paths.Home, key: Secret, new_key: Secret) -> bytes:
+    """The whole vault, opened with key under the short lock, sealed to new_key in memory alone: an export's copy
+    (fleet/export.py), at fleet.json's number. Nothing is written; Refused where key does not open it or there is
+    none."""
+    identity, new_identity = _identity(key), _identity(new_key)
+    with _locked(where) as number:
+        return _seal(where, new_identity, _there(where, identity, number), number, kept=False)
 
 
 def remove(where: paths.Home, key: Secret, name: str, *, host: str | None = None) -> bool:

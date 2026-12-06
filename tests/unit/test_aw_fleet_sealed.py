@@ -1046,6 +1046,30 @@ def _sealing(tree: ast.AST) -> set[int]:
     return allowed
 
 
+# The one place a person's own age public key is parsed: fleet/export.py's _recipient, which hands --recipient's key to
+# age as the one recipient of an export (card D14). It is the person's key, never the vault key's public half.
+EXPORTS = "lib/claude_vm/fleet/export.py"
+
+
+def _given(tree: ast.AST) -> set[int]:
+    """The ids of the Recipient attributes in _recipient that are pyrage.x25519.Recipient called as from_str with one
+    argument: the one parse of a person's key allowed, and in export.py alone."""
+    allowed = set()
+    for function in ast.walk(tree):
+        if not (isinstance(function, ast.FunctionDef) and function.name == "_recipient"):
+            continue
+        for node in ast.walk(function):
+            if (
+                isinstance(node, ast.Call)
+                and len(node.args) == 1
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "from_str"
+                and ast.unparse(node.func.value) == "pyrage.x25519.Recipient"
+            ):
+                allowed.add(id(node.func.value))
+    return allowed
+
+
 def _public_half(rel: str, text: str) -> list[str]:
     """Each place text, the file at rel, makes or names a key's public half but the one sealed.py's _seal is allowed:
     an attribute, a name, an import or a string of the code. A program of tools/ that is no Python is read as text."""
@@ -1053,7 +1077,7 @@ def _public_half(rel: str, text: str) -> list[str]:
         tree = ast.parse(text)
     except SyntaxError:
         return [f"{rel}: {word}" for word in PUBLIC if word in text]
-    allowed = _sealing(tree) if rel == SEALS else set()
+    allowed = _sealing(tree) if rel == SEALS else _given(tree) if rel == EXPORTS else set()
     docstrings = _docstrings(tree)
     found = []
     for node in ast.walk(tree):
@@ -1089,6 +1113,7 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     assert [found for rel, text in programs.items() for found in _public_half(rel, text)] == []
     sealing = _sealing(ast.parse(programs[SEALS]))
     assert len(sealing) == 1, "sealed.py's _seal hands age the public half in one call"
+    assert len(_given(ast.parse(programs[EXPORTS]))) == 1, "export.py's _recipient parses a person's key in one call"
 
 
 @pytest.mark.parametrize(
@@ -1103,8 +1128,24 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         ("lib/claude_vm/fleet/vaultkey.py", "def f(identity):\n    return getattr(identity, 'to_public')()\n"),
         ("lib/claude_vm/fleet/vaultkey.py", "def f(path):\n    return ['age-keygen', '-y', path]\n"),
         ("tools/a-program", '#!/bin/sh\nage-keygen -y "$1"\n'),
+        (EXPORTS, "def _sealed(text):\n    return pyrage.x25519.Recipient.from_str(text)\n"),
+        (EXPORTS, "def _recipient(identity):\n    return identity.to_public()\n"),
+        (EXPORTS, "def _recipient(text):\n    return pyrage.x25519.Recipient\n"),
     ],
-    ids=["printed", "kept", "twice", "another-function", "another-module", "imported", "by-name", "age-keygen", "tool"],
+    ids=[
+        "printed",
+        "kept",
+        "twice",
+        "another-function",
+        "another-module",
+        "imported",
+        "by-name",
+        "age-keygen",
+        "tool",
+        "export-elsewhere",
+        "export-public-half",
+        "export-uncalled",
+    ],
 )
 def test_the_scan_finds_the_public_half_made_or_named_anywhere_but_the_one_call(rel: str, planted: str) -> None:
     assert _public_half(rel, planted) != []

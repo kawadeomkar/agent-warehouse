@@ -74,6 +74,22 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         " aw init --token-secret-file <file>, or export AGENT_WAREHOUSE_TOKEN_SECRET from wherever your"
         " secrets live - a CI secret, or read -rs at a prompt",
     ),
+    "init.2-1": (
+        ["init", "--recipient", "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"],
+        1,
+        "error: --recipient names the key that aw init --export <file> seals its file to: give it beside --export",
+    ),
+    "init.3-1": (
+        ["init", "--export", "fleet.age", "--address", "pve.lan", "--check"],
+        1,
+        "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no"
+        " --address, --check",
+    ),
+    "init.3-2": (
+        ["init", "--export", "fleet.age", "--detach"],
+        1,
+        "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no --detach",
+    ),
     "deploy.1-1": (
         ["deploy", "configure"],
         1,
@@ -383,12 +399,18 @@ def _secrets(verb: str) -> dict[str, object]:
     return typed
 
 
+ABSENT = {
+    "init.2": {"export": "init.2 refuses --recipient without --export, whose path is free text: given, it is no case"},
+}
+
+
 @pytest.mark.parametrize("code", [code for code in REFUSALS if _rule_of(code) in rules.RULES])
 def test_no_rule_says_back_a_value_that_may_be_a_secret(monkeypatch, code) -> None:
     # Over every case of a rule, not the rules a test names (review/code/H28.md 3): the case's values, with every value
     # of free text its verb takes given as a secret, are still refused by the rule its code names, which says no secret.
     verb, values = _parsed(monkeypatch, REFUSALS[code][0])
-    sentence = rules.RULES[_rule_of(code)].check({**values, **_secrets(verb)})
+    typed = {field: value for field, value in _secrets(verb).items() if field not in ABSENT.get(_rule_of(code), {})}
+    sentence = rules.RULES[_rule_of(code)].check({**values, **typed})
     assert sentence and TYPED not in sentence, (code, sentence)
 
 

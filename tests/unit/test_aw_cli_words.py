@@ -137,6 +137,7 @@ SECRET_TEXT = {
 # The other options whose value is free text, and what it is: a thing named, never a secret.
 NAMED_TEXT = {
     ("mcp", "browser"): "the program that opens the sign-in pages",
+    ("init", "export"): "the file init --export writes the fleet's export to, which it says back once written (D14)",
 }
 # Patterns that take a line of any text.
 FREE_PATTERNS = {"text", "assignment", "secret_file"}
@@ -198,18 +199,16 @@ def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name(
     init = {option.long: option for option in VERBS["init"].options}
     assert KINDS == ("value", "flag", "repeatable", "counted")
     assert "migrate" not in init and "finish" not in init and not hasattr(words, "MIGRATE_REFUSED")
-    assert init["host"].pattern == "host_name" and VERBS["init"].rules == ("init.1",)
+    assert init["host"].pattern == "host_name" and VERBS["init"].rules == ("init.1", "init.2", "init.3")
 
 
 # The words the trims took out of the base, by the verb ("" for every verb and before any, which is where an add-on's
-# word is absent: vault, which D11 and D13 build, is the likeliest home of an --export or a --rekey) and the option as a
-# person would type it, each with the ruling that took it out: none is a word of the table. Only init's --take-over and
+# word is absent) and the option as a person would type it, each with the ruling that took it out: none is a word of
+# the table. init's --export and --recipient, D14's, are the add-on's on base-next. Only init's --take-over and
 # --confirm are keyed to their verb, since destroy and deploy take a --confirm or a --take-over rightly.
 TAKEN_OUT = {
-    ("", "--export"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--import"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--rekey"): "the owner's word 3: export, import and rekey are the add-on's",
-    ("", "--recipient"): "the owner's word 3: an export's recipient is the add-on's",
     ("init", "--take-over"): "the owner's word 3: the take-over of an import is the add-on's",
     ("init", "--confirm"): "the owner's word 3: an import's confirmation is the add-on's",
     ("", "--vault-key"): "the owner's word 2: the vault's key comes from a file or a command, chosen by a setting",
@@ -257,6 +256,8 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--certificate": "fingerprint",
         "--pool": "proxmox_id",
         "--set": "assignment",
+        "--export": "secret_file",
+        "--recipient": "age_recipient",
     },
     "install": {"--version": "release", "--without": "dependency_group", "--from": "release_tree"},
     "vault": {"<name>": "secret_name", "--host": "host_name", "--file": "secret_file"},
@@ -317,6 +318,8 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--certificate": None,
         "--pool": "dev-vms",
         "--set": "vm_cores=8",
+        "--export": "~/fleet.age",
+        "--recipient": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
     },
     "install": {"--version": "v3.0.0", "--without": None, "--from": "."},
     "vault": {"<name>": "github_token", "--host": "lab2", "--file": "~/secrets/token"},
@@ -390,6 +393,7 @@ def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_
         ("init", "--token-id"),
         ("init", "--bridge"),
         ("init", "--pool"),
+        ("init", "--export"),
         ("mcp", "--vault-key-file"),
     }
     for key, item in own.items():
@@ -571,6 +575,8 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "remove-key": words.REMOVE_KEY_REFUSED,
         "take-over": words.TAKE_OVER_REFUSED,
         "print-commands": words.PRINT_COMMANDS_REFUSED,
+        "export": words.EXPORT_REFUSED,
+        "recipient": words.EXPORT_REFUSED,
         "version": words.INSTALLED_REFUSED,
         "newer": words.INSTALLED_REFUSED,
         "rollback": words.INSTALLED_REFUSED,

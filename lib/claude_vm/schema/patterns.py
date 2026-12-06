@@ -223,6 +223,11 @@ PATTERNS: dict[str, Pattern] = {
         "the clone of a release's tag: . for the folder you are in, or a path that starts with / or ~",
         (".", "~/agent-warehouse"),
     ),
+    "age_recipient": Pattern(
+        "(age1[02-9ac-hj-np-z]{58})?",
+        "an age public key: age1, then 58 lower-case letters and digits of bech32 (no 1, b, i or o)",
+        ("age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",),
+    ),
     # No option takes this one: the one ID that the pool's mark (fleet/mark.py) and an adopted machine's marker carry,
     # a fleet's and a control VM's alike, a UUID in its lowercase canonical form (fleet/record.py's new_id).
     "fleet_id": Pattern(

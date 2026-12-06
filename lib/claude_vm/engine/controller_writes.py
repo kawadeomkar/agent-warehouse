@@ -309,6 +309,18 @@ ROWS: tuple[Row, ...] = (
         removed_by="you",
         sources=(f"{CLI}install.py",),
     ),
+    Row(
+        id="export",
+        path="the file `aw init --export <file>` names, never in the fleet's folder",
+        what=(
+            "the fleet's export: the fleet's files that travel and its vault, in one age file sealed with a passphrase"
+            " or to `--recipient`'s key, at 0600; every secret of the fleet, which that passphrase or key opens"
+        ),
+        writer="`aw init --export` (fleet/export.py's `_written`), never over a file that is there",
+        when="each `aw init --export`",
+        removed_by="you: the file is yours, a second computer's way in and the fleet's backup",
+        sources=(f"{FLEET}export.py",),
+    ),
 )
 
 # What else the computer holds of a run's, which no row is: other programs' own folders.

@@ -1,8 +1,9 @@
 """A verb handed to its handler, or refused before any of its words reach one (docs/architecture/engine.md §16.3).
 
 `dispatch` calls the handler the verb's row names (`module:function` under claude_vm, imported only when that verb
-runs, so a refusal or another verb never loads it) with the run's own words first and then the verb's values as
-keyword arguments, and returns the exit status it returns. Before that, in this order:
+runs, so a refusal or another verb never loads it), or where an option `BY_OPTION` names was given, that option's
+(init --export's, fleet/export.py), with the run's own words first and then the verb's values as keyword arguments, and
+returns the exit status it returns. Before that, in this order:
 
 - A Python that is no virtualenv's is refused, naming PYTHON, for every verb: the project runs only from a virtualenv,
   never a system-wide install, as tools/env-run says, and the launcher runs whatever PYTHON names. Told by sys.prefix,
@@ -78,6 +79,8 @@ WITHOUT_PACKAGES = {
     "install": "it puts them there",
     "help": "it prints the table, which is the standard library's",
 }
+# §16.3
+BY_OPTION = {("init", "export"): "fleet.export:export"}
 # §16.9
 NO_FLEET = {"help": "it reads the table alone"}
 # §16.9
@@ -201,5 +204,9 @@ def dispatch(
         from claude_vm.runs import detached
 
         detached.begin()
-    status = _load(verb.handler)(run, **values)
+    handler = next(
+        (named for (name, field), named in BY_OPTION.items() if name == verb.name and values.get(field)),
+        verb.handler,
+    )
+    status = _load(handler)(run, **values)
     return EXITS["done"] if status is None else status
