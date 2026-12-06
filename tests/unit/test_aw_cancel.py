@@ -294,6 +294,8 @@ def test_a_detached_run_cancelled_from_another_process_ends_cancelled_with_its_o
     assert run.wait(timeout=60) == 130
     record = job.read()
     assert (record["outcome"], record["exit"], record["starter"]) == ("cancelled", 130, {"kind": "detach"}), record
+    # Review 310's low: a cancel's stop is said as the cancel's, never a Ctrl-C nobody typed.
+    assert re.fullmatch(r"stopped by \S*aw cancel", record["why"]), record
     stopped = _stop_of(job)
     assert stopped["by"] == stop.BY and stopped["terminal"] is None, stopped
     assert isinstance(stopped["pid"], int) and stopped["pid"] not in (os.getpid(), run.pid), stopped
@@ -309,7 +311,7 @@ def test_a_run_at_a_terminal_cancelled_from_a_second_terminal_exits_130_its_grou
 ) -> None:
     run_argv = _run_argv(jobs_dir, "attached", tmp_path / "pids")
     argv = run_argv if leads else ["/bin/sh", "-c", SHELL, "sh", *run_argv]
-    run = _start(started, argv, stdin=subprocess.DEVNULL, process_group=0)
+    run = _start(started, argv, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, process_group=0)
     job_id = _said_id(run)
     job = jobs.find(jobs_dir, job_id)
     assert job is not None and job.read()["attached"] is True, job_id
@@ -329,12 +331,15 @@ def test_a_run_at_a_terminal_cancelled_from_a_second_terminal_exits_130_its_grou
     stopped = _stop_of(job)
     assert stopped["by"] == stop.BY and str(stopped["terminal"]).startswith("/dev/"), stopped
     if leads:
-        assert run.wait(timeout=60) == 130
+        _, err = run.communicate(timeout=60)
+        assert run.returncode == 130
         # Its input closed, the partner ends whether or not it had the SIGINT, and says whether it had.
         assert partner is not None and partner.communicate(timeout=30)[0] == "interrupted\n"
     else:
-        rest, _ = run.communicate(timeout=60)
+        rest, err = run.communicate(timeout=60)
         assert rest.splitlines()[-1:] == ["exit 130"] and "shell-interrupted" not in rest, rest
+    # Experiment 63's W3, as the run says it: who stopped it, from the cancel's terminal.
+    assert re.search(r"^aw: stopped by \S*aw cancel from /dev/\S+: ", err, re.M), err
     for pid in tree:
         _until(lambda pid=pid: not _alive(pid), what=f"the end of {pid}")
 
@@ -554,7 +559,8 @@ def test_a_run_whose_loop_is_blocked_ends_at_its_second_ctrl_c_and_spares_what_i
         assert stop.AGAIN.format(id=job.id, wait=stop.SETTLE) in err and "SIGKILL" not in err, err
         assert out == f"Job {job.id} cancelled, exit 130.\n", out
         assert run.wait(timeout=60) == 130
-        assert (job.read()["outcome"], job.read()["why"]) == ("cancelled", attached.BY_CTRL_C_TWICE), job.read()
+        why = re.fullmatch(r"stopped by \S*aw cancel, then ended at once by a second", job.read()["why"])
+        assert job.read()["outcome"] == "cancelled" and why, job.read()
         assert _alive(kept), "the child the run meant to outlive it was ended"
     finally:
         if _alive(kept):

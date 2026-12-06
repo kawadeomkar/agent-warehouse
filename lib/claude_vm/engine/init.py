@@ -606,6 +606,30 @@ def _run_values(words: Sequence[str], known: Sequence[Secret], environ: Mapping[
         raise Refused(str(error)) from None
 
 
+def _key_ready(home: paths.Home, typed: Given, environ: Mapping[str, str]) -> Callable[[], str | None]:
+    """What a detached init checks before its job is made (runs.Draft's ready): the vault's key as _read opens it,
+    held by vaultkey.usable, no key let through where the fleet has no vault yet; what else _read refuses is its own."""
+
+    def ready() -> str | None:
+        try:
+            layout = hosts.Layout(home, environ)
+            name = _host_name(layout, typed.host)
+            known = [typed.secret] if typed.secret is not None else []
+            values = overrides.resolve(home, name, _run_values(typed.settings, known, environ), environ=environ)
+            key_file, key_command = overrides.vault_key(values)
+        except (Refused, hosts.Refused, overrides.Refused, paths.Refused):
+            return None
+        try:
+            vaultkey.usable(home, key_file=key_file, key_command=key_command, environ=environ)
+        except vaultkey.Refused as error:
+            if isinstance(error, vaultkey.NoKey) and not os.path.lexists(sealed.path(home)):
+                return None
+            return f"error: {one_line(str(error), None).removeprefix('error: ')}"
+        return None
+
+    return ready
+
+
 def _read(
     home: paths.Home,
     layout: hosts.Layout,
@@ -2817,6 +2841,7 @@ def init(run: Any, **values: object) -> int:
         True,
         values=values,
         logs=textlog.logs(home, run),
+        ready=_key_ready(home, typed, environ),
     )
     try:
         return runs.run(draft, body)

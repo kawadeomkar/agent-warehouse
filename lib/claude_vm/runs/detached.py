@@ -75,6 +75,7 @@ MOST = 65536
 LATE = "error: the detached run was not under way within {within:g} s of its start, and was ended with what it started"
 SILENT = "error: the detached run ended before it was under way ({how}), and said nothing"
 STOPPED = "aw: the detached run was ended before it was under way: Ctrl-C"
+NOT_STARTED = "aw: the detached run was not started: Ctrl-C"
 # §16.8
 AT_THE_SESSION_S_END = (
     "aw: this computer ends a session's processes when the session ends (logind's KillUserProcesses), so this run"
@@ -237,13 +238,19 @@ def detach(
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
-    """argv started as a detached run (children.start_detached), handed the descriptor handing finds in env, read until
-    it says it is under way, within seconds: then its job's ID and the lines that follow and stop it printed on out,
-    and 0; each line it says before that said again on err; a run that ended first, its status (1 where it said
-    nothing and ended otherwise); none in time, the run ended with its tree, said, and 1; a Ctrl-C meanwhile, the
-    same, and 130."""
+    """argv started, once logind is asked (a Ctrl-C then starts nothing: 130), as a detached run handed the descriptor
+    handing finds in env, read until it says it is under way, within seconds: then its job's ID and the lines that
+    follow and stop it on out, and 0; each line it says before that said again on err; a run that ended first, its
+    status (1 where it said nothing and ended otherwise); none in time, the run ended with its tree, said, and 1; a
+    Ctrl-C meanwhile, the same, and 130."""
     said = sys.stdout if out is None else out
     told = sys.stderr if err is None else err
+    try:
+        # test: tests/unit/test_aw_detached.py::test_a_ctrl_c_while_logind_is_asked_starts_no_run_and_says_so
+        ending = at_the_session_s_end(sys.platform)
+    except KeyboardInterrupt:
+        _say(told, NOT_STARTED)
+        return EXITS["cancelled"]
     handed_on = handing(env)
     if handed_on is None:
         env = {name: value for name, value in env.items() if name != CODE}
@@ -254,7 +261,7 @@ def detach(
         finally:
             os.close(writing)
         try:
-            return _answered(process, reading, within, said, told)
+            return _answered(process, reading, within, said, told, ending)
         except KeyboardInterrupt:
             _end(process)
             _say(told, STOPPED)
@@ -263,7 +270,7 @@ def detach(
         os.close(reading)
 
 
-def _answered(process: _Started, reading: int, within: float, out: TextIO, err: TextIO) -> int:
+def _answered(process: _Started, reading: int, within: float, out: TextIO, err: TextIO, ending: str | None) -> int:
     import select
 
     end = time.monotonic() + within
@@ -290,7 +297,6 @@ def _answered(process: _Started, reading: int, within: float, out: TextIO, err: 
             job_id = _started(line)
             if job_id is not None:
                 _under_way_said(job_id, out)
-                ending = at_the_session_s_end(sys.platform)
                 if ending is not None:
                     _say(err, ending)
                 return EXITS["done"]
@@ -345,7 +351,8 @@ def at_the_session_s_end(platform: str) -> str | None:
 
 def _logind() -> str:
     """logind's answer to whether it ends a session's processes at its end (busctl's `b true` or `b false`), "" where
-    it gives none within ASKED_WITHIN seconds; asked as a read no run starts (children.start_read)."""
+    it gives none within ASKED_WITHIN seconds; asked as a read no run starts (children.start_read), ended on any end
+    of the wait, a Ctrl-C's among them."""
     import subprocess
 
     from claude_vm import proc
@@ -357,10 +364,12 @@ def _logind() -> str:
     with process:
         try:
             out, _ = process.communicate(timeout=ASKED_WITHIN)
-        except subprocess.TimeoutExpired:
+        except BaseException as error:
             proc.end(process.pid)
             process.wait()
-            return ""
+            if isinstance(error, subprocess.TimeoutExpired):
+                return ""
+            raise
     return out.decode("ascii", "replace") if process.returncode == 0 else ""
 
 

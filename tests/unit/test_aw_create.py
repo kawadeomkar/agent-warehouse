@@ -559,6 +559,11 @@ def test_a_detached_run_whose_key_file_others_can_read_is_refused_by_its_starter
     assert (ran.returncode, ran.stdout) == (EXITS["refused"], ""), ran
     assert f"error: the key file {key} is open to other accounts (its mode is 0644)" in ran.stderr, ran.stderr
     assert [each.id for each in jobs.listed(jobs_dir)] == before
+    # Review 310's low: init opens the vault in its run, as deploy does, and is checked as it is.
+    ran = run_aw("init", "--no-prompt", "--detach", home=made.home, timeout=180)
+    assert (ran.returncode, ran.stdout) == (EXITS["refused"], ""), ran
+    assert f"error: the key file {key} is open to other accounts (its mode is 0644)" in ran.stderr, ran.stderr
+    assert [each.id for each in jobs.listed(jobs_dir)] == before
 
 
 def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(made) -> None:

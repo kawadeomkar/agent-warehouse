@@ -2187,6 +2187,14 @@ def test_a_detached_run_s_check_holds_the_key_s_place_and_mode_and_reads_or_runs
             assert vaultkey.usable(fleet, key_file="", key_command=key_command, environ=env) is None
 
     checked()
+    # Review 310's low: a key no one can read, which the mode check passes, so any way of reading it fails the check.
+    mode = path.stat().st_mode & 0o777
+    path.chmod(0o000)
+    try:
+        assert not os.access(path, os.R_OK)
+        assert vaultkey.usable(fleet, key_file="", key_command=(), environ=env) is None
+    finally:
+        path.chmod(mode)
     path.chmod(0o644)
     with pytest.raises(vaultkey.Failed) as refused:
         vaultkey.usable(fleet, key_file="", key_command=(), environ=env)
