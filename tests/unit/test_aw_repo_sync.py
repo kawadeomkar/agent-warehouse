@@ -34,7 +34,7 @@ from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
 from test_aw_fleet_registry_today import _documented
-from test_aw_handoff import CLAUDE, MARKER, Ctx, World, _commit, _git
+from test_aw_handoff import CLAUDE, ID, MARKER, Ctx, World, _commit, _git
 
 from claude_vm import repo_sync
 from claude_vm.cli.started import Source
@@ -430,6 +430,16 @@ def test_what_the_vm_cannot_read_is_said_and_the_run_goes_on(tmp_path) -> None:
         f"The VM could not run its helper: no python3 there, so nothing of {here} was carried to demo there"
         " (repo_sync)."
     )
+
+
+def test_with_session_its_branch_is_handed_to_the_plan_and_the_tree_is_left_to_it(tmp_path) -> None:
+    here, _ = _pair(tmp_path)
+    (here / "README").write_text("changed\n")
+    opening = _opening({}, here, session=ID)
+    opening.handoff.plan = {"session": {"branch": "main"}}
+    said = _said(_read(opening, tmp_path))
+    assert " Its tree stays as it is there: --session brings the checkout to its session's commit." in said
+    assert "not committed" not in said and not opening.sync.plan["tree"].get("bring")
 
 
 def test_a_directory_no_sync_could_be_kept_in_is_said_once_the_two_match(tmp_path) -> None:
