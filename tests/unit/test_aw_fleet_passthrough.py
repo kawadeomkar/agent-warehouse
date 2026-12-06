@@ -42,7 +42,6 @@ import pytest
 import yaml
 from aw_kit import imports_of
 from harness import REPO
-from test_aw_fleet_registry_today import REPO_SYNC
 
 from claude_vm import wiring
 from claude_vm.fleet import overrides, passthrough, paths, registry
@@ -114,9 +113,8 @@ HELD_ELSEWHERE = (
     "github_projects_ssh_via",
 )
 # Today's settable names the engine does not take: the ten with no row, the one of the four options today's tool
-# writes by its own name, the options another part of the engine holds, and the repository sync's (the repo-sync port
-# card's, test_aw_fleet_registry_today.py's REPO_SYNC).
-NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *HELD_ELSEWHERE, *REPO_SYNC)
+# writes by its own name, and the options another part of the engine holds.
+NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *HELD_ELSEWHERE)
 # An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4).
 TAKEN_AS = {"proxmox_vm_allow_untagged_delete": "destroy_allow_unrecorded"}
 # Today's refused names that are rows: one that may hold a secret, never given for one run and refused a value by the

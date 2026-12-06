@@ -342,10 +342,11 @@ def _files_said(files, sent):
     return said
 
 
-def repo_sync_next(plan, vm, project, applied=None, flag=""):
+def repo_sync_next(plan, vm, project, applied=None, flag="", again=""):
     """What NEXT STEPS keeps of a sync: "" while nothing the person must deal with stopped it, else the line - a branch
     with commits of its own there, one whose commits not here are its upstream's there, which this machine has not
-    fetched, or a checkout with changes of its own - what to do, and the command that carries it again."""
+    fetched, or a checkout with changes of its own - what to do, and the command that carries it again: ``again``,
+    the new engine's line, or just code's with ``flag``."""
     plan, applied = plan or {}, applied or {}
     if not plan.get("sync") or not applied:
         return ""
@@ -367,5 +368,5 @@ def repo_sync_next(plan, vm, project, applied=None, flag=""):
     todo = and_list(todo)
     return (
         f"{project} on {vm}: {and_list(held)}, so the sync left {'them as they are' if many else 'it as it is'}."
-        f" {todo[0].upper()}{todo[1:]}, then: just code {vm} --project {project}{flag}"
+        f" {todo[0].upper()}{todo[1:]}, then: {again or f'just code {vm} --project {project}{flag}'}"
     )

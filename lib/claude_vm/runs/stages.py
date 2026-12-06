@@ -124,6 +124,7 @@ DEPLOY = Declared(
                 Step("read-sessions", "read the sessions"),
                 Step("folder", "the folder"),
                 Step("alias", "alias"),
+                Step("read-repo", "read the repo"),
                 Step("editor-here", "the editor here"),
                 Step("directory", "the directory"),
                 Step("copy-sessions", "copy the sessions"),

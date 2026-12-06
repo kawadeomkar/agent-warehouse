@@ -96,7 +96,7 @@ FLOOR = (3, 10)
 IMAGE = "python:3.10-slim"
 VERBS_SAID = (
     "the verbs are claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones,"
-    " export, git_checkouts_info, present, probe"
+    " export, git_checkouts_info, git_sync_info, present, probe"
 )
 # ruff's rules that would write the helper's folder past FLOOR, which lib/**'s py313 would otherwise apply there.
 PAST_THE_FLOOR = {"UP017", "B905"}
