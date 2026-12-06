@@ -1035,6 +1035,20 @@ def test_a_listed_machine_is_checked_under_its_identity_in_the_product_s_file_ne
     assert not any(address in word for word in options), options
 
 
+def test_two_listed_machines_at_one_address_each_take_a_socket_of_their_own(tmp_path) -> None:
+    # Review 326's low 7: two names listed at one address, account and port never ride one master, on which no key is
+    # checked again.
+    known = tmp_path / "known_hosts"
+    sockets = [
+        next(word for word in runner.options(_marked(made)) if word.startswith("ControlPath="))
+        for made in (
+            runner.machine(LISTED, "pi.example.net", "pi", CONTROL, known_hosts=known),
+            runner.machine("agent-warehouse-machine-nas", "pi.example.net", "pi", CONTROL, known_hosts=known),
+        )
+    ]
+    assert sockets[0] != sockets[1], sockets
+
+
 @pytest.mark.parametrize("address", ["10.1", "0.0.0.0", "pi..net", "-oProxyCommand=x", "224.0.0.1"])
 def test_a_listed_machine_s_address_that_is_none_is_refused_before_any_child_starts(
     tmp_path, stand_in, address

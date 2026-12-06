@@ -246,9 +246,9 @@ PATTERNS: dict[str, Pattern] = {
     ),
     # §16.2
     "machine_address": Pattern(
-        r"(?=.{1,253}\Z)[A-Za-z0-9_][A-Za-z0-9_-]{0,62}(?:\.[A-Za-z0-9_][A-Za-z0-9_-]{0,62})*\.?",
+        r"(?=.{1,253}\.?\Z)[A-Za-z0-9_][A-Za-z0-9_-]{0,62}(?:\.[A-Za-z0-9_][A-Za-z0-9_-]{0,62})*\.?",
         "a host name: letters, digits, hyphens and underscores between dots, starting with a letter, a digit or an"
-        " underscore, at most 63 between dots and 253 in all",
+        " underscore, at most 63 between dots and 253 in all but a trailing dot",
         ("build.example.net",),
     ),
 }
