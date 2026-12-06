@@ -10,18 +10,19 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any
 
 from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 from claude_vm.secret import Secret
-from claude_vm.text import plain_text
+from claude_vm.text import one_line, plain_text
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 FORMAT = 1
@@ -51,6 +52,10 @@ NO_TERMINAL = (
     "error: {export} asks for the export's passphrase twice at a terminal, and none is here: seal it to a key instead,"
     " {recipient}"
 )
+NO_PROMPT = (
+    "error: {export} asks for the export's passphrase twice at a terminal, and --no-prompt asks nothing: seal it to a"
+    " key instead, {recipient}"
+)
 ASK = "The export's passphrase, typed hidden, then Enter: "
 AGAIN = "The same passphrase again: "
 EMPTY = "error: an empty passphrase seals nothing: no export is written"
@@ -61,52 +66,6 @@ NOTHING = "Nothing was written."
 
 class Refused(ValueError):
     """The export cannot be written or read as asked: the sentence says why, never a secret."""
-
-
-class _Passphrase(Protocol):
-    def encrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
-
-    def decrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
-
-
-class _Parsed(Protocol):
-    def from_str(self, text: str, /) -> object: ...
-
-
-class _Keys(Protocol):
-    @property
-    def Identity(self) -> _Parsed: ...
-
-    @property
-    def Recipient(self) -> _Parsed: ...
-
-
-class _Age(Protocol):
-    @property
-    def passphrase(self) -> _Passphrase: ...
-
-    @property
-    def x25519(self) -> _Keys: ...
-
-    @property
-    def IdentityError(self) -> type[Exception]: ...
-
-    @property
-    def RecipientError(self) -> type[Exception]: ...
-
-    @property
-    def DecryptError(self) -> type[Exception]: ...
-
-    def encrypt(self, data: bytes, recipients: Sequence[object], /) -> bytes: ...
-
-    def decrypt(self, data: bytes, identities: Sequence[object], /) -> bytes: ...
-
-
-def _age() -> _Age:
-    """pyrage, imported here, as `_Age` says what of it an export calls."""
-    import pyrage
-
-    return cast("_Age", pyrage)
 
 
 def _said(found: str | os.PathLike[str]) -> str:
@@ -195,7 +154,7 @@ def _archive(members: Mapping[str, bytes], made: float) -> bytes:
 
 def _recipient(text: str) -> object:
     """text, an age public key a person gave, as age's recipient; Refused where it is none."""
-    pyrage = _age()
+    pyrage = sealed.age()
     try:
         return pyrage.x25519.Recipient.from_str(text)
     except pyrage.RecipientError:
@@ -204,7 +163,7 @@ def _recipient(text: str) -> object:
 
 def _sealed(plain: bytes, passphrase: Secret | None, recipient: str | None) -> bytes:
     """plain encrypted with passphrase, or to recipient."""
-    pyrage = _age()
+    pyrage = sealed.age()
     if recipient is not None:
         return pyrage.encrypt(plain, [_recipient(recipient)])
     assert passphrase is not None
@@ -237,27 +196,80 @@ def _written(target: Path, data: bytes) -> None:
     os.close(handle)
 
 
+def _work_tree(folder: Path) -> str | None:
+    """The top of the git work tree folder lies in, as git reads it from there (`rev-parse --show-toplevel`, as
+    engine/mcp.py reads a project's), no GIT_ variable of the run's steering it; None where it lies in none."""
+    environ = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    try:
+        ran = subprocess.run(
+            ["git", "-C", os.fspath(folder), "rev-parse", "--show-toplevel"],
+            env=environ,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    top = ran.stdout.strip()
+    return top if ran.returncode == 0 and top else None
+
+
+def _outside(target: Path, place: str | os.PathLike[str]) -> str:
+    """A path for target's file outside place, as a refusal names one: in the person's home folder, else beside
+    place."""
+    home = Path.home()
+    return _said((Path(place).parent if paths.inside(home, place) else home) / target.name)
+
+
+def checked(where: paths.Home, target: Path) -> record.FleetRecord:
+    """The record of the fleet at where, once target is a place an export may be written: not there, and in neither
+    the fleet's folder nor a git work tree, which a person copies or a commit may publish. Refused, saying a place
+    outside, where it is none, or where there is no fleet."""
+    found = record.read(where)
+    if found is None:
+        raise Refused(f"error: {_said(record.path(where))} is not there: there is no fleet here to export")
+    if os.path.lexists(target):
+        raise Refused(f"error: {_said(target)} is there already, and an export never writes over a file")
+    folder = paths.fleet_dir(where)
+    if paths.inside(target, folder):
+        raise Refused(
+            f"error: {_said(target)} is in the fleet's folder, which a person copies and may publish: write the export"
+            f" outside it, such as {_outside(target, folder)}"
+        )
+    top = _work_tree(target.parent)
+    if top is not None:
+        raise Refused(
+            f"error: {_said(target)} is in the git work tree {_said(top)}, which a commit may publish: write the"
+            f" export outside it, such as {_outside(target, top)}"
+        )
+    return found
+
+
+def _bounded(members: Mapping[str, bytes]) -> None:
+    """Refused where members are more, or more bytes, than read takes back: an export it would refuse is never made."""
+    if len(members) > MOST_ENTRIES or sum(map(len, members.values())) > MOST_TOTAL:
+        raise Refused(
+            f"error: the fleet's files come to more than an export carries ({MOST_ENTRIES} files, {MOST_TOTAL} bytes"
+            " in all): no export is written"
+        )
+
+
 def write(
     where: paths.Home, key: Secret, target: Path, *, passphrase: Secret | None = None, recipient: str | None = None
 ) -> str:
     """The export of the fleet at where, its vault opened with key, written to target: sealed with passphrase, or to
     recipient, one of them. Returns the fleet's ID. Refused, nothing left at target, where the fleet cannot be read
-    whole, target is in the fleet's folder or is there."""
+    whole or past read's bounds, or target is a place checked refuses."""
     if (passphrase is None) == (recipient is None):
         raise ValueError("an export is sealed with a passphrase or to a recipient: one of them")
-    found = record.read(where)
-    if found is None:
-        raise Refused(f"error: {_said(record.path(where))} is not there: there is no fleet here to export")
-    if paths.inside(target, paths.fleet_dir(where)):
-        raise Refused(
-            f"error: {_said(target)} is in the fleet's folder, which a person copies and may publish: write the export"
-            " elsewhere"
-        )
+    found = checked(where, target)
     made = time.time()
     own = Secret(str(sealed.age().x25519.Identity.generate()))
     members = {MANIFEST: _manifest(found.fleet, made), KEY: (own.reveal() + "\n").encode("ascii")}
     members[sealed.FILE] = sealed.sealed_to(where, key, own)
     members.update(_carried(where))
+    _bounded(members)
     _written(target, _sealed(_archive(members, made), passphrase, recipient))
     return found.fleet
 
@@ -273,7 +285,7 @@ def _entry(header: bytes) -> tuple[str, int]:
         raise Refused("error: the export holds what is no archive's entry this program writes: nothing is read")
     name, prefix = header[:100].split(b"\x00", 1)[0], header[345:500].split(b"\x00", 1)[0]
     whole = (prefix + b"/" + name if prefix else name).decode("ascii", "replace")
-    said_name = plain_text(whole[:NAME_SAID])
+    said_name = one_line(whole, NAME_SAID)
     kind = header[156:157]
     if kind in (b"1", b"2"):
         raise Refused(f"error: the export holds {said_name}, a link, which an export never holds: nothing is read")
@@ -288,7 +300,8 @@ def _entry(header: bytes) -> tuple[str, int]:
 
 
 def _members(plain: bytes) -> dict[str, bytes]:
-    """The archive plain's members by name, each held as _entry holds it, once, and all within MOST_TOTAL."""
+    """The archive plain's members by name, each held as _entry holds it, once, its padding zero, all within
+    MOST_TOTAL, and nothing but zero blocks, two at least, after the last."""
     found: dict[str, bytes] = {}
     at = total = 0
     while (header := plain[at : at + BLOCK]) != bytes(BLOCK):
@@ -296,11 +309,17 @@ def _members(plain: bytes) -> dict[str, bytes]:
             raise Refused("error: the export ends before its archive does, or holds more than an export does")
         name, size = _entry(header)
         total += size
-        data = plain[at + BLOCK : at + BLOCK + size]
+        padded = -(-size // BLOCK) * BLOCK
+        data, padding = plain[at + BLOCK : at + BLOCK + size], plain[at + BLOCK + size : at + BLOCK + padded]
         if name in found or total > MOST_TOTAL or len(data) < size:
             raise Refused(f"error: the export holds {name} twice, cut short, or past its bound: nothing is read")
+        if padding.strip(b"\x00"):
+            raise Refused(f"error: the export pads {name} with what is no zero: nothing is read")
         found[name] = data
-        at += BLOCK + -(-size // BLOCK) * BLOCK
+        at += BLOCK + padded
+    end = plain[at:]
+    if len(end) < 2 * BLOCK or end.strip(b"\x00"):
+        raise Refused("error: the export holds what follows its archive's end, or no whole end: nothing is read")
     return found
 
 
@@ -329,7 +348,7 @@ def _held(members: Mapping[str, bytes]) -> None:
 
 def _opened(source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]) -> bytes:
     """source's plaintext: with the passphrase ask gives where it is sealed with one, else with the first of keys."""
-    pyrage = _age()
+    pyrage = sealed.age()
     lines = source.split(b"\n", 2)
     if len(lines) > 1 and lines[1].startswith(PASSPHRASE):
         passphrase = ask()
@@ -378,28 +397,32 @@ def _refused(sentence: str) -> int:
 
 
 def export(run: Any, **values: Any) -> int:
-    """init --export's handler: the passphrase asked twice at a terminal unless --recipient names a key, then the
-    export written under the fleet's lock, held exclusively as init's every mode holds it. The exit status."""
+    """init --export's handler: under the fleet's lock, held exclusively as init's every mode holds it, the target
+    checked, then the passphrase asked twice at a terminal unless --recipient names a key, then the export written.
+    The exit status."""
     from claude_vm.fleet import editor, vault_verb, vaultkey
     from claude_vm.hosts import model
     from claude_vm.runs import ask, locks
 
-    given, recipient = str(values["export"]), values.get("recipient") or None
+    given, recipient = str(values["export"]), values.get("recipient")
+    fd = None
+    if recipient is None:
+        fd = None if values.get("no_prompt") is True else ask.terminal()
+        if fd is None:
+            filled = {"export": Line("init", {"export": PLACEHOLDER})}
+            filled["recipient"] = Line("init", {"export": PLACEHOLDER, "recipient": PLACEHOLDER})
+            return _refused(said(NO_PROMPT if values.get("no_prompt") is True else NO_TERMINAL, filled))
+    target = Path(os.path.abspath(os.path.expanduser(given)))
     try:
         vaultkey.undumpable()
-        passphrase = None
-        if recipient is None:
-            fd = None if values.get("no_prompt") is True else ask.terminal()
-            if fd is None:
-                filled = {"export": Line("init", {"export": PLACEHOLDER})}
-                filled["recipient"] = Line("init", {"export": PLACEHOLDER, "recipient": PLACEHOLDER})
-                return _refused(said(NO_TERMINAL, filled))
-            with editor.quit_as_ctrl_c():
-                passphrase = _asked(fd, vault_verb._typed)
-        target = Path(os.path.abspath(os.path.expanduser(given)))
         home = paths.home(PROGRAM_ROOT, os.environ)
         with locks.exclusive(paths.state(home), printer.line("init", {"export": given}, refused=False)):
             opened = vault_verb.open_vault(None)
+            checked(opened.home, target)
+            passphrase = None
+            if fd is not None:
+                with editor.quit_as_ctrl_c():
+                    passphrase = _asked(fd, vault_verb._typed)
             write(opened.home, opened.key, target, passphrase=passphrase, recipient=recipient)
     except KeyboardInterrupt:
         print(NOTHING, file=sys.stderr)

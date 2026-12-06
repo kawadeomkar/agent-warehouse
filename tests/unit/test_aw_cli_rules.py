@@ -85,6 +85,17 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no"
         " --address, --check",
     ),
+    "init.2-2": (
+        ["init", "--recipient", ""],
+        1,
+        "error: --recipient names the key that aw init --export <file> seals its file to: give it beside --export",
+    ),
+    "init.3-3": (
+        ["init", "--export", "", "--address", "pve.lan"],
+        1,
+        "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no"
+        " --address",
+    ),
     "init.3-2": (
         ["init", "--export", "fleet.age", "--detach"],
         1,

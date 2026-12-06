@@ -289,17 +289,31 @@ CARRIERS = {
 }
 
 
-def _names_file(function: ast.AST) -> bool:
+def _names_file(node: ast.AST, holding: frozenset[str] = frozenset()) -> bool:
+    """Whether node names the reader's FILE, or a name of holding, the module's own names whose value names it."""
     return any(
-        isinstance(node, ast.Attribute) and node.attr == "FILE" and ast.unparse(node.value) == "machines"
-        for node in ast.walk(function)
+        (isinstance(each, ast.Attribute) and each.attr == "FILE" and ast.unparse(each.value) == "machines")
+        or (isinstance(each, ast.Name) and each.id in holding)
+        for each in ast.walk(node)
+    )
+
+
+def _holding(tree: ast.Module) -> frozenset[str]:
+    """The names a module assigns at its top whose value names the reader's FILE, as export.py's TOP does."""
+    return frozenset(
+        target.id
+        for node in tree.body
+        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None and _names_file(node.value)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
     )
 
 
 def test_the_product_never_writes_machines_yml():
     """The file is the owner's alone: the reader imports nothing but what it reads by and calls no writer, and no other
     module of the program names the file, by a path or by the reader's FILE, so none reaches it to write, but a carrier
-    (CARRIERS), which reads it as it lies and whose functions that name it call no writer."""
+    (CARRIERS), which reads it as it lies and whose functions that name it, or a name of its own that holds it (TOP),
+    call no writer."""
     lib = REPO / "lib" / "claude_vm"
     module = lib / "fleet" / "machines.py"
     tree = ast.parse(module.read_text())
@@ -314,7 +328,8 @@ def test_the_product_never_writes_machines_yml():
     assert naming == sorted(CARRIERS) and all(CARRIERS.values())
     for carrier in CARRIERS:
         tree = ast.parse((REPO / carrier).read_text())
-        carrying = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and _names_file(node)]
+        holding = _holding(tree)
+        carrying = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and _names_file(node, holding)]
         assert carrying and [function.name for function in carrying if _writes(function)] == [], carrier
 
 

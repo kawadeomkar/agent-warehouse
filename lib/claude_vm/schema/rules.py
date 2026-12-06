@@ -78,6 +78,12 @@ def _on(values: Values, field: str) -> bool:
     return value is True or (isinstance(value, str) and value != "")
 
 
+def _given(values: Values, field: str) -> bool:
+    """Whether a flag was given, or a value option given at all, even empty: what the dispatch's BY_OPTION reads."""
+    value = values.get(field)
+    return value is True or isinstance(value, str)
+
+
 def _words(values: Values, field: str) -> list[str]:
     """A verb's words as typed: none, one, or each of several."""
     value = values.get(field)
@@ -281,18 +287,18 @@ def _vault_rotate(values: Values) -> Filled | None:
 
 
 def _init_recipient(values: Values) -> Filled | None:
-    return {} if _on(values, "recipient") and not _on(values, "export") else None
+    return {} if _given(values, "recipient") and not _given(values, "export") else None
 
 
 def _init_export(values: Values) -> Filled | None:
-    if not _on(values, "export"):
+    if not _given(values, "export"):
         return None
     longs = {option.field: option.long for option in VERBS["init"].options if option.long}
     alone = ("export", "recipient", "no_prompt")
     given = [
         f"--{longs.get(field, field)}"
         for field in (*longs, "detach")
-        if field not in alone and (_on(values, field) or _words(values, field))
+        if field not in alone and (_given(values, field) or _words(values, field))
     ]
     return {"given": ", ".join(given)} if given else None
 

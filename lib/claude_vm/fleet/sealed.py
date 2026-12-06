@@ -42,7 +42,7 @@ is replaced through `files.write`: written beside it, flushed and renamed over i
 there keeping its mode, so that a writer killed part way leaves the old vault whole; each write takes out, under the
 lock, the scratch file such a writer left (`files.sweep`), a whole vault sealed to the key of its day. `reseal` seals
 the whole map to a new key, for vaultkey.py's `rotate`; `sealed_to` seals it to another key in memory alone, for an
-export (fleet/export.py), and writes nothing.
+export (fleet/export.py), and writes no vault: under the lock it takes out such a scratch file, as each write does.
 
 Every refusal is a `Refused`, one sentence that names the file and never a value, nor anything of the plaintext but an
 entry the list holds; the key is said by nothing. `pyrage` is imported only inside the functions that need it, and
@@ -85,16 +85,35 @@ class _Identities(Protocol):
     def generate(self) -> Identity: ...
 
 
+class _Recipients(Protocol):
+    def from_str(self, text: str, /) -> object: ...
+
+
 class _X25519(Protocol):
     @property
     def Identity(self) -> _Identities: ...
 
+    @property
+    def Recipient(self) -> _Recipients: ...
+
+
+class _Passphrase(Protocol):
+    def encrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
+
+    def decrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
+
 
 class Age(Protocol):
-    """What of pyrage the vault calls."""
+    """What of pyrage the vault calls, and an export (export.py): its passphrase and a person's public key."""
 
     @property
     def x25519(self) -> _X25519: ...
+
+    @property
+    def passphrase(self) -> _Passphrase: ...
+
+    @property
+    def RecipientError(self) -> type[Exception]: ...
 
     @property
     def IdentityError(self) -> type[Exception]: ...
@@ -471,8 +490,8 @@ def reseal(where: paths.Home, key: Secret, new_key: Secret, *, then: Callable[[]
 
 def sealed_to(where: paths.Home, key: Secret, new_key: Secret) -> bytes:
     """The whole vault, opened with key under the short lock, sealed to new_key in memory alone: an export's copy
-    (fleet/export.py), at fleet.json's number. Nothing is written; Refused where key does not open it or there is
-    none."""
+    (fleet/export.py), at fleet.json's number. No vault is written, though the lock's sweep takes out a scratch file
+    a killed write left; Refused where key does not open it or there is none."""
     identity, new_identity = _identity(key), _identity(new_key)
     with _locked(where) as number:
         return _seal(where, new_identity, _there(where, identity, number), number, kept=False)

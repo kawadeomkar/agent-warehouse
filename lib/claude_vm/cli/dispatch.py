@@ -1,9 +1,9 @@
 """A verb handed to its handler, or refused before any of its words reach one (docs/architecture/engine.md §16.3).
 
 `dispatch` calls the handler the verb's row names (`module:function` under claude_vm, imported only when that verb
-runs, so a refusal or another verb never loads it), or where an option `BY_OPTION` names was given, that option's
-(init --export's, fleet/export.py), with the run's own words first and then the verb's values as keyword arguments, and
-returns the exit status it returns. Before that, in this order:
+runs, so a refusal or another verb never loads it), or where an option `BY_OPTION` names was given at all, that option's
+(init --export's, fleet/export.py), refused where it was given empty, with the run's own words first and then the
+verb's values as keyword arguments, and returns the exit status it returns. Before that, in this order:
 
 - A Python that is no virtualenv's is refused, naming PYTHON, for every verb: the project runs only from a virtualenv,
   never a system-wide install, as tools/env-run says, and the launcher runs whatever PYTHON names. Told by sys.prefix,
@@ -51,7 +51,7 @@ from claude_vm.cli.before import RunWords
 from claude_vm.cli.parse import Refused
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS, Verb, writes
+from claude_vm.schema.words import EXITS, PLACEHOLDER, Line, Verb, writes
 
 if TYPE_CHECKING:
     from claude_vm.fleet.paths import Home
@@ -81,6 +81,7 @@ WITHOUT_PACKAGES = {
 }
 # §16.3
 BY_OPTION = {("init", "export"): "fleet.export:export"}
+EMPTY = "error: {line} takes a value, and an empty one names nothing: nothing is run"
 # §16.9
 NO_FLEET = {"help": "it reads the table alone"}
 # §16.9
@@ -88,6 +89,17 @@ PAST_THE_RECORD = {
     "install": "it is the way to a newer program and back from a bad upgrade: going back is held by _Steps.formats"
     " against the record as it stands, never one its own run raised",
 }
+
+
+def by_option(verb: Verb, values: Mapping[str, object]) -> str | None:
+    """The handler BY_OPTION names for an option of verb's given at all, even empty; None where none is given. Refused
+    where it is given empty, so that no empty value ever runs the verb's own handler in its stead."""
+    for (name, field), handler in BY_OPTION.items():
+        if name == verb.name and values.get(field) is not None:
+            if values[field] == "":
+                raise Refused(printer.said(EMPTY, {"line": Line(verb.name, {field: PLACEHOLDER})}))
+            return handler
+    return None
 
 
 def in_a_virtualenv() -> bool:
@@ -190,6 +202,7 @@ def dispatch(
         raise Refused(f"error: the Python environment {sys.prefix} lacks {lacks}, which uv.lock pins: run {install}")
     if verb.handler is None:
         raise Refused(not_built(verb))
+    handler = by_option(verb, values) or verb.handler
     home = None if verb.name in NO_FLEET else _home(program_root, env)
     if home is not None and (verb.changes or writes(verb.name, values)):
         _fleet(home, program_root, verb, env, err or sys.stderr, say=not run.detached_run)
@@ -204,9 +217,5 @@ def dispatch(
         from claude_vm.runs import detached
 
         detached.begin()
-    handler = next(
-        (named for (name, field), named in BY_OPTION.items() if name == verb.name and values.get(field)),
-        verb.handler,
-    )
     status = _load(handler)(run, **values)
     return EXITS["done"] if status is None else status

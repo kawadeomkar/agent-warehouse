@@ -11,13 +11,15 @@ docs/architecture/engine.md §16.9; card D14, built on base-next).
   it is refused, nothing written. At a terminal the passphrase is asked twice (`_asked`, its terminal's hidden line
   vault_verb's, which test_aw_vault_verb.py holds).
 - A wrong passphrase is one sentence; an archive with a member outside the list, a link, a folder, a pax header, a size
-  past a bound, a member twice or none of the four every export holds, or a newer manifest, is refused and nothing is
-  returned. A target that is there, or in the fleet's folder, is refused, and nothing is left.
+  or a count past a bound, a member twice or none of the four every export holds, padding or bytes past its end that
+  are no zero, or a newer manifest, is refused and nothing is returned. A target that is there, in the fleet's folder
+  or in a git work tree, a fleet past read's bounds, and a write that fails part way are refused, and nothing is left.
+- At a pseudo-terminal the passphrase is asked twice, never echoed, and only once the target is one an export may go to.
 
 The invariant with its own test: every file of a whole fleet's home, made by aw init, is either carried by the export or
 named here as one computer's (ONE_COMPUTERS): a card that adds a file to the fleet's folder places it in export.py, or
-here with why. The card's tests cost about 15 worker-seconds, most of it aw init's fleet and scrypt's one second for
-each passphrase sealed or opened.
+here with why. The card's tests cost about 9 worker-seconds, most of it scrypt's second for each passphrase sealed or
+opened, aw init's fleet and the two runs at a pseudo-terminal.
 """
 
 from __future__ import annotations
@@ -27,12 +29,13 @@ import json
 import os
 import re
 import stat
+import subprocess
 import tarfile
 from collections.abc import Iterator
 
 import pyrage
 import pytest
-from aw_kit import run_aw
+from aw_kit import aw_at_a_terminal, run_aw
 from fleet_fixture import whole_fleet
 from harness import REPO, fake_fleet
 from pki import proxmox_pki
@@ -58,6 +61,7 @@ CARRIED = (
     f"hosts/pve/{hosts.HOST_FILE}",
     f"hosts/pve/{overrides.SETTINGS}",
     f"hosts/pve/{hosts.ANCHOR}",
+    f"hosts/pve/{hosts.STAGED}",
 )
 # Every file of a fleet's home that is this computer's alone and never goes into an export, with why.
 ONE_COMPUTERS = {
@@ -74,7 +78,7 @@ def _no_ask() -> Secret | None:
 
 def _made() -> tuple[paths.Home, Secret]:
     """A fleet in the test's own home, through each file's writer: two secrets, the fleet's and a host's settings, a
-    listed machine, one host with its anchor, and this computer's client.yml and key."""
+    listed machine, one host with its anchor and one staged beside it, and this computer's client.yml and key."""
     where = paths.home(REPO)
     record.write(where, record.first(FLEET))
     key = vaultkey.make_key(paths.key_file(where))
@@ -84,9 +88,12 @@ def _made() -> tuple[paths.Home, Secret]:
     folder = paths.fleet_dir(where)
     files.write(folder / overrides.SETTINGS, "vm_cores: 4\n")
     files.write(folder / machines.FILE, f"pi:\n  address: {MACHINE_ADDRESS}\n  user: pi\n")
-    files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, f"address: {ADDRESS}\ntoken_user: aw@pve\n")
-    files.write(folder / "hosts" / "pve" / overrides.SETTINGS, "proxmox_node: pve\n")
+    host = f"address: {ADDRESS}\napi_port: 8006\ntoken_user: aw@pve\ntoken_id: aw\n"
+    files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, host)
+    settings = "proxmox_node: pve\nproxmox_storage: local-lvm\nproxmox_bridge: vmbr0\n"
+    files.write(folder / "hosts" / "pve" / overrides.SETTINGS, settings)
     files.write(folder / "hosts" / "pve" / hosts.ANCHOR, ANCHOR)
+    files.write(folder / "hosts" / "pve" / hosts.STAGED, ANCHOR.replace("d14", "d14new"))
     files.write(paths.client_file(where), "current_host: pve\n")
     return where, key
 
@@ -182,6 +189,21 @@ def _bad_checksum() -> bytes:
 
 
 NEVER = "which an export never carries: nothing is read"
+PAST = "the export holds what follows its archive's end, or no whole end: nothing is read"
+
+
+def _entries(entries: list[tarfile.TarInfo | tuple[str, bytes]]) -> bytes:
+    """entries' headers and data as _archive writes them, with no end: each member's data here ends in no zero."""
+    made = _archive(entries).rstrip(b"\x00")
+    return made + bytes(-len(made) % export.BLOCK)
+
+
+def _padded() -> bytes:
+    made = bytearray(_archive(WHOLE))
+    made[export.BLOCK + len(MANIFEST[1])] = 1
+    return bytes(made)
+
+
 HOSTILE = {
     "client.yml": (lambda: _archive([*WHOLE, ("client.yml", b"current_host: pve\n")]), f"client.yml, {NEVER}"),
     "the key file": (lambda: _archive([*WHOLE, ("vault-key", b"AGE-SECRET-KEY-1")]), f"vault-key, {NEVER}"),
@@ -228,6 +250,17 @@ HOSTILE = {
         "the export's manifest.json names no fleet's ID",
     ),
     "a bad checksum": (_bad_checksum, "the export holds what is no archive's entry this program writes"),
+    "a name of two lines": (
+        lambda: _archive([*WHOLE, ("x\nWrote /tmp/fake: done", b"n")]),
+        f"x Wrote /tmp/fake: done, {NEVER}",
+    ),
+    "an entry past the end": (
+        lambda: _entries(WHOLE) + bytes(export.BLOCK) + _entries([("client.yml", b"x")]) + bytes(2 * export.BLOCK),
+        PAST,
+    ),
+    "junk past the end": (lambda: _archive(WHOLE) + b"junk that is no archive", PAST),
+    "one zero block alone": (lambda: _entries(WHOLE) + bytes(export.BLOCK), PAST),
+    "padding not zero": (_padded, "the export pads manifest.json with what is no zero"),
 }
 
 
@@ -257,20 +290,95 @@ def test_a_file_that_is_no_export_or_sealed_to_another_key_opens_nothing(tmp_pat
     assert sorted(export.read(source, [Secret(str(other)), Secret(str(mine))], _no_ask)) == sorted(dict(WHOLE))
 
 
-def test_a_target_that_is_there_or_in_the_fleet_s_folder_is_refused_and_nothing_is_left(tmp_path) -> None:
+def test_a_target_there_in_the_fleet_s_folder_or_in_a_work_tree_is_refused_and_nothing_is_left(tmp_path) -> None:
     where, key = _made()
     recipient = str(x25519.Identity.generate().to_public())
     there = tmp_path / "there.age"
     there.write_bytes(b"a person's file")
     inside = paths.fleet_dir(where) / "fleet.age"
-    for target, says in ((there, "is there already"), (inside, "is in the fleet's folder")):
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True, capture_output=True)
+    (checkout / "deep").mkdir()
+    in_tree = checkout / "deep" / "fleet.age"
+    for target, says in (
+        (there, f"error: {there} is there already, and an export never writes over a file"),
+        (inside, f"error: {inside} is in the fleet's folder, which a person copies and may publish: write the export"),
+        (in_tree, f"error: {in_tree} is in the git work tree {checkout.resolve()}, which a commit may publish:"),
+    ):
         with pytest.raises(export.Refused) as refused:
             export.write(where, key, target, recipient=recipient)
-        assert says in str(refused.value)
-    assert there.read_bytes() == b"a person's file" and not inside.exists()
+        sentence = str(refused.value)
+        assert sentence.startswith(says) and ("outside it, such as" in sentence) is (target != there), sentence
+    assert there.read_bytes() == b"a person's file" and not inside.exists() and not in_tree.exists()
     with pytest.raises(export.Refused, match="not an age public key"):
         export.write(where, key, tmp_path / "bad.age", recipient="age1" + "q" * 58)
     assert not (tmp_path / "bad.age").exists()
+
+
+def test_a_fleet_past_read_s_bounds_and_a_write_that_fails_part_way_leave_nothing(monkeypatch, tmp_path) -> None:
+    where, key = _made()
+    recipient, target = str(x25519.Identity.generate().to_public()), tmp_path / "fleet.age"
+    mine = x25519.Identity.generate()
+    monkeypatch.setattr(export, "MOST_ENTRIES", len(WHOLE) + 1)
+    hosts_two = [(f"hosts/h{n}/{hosts.HOST_FILE}", b"h") for n in range(2)]
+    many = pyrage.encrypt(_archive([*WHOLE, *hosts_two]), [mine.to_public()])
+    with pytest.raises(export.Refused, match="holds more than an export does"):
+        export.read(many, [Secret(str(mine))], _no_ask)
+    for bound, most in (("MOST_ENTRIES", len(CARRIED)), ("MOST_TOTAL", 100)):
+        monkeypatch.setattr(export, bound, most)
+        with pytest.raises(export.Refused, match="come to more than an export carries"):
+            export.write(where, key, target, recipient=recipient)
+        assert not target.exists()
+        monkeypatch.undo()
+
+    def failed(handle: int) -> None:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(export.os, "fsync", failed)
+    with pytest.raises(export.Refused) as refused:
+        export.write(where, key, target, recipient=recipient)
+    assert str(refused.value) == f"error: {target} could not be written (Input/output error): nothing is left there"
+    assert not target.exists()
+
+
+def test_no_prompt_with_no_recipient_is_refused_before_anything_is_read(tmp_path, capsys) -> None:
+    target = tmp_path / "fleet.age"
+    assert export.export(None, export=str(target), recipient=None, no_prompt=True) == EXITS["refused"]
+    filled = {
+        "export": Line("init", {"export": PLACEHOLDER}),
+        "recipient": Line("init", {"export": PLACEHOLDER, "recipient": PLACEHOLDER}),
+    }
+    assert capsys.readouterr().err == said(export.NO_PROMPT, filled) + "\n" and not target.exists()
+
+
+def _typing(answers: list[str]):
+    """An act that types each answer once the question before it shows: the passphrase, then the same again."""
+    typed: list[str] = []
+    asked = (export.ASK.encode(), export.AGAIN.encode())
+
+    def act(_chunk: bytes, output: bytes, master: int, _process) -> None:
+        if len(typed) < len(answers) and asked[len(typed)] in output:
+            typed.append(answers[len(typed)])
+            os.write(master, typed[-1].encode() + b"\n")
+
+    return act
+
+
+def test_at_a_terminal_the_passphrase_is_asked_hidden_and_after_the_target_is_checked(home, tmp_path) -> None:
+    where, _key = _made()
+    for anchor in (hosts.ANCHOR, hosts.STAGED):
+        (paths.fleet_dir(where) / "hosts" / "pve" / anchor).unlink()
+    there = tmp_path / "there.age"
+    there.write_bytes(b"a person's file")
+    act = _typing([PASSPHRASE, PASSPHRASE])
+    status, output = aw_at_a_terminal("init", "--export", str(there), home=home, act=act, timeout=60)
+    assert status == EXITS["refused"] and b"is there already" in output and export.ASK.encode() not in output, output
+    target = tmp_path / "fleet.age"
+    act = _typing([PASSPHRASE, PASSPHRASE])
+    status, output = aw_at_a_terminal("init", "--export", str(target), home=home, act=act, timeout=60)
+    assert status == EXITS["done"], output
+    assert export.AGAIN.encode() in output and PASSPHRASE.encode() not in output, output
+    assert record.FILE in export.read(target.read_bytes(), [], lambda: Secret(PASSPHRASE))
 
 
 def test_the_passphrase_is_typed_twice_and_neither_empty_nor_two() -> None:

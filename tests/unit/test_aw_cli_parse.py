@@ -528,6 +528,28 @@ def test_a_changing_verb_with_no_fleet_names_aw_init_and_says_which_fleet_it_dri
     assert capsys.readouterr().err == ""
 
 
+EMPTY_GIVEN = {
+    ("init", "export"): "error: aw init --export <file> takes a value, and an empty one names nothing: nothing is run",
+}
+
+
+@pytest.mark.parametrize(("name", "field"), list(dispatch.BY_OPTION))
+def test_an_option_by_option_names_given_at_all_takes_its_handler_and_given_empty_runs_none(
+    monkeypatch, home, name: str, field: str
+) -> None:
+    assert set(EMPTY_GIVEN) == set(dispatch.BY_OPTION)
+    called = []
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: called.append(handler) or 0)
+    verb, run = VERBS[name], before.RunWords()
+    with pytest.raises(parse.Refused) as refused:
+        dispatch.dispatch(REPO, verb, run, {field: ""})
+    assert (refused.value.sentence, called) == (EMPTY_GIVEN[name, field], [])
+    for value, handler in (("x", dispatch.BY_OPTION[name, field]), (None, verb.handler)):
+        assert dispatch.dispatch(REPO, verb, run, {field: value}) == 0
+        assert called.pop() == handler
+
+
 def test_a_fleet_a_client_yml_points_at_is_said_and_the_default_is_not(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
     monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: 0)

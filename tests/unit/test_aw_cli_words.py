@@ -202,13 +202,15 @@ def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name(
     assert init["host"].pattern == "host_name" and VERBS["init"].rules == ("init.1", "init.2", "init.3")
 
 
-# The words the trims took out of the base, by the verb ("" for every verb and before any, which is where an add-on's
-# word is absent) and the option as a person would type it, each with the ruling that took it out: none is a word of
-# the table. init's --export and --recipient, D14's, are the add-on's on base-next. Only init's --take-over and
-# --confirm are keyed to their verb, since destroy and deploy take a --confirm or a --take-over rightly.
+# The words the trims took out of the base, by the verb ("" for every verb and before any, but the verb ADD_ON_HOME
+# gives the add-on's word on base-next) and the option as a person would type it, each with the ruling that took it
+# out: none is a word of the table there. Only init's --take-over and --confirm are keyed to their verb, since destroy
+# and deploy take a --confirm or a --take-over rightly.
 TAKEN_OUT = {
+    ("", "--export"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--import"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--rekey"): "the owner's word 3: export, import and rekey are the add-on's",
+    ("", "--recipient"): "the owner's word 3: an export's recipient is the add-on's",
     ("init", "--take-over"): "the owner's word 3: the take-over of an import is the add-on's",
     ("init", "--confirm"): "the owner's word 3: an import's confirmation is the add-on's",
     ("", "--vault-key"): "the owner's word 2: the vault's key comes from a file or a command, chosen by a setting",
@@ -218,13 +220,14 @@ TAKEN_OUT = {
 }
 # The verbs the owner's word 3 made the add-on's: no verb of the base's table has their names.
 ADD_ON_VERBS = ("export", "import", "rekey")
+ADD_ON_HOME = {"--export": "init", "--recipient": "init"}
 
 
 @pytest.mark.parametrize(("verb", "word"), list(TAKEN_OUT), ids=[" ".join(key).strip() for key in TAKEN_OUT])
 def test_a_word_the_trims_took_out_of_the_base_is_absent(verb: str, word: str) -> None:
     assert TAKEN_OUT[verb, word].strip()
     assert not verb or verb in VERBS
-    rows = [VERBS[verb]] if verb else list(VERBS.values())
+    rows = [VERBS[verb]] if verb else [row for name, row in VERBS.items() if name != ADD_ON_HOME.get(word)]
     spelled = {_spelled(option) for row in rows for option in row.options}
     if not verb:
         spelled |= {_spelled(option) for option in BEFORE}
