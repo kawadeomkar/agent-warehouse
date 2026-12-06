@@ -10,9 +10,10 @@ and never kept. The hop is the Proxmox host as `ssh` reaches it: host.yml's addr
 account there) and `ssh_port`, and this computer's `ssh_identity_file` and `ssh_executable` for it; `host_target` is the
 one function that makes the host's own `Target`, for the hop and for root SSH alike. Where the route goes through the
 host and `vm_ssh_options` for every machine names no jump of its own, the hop's login is made there, before anything
-else of the run, but in a run of listed machines alone (`vms=False`); otherwise it is put off to the first machine
-that takes the hop, and never made where none does. A hop that cannot be used stops the run (`Unusable`, a `Refused`),
-with the sentence that names `vm_ssh_route`, and nothing dials a machine: there is no fallback either way.
+else of the run, but where the caller says its run reaches listed machines alone (`vms=False`, J7's and J12's to
+pass); otherwise it is put off to the first machine that takes the hop, and never made where none does. A hop that
+cannot be used stops the run (`Unusable`, a `Refused`), with the sentence that names `vm_ssh_route`, and nothing dials
+a machine: there is no fallback either way.
 
 `Route.targets(machines)` is the one function that makes a machine's SSH arguments, a `runner.Target` for each: its
 identity, its one address, the account a run logs in as and its port (a listed machine's own, from machines.yml), this
