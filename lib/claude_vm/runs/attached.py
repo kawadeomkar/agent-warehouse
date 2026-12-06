@@ -105,7 +105,7 @@ from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.runs.whole import HOLD
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS
+from claude_vm.schema.words import EXITS, Line
 from claude_vm.text import one_line, plain_text
 from claude_vm.tui import live_region
 
@@ -138,7 +138,8 @@ FINISHING = (
     " it now"
 )
 # §16.8
-STOPPED_BY = "stopped by {cancel} from {where}: "
+SAID = "aw: {said}"
+STOPPED_BY = "aw: stopped by {cancel} from {where}: {said}"
 AGAIN_AT_A_TERMINAL = "Ctrl-C"
 # What is said where the run's work did not end once it was cancelled, and is left as it is.
 LEFT = "aw: the run's work did not end within {settle} s of being stopped, and is left unfinished"
@@ -785,14 +786,13 @@ class _Ladder:
     def stopping_line(self, stop: Mapping[str, Any] | None) -> str:
         """What a first stop says: who stopped the run where a cancel did, from its terminal, else its pid; what ends
         it now, Ctrl-C at a terminal and a second cancel for a detached run, which has none."""
-        cancel = printer.line("cancel", {"job": self.job.id}, refused=False)
-        again = cancel if self.away else AGAIN_AT_A_TERMINAL
+        again = Line("cancel", {"job": self.job.id}) if self.away else AGAIN_AT_A_TERMINAL
         if self.shields:
-            said = FINISHING.format(reason=plain_text(self.shields[0].reason), again=again)
+            said = printer.said(FINISHING, {"reason": plain_text(self.shields[0].reason), "again": again})
         else:
-            said = STOPPING.format(grace=STOP_GRACE, again=again)
+            said = printer.said(STOPPING, {"grace": STOP_GRACE, "again": again})
         if stop is None or stop.get("by") != BY_CANCEL:
-            return f"aw: {said}"
+            return printer.said(SAID, {"said": said})
         terminal, pid = stop.get("terminal"), stop.get("pid")
         if isinstance(terminal, str) and terminal:
             where = one_line(terminal, None)
@@ -800,7 +800,7 @@ class _Ladder:
             where = f"pid {pid}"
         else:
             where = "another process"
-        return "aw: " + STOPPED_BY.format(cancel=printer.line("cancel", {}, refused=False), where=where) + said
+        return printer.said(STOPPED_BY, {"cancel": Line("cancel"), "where": where, "said": said})
 
     def stop(self) -> None:
         """Ctrl-C, once: cancelled and stopping set, the tree remembered, the stop recorded, SIGINT to each Ansible

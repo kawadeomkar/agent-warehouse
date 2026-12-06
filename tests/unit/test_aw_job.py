@@ -57,9 +57,10 @@ PROCESS_TABLE: dict[str, str] = {
     "claude_vm/runs/stop.py": "a cancel's last step: the tree of a run its Ctrl-C did not end, read before the signal,"
     " ended by end_under while the job's lock is held",
 }
-# What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc, a
-# library of processes, today's MCP jobs' reading of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
-READS_A_PROCESS = re.compile(r"lstart|/proc\b|\bpsutil\b|\bPS_ENV\b|\bpidfd")
+# What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc but this
+# process's own cgroup (detached.py's session scope, experiment 58), a library of processes, today's MCP jobs' reading
+# of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
+READS_A_PROCESS = re.compile(r"lstart|/proc\b(?!/self/cgroup\b)|\bpsutil\b|\bPS_ENV\b|\bpidfd")
 NEVER_IMPORTED = ("claude_vm.mcp", "claude_vm.desktop")
 
 # A run in a child process: it makes its job, says the job's ID (and a child's pid of its own where asked), waits for
@@ -1266,6 +1267,8 @@ def test_no_module_of_runs_reads_a_process_s_start_or_the_process_table() -> Non
     [
         ("subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)])", ["names 'lstart'", "runs ps"]),
         ("open(f'/proc/{pid}/stat').read()", ["names '/proc'"]),
+        ("open('/proc/self/cgroup').read()", []),
+        ("open('/proc/self/stat').read()", ["names '/proc'"]),
         ("subprocess.run(['ps', '-axo', 'pid,ppid'])", ["runs ps"]),
         ("os.kill(record['pid'], 0)", ["probes a pid"]),
         ("from claude_vm import proc", ["imports proc"]),
