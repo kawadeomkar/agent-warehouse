@@ -181,8 +181,11 @@ def _repos_given(values: Values) -> Filled | None:
 
 
 def _window(values: Values, names: list[str]) -> Line:
-    """The whole deploy of names that opens --project's folder, on the host given."""
+    """The whole deploy of names that opens --project's folder, on the host given; with no names, its form, which a
+    shell never runs as a whole deploy of the default VM."""
     host = {"host": _text(values, "host")} if _on(values, "host") else {}
+    if not names:
+        return Line("deploy", {"names": PLACEHOLDER, "project": PLACEHOLDER, **host}, host_flag="")
     return Line("deploy", {"names": names, "project": _text(values, "project"), **host}, host_flag="")
 
 

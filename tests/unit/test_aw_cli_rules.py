@@ -148,6 +148,12 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
         " --only, --check or --tags: aw deploy alpha --project demo",
     ),
+    "deploy.14-2": (
+        ["deploy", "--only=configure", "--project=demo"],
+        1,
+        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
+        " --only, --check or --tags: aw deploy <name>... --project <project>",
+    ),
     "deploy.15-1": (
         ["deploy", "alpha,beta", "--project=demo"],
         1,
