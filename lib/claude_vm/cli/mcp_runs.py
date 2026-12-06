@@ -17,11 +17,12 @@ from typing import TYPE_CHECKING, Annotated, Any, TypeGuard
 
 from claude_vm.cli import mcp_backend
 from claude_vm.mcp import cancels
-from claude_vm.mcp.results import error_result, text_result
+from claude_vm.mcp.results import ERROR_ROOM, LIMIT, WARNINGS, capped, error_result, text_result
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
+from claude_vm.text import visible_text
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver.tools.base import Tool
@@ -41,6 +42,8 @@ CANCEL_FOLLOWED = 45
 RUN_TOOLS = ("deploy", "login", "code", "install", "init")
 GATED_TOOLS = ("install", "init", "destroy", "settings_set")
 BUSY = "A run whose machines another run holds is refused at once, naming that run, which jobs lists."
+# §16.3
+ANOTHER_SERVER = "by another agents' server, or by this one before it restarted"
 FOREIGN = (
     "This server did not start this run, so it was not handed the code: only the agents' server that started a run is."
     " The wait ends when the code expires; the user ends the run sooner at a terminal, {cancel}, and a login once it"
@@ -346,17 +349,17 @@ async def asked(server: Any, argv: list[str]) -> tuple[int, str, str]:
         raise
 
 
-async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job:
+async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> tuple[jobs.Job, str]:
     """The job aw <verb> --detach started, once the run holds its locks, its starter this server by its ID, handed the
     write end of a pipe whose read end this server keeps for it (handed_over). Read in a thread, which reads on past a
     call that ends: a person's stop meanwhile is the starter's Ctrl-C, which ends a run not yet under way, and aw cancel
     for one it said; any other end of the call leaves the run. The descriptors of runs that have ended are closed first
-    (swept)."""
+    (swept). With it, what the starter said on standard error (detached.py's session line among it), for told."""
     swept(server)
     reading, writing = os.pipe()
     try:
         try:
-            job = await _started(server, tool, argv, ctx, pass_fds=(writing,))
+            job, said = await _started(server, tool, argv, ctx, pass_fds=(writing,))
         finally:
             os.close(writing)
     except BaseException:
@@ -364,10 +367,32 @@ async def started(server: Any, tool: str, argv: list[str], ctx: Any) -> jobs.Job
         raise
     os.set_blocking(reading, False)
     server.backend.handed[job.id] = reading
-    return job
+    return job, said
 
 
-async def _started(server: Any, tool: str, argv: list[str], ctx: Any, *, pass_fds: tuple[int, ...]) -> jobs.Job:
+def told(result: str, said: str, limit: int = LIMIT) -> str:
+    """A run tool's result with what its starter said as it started the run, made plain (visible_text), after the
+    result's first line, all under limit: on Linux, that the run ends with the session it was started in."""
+    plain = capped(visible_text(said).strip(), WARNINGS)
+    if not plain:
+        return result
+    first, _, rest = result.partition("\n")
+    return capped(f"{first}\n{plain}\n{rest}", limit)
+
+
+async def followed(server: Any, ctx: Any, job: jobs.Job, said: str, wait_seconds: int | None) -> str:
+    """follow's result, or its error, told what the starter said (told)."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    try:
+        return told(await follow(server, ctx, job, 0, wait_seconds), said)
+    except ToolError as error:
+        raise ToolError(told(str(error), said, LIMIT - ERROR_ROOM)) from None
+
+
+async def _started(
+    server: Any, tool: str, argv: list[str], ctx: Any, *, pass_fds: tuple[int, ...]
+) -> tuple[jobs.Job, str]:
     import asyncio
     import subprocess
 
@@ -411,7 +436,7 @@ async def _started(server: Any, tool: str, argv: list[str], ctx: Any, *, pass_fd
     job = _said_job(server, rc, out)
     if job is None:
         raise ToolError(error_result(f"{server.head()} · {server.backend.said(tool)}: exit {rc}, no run", err + out))
-    return job
+    return job, err
 
 
 def stop(server: Any, job: jobs.Job) -> None:
@@ -477,7 +502,7 @@ def ended(server: Any, job: jobs.Job, record: jobs.Record, state: str, lines: li
     parts = ["\n".join(lines), "\n".join(said)]
     parts.append("NEXT STEPS\n" + "\n".join(f"  {step}" for step in steps) if steps else "")
     if state == "lost":
-        parts.append("Its run ended without saying how: it was killed, or its computer stopped.")
+        parts.append(jobs.LOST.format(id=job.id))
     body = "\n\n".join(part for part in parts if part)
     if state in fine:
         return text_result(first, body)
@@ -640,8 +665,8 @@ def tools(server: Any) -> "list[Tool]":
         return cap_refusal(report, wanted, cap, host, under_way(records, named))
 
     async def run(tool: str, argv: list[str], wait_seconds: int | None, ctx: Context) -> str:
-        job = await started(server, tool, argv, ctx)
-        return await follow(server, ctx, job, 0, wait_seconds)
+        job, said = await started(server, tool, argv, ctx)
+        return await followed(server, ctx, job, said, wait_seconds)
 
     async def deploy(
         ctx: Context,
@@ -676,8 +701,8 @@ def tools(server: Any) -> "list[Tool]":
             refusal = await capped(names, on, on or current_host(listed))
             if refusal:
                 raise ToolError(refusal)
-            job = await started(server, "deploy", argv, ctx)
-        return await follow(server, ctx, job, 0, wait_seconds)
+            job, said = await started(server, "deploy", argv, ctx)
+        return await followed(server, ctx, job, said, wait_seconds)
 
     async def login(
         ctx: Context, names: list[str] | None = None, host: str = "", only: str = "", wait_seconds: int | None = None
@@ -867,7 +892,7 @@ def tools(server: Any) -> "list[Tool]":
         if not mine(record, server.backend.server_id):
             starter = record.get("starter")
             kind = starter.get("kind") if isinstance(starter, dict) else None
-            by = "by another agents' server" if kind == "mcp" else "at a terminal"
+            by = ANOTHER_SERVER if kind == "mcp" else "at a terminal"
             raise ToolError(
                 printer.said(
                     "job {job} was started {by}, and this server stops only the runs it started: the user stops it "

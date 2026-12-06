@@ -201,10 +201,10 @@ def test_the_server_closes_the_read_end_of_every_run_that_has_ended_when_it_star
         async def script() -> tuple[jobs.Job, set[str], str]:
             ctx = Ctx("41")
             alpha, bravo = (server.backend.command(server, "deploy", {"names": [name]}) for name in ("alpha", "bravo"))
-            first = await mcp_runs.started(server, "deploy", alpha, ctx)
+            first, _ = await mcp_runs.started(server, "deploy", alpha, ctx)
             _ended(first)
             world.told("hold")
-            second = await mcp_runs.started(server, "deploy", bravo, ctx)
+            second, _ = await mcp_runs.started(server, "deploy", bravo, ctx)
             kept = set(handed)
             for job_id in (first.id, "f" * 16):
                 handed[job_id], writing = os.pipe()

@@ -548,6 +548,24 @@ def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(ma
     assert made.record(FIRST).made_by_agent is True
 
 
+def test_a_detached_run_whose_key_file_others_can_read_is_refused_by_its_starter_and_makes_no_job(made) -> None:
+    # Experiment 44's P1 (card C18): the key's place and mode held before the run says it is under way, so that the
+    # starter says the refusal, exit 1, and no job is made.
+    key, jobs_dir = paths.key_file(paths.home(REPO)), paths.jobs_dir(paths.home(REPO))
+    assert key.is_file()
+    before = [each.id for each in jobs.listed(jobs_dir)]
+    key.chmod(0o644)
+    ran = run_aw("deploy", "delta", "--only", "provision", "--detach", home=made.home, timeout=180)
+    assert (ran.returncode, ran.stdout) == (EXITS["refused"], ""), ran
+    assert f"error: the key file {key} is open to other accounts (its mode is 0644)" in ran.stderr, ran.stderr
+    assert [each.id for each in jobs.listed(jobs_dir)] == before
+    # Review 310's low: init opens the vault in its run, as deploy does, and is checked as it is.
+    ran = run_aw("init", "--no-prompt", "--detach", home=made.home, timeout=180)
+    assert (ran.returncode, ran.stdout) == (EXITS["refused"], ""), ran
+    assert f"error: the key file {key} is open to other accounts (its mode is 0644)" in ran.stderr, ran.stderr
+    assert [each.id for each in jobs.listed(jobs_dir)] == before
+
+
 def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(made) -> None:
     first, second = made.stand_in("one", FIRST), made.stand_in("two", SECOND)
     _ok(made.deploy("delta", "echo"))

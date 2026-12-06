@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -46,19 +46,19 @@ DETACHED_LIMIT = 120 * 60.0
 @dataclass(frozen=True)
 class Draft:
     """The job a verb's run makes, as runs/job.py's create takes it: where the jobs are, the verb, the command as typed
-    with no secret, the host, the machines by identity, what started it, whether it runs at a terminal, and its
-    resolved inputs; and what its locks are taken from, as runs/locks.py's take takes them: the verb's values as the
-    dispatch hands them (only what was given), from which lock_sets.locks_for works out the kind with the verb's row
-    of the table, the machines it names by their host and name, in the words' order, the default VM's among them, and
-    the policy (locks.policy_of: the setting run_lock's). The values are always given: a draft without them could
-    take the locks of other words. names is the name a person chose for each of machines, by identity, which the
-    record keeps; logs where the run's text log goes and how long logs are kept (runs/textlog.py's logs), None for a
-    run that writes none and prunes nothing (a detached one writes its log in its job's folder all the same);
-    detached_limit how long the run may last where it is detached, in seconds, the setting run_detached_limit's
-    minutes (detached.limit_of), 0 for no limit, and the setting's default where a verb gives none. starter and
-    attached are a run's at a terminal: a detached run's job is made with detached.starter's, `detach` or the
-    agents' server's that started it, and not attached, whatever a verb gives. own_dir is a folder the run owns, outside
-    the fleet, that holds its jobs_dir: removed at the run's end, as its directory is, a signal's end included."""
+    with no secret, the host, the machines by identity, what started it, whether it runs at a terminal, and its resolved
+    inputs; and what its locks are taken from, as runs/locks.py's take takes them: the verb's values as the dispatch
+    hands them (only what was given), from which lock_sets.locks_for works out the kind with the verb's row of the
+    table, the machines it names by their host and name, in the words' order, the default VM's among them, and the
+    policy (locks.policy_of: the setting run_lock's). The values are always given: a draft without them could take the
+    locks of other words. names is the name a person chose for each of machines, by identity, which the record keeps;
+    logs where the run's text log goes and how long logs are kept (runs/textlog.py's logs), None for a run that writes
+    none and prunes nothing (a detached one writes its log in its job's folder all the same); detached_limit how long
+    the run may last where it is detached, in seconds, the setting run_detached_limit's minutes (detached.limit_of), 0
+    for none, the setting's default where a verb gives none. starter and attached are a run's at a terminal: a detached
+    run's job is made with detached.starter's, and not attached, whatever a verb gives. own_dir, a folder the run owns
+    outside the fleet holding its jobs_dir, is removed at the run's end, a signal's end included. ready: a detached
+    run's check before its job is made (fleet.key_ready), a refusal or None."""
 
     jobs_dir: Path
     verb: str
@@ -75,6 +75,7 @@ class Draft:
     logs: Logs | None = field(default=None, kw_only=True)
     detached_limit: float = field(default=DETACHED_LIMIT, kw_only=True)
     own_dir: Path | None = field(default=None, kw_only=True)
+    ready: Callable[[], str | None] | None = field(default=None, kw_only=True)
 
 
 def run(draft: Draft, body: Body) -> int:
@@ -92,7 +93,7 @@ def run(draft: Draft, body: Body) -> int:
 
     from claude_vm.runs import attached, detached, lock_sets, locks, rundir
     from claude_vm.runs import job as jobs
-    from claude_vm.schema.words import VERBS
+    from claude_vm.schema.words import EXITS, VERBS
 
     row = VERBS.get(draft.verb)
     if row is None or not row.changes:
@@ -106,6 +107,11 @@ def run(draft: Draft, body: Body) -> int:
     if away:
         starter = detached.starter()
     at_a_terminal = draft.attached and not away
+    if away and draft.ready is not None:
+        refusal = draft.ready()
+        if refusal is not None:
+            print(refusal, file=sys.stderr)
+            return EXITS["refused"]
     # Held off while the ladder's handlers are not yet set: in between, a signal would leave the job made, never ended.
     found = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
@@ -148,7 +154,7 @@ def run(draft: Draft, body: Body) -> int:
                     print(f"warning: job {made.id}'s record cannot say its deadline: {error}", file=sys.stderr)
             detached.under_way(made)
         try:
-            return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir)
+            return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir, away=away)
         finally:
             from claude_vm.runs import textlog
 

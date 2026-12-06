@@ -1023,7 +1023,12 @@ nothing of the password, and each clone's configure serves it with the vault's `
 temporary directory by a play of its own, `playbooks/generalize.yml`, run through `layer1.run` once the steps have run,
 so that the image play's handlers have run before the host keys go: its variables are the account whose home it scrubs
 (`vm_user`, the route's account) and, where the caller says the machine is a container (`container=True`, the system
-scenario's), the scrub's switch for one; its commands are on the ratchet's list with their reasons, as the system play's
+scenario's), the scrub's switch for one, else the SMBIOS UUID the machine must show (`uuid`, `claude_vm_golden_build_uuid`:
+16.4's bake gives the build VM's), which the play's import hands the scrub as `claude_vm_golden_held_to`, the one name
+the shared tasks read, as `golden_build.yml` hands the one it records, to hold the machine to it before it deletes
+anything and in each command that cannot be undone (`tasks/golden_identity.yml`), an empty one refused, and that name
+refused wherever the host's own vars hold it (an inventory or extra var); a `uuid` of `""` beside no `container` is a
+`ValueError`; its commands are on the ratchet's list with their reasons, as the system play's
 are, and it fails (`image.Failed`) unless it ran whole, said by the last failing task's own words as the job heard them
 (its message, else what it printed), since the child's own output is its events and may be empty. The key an image is
 selected by, `key(settings, secrets=...)`, hashes what the steps run (`image.files()`): every file the parts' image

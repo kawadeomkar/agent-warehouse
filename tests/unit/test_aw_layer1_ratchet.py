@@ -399,6 +399,13 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
             ),
         },
     ),
+    ("playbooks/tasks/golden_identity.yml", "golden_identity | Read which machine this is"): (
+        "the machine's SMBIOS UUID read afresh, never from the facts, to hold it to the build VM's: only reads",
+        "ansible.builtin.command",
+        {
+            "cmd": "cat /sys/class/dmi/id/product_uuid",
+        },
+    ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Run what a clone's first boot will"): (
         (
             "what a clone's first boot runs (cloud-init's package_update_upgrade_install), run once on the build "
@@ -417,9 +424,9 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
         "ansible.builtin.shell",
         {
             "cmd": (
-                "rm -rf /var/lib/tailscale/* /var/lib/docker/engine-id /etc/docker/key.json "
-                '/var/lib/systemd/random-seed "$HOME_DIR/.claude.json" "$HOME_DIR/.claude" "$HOME_DIR/.cache" '
-                '"$HOME_DIR/.ssh/authorized_keys" "$HOME_DIR/.bash_history" /root/.bash_history '
+                "{{ golden_generalize_held }} rm -rf /var/lib/tailscale/* /var/lib/docker/engine-id "
+                '/etc/docker/key.json /var/lib/systemd/random-seed "$HOME_DIR/.claude.json" "$HOME_DIR/.claude" '
+                '"$HOME_DIR/.cache" "$HOME_DIR/.ssh/authorized_keys" "$HOME_DIR/.bash_history" /root/.bash_history '
                 "/root/.ssh/authorized_keys /var/lib/apt/lists/*; find /tmp /var/tmp -mindepth 1 -maxdepth 1 ! -name "
                 "'ansible_*' -exec rm -rf {} +; if [ -f /var/lib/dbus/machine-id ] && [ ! -L "
                 "/var/lib/dbus/machine-id ]; then rm -f /var/lib/dbus/machine-id; fi"
@@ -427,17 +434,20 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the journal"): (
-        "journalctl --rotate --vacuum-time: the journal has no module",
-        "ansible.builtin.command",
+        "journalctl --rotate --vacuum-time, held to the machine's UUID as each deletion is: the journal has no module",
+        "ansible.builtin.shell",
         {
-            "argv": ["journalctl", "--rotate", "--vacuum-time=1s"],
+            "cmd": "{{ golden_generalize_held }} journalctl --rotate --vacuum-time=1s || :",
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the logs"): (
-        "every log truncated to nothing in one find, where a module would take each file by name",
-        "ansible.builtin.command",
+        (
+            "every log truncated to nothing in one find, held to the machine's UUID as each deletion is, where a "
+            "module would take each file by name"
+        ),
+        "ansible.builtin.shell",
         {
-            "argv": ["find", "/var/log", "-type", "f", "-name", "*.log", "-exec", "truncate", "-s", "0", "{}", "+"],
+            "cmd": "{{ golden_generalize_held }} find /var/log -type f -name '*.log' -exec truncate -s 0 {} +",
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Hand the free blocks back"): (
@@ -452,8 +462,8 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
         "ansible.builtin.shell",
         {
             "cmd": (
-                'case "$(cloud-init clean --help)" in *--configs*) set -- --configs network;; esac; cloud-init clean '
-                '--logs --seed --machine-id "$@"'
+                '{{ golden_generalize_held }} case "$(cloud-init clean --help)" in *--configs*) set -- --configs '
+                'network;; esac; cloud-init clean --logs --seed --machine-id "$@"'
             ),
         },
     ),
@@ -461,7 +471,7 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
         "the host keys removed by a shell's glob, last, after which no new SSH session opens",
         "ansible.builtin.shell",
         {
-            "cmd": "rm -f /etc/ssh/ssh_host_*",
+            "cmd": "{{ golden_generalize_held }} rm -f /etc/ssh/ssh_host_*",
         },
     ),
 }

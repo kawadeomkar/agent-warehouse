@@ -24,7 +24,10 @@ verify_playbook_env:
   # One JSON document per result, so a message is never wrapped across
   # lines the way the yaml result format wraps it.
   ANSIBLE_CALLBACK_RESULT_FORMAT: json
+  # Plain text, read with patterns that run across lines: CI exports
+  # ANSIBLE_FORCE_COLOR, which outranks ANSIBLE_NOCOLOR, and a child inherits it.
   ANSIBLE_NOCOLOR: "1"
+  ANSIBLE_FORCE_COLOR: "0"
   # The fake VMs report 192.0.2.x, which drops packets: a child run that
   # reaches for one waits this out, not Ansible's 10 s.
   ANSIBLE_TIMEOUT: "3"

@@ -254,7 +254,8 @@ command starts it. A VM configured with an API key is already signed in, and goe
 ### Every window picks the folder's conversation up
 
 The terminal runs `claude --continue`: the
-folder's most recent conversation, or a new one when there is none. A window reload (*Developer:
+folder's most recent conversation, or a new `claude` when Claude Code holds none of the folder's (so the
+first window in a folder asks Claude Code's trust question and then starts Claude). A window reload (*Developer:
 Reload Window*, or the *Reload Required* an extension install can ask for) ends the task's process
 and runs the task again, so nothing is lost but the reply in flight; `/clear` starts a fresh
 conversation. Opening a window that is already open focuses it rather than starting a second
@@ -492,9 +493,65 @@ things to know:
     branch out again. Remote Control's sessions start in `~/projects`, above the checkout, where the
     check for a `claude` working in it cannot see them; the run says when Remote Control is running.
 
+Started from the session's own checkout here, on the session's branch, with the repository sync on
+([This machine's repository on the VM](#this-machines-repository-on-the-vm)), nothing needs committing or pushing:
+the sync carries the branch, its commits never pushed and its changes not committed, and is the one thing that moves
+the VM's checkout, by its own rules - a change of the VM's own there keeps it as it is, and says so. `just code` then
+checks that the checkout is on the session's branch at its commit before the window opens, and refuses, naming why,
+where it is not.
+
 A transcript holds whatever its tools printed - command output, tokens, the contents of files - so
 every VM `just code` opens gets those of its repositories' sessions. `claude_sessions_sync: false` in
 `local.yml` keeps them here; `--session` still copies its one session.
+
+## This machine's repository on the VM
+
+Started from your checkout of a project, `just code <vm> --project <repo>` - or `just deploy <vm> --project <repo>` -
+carries that repository to the VM's checkout of it: every local branch and tag, those never pushed among them, and the
+checkout there switched to the branch you are on here, with your changes not committed - tracked files changed or
+deleted, new files - all of them or none, unstaged there: `git diff HEAD` says the same at both ends. A new file the
+rules below leave stays here, said, and so does a vault you decrypted in place, whose change would carry its secrets;
+the rest go. `just code <vm> --session <id>` from the session's checkout carries it the same way. The two must be one repository by their git origins, whatever
+the folders are called; started in another repository, the run says why it carried nothing. Later runs carry what
+changed, in seconds.
+
+Nothing the VM made is overwritten. A branch moves there only while the VM added nothing to it since the last sync,
+so an amend, a rebase or a reset here follows; a branch with commits of its own there is left, said, and kept for
+NEXT STEPS, as is one that has commits from its upstream this machine has not fetched (pull here, and the next run
+moves it), and one ahead (pulled there) is counted. A branch new to the VM tracks what it tracks here on origin. A branch a worktree there has out is never moved under it. The
+checkout there is switched or moved, and given your changes, only when nobody's claude works in it, nothing git does
+not track is in the way - but a file the sync itself carried there as an ignored one, which gives way to the same
+file committed here - no file git ignores there is where one of your new files goes, and nothing in its `git status`
+is anything but what the last sync wrote there; otherwise it stays as it is, and the run says why. A change made there, even to a file the sync wrote, or staged there, is the
+VM's own. A merge or rebase under way here, or changes past `repo_sync_max_size`, keep the tree here too. Nothing is deleted there: a branch deleted here stays.
+A shallow clone there (`github_projects_depth`) refuses a branch that forks behind its shallow point: that one is
+said, with `git fetch --unshallow` there as the way to have it. From the agent-warehouse checkout itself,
+`just code <vm> --project agent-warehouse` is started from a checkout of that project too.
+
+```bash
+alias warehouse='just --justfile ~/agent-warehouse/justfile'
+cd ~/code/my-app && warehouse code app --project my-app
+```
+
+The files git ignores - plan files, working documents - go too, each file to the VM only where it has no file of its
+own at that path, or still the one the last sync wrote: a file edited or made there is left, and counted. One that
+git ignores here only by this machine's own exclude file is named in a block of the VM checkout's `.git/info/exclude`,
+so `git status` there says what it says here. A file deleted here goes there only when the same folder syncs again
+and the VM's copy is still the sync's: a worktree of the repository, which has none of the main folder's ignored
+files, removes nothing, and a file only left out of a run - `repo_sync_ignored: false`, past `repo_sync_max_size`,
+excluded - stays there. Should rsync fail part way - a file gone between the read and the send, a dropped
+connection - the run says so with rsync's words, and a file that did not arrive as read is not written; the next run
+sends it. What is never carried, from any repository and at any depth: this project's own secrets and records (a vault, its
+password, an inventory, `local.yml`, `.logs/`, `.sessions/`, `.cache/`), and any file that starts as an Ansible vault
+or a private key does - and a wholly ignored folder holding one is left whole. Left unless the repository's
+`.worktreeinclude` names it, as Claude Code reads that file for a new worktree: a credential by its name (`.env`, `*.pem`,
+`id_*` ...) and a derived tree (`node_modules/`, `.venv/` ...). A link, a repository inside the repository, and your own
+`repo_sync_exclude` patterns are left too - your patterns from the changes to tracked files as well, which the names
+above are not asked of, so that a tracked `.env.example` you edit still goes. `repo_sync_max_size` (256M) bounds what one sync sends; `repo_sync: false`
+turns it off, `repo_sync_ignored: false` leaves the ignored files out (those already there stay). A folder all of
+whose files are derived, such as `node_modules/`, is named as one, never read file by file. The tiers go by name and
+by those two headers: a
+secret in an ignored file under an ordinary name would be carried, so the report names everything it leaves, by rule.
 
 ## Session notes
 

@@ -1055,13 +1055,19 @@ def test_a_machines_failed_end_right_after_a_failed_step_of_its_open_stage_says_
     assert more.marks(stage, other) == {"alpha": "failed"}
 
 
+# Today's repository sync's steps of the editor's window (main's #299 to #305), which the engine does not run yet: the
+# repo-sync port card runs them.
+REPO_SYNC_STEPS = ("read the repo", "carry the repo")
+
+
 def test_deploys_stages_are_todays_labels() -> None:
     todays = recipes.RECIPES["deploy"]
     assert [stage.label for stage in DEPLOY.stages] == [stage.key for stage in todays.stages]
     assert [stage.quiet for stage in DEPLOY.stages] == [stage.quiet for stage in todays.stages]
     assert [stage.each_machine for stage in DEPLOY.stages] == [stage.vms for stage in todays.stages]
     for ours, theirs in zip(DEPLOY.stages, todays.stages, strict=True):
-        assert [step.label for step in ours.steps] == [step.label for step in theirs.steps], ours.key
+        theirs_labels = [step.label for step in theirs.steps if step.label not in REPO_SYNC_STEPS]
+        assert [step.label for step in ours.steps] == theirs_labels, ours.key
     assert DEPLOY.title == "deploy" and DEPLOY.stage("sign-in").step("github").label == "GitHub"
     assert DEPLOY.stage("build") is None and DEPLOY.stage("configure").step("common") is None
 

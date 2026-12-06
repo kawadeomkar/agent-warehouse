@@ -1339,7 +1339,7 @@ def test_ctrl_c_once_ends_the_rest_of_the_tree_within_a_second_of_its_last_ansib
 
 def test_a_stop_already_recorded_is_kept_over_the_ctrl_c_s(home, jobs_dir, tmp_path) -> None:
     # A cancel records its stop before it signals the run (cards C13 and C14): the Ctrl-C's stop never writes over it
-    # (review/code/C22.md 3).
+    # (review/code/C22.md 3), and the why is the cancel's (review 310).
     with _run(home, tmp_path, jobs_dir, "stops-cancelled", 60) as (process, said):
         stop = _record(jobs_dir, said)["stop"]
         assert stop["by"] == "cancel", stop
@@ -1347,7 +1347,8 @@ def test_a_stop_already_recorded_is_kept_over_the_ctrl_c_s(home, jobs_dir, tmp_p
         process.wait(timeout=60)
     assert process.returncode == 130
     record = _record(jobs_dir, said)
-    assert record["stop"] == stop and (record["outcome"], record["why"]) == ("cancelled", "Ctrl-C")
+    assert record["stop"] == stop and record["outcome"] == "cancelled", record
+    assert re.fullmatch(r"stopped by \S*aw cancel", record["why"]), record
 
 
 def test_ctrl_c_twice_ends_the_tree_at_once(home, jobs_dir, tmp_path) -> None:
@@ -2455,3 +2456,60 @@ def test_an_end_that_raises_nothing_still_tells_the_terminals_hold_it_waits_no_m
     ladder.signalled(signum, None)
     assert told == [True], told
     assert ended == [signal.SIGTERM if signum == signal.SIGQUIT else signum] and ladder.dies_of == signum
+
+
+def test_a_first_stop_says_who_stopped_the_run_from_where_and_what_ends_it_now(jobs_dir, monkeypatch) -> None:
+    # Experiment 63's W3 and W8: a cancel's stop is said as one, from its terminal or else its pid; a detached run,
+    # which has no Ctrl-C to type, is ended now by a second cancel.
+    from claude_vm.runs import stop
+    from claude_vm.schema import printer
+
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    assert attached.BY_CANCEL == stop.BY
+    job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
+    try:
+        ladder = attached._Ladder(job)
+        try:
+            here = attached.STOPPING.format(grace=attached.STOP_GRACE, again="Ctrl-C")
+            assert ladder.stopping_line({"by": attached.BY_TERMINAL}) == f"aw: {here}"
+            by_cancel = {"by": stop.BY, "terminal": "/dev/pts/4", "pid": 4242}
+            assert ladder.stopping_line(by_cancel) == f"aw: stopped by aw cancel from /dev/pts/4: {here}"
+            by_cancel["terminal"] = None
+            assert ladder.stopping_line(by_cancel) == f"aw: stopped by aw cancel from pid 4242: {here}"
+            ladder.away = True
+            away = attached.STOPPING.format(grace=attached.STOP_GRACE, again=f"aw cancel {job.id}")
+            assert ladder.stopping_line(None) == f"aw: {away}" and "Ctrl-C" not in away
+        finally:
+            ladder.loop.close()
+            rundir.remove(job)
+    finally:
+        jobs.drop(job)
+
+
+def test_a_stop_a_cancel_recorded_is_said_as_the_cancel_s(jobs_dir, monkeypatch) -> None:
+    # Review 310's low: a run a cancel stopped took no Ctrl-C; one a terminal stopped did.
+    from claude_vm.runs import stop
+    from claude_vm.schema import printer
+
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "detach"}, False)
+    try:
+        ladder = attached._Ladder(job)
+        try:
+            said = {}
+            for by in ("terminal", stop.BY):
+                job._change(lambda record, by=by: {**record, "stop": {"by": by, "at": 1.0}})
+                for why in (attached.BY_CTRL_C, attached.BY_CTRL_C_TWICE):
+                    monkeypatch.setattr(ladder, "_outcome", lambda why=why: ("cancelled", 130, why, None))
+                    said[by, why] = ladder.outcome()[2]
+            assert said == {
+                ("terminal", attached.BY_CTRL_C): attached.BY_CTRL_C,
+                ("terminal", attached.BY_CTRL_C_TWICE): attached.BY_CTRL_C_TWICE,
+                (stop.BY, attached.BY_CTRL_C): "stopped by aw cancel",
+                (stop.BY, attached.BY_CTRL_C_TWICE): "stopped by aw cancel, then ended at once by a second",
+            }
+        finally:
+            ladder.loop.close()
+            rundir.remove(job)
+    finally:
+        jobs.drop(job)

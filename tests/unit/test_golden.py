@@ -375,6 +375,90 @@ def test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_dep
     assert on == []
 
 
+def _scrub_command(name: str) -> str:
+    """The shell command of the scrub's step of that name, as Ansible renders it."""
+    steps = yaml.safe_load((REPO / "playbooks" / "tasks" / "golden_generalize.yml").read_text())
+    (step,) = [each for each in steps if each["name"].endswith(name)]
+    return step["ansible.builtin.shell"]["cmd"].replace(
+        "{{ golden_generalize_held }}", step["vars"]["golden_generalize_held"]
+    )
+
+
+THIS = "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50"
+
+
+# The journal's command holds itself too, but names no path to put under the root: the play's test runs it held
+# (test_golden_play.py::test_the_generalise_play_holds_the_machine_to_the_uuid_it_is_given).
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Delete each identity and trace",
+        "Empty the logs",
+        "Make cloud-init run afresh on each clone",
+        "Delete the host keys",
+    ],
+)
+@pytest.mark.parametrize(
+    ("shown", "expected", "inside", "runs"),
+    [
+        (THIS, THIS.upper(), "a VM", True),
+        (THIS.upper(), THIS, "a VM", True),
+        (THIS, THIS.replace("0b", "0c"), "a VM", False),
+        (THIS, "", "a VM", False),
+        (None, "", "a VM", False),
+        (None, "", "", False),
+        (None, "", "container", True),
+    ],
+)
+def test_what_the_scrub_cannot_undo_runs_on_the_build_vm_alone(tmp_path, name, shown, expected, inside, runs):
+    # The real command, every path of it under a made-up root: one left outside would be this machine's own.
+    root = tmp_path / "root"
+    command = re.sub(r"""(?<![\w"}./*])/(?=[a-z])""", f"{root}/", _scrub_command(name))
+    paths = re.findall(r"""(?:^|[\s(<"'=;])(/[^\s;)"']*)""", command)
+    assert paths and all(path.startswith(f"{root}/") for path in paths), command
+    files = [
+        *("home/dev/.claude.json", "home/dev/.claude/settings.json", "home/dev/.ssh/authorized_keys", "tmp/trace"),
+        *("root/.ssh/authorized_keys", "var/lib/tailscale/state", "var/lib/dbus/machine-id", "var/tmp/trace"),
+        "etc/ssh/ssh_host_ed25519_key",
+    ]
+    for each in files:
+        (root / each).parent.mkdir(parents=True, exist_ok=True)
+        (root / each).write_text("x")
+    log = root / "var/log/syslog.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("x")
+    if shown is not None:
+        (root / "sys/class/dmi/id").mkdir(parents=True)
+        (root / "sys/class/dmi/id/product_uuid").write_text(f"{shown}\n")
+    stand_in = tmp_path / "cloud-init"
+    stand_in.write_text(f'#!/bin/sh\n[ "$2" = --help ] || rm -f {root}/var/lib/dbus/machine-id\n')
+    stand_in.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME_DIR": str(root / "home/dev")}
+    ran = subprocess.run(
+        ["/bin/sh", "-c", command], env=env | {"GOLDEN_UUID": expected, "GOLDEN_IN": inside}, capture_output=True
+    )
+    left = [each for each in files if (root / each).exists()]
+    if not runs:
+        assert (ran.returncode, left, log.read_text()) == (75, files, "x")
+        return
+    assert log.read_text() == ("" if name == "Empty the logs" else "x")
+    assert ran.returncode == 0, ran.stderr
+    gone = {
+        "Delete each identity and trace": files[:-1],
+        "Empty the logs": [],
+        "Make cloud-init run afresh on each clone": ["var/lib/dbus/machine-id"],
+        "Delete the host keys": files[-1:],
+    }
+    assert left == [each for each in files if each not in gone[name]]
+
+
+def test_the_scrub_reads_its_container_switch_as_a_boolean_everywhere():
+    # A switch given as false is a VM's scrub, every check of it held, in each place it is read.
+    text = (REPO / "playbooks" / "tasks" / "golden_generalize.yml").read_text()
+    assert text.count("claude_vm_golden_container") == text.count("claude_vm_golden_container | default(false) | bool")
+    assert text.count("claude_vm_golden_container") == 7
+
+
 def test_the_scrub_puts_back_a_machine_id_cloud_init_deleted_and_never_replaces_one():
     # A cloud-init older than 23.x deletes the file, and systemd will not boot a read-only root without it.
     steps = yaml.safe_load((REPO / "playbooks" / "tasks" / "golden_generalize.yml").read_text())
@@ -393,8 +477,6 @@ def test_the_scrub_puts_back_a_machine_id_cloud_init_deleted_and_never_replaces_
     ],
 )
 def test_the_scrub_asks_of_cloud_init_only_what_its_version_takes(tmp_path, help_text, extra):
-    steps = yaml.safe_load((REPO / "playbooks" / "tasks" / "golden_generalize.yml").read_text())
-    (step,) = [each for each in steps if each["name"].endswith("Make cloud-init run afresh on each clone")]
     recorded = tmp_path / "args"
     stand_in = tmp_path / "cloud-init"
     stand_in.write_text(f"""#!/bin/sh
@@ -403,8 +485,8 @@ echo "$@" > {recorded}
 """)
     stand_in.chmod(0o755)
     subprocess.run(
-        ["/bin/sh", "-c", step["ansible.builtin.shell"]["cmd"]],
+        ["/bin/sh", "-c", _scrub_command("Make cloud-init run afresh on each clone")],
         check=True,
-        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "GOLDEN_IN": "container"},
     )
     assert recorded.read_text().split() == ["clean", "--logs", "--seed", "--machine-id", *extra]

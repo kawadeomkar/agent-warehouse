@@ -36,7 +36,8 @@ SOURCES = {"claude_code": {"claude_code_user": "vm_user"}}
 GENERALIZE = REPO / "playbooks" / "generalize.yml"
 ACCOUNT_VARIABLE = "vm_user"
 CONTAINER_VARIABLE = "claude_vm_golden_container"
-GENERALIZE_NAMES = frozenset({ACCOUNT_VARIABLE, CONTAINER_VARIABLE})
+UUID_VARIABLE = "claude_vm_golden_build_uuid"
+GENERALIZE_NAMES = frozenset({ACCOUNT_VARIABLE, CONTAINER_VARIABLE, UUID_VARIABLE})
 OPENING = ("vars", "pre_tasks")
 FAILING = ("failed", "unreachable")
 WORDS = ("message", "stderr", "stdout")
@@ -225,14 +226,18 @@ async def generalize(
     env: Mapping[str, str],
     started: Callable[[Process], None] | None = None,
     container: bool = False,
+    uuid: str = "",
 ) -> Ended:
     """target made a machine of no one by GENERALIZE through layer1.run, its account's home scrubbed, the scrub's
-    container switch set where container. Failed where the play did not run whole, said by the last failing task's own
-    words as the job heard them, of target or, where it is apart (Job.apart), of no machine, else by the last line the
-    child printed; layer1.run's refusals as they are."""
+    container switch set where container, else the SMBIOS UUID it must show, uuid, which the scrub holds it to (§16.10).
+    Failed where the play did not run whole, said by the last failing task's own words as the job heard them, of target
+    or, where it is apart (Job.apart), of no machine, else by the last line the child printed; layer1.run's refusals as
+    they are. An empty uuid beside no container is a ValueError: never the container's switch, which holds nothing."""
     from claude_vm.guest import layer1
     from claude_vm.runs import rundir
 
+    if not container and not uuid:
+        raise ValueError(f"no SMBIOS UUID to hold {name}'s scrub to, and no container: nothing is scrubbed")
     failing: list[str] = []
     hearing = True
 
@@ -245,6 +250,8 @@ async def generalize(
     document: dict[str, object] = {ACCOUNT_VARIABLE: target.account}
     if container:
         document[CONTAINER_VARIABLE] = True
+    else:
+        document[UUID_VARIABLE] = uuid
     path = rundir.path_for(job, f"generalize-{target.identity}.json")
     written = play_variables.write(path, document, secrets=job.redacted, names=GENERALIZE_NAMES)
     job.listen(heard)

@@ -15,7 +15,10 @@ a module with any other `request.getfixturevalue` stays one group, since no stat
 module's `EACH_WORKER` names the fixtures cheap enough to make again on each worker that needs one - a fake server
 no test reads back from, inventories nothing writes - which join nothing. And `tryfirst`, since xdist's own hook turns the marks into groups
 and, run first, would see none and rebuild the fixtures test by test. Grouped by module until 2026-11, a shard's
-last minutes were one worker's: `test_claude_login.py` alone held one for 500 s. Plain `pytest` runs one test at a
+last minutes were one worker's: `test_claude_login.py` alone held one for 500 s. pytest 9.2's `nodeid` no longer
+reads the `_nodeid` that xdist 3.8.0 writes a test's `@<group>` onto, which made loadgroup plain load again, so pytest
+is held at 9.1.1 by an `ignore` in `.github/dependabot.yml`, and `test_shards.py`'s
+`test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if a pytest or xdist stops grouping. Plain `pytest` runs one test at a
 time, for one test or one file. `just test unit --shard <i>/<n>` runs one of n shards, each group whole in one,
 balanced by `tests/unit/durations.json` (`tools/unit_durations.py`, from each shard's report as CI runs them); CI
 runs six, `CI result` fails unless all six passed, and `test_shards.py` holds that the shards together collect
@@ -586,6 +589,20 @@ pytest over `tests/unit/`, file by file:
   machine, changed on both, unpushed, tracking another remote, gone, a fetch that fails, a detached `HEAD`,
   an ignored file in the way, an rsync that fails - leaving the VM's checkout where it was, and no run
   printing the marker the transcripts carry.
+- **The repository sync** (`test_repo_sync.py`): the match by origin and its one line, said only for a run
+  started in another repository; send-pack's lines from this machine's refs alone, a name that could be read as another
+  line or an option left out; the bound, git objects and files, the changes all or none; the selection over a made-up
+  checkout of 22 files, file by file at any depth by git's own matcher, `.worktreeinclude`, and tier 0 held to
+  `tests/check_no_local_files.sh` over 41 names and its count of patterns; the estimate, a VM's commit this machine
+  lacks left out. Then the send and the apply against scratch repositories, every row of the branch table - a branch
+  never pushed, one amended and one reset back here, one the VM is ahead on and one it committed to aside, a branch a
+  worktree there has out or bisects, a run that sent and died before its apply, a shallow clone's refusal (exit 1 from
+  git 2.56, 255 from 2.43) - `send-pack` writing nothing here and running no hook, the ignored files written only
+  where the VM has none of its own, removed only from the same folder, kept out of `git status` by the exclude block,
+  never through a link; the changes not committed, unstaged, the VM's own keeping its tree, a run stopped part way
+  finished by the next; and the apply's fixed git verbs. `test_code_session.py` runs the window's reads and writes,
+  `--session` through the sync, and holds that no run carries the developer's repository; the `provision` scenario
+  syncs one twice, the second run changing nothing.
 - **The session notes** (`test_session_notes.py`): `vm_session.md.j2` rendered as `code.yml`
   renders it - the placeholder, a live section carried over, the parts switched off, the same file
   from every window, and no time, template marker or token shape in it.
@@ -819,7 +836,8 @@ pytest over `tests/unit/`, file by file:
 the real roles, each literal read as Ansible reads it), and the digest to what it hashes; `test_golden_proxmox.py` the
 record, the base's identity and the choice of template; `test_golden_play.py` runs `playbooks/golden.yml` and
 `golden_build.yml` against the fake Proxmox, with `claude_vm_golden_image: false` standing in for what reaches the VM,
-which is the `image` scenario's. A guard holds `proxmox_template_golden` off everywhere else.
+which is the `image` scenario's; the check of which machine that is runs there against a stand-in machine, the roles'
+image entry points emptied. A guard holds `proxmox_template_golden` off everywhere else.
 
 ## 11.2 Role scenarios — `just test role`
 

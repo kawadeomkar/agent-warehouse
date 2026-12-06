@@ -7,7 +7,8 @@ own main, each changing verb's handler a scripted run through runs.run, host's a
 of agents_vm_cap the program's own with the value canned, none, unless the control folder's settings.json is taken away
 (every other settings the program's own), logs and cancel the program's own, a verb's own handler
 ending no sooner than the moment its control file slow-<verb> holds; a scripted run made no sooner than slow-start's
-moment, after it tells the runs held to go where go-at-start is there, on the host run-host names, else pve, a deploy
+moment, after it tells the runs held to go where go-at-start is there and says a line on standard error where
+say-at-start is, on the host run-host names, else pve, a deploy
 keeping its names in its inputs as the engine's does), driven over stdio by the SDK's own client as Claude Code
 drives it.
 What the stand-in run does is told by files in the test's control folder, since a run's environment is the server's
@@ -153,6 +154,8 @@ def handler(verb):
         on = (CONTROL / "run-host").read_text().strip() if (CONTROL / "run-host").exists() else "pve"
         if (CONTROL / "go-at-start").exists():
             (CONTROL / "go").touch()
+        if (CONTROL / "say-at-start").exists():
+            print("standin: said at its start\x1b[31m", file=sys.stderr, flush=True)
         if (CONTROL / "slow-start").exists():
             time.sleep(max(0.0, float((CONTROL / "slow-start").read_text()) - time.time()))
         draft = runs.Draft(
@@ -521,6 +524,7 @@ class Ctx:
 
 def test_a_deploy_returns_at_the_record_s_wait_and_job_reads_on_to_the_end(world) -> None:
     (world.control / "wait").write_text(PAGE + "\n")
+    world.told("say-at-start")
 
     async def script(client):
         waited = await _call(client, "deploy", {"names": ["alpha"]})
@@ -532,6 +536,8 @@ def test_a_deploy_returns_at_the_record_s_wait_and_job_reads_on_to_the_end(world
     text = _text(waited)
     assert not waited.is_error, text
     assert "waiting for the user in the browser (alpha)" in text and PAGE in text, text
+    # Review 310's medium: what the starter said before the run was under way (§16.8's session line), made plain.
+    assert text.index("\nstandin: said at its start\n") < text.index(PAGE), text
     job_id, _ = _next(waited)
     job = jobs.find(world.jobs_dir, job_id)
     assert job is not None
@@ -618,7 +624,9 @@ def test_cancel_refuses_a_terminal_s_job_and_another_server_s_by_name(world) -> 
     with contextlib.ExitStack() as held:
         made = [held.enter_context(_held(world, starter)) for starter in starters]
         results = _calls(world, *[("cancel", {"job": job.id}) for job in made], ("cancel", {"job": "nothing"}))
-        refused = zip(made, results[:3], ("at a terminal", "at a terminal", "by another agents' server"), strict=True)
+        # Experiment 63's W5: another server's job may be this server's own from before it restarted.
+        another = "by another agents' server, or by this one before it restarted"
+        refused = zip(made, results[:3], ("at a terminal", "at a terminal", another), strict=True)
         for job, result, by in refused:
             text = _text(result)
             assert result.is_error and f"job {job.id} was started {by}" in text, text
@@ -639,10 +647,12 @@ def test_job_cancel_and_jobs_read_no_jobs_store_newer_than_the_program_reads(wor
 
 def test_a_failed_run_s_error_stays_under_the_limit_with_the_sdk_s_words_before_it(world) -> None:
     # Review 119, 4: the SDK puts "Error executing tool deploy: " before an error's text.
-    world.told("loud", "fail")
+    world.told("loud", "fail", "say-at-start")
     (result,) = _calls(world, ("deploy", {"names": ["alpha"]}))
     text = _text(result)
     assert result.is_error and ": failed" in text and "characters cut from the middle" in text, text[:2000]
+    # Review 315: what the starter said (§16.8's session line) reaches an error as a result.
+    assert "\nstandin: said at its start\n" in text, text[:2000]
     assert len(text) <= LIMIT and text.endswith(NOTE), len(text)
 
 
@@ -698,7 +708,7 @@ def test_a_person_s_stop_of_a_call_ends_the_run_and_any_other_end_of_it_leaves_i
 
     async def script() -> tuple[jobs.Job, list[str]]:
         ctx = Ctx("41")
-        job = await mcp_runs.started(server, "deploy", argv, ctx)
+        job, _ = await mcp_runs.started(server, "deploy", argv, ctx)
         states = []
         for reason in ("SdkError: Request timed out", "AbortError: user-cancel"):
             followed = asyncio.create_task(mcp_runs.follow(server, ctx, job, 0, None))
