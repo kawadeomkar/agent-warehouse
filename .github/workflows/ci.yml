@@ -207,8 +207,8 @@ jobs:
         env:
           PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
 
-  # The new engine's tests (just test engine: tests/unit/test_aw_*.py, which
-  # conftest.py marks engine): on macOS on both ends of the Pythons it takes,
+  # The new engine's tests (just test engine: tests/unit/test_aw_*.py and the
+  # add-on's test_control_*.py, which conftest.py marks engine): on macOS on both ends of the Pythons it takes,
   # requires-python's floor and the setup action's default, the checkout's own
   # environment's, and on Ubuntu on the floor alone, since the unit shards above
   # run the same tests there on the default. Each row is two jobs, half of the

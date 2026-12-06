@@ -93,7 +93,7 @@ addopts = "-ra -q"
 # Registered here too, so a run without xdist (-p no:xdist) knows the mark tests/unit/conftest.py sets.
 markers = [
   "xdist_group(name): run every test of the group on one xdist worker",
-  "engine: a test of the new engine, every test of a file tests/unit/test_aw_*.py, which just test engine runs alone",
+  "engine: a test of the new engine, every test of a file tests/unit/test_aw_*.py or test_control_*.py, which just test engine runs alone",
   "tree: a test of today's suite that reads the tree (tests/unit/conftest.py's TREE), which just test --short runs",
 ]
 

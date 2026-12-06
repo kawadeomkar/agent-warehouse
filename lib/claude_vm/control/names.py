@@ -1,8 +1,8 @@
 """Every name the add-on gives a controller, spelled here once: its accounts and groups, its units, its sockets, its
-directories and files, the roles a peer can have, and the job kind that renews GitHub's login (§16.11).
-
-Constants alone, of the standard library alone, so that the bridge's programs and the updater read them with no package
-of the release installed."""
+directories and files, the roles a peer can have, and the job kind that renews GitHub's login (§16.11). A directory a
+unit makes is also in the form its RuntimeDirectory=, StateDirectory= or CacheDirectory= takes, a socket and a file by
+its own name too, and in_unit says a path as a unit's line writes it. The standard library alone, so that the bridge's
+programs and the updater read it with no package of the release installed."""
 
 from __future__ import annotations
 
@@ -99,24 +99,41 @@ UNITS: Final = (
     PATCH_UNIT,
 )
 
-RUN: Final = "/run/agent-warehouse"
-JOBS_RUN: Final = f"{RUN}/jobs"
-READER_RUN: Final = f"{RUN}/reader"
-SSH_AGENT_RUN: Final = f"{RUN}/ssh-agent"
-STATE: Final = "/var/lib/agent-warehouse"
-BROKER_STATE: Final = f"{STATE}/broker"
-JOBS_STATE: Final = f"{STATE}/jobs"
-KEYS_STATE: Final = f"{STATE}/keys"
-READER_STATE: Final = f"{STATE}/reader"
-CACHE: Final = "/var/cache/agent-warehouse"
-UV_CACHE: Final = f"{CACHE}/uv"
-INSTALL: Final = "/opt/agent-warehouse"
+DIRECTORY: Final = "agent-warehouse"
+JOBS_RUNTIME: Final = f"{DIRECTORY}/jobs"
+READER_RUNTIME: Final = f"{DIRECTORY}/reader"
+SSH_AGENT_RUNTIME: Final = f"{DIRECTORY}/ssh-agent"
+BROKER_STATE_DIRECTORY: Final = f"{DIRECTORY}/broker"
+JOBS_STATE_DIRECTORY: Final = f"{DIRECTORY}/jobs"
+KEYS_STATE_DIRECTORY: Final = f"{DIRECTORY}/keys"
+READER_STATE_DIRECTORY: Final = f"{DIRECTORY}/reader"
+UV_CACHE_DIRECTORY: Final = f"{DIRECTORY}/uv"
+RUNTIME_DIRECTORIES: Final = (JOBS_RUNTIME, READER_RUNTIME, SSH_AGENT_RUNTIME)
+STATE_DIRECTORIES: Final = (
+    BROKER_STATE_DIRECTORY,
+    JOBS_STATE_DIRECTORY,
+    KEYS_STATE_DIRECTORY,
+    READER_STATE_DIRECTORY,
+)
+CACHE_DIRECTORIES: Final = (UV_CACHE_DIRECTORY,)
+
+RUN: Final = f"/run/{DIRECTORY}"
+JOBS_RUN: Final = f"/run/{JOBS_RUNTIME}"
+READER_RUN: Final = f"/run/{READER_RUNTIME}"
+SSH_AGENT_RUN: Final = f"/run/{SSH_AGENT_RUNTIME}"
+STATE: Final = f"/var/lib/{DIRECTORY}"
+BROKER_STATE: Final = f"/var/lib/{BROKER_STATE_DIRECTORY}"
+JOBS_STATE: Final = f"/var/lib/{JOBS_STATE_DIRECTORY}"
+KEYS_STATE: Final = f"/var/lib/{KEYS_STATE_DIRECTORY}"
+READER_STATE: Final = f"/var/lib/{READER_STATE_DIRECTORY}"
+CACHE: Final = f"/var/cache/{DIRECTORY}"
+UV_CACHE: Final = f"/var/cache/{UV_CACHE_DIRECTORY}"
+INSTALL: Final = f"/opt/{DIRECTORY}"
 RELEASES: Final = f"{INSTALL}/releases"
-CURRENT: Final = f"{INSTALL}/current"
 PYTHONS: Final = f"{INSTALL}/python"
-PROGRAMS: Final = "/usr/lib/agent-warehouse"
-CONFIG: Final = "/etc/agent-warehouse"
-DIRECTORIES: Final = (
+PROGRAMS: Final = f"/usr/lib/{DIRECTORY}"
+CONFIG: Final = f"/etc/{DIRECTORY}"
+UNIT_DIRECTORIES: Final = (
     RUN,
     JOBS_RUN,
     READER_RUN,
@@ -128,21 +145,25 @@ DIRECTORIES: Final = (
     READER_STATE,
     CACHE,
     UV_CACHE,
-    INSTALL,
-    RELEASES,
-    PYTHONS,
-    PROGRAMS,
-    CONFIG,
 )
+INSTALLED_DIRECTORIES: Final = (INSTALL, RELEASES, PYTHONS, PROGRAMS, CONFIG)
+DIRECTORIES: Final = (*UNIT_DIRECTORIES, *INSTALLED_DIRECTORIES)
 
-API_SOCKET: Final = f"{RUN}/api.sock"
-JOB_SOCKET: Final = f"{RUN}/job.sock"
-KEYS_SOCKET: Final = f"{RUN}/keys.sock"
-AGENT_SOCKET: Final = f"{RUN}/agent.sock"
-PAGE_SOCKET: Final = f"{RUN}/page.sock"
-UPDATER_SOCKET: Final = f"{RUN}/updater.sock"
-NOTIFIER_SOCKET: Final = f"{RUN}/notify.sock"
-SSH_AGENT_SOCKET: Final = f"{SSH_AGENT_RUN}/agent.sock"
+API_SOCKET_NAME: Final = "api.sock"
+JOB_SOCKET_NAME: Final = "job.sock"
+KEYS_SOCKET_NAME: Final = "keys.sock"
+AGENT_SOCKET_NAME: Final = "agent.sock"
+PAGE_SOCKET_NAME: Final = "page.sock"
+UPDATER_SOCKET_NAME: Final = "updater.sock"
+NOTIFIER_SOCKET_NAME: Final = "notify.sock"
+API_SOCKET: Final = f"{RUN}/{API_SOCKET_NAME}"
+JOB_SOCKET: Final = f"{RUN}/{JOB_SOCKET_NAME}"
+KEYS_SOCKET: Final = f"{RUN}/{KEYS_SOCKET_NAME}"
+AGENT_SOCKET: Final = f"{RUN}/{AGENT_SOCKET_NAME}"
+PAGE_SOCKET: Final = f"{RUN}/{PAGE_SOCKET_NAME}"
+UPDATER_SOCKET: Final = f"{RUN}/{UPDATER_SOCKET_NAME}"
+NOTIFIER_SOCKET: Final = f"{RUN}/{NOTIFIER_SOCKET_NAME}"
+SSH_AGENT_SOCKET: Final = f"{SSH_AGENT_RUN}/{AGENT_SOCKET_NAME}"
 JOURNAL_SOCKET: Final = "/run/systemd/journal/socket"
 SOCKETS: Final = (
     API_SOCKET,
@@ -167,11 +188,29 @@ SOCKET_UNITS: Final = MappingProxyType(
     }
 )
 
-KEYS_COMMAND: Final = f"{PROGRAMS}/authorized-keys"
-BRIDGE_COMMAND: Final = f"{PROGRAMS}/bridge"
-SIGNERS: Final = f"{CONFIG}/release_signers"
-SSHD_DROP_IN: Final = "/etc/ssh/sshd_config.d/50-agent-warehouse.conf"
-NEEDRESTART: Final = "/etc/needrestart/conf.d/50-agent-warehouse.conf"
+CURRENT_NAME: Final = "current"
+KEYS_COMMAND_NAME: Final = "authorized-keys"
+BRIDGE_COMMAND_NAME: Final = "bridge"
+SIGNERS_NAME: Final = "release_signers"
+DROP_IN_NAME: Final = f"50-{DIRECTORY}.conf"
+CURRENT: Final = f"{INSTALL}/{CURRENT_NAME}"
+KEYS_COMMAND: Final = f"{PROGRAMS}/{KEYS_COMMAND_NAME}"
+BRIDGE_COMMAND: Final = f"{PROGRAMS}/{BRIDGE_COMMAND_NAME}"
+SIGNERS: Final = f"{CONFIG}/{SIGNERS_NAME}"
+SSHD_DROP_IN: Final = f"/etc/ssh/sshd_config.d/{DROP_IN_NAME}"
+NEEDRESTART: Final = f"/etc/needrestart/conf.d/{DROP_IN_NAME}"
 FILES: Final = (CURRENT, KEYS_COMMAND, BRIDGE_COMMAND, SIGNERS, SSHD_DROP_IN, NEEDRESTART)
+
+SPECIFIERS: Final = MappingProxyType({"/run/": "%t/", "/var/lib/": "%S/", "/var/cache/": "%C/"})
+
+
+def in_unit(path: str) -> str:
+    """path as a system unit's line writes it: under /run, /var/lib or /var/cache by systemd's specifier for that
+    directory (%t, %S, %C), any other path as it is."""
+    for base, specifier in SPECIFIERS.items():
+        if path.startswith(base):
+            return specifier + path.removeprefix(base)
+    return path
+
 
 RENEW_GITHUB: Final = "credentials.renew"

@@ -11,8 +11,10 @@ module outside `control/` and the add-on's own tests imports one of the four, or
 
 Every name the add-on gives a controller is spelled once, in `lib/claude_vm/control/names.py`: its seven accounts and
 their two groups, its units, its sockets, its directories and files, the roles a peer can have, and the job kind that
-renews GitHub's login. Each socket sits in one root-owned runtime directory and is held by its own owner, group and
-mode; every account, group and unit begins with `aw-`, the one prefix needrestart is told to leave alone. The module
-is constants of the standard library alone, so that the bridge's programs and the updater read it with no package of
-a release installed. No other file of `control/`, and none of the controller's role, spells a name of it
+renews GitHub's login. A directory a unit makes is there also in the form its unit's line takes (relative to /run,
+/var/lib or /var/cache), a socket and a file also by its own name, and `in_unit` writes a path with systemd's
+specifier. Every account, group and unit begins with `aw-`, the prefix needrestart's override for the product's units
+is to match. The module imports the standard library alone, so that the bridge's programs and the updater read it with
+no package of a release installed. No other file of `control/`, and none of the controller's role, spells a name of
+it, whole, in a unit's form, by its own name joined to another, by its prefix, or in a file's own name
 (`tests/unit/test_control_names.py`).

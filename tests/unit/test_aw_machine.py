@@ -72,6 +72,7 @@ from aw_machine import (
     target,
     unrouted,
 )
+from conftest import ENGINE_FILES
 from harness import REPO, _pve, ansible_config, fake_fleet, repo_files
 from test_status_vms import CASES, _vms
 
@@ -1483,7 +1484,7 @@ def _hands_ssh(source: str) -> list[int]:
 
 
 def test_no_engine_test_writes_an_ssh_stand_in_of_its_own_or_hands_the_runner_one() -> None:
-    files = [path for path in repo_files("tests/unit", untracked=True) if path.name.startswith("test_aw_")]
+    files = [path for path in repo_files("tests/unit", untracked=True) if path.name.startswith(ENGINE_FILES)]
     assert UNIT / "test_aw_machine.py" in files and UNIT / "test_aw_ssh_runner.py" in files, len(files)
     sources = {path.name: path.read_text() for path in files if path.suffix == ".py"}
     found = {name: lines for name, source in sources.items() if (lines := _writes_ssh(source))}

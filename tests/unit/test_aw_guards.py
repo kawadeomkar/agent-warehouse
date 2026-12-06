@@ -1,23 +1,23 @@
 """The new engine's tests and what keeps them off this machine (docs/architecture/testing.md §11.1).
 
-Each test here is a rule a later change could break. Every test of a file tests/unit/test_aw_*.py is marked `engine`,
-which `just test engine` runs alone, and runs with AGENT_WAREHOUSE_HOME in its own directory (conftest.py's aw_home). In
-its own process, aw_kit's engine_guard keeps it as a run is kept, by a MonkeyPatch of its own that the test's
-monkeypatch.undo() never reaches: its home for HOME and the XDG folders, failing stand-ins first on PATH, a list of
-names for its environment, and loopback alone for its connections; a stand-in reached, a connection refused, or a PATH
-of the test's own that finds this machine's programs ahead of the stand-ins fails it. A folder of the test's own
-programs goes first only by first_on_path, held to the test's own directory, and a fixture of an engine file wider than
-one test, which runs outside the guard, is named in WIDER_THAN_A_TEST with why. No test runs tools/aw but through
-tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stand-ins first on PATH, and fail their test
-when one was reached; a test's env= never lifts one. A secret the engine holds is a `Secret`, never said, and only the
-modules REVEALS names read its value. No module of the engine imports a package the cutover removes, or pydantic but
-control/, and the packages a verb needs are the product's own dependencies but those two. No module outside control/
-and the add-on's own tests imports control or a package of the add-on's dependency group `control`, and every other new
-subpackage imports without fido2 and segno, which only that group brings. And every pytest a test of the suite
-starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its own
-(--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
-An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its class or
-maker is named or imported by name.
+Each test here is a rule a later change could break. Every test of a file tests/unit/test_aw_*.py, or the add-on's
+test_control_*.py, is marked `engine`, which `just test engine` runs alone, and runs with AGENT_WAREHOUSE_HOME in its
+own directory (conftest.py's aw_home). In its own process, aw_kit's engine_guard keeps it as a run is kept, by a
+MonkeyPatch of its own that the test's monkeypatch.undo() never reaches: its home for HOME and the XDG folders, failing
+stand-ins first on PATH, a list of names for its environment, and loopback alone for its connections; a stand-in
+reached, a connection refused, or a PATH of the test's own that finds this machine's programs ahead of the stand-ins
+fails it. A folder of the test's own programs goes first only by first_on_path, held to the test's own directory, and a
+fixture of an engine file wider than one test, which runs outside the guard, is named in WIDER_THAN_A_TEST with why. No
+test runs tools/aw but through tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stand-ins
+first on PATH, and fail their test when one was reached; a test's env= never lifts one. A secret the engine holds is a
+`Secret`, never said, and only the modules REVEALS names read its value. No module of the engine imports a package the
+cutover removes, or pydantic but control/, and the packages a verb needs are the product's own dependencies but those
+two. No module outside control/ and the add-on's own tests imports control or a package of the add-on's dependency group
+`control`, and every other new subpackage imports without fido2 and segno, which only that group brings. And every
+pytest a test of the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary
+folder of its own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes
+another's. An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its
+class or maker is named or imported by name.
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ import pytest
 import tomllib
 import yaml
 from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
+from conftest import ENGINE_FILES
 from harness import PASSED_ON, REPO, repo_files, repo_texts
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
@@ -200,7 +201,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
 
 def _engine_files() -> list[Path]:
     files = repo_files("tests/unit", untracked=True)
-    return [path for path in files if re.fullmatch(r"test_(?:aw|control)_\w+\.py", path.name)]
+    return [path for path in files if path.name.startswith(ENGINE_FILES) and re.fullmatch(r"\w+\.py", path.name)]
 
 
 # ---------------------------------------------------------------- the marker and the home ----
@@ -428,7 +429,7 @@ def test_every_test_a_planted_fault_failed_is_marked_tree_as_tree_names_it_and_n
     tree = _tree()
     found = {test for tests in FOUND.values() for test in tests}
     files = {entry.split("::")[0] for entry in tree | found}
-    assert [name for name in files if name.startswith("test_aw_")] == [], "the engine's tests are marked engine"
+    assert [name for name in files if name.startswith(ENGINE_FILES)] == [], "the engine's tests are marked engine"
     assert UNTREED.name not in files and not [entry for entry in tree if entry.count("::") > 1], sorted(tree)
     (tmp_path / "tree_probe.py").write_text(TREE_PROBE)
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}

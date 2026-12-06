@@ -439,8 +439,9 @@ tests/
                                   output - the model, each recipe drawn, tools/live's runs in parts (live_kit.py runs
                                   each at a terminal of its own; vt.py, a small terminal they read back through;
                                   interrupts.py, SIGTERM and SIGHUP taken as a Ctrl-C in every pytest process) -
-                                  and the wiki (test_docs.py); the new engine's tests, test_aw_*.py, marked engine,
-                                  with their kit, aw_kit.py, and their guards, test_aw_guards.py (§11.1);
+                                  and the wiki (test_docs.py); the new engine's tests, test_aw_*.py and the
+                                  add-on's test_control_*.py, marked engine, with their kit, aw_kit.py, and their
+                                  guards, test_aw_guards.py (§11.1);
                                   pve_schema.py, which holds the client's requests to Proxmox VE 9.2's schema (§11.4);
                                   comments.json, the count of prose tools/comments holds each new-engine file to
   molecule/                       shared fakes (§11.4): fake_pve_api.py, the PVE API and its guest agent;

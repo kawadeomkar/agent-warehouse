@@ -200,9 +200,9 @@ pytest over `tests/unit/`, file by file:
   reached fails the test; a run inherits the listed names alone, a test's `env=` cannot lift a guard, and
   `first_on_path` goes ahead of the stand-ins and keeps them, for a run and in the test's own process, and takes only a
   folder of the test's own directory; in a pytest of its own, a `PATH` a test set, by its `monkeypatch` or by hand,
-  fails it, and its own `monkeypatch` undone leaves the guard whole; every fixture of a `test_aw_*.py` file wider than
-  a test is named in `WIDER_THAN_A_TEST`, by a syntax-tree scan; and `imports_of` refuses a module's name that is no
-  dotted name, in its own sentence, before anything runs. A `Secret` (`lib/claude_vm/secret.py`) never shows its
+  fails it, and its own `monkeypatch` undone leaves the guard whole; every fixture of a `test_aw_*.py` or
+  `test_control_*.py` file wider than a test is named in `WIDER_THAN_A_TEST`, by a syntax-tree scan; and `imports_of`
+  refuses a module's name that is no dotted name, in its own sentence, before anything runs. A `Secret` (`lib/claude_vm/secret.py`) never shows its
   value in a `repr`, a `str`, an f-string, `format`, `%` or a log line, pickle and JSON refuse it, and a copy is
   itself; only the modules `REVEALS` names, the transport and the SSH runner, read `reveal`, called or kept as an attribute, or named to
   `getattr` or `methodcaller`. And every pytest a test of the suite starts, an engine test's or one of today's, is
