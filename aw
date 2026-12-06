@@ -8,8 +8,8 @@
 # of your own (PYTHON, or python3 where it is one), else the checkout's own, which uv makes in the checkout's folder
 # outside it - or, for an activated virtualenv, tells the same answer with no Python started (told) - and runs tools/aw
 # with that Python by its absolute path, isolated (-I), with the words as typed. The folder you run it from decides
-# one thing alone: started in another repository, as tools/check started tells it, python3 on PATH, which may be that
-# project's virtualenv, is never run or taken. Not a version manager's choice there decides it, nor a module there.
+# one thing alone: started in another repository, as tools/check started tells it, or in a folder it cannot read,
+# python3 on PATH, which may be that project's virtualenv, is never run or taken. Not a version manager's choice there decides it, nor a module there.
 #
 # install_env is install's one home: what just install does to the environment, from uv.lock, and git's pre-commit
 # hook, as just init puts it. It runs in three cases and no other: by itself, once, where the checkout's own
@@ -125,15 +125,23 @@ told() {
 
 # Whether aw was started in another repository, outside the checkout's folder, where python3 on PATH is that project's
 # virtualenv, never taken: asked only where PYTHON is unset, which python3 could then be, and once, from the checkout's
-# folder as tools/env-run is, as tools/check started tells it (elsewhere). A start that cannot be read is not
-# elsewhere here: the program refuses it where it asks the word, and aw install's run before its step.
+# folder as tools/env-run is, as tools/check started tells it (elsewhere). A start it cannot read, gone or not to be
+# entered (unread), as the launcher finds it itself, may be another repository's, so it is elsewhere here too: nothing
+# on PATH runs there. A tools/check that does not answer tells nothing (unknown).
 where=
 elsewhere() {
   [ -z "${PYTHON:-}" ] || return 1
   if [ -z "$where" ]; then
-    where=$( (here=$(pwd -P) && cd "$checkout" && tools/check started "$here") 2>/dev/null) || where=unread
+    if ! start=$(pwd -P 2>/dev/null) || ! (cd "$start") 2>/dev/null; then
+      where=unread
+    else
+      where=$( (cd "$checkout" && tools/check started "$start") 2>/dev/null) || where=unknown
+    fi
   fi
-  [ "$where" = elsewhere ]
+  case $where in
+  elsewhere | unread) return 0 ;;
+  esac
+  return 1
 }
 
 # Which environment the checkout runs, asked from the checkout's own folder - a version manager picks python3 by the
@@ -282,7 +290,11 @@ case $kind in
 managed)
   # Started in another repository, the checkout's own is made only where it was asked for (aw install): python3 on PATH
   # may be that project's virtualenv, which a person may have meant, so PYTHON is named, as tools/env-run
-  # --started=elsewhere --bin names it.
+  # --started=elsewhere --bin names it. Started in a folder it cannot read, none is made: aw install is refused there.
+  if ! [ -x "$python" ] && [ "$where" = unread ]; then
+    printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's, or run $(program) install from a folder it can read, which makes this checkout's own" >&2
+    exit 1
+  fi
   if ! [ -x "$python" ] && [ "$where" = elsewhere ] && [ "${1:-}" != install ]; then
     printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in another repository, so python3 on PATH, which may be that project's virtualenv, is not taken: set PYTHON to a virtualenv of this project's, or run $(program) install, which makes this checkout's own" >&2
     exit 1
