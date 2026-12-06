@@ -176,6 +176,8 @@ BY_TERMINAL = "terminal"
 BY_CANCEL = "cancel"
 # §16.8
 FROM_OUTSIDE = "ended by {signal} from outside (the session it was started in ended, or a kill)"
+# §16.8
+BY_A_CANCEL = {BY_CTRL_C: "stopped by {cancel}", BY_CTRL_C_TWICE: "stopped by {cancel}, then ended at once by a second"}
 
 Body = Callable[["Context"], Awaitable["int | None"]]
 _LENT: dict[object, tuple[int, list[Any] | None]] = {}
@@ -1041,14 +1043,25 @@ class _Ladder:
 
     def outcome(self) -> tuple[str, int, str, BaseException | None]:
         """The run's outcome, its exit status, why, and the error to raise again. A SIGTERM or SIGHUP after a Ctrl-C,
-        which the process dies of, is what the record says over the Ctrl-C."""
+        which the process dies of, is what the record says over the Ctrl-C; a stop a cancel recorded is said as the
+        cancel's (BY_A_CANCEL), and a detached run's signal from outside as one (FROM_OUTSIDE)."""
         found = self._outcome()
         if self.dies_of is not None and found[0] == "cancelled" and found[2] in (BY_CTRL_C, BY_CTRL_C_TWICE):
             found = "cancelled", 128 + self.dies_of, signal.Signals(self.dies_of).name, None
+        if found[0] == "cancelled" and found[2] in BY_A_CANCEL and self._a_cancel_s():
+            # test: tests/unit/test_aw_attached.py::test_a_stop_a_cancel_recorded_is_said_as_the_cancel_s
+            return found[0], found[1], printer.said(BY_A_CANCEL[found[2]], {"cancel": Line("cancel")}), found[3]
         if self.away and found[0] == "cancelled" and found[2] in {signal.Signals(each).name for each in OUTSIDE}:
             # test: tests/unit/test_aw_detached.py::test_a_detached_run_ended_from_outside_says_so_in_words
             return found[0], found[1], FROM_OUTSIDE.format(signal=found[2]), found[3]
         return found
+
+    def _a_cancel_s(self) -> bool:
+        """Whether the stop the job's record holds is a cancel's (runs/stop.py writes it before its signal)."""
+        with contextlib.suppress(Exception):
+            stop = self.job.read().get("stop")
+            return isinstance(stop, dict) and stop.get("by") == BY_CANCEL
+        return False
 
     def _close_loop(self) -> None:
         """The loop closed, once the body's asynchronous generators still suspended are closed, for SETTLE seconds at
@@ -1201,14 +1214,12 @@ def run(
 ) -> int:
     """body run in this process, on one asyncio loop, with a Context for job, which this process made; ended as the
     ladder says, and its exit status: 0, the status the body returned, or 130 for a run a person cancelled. A run ended
-    by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says
-    so; where a call is still running in a thread then, the process ends at once with the status, the error said. A
-    ladder that cannot be built leaves no job and no directory. The run's thread is the main thread, the only one a
-    signal's handler runs in. mask, where it is given, is the signal mask put back once the ladder's handlers are set:
-    runs.run's, which held TAKEN off from before the job was made, so that a signal in between is the ladder's to
-    take. limit, a detached run's, is how many seconds it may last, None or 0 for no limit. own_dir, a folder the run
-    owns that holds its job (runs.Draft's), is removed once the record says the run's end, as the directory is. away:
-    the run is detached, so a signal from outside is said as one, and a stop's line names no Ctrl-C."""
+    by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says so;
+    a call still running in a thread then ends the process at once with the status, the error said. A ladder that cannot
+    be built leaves no job and no directory. The run's thread is the main thread, the only one a signal's handler runs
+    in. mask, if given, is the signal mask put back once the handlers are set (runs.run's, TAKEN held off since before
+    the job was made). limit: a detached run's seconds, None or 0 for none. own_dir, a folder the run owns that holds
+    its job, is removed once the record says the run's end. away: the run is detached (FROM_OUTSIDE, no Ctrl-C)."""
     if job._held_here() is None:
         raise RuntimeError(f"job {job.id} is not this process's: only the run that made a job runs it")
     try:

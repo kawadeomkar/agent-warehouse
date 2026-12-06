@@ -22,6 +22,7 @@ test's life. What `aw logs` imports is tests/unit/test_aw_cli_imports.py's.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -669,7 +670,9 @@ def test_logs_lists_the_jobs_newest_first_and_says_a_lost_one_without_changing_i
     kept = lost.record.read_bytes()
     ran = run_aw("logs", home=home)
     assert ran.returncode == EXITS["done"] and ran.stderr == "", ran.stderr
-    head, *rows = ran.stdout.splitlines()
+    head, *rows, gap, note = ran.stdout.splitlines()
+    # Review 310's low: X39's "may have been changed" said under the list as well, once, where a row is lost.
+    assert (gap, note) == ("", jobs.LOST_LISTED), ran.stdout
     assert head.split() == ["JOB", "STATE", "STARTED", "LENGTH", "COMMAND", "LOG"]
     assert [row.split()[:2] for row in rows] == [[lost_id, "lost"], [ended_id, "succeeded"], [live_id, "running"]]
     for row, job_id in zip(rows, (lost_id, ended_id, live_id), strict=True):
@@ -858,3 +861,20 @@ def test_at_a_terminal_the_list_cuts_each_command_to_what_the_other_columns_leav
         assert cut[1].endswith(row[-1]) and "…" in cut[1] and cut[0].split() == whole[0].split(), cut
     narrow = listing._table(rows, 20)
     assert narrow[0].index("LOG") - narrow[0].index("COMMAND") == len("COMMAND") + 2, narrow
+
+
+def test_a_terminal_that_says_0_columns_is_read_as_no_width(monkeypatch) -> None:
+    # Review 310's low: a pseudo-terminal whose size was never set says (0, 0), as shutil.get_terminal_size reads it.
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+        def fileno(self) -> int:
+            return 1
+
+    monkeypatch.setattr(sys, "stdout", Terminal())
+    widths = {}
+    for columns in (0, 100):
+        monkeypatch.setattr(os, "get_terminal_size", lambda fd, columns=columns: os.terminal_size((columns, 0)))
+        widths[columns] = listing._columns()
+    assert widths == {0: None, 100: 100}

@@ -83,6 +83,10 @@ LOST = (
     "Job {id} is lost: its run ended without saying how, and nothing is left to stop; its machines may have been"
     " changed after it was lost."
 )
+LOST_LISTED = (
+    "A job that reads lost ended without saying how, and its machines may have been changed after it was lost: its log"
+    " says how far it went."
+)
 STATES = ("running", "cancelling", *OUTCOMES, "lost")
 # What started a run: a terminal, `--detach`, or an MCP server, named by that server's own ID.
 STARTERS = ("terminal", "detach", "mcp")

@@ -46,21 +46,19 @@ DETACHED_LIMIT = 120 * 60.0
 @dataclass(frozen=True)
 class Draft:
     """The job a verb's run makes, as runs/job.py's create takes it: where the jobs are, the verb, the command as typed
-    with no secret, the host, the machines by identity, what started it, whether it runs at a terminal, and its
-    resolved inputs; and what its locks are taken from, as runs/locks.py's take takes them: the verb's values as the
-    dispatch hands them (only what was given), from which lock_sets.locks_for works out the kind with the verb's row
-    of the table, the machines it names by their host and name, in the words' order, the default VM's among them, and
-    the policy (locks.policy_of: the setting run_lock's). The values are always given: a draft without them could
-    take the locks of other words. names is the name a person chose for each of machines, by identity, which the
-    record keeps; logs where the run's text log goes and how long logs are kept (runs/textlog.py's logs), None for a
-    run that writes none and prunes nothing (a detached one writes its log in its job's folder all the same);
-    detached_limit how long the run may last where it is detached, in seconds, the setting run_detached_limit's
-    minutes (detached.limit_of), 0 for no limit, and the setting's default where a verb gives none. starter and
-    attached are a run's at a terminal: a detached run's job is made with detached.starter's, `detach` or the
-    agents' server's that started it, and not attached, whatever a verb gives. own_dir is a folder the run owns, outside
-    the fleet, that holds its jobs_dir: removed at the run's end, as its directory is, a signal's end included. ready
-    is what a detached run checks before its job is made, so that its starter says the refusal: the sentence, or None
-    where it holds (the vault's key's place and mode, engine/fleet.py's key_ready)."""
+    with no secret, the host, the machines by identity, what started it, whether it runs at a terminal, and its resolved
+    inputs; and what its locks are taken from, as runs/locks.py's take takes them: the verb's values as the dispatch
+    hands them (only what was given), from which lock_sets.locks_for works out the kind with the verb's row of the
+    table, the machines it names by their host and name, in the words' order, the default VM's among them, and the
+    policy (locks.policy_of: the setting run_lock's). The values are always given: a draft without them could take the
+    locks of other words. names is the name a person chose for each of machines, by identity, which the record keeps;
+    logs where the run's text log goes and how long logs are kept (runs/textlog.py's logs), None for a run that writes
+    none and prunes nothing (a detached one writes its log in its job's folder all the same); detached_limit how long
+    the run may last where it is detached, in seconds, the setting run_detached_limit's minutes (detached.limit_of), 0
+    for none, the setting's default where a verb gives none. starter and attached are a run's at a terminal: a detached
+    run's job is made with detached.starter's, and not attached, whatever a verb gives. own_dir, a folder the run owns
+    outside the fleet holding its jobs_dir, is removed at the run's end, a signal's end included. ready: a detached
+    run's check before its job is made (fleet.key_ready), a refusal or None."""
 
     jobs_dir: Path
     verb: str
