@@ -109,7 +109,7 @@ MADE_KEYS = ("what", "id", "by")
 # so that ssh never takes it for an option.
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
 # An account on the Proxmox host, as ssh logs in with one.
-ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+ACCOUNT = re.compile(patterns.PATTERNS["account"].text)
 # A thing made, by its ID: one line of text, no control character.
 MADE_ID = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,256}")
 # The form of a thing made by a build, by its kind, which a cleanup removes by: a template a guest's ID in Proxmox's

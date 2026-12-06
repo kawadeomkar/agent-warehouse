@@ -223,6 +223,7 @@ PROFILES: Mapping[str, Mapping[str, object]] = MappingProxyType(
                 "common_guest_agent": False,
                 "common_harden_ssh": False,
                 "common_apt_upgrade": False,
+                "common_apt_keep_downloads": True,
                 "common_masked_units": (),
                 "dev_tools_keep_existing": True,
                 "dev_tools_docker_group": False,
@@ -365,7 +366,7 @@ def role_variables(
 def profile(kind: str, account: str | None = None) -> dict[str, object]:
     """What a kind of machine lays under a person's settings (role_variables' profile): PROFILES' for kind, and for a
     machine its own account as vm_user. A copy; Refused, naming it, for a kind PROFILES has not, and for an account
-    given for a VM or not one line of text for a machine."""
+    given for a VM or not an account's name (schema/patterns.py's account) for a machine."""
     if not isinstance(kind, str) or kind not in PROFILES:
         raise Refused(f"a kind of machine is one of {', '.join(PROFILES)}")
     laid = {name: list(value) if isinstance(value, tuple) else value for name, value in PROFILES[kind].items()}
@@ -373,6 +374,6 @@ def profile(kind: str, account: str | None = None) -> dict[str, object]:
         if account is not None:
             raise Refused("a VM's account is vm_user's, never its profile's")
         return laid
-    if not isinstance(account, str) or not account or not patterns.full("text", account):
-        raise Refused("a machine's account is its own, one line of text with no control character")
+    if not isinstance(account, str) or not patterns.full("account", account):
+        raise Refused(f"a machine's account is its own, {patterns.PATTERNS['account'].words}")
     return {"vm_user": account, **laid}

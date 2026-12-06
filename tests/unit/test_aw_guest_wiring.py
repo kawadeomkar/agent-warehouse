@@ -74,6 +74,8 @@ BRANCH_PROFILE = {
     "dev_tools_keep_existing": True,
     "dev_tools_docker_group": False,
 }
+# What J2 lays beside the branch's, for review 318: apt's policy and cache are the owner's.
+MACHINE_PROFILE = {**BRANCH_PROFILE, "common_apt_keep_downloads": True}
 SWITCHES = ("common_manage_user", "common_manage_sudo", "common_manage_timezone", "common_guest_agent")
 DEV_TOOLS_SWITCHES = ("dev_tools_keep_existing", "dev_tools_docker_group")
 
@@ -346,14 +348,14 @@ def test_a_vm_s_profile_is_empty_and_its_variables_hand_no_switch_of_a_machine_s
 
 
 def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value_held_as_a_person_s(where) -> None:
-    """A machine's profile is feat/machines' as plain data, its account its own, the play's cloud-init drop-in off; each
-    value is one a person could set, held as the overrides hold theirs; a person's value outranks it; and
-    vm_ssh_public_keys, whose default is this computer's key, is never laid."""
+    """A machine's profile is feat/machines' as plain data with apt's own policy kept, its account its own, the play's
+    cloud-init drop-in off; each value is one a person could set, held as the overrides hold theirs; a person's value
+    outranks it; and vm_ssh_public_keys, whose default is this computer's key, is never laid."""
     laid = wiring.profile(wiring.KIND_MACHINE, "pi")
-    assert laid == {"vm_user": "pi", **BRANCH_PROFILE, "system_cloud_init_drop_in": False}
+    assert laid == {"vm_user": "pi", **MACHINE_PROFILE, "system_cloud_init_drop_in": False}
     made = wiring.role_variables(_settings(where), NAME, ROLES, laid)
     assert (made["common_user"], made["dev_tools_user"], made["vscode_server_user"]) == ("pi", "pi", "pi")
-    assert {name: made[name] for name in BRANCH_PROFILE} == BRANCH_PROFILE
+    assert {name: made[name] for name in MACHINE_PROFILE} == MACHINE_PROFILE
     assert made["system_cloud_init_drop_in"] is False
     assert made["common_user_ssh_public_keys"] == [THIS_KEY]
     # Held as a person's: each a row's or an option's value its hold takes as it is, in a file or for the run.
@@ -394,6 +396,12 @@ def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value
         ("machine", "", "a machine's account is its own"),
         ("machine", "pi\n", "a machine's account is its own"),
         ("machine", ["pi"], "a machine's account is its own"),
+        # Each refused by the overrides for vm_user: an expression, a space, a C1 control.
+        ("machine", "pi{{ x }}", "a machine's account is its own"),
+        ("machine", "pi{% x %}", "a machine's account is its own"),
+        ("machine", "pi x", "a machine's account is its own"),
+        ("machine", "pi\x85x", "a machine's account is its own"),
+        ("machine", "-pi", "a machine's account is its own"),
     ],
 )
 def test_a_profile_is_made_for_a_kind_of_machine_alone_and_a_machine_s_with_its_account(kind, account, said) -> None:

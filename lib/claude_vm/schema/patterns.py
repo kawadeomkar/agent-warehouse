@@ -11,8 +11,9 @@ value the pattern takes and a rule refuses (--project's . and ..), a list of nam
 (--tags).
 
 A pattern of the developer's recipes (lint, test, docs, vagrant, clean) is not the command line's, and stays the
-justfile's. One pattern here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker carry,
-which every reader of either holds a value to here, so that the two never differ.
+justfile's. Two patterns here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker carry,
+and `account`, an account as ssh logs in with one, which every reader of either holds a value to here, so that the
+readers never differ.
 
 `form(name)` is how help and a refusal say what a value may be, after the option's or the words' help: its words and
 an example, `[a whole number from 1 to 999 with no leading 0, e.g. 8]`, or its words alone where they list the values,
@@ -229,6 +230,13 @@ PATTERNS: dict[str, Pattern] = {
         "a fleet's ID, or a control VM's: lower-case hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens",
         ("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",),
         shown=False,
+    ),
+    # §16.2
+    "account": Pattern(
+        "[A-Za-z0-9_][A-Za-z0-9._-]{0,63}",
+        "an account's name: letters, digits, dots, hyphens and underscores, starting with a letter, a digit or an"
+        " underscore, at most 64 characters",
+        ("pi",),
     ),
 }
 

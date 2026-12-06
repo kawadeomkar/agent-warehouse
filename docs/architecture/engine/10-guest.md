@@ -500,10 +500,12 @@ J2; adopted, never owned) keeps what its owner set, so its profile is the machin
 (`system_cloud_init_drop_in`, the play's own option, which a profile alone lays and no setting holds), and
 `common`'s hostname, account (`common_manage_user`: the shell and groups, an account made where missing), sudo rule
 (`common_manage_sudo`), timezone (`common_manage_timezone`), guest agent (`common_guest_agent`: its package and unit),
-sshd hardening, wholesale upgrade and masked units each off; `dev_tools` leaves a Docker or Node.js whose program is
+sshd hardening, wholesale upgrade, apt's download policy and cache (`common_apt_keep_downloads` on: the role writes
+no policy file and empties no cache) and masked units each off; `dev_tools` leaves a Docker or Node.js whose program is
 there with no repository file of the role's (`dev_tools_keep_existing`, which says which it left: `docker-ce` conflicts
-with `docker.io`, and replacing it stops the machine's containers) and adds no one to the docker group
-(`dev_tools_docker_group`). The person's keys still reach the account, by the list (`common_user_ssh_public_keys`), and
+with `docker.io`, and replacing it stops the machine's containers) and neither adds the account to the docker group
+nor, where Docker is off, takes it out (`dev_tools_docker_group`). The person's keys still reach the account, by the
+list (`common_user_ssh_public_keys`), and
 the profile never lays `vm_ssh_public_keys` (`NEVER_LAID`), whose default is this computer's key. Each value is one a
 person's hold takes, a row's or an option's, and a person's own value, in the fleet's file or for the run, outranks the
 profile's: options are passed through at scope `global` alone, so a value set in the fleet's file reaches every machine
