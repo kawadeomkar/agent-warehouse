@@ -12,7 +12,9 @@ changing what a rule below covers, read the section it links: the mechanism is t
 Every tool is pinned in `pyproject.toml` and locked in `uv.lock`, and `tools/env-run` alone decides the
 environment it runs from: the user's own virtualenv when they bring one (`PYTHON=`, or `python3` here when it is
 one), otherwise the checkout's own, which `just install` makes with uv in the checkout's folder outside it
-(`tools/env-run --data`), never a `.venv` in the checkout. The Galaxy collections live in that folder for every
+(`tools/env-run --data`), never a `.venv` in the checkout. Started in another repository (`STARTED_IN`, read by
+`tools/check started` and handed on as `tools/env-run --started=elsewhere`), `python3` on PATH is never looked at:
+it is that project's virtualenv, which `just install` would put Ansible into. The Galaxy collections live in that folder for every
 checkout (`tools/env-run --collections`), and every recipe and `tools/env-run <tool>` export them as
 `ANSIBLE_COLLECTIONS_PATH`. Read [§13](docs/architecture/toolchain.md) before changing any of it.
 
@@ -50,6 +52,7 @@ just deploy alpha --only configure   # one stage of it: template, provision, con
 just deploy alpha --tags claude_code # re-run one role, e.g. to push an API key (--tags beside names means --only configure)
 just deploy big --cores 8 --memory 16G --disk 128G   # a VM created with a size of its own, tagged sized; an existing VM is never resized
 just deploy app --repos my-app,my-lib   # a VM with a list of repositories of its own, kept in its Proxmox notes, in place of github_projects
+just deploy app --project my-app     # the window opens that one folder of the VM, as just code --project does (one VM; not beside --only, --check, --tags)
 just destroy alpha                   # save the VM's own Claude sessions here, release it from Claude, GitHub and Tailscale, then delete it
 just login alpha                     # Claude, GitHub, Tailscale in deploy's order, one VM after another (--only claude, github or tailscale: one)
 just status                          # read-only, live: every VM, what needs doing (--only vms,storage,capacity,access,sign-ins,system,work; --json; exit 0/1/2, 3 failed)
@@ -73,7 +76,9 @@ go before it (`just ANSIBLE_ARGS=-vvv deploy alpha`).
 
 - A recipe is a bash script with no dependencies (`JUST_NO_DEPS` or `--no-deps` would skip one). Its first line
   is the checkout guard (`tools/check checkout`: just looks for a justfile upward, so started in a make-era
-  worktree under `.claude/worktrees/` it would run main's, against main's inventory and vault); then its own rules
+  worktree under `.claude/worktrees/` it would run main's, against main's inventory and vault; refused by folder
+  identity, `-ef`, never by name, and only inside this checkout's folder: another repository outside it reached the
+  justfile by name, as `just deploy --project` from a project's folder does); then its own rules
   with their messages; then what it needs (`tools/env-run --bin`, `tools/check vault`, `tools/check collections` -
   which `status`'s engine runs instead, only where it asks Ansible - and where it reads the settings `tools/check
   settings`, which refuses a setting under a name 1.0 renamed and names the new name of one 1.1 named anew); then
@@ -431,7 +436,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       own `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no` and `ClearAllForwardings=yes` first
       (`tests/unit/test_aw_ssh_connections.py`, [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
 - **`just code` writes in one directory of its own on the VM, the session copies, the rest of Claude Code it
-  carries and one fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security questions.** Read
+  carries, the repository sync and one fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security
+  questions.** Read
   [§4.9](docs/architecture/lifecycle.md#49-playbookscodeyml),
   [§7.6](docs/architecture/custom-code.md#76-filter_pluginssessionspy-and-playbookslibrary--the-session-handoff)
   and [In the editor](docs/architecture/security-model.md#in-the-editor) first.
@@ -511,10 +517,43 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       anything while its Claude Code directory is not there at all. Nothing of a file's content reaches a message.
     - `--session <id>` resumes with `claude --resume <id>`, never a fork and never a fresh `claude` after a
       failed resume, and the VM checkout reaches the same commit by fast-forward only, never over a path git
-      does not track there - the one write `just code` makes in a repository.
+      does not track there - the one write `just code` makes in a repository, but where the repository sync carries the
+      session's repository (`code_repo_carries_session`: from its own checkout here, on its branch), whose apply then
+      moves the checkout with no commit or push asked for, and `--session` checks afterwards that it is at the commit.
     - The handoff reads this machine's `~/.claude` and checkout, with `git --no-optional-locks`, and writes
       nothing here; every task reading a transcript is `no_log`, and no message carries more than IDs, folders,
       branches and counts. Claude Code's trust question for a checkout stays the user's.
+- **The repository sync carries a local checkout to its VM, and never overwrites what the VM made.** Read
+  [§7.18](docs/architecture/custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync) first.
+    - The source is where just was started (`STARTED_IN`), handed to `code.yml` as `vm_repo_from` only with `--project`
+      (or `code`'s `--session`), never a path that opens a template (`{{`, `{%`, `{#`: Ansible renders an extra var);
+      `code.yml` never looks for one itself, the MCP server gives `STARTED_IN=` but to `deploy` and `code`, whose is the
+      session's folder (`started_in`), and every test names a source of its own or none (`_just`'s `STARTED_IN=`), its
+      git with `GIT_CONFIG_GLOBAL=/dev/null`.
+    - One repository by origin, never by folder name: here any origin, on the VM a GitHub one at the folder's top level.
+    - Nothing is written on this machine. Its refs alone - each named in full, never a name or a line the VM supplied -
+      go by `git send-pack` (never `git push`: no pre-push hook, no `pushInsteadOf`) into the VM checkout's
+      `refs/agent-warehouse/sent/`, over the alias to a path held to one plain form; only a commit ID the VM reports,
+      held to full hex, reaches a command here, to be left out of the estimate.
+    - `git_sync_apply`, on the VM, is the one writer in the checkout, with a fixed list of git verbs
+      (`tests/unit/test_repo_sync.py`): a branch moves only while the VM added nothing to it - where the last sync left
+      it (`refs/agent-warehouse/sync/heads/`, the apply's alone) or behind; one ahead is counted, one with commits of its
+      own left and said; a branch in use by a worktree there (checked out, rebased, bisected) is never moved, since
+      `git branch --force` refuses it; the checked-out branch moves only with its tree, by `merge --ff-only` or
+      `reset --keep`, never `update-ref`, and only while `git status` there shows nothing but what the last sync wrote
+      and still holds (the manifest); the changes not committed go all or none, unstaged, the last sync's taken back
+      out first, never over a file the VM's git ignores that is not the sync's; NEXT STEPS decides by the apply's
+      `reason`, never its words. A file goes by rsync into the mirror in just code's directory, never the checkout, and
+      is taken from there only as the plain file of the size and time the reader saw (`stamps`), never a copy an
+      earlier run left; an ignored one is put in place only where the VM has no file at its path or still the sync's
+      own (the manifest, written before any file and after), never at a path git tracks there or through a link; a
+      copy is removed only when the folder it came from says the file is gone (`gone`, of the paths the VM's manifest
+      names) and it is still the sync's, never at a path git tracks there. Nothing else the VM made is deleted, nor a
+      record. A tracked file committed as a vault and decrypted here is left.
+    - Tier 0 holds for every file at any depth, matched by git's own matcher, held to `tests/check_no_local_files.sh`, and
+      nothing overrides it; no link is followed and no repository inside is entered.
+    - A sync never fails a deploy: what it cannot carry is left and said - a failed rsync with its last words, a write
+      the VM refuses - never a traceback, and the window opens.
 - **`just destroy` saves what of a VM's Claude Code sessions exists only there before releasing it.** Read
   [§4.5](docs/architecture/lifecycle.md#45-playbooksdestroyyml--confirm-release-delete) first.
     - `tasks/session_save.yml` (`destroy_save_sessions`, on by default) keeps each session with a message that is
@@ -816,6 +855,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       the job outlives the call, the server and the session; it runs only from `main` with no tracked change, unless
       `just mcp --any-branch`, and with `ATTENDED=1` exactly when the session is an interactive one here
       (`CLAUDE_CODE_ENTRYPOINT=cli`, not over SSH) or `--attended` says so.
+    - A run's `STARTED_IN` is empty but for `deploy` and `code`, whose is the session's folder, `CLAUDE_PROJECT_DIR`, while
+      it is an absolute path to a folder (`started_in`): a project's settings `env` cannot set it, and the repository
+      sync's origin interlock holds the carry to that repository.
     - A `deploy` that would create a VM needs its names (`deploy_refusal`): the default VM is the terminal's, never
       implied through an agent; with more than one host, its `host` too, the current host being the terminal's. No
       tool changes the current host (`hosts` lists them), and `destroy`'s code holds the host it deletes from.

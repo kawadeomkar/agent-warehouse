@@ -20,16 +20,16 @@ dependencies = [
     "pyrage==1.4.0",
     # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py), at the version
     # the lock held through requests.
-    "certifi==2026.10.19",
+    "certifi==2026.11.20",
 ]
 
 [dependency-groups]
 # The linters, the tests and the git hooks: just lint, unit, molecule and init. uv installs this
 # group by default.
 dev = [
-    "ansible-lint==26.10.1",
-    "molecule==26.10.0",
-    "molecule-plugins[docker]==26.10.12",
+    "ansible-lint==26.11.1",
+    "molecule==26.11.1",
+    "molecule-plugins[docker]==26.11.0",
     # Required by the Docker driver for Molecule
     "docker==7.2.0",
     "yamllint==1.38.0",
@@ -38,13 +38,13 @@ dev = [
     # just test unit runs the unit tests on it, one worker per CPU, each module that shares a fixture whole
     # (tests/unit/conftest.py).
     "pytest-xdist==3.8.0",
-    "ruff==0.17.2",
+    "ruff==0.17.6",
     # just lint types: the one type checker, over the new engine's code ([tool.pyrefly] below). Pinned exactly, since it
     # releases often and a new release may find what the last did not.
     "pyrefly==1.4.1",
     # The uv CI runs: .github/actions/setup installs the version uv.lock pins, so Dependabot
     # bumps it with everything else.
-    "uv==0.13.5",
+    "uv==0.13.10",
 ]
 # The wiki in docs/: docsible renders each role's reference page - its variables, tasks and a
 # flowchart of each task file - with tools/templates/role.md.j2 (just docs), and Zensical builds the
