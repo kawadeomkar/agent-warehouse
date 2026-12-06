@@ -18,8 +18,8 @@ docs/architecture/engine.md §16.9; card D14, built on base-next).
 
 The invariant with its own test: every file of a whole fleet's home, made by aw init, is either carried by the export or
 named here as one computer's (ONE_COMPUTERS): a card that adds a file to the fleet's folder places it in export.py, or
-here with why. The card's tests cost about 9 worker-seconds, most of it scrypt's second for each passphrase sealed or
-opened, aw init's fleet and the two runs at a pseudo-terminal.
+here with why. The card's tests cost 6 to 14 worker-seconds by the lane's load, most of it scrypt's, a second or more
+for each passphrase sealed or opened, then aw init's fleet and the two runs at a pseudo-terminal.
 """
 
 from __future__ import annotations
