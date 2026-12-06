@@ -12,7 +12,8 @@ one home, and is read from that file alone:
 - each host's `fleet/hosts/<name>/settings.yml`: a row of home `host`, that host's own, which no other host reads;
 - this computer's `client.yml`: a row of home `client`, at its top level; one of scope `host` in its map `hosts`, by the
   host's name, and never at its top level, since each host's is its own; and one of scope `machine` (`vm_ssh_options`)
-  at its top level for every machine and in its map `machines` for one, which outranks it. Beside them, its
+  at its top level for every VM and in its map `machines` for one, which outranks it (a machine machines.yml lists
+  takes its own entry, `machines/<machine>`, alone). Beside them, its
   `fleet_home` (fleet/paths.py's) is kept as it is, and its `current_host` (the hosts', fleet/hosts.py) is written by
   `set_current` alone.
 

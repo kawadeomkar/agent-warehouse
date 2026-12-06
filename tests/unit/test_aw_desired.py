@@ -272,10 +272,14 @@ def test_configure_lays_a_listed_machine_s_profile_over_its_own_settings_never_t
     made = object.__new__(configure.Configuring)
     object.__setattr__(made, "target", pi)
     for values in (_settings(where), _settings(where, "common_timezone=Asia/Tokyo")):
-        object.__setattr__(made, "host", SimpleNamespace(home=where, environ=os.environ, values=values))
+        host = SimpleNamespace(home=where, environ=os.environ, values=values, name="pve", tokens={}, password=None)
+        object.__setattr__(made, "host", host)
         laid = made._variables(system.PARTS)
         assert laid["common_harden_ssh"] is False and made._variables(system.PARTS, wait=False)[CLOUD_WAIT] is False
     assert laid["common_timezone"] == "Asia/Tokyo"
+    # Review 328's low 4: the digest is made of the machine's own settings too, never the host's.
+    chosen = desired.choices("pi", host.values, password=None, key=None)
+    assert made._wanted() != desired.digest(host.values, chosen, desired.version(), made._profile())
 
 
 def _read_against(path: str, row: desired.Read) -> str:

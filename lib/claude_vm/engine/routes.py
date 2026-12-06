@@ -19,7 +19,8 @@ a machine: there is no fallback either way.
 identity, its one address, the account a run logs in as and its port (a listed machine's own, from machines.yml), this
 computer's `ssh_executable` and the key its `claude_ssh_identity_file` names (none where it names none: then ssh offers
 what the person's agent and files hold), the person's own
-`vm_ssh_options` for it (client.yml's for that machine, else for every machine, else the run's), and, where the route
+`vm_ssh_options` for it (the run's; else client.yml's for that machine; else, for a VM, client.yml's for every VM: a
+listed machine takes its own alone), and, where the route
 goes through the host and the machine brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than
 `none` among those options, or in what `ssh -G` resolves for its address from the person's own `~/.ssh/config` - the
 hop's `ProxyCommand` to its own address (connections.py's `target_for`), which marks each `Target` with the route it was
@@ -392,7 +393,7 @@ class Route:
 
     def _options(self, machine: fleet.Target) -> Mapping[str, str]:
         """The person's own options for machine's connections: the run's, given for every machine; else client.yml's
-        for that machine (a listed machine's by machines/<its name>), else for every machine."""
+        for that machine (a listed machine's by machines/<its name>, and no other); else, for a VM, for every VM."""
         if self.values[OPTIONS].layer == overrides.RUN:
             given = self.values[OPTIONS].value
         else:
