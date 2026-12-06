@@ -94,7 +94,6 @@ import shutil
 import signal
 import sys
 import threading
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping, Set
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -776,7 +775,7 @@ class _Ladder:
     def _record_stop(self) -> dict[str, Any] | None:
         """The stop in the job's record, so it reads `cancelling` through the grace; a stop already recorded (a
         cancel's) is kept. The record's stop, None where it could not be recorded."""
-        stop = {"by": BY_TERMINAL, "at": time.time()}
+        stop = jobs.a_stop(BY_TERMINAL)
         try:
             record = self.job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
         except Exception as error:

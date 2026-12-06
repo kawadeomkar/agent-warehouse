@@ -148,6 +148,11 @@ Listener = Callable[[Event], None]
 Record = dict[str, object]
 
 
+def a_stop(by: str) -> dict[str, object]:
+    """A stop for the record's `stop`: who asked it, and when by the computer's clock."""
+    return {"by": by, "at": time.time()}
+
+
 def _plain(value: object) -> object:
     """value as the record and an event hold it: every string made plain, a path a string, JSON's types alone. A
     Secret is refused wherever it is, so that it reaches neither the record nor a listener."""
