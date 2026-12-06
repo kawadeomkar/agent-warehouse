@@ -630,6 +630,7 @@ def test_code_reads_what_a_sync_would_carry_says_it_and_writes_nothing_here_or_o
     assert ran.nexts == [""]
     assert ("read-repo", None) in ran.steps and ("read-repo", "done") in ran.steps
     assert ran.steps.index(("alias", "done")) < ran.steps.index(("read-repo", None))
+    assert ran.steps.index(("read-repo", "done")) < ran.steps.index(("editor-here", None))
     assert [verb for verb, _ in asked if verb == repository.VERB] == [repository.VERB] * 4
     assert _tree(world.demo, world.checkout) == before
     assert not (world.ours / repository.SUBDIR).exists()
