@@ -209,6 +209,10 @@ def test_a_word_outside_its_pattern_is_refused_unsaid(verb: Verb) -> None:
     for word in (BAD, SAMPLES[verb.words.pattern] + "\n"):
         sentence = _refused([verb.name, word])
         _said_nothing_typed(sentence)
+        if verb.words.pattern == checks.JOB_ID:
+            # Experiment 63's W7: a job's ID is refused in its own words, its form and aw logs (check.py's NO_JOB).
+            assert sentence == checks.word_not_held(verb.name, verb.words) != said(verb.words.help), sentence
+            continue
         assert said(verb.words.help) in sentence, sentence
         assert sentence.endswith(f" {checks.form_of(verb.words)}"), sentence
         assert PATTERNS[verb.words.pattern].text not in sentence and "[pattern: " not in sentence, sentence
