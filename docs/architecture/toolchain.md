@@ -35,7 +35,8 @@ collection not at its pin: for collections that all are, ansible-galaxy says `No
 `--force` of its own, which `just install` does not take, so the recipe says they are current instead. Dependabot's uv
 ecosystem moves the pins and the lock. uv writes the path the environment was
 synced by into the first line of every command it installs, and a sync that installs nothing rewrites
-none, so before the sync `tools/stale_scripts.py` names each locked package with a command that starts a
+none, so before the sync `tools/stale_scripts.py` names each package the sync installs (the lock's, reached from
+the project and its default groups) with a command that starts a
 Python outside the environment's `bin` - by a `.venv` link into it, as `make venv` left them - and the
 sync reinstalls those, then checks that none is left. Every recipe runs the tools from that
 environment's `bin`, never from `PATH`, and refuses a Python that is not a virtualenv (`tools/env-run
@@ -45,8 +46,8 @@ same way, through `tools/env-run`. The git hook `just init` installs is `tools/g
 a clone shares: `tools/git-hook` names none, so each checkout commits through its own environment. `just init` says when it
 installs or replaces it, which the task counts of its summary do not. The playbooks' own pins are `[project]`'s dependencies, the
 linters' and tests' the `dev` group, and the wiki's the `docs` group; `just install` installs all three. The add-on's
-own, the group `control`, is none of `default-groups`, so `just install` leaves it out: it is installed only where a
-control VM is, one lock holding it beside the rest. The versions are the ones
+own, the group `control`, is none of `default-groups`, so `just install` leaves it out, and no code installs it yet;
+one lock holds it beside the rest. The versions are the ones
 `pyproject.toml` pins - this page names what each tool is for, so that a bump cannot leave it stale:
 
 | Tool | For |
@@ -65,7 +66,7 @@ control VM is, one lock holding it beside the rest. The versions are the ones
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
 | markdown-it-py | the pages rendered as GitHub does, for the test that compares the two |
-| fido2, segno, Starlette, uvicorn | the add-on's group `control` alone ([§16.11](engine/11-control.md)): approvals and the page's login, the QR code, and the page's service; Starlette and uvicorn at the versions the MCP SDK brings. No module outside `lib/claude_vm/control/` imports one, and every other subpackage of the new engine imports without them (`tests/unit/test_aw_guards.py`); Dependabot moves the four in a group of their own |
+| fido2, segno, Starlette, uvicorn | the add-on's group `control` ([§16.11](engine/11-control.md)): approvals and the page's login, the QR code, and the page's service. fido2 and segno come with that group alone; Starlette and uvicorn, pinned at the versions the MCP SDK brings, come with every install that has the `mcp` group too. No module outside `lib/claude_vm/control/` and the add-on's own tests imports one of the four or `control/` itself, and every other subpackage of the new engine imports without fido2 and segno (`tests/unit/test_aw_guards.py`). Dependabot moves the four in a group of their own. In the one lock the group's pins hold the base's: fido2 2.2.1 requires cryptography below 52, so the base's cryptography (ansible-core's) stays below 52 until fido2 moves, and an MCP SDK that raises its floor of Starlette or uvicorn past the pins waits for the `control` group's pull request to move first |
 | uv | installing into your environment (`just install`) and the lock (`just install --lock`); one of the two tools on `PATH` by design, and pinned in the `dev` group for CI |
 
 **just**, the other tool on `PATH`, runs every command (`justfile`; [Commands](../reference/commands.md)).

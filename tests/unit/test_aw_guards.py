@@ -12,10 +12,10 @@ tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stan
 when one was reached; a test's env= never lifts one. A secret the engine holds is a `Secret`, never said, and only the
 modules REVEALS names read its value. No module of the engine imports a package the cutover removes, or pydantic but
 control/, and the packages a verb needs are the product's own dependencies but those two. No module outside control/
-imports a package of the add-on's dependency group `control`, which no install of the base brings, and every other new
-subpackage imports without them. And every pytest a test of the suite starts, the engine's or today's, starts
-through harness.pytest_command, with a new temporary folder of its own (--basetemp) and no cache, so that no other
-pytest's clean-up changes what it says and none deletes another's.
+and the add-on's own tests imports control or a package of the add-on's dependency group `control`, and every other new
+subpackage imports without fido2 and segno, which only that group brings. And every pytest a test of the suite
+starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its own
+(--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
 An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its class or
 maker is named or imported by name.
 """
@@ -52,7 +52,7 @@ from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of
 from harness import PASSED_ON, REPO, repo_files, repo_texts
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
-from test_aw_layout import NEW, _is_python
+from test_aw_layout import NEW, _is_python, _package
 from test_aw_transport import _imports
 
 from claude_vm.fleet import paths, vault_verb, vaultkey
@@ -1781,10 +1781,17 @@ def _engine_python() -> list[Path]:
     return kept
 
 
-def _leaving(source: str) -> set[str]:
-    """The packages of LEAVING source imports, at the top or in a function, by import or import_module."""
-    names = _imports(ast.parse(source))
-    return {package for package in LEAVING if any(name.split(".")[0] == package for name in names)}
+def _imported(source: str, packages: Iterable[str], package: str | None = None) -> set[str]:
+    """Those of packages, each a dotted name, that source imports at the top or in a function, by import or
+    import_module; a relative import resolved from package, the file's own, where it is given."""
+    tree = ast.parse(source)
+    names = _imports(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level and package:
+            parts = package.split(".")
+            base = ".".join([*parts[: len(parts) - node.level + 1], *([node.module] if node.module else [])])
+            names |= {base, *(f"{base}.{alias.name}" for alias in node.names)}
+    return {wanted for wanted in packages if any(name == wanted or name.startswith(f"{wanted}.") for name in names)}
 
 
 def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
@@ -1793,7 +1800,7 @@ def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_py
     found = [
         (str(path.relative_to(REPO)), package)
         for path in files
-        for package in sorted(_leaving(path.read_text()))
+        for package in sorted(_imported(path.read_text(), LEAVING, _package(path)))
         if not str(path.relative_to(REPO)).startswith(LEAVING[package])
     ]
     assert found == []
@@ -1811,10 +1818,17 @@ def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_py
         ("import requests_toolbelt\nfrom pydantic_core import core_schema", set()),
         ("from .requests import send", set()),
         ("name = 'requests'", set()),
+        ("importlib.import_module(name='pydantic')", {"pydantic"}),
+        ("from importlib import import_module as load\nload('fido2')", {"fido2"}),
+        ("from claude_vm import control", {"claude_vm.control"}),
+        ("from ..control import names", {"claude_vm.control"}),
+        ("from .. import control", {"claude_vm.control"}),
+        ("from . import control", set()),
+        ("import claude_vm.controls", set()),
     ],
 )
-def test_the_scan_for_a_package_that_leaves_sees_each_way(source, found) -> None:
-    assert _leaving(source) == found
+def test_the_scan_for_an_imported_package_sees_each_way(source, found) -> None:
+    assert _imported(source, (*LEAVING, "fido2", "claude_vm.control"), "claude_vm.cli") == found
 
 
 def test_the_engine_needs_each_package_the_product_depends_on_but_the_two_the_cutover_removes() -> None:
@@ -1829,7 +1843,10 @@ def test_the_engine_needs_each_package_the_product_depends_on_but_the_two_the_cu
 # ---------------------------------------------------------------- the add-on's group ----
 
 CONTROL = "lib/claude_vm/control/"
-# The add-on's packages of today: the group grows with the add-on.
+# The add-on's own tests, which may import its packages: L1 to L9 name theirs tests/unit/test_control_*.py.
+CONTROL_TESTS = re.compile(r"tests/unit/test_control_\w+\.py")
+# The add-on's packages of today: the group grows with the add-on, and a package whose import name is not its
+# distribution's goes into TOP_LEVEL.
 ADD_ON = {"fido2", "segno", "starlette", "uvicorn"}
 WITHOUT = """
 import importlib, json, sys
@@ -1851,40 +1868,25 @@ def _pyproject() -> dict:
 
 
 def _module(distribution: str) -> str:
-    return distribution.lower().replace("-", "_").replace(".", "_")
+    """A distribution's top-level module: TOP_LEVEL's, or its normalised name."""
+    name = re.sub(r"[-_.]+", "-", distribution.lower())
+    return TOP_LEVEL.get(name, name.replace("-", "_"))
 
 
-@functools.cache
-def _control_packages() -> frozenset[str]:
+def _control_packages() -> set[str]:
     """The top-level module of each package pyproject.toml's group `control` pins."""
     pinned = _pyproject()["dependency-groups"]["control"]
-    return frozenset(_module(re.match(r"[A-Za-z0-9_.-]+", pin).group(0)) for pin in pinned)
+    return {_module(re.match(r"[A-Za-z0-9_.-]+", pin).group(0)) for pin in pinned}
 
 
-def _control_imports(source: str) -> set[str]:
-    """The packages of the group `control` source imports, at the top or in a function, by import or import_module."""
-    names = _imports(ast.parse(source))
-    return {package for package in _control_packages() if any(name.split(".")[0] == package for name in names)}
-
-
-def _locked(lock: dict, roots: Iterable[dict]) -> set[str]:
-    """Every package uv.lock installs for these entries of a dependency list, through each one's own and its extras."""
-    packages = {package["name"]: package for package in lock["package"]}
-    names: set[str] = set()
-    done: set[tuple[str, tuple[str, ...]]] = set()
-    todo = list(roots)
-    while todo:
-        entry = todo.pop()
-        key = (entry["name"], tuple(entry.get("extra", ())))
-        if key in done:
-            continue
-        done.add(key)
-        names.add(entry["name"])
-        package = packages[entry["name"]]
-        todo += package.get("dependencies", [])
-        for extra in entry.get("extra", ()):
-            todo += package.get("optional-dependencies", {}).get(extra, [])
-    return names
+def test_a_package_of_the_group_is_scanned_and_blocked_by_its_import_name(monkeypatch) -> None:
+    """A distribution imported by another name (PyJWT as jwt) is looked for by that name, once TOP_LEVEL says it."""
+    monkeypatch.setitem(TOP_LEVEL, "pyjwt", "jwt")
+    monkeypatch.setattr(
+        sys.modules[__name__], "_pyproject", lambda: {"dependency-groups": {"control": ["PyJWT==2.10.1", "segno"]}}
+    )
+    assert _control_packages() == {"jwt", "segno"}
+    assert [_module(name) for name in ("pyjwt", "ruamel.yaml", "ansible-core")] == ["jwt", "ruamel_yaml", "ansible"]
 
 
 def _new_modules_but_control() -> list[str]:
@@ -1897,49 +1899,39 @@ def _new_modules_but_control() -> list[str]:
     return sorted(modules)
 
 
-def test_no_module_outside_control_imports_a_package_of_the_add_on_s_group() -> None:
-    """The group `control` is installed only where a control VM is, so a module outside lib/claude_vm/control/ that
-    imported one of its packages would fail wherever the base runs alone: every Python file of the checkout but
-    control/'s and the tests' is read, today's product's too."""
+def test_no_module_outside_control_imports_it_or_a_package_of_the_add_on_s_group() -> None:
+    """fido2 and segno come only with the group `control`, which no install of the base brings (Starlette and
+    uvicorn come with mcp too, so this scan alone holds them). A module that imported one, or control itself, a road
+    to them when a function runs that the child's imports never take, would need what the base lacks: every Python
+    file of the checkout is read but control/'s and the add-on's own tests (CONTROL_TESTS), a relative import too."""
     assert ADD_ON <= _control_packages()
-    files = [
-        (str(path.relative_to(REPO)), text)
-        for path, text in repo_texts(untracked=True)
-        if _is_python(path, text) and not str(path.relative_to(REPO)).startswith(("tests/", CONTROL))
+    scanned = {*_control_packages(), "claude_vm.control"}
+    files = []
+    for path, text in repo_texts(untracked=True):
+        relative = str(path.relative_to(REPO))
+        if _is_python(path, text) and not relative.startswith(CONTROL) and not CONTROL_TESTS.fullmatch(relative):
+            files.append((path, relative, text))
+    read = {relative for _, relative, _ in files}
+    assert {"tools/aw", "lib/claude_vm/cli/main.py", "lib/claude_vm/route.py", "tests/unit/harness.py"} <= read
+    found = [
+        (relative, package)
+        for path, relative, text in files
+        for package in sorted(_imported(text, scanned, _package(path)))
     ]
-    assert {"tools/aw", "tools/aw-mcp", "lib/claude_vm/cli/main.py", "lib/claude_vm/route.py"} <= dict(files).keys()
-    found = [(path, package) for path, text in files for package in sorted(_control_imports(text))]
     assert found == []
 
 
-@pytest.mark.parametrize(
-    ("source", "found"),
-    [
-        ("import fido2", {"fido2"}),
-        ("from fido2.server import Fido2Server", {"fido2"}),
-        ("import segno as qr", {"segno"}),
-        ("def serve():\n    import uvicorn", {"uvicorn"}),
-        ("importlib.import_module('starlette.applications')", {"starlette"}),
-        ("from sse_starlette import EventSourceResponse", set()),
-        ("from .uvicorn import serve", set()),
-        ("name = 'segno'", set()),
-    ],
-)
-def test_the_scan_for_a_package_of_the_add_on_s_group_sees_each_way(source, found) -> None:
-    assert _control_imports(source) == found
-
-
 def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the_add_on_s_group() -> None:
-    """What only the group `control` brings, by uv.lock (fido2 and segno: Starlette and uvicorn come with the MCP SDK
-    too), is made unimportable in a child, which then imports every module of every new subpackage but control/: an
-    import of one at a module's top, or through a package that needs it, fails there even where it is installed."""
-    lock = tomllib.loads((REPO / "uv.lock").read_text())
-    root = next(package for package in lock["package"] if package["name"] == "agent-warehouse")
-    groups = root["dev-dependencies"]
-    default = [*root["dependencies"]]
-    for group in _pyproject()["tool"]["uv"]["default-groups"]:
-        default += groups[group]
-    only = sorted(_module(name) for name in _locked(lock, groups["control"]) - _locked(lock, default))
+    """What only the group `control` brings, by uv.lock (fido2 and segno: Starlette and uvicorn come with mcp too, and
+    the scan holds them), is made unimportable in a child, which then imports every module of every new subpackage but
+    control/: an import of one at a module's top, or through a package that needs it, fails there even where the group
+    is installed. What a sync installs is tools/stale_scripts.py's reading of the lock."""
+    stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
+    entries = tomllib.loads((REPO / "uv.lock").read_text())["package"]
+    root = next(package for package in entries if package["name"] == "agent-warehouse")
+    packages = {package["name"]: package for package in entries}
+    brought = stale_scripts.reached(packages, root["dev-dependencies"]["control"])
+    only = sorted(_module(name) for name in brought - stale_scripts.locked(REPO / "uv.lock"))
     assert {"fido2", "segno"} <= set(only), only
     modules = _new_modules_but_control()
     assert {"claude_vm.cli.main", "claude_vm.engine", "claude_vm.guest.helper.main"} <= set(modules)
@@ -1950,11 +1942,13 @@ def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the
 
 
 def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_own() -> None:
-    """just install syncs the default groups, so a group among them would be installed where no control VM is; and
-    Dependabot puts a package in the first group whose patterns match it, so control's stands before tooling's."""
+    """just install syncs the default groups ("all" makes every group one), so a group among them would be installed
+    where no control VM is; and Dependabot puts a package in the first group whose patterns match it, so control's
+    stands before tooling's."""
     project = _pyproject()
     names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0).lower() for pin in project["dependency-groups"]["control"]}
-    assert "control" not in project["tool"]["uv"]["default-groups"]
+    default = project["tool"]["uv"]["default-groups"]
+    assert isinstance(default, list) and "control" not in default, default
     updates = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text())["updates"]
     groups = next(update for update in updates if update["package-ecosystem"] == "uv")["groups"]
     assert set(groups["control"]["patterns"]) == names

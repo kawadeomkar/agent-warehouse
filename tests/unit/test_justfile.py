@@ -1902,6 +1902,58 @@ def test_stale_scripts_looks_at_what_uv_lock_pins_by_uv_s_spelling() -> None:
     ]
 
 
+LOCK_GROUPS = """
+[[package]]
+name = "project"
+version = "0"
+source = {{ virtual = "." }}
+{default}
+dependencies = [{{ name = "a" }}]
+
+[package.dev-dependencies]
+dev = [{{ name = "b", extra = ["x"] }}]
+other = [{{ name = "c" }}]
+
+[[package]]
+name = "a"
+dependencies = [{{ name = "d" }}]
+
+[[package]]
+name = "b"
+
+[package.optional-dependencies]
+x = [{{ name = "e" }}]
+
+[[package]]
+name = "c"
+
+[[package]]
+name = "d"
+
+[[package]]
+name = "e"
+"""
+
+
+def test_stale_scripts_looks_only_at_what_the_sync_installs(tmp_path: Path) -> None:
+    # A package of a group no sync installs (the add-on's control: segno, with a command) is never reinstalled, so
+    # naming its stale command would fail just install's --check on every run.
+    module = _stale_scripts()
+    names = module.locked(REPO / "uv.lock")
+    assert {"fido2", "segno"}.isdisjoint(names)
+    assert {"ansible-core", "pytest", "zensical", "mcp", "starlette", "uvicorn", "cryptography"} <= names
+    lock = tmp_path / "uv.lock"
+    expected = {
+        'default-groups = ["dev"]': {"a", "b", "d", "e"},
+        "": {"a", "b", "d", "e"},
+        'default-groups = ["other"]': {"a", "c", "d"},
+        'default-groups = "all"': {"a", "b", "c", "d", "e"},
+    }
+    for default, reached in expected.items():
+        lock.write_text(LOCK_GROUPS.format(default=default))
+        assert module.locked(lock) == reached, default
+
+
 def _environment_naming_its_link(tmp_path: Path) -> tuple[Path, Path, Path]:
     """A real virtualenv whose pytest - a package uv.lock pins - starts its Python by a link to the environment, as
     make venv left them; returns its python, that command, and the link."""

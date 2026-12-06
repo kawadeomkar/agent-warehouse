@@ -1702,20 +1702,21 @@ def _rel(path: Path) -> str:
 
 
 def _imports(tree: ast.AST) -> set[str]:
-    """Every module an import names, at the top or in a function: for from a import b, a and a.b both."""
+    """Every module an import names, at the top or in a function: for from a import b, a and a.b both; and a module
+    named whole to import_module or __import__, first or by name=, import_module under any name it is imported as."""
+    loaders = {"import_module", "__import__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "importlib" and not node.level:
+            loaders |= {alias.asname for alias in node.names if alias.name == "import_module" and alias.asname}
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             names |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
-        elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in (
-            "import_module",
-            "__import__",
-        ):
-            names |= {
-                arg.value for arg in node.args[:1] if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
-            }
+        elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in loaders:
+            given = [*node.args[:1], *(keyword.value for keyword in node.keywords if keyword.arg == "name")]
+            names |= {arg.value for arg in given if isinstance(arg, ast.Constant) and isinstance(arg.value, str)}
     return names
 
 
