@@ -62,8 +62,9 @@ makes its target from the file alone, its identity `agent-warehouse-machine-<its
 own account, address and port, and no member, so that ownership is never judged of it. `requested` asks no Proxmox for
 a request whose every name is listed; refuses a listed machine that carries a VM's name, as its alias records it, or as
 the pool lists it where the pool is read for the request's other names; and refuses every changing run of one until it
-is adopted. A run with no names reads no listed machine. `listed_refusal` is what deploy and destroy ask before anything
-else: an option only a VM takes, by name, and a deletion of a listed machine.
+is adopted. A run with no names reads no listed machine. `listed_refusal` is what deploy, destroy, code and login ask
+before anything else, and `chosen_refusal` what deploy and destroy ask of the default VM's name before their lock: an
+option only a VM takes, by name, a deletion of a listed machine, and any other run of one.
 
 `count_made_by_agent(host)` counts the members the fleet owns whose record says an agent's run made them (card I's cap).
 
@@ -120,6 +121,7 @@ __all__ = [
     "aged",
     "building",
     "built",
+    "chosen_refusal",
     "connect",
     "count_made_by_agent",
     "elsewhere",
@@ -1000,6 +1002,16 @@ def listed(home: paths.Home, names: Sequence[str] = (), *, vms: Sequence[str] = 
     return tuple(_listed_target(each) for each in found if not names or each.name.lower() in asked)
 
 
+def chosen_refusal(verb: str, values: Mapping[str, object], home: paths.Home, chosen: Sequence[str]) -> str | None:
+    """listed_refusal of the names a run chose where they are not the names typed (the default VM's, vm_default_name),
+    asked before the run's lock, its job and its host's store (review 328). Refused as listed() is."""
+    asked = values.get("names") or ()
+    typed = tuple(str(name) for name in asked) if isinstance(asked, (list, tuple)) else ()
+    if not chosen or tuple(chosen) == typed:
+        return None
+    return listed_refusal(verb, {**values, "names": list(chosen)}, listed(home, chosen))
+
+
 def _them_listed(names: Sequence[str]) -> str:
     return f"{', '.join(names)} {'is a machine' if len(names) == 1 else 'are machines'} machines.yml lists"
 
@@ -1023,7 +1035,7 @@ def listed_refusal(
     assert isinstance(asked, (list, tuple))
     given = [str(name) for name in asked]
     named = {target.name.lower(): target.name for target in every}
-    mine = [named[name.lower()] for name in given if name.lower() in named]
+    mine = list(dict.fromkeys(named[name.lower()] for name in given if name.lower() in named))
     if verb == "release":
         vms = [name for name in given if name.lower() not in named]
         if not vms:

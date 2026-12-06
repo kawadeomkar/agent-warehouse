@@ -369,6 +369,12 @@ def destroy(run: Any, **values: object) -> int:
 
     host_name = reached.host.name
     chosen = names or (str(settings["vm_default_name"].value),)
+    try:
+        machine = fleet.chosen_refusal("destroy", values, home, chosen)
+    except fleet.Refused as error:
+        return _refused(_error(error))
+    if machine is not None:
+        return _refused(machine)
     host_flag = None if values.get("host") else host_name if many else ""
     if confirmed:
         differs = confirm.names(confirmed, names) if names else "no VM is given beside it"

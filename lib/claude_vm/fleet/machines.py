@@ -111,8 +111,13 @@ def _apart(home: paths.Home, path: Path) -> tuple[set[str], set[str]]:
 def _name_refusal(name: str, vms: set[str], named: set[str], reached_by: set[str]) -> str:
     if "," in name or len(name) > NAME_MOST or not patterns.full("vm_name", name):
         return (
-            f"a machine's name is letters, digits, underscores and hyphens, starting with a letter or a digit, at most"
+            f"a machine's name is letters, digits and hyphens, starting with a letter or a digit, at most"
             f" {NAME_MOST} characters"
+        )
+    if "_" in name:
+        return (
+            "a machine's name has no underscore, as a VM's has none: the command line reads each _ in a name as -, so"
+            " this one could never be named there; write it with a hyphen"
         )
     if checks.ADDRESS_LIKE_RE.fullmatch(name):
         return "a machine's name is its SSH alias, and ssh reads this one as an address: give the machine a name"

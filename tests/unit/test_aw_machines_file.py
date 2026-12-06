@@ -95,6 +95,8 @@ FAULTS = [
     ('"yes":\n  address: 192.0.2.40\n  user: me\nyes:\n  address: 192.0.2.41\n  user: me\n', 4, "YAML reads"),
     ('"null":\n  address: 192.0.2.40\n  user: me\nnull:\n  address: 192.0.2.41\n  user: me\n' + ENTRY, 4, "YAML"),
     (f"{'b' * 61}odd:\n  address: 192.0.2.40\n  user: me\n", 1, "at most 63 characters"),
+    # Review 328's high 2 (the coordinator's ruling, J1's rule made in J3): the command line reads _ as -.
+    (ENTRY + "my_odd:\n  address: 192.0.2.41\n  user: me\n", 4, "a machine's name has no underscore"),
     ("pi:\n  address: 0.0.0.0\n  user: me\n", 2, "address takes an address a machine is reached at"),
     ("pi:\n  address: 255.255.255.255\n  user: me\n", 2, "address takes an address a machine is reached at"),
     ("pi:\n  address: 224.0.0.1\n  user: me\n", 2, "address takes an address a machine is reached at"),

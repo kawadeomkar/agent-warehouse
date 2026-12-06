@@ -392,6 +392,12 @@ def deploy(run: Any, **values: object) -> int:
         chosen = names
     else:
         chosen = names or (str(settings["vm_default_name"].value),)
+    try:
+        machine = fleet.chosen_refusal("deploy", values, home, chosen)
+    except fleet.Refused as error:
+        return _refused(f"error: {error.sentence}")
+    if machine is not None:
+        return _refused(machine)
     away = getattr(run, "detached_run", False) is True
     starter = detached.starter() if away else {"kind": "terminal"}
     plan = create.Plan(

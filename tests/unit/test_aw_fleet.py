@@ -1054,22 +1054,44 @@ def test_a_listed_machine_that_carries_a_vm_s_name_is_refused(fake) -> None:
         _requested("alpha", "nas", change=False)
 
 
+def _left(where: paths.Home) -> list[Path]:
+    """The run's jobs and locks under the fleet's state: none made by a run refused before its lock."""
+    folders = [folder for folder in (paths.jobs_dir(where), paths.locks_dir(where)) if folder.exists()]
+    return sorted(path for folder in folders for path in folder.iterdir())
+
+
 def test_a_verb_that_reaches_vms_alone_refuses_a_listed_machine_before_its_lock_and_its_host(fake, home) -> None:
-    # Review 326's high 2 and low 8: code and login refuse a listed name in one sentence, no job made, nothing sent;
-    # a bare deploy in a fleet with no Proxmox host names the machines listed.
+    # Review 326's high 2 and low 8, review 328's low 5: code and login refuse a listed name in one sentence before
+    # the fleet's hosts are read (none here), nothing made; a bare deploy in a fleet with no Proxmox host names the
+    # machines listed.
     _listing(LISTED)
-    before, jobs = fake.sent(), paths.jobs_dir(paths.home(REPO))
-    made = sorted(jobs.iterdir()) if jobs.exists() else []
-    code, login = run_aw("code", "pi", home=home), run_aw("login", "pi", home=home)
-    assert fake.sent() == before and (sorted(jobs.iterdir()) if jobs.exists() else []) == made
+    where = paths.home(REPO)
+    hosts_dir = paths.fleet_dir(where) / "hosts"
+    hosts_dir.rename(hosts_dir.with_name("hosts-aside"))
+    before = _left(where)
+    code, login, bare = (run_aw(*words, home=home) for words in (("code", "pi"), ("login", "pi", "PI"), ("deploy",)))
+    assert _left(where) == before
     for ran, verb in ((code, "code"), (login, "login")):
         assert ran.returncode == 1 and "Traceback" not in ran.stderr, ran
         assert f"\nerror: pi is a machine machines.yml lists, and {verb} reaches the fleet's VMs alone" in ran.stderr
-    hosts_dir = paths.fleet_dir(paths.home(REPO)) / "hosts"
-    hosts_dir.rename(hosts_dir.with_name("hosts-aside"))
-    bare = run_aw("deploy", home=home)
     assert bare.returncode == 1 and "error: this fleet has no Proxmox host, so a deploy" in bare.stderr, bare
     assert "(nas, pi are listed)" in bare.stderr, bare
+
+
+def test_a_default_name_or_a_name_with_an_underscore_never_reaches_a_listed_machine_s_lock(fake, home) -> None:
+    # Review 328's highs: a default VM's name that machines.yml lists is refused by deploy and destroy before their
+    # lock, their job and the host's store; and machines.yml refuses a name with _, which the command line reads as -.
+    _listing(LISTED)
+    where = paths.home(REPO)
+    before, sent = _left(where), fake.sent()
+    deployed = run_aw("deploy", "--set", "vm_default_name=pi", home=home)
+    deleted = run_aw("destroy", "--set", "vm_default_name=pi", home=home)
+    _listing(LISTED + "my_box:\n  address: 192.0.2.52\n  user: pi\n")
+    underscore = run_aw("code", "my_box", home=home)
+    assert _left(where) == before and fake.sent() == sent
+    assert "\nerror: pi is a machine machines.yml lists, not adopted," in deployed.stderr, deployed
+    assert "\nerror: pi is a machine machines.yml lists, which the product never owns" in deleted.stderr, deleted
+    assert underscore.returncode == 1 and "a machine's name has no underscore" in underscore.stderr, underscore
 
 
 def test_a_hypervisor_s_option_and_a_deletion_of_a_listed_machine_are_refused_and_nothing_is_sent(fake, home) -> None:

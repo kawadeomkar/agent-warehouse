@@ -548,7 +548,7 @@ port, and no `Member`, so that `refusal` says it is never the fleet's and `owned
 is listed, refuses a listed machine that carries a VM's name (as its alias records it, or as the pool lists it where the
 pool is read for the request's other names), refuses every changing run of one until it is adopted (card J7), and reads
 none in a run with no names. Before anything else of its run, its lock and its host, deploy, destroy, code and login
-ask `listed_refusal`, which refuses by name what only a VM takes: `--cores`, `--memory`, `--disk` and `--start`,
+ask `listed_refusal` (deploy and destroy again of the default VM's name, `vm_default_name`, by `chosen_refusal`), which refuses by name what only a VM takes: `--cores`, `--memory`, `--disk` and `--start`,
 `--repos` (with the `repos:` line `machines.yml` takes), `--host` beside a listed machine, a destroy of one, any other
 run of one until it is adopted, and a deploy that names nothing in a fleet with no Proxmox host, naming the machines
 listed; so no run of J3's reaches a listed machine. `tests/unit/test_aw_machine_targets.py` holds it, with a Proxmox that
@@ -635,8 +635,8 @@ is no fallback either way.
 
 `Route.targets(machines)` is the one function that makes a machine's SSH arguments: a `runner.Target` of its identity,
 its one address, the account a run logs in as and its port (a listed machine's own), `ssh_executable`, and the person's
-`vm_ssh_options` for it (the run's, else `client.yml`'s for that machine, a listed one's by `machines/<its name>`, else
-for every machine); where the route goes through the host and the machine
+`vm_ssh_options` for it (the run's; else `client.yml`'s for that machine, a listed one's by `machines/<its name>` and
+no other; else, for a VM, `client.yml`'s for every VM); where the route goes through the host and the machine
 brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than `none` among those options, or in what
 `ssh -G` resolves for its address from the person's own `~/.ssh/config` - the hop's `ProxyCommand` to its own address,
 after the product's options, which `ssh` keeps since they come first (`target_for`), which marks each `Target` with the

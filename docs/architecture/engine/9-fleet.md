@@ -320,7 +320,9 @@ vms=...)` reads it with the overrides' one reader of literals (`overrides.litera
 given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
 where the file is not there. A machine's name is its SSH alias, which every connection of this computer's meets first,
 so it is held tighter than a VM's: one VM's name (`schema/patterns.py`'s `vm_name`, with no comma) of at most 63
-characters, a DNS label's limit, since the pattern has none; no dot, since the file is no run's own choice of names and
+characters, a DNS label's limit, since the pattern has none; no underscore, as a VM's name has none, since the command
+line reads each `_` in a name as `-` (`cli/habits.py`), so that one could never be named there (card J3, review 328);
+no dot, since the file is no run's own choice of names and
 a name with one could be a real host's (`github.com`), whose host name belongs in `address`; never a spelling ssh reads
 as an address (`checks.ADDRESS_LIKE_RE`, which `checks.ssh_alias_refusal` holds an alias to); never `localhost` or a
 host's name or address, the one list the opener holds a VM's name to too (`hosts.Layout.named_hosts`), nor the name of a
