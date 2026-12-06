@@ -69,6 +69,8 @@ SETTINGS = {
     "vpn": "tailscale",
 }
 WAITS = "opens a page in your browser, and the run waits for you there."
+# A repository sync's source as cli/started.py hands it: the folder and its word.
+SOURCE = ("/src/app", "elsewhere")
 
 
 # ---------------------------------------------------------------- in this process: the links ----
@@ -777,10 +779,10 @@ def test_a_deploy_given_a_project_says_it_and_hands_its_window_the_project_and_t
 
     monkeypatch.setattr(code, "window", window)
     asked = deploy.Asked(
-        None, ("delta",), create.Plan(), configure.Plan(), terminal=True, project="demo", source="/src/app"
+        None, ("delta",), create.Plan(), configure.Plan(), terminal=True, project="demo", source=SOURCE
     )
     assert asyncio.run(deploy.walk(Run(), _host(), asked)) == EXITS["done"]
-    assert [(each.name, each.project, each.source) for each in windows] == [("delta", "demo", "/src/app")]
+    assert [(each.name, each.project, each.source) for each in windows] == [("delta", "demo", SOURCE)]
 
 
 def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_where_it_is_on(
@@ -803,7 +805,7 @@ def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_w
     on = {"deploy_code": SimpleNamespace(value=False)}
     monkeypatch.setattr(deploy.overrides, "resolve", lambda *given, **more: on)
     monkeypatch.setattr(deploy, "Asked", Kept)
-    run = SimpleNamespace(set=(), source="/src/app")
+    run = SimpleNamespace(set=(), source=SOURCE)
     assert deploy.deploy(run, names=["alpha"], project="demo") == EXITS["refused"]
     many["lab"] = True
     assert deploy.deploy(run, names=["alpha"], project="demo") == EXITS["refused"]
@@ -815,7 +817,7 @@ def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_w
     on["deploy_code"] = SimpleNamespace(value=True)
     with pytest.raises(LookupError, match="kept"):
         deploy.deploy(run, names=["alpha"], project="demo")
-    assert [(each.chosen, each.project, each.source) for each in kept] == [(("alpha",), "demo", "/src/app")]
+    assert [(each.chosen, each.project, each.source) for each in kept] == [(("alpha",), "demo", SOURCE)]
 
 
 # ---------------------------------------------------------------- through tools/aw, against the fake ----

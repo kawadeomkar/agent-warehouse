@@ -67,7 +67,7 @@ class Asked:
     """What a deploy asks, read before its run: the stage (None: the chain), the VMs chosen, provision's and
     configure's plans, whether a person is at the terminal or the agents' server says one is at the screen, --take-over,
     the settings --set gave by name, --check, --project's folder for the window, and the folder a repository sync
-    carries from (cli/started.py's source)."""
+    carries from and its word (cli/started.py's source)."""
 
     stage: str | None
     chosen: tuple[str, ...]
@@ -79,7 +79,7 @@ class Asked:
     given: tuple[str, ...] = ()
     check: bool = False
     project: str = ""
-    source: str | None = None
+    source: tuple[str, str] | None = None
 
 
 def _refused(sentence: str) -> int:

@@ -63,6 +63,7 @@ from test_aw_children import _dotted, _names
 from test_aw_layout import NEW
 from test_aw_transport import _imports
 
+from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths, vault_verb, vaultkey
 from claude_vm.secret import MARK, Secret
 
@@ -1505,6 +1506,19 @@ def test_a_run_starts_in_a_temporary_folder_or_this_checkout_alone(home) -> None
             run("--version", home=home, cwd=Path("/"))
     with pytest.raises(pytest.fail.Exception, match="a run of aw starts in a temporary folder"):
         aw_at_a_terminal("--version", home=home, cwd=Path("/"), timeout=60)
+
+
+def test_no_run_carries_the_developer_s_repository(home, monkeypatch) -> None:
+    # This checkout is a repository sync's source for a run started in it with --project or --session (cli/started.py):
+    # neither a run of the kit's nor one in the test's own process may start there.
+    for words in (("code", "alpha", "--project", "demo"), ("code", "alpha", "--session=x")):
+        with pytest.raises(pytest.fail.Exception, match="given neither --project nor --session, this checkout"):
+            run_aw(*words, home=home, cwd=REPO)
+    assert run_aw("--version", home=home, cwd=REPO).returncode == 0
+    monkeypatch.setattr(dispatch, "dispatch", lambda *given: 0)
+    monkeypatch.chdir(REPO)
+    with pytest.raises(pytest.fail.Exception, match="carries this checkout as a sync's source"):
+        main.main([str(REPO / "tools" / "aw"), "code", "alpha", "--project", "demo"])
 
 
 def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch) -> None:
