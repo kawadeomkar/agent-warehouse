@@ -15,7 +15,10 @@ a module with any other `request.getfixturevalue` stays one group, since no stat
 module's `EACH_WORKER` names the fixtures cheap enough to make again on each worker that needs one - a fake server
 no test reads back from, inventories nothing writes - which join nothing. And `tryfirst`, since xdist's own hook turns the marks into groups
 and, run first, would see none and rebuild the fixtures test by test. Grouped by module until 2026-11, a shard's
-last minutes were one worker's: `test_claude_login.py` alone held one for 500 s. Plain `pytest` runs one test at a
+last minutes were one worker's: `test_claude_login.py` alone held one for 500 s. pytest 9.2's `nodeid` no longer
+reads the `_nodeid` that xdist 3.8.0 writes a test's `@<group>` onto, which made loadgroup plain load again, so pytest
+is held at 9.1.1 by an `ignore` in `.github/dependabot.yml`, and `test_shards.py`'s
+`test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if a pytest or xdist stops grouping. Plain `pytest` runs one test at a
 time, for one test or one file. `just test unit --shard <i>/<n>` runs one of n shards, each group whole in one,
 balanced by `tests/unit/durations.json` (`tools/unit_durations.py`, from each shard's report as CI runs them); CI
 runs six, `CI result` fails unless all six passed, and `test_shards.py` holds that the shards together collect
@@ -819,7 +822,8 @@ pytest over `tests/unit/`, file by file:
 the real roles, each literal read as Ansible reads it), and the digest to what it hashes; `test_golden_proxmox.py` the
 record, the base's identity and the choice of template; `test_golden_play.py` runs `playbooks/golden.yml` and
 `golden_build.yml` against the fake Proxmox, with `claude_vm_golden_image: false` standing in for what reaches the VM,
-which is the `image` scenario's. A guard holds `proxmox_template_golden` off everywhere else.
+which is the `image` scenario's; the check of which machine that is runs there against a stand-in machine, the roles'
+image entry points emptied. A guard holds `proxmox_template_golden` off everywhere else.
 
 ## 11.2 Role scenarios — `just test role`
 

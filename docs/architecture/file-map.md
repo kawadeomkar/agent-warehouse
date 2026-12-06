@@ -128,6 +128,8 @@ playbooks/
                                   Claude task's terminal, never a second claude on one conversation)
   tasks/cluster_vms.yml           one /cluster/resources listing, shared by the playbooks above
   tasks/vm_addresses.yml          each VM's config and agent reply, two requests to its own node
+  tasks/golden_identity.yml       holds the machine at a golden template's build VM's address to being that VM, by its
+                                  SMBIOS UUID, before anything changes it and before the scrub (§4.14)
   tasks/golden_generalize.yml     the scrub a golden template's build VM gets: its first boot checked, every identity
                                   deleted, nothing signed in left, cloud-init made to run afresh (§4.14)
   tasks/vm_stop.yml               stops again a VM destroy started for its release and then is not deleting

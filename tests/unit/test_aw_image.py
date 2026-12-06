@@ -160,10 +160,20 @@ def test_the_generalise_play_is_today_s_scrub_as_it_stands_after_root_s_temporar
     assert imported == ["tasks/remote_tmp.yml", "tasks/golden_generalize.yml"]
     # The scrub the digest reads is the one the play runs, and the play loads with the engine's own configuration.
     assert (REPO / golden.SCRUB[0]).resolve() == (image.GENERALIZE.parent / imported[1]).resolve()
-    scrub = [task["name"] for task in golden.tasks(yaml.safe_load((REPO / golden.SCRUB[0]).read_text()))]
     tasks = _listed(tmp_path, image.GENERALIZE)
-    assert [line for line in tasks if line.startswith("golden_generalize | ")] == scrub, tasks
-    assert layer1.PLAY_NAMES[image.GENERALIZE] == image.GENERALIZE_NAMES == {"vm_user", "claude_vm_golden_container"}
+    shown = [line for line in tasks if line.startswith(("golden_generalize | ", "golden_identity | "))]
+    assert shown == list(_named(REPO / golden.SCRUB[0])), tasks
+    names = {"vm_user", "claude_vm_golden_container", "claude_vm_golden_build_uuid"}
+    assert layer1.PLAY_NAMES[image.GENERALIZE] == image.GENERALIZE_NAMES == names
+
+
+def _named(path: Path):
+    """The name of each task of a tasks file, each import_tasks' file's own in its place, as --list-tasks shows them."""
+    for task in golden.tasks(yaml.safe_load(path.read_text())):
+        if "ansible.builtin.import_tasks" in task:
+            yield from _named(path.parent / task["ansible.builtin.import_tasks"])
+        else:
+            yield task["name"]
 
 
 # -------------------------------------------------------------------------------- test_golden.py's holds, carried ----
@@ -439,9 +449,11 @@ def _unwrapped(document: dict) -> dict:
 
 
 def test_the_generalise_play_scrubs_the_account_s_home_through_layer_1(monkeypatch, made, tmp_path) -> None:
-    ended, [ran] = _generalised(monkeypatch, made, tmp_path, _ended())
+    uuid = "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50"
+    ended, [ran] = _generalised(monkeypatch, made, tmp_path, _ended(), uuid=uuid)
     assert ended.status == 0 and ran["play"] == image.GENERALIZE
-    assert ran["variables"] == {"vm_user": ran["account"]}
+    # The machine's SMBIOS UUID, which the scrub holds it to before each deletion (tasks/golden_identity.yml).
+    assert ran["variables"] == {"vm_user": ran["account"], "claude_vm_golden_build_uuid": uuid}
     assert ran["name"] == "alpha" and "test_connection" not in ran and "test_collections" not in ran
 
 
