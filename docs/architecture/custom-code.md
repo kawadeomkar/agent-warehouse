@@ -491,7 +491,9 @@ session its folder and time, its first `cwd`, the newest `version`, the last `gi
 it holds a user or assistant message, whether it has `tool-results/`, `subagents/` (and its bytes) or any
 folder beside it, and the
 pid of a live `claude` that `sessions/` says has it open - one whose command line, from `/proc` or `ps`,
-is still claude's, never a pid another program took since its entry was left; and that registry
+is still claude's, never a pid another program took since its entry was left; where neither reads the
+machine's processes, each session registered to a live process is taken as open and a warning says the
+running sessions were not read; and that registry
 whole, whatever the transcripts (`registered`): the VM's, for which copies a `claude` there has open.
 Every complete line is parsed and only those values kept, so nothing that was said comes back. Past 16
 MiB of transcripts in all, they are read in 16 MiB parts, cut at line ends, by up to eight processes

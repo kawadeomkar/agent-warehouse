@@ -16,7 +16,6 @@ import io
 import json
 import os
 import stat
-import sys
 import types
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,7 +28,7 @@ from harness import REPO, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
-from test_aw_handoff import ID, MARKER, OTHER, World, _code, _commit, _done, _git, _vm_words
+from test_aw_handoff import ID, MARKER, OTHER, World, _code, _commit, _done, _git, _packed, _vm_words
 
 from claude_vm import claude_config, sessions
 from claude_vm.engine import carry, code, handoff
@@ -59,28 +58,6 @@ TIMEOUT = """#!/bin/sh
 shift 3
 exec "$@"
 """
-
-
-def _packed(verb: str) -> tuple[types.ModuleType, types.ModuleType]:
-    """verb's module and its basic.py, each defined as the helper's script defines them (bundle.script), with
-    sys.modules as it was after."""
-    sources = bundle.sources(verb)
-    names = (*bundle.PACKAGES, *sources)
-    saved = {name: sys.modules.get(name) for name in names}
-    made: dict[str, types.ModuleType] = {}
-    try:
-        for name in bundle.PACKAGES:
-            sys.modules[name] = types.ModuleType(name)
-        for name, source in sources.items():
-            made[name] = sys.modules[name] = types.ModuleType(name)
-            exec(compile(source, name, "exec"), made[name].__dict__)
-    finally:
-        for name, module in saved.items():
-            if module is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = module
-    return made[verb], made[bundle.BASIC]
 
 
 PACKED = {verb: _packed(verb) for verb in ("claude_config_info", "claude_config_carry")}

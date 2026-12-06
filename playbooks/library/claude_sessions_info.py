@@ -21,6 +21,9 @@ description:
     just destroy on the VM, for what of its sessions to save (playbooks/tasks/session_save.yml).
   - A session is open while C(sessions/) registers it to a running claude: a pid that now names another
     program is an entry a claude left behind, never an open session.
+  - A process's command line is read from C(/proc), else by C(ps). Where neither reads this machine's
+    processes, each session registered to a live process is taken as open, and a warning says the running
+    sessions were not read; the rest is read as ever.
 options:
   path:
     description: Claude Code's configuration directory, C(~/.claude) by default.
@@ -175,6 +178,7 @@ from ansible.module_utils.agent_warehouse import (
     folders,
     github_repo_paths,
     manifest_key,
+    process_argv,
     read_manifest,
     running_claude,
     transcript_entry,
@@ -188,6 +192,8 @@ VERSION = re.compile(r"\d+(?:\.\d+)+")
 PART = 16 << 20
 # The most processes that read at once.
 READERS = 8
+# Where this machine's processes are read from, else by ps (agent_warehouse.process_argv).
+PROC = "/proc"
 
 
 def summary_of_part(job):
@@ -484,7 +490,12 @@ def main():
     )
     params = module.params
     manifest = read_manifest(params["manifest"]) if params["manifest"] else None
-    opened, said = open_sessions(params["path"]), []
+    opened, said = open_sessions(params["path"], PROC), []
+    if opened and process_argv(os.getpid(), PROC) is None:
+        module.warn(
+            "The running sessions were not read: this machine's processes cannot be read, from /proc or by ps, so"
+            " each session registered to a live process is taken as open."
+        )
     sessions = list_sessions(
         params["path"], params["days"], params["ids"], every=params["all"], manifest=manifest, opened=opened, said=said
     )

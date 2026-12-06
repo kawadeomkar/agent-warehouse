@@ -31,7 +31,10 @@ today's modules of `playbooks/library/` by those names, unchanged, each run by i
 Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
 spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
 `exit_json` or `fail_json`, one JSON document, exit 0 or 1; an exception `main` raises is one document naming its
-type alone, never its text, exit 1), for `aw code`'s handoff and its carry
+type, and the module and line of the last frame it left in the sources the script packs for the verb (its `module`
+and `line`, never the standard library's frame below), never its text, exit 1, which the handoff's failure says as
+`raising <type> at line <n> of <module>` where the module is a dotted name and the line a whole
+number), for `aw code`'s handoff and its carry
 ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); each script packs
 its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files, `MODULES` one of today's
 modules with the module_utils it imports), so that the probe's,

@@ -29,6 +29,8 @@ SIZE = "256M"
 NO_BOUND = ("", "0", "false", "none")
 FOLDER_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 EXCEPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
+MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}(?:\.[A-Za-z_][A-Za-z0-9_]{0,99}){0,9}")
+LINES = 1_000_000
 PARTIAL = (23, 24)
 READING = runner.Limits(seconds=600.0, silent=None)
 QUICK = runner.Limits(seconds=30.0, silent=None)
@@ -93,6 +95,15 @@ def candidates(there: str) -> list[str]:
 
 def _document(lines: Sequence[object]) -> dict[str, Any] | None:
     return lines[0] if len(lines) == 1 and isinstance(lines[0], dict) else None
+
+
+def _raised_at(document: Mapping[str, Any]) -> str:
+    """Where a helper's document says its exception was raised, " at line <n> of <module>", or "" where it says no
+    such place."""
+    module, line = document.get("module"), document.get("line")
+    if isinstance(module, str) and MODULE.fullmatch(module) and isinstance(line, int) and not isinstance(line, bool):
+        return f" at line {line} of {module}" if 0 < line < LINES else ""
+    return ""
 
 
 class Handoff:
@@ -212,7 +223,8 @@ class Handoff:
             return document
         error = str(document.get("error") or "")
         if error:
-            sentence = f"{verb} failed on {where}, raising {error if EXCEPTION.fullmatch(error) else 'an exception'}"
+            raised = error if EXCEPTION.fullmatch(error) else "an exception"
+            sentence = f"{verb} failed on {where}, raising {raised}{_raised_at(document)}"
         else:
             sentence = f"{plain_text(str(document.get('msg') or verb + ' failed')).rstrip('.')} (on {where})"
         if written:

@@ -81,14 +81,29 @@ class AnsibleModule:
         self._end({**result, "failed": True, "msg": str(msg)}, 1)
 
 
+def _raised_at(error: BaseException, own: str) -> dict[str, object]:
+    """{module, line} of the last frame error passed through in own's module or in ansible.module_utils, the sources
+    the script packs for a module's verb; {} where none."""
+    found: dict[str, object] = {}
+    trace = error.__traceback__
+    while trace is not None:
+        name = trace.tb_frame.f_globals.get("__name__")
+        if isinstance(name, str) and (name == own or name.startswith("ansible.module_utils.")):
+            found = {"module": name, "line": trace.tb_lineno}
+        trace = trace.tb_next
+    return found
+
+
 def run(main: Callable[[], object], asked: Mapping[str, object]) -> None:
     """main, a module's own, run with asked as its parameters; an exception it raises one document that names the
-    exception's type alone, never its text, then exit 1."""
+    exception's type, and the module and line it was raised from (_raised_at), never its text, then exit 1."""
     ASKED.clear()
     ASKED.update(asked)
     try:
         main()
     except Exception as error:
-        sys.stdout.write(json.dumps({"failed": True, "error": type(error).__name__, "warnings": []}) + "\n")
+        where = _raised_at(error, getattr(main, "__module__", ""))
+        document: dict[str, object] = {"failed": True, "error": type(error).__name__, **where, "warnings": []}
+        sys.stdout.write(json.dumps(document) + "\n")
         sys.stdout.flush()
         raise SystemExit(1) from None

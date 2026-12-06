@@ -13,11 +13,13 @@ from __future__ import annotations
 import ast
 import asyncio
 import contextlib
+import io
 import json
 import os
 import shlex
 import subprocess
 import sys
+import types
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -301,6 +303,145 @@ def test_this_computer_s_claude_code_is_claude_config_dir_s_else_home_s() -> Non
         "/usr/local/bin/claude",
         "/usr/bin/claude",
     ]
+
+
+def _packed(verb: str) -> tuple[types.ModuleType, types.ModuleType]:
+    """verb's module and its basic.py, each defined as the helper's script defines them (bundle.script), with
+    sys.modules as it was after."""
+    sources = bundle.sources(verb)
+    names = (*bundle.PACKAGES, *sources)
+    saved = {name: sys.modules.get(name) for name in names}
+    made: dict[str, types.ModuleType] = {}
+    try:
+        for name in bundle.PACKAGES:
+            sys.modules[name] = types.ModuleType(name)
+        for name, source in sources.items():
+            made[name] = sys.modules[name] = types.ModuleType(name)
+            exec(compile(source, name, "exec"), made[name].__dict__)
+    finally:
+        for name, module in saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+    return made[verb], made[bundle.BASIC]
+
+
+THIRD = "c1d2e3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+NOT_READ = (
+    "The running sessions were not read: this machine's processes cannot be read, from /proc or by ps, so each session"
+    " registered to a live process is taken as open."
+)
+
+
+def _main_run(module: types.ModuleType, basic: types.ModuleType, asked: dict) -> tuple[object, dict]:
+    """module's main run as the helper runs it (basic.py's run): its exit status and its one document."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), pytest.raises(SystemExit) as ended:
+        basic.run(module.main, asked)
+    return ended.value.code, json.loads(out.getvalue())
+
+
+def test_with_no_proc_the_read_goes_on_and_says_when_the_running_sessions_were_not_read(tmp_path, monkeypatch) -> None:
+    """X25's macOS half (card F48): with no /proc, a registered process's command line is read by ps; where there is no
+    ps either, the read says the running sessions were not read and takes each registered to a live process as open,
+    the rest of the machine's asking (path, mirror, claude) read as ever."""
+    info, basic = _packed("claude_sessions_info")
+    monkeypatch.setattr(info, "PROC", str(tmp_path / "no-proc"))
+    claude = tmp_path / ".claude"
+    (claude / "projects" / "-x").mkdir(parents=True)
+    (claude / "projects" / "-x" / f"{ID}.jsonl").write_bytes(_transcript(ID, tmp_path, claude, "main"))
+    (tmp_path / "mirror" / "-x").mkdir(parents=True)
+    (tmp_path / "mirror" / "-x" / f"{OTHER}.jsonl").write_bytes(b"{}\n")
+    (tmp_path / "claude").write_text(CLAUDE)
+    (tmp_path / "claude").chmod(0o755)
+    stand_in = str(tmp_path / "claude")
+    asked = {"path": str(claude), "ids": [ID], "mirror": str(tmp_path / "mirror"), "claude": [stand_in]}
+    process = subprocess.Popen(["claude", "600"], executable="/bin/sleep")
+    try:
+        (claude / "sessions").mkdir()
+        for pid, sid in ((process.pid, ID), (os.getpid(), THIRD)):
+            (claude / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": sid}))
+        status, read = _main_run(info, basic, asked)
+        assert (status, read["registered"], read["warnings"]) == (0, {ID: process.pid}, [])
+        assert (read["sessions"][0]["open"], read["version"]) == (process.pid, "2.1.400")
+        assert list(read["mirrored"]) == [f"-x/{OTHER}.jsonl"]
+        run = subprocess.run
+
+        def no_ps(args, *given, **named):
+            if args[0] == "ps":
+                raise FileNotFoundError(2, "No such file or directory", "ps")
+            return run(args, *given, **named)
+
+        monkeypatch.setattr(subprocess, "run", no_ps)
+        status, unread = _main_run(info, basic, asked)
+    finally:
+        process.kill()
+        process.wait()
+    assert (status, unread.pop("warnings"), read.pop("warnings")) == (0, [NOT_READ], [])
+    assert unread.pop("registered") == {ID: process.pid, THIRD: os.getpid()} and read.pop("registered")
+    assert unread == read
+
+
+PLANTED_UTILS = """import datetime
+
+
+def read(text):
+    return datetime.datetime.strptime(text, "%Y")
+"""
+PLANTED = f"""from ansible.module_utils.planted_utils import read
+
+
+def main():
+    return read("{MARKER} in a transcript")
+"""
+
+
+def test_an_exception_s_document_names_its_type_and_the_last_line_of_the_packed_sources_it_left(monkeypatch) -> None:
+    """Card F48: the line is the last frame in the module's own sources (its module_utils' here), never the standard
+    library's frame below it nor main's above it; and the exception's text, which may hold a secret, is not said."""
+    _, basic = _packed("claude_sessions_info")
+    for name, source in (("ansible.module_utils.planted_utils", PLANTED_UTILS), ("planted", PLANTED)):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+        exec(compile(source, name, "exec"), sys.modules[name].__dict__)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), pytest.raises(SystemExit) as ended:
+        basic.run(sys.modules["planted"].main, {})
+    assert ended.value.code == 1 and MARKER not in out.getvalue()
+    assert json.loads(out.getvalue()) == {
+        "failed": True,
+        "error": "ValueError",
+        "module": "ansible.module_utils.planted_utils",
+        "line": 5,
+        "warnings": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("module", "line", "said"),
+    [
+        ("claude_sessions_info", 284, " at line 284 of claude_sessions_info"),
+        ("ansible.module_utils.agent_warehouse", 1, " at line 1 of ansible.module_utils.agent_warehouse"),
+        ("claude_sessions_info\nTypeError", 284, ""),
+        ("a b", 284, ""),
+        ("x" * 101, 284, ""),
+        (".x", 284, ""),
+        (None, 284, ""),
+        ("claude_sessions_info", True, ""),
+        ("claude_sessions_info", 0, ""),
+        ("claude_sessions_info", 1_000_000, ""),
+        ("claude_sessions_info", "284", ""),
+        ("claude_sessions_info", None, ""),
+    ],
+)
+def test_the_failure_says_where_the_machine_says_it_raised_only_as_a_module_and_a_line(module, line, said) -> None:
+    """The machine's document is the machine's word: its module is said only as a dotted name, its line only as a
+    whole number of a source's size."""
+    document = {"failed": True, "error": "TypeError", "module": module, "line": line}
+    with pytest.raises(handoff.Stopped) as stopped:
+        handoff.Handoff._failed("claude_sessions_info", document, "one")
+    assert stopped.value.sentence == f"claude_sessions_info failed on one, raising TypeError{said}."
+    assert not stopped.value.refused
 
 
 # ---------------------------------------------------------------- through code, on the stand-in ----
@@ -652,5 +793,6 @@ def test_a_module_that_raises_says_the_exception_s_type_and_never_its_text(world
     monkeypatch.setattr(bundle, "sources", raising)
     ran = _code(world)
     assert ran.failed is not None and not ran.failed.refused
-    assert ran.failed.sentence.startswith(f"{verb} failed on {where}, raising PermissionError"), ran.failed.sentence
+    said = f"{verb} failed on {where}, raising PermissionError at line 2 of {verb}"
+    assert ran.failed.sentence.removeprefix(said)[:1] in (".", ","), ran.failed.sentence
     assert MARKER not in ran.failed.sentence
