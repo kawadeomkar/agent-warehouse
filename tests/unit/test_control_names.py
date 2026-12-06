@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from harness import REPO, repo_files
@@ -46,7 +47,7 @@ BASES = ("/run/", "/var/lib/", "/var/cache/", "/etc/", "/opt/", "/usr/lib/")
 # A name with one of these in it is found anywhere in a file's text; one without, a word, as a whole Python string.
 DISTINCT = frozenset("/-._")
 # A socket's or file's own name that is a word, found after a / as well, but these two, which other paths end in
-# (Proxmox's status/current, which the reader asks for; any socket of another program's).
+# (Proxmox's status/current, which a status read asks for; any socket of another program's).
 COMMON = {"current", "socket"}
 # A name glued to a template's variable, as {{ controller_prefix }}api.
 GLUED = re.compile(r"\}\}[\w-]")
@@ -73,6 +74,14 @@ def _spellings() -> tuple[set[str], set[str], set[str]]:
                 texts.add(value.removeprefix(base))
     leaves = {path.rsplit("/", 1)[1] for path in (*names.SOCKETS, *names.FILES)}
     return texts, words, {leaf for leaf in leaves if not DISTINCT & set(leaf)} - COMMON
+
+
+def _text(path: Path) -> str | None:
+    """A scanned file's text, or None where it is no UTF-8 text (an image, a packed archive)."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _spelled_in(name: str, text: str | None) -> set[str]:
@@ -106,11 +115,7 @@ def test_no_name_is_spelled_anywhere_else_under_control_or_the_controller_s_role
     assert LIB / "claude_vm" / "control" / "__init__.py" in scanned
     spelled = {}
     for path in scanned:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            text = None
-        if found := _spelled_in(str(path.relative_to(REPO)), text):
+        if found := _spelled_in(str(path.relative_to(REPO)), _text(path)):
             spelled[str(path.relative_to(REPO))] = sorted(found)
     assert spelled == {}
 
@@ -147,14 +152,14 @@ SPELLED = [
     ("roles/controller/tasks/main.yml", "- command: systemctl list-units 'aw-job@*.service'\n", {"aw-"}),
     ("lib/claude_vm/control/probe.py", "from claude_vm.control.names import DIRECTORY\n", {"names.DIRECTORY"}),
     # A word: a role, root and a program's own name, as a whole Python string; the program's after a / anywhere.
-    ("lib/claude_vm/control/probe.py", f"ROLE = '{names.Role.LOOKUP}'\nWHO = 'root'\n", {"lookup", "root"}),
+    ("lib/claude_vm/control/probe.py", f"ROLE = '{names.Role.JUMP}'\nWHO = 'root'\n", {"jump", "root"}),
     (
         "lib/claude_vm/control/probe.py",
         "import os\nfrom claude_vm.control import names\nBRIDGE = os.path.join(names.PROGRAMS, 'bridge')\n",
         {"bridge"},
     ),
     ("roles/controller/files/one.conf", "ForceCommand {{ controller_programs }}/bridge\n", {"/bridge"}),
-    ("lib/claude_vm/control/probe.py", f"KIND = '{names.RENEW_GITHUB}'\n", {names.RENEW_GITHUB}),
+    ("lib/claude_vm/control/probe.py", f"KIND = '{names.READ_STATUS}'\n", {names.READ_STATUS}),
 ]
 NOT_SPELLED = [
     # Words inside prose or other names, a package named like a program, Proxmox's status/current, and names read.
@@ -163,7 +168,7 @@ NOT_SPELLED = [
         '"""The web server and the bridge, as root; see control/bridge/."""\nimport webbrowser\n'
         "from claude_vm.control import names\nREAD = 'nodes/n/qemu/1/status/current'\nSOCKET = names.API_SOCKET\n",
     ),
-    ("roles/controller/tasks/main.yml", "- name: the key look-up\n  vars:\n    role: lookup\n"),
+    ("roles/controller/tasks/main.yml", "- name: the service's jobs\n  vars:\n    role: job\n"),
     ("roles/controller/.DS_Store", None),
 ]
 
@@ -174,6 +179,12 @@ def test_the_scan_finds_a_name_however_it_is_written(name: str, text: str, spell
     to a constant, aw- in a glob or a file's name, a root read, a name glued to a variable, and a word."""
     found = _spelled_in(name, text)
     assert spelled <= found, found
+
+
+def test_a_file_that_is_no_text_is_held_by_its_name(tmp_path: Path) -> None:
+    (tmp_path / "aw-mark.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe")
+    assert _text(tmp_path / "aw-mark.png") is None
+    assert _spelled_in("roles/controller/files/aw-mark.png", None) == {"aw-"}
 
 
 @pytest.mark.parametrize(("name", "text"), NOT_SPELLED)
@@ -225,8 +236,9 @@ def test_every_name_is_in_the_collection_a_reader_walks() -> None:
     assert prefixed - units == {*names.ACCOUNTS, *names.GROUPS}
     relative = {*names.RUNTIME_DIRECTORIES, *names.STATE_DIRECTORIES, *names.CACHE_DIRECTORIES}
     listed = {*names.SOCKETS, *names.UNITS, *names.ACCOUNTS, *names.GROUPS, *names.DIRECTORIES, *names.FILES, *relative}
+    listed |= set(names.JOB_KINDS)
     left = {key for key, value in constants.items() if value not in listed and not key.endswith("_NAME")}
-    assert left == {"PREFIX", "DIRECTORY", "ROOT", "RENEW_GITHUB"}
+    assert left == {"PREFIX", "DIRECTORY", "ROOT"}
 
 
 def test_no_two_names_are_one() -> None:
@@ -238,7 +250,7 @@ def test_no_two_names_are_one() -> None:
         *names.SOCKETS,
         *names.DIRECTORIES,
         *names.FILES,
-        names.RENEW_GITHUB,
+        *names.JOB_KINDS,
     ]
     assert sorted(value for value in set(values) if values.count(value) > 1) == []
 
