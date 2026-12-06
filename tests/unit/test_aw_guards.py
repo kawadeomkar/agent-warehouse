@@ -11,9 +11,11 @@ one test, which runs outside the guard, is named in WIDER_THAN_A_TEST with why. 
 tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stand-ins first on PATH, and fail their test
 when one was reached; a test's env= never lifts one. A secret the engine holds is a `Secret`, never said, and only the
 modules REVEALS names read its value. No module of the engine imports a package the cutover removes, or pydantic but
-control/, and the packages a verb needs are the product's own dependencies but those two. And every pytest a test of
-the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its
-own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
+control/, and the packages a verb needs are the product's own dependencies but those two. No module outside control/
+imports a package of the add-on's dependency group `control`, which no install of the base brings, and every other new
+subpackage imports without them. And every pytest a test of the suite starts, the engine's or today's, starts
+through harness.pytest_command, with a new temporary folder of its own (--basetemp) and no cache, so that no other
+pytest's clean-up changes what it says and none deletes another's.
 An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its class or
 maker is named or imported by name.
 """
@@ -45,11 +47,12 @@ import aw_kit
 import harness
 import pytest
 import tomllib
+import yaml
 from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
-from harness import PASSED_ON, REPO, repo_files
+from harness import PASSED_ON, REPO, repo_files, repo_texts
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
-from test_aw_layout import NEW
+from test_aw_layout import NEW, _is_python
 from test_aw_transport import _imports
 
 from claude_vm.fleet import paths, vault_verb, vaultkey
@@ -1821,3 +1824,138 @@ def test_the_engine_needs_each_package_the_product_depends_on_but_the_two_the_cu
     names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0) for pin in pinned}
     assert set(CUTOVER) <= names
     assert {TOP_LEVEL.get(name, name) for name in names - set(CUTOVER)} == set(dispatch.NEEDS)
+
+
+# ---------------------------------------------------------------- the add-on's group ----
+
+CONTROL = "lib/claude_vm/control/"
+# The add-on's packages of today: the group grows with the add-on.
+ADD_ON = {"fido2", "segno", "starlette", "uvicorn"}
+WITHOUT = """
+import importlib, json, sys
+sys.path.insert(0, {lib!r})
+for name in {blocked!r}:
+    sys.modules[name] = None
+failed = {{}}
+for module in {modules!r}:
+    try:
+        importlib.import_module(module)
+    except Exception as error:
+        failed[module] = f"{{type(error).__name__}}: {{error}}"
+print(json.dumps(failed))
+"""
+
+
+def _pyproject() -> dict:
+    return tomllib.loads((REPO / "pyproject.toml").read_text())
+
+
+def _module(distribution: str) -> str:
+    return distribution.lower().replace("-", "_").replace(".", "_")
+
+
+@functools.cache
+def _control_packages() -> frozenset[str]:
+    """The top-level module of each package pyproject.toml's group `control` pins."""
+    pinned = _pyproject()["dependency-groups"]["control"]
+    return frozenset(_module(re.match(r"[A-Za-z0-9_.-]+", pin).group(0)) for pin in pinned)
+
+
+def _control_imports(source: str) -> set[str]:
+    """The packages of the group `control` source imports, at the top or in a function, by import or import_module."""
+    names = _imports(ast.parse(source))
+    return {package for package in _control_packages() if any(name.split(".")[0] == package for name in names)}
+
+
+def _locked(lock: dict, roots: Iterable[dict]) -> set[str]:
+    """Every package uv.lock installs for these entries of a dependency list, through each one's own and its extras."""
+    packages = {package["name"]: package for package in lock["package"]}
+    names: set[str] = set()
+    done: set[tuple[str, tuple[str, ...]]] = set()
+    todo = list(roots)
+    while todo:
+        entry = todo.pop()
+        key = (entry["name"], tuple(entry.get("extra", ())))
+        if key in done:
+            continue
+        done.add(key)
+        names.add(entry["name"])
+        package = packages[entry["name"]]
+        todo += package.get("dependencies", [])
+        for extra in entry.get("extra", ()):
+            todo += package.get("optional-dependencies", {}).get(extra, [])
+    return names
+
+
+def _new_modules_but_control() -> list[str]:
+    """Every module of the new subpackages but control/, by its dotted name."""
+    modules = []
+    for path in repo_files("lib/claude_vm", untracked=True):
+        parts = path.relative_to(REPO / "lib").with_suffix("").parts
+        if path.suffix == ".py" and len(parts) > 2 and parts[1] in NEW and parts[1] != "control":
+            modules.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+    return sorted(modules)
+
+
+def test_no_module_outside_control_imports_a_package_of_the_add_on_s_group() -> None:
+    """The group `control` is installed only where a control VM is, so a module outside lib/claude_vm/control/ that
+    imported one of its packages would fail wherever the base runs alone: every Python file of the checkout but
+    control/'s and the tests' is read, today's product's too."""
+    assert ADD_ON <= _control_packages()
+    files = [
+        (str(path.relative_to(REPO)), text)
+        for path, text in repo_texts(untracked=True)
+        if _is_python(path, text) and not str(path.relative_to(REPO)).startswith(("tests/", CONTROL))
+    ]
+    assert {"tools/aw", "tools/aw-mcp", "lib/claude_vm/cli/main.py", "lib/claude_vm/route.py"} <= dict(files).keys()
+    found = [(path, package) for path, text in files for package in sorted(_control_imports(text))]
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("import fido2", {"fido2"}),
+        ("from fido2.server import Fido2Server", {"fido2"}),
+        ("import segno as qr", {"segno"}),
+        ("def serve():\n    import uvicorn", {"uvicorn"}),
+        ("importlib.import_module('starlette.applications')", {"starlette"}),
+        ("from sse_starlette import EventSourceResponse", set()),
+        ("from .uvicorn import serve", set()),
+        ("name = 'segno'", set()),
+    ],
+)
+def test_the_scan_for_a_package_of_the_add_on_s_group_sees_each_way(source, found) -> None:
+    assert _control_imports(source) == found
+
+
+def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the_add_on_s_group() -> None:
+    """What only the group `control` brings, by uv.lock (fido2 and segno: Starlette and uvicorn come with the MCP SDK
+    too), is made unimportable in a child, which then imports every module of every new subpackage but control/: an
+    import of one at a module's top, or through a package that needs it, fails there even where it is installed."""
+    lock = tomllib.loads((REPO / "uv.lock").read_text())
+    root = next(package for package in lock["package"] if package["name"] == "agent-warehouse")
+    groups = root["dev-dependencies"]
+    default = [*root["dependencies"]]
+    for group in _pyproject()["tool"]["uv"]["default-groups"]:
+        default += groups[group]
+    only = sorted(_module(name) for name in _locked(lock, groups["control"]) - _locked(lock, default))
+    assert {"fido2", "segno"} <= set(only), only
+    modules = _new_modules_but_control()
+    assert {"claude_vm.cli.main", "claude_vm.engine", "claude_vm.guest.helper.main"} <= set(modules)
+    script = WITHOUT.format(lib=str(REPO / "lib"), blocked=only, modules=modules)
+    result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert json.loads(result.stdout.splitlines()[-1]) == {}
+
+
+def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_own() -> None:
+    """just install syncs the default groups, so a group among them would be installed where no control VM is; and
+    Dependabot puts a package in the first group whose patterns match it, so control's stands before tooling's."""
+    project = _pyproject()
+    names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0).lower() for pin in project["dependency-groups"]["control"]}
+    assert "control" not in project["tool"]["uv"]["default-groups"]
+    updates = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text())["updates"]
+    groups = next(update for update in updates if update["package-ecosystem"] == "uv")["groups"]
+    assert set(groups["control"]["patterns"]) == names
+    assert list(groups).index("control") < list(groups).index("tooling")

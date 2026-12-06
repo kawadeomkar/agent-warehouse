@@ -44,7 +44,9 @@ same way, through `tools/env-run`. The git hook `just init` installs is `tools/g
 `pre-commit install` writes, which names the Python that installed it in the hooks folder every worktree of
 a clone shares: `tools/git-hook` names none, so each checkout commits through its own environment. `just init` says when it
 installs or replaces it, which the task counts of its summary do not. The playbooks' own pins are `[project]`'s dependencies, the
-linters' and tests' the `dev` group, and the wiki's the `docs` group; `just install` installs all three. The versions are the ones
+linters' and tests' the `dev` group, and the wiki's the `docs` group; `just install` installs all three. The add-on's
+own, the group `control`, is none of `default-groups`, so `just install` leaves it out: it is installed only where a
+control VM is, one lock holding it beside the rest. The versions are the ones
 `pyproject.toml` pins - this page names what each tool is for, so that a bump cannot leave it stale:
 
 | Tool | For |
@@ -63,6 +65,7 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
 | markdown-it-py | the pages rendered as GitHub does, for the test that compares the two |
+| fido2, segno, Starlette, uvicorn | the add-on's group `control` alone ([§16.11](engine/11-control.md)): approvals and the page's login, the QR code, and the page's service; Starlette and uvicorn at the versions the MCP SDK brings. No module outside `lib/claude_vm/control/` imports one, and every other subpackage of the new engine imports without them (`tests/unit/test_aw_guards.py`); Dependabot moves the four in a group of their own |
 | uv | installing into your environment (`just install`) and the lock (`just install --lock`); one of the two tools on `PATH` by design, and pinned in the `dev` group for CI |
 
 **just**, the other tool on `PATH`, runs every command (`justfile`; [Commands](../reference/commands.md)).

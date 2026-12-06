@@ -21,10 +21,14 @@ updates:
     # its releases change what the playbooks may do; and the wiki's tools on
     # their own, since a release that changes what they render fails the docs
     # tests until `just docs` runs. A package goes to the first group it
-    # matches, so docs comes before tooling.
+    # matches, so docs comes before tooling. The add-on's own pins, its
+    # dependency group `control` in pyproject.toml, move together on their own
+    # as well, ahead of tooling.
     groups:
       docs:
         patterns: [zensical, docsible, markdown, pymdown-extensions, markdown-it-py]
+      control:
+        patterns: [fido2, segno, starlette, uvicorn]
       tooling:
         patterns: ["*"]
         exclude-patterns: ["ansible-core"]

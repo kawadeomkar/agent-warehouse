@@ -65,6 +65,16 @@ docs = [
 mcp = [
     "mcp==2.3.0",
 ]
+# The add-on's own, installed only where a control VM is (lib/claude_vm/control/): fido2 for approvals and the page's
+# login, segno for the QR code, and Starlette and uvicorn for its service, at the versions the MCP SDK brings. Not one
+# of default-groups, so just install leaves it out; no module outside control/ imports one of them, and every other
+# subpackage imports without them (tests/unit/test_aw_guards.py). Dependabot groups the four.
+control = [
+    "fido2==2.2.1",
+    "segno==1.6.6",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
+]
 
 [tool.uv]
 # Not a Python package: uv installs the dependencies and never builds this project.
