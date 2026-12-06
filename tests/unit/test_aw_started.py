@@ -28,10 +28,14 @@ from harness import GIT_ENV, REPO
 
 from claude_vm.cli import dispatch, install, main, started
 from claude_vm.engine import code
+from claude_vm.runs.detached import SERVER
 from claude_vm.schema.words import EXITS
 
 AW = str(REPO / "tools" / "aw")
 SESSION = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
+JOB = "0123456789abcdef"
+# A folder of mode 0 is read and entered by root as by its owner.
+NOT_AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="root enters what a folder's mode forbids")
 # A repository sync's source as cli/started.py hands it: the folder and its word.
 SOURCE = ("/src/app", "elsewhere")
 
@@ -93,6 +97,7 @@ def _word(start: str, checkout: Path) -> str:
         return "unread"
 
 
+@NOT_AS_ROOT
 def test_the_word_is_tools_check_started_s_for_every_start(tmp_path) -> None:
     world = _world(tmp_path)
     rows = _table(world)
@@ -186,6 +191,23 @@ def test_main_hands_the_folder_it_was_started_in_to_the_run_s_own_words(monkeypa
     assert [run.source for run in handed] == [deep, deep, None, None]
 
 
+def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path) -> None:
+    # Its children start in the checkout, which is no person's start: until G57 none of its runs has a source, from
+    # this checkout's repository or any other. Only a job's ID in SERVER marks such a run.
+    world = _world(tmp_path)
+    handed = _dispatched(monkeypatch)
+    monkeypatch.chdir(world.other / "deep")
+    monkeypatch.setenv(SERVER, JOB)
+    assert main.main([AW, "deploy", "alpha", "--project", "demo"]) == 0
+    assert main.main([AW, "code", "alpha", "--session", SESSION]) == 0
+    monkeypatch.setenv(SERVER, "no job")
+    assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0
+    deep = (str(world.other.resolve() / "deep"), "elsewhere")
+    assert [run.source for run in handed] == [None, None, deep]
+    served = {**os.environ, SERVER: JOB}
+    assert started.source("code", {"project": "demo"}, str(world.outer), world.outer, served) is None
+
+
 def test_a_run_from_another_repository_given_a_project_reaches_its_handler(home, tmp_path) -> None:
     # The one case through tools/aw: the word asked of git in the program's own process, where nothing else runs
     # first, and the handler's refusal of a home with no fleet after it.
@@ -205,18 +227,19 @@ def test_a_start_that_is_gone_refuses_a_run_that_asks_its_word_and_no_other(monk
 
     monkeypatch.setenv("PWD", "/a folder/that is gone")
     monkeypatch.setattr(os, "getcwd", gone)
-    assert main.main([AW, "status"]) == 0 and len(handed) == 1
+    assert main.main([AW, "status"]) == 0 and main.main([AW, "code", "alpha"]) == 0 and len(handed) == 2
     assert main.main([AW, "code", "alpha", "--project", "demo"]) == EXITS["refused"] == 1
     monkeypatch.delenv("PWD")
     assert main.main([AW, "deploy", "alpha", "--project", "demo"]) == EXITS["refused"]
     out, err = capsys.readouterr()
-    assert (out, len(handed)) == ("", 1)
+    assert (out, len(handed)) == ("", 2)
     assert err.splitlines() == [
         "error: aw was started in '/a folder/that is gone', which cannot be read",
         "error: aw was started in a folder that is gone, which cannot be read",
     ]
 
 
+@NOT_AS_ROOT
 def test_install_started_in_a_folder_that_cannot_be_entered_is_refused_before_its_run(
     monkeypatch, capsys, home, tmp_path
 ) -> None:

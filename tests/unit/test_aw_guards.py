@@ -1514,6 +1514,8 @@ def test_no_run_carries_the_developer_s_repository(home, monkeypatch) -> None:
     for words in (("code", "alpha", "--project", "demo"), ("code", "alpha", "--session=x")):
         with pytest.raises(pytest.fail.Exception, match="given neither --project nor --session, this checkout"):
             run_aw(*words, home=home, cwd=REPO)
+    with pytest.raises(pytest.fail.Exception, match="given neither --project nor --session, this checkout"):
+        aw_at_a_terminal("code", "alpha", "--project=demo", home=home, cwd=REPO, timeout=60)
     assert run_aw("--version", home=home, cwd=REPO).returncode == 0
     monkeypatch.setattr(dispatch, "dispatch", lambda *given: 0)
     monkeypatch.chdir(REPO)

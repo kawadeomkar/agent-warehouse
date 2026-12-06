@@ -1179,6 +1179,75 @@ def test_started_in_another_repository_with_no_environment_the_launcher_makes_no
         " PATH, which may be that project's virtualenv, is not taken: set PYTHON to a virtualenv of this project's, or"
         f" run {shlex.quote(str(checkout / 'aw'))} install, which makes this checkout's own\n"
     )
+    # aw install, which that sentence names, makes it there, as at a first use.
+    made = run_launcher(
+        "install", home=home, launcher=checkout / "aw", cwd=project, env=env, first_on_path=(theirs.parent,)
+    )
+    assert (made.returncode, _ran(made)["argv"][1:]) == (0, ["install"]), made.stderr
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+
+
+# How a dirname first on PATH, which the launcher runs before it asks where it was started, takes that folder, its
+# working folder, away the first time it runs, as a shell left in it would have it: gone, or not to be entered.
+TAKEN_AWAY = {"gone": "rmdir", "not to be entered": "chmod 0"}
+
+
+def _taken_away(tmp_path: Path, how: str) -> tuple[Path, Path, Path, dict[str, str]]:
+    """A checkout, a start in another repository's folder, and first on PATH a dirname that takes the start away as
+    TAKEN_AWAY's how and a python3 that records each run and runs that project's virtualenv: the checkout, the start,
+    their folder, and the environment, PYTHON unset."""
+    checkout = _checkout(tmp_path, "mine")
+    (checkout / "tools" / "aw").write_text(SAYS_PYTHON)
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    _git(project, "init", "--quiet")
+    theirs = _made_by_uv(project / ".venv")
+    bin_dir = tmp_path / "wrapper"
+    bin_dir.mkdir()
+    (bin_dir / "python3").write_text(f'#!/bin/sh\necho ran >> "{tmp_path}/ran"\nexec "{theirs}" "$@"\n')
+    (bin_dir / "python3").chmod(0o755)
+    dirname, taken = shutil.which("dirname"), tmp_path / "taken"
+    (bin_dir / "dirname").write_text(
+        f'#!/bin/sh\n[ -e "{taken}" ] || {{ : > "{taken}" && {TAKEN_AWAY[how]} "$(pwd -P)"; }}\nexec "{dirname}" "$@"\n'
+    )
+    (bin_dir / "dirname").chmod(0o755)
+    return checkout, project / "src", bin_dir, {"PYTHON": "", "UV": str(tmp_path / "uv-bin" / "uv"), **NO_GIT_CONFIG}
+
+
+def _from_taken_away(
+    home: Path, checkout: Path, start: Path, bin_dir: Path, env: dict[str, str], *words: str
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return run_launcher(*words, home=home, launcher=checkout / "aw", cwd=start, env=env, first_on_path=(bin_dir,))
+    finally:
+        if start.exists():
+            start.chmod(0o755)
+
+
+@pytest.mark.parametrize("how", TAKEN_AWAY)
+def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(home, tmp_path, how) -> None:
+    # That folder may be another repository's, so python3 on PATH is neither run nor taken: the checkout's own runs; and
+    # where the checkout has none, none is made there, aw install's step being one that starts in that folder. As root
+    # a folder of mode 0 is entered, and is another repository's, which is the same but for aw install.
+    checkout, start, bin_dir, env = _taken_away(tmp_path, how)
+    _uv(tmp_path)
+    if how == "gone" or os.geteuid() != 0:
+        refused = _from_taken_away(home, checkout, start, bin_dir, env, "install")
+        assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", [])
+        assert refused.stderr == (
+            "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which"
+            " may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's,"
+            f" or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can read, which makes this"
+            " checkout's own\n"
+        )
+        start.mkdir(exist_ok=True)
+        (tmp_path / "taken").unlink()
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    own = _made_by_uv(Path(data.strip()) / "venv")
+    result = _from_taken_away(home, checkout, start, bin_dir, env, "status")
+    assert (result.returncode, result.stderr) == (0, ""), result.stderr
+    assert Path(result.stdout.strip()).parent == own.parent
+    assert not (tmp_path / "ran").exists()
 
 
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])

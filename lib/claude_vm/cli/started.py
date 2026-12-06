@@ -1,7 +1,7 @@
 """Where aw was started, as one word of WORDS, as tools/check started tells it, and the folder a run takes from there as
 a repository sync's source (docs/architecture/engine.md §16.3). Folders are compared by identity, never by name; git
-says each folder's repository. The standard library, the printer, and runs/children.py's start_read, imported to ask
-git."""
+says each folder's repository. The standard library, the printer and the patterns; runs/children.py's start_read,
+imported to ask git, and runs/detached.py's SERVER, imported to tell the agents' server's runs."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from claude_vm.schema import printer
+from claude_vm.schema import patterns, printer
 
 WORDS = ("this", "none", "elsewhere", "inside")
 SOURCES = {"code": ("project", "session"), "deploy": ("project",)}
@@ -115,8 +115,13 @@ def source(
 ) -> Source | None:
     """What a run of verb with values carries from: start by its real path and its word, only code's and deploy's,
     given an option of SOURCES, and only from checkout's repository or one outside its folder (CARRIED). None
-    otherwise: a folder in no repository, or another repository inside checkout's folder."""
+    otherwise: a folder in no repository, another repository inside checkout's folder, or a run the agents' server
+    started (runs/detached.py's SERVER names it), whose start is the checkout, not a person's (G57)."""
+    from claude_vm.runs.detached import SERVER
+
     if not any(values.get(option) for option in SOURCES.get(verb, ())):
+        return None
+    if patterns.full("job_id", environ.get(SERVER, "")):
         return None
     found = word(start, checkout, environ)
     return Source(os.path.realpath(os.path.join(checkout, start)), found) if found in CARRIED else None
