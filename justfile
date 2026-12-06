@@ -1300,7 +1300,7 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
     if runs unit; then
       part unit --read pytest -- "$bin/pytest" -p live_pytest tests/unit -n auto --dist loadgroup ${shard:+--shard "$shard"}
     fi
-    # The new engine's tests alone: those conftest.py marks engine, every test of tests/unit/test_aw_*.py.
+    # The new engine's tests alone, those conftest.py marks engine: tests/unit/test_aw_*.py and test_control_*.py.
     if runs engine; then
       part engine --read pytest -- "$bin/pytest" -p live_pytest tests/unit -m engine -n auto --dist loadgroup ${shard:+--shard "$shard"}
     fi

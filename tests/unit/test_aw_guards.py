@@ -199,7 +199,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
 
 
 def _engine_files() -> list[Path]:
-    return [path for path in repo_files("tests/unit", untracked=True) if re.fullmatch(r"test_aw_\w+\.py", path.name)]
+    files = repo_files("tests/unit", untracked=True)
+    return [path for path in files if re.fullmatch(r"test_(?:aw|control)_\w+\.py", path.name)]
 
 
 # ---------------------------------------------------------------- the marker and the home ----
@@ -249,15 +250,17 @@ def _probed(tmp_path: Path, files: list[Path], *given: str) -> list[dict]:
 
 
 def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
-    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py file on the branch,
+    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py and the add-on's
+    # test_control_*.py file on the branch,
     # those written before the marker included, and a 2.x file that must stay unmarked; the trials too, which only a
     # run given --trials collects.
     files = _engine_files()
-    assert UNIT / "test_aw_guards.py" in files and UNMARKED.exists(), files
+    assert UNIT / "test_aw_guards.py" in files and UNIT / "test_control_names.py" in files and UNMARKED.exists(), files
     seen = _probed(tmp_path, [*files, UNMARKED], "--trials", str(tmp_path / "trials"))
     assert {item["file"] for item in seen} == {path.name for path in files} | {UNMARKED.name}
     engine = [item for item in seen if item["file"] != UNMARKED.name]
-    assert [item for item in engine if not item["engine"]] == [], "every test of a test_aw_*.py file is marked engine"
+    unmarked = [item for item in engine if not item["engine"]]
+    assert unmarked == [], "every test of a test_aw_*.py or test_control_*.py file is marked engine"
     assert [item for item in seen if item["file"] == UNMARKED.name and item["engine"]] == []
     # conftest.py's own aw_home, made for each test: never one a file defines over it, nor one shared by a module.
     homes = [item for item in engine if item["home"] != ["conftest", "function"]]

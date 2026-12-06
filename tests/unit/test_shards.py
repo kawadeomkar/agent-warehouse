@@ -58,7 +58,7 @@ def test_the_engine_s_halves_run_every_one_of_its_tests_exactly_once(everything,
     # As CI's engine job runs them: just test engine --shard 1/2, and 2/2.
     halves = [_collected(tmp_path, "-m", "engine", "--shard", f"{index}/2") for index in (1, 2)]
     assert all(halves), [len(half) for half in halves]
-    engine = [test for test in everything if test.startswith("tests/unit/test_aw_")]
+    engine = [test for test in everything if test.startswith(("tests/unit/test_aw_", "tests/unit/test_control_"))]
     assert sorted(test for half in halves for test in half) == sorted(engine)
 
 

@@ -509,8 +509,8 @@ short)
   # (--no-renames); so is a new file in a folder today's product reads whole - roles/, playbooks/, filter_plugins/,
   # callback_plugins/, inventory/, molecule/, tests/molecule/ - which meets today's guards of that folder, none of them
   # in the set, so that a change that adds one, the new engine's own included, runs the whole set; and so is a test
-  # file of tests/unit/ that is no engine file (test_aw_*.py) - pytest's test_*.py or *_test.py - which the set would
-  # not run. A branch it cannot read is a refusal, never a pass.
+  # file of tests/unit/ that is no engine file (test_aw_*.py, the add-on's test_control_*.py) - pytest's test_*.py or
+  # *_test.py - which the set would not run. A branch it cannot read is a refusal, never a pass.
   base=$2 main=$3
   top=$(git rev-parse --show-toplevel) || { echo "error: just test --short reads the change with git, and this is no git work tree" >&2; exit 1; }
   cd "$top"
@@ -545,8 +545,8 @@ short)
       print "  " $0 ", new in a folder today\047s product reads whole, whose guards the short set does not run"
       next
     }
-    /^tests\/unit\/(.*\/)?(test_[^\/]*|[^\/]*_test)\.py$/ && !/(^|\/)test_aw_[^\/]*$/ {
-      print "  " $0 ", a test the short set does not run: a test of the new engine is a file tests/unit/test_aw_*.py"
+    /^tests\/unit\/(.*\/)?(test_[^\/]*|[^\/]*_test)\.py$/ && !/(^|\/)test_(aw|control)_[^\/]*$/ {
+      print "  " $0 ", a test the short set does not run: a test of the new engine is a file tests/unit/test_aw_*.py or test_control_*.py"
     }')
   if [ -n "$refused" ]; then
     echo "error: just test --short is for a change that touches no file of $main's but CLAUDE.md, docs/ and zensical.toml, and the tree here differs from $base's tip in:" >&2

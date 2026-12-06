@@ -1,8 +1,9 @@
 """What the new engine's tests share: each test kept off this machine in its own process, and tools/aw run as a person
 runs it.
 
-A test of the new engine is a file tests/unit/test_aw_*.py. tests/unit/conftest.py marks every test there `engine`,
-which `just test engine` runs alone, and registers this kit, so that its fixtures are every test's:
+A test of the new engine is a file tests/unit/test_aw_*.py, or the add-on's test_control_*.py. tests/unit/conftest.py
+marks every test there `engine`, which `just test engine` runs alone, and registers this kit, so that its fixtures are
+every test's:
 
 - `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME
   and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder

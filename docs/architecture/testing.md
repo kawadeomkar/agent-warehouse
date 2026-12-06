@@ -50,9 +50,10 @@ only, since a second - a hangup moments after a kill - would end the harness's k
 on the way in stays ignored, so a suite under nohup still survives its terminal closing.
 
 `just test engine` runs the new engine's tests alone ([§16](engine.md)): every test of a file
-`tests/unit/test_aw_*.py`, which `conftest.py`'s hook marks `engine` before xdist's hook and pytest's `-m` see the
-tests, selected with `-m engine` on the same workers and groups as the unit part. They run no playbook of their own
-and take about a quarter of an hour; `just test unit` still runs them with the rest.
+`tests/unit/test_aw_*.py`, or the add-on's `tests/unit/test_control_*.py`, which `conftest.py`'s hook marks `engine`
+before xdist's hook and pytest's `-m` see the tests, selected with `-m engine` on the same workers and groups as the
+unit part. They run no playbook of their own and take about a quarter of an hour; `just test unit` still runs them with
+the rest.
 `just test engine --shard <i>/<n>` runs one of n shards of them: the shard is chosen over every unit test first, as the
 unit part's is, and the engine's are kept of it. Their kit is `tests/unit/aw_kit.py`, which `conftest.py` registers.
 
@@ -185,8 +186,9 @@ pytest over `tests/unit/`, file by file:
   two writers through `store.py`, 300 changes each at once, lose none, and a replace keeps the file's mode;
   and every file in `filter_plugins/` is an adapter that loads nothing of the core when loaded, each of its filters
   the core's function of that name.
-- **The new engine's guards** (`test_aw_guards.py`): every test of a `test_aw_*.py` file, collected as the suite
-  collects it, is marked `engine` and set up with `conftest.py`'s own `aw_home`, made for it alone, and a 2.x file's
+- **The new engine's guards** (`test_aw_guards.py`): every test of a `test_aw_*.py` or `test_control_*.py` file,
+  collected as the suite collects it, is marked `engine` and set up with `conftest.py`'s own `aw_home`, made for it
+  alone, and a 2.x file's
   tests are not marked; in a pytest of its own, an engine test that runs `ssh` by name meets the stand-in and fails,
   one that reaches past loopback fails though it swallowed the refusal, a variable the session set is gone, and a test
   of today's keeps it, its `PATH` untouched; in the test's own process `Path.home()` is its home without asking for

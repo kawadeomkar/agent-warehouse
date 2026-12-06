@@ -3078,6 +3078,8 @@ def _change(work: Path, env: dict[str, str], change: str) -> None:
         (work / "lib" / "more.py").write_text("new\n")
     elif change == "a new engine test":
         (work / "tests" / "unit" / "test_aw_more.py").write_text("new\n")
+    elif change == "a new test of the add-on's":
+        (work / "tests" / "unit" / "test_control_more.py").write_text("new\n")
     elif change == "CLAUDE.md and the pages":
         (work / "CLAUDE.md").write_text("changed\n")
         (work / "docs" / "README.md").write_text("changed\n")
@@ -3129,6 +3131,8 @@ def _change(work: Path, env: dict[str, str], change: str) -> None:
         ("an edit of base-first's own", 1),
         ("a new module", 1),
         ("a new engine test", 1),
+        # The only case of the add-on's form: tools/check refusing test_control_*.py, which -m engine runs.
+        ("a new test of the add-on's", 1),
         ("a new helper of the tests", 1),
         ("CLAUDE.md and the pages", 3),
         ("a new page and its line in the navigation", 2),
@@ -3150,7 +3154,9 @@ def test_the_short_set_takes_a_change_that_touches_no_file_of_main_s_but_claude_
 
 
 MAIN_HAS = "which main has"
-NOT_RUN = "a test the short set does not run: a test of the new engine is a file tests/unit/test_aw_*.py"
+NOT_RUN = (
+    "a test the short set does not run: a test of the new engine is a file tests/unit/test_aw_*.py or test_control_*.py"
+)
 
 
 @pytest.mark.parametrize(
