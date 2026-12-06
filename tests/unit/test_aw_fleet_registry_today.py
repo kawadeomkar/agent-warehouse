@@ -49,9 +49,6 @@ LEFT = {
     "tailscale_oauth_client_id": "the fleet's sealed store's, beside the client's secret",
 }
 NO_ROW = (*OLDER, OLDER_VPN, *LEFT)
-# Today's repository sync's settings (main's #299 to #305), three an agent may change and one it may not, with no row
-# yet: the repo-sync port card gives them one.
-REPO_SYNC = ("repo_sync", "repo_sync_ignored", "repo_sync_max_size", "repo_sync_exclude")
 # The settings the engine adds that stand for a variable of today's, by that variable's name: one today's role takes,
 # and two the repository prints for one run.
 STANDS_FOR = {
@@ -162,12 +159,12 @@ def test_every_documented_setting_has_exactly_one_row_but_ten_each_named() -> No
     assert set(NO_ROW) <= set(documented), "the ten are still documented today"
     assert all(where.strip() for where in LEFT.values())
     rows = [each.name for each in ROWS]
-    wanted = [name for name in documented if name not in NO_ROW and name not in REPO_SYNC]
+    wanted = [name for name in documented if name not in NO_ROW]
     assert sorted(name for name in wanted if name not in rows) == [], (
         "give each a row in lib/claude_vm/fleet/registry.py"
     )
     assert sorted(name for name in rows if name not in wanted) == [], "a row of no setting the example documents"
-    assert len(rows) == len(wanted) == 94
+    assert len(rows) == len(wanted) == 98
 
 
 @pytest.mark.parametrize("name", NO_ROW)
@@ -288,7 +285,7 @@ def test_a_row_is_each_machine_s_own_where_today_s_default_is_made_from_its_name
 
 
 def test_the_rows_an_agent_may_change_are_today_s_allowed_with_today_s_rule() -> None:
-    allowed = set(confirm.ALLOWED) - set(REPO_SYNC)
+    allowed = set(confirm.ALLOWED)
     assert sorted(each.name for each in registry.rows() if each.agent) == sorted(allowed)
     assert sorted(each.name for each in registry.rows() if each.values is not None) == sorted(confirm.VALUES)
     for name, (pattern, said) in confirm.VALUES.items():
@@ -302,7 +299,7 @@ def test_the_column_covers_both_of_today_s_lists() -> None:
     # Every name today's server allows or refuses is a row, but the ten with none, which it refuses.
     listed = set(confirm.ALLOWED) | confirm.REFUSED
     assert set(NO_ROW) <= confirm.REFUSED
-    assert sorted(listed - {each.name for each in ROWS} - set(NO_ROW) - set(REPO_SYNC)) == []
+    assert sorted(listed - {each.name for each in ROWS} - set(NO_ROW)) == []
     assert sorted({each.name for each in ROWS} - listed) == []
 
 

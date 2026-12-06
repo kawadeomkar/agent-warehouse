@@ -16,11 +16,13 @@ Claude terminal on; a folder that is not there, said with what the projects dire
 directory that is a link or has one on the way below the projects directory, resolves outside it (`RESOLVED`), or is
 inside a checkout (a `.git` in any folder from the first below the projects directory down to it), wherever
 anything goes into it; and, with `claude_settings_sync` on, a `claude_settings_sync_keys` that names a setting code
-never carries (engine/carry.py's `refused`), before anything is read. The schema refuses more than one name and a
+never carries (engine/carry.py's `refused`), and with a repository sync to read, a `repo_sync_max_size` that is no
+size (engine/repository.py's `refused`), before anything is read. The schema refuses more than one name and a
 `--project` that is not one folder name before the handler runs (schema/rules.py's `code.2` and `check.project.2`).
 
 **Then, in order**: the session handoff's reads (engine/handoff.py), which with `--session` settle the folder, and the
-carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); the editor found on this computer, by its
+carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); what a repository sync would carry, read
+and said (engine/repository.py); the editor found on this computer, by its
 row's commands on PATH (each asked `--version` where the row says what it must answer, the first that does taken), and
 for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
@@ -78,7 +80,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
-from . import aliases, carry, claims, controller_writes, fleet, handoff, report, routes
+from . import aliases, carry, claims, controller_writes, fleet, handoff, report, repository, routes
 from .configure import home_of
 
 if TYPE_CHECKING:
@@ -97,6 +99,7 @@ BUILT = (
     "read-sessions",
     "folder",
     "alias",
+    "read-repo",
     "editor-here",
     "directory",
     "copy-sessions",
@@ -272,10 +275,11 @@ def editor_of(asked: Asked, settings: Mapping[str, object]) -> str:
 
 
 def before(asked: Asked, settings: Mapping[str, object]) -> str:
-    """What is refused before anything is read: the editor (editor_of), the managed SSH file switched off and a setting
-    to carry that is never carried (carry.refused). The editor's key."""
+    """What is refused before anything is read: the editor (editor_of), the managed SSH file switched off, a setting
+    to carry that is never carried (carry.refused) and a repository sync's bound that is no size (repository.refused).
+    The editor's key."""
     key = editor_of(asked, settings)
-    never = carry.refused(settings)
+    never = carry.refused(settings) or repository.refused(settings, asked)
     if never:
         raise Failed(never)
     if settings.get("claude_ssh_config") is False:
@@ -386,6 +390,7 @@ class Opening:
         self.project = asked.project
         self.handoff = handoff.Handoff(self, asked.session)
         self.carry = carry.Carry(self)
+        self.repository = repository.Sync(self)
 
     # ------------------------------------------------------------ what is said ----
 
@@ -776,6 +781,12 @@ class Opening:
             raise Failed(refused.sentence) from None
         self.step("alias", "done")
 
+    async def read_repo(self, settled: Mapping[str, Any]) -> None:
+        """What a repository sync would carry, read and said (repository.Sync's read), never the run's end."""
+        self.step("read-repo")
+        await self.repository.read(settled)
+        self.step("read-repo", "done")
+
     async def probe(self, settled: Mapping[str, Any], where: str) -> dict[str, object]:
         """What the editor's check finds here, and of the editor's own on the VM: its command (which), each one's
         version where the row asks it, the editor's settings, and its task file's first line."""
@@ -997,6 +1008,7 @@ class Opening:
         await self.read_sessions(home)
         settled = await self.folder(home, where)
         await self.alias(route, rules, target, settled["root"])
+        await self.read_repo(settled)
         plan = await self.editor_here(target, settled, where)
         await self.directory(settled, plan, where)
         await self.copy_sessions()

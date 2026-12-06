@@ -2552,10 +2552,10 @@ def test_no_window_run_reads_or_writes_the_developer_s_claude_code(tmp_path):
     )
     source = inspect.getsource(_start)
     assert '"HOME": str(tmp_path)' in source and '"CLAUDE_CONFIG_DIR": str(config)' in source
-    # aw code's handoff (test_aw_handoff.py) and its carry beside the sessions (test_aw_carry.py): this machine's
-    # Claude Code is CLAUDE_CONFIG_DIR's, in the test's own directory; the VM's is a stand-in machine's home there, its
-    # claude a stand-in beside it.
-    for name in ("test_aw_handoff.py", "test_aw_carry.py"):
+    # aw code's handoff (test_aw_handoff.py), its carry beside the sessions (test_aw_carry.py) and its repository sync
+    # (test_aw_repo_sync.py): this machine's Claude Code is CLAUDE_CONFIG_DIR's, in the test's own directory; the VM's
+    # is a stand-in machine's home there, its claude a stand-in beside it.
+    for name in ("test_aw_handoff.py", "test_aw_carry.py", "test_aw_repo_sync.py"):
         harness = (REPO / "tests" / "unit" / name).read_text()
         tree = ast.parse(harness)
         [world] = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "world"]

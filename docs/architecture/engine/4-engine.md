@@ -1322,7 +1322,7 @@ directory down to it), wherever anything goes into it, the session copies among 
 handoff's reads (`handoff.py`, below), refused where it refuses, and with `--session` the folder its checkout, and the
 carry's beside them (`carry.py`, below). Then, in this order - every read and refusal before the alias, so that a plan's
 refusal that says the alias is in place holds - the alias (`aliases.one`, written as `refresh` writes, refused where it
-is not), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
+is not), what a repository sync would carry (`repository.py`, below), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
 line where `--list-extensions` lacks it, and its settings read, never written, for what `task.allowAutomaticTasks`
 does, where VS Code itself keeps them (the person's configuration folder, `fleet/paths.py`'s `config_home`, the one
 name of `XDG_CONFIG_HOME`); Zed: each `zeditor`, then `zed`, on `PATH` asked `--version` until one says Zed, which is taken and no command after
@@ -1423,6 +1423,24 @@ part arriving from the test's own Claude Code, a second run writing nothing, eac
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
+
+**The repository sync's read: `repository.py`.** `aw code` (card G53), with `repo_sync` on, the folder it was started
+in (`cli/started.py`'s source, `Asked.source`) and `--project` or `--session`, reads after the alias what a repository
+sync would carry from that folder to the VM's checkout of the project, in the step `read-repo` ("read the repo"), and
+writes nothing at either end: today's `git_sync_info` run by the helper here and on the VM (`helper_here`,
+`helper_there`, [§16.10](10-guest.md)), and today's decisions, `lib/claude_vm/repo_sync.py`'s, unchanged. The two
+checkouts are matched by their origins, never by a folder's name (here any origin, on the VM a GitHub one), and a
+mismatch is one line, said only where `aw` was started in another folder than this checkout; then the files to carry
+are selected - every branch and tag, the changes not committed, with `repo_sync_ignored` the files git ignores, each
+held to the never list (tier 0), `.worktreeinclude`, `repo_sync_exclude` and, with the branches' objects estimated,
+`repo_sync_max_size`, a bound that is no size refused before anything is read. What would go and what stays here, each
+with its reason, is said under the report's `repository` matter in today's words ("Read only, nothing sent: ..."),
+NEXT STEPS' line `repo_sync_next`'s, `aw` its program, "" until the write (cards G54 to G56) answers. What the read
+meets - a helper that cannot run, a directory for the sync's records that is not one plain path - is said and the
+window opens. `tests/unit/test_aw_repo_sync.py` holds it: `tests/unit/test_repo_sync.py`'s cases that run no
+`git_sync_apply` run again on the modules as the helper's script defines them, each refusal and each thing left said
+on checkouts of the test's own, and through `code.window` on F30's stand-in machine the read said with both trees'
+files unchanged, another repository's one line with nothing selected, and a VM that cannot run the read.
 
 **The sign-in queue: `login.py`, with Claude, GitHub and Tailscale in it: `signin_claude.py`, `signin_github.py`,
 `signin_tailscale.py`** (cards G12, G12a, G12b). `aw login <name>...` reaches

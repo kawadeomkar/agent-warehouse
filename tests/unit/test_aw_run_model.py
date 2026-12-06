@@ -1055,9 +1055,9 @@ def test_a_machines_failed_end_right_after_a_failed_step_of_its_open_stage_says_
     assert more.marks(stage, other) == {"alpha": "failed"}
 
 
-# Today's repository sync's steps of the editor's window (main's #299 to #305), which the engine does not run yet: the
-# repo-sync port card runs them.
-REPO_SYNC_STEPS = ("read the repo", "carry the repo")
+# Today's repository sync's step of the editor's window that the engine does not run yet (main's #299 to #305): card
+# G54 runs it.
+REPO_SYNC_STEPS = ("carry the repo",)
 
 
 def test_deploys_stages_are_todays_labels() -> None:
