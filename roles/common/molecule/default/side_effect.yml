@@ -335,11 +335,12 @@
       changed_when: true
 
 # A machine of the person's own, as the machines profile runs the role: its
-# account, sudo, clock, hardening and units are its owner's. Over an account
-# of the machine's, the role makes no second account, leaves the account's
-# shell and groups, writes no sudo rule and no hardening drop-in, and leaves
-# the timezone. Then what that run changed is put back as converge left it,
-# for verify.yml: the hardening, and the PATH drop-in for dev's sessions.
+# account, sudo, clock, hardening, units and guest agent are its owner's. Over
+# an account of the machine's, the role leaves the account's shell and groups,
+# writes no sudo rule and no hardening drop-in, leaves the timezone, and puts
+# back no guest agent the owner took away, though the VM's port is there. Then
+# what that run changed is put back as converge and the agent's play left it,
+# for verify.yml: the hardening, the PATH drop-in for dev's sessions, the agent.
 # Never the whole role a second time in one run: apt.yml registers
 # common_apt_downloads over the path vars/main.yml names.
 - name: Run the role as a machine's profile runs it
@@ -360,6 +361,16 @@
       register: common_side_effect_accounts_before
       changed_when: false
 
+    - name: Stop the guest agent
+      ansible.builtin.systemd_service:
+        name: qemu-guest-agent.service
+        state: stopped
+
+    - name: Take the guest agent's package away
+      ansible.builtin.apt:
+        name: qemu-guest-agent
+        state: absent
+
     - name: Run the role under the machine's profile
       ansible.builtin.include_role:
         name: common
@@ -368,6 +379,7 @@
         common_user_ssh_public_keys:
           - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000 molecule@test
         common_timezone: Etc/UTC
+        common_guest_agent_port: /run/agent-warehouse-guest-agent-port
         common_manage_hostname: false
         common_manage_user: false
         common_manage_sudo: false
@@ -383,6 +395,13 @@
       register: common_side_effect_accounts_after
       changed_when: false
 
+    - name: Read the guest agent's package and run after
+      ansible.builtin.shell:
+        cmd: dpkg-query -W -f='${Status}\n' qemu-guest-agent; systemctl is-active qemu-guest-agent.service
+      register: common_side_effect_agent_after
+      changed_when: false
+      failed_when: false
+
     - name: Read the account
       ansible.builtin.getent:
         database: passwd
@@ -397,10 +416,12 @@
         - /etc/localtime
       register: common_side_effect_machine
 
-    - name: Assert no second account, the account's shell and groups kept, no sudo rule, no hardening, the clock kept
+    - name: Assert the accounts, the account's shell and groups kept, no sudo rule, no hardening, the clock kept, no agent
       ansible.builtin.assert:
         that:
           - common_side_effect_accounts_after.stdout == common_side_effect_accounts_before.stdout
+          - common_side_effect_agent_after.stdout is not search('install ok installed')
+          - common_side_effect_agent_after.stdout_lines[-1] == 'inactive'
           - ansible_facts.getent_passwd[common_side_effect_account][5] == '/bin/sh'
           - not common_side_effect_machine.results[0].stat.exists
           - not common_side_effect_machine.results[1].stat.exists
@@ -422,3 +443,13 @@
       ansible.builtin.include_role:
         name: common
         tasks_from: ssh_path
+
+    - name: Put the guest agent's package back
+      ansible.builtin.apt:
+        name: qemu-guest-agent
+        state: present
+
+    - name: Start the guest agent again, as the play that gave it its port did
+      ansible.builtin.systemd_service:
+        name: qemu-guest-agent.service
+        state: started

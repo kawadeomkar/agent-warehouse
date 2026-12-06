@@ -40,8 +40,8 @@
 
 # A machine of the person's own (lib/claude_vm/guest/wiring.py's profile): the system play converged under the machine's
 # profile, with the play's cloud-init drop-in taken off first, leaves sshd_config.d with common's PATH drop-in and the
-# editor's alone, no hardening, and writes no cloud-init drop-in. Then the container is converged as a VM again, which
-# puts both back, so that what follows finds it as converge left it.
+# editor's alone, no hardening, and writes no cloud-init drop-in; converged so a second time, it changes nothing. Then
+# the container is converged as a VM again, which puts both back, so that what follows finds it as converge left it.
 - name: Take the play's cloud-init drop-in off
   hosts: all
   become: true
@@ -65,6 +65,24 @@
           - machine
       register: system_side_effect_machine
       changed_when: true
+
+    - name: Run the system play under a machine's profile a second time
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+          - machine
+      register: system_side_effect_machine_again
+      changed_when: false
+
+    - name: Assert the machine's second converge changed nothing
+      ansible.builtin.assert:
+        that:
+          - (system_side_effect_machine_again.stdout_lines | last | from_json).status == 0
+          - (system_side_effect_machine_again.stdout_lines | last | from_json).changed == 0
+        quiet: true
 
 - name: Read what the machine's converge left
   hosts: all

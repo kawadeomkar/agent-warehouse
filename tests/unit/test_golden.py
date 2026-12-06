@@ -189,10 +189,11 @@ def _guard(role: str) -> list[str]:
         if "vault_" in json.dumps(defaults.get(name, "")):
             problems.append(f"{role}: the default of the image option {name} names a vault variable")
 
-    # A role's internal or another default is allowed when what it reads is, in turn.
+    # A role's internal is allowed when what it reads is, in turn; a default only as an option of the entry point, so
+    # a switch the image reads through vars/main.yml is an image option, which image_options records.
     def allowed_internal(name: str, seen: frozenset = frozenset()) -> bool:
-        value = internals.get(name, defaults.get(name))
-        if name in seen or (name not in internals and name not in defaults):
+        value = internals.get(name)
+        if name in seen or name not in internals:
             return False
         for text, env in _expressions(value):
             tree = env.parse(text)
@@ -205,7 +206,7 @@ def _guard(role: str) -> list[str]:
                 return False
         return True
 
-    allowed = options | made | {name for name in {*internals, *defaults} if allowed_internal(name)}
+    allowed = options | made | {name for name in internals if allowed_internal(name)}
     for path in paths:
         if path.suffix == ".j2":
             texts = [(path.read_text(), ENV)]
