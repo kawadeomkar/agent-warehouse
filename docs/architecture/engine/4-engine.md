@@ -1385,7 +1385,7 @@ overwrite a file git does not track there or drop the VM's own commits, and the 
 command on the VM is the helper, `rsync`'s server, or one of `COMMANDS`, a fixed command given its values as arguments,
 run by one function (`Handoff.on_machine`). A module that fails after the handoff wrote is a failure (exit 2) that
 says what was written, never a refusal; a helper verb that fails says so and its exit status alone, or the type of the exception
-the module raised, never what it printed, which may hold a transcript's text. `tests/unit/test_aw_handoff.py` holds it through `code.window` on F30's
+the module raised and the module and line it left ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), never what it printed, which may hold a transcript's text. `tests/unit/test_aw_handoff.py` holds it through `code.window` on F30's
 stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the VM's in the test's own directory, a
 stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
 run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and

@@ -125,7 +125,8 @@ def is_claude(argv):
 
 
 def process_argv(pid, proc="/proc"):
-    """The argv of process ``pid``, from /proc where there is one, else ps; None when it cannot be read."""
+    """The argv of process ``pid``, from /proc where there is one, else ps; None when it cannot be read, a ps that
+    fails having read nothing included."""
     if os.path.isdir(os.path.join(proc, "self")):
         try:
             with open(os.path.join(proc, str(pid), "cmdline"), "rb") as handle:
@@ -144,6 +145,8 @@ def process_argv(pid, proc="/proc"):
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
+        return None
+    if found.returncode != 0 and not found.stdout.strip():
         return None
     return found.stdout.split()
 

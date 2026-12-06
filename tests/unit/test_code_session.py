@@ -1893,6 +1893,19 @@ def test_the_shared_helper_counts_a_running_claude_as_the_modules_do():
         assert helper[name] == shared[name], name
 
 
+def test_the_shared_helper_takes_a_ps_that_fails_reading_nothing_as_unread(tmp_path, monkeypatch):
+    # Its copy run, not only compared: with no /proc, procps fails having read nothing, so a claude's argv is unread
+    # (counted as running), never [] (review 313 of card F48, finding 1).
+    tree = ast.parse(_start_python())
+    kept = [node for node in tree.body if isinstance(node, ast.Import) or getattr(node, "name", "") == "process_argv"]
+    space: dict = {}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), "claude-start", "exec"), space)
+    (tmp_path / "ps").write_text("#!/bin/sh\necho 'Unable to find /proc: mount -t proc proc /proc' >&2\nexit 1\n")
+    (tmp_path / "ps").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    assert space["process_argv"](42, str(tmp_path / "no-proc")) is None
+
+
 def test_the_shared_helper_is_fixed_text_run_with_no_arguments():
     # Any editor's: run as `bash <helper>`, with nothing variable in it and nothing to hand it, ending exit 0 with
     # no exec, and naming no editor.

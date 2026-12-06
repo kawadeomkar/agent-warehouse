@@ -328,6 +328,10 @@ def _packed(verb: str) -> tuple[types.ModuleType, types.ModuleType]:
 
 
 THIRD = "c1d2e3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+REFUSING_PS = """#!/bin/sh
+echo 'Unable to find /proc: mount -t proc proc /proc' >&2
+exit 1
+"""
 NOT_READ = (
     "The running sessions were not read: this machine's processes cannot be read, from /proc or by ps, so each session"
     " registered to a live process is taken as open."
@@ -342,11 +346,15 @@ def _main_run(module: types.ModuleType, basic: types.ModuleType, asked: dict) ->
     return ended.value.code, json.loads(out.getvalue())
 
 
-def test_with_no_proc_the_read_goes_on_and_says_when_the_running_sessions_were_not_read(tmp_path, monkeypatch) -> None:
-    """X25's macOS half (card F48): with no /proc, a registered process's command line is read by ps; where there is no
-    ps either, the read says the running sessions were not read and takes each registered to a live process as open,
-    the rest of the machine's asking (path, mirror, claude) read as ever."""
+def test_with_no_proc_the_read_goes_on_and_says_when_the_running_sessions_were_not_read(
+    tmp_path, monkeypatch, engine_guard
+) -> None:
+    """X25's macOS half (card F48): with no /proc, a registered process's command line is read by ps; where ps fails
+    having read nothing (procps with no /proc mounted, review 313's finding 1) or there is no ps, the read says the
+    running sessions were not read and takes each registered to a live process as open, the rest of the machine's
+    asking (path, mirror, claude) read as ever. The seam is /proc itself (finding 4)."""
     info, basic = _packed("claude_sessions_info")
+    assert info.PROC == "/proc"
     monkeypatch.setattr(info, "PROC", str(tmp_path / "no-proc"))
     claude = tmp_path / ".claude"
     (claude / "projects" / "-x").mkdir(parents=True)
@@ -366,6 +374,13 @@ def test_with_no_proc_the_read_goes_on_and_says_when_the_running_sessions_were_n
         assert (status, read["registered"], read["warnings"]) == (0, {ID: process.pid}, [])
         assert (read["sessions"][0]["open"], read["version"]) == (process.pid, "2.1.400")
         assert list(read["mirrored"]) == [f"-x/{OTHER}.jsonl"]
+        (tmp_path / "refusing").mkdir()
+        (tmp_path / "refusing" / "ps").write_text(REFUSING_PS)
+        (tmp_path / "refusing" / "ps").chmod(0o755)
+        engine_guard.first_on_path(tmp_path / "refusing")
+        status, refused = _main_run(info, basic, asked)
+        taken = {ID: process.pid, THIRD: os.getpid()}
+        assert status == 0 and refused == {**read, "warnings": [NOT_READ], "registered": taken}
         run = subprocess.run
 
         def no_ps(args, *given, **named):
@@ -425,6 +440,10 @@ def test_an_exception_s_document_names_its_type_and_the_last_line_of_the_packed_
         ("claude_sessions_info\nTypeError", 284, ""),
         ("a b", 284, ""),
         ("x" * 101, 284, ""),
+        (".".join(["a"] * 10), 1, f" at line 1 of {'.'.join(['a'] * 10)}"),
+        (".".join(["a"] * 11), 1, ""),
+        ("a." + "x" * 100, 1, f" at line 1 of a.{'x' * 100}"),
+        ("a." + "x" * 101, 1, ""),
         (".x", 284, ""),
         (None, 284, ""),
         ("claude_sessions_info", True, ""),

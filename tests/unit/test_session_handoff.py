@@ -830,6 +830,25 @@ def test_a_claude_s_command_line_is_read_from_proc_where_there_is_one(tmp_path):
     assert shared.process_argv(43, str(proc)) == []
 
 
+PS_ANSWERS = [
+    ("echo /home/dev/.local/bin/claude --resume x", ["/home/dev/.local/bin/claude", "--resume", "x"]),
+    # procps where /proc is not mounted: it fails having read nothing, so the argv is unread, never [] (not claude).
+    ("echo 'Unable to find /proc: mount -t proc proc /proc' >&2; exit 1", None),
+    # A ps that fails having read something: what it read is the argv.
+    ("echo claude; exit 1", ["claude"]),
+]
+
+
+def test_with_no_proc_a_command_line_is_read_by_ps_and_a_ps_that_reads_nothing_is_unread(tmp_path, monkeypatch):
+    for index, (script, argv) in enumerate(PS_ANSWERS):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        (folder / "ps").write_text(f"#!/bin/sh\n{script}\n")
+        (folder / "ps").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+        assert shared.process_argv(42, str(tmp_path / "no-proc")) == argv, script
+
+
 def test_the_registry_is_returned_whatever_the_transcripts(tmp_path, patch_module, a_claude):
     root = _claude_dir(tmp_path, {})
     (root / "sessions").mkdir()
