@@ -1,0 +1,188 @@
+"""Where aw was started, one word of four, and the folder a run of code or deploy carries from there as a repository
+sync's source (lib/claude_vm/cli/started.py, lib/claude_vm/cli/main.py; docs/architecture/engine.md §16.3).
+
+The word is tools/check started's for every start of the table, held in this process beside the shell's own answers,
+read in one run of it: this checkout and a folder of it, a worktree nested in it, reached through a link too, another
+repository, a folder in no repository, none given, a start relative to the checkout, a copy with no git of its own
+inside another work tree, and a start that cannot be read. Only code given --project or --session, and deploy given
+--project, carry from a start in another repository, by its real path; from this checkout, a worktree inside it or a
+folder in no repository, nothing; a path that holds a template's braces is carried as any other; an exported
+STARTED_IN changes nothing. main hands the folder to the run's own words where it started, and refuses every verb, in
+one sentence, where its start cannot be read; code's and deploy's handlers keep it in what they ask. One run through
+tools/aw from another repository reaches its handler.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aw_kit import run_aw
+from harness import GIT_ENV, REPO
+
+from claude_vm.cli import dispatch, main, started
+from claude_vm.engine import code
+from claude_vm.schema.words import EXITS
+
+AW = str(REPO / "tools" / "aw")
+SESSION = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
+
+
+def _git(*args: str) -> None:
+    subprocess.run(["git", *args], env={**os.environ, **GIT_ENV}, check=True, capture_output=True, timeout=60)
+
+
+def _world(tmp_path: Path) -> SimpleNamespace:
+    """A checkout with a worktree nested under .claude/worktrees/, as this checkout's own are, another repository, a
+    folder in no repository, links to the nested worktree and the other repository, and a copy of a checkout with no
+    git of its own inside the other repository."""
+    outer, other, plain = tmp_path / "outer", tmp_path / "other", tmp_path / "plain"
+    for folder in (outer / "sub", other / "deep", plain):
+        folder.mkdir(parents=True)
+    for repository in (outer, other):
+        _git("init", "-q", str(repository))
+    _git("-C", str(outer), "commit", "-q", "--allow-empty", "-m", "x")
+    nested = outer / ".claude" / "worktrees" / "older"
+    _git("-C", str(outer), "worktree", "add", "-q", str(nested))
+    (tmp_path / "to-nested").symlink_to(nested, target_is_directory=True)
+    (tmp_path / "to-other").symlink_to(other, target_is_directory=True)
+    (other / "copy").mkdir()
+    (tmp_path / "a-file").write_text("")
+    return SimpleNamespace(outer=outer, other=other, plain=plain, nested=nested, copy=other / "copy", top=tmp_path)
+
+
+def _table(world: SimpleNamespace) -> list[tuple[Path, str, str]]:
+    """Each start, the checkout it is asked from and its word; unread for one that cannot be read."""
+    outer = world.outer
+    rows = [
+        (outer, str(outer), "this"),
+        (outer, str(outer / "sub"), "this"),
+        (outer, "sub", "this"),
+        (outer, str(world.nested), "inside"),
+        (outer, str(world.top / "to-nested"), "inside"),
+        (outer, str(world.other), "elsewhere"),
+        (outer, str(world.other / "deep"), "elsewhere"),
+        (outer, "../other", "elsewhere"),
+        (outer, str(world.top / "to-other"), "elsewhere"),
+        (outer, str(world.plain), "none"),
+        (outer, "", "none"),
+        (world.copy, str(world.other), "this"),
+        (outer, str(world.top / "gone"), "unread"),
+        (outer, str(world.top / "a-file"), "unread"),
+    ]
+    variant = world.nested.with_name(world.nested.name.swapcase())
+    if variant.exists():
+        rows.append((outer, str(variant), "inside"))
+    return rows
+
+
+def _word(start: str, checkout: Path) -> str:
+    try:
+        return started.word(start, checkout, os.environ)
+    except started.Unread:
+        return "unread"
+
+
+def test_the_word_is_tools_check_started_s_for_every_start(tmp_path) -> None:
+    world = _world(tmp_path)
+    rows = _table(world)
+    script = "".join(
+        f"(cd {shlex.quote(str(checkout))} && {shlex.quote(str(REPO / 'tools' / 'check'))} started"
+        f" {shlex.quote(start)} 2>/dev/null || echo unread)\n"
+        for checkout, start, _ in rows
+    )
+    shell = subprocess.run(
+        ["/bin/sh", "-c", script], env={**os.environ, **GIT_ENV}, capture_output=True, text=True, timeout=120
+    )
+    assert shell.stdout.splitlines() == [word for _, _, word in rows], shell.stderr
+    assert [_word(start, checkout) for checkout, start, _ in rows] == [word for _, _, word in rows]
+    assert set(started.WORDS) == {word for _, _, word in rows} - {"unread"}
+
+
+def test_only_code_and_deploy_given_a_folder_to_open_carry_from_another_repository(tmp_path) -> None:
+    world = _world(tmp_path)
+    braces = tmp_path / "code" / "{{ 6 * 7 }}{% if 1 %}{# x #}" / "app"
+    braces.mkdir(parents=True)
+    _git("init", "-q", str(braces))
+    other, outer = str(world.other.resolve()), world.outer
+    rows = [
+        ("code", {"project": "demo"}, str(world.other), other),
+        ("code", {"session": SESSION}, str(world.other / "deep"), str(world.other.resolve() / "deep")),
+        ("deploy", {"project": "demo"}, str(tmp_path / "to-other"), other),
+        ("deploy", {"project": "demo"}, str(braces), str(braces.resolve())),
+        ("deploy", {"project": ""}, str(world.other), None),
+        ("deploy", {"session": SESSION}, str(world.other), None),
+        ("code", {}, str(world.other), None),
+        ("destroy", {"project": "demo"}, str(world.other), None),
+        ("code", {"project": "demo"}, str(outer / "sub"), None),
+        ("code", {"project": "demo"}, str(world.nested), None),
+        ("deploy", {"project": "demo"}, str(world.plain), None),
+        ("code", {}, str(tmp_path / "gone"), None),
+    ]
+    given = {**os.environ, "STARTED_IN": str(world.other)}
+    assert [started.source(verb, values, start, outer, given) for verb, values, start, _ in rows] == [
+        source for *_, source in rows
+    ]
+    with pytest.raises(started.Unread):
+        started.source("code", {"project": "demo"}, str(tmp_path / "gone"), outer, os.environ)
+
+
+def _dispatched(monkeypatch) -> list:
+    handed: list = []
+    monkeypatch.setattr(dispatch, "dispatch", lambda root, verb, run, values: handed.append(run) or 0)
+    return handed
+
+
+def test_main_hands_the_folder_it_was_started_in_to_the_run_s_own_words(monkeypatch, tmp_path) -> None:
+    world = _world(tmp_path)
+    handed = _dispatched(monkeypatch)
+    monkeypatch.setenv("STARTED_IN", str(world.plain))
+    monkeypatch.chdir(world.other / "deep")
+    assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0
+    assert main.main([AW, "code", "alpha"]) == 0
+    monkeypatch.chdir(REPO)
+    assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0
+    assert [run.source for run in handed] == [str(world.other.resolve() / "deep"), None, None]
+
+
+def test_a_run_from_another_repository_given_a_project_reaches_its_handler(home, tmp_path) -> None:
+    # The one case through tools/aw: the word asked of git in the program's own process, where nothing else runs
+    # first, and the handler's refusal of a home with no fleet after it.
+    other = tmp_path / "other"
+    other.mkdir()
+    _git("init", "-q", str(other))
+    result = run_aw("code", "alpha", "--project", "demo", home=home, cwd=other, env=GIT_ENV)
+    assert (result.returncode, result.stdout) == (1, ""), result.stderr
+    assert result.stderr.rstrip("\n").endswith(" missing. Run: aw init"), result.stderr
+
+
+def test_a_start_that_cannot_be_read_refuses_every_verb_before_its_run(monkeypatch, capsys) -> None:
+    handed = _dispatched(monkeypatch)
+
+    def gone() -> str:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setenv("PWD", "/a folder/that is gone")
+    monkeypatch.setattr(os, "getcwd", gone)
+    assert main.main([AW, "status"]) == EXITS["refused"] == 1
+    out, err = capsys.readouterr()
+    assert (out, err, handed) == ("", "error: aw was started in '/a folder/that is gone', which cannot be read\n", [])
+
+
+def test_code_keeps_the_folder_in_what_it_asks(monkeypatch) -> None:
+    kept: list[code.Asked] = []
+
+    class Kept(code.Asked):
+        def __init__(self, *given: object, **named: object) -> None:
+            super().__init__(*given, **named)  # type: ignore[arg-type]
+            kept.append(self)
+            raise LookupError("kept")
+
+    monkeypatch.setattr(code, "Asked", Kept)
+    with pytest.raises(LookupError, match="kept"):
+        code.run(SimpleNamespace(set=(), source="/src/app"), name="alpha", project="demo")
+    assert [(each.project, each.source) for each in kept] == [("demo", "/src/app")]

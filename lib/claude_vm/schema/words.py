@@ -583,8 +583,8 @@ _VERBS: tuple[Verb, ...] = (
                 "project",
                 "project",
                 "project",
-                "Open one project folder of the one VM in the editor rather than the whole projects directory, as "
-                "{code_project} does",
+                "Open one project folder of the one VM in the editor at the end, rather than the whole projects "
+                "directory",
             ),
             _value(
                 "remove-key",
@@ -617,7 +617,7 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.11",
             "deploy.12",
             "deploy.15",
-            "deploy.16",
+            "deploy.14",
         ),
         handler="engine.deploy:deploy",
         card="G3",

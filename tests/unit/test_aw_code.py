@@ -376,6 +376,29 @@ def test_a_folder_that_is_not_there_is_said_with_what_the_projects_directory_hol
     assert said in failed.value.sentence, failed.value.sentence
 
 
+def test_both_lines_that_open_the_window_later_keep_its_project(monkeypatch) -> None:
+    # Without it, the run again would open another folder; the deploy that starts the VM opens it only where
+    # deploy_code is on, and is its line alone where it is off.
+    def failing(matter: str):
+        async def run(self) -> None:
+            raise code.Failed("It failed.", matter=matter)
+
+        return run
+
+    asked = code.Asked("delta", "demo", editor="zed")
+    for matter, line in (
+        (code.MATTER, "to open it later: aw code delta --project demo --editor zed"),
+        (code.STOPPED_MATTER, "To start it and finish the deploy: aw deploy delta --start --project demo"),
+    ):
+        monkeypatch.setattr(code.Opening, "run", failing(matter))
+        ctx = _Ctx()
+        assert asyncio.run(code.window(ctx, _host(deploy_code=True), asked, in_deploy=True)) is False
+        [said] = [text for kind, _, text, _ in ctx.events if kind == "report"]
+        assert line in said, said
+    start = code.Opening(_Ctx(), _host(deploy_code=False), asked, "zed").start()  # type: ignore[arg-type]
+    assert start.values == {"names": ["delta"], "start": True}
+
+
 def test_inside_deploy_a_window_that_failed_is_said_with_the_code_line_and_stops_nothing(monkeypatch) -> None:
     def failing(sentence: str, matter: str = code.MATTER):
         async def run(self) -> None:

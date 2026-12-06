@@ -55,7 +55,7 @@ DESCRIBED = {
     "deploy": "Minutes, longer with a template build. Say first that pages will open in the user's browser to "
     "approve. Name every VM to create: there is no default VM here. A VM for a repository X: status first, and if a "
     "VM's work lists X, code(name, project=X) alone; else name the VM after X (lowercase, - for _, no dots), "
-    "deploy(names=[name], repos=X) so that it clones X alone, then code(name, project=X). Size a new VM with cores, "
+    "deploy(names=[name], repos=X, project=X) so that it clones X alone and opens it. Size a new VM with cores, "
     "memory and disk in place of the settings - read status(only='capacity') first - and never ask for one the node "
     "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
     f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. {BUSY}",

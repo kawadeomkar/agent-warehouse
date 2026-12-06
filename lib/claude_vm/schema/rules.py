@@ -181,25 +181,19 @@ def _repos_given(values: Values) -> Filled | None:
 
 
 def _window(values: Values, names: list[str]) -> Line:
-    """The whole deploy of names that opens --project's folder, on the host given; with no names, its form, which a
-    shell never runs as a whole deploy of the default VM: pasted, its < and > are redirections, and what is left,
-    deploy --project, is refused for want of a value."""
+    """The whole deploy of names that opens --project's folder, on the host given."""
     host = {"host": _text(values, "host")} if _on(values, "host") else {}
-    if not names:
-        return Line("deploy", {"names": PLACEHOLDER, "project": PLACEHOLDER, **host}, host_flag="")
     return Line("deploy", {"names": names, "project": _text(values, "project"), **host}, host_flag="")
 
 
 def _project_no_window(values: Values) -> Filled | None:
-    project = _text(values, "project")
     narrowed = any(_on(values, field) for field in ("only", "check", "tags"))
-    return {"one": _window(values, _words(values, "names"))} if project and narrowed else None
+    return {"line": _window(values, _words(values, "names"))} if _on(values, "project") and narrowed else None
 
 
-def _project_many(values: Values) -> Filled | None:
-    project = _text(values, "project")
+def _project_several(values: Values) -> Filled | None:
     names = ",".join(_words(values, "names")).split(",")
-    return {"one": _window(values, names[:1])} if project and len(names) > 1 else None
+    return {"line": _window(values, names[:1])} if _on(values, "project") and len(names) > 1 else None
 
 
 # ---------------------------------------------------------------- the other verbs ----
@@ -393,17 +387,17 @@ _ALL: tuple[Rule, ...] = (
     Rule(
         "deploy.15",
         ("deploy",),
-        "error: --project is the folder the editor's window opens, which only a whole {deploy} opens, not beside "
-        "--only, --check or --tags: {one}",
-        _project_no_window,
-        {"deploy": _DEPLOY},
+        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one "
+        "VM, as {line}",
+        _project_several,
     ),
     Rule(
-        "deploy.16",
+        "deploy.14",
         ("deploy",),
-        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one "
-        "VM, {one}",
-        _project_many,
+        "error: --project is the folder the editor's window opens, which only a whole {deploy} opens, not beside "
+        "--only, --check or --tags: {line}",
+        _project_no_window,
+        {"deploy": _DEPLOY},
     ),
     Rule(
         "code.1",

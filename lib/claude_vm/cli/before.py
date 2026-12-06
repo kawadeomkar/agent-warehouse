@@ -25,7 +25,8 @@ ENVIRONMENT = ("LOG_DIR", "LOG_RETENTION_DAYS")
 
 @dataclass(frozen=True)
 class RunWords:
-    """The run's own words. log_dir and log_retention_days are the environment's, None where it does not set them."""
+    """The run's own words. log_dir and log_retention_days are the environment's, None where it does not set them;
+    source, a repository sync's source, is main's, from where aw was started (cli/started.py)."""
 
     verbosity: int = 0
     set: tuple[str, ...] = ()
@@ -35,6 +36,7 @@ class RunWords:
     emit: bool = False
     log_dir: str | None = None
     log_retention_days: str | None = None
+    source: str | None = None
 
 
 def run_words(

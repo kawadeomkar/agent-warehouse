@@ -65,6 +65,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -167,6 +168,20 @@ def _own_folder(folder: str | Path, own: Path) -> Path:
             " ahead of the stand-ins must never hold this machine's own programs"
         )
     return path
+
+
+def own_start(where: Path, home: Path) -> Path:
+    """where, the folder a run starts in, held to the temporary folders, where every test's own directory is, or this
+    checkout, where aw takes no folder for a repository sync's source (cli/started.py): one of the developer's own
+    repositories would be carried to a VM."""
+    found = where.resolve()
+    allowed = (home.parent, Path(tempfile.gettempdir()), harness.REPO)
+    if not any(found.is_relative_to(folder.resolve()) for folder in allowed):
+        pytest.fail(
+            f"a run of aw starts in a temporary folder, as the test's own directory, {home.parent}, is, or this"
+            f" checkout: {where} is neither, and a repository there would be a sync's source"
+        )
+    return where
 
 
 # The file in a test's stand-ins folder where the stand-in ssh records the session it starts each command in.
@@ -460,7 +475,7 @@ def _run(
     data_home: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert stdin is not None, "a run of tools/aw never reads this terminal: give it /dev/null, a file or its text"
-    where = Path(cwd) if cwd is not None else home
+    where = own_start(Path(cwd) if cwd is not None else home, home)
     env_of_run = environment(home, env, first_on_path)
     if data_home is not None:
         # run_launcher's one leave, a relative XDG_DATA_HOME: a folder under each program's own working folder.
@@ -751,7 +766,7 @@ def aw_at_a_terminal(
     session leader of the kit's own (BACKGROUND): one the terminal stops (SIGTTOU, SIGTTIN) is ended, and fails the
     test. With layer1, its system play and layer 1's connection are the test's (Layer1, SWAPPED). One that reached a
     stand-in fails the test."""
-    where = Path(cwd) if cwd is not None else home
+    where = own_start(Path(cwd) if cwd is not None else home, home)
     built = environment(home, env, first_on_path)
     argv = _argv(words, AW, where)
     if layer1 is not None:

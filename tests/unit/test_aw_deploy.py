@@ -762,6 +762,62 @@ def test_the_stop_for_the_sign_ins_is_said_up_front_the_editor_named_and_several
     assert "opening" not in deploy.opening(["alpha"], {**SETTINGS, "deploy_code": False}, secrets, True)
 
 
+def test_a_deploy_given_a_project_says_it_and_hands_its_window_the_project_and_the_folder_it_carries_from(
+    monkeypatch,
+) -> None:
+    secrets = {"anthropic_api_key": "k", "github_token": "t", "tailscale_auth_key": KEY}
+    said = deploy.opening(["alpha"], SETTINGS, secrets, True, "demo")
+    assert said.endswith(", which takes several minutes, and opening demo on alpha in VS Code."), said
+    Links(monkeypatch)
+    windows: list[code.Asked] = []
+
+    async def window(ctx, host, asked, *, in_deploy, route):
+        windows.append(asked)
+        return True
+
+    monkeypatch.setattr(code, "window", window)
+    asked = deploy.Asked(
+        None, ("delta",), create.Plan(), configure.Plan(), terminal=True, project="demo", source="/src/app"
+    )
+    assert asyncio.run(deploy.walk(Run(), _host(), asked)) == EXITS["done"]
+    assert [(each.name, each.project, each.source) for each in windows] == [("delta", "demo", "/src/app")]
+
+
+def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_where_it_is_on(
+    monkeypatch, capsys, tmp_path
+) -> None:
+    kept: list[deploy.Asked] = []
+
+    class Kept(deploy.Asked):
+        def __init__(self, *given: object, **named: object) -> None:
+            super().__init__(*given, **named)  # type: ignore[arg-type]
+            kept.append(self)
+            raise LookupError("kept")
+
+    many = {"lab": False}
+    monkeypatch.setattr(paths, "home", lambda root, environ: tmp_path)
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many["lab"]))
+    reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
+    monkeypatch.setattr(hosts, "reach", lambda layout, request: reached)
+    monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
+    on = {"deploy_code": SimpleNamespace(value=False)}
+    monkeypatch.setattr(deploy.overrides, "resolve", lambda *given, **more: on)
+    monkeypatch.setattr(deploy, "Asked", Kept)
+    run = SimpleNamespace(set=(), source="/src/app")
+    assert deploy.deploy(run, names=["alpha"], project="demo") == EXITS["refused"]
+    many["lab"] = True
+    assert deploy.deploy(run, names=["alpha"], project="demo") == EXITS["refused"]
+    assert capsys.readouterr().err.splitlines() == [
+        "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false,"
+        f" so this deploy opens none. Leave --project out, or open the folder afterwards with {line}."
+        for line in ("aw code alpha --project demo", "aw code alpha --project demo --host lab")
+    ]
+    on["deploy_code"] = SimpleNamespace(value=True)
+    with pytest.raises(LookupError, match="kept"):
+        deploy.deploy(run, names=["alpha"], project="demo")
+    assert [(each.chosen, each.project, each.source) for each in kept] == [(("alpha",), "demo", "/src/app")]
+
+
 # ---------------------------------------------------------------- through tools/aw, against the fake ----
 
 

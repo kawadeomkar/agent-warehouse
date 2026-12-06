@@ -862,7 +862,7 @@ def _checkout(where: Path, name: str, *, program: str = "stand-in") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
+    for tool in ("env-run", "check", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -1130,6 +1130,33 @@ def test_the_python_the_launcher_runs_is_the_one_env_run_names(home, tmp_path, m
     result = run_launcher("status", home=home, launcher=checkout / "aw", env=env, first_on_path=(bin_dir,))
     assert (result.returncode, result.stdout, result.stderr) == (0, f"{expected}\n", "")
     assert KINDS[kind] in (None, not (checkout / "tools" / "asked").exists())
+
+
+@pytest.mark.parametrize("how", ["told, from its project", "asked, from its project", "told, from no repository"])
+def test_started_in_another_repository_the_launcher_never_takes_its_virtualenv_on_path(home, tmp_path, how) -> None:
+    # PYTHON unset and python3 on PATH another project's virtualenv: told by the launcher with no Python started, or
+    # named by tools/env-run --which through a wrapper it cannot tell. Started in that project, the checkout's own
+    # runs, as tools/check started and tools/env-run --started=elsewhere say; from a folder in no repository, that
+    # virtualenv, as before.
+    checkout = _checkout(tmp_path, "mine")
+    (checkout / "tools" / "aw").write_text(SAYS_PYTHON)
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    _git(project, "init", "--quiet")
+    theirs = _made_by_uv(project / ".venv")
+    bin_dir = theirs.parent
+    if how.startswith("asked"):
+        bin_dir = tmp_path / "wrapper"
+        bin_dir.mkdir()
+        (bin_dir / "python3").write_text(f'#!/bin/sh\nexec "{theirs}" "$@"\n')
+        (bin_dir / "python3").chmod(0o755)
+    env = {"PYTHON": "", **NO_GIT_CONFIG}
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    own = _made_by_uv(Path(data.strip()) / "venv")
+    start = project / "src" if how.endswith("its project") else tmp_path
+    result = run_launcher("status", home=home, launcher=checkout / "aw", cwd=start, env=env, first_on_path=(bin_dir,))
+    assert (result.returncode, result.stderr) == (0, ""), result.stderr
+    assert Path(result.stdout.strip()).parent == (own if how.endswith("its project") else theirs).parent
 
 
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])

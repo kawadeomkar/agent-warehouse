@@ -142,23 +142,23 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --repos gives a VM its list as it is provisioned, which only aw deploy and aw deploy --only provision"
         " do",
     ),
+    "deploy.14-1": (
+        ["deploy", "alpha", "--only=provision", "--project=demo"],
+        1,
+        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
+        " --only, --check or --tags: aw deploy alpha --project demo",
+    ),
     "deploy.15-1": (
-        ["deploy", "alpha", "--only=configure", "--project=repo"],
-        1,
-        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
-        " --only, --check or --tags: aw deploy alpha --project repo",
-    ),
-    "deploy.15-2": (
-        ["deploy", "--only=configure", "--project=repo"],
-        1,
-        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
-        " --only, --check or --tags: aw deploy <name>... --project <project>",
-    ),
-    "deploy.16-1": (
-        ["deploy", "alpha,beta", "--project=repo"],
+        ["deploy", "alpha,beta", "--project=demo"],
         1,
         "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
-        " VM, aw deploy alpha --project repo",
+        " VM, as aw deploy alpha --project demo",
+    ),
+    "deploy.15-2": (
+        ["deploy", "alpha", "beta", "--only=provision", "--project=demo", "--host=lab"],
+        1,
+        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
+        " VM, as aw deploy alpha --host lab --project demo",
     ),
     "code.1-1": (["code"], 1, "error: code opens one VM: aw code <name>"),
     "code.2-1": (["code", "alpha", "beta"], 1, "error: code opens one VM at a time, not [alpha beta]"),
@@ -251,6 +251,11 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         ["code", "alpha", "--project=.."],
         1,
         "error: --project names one project folder, not [..]",
+    ),
+    "check.project.2-2": (
+        ["deploy", "alpha", "--project=."],
+        1,
+        "error: --project names one project folder, not [.]",
     ),
 }
 # The program, as a field of the parser's sentences below: each says aw and then the verb's words, which the check of
@@ -1267,10 +1272,10 @@ def test_a_relative_started_in_is_this_checkout_s(monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("recipe", "option", "value"),
     [
-        pytest.param(recipe, option, value, id=f"{option[2:]}-{recipe}")
+        pytest.param(recipe, option, value, id=f"{recipe}-{option.removeprefix('--')}")
         for recipe in ("deploy", "login", "status", "destroy")
         for option, value in (("--project", "repo"), ("--session", SESSION_ID), ("--editor", "vscode"))
-        # deploy's window opens one project too (test_deploy_passes_a_project_as_its_own_json_extra_var).
+        # deploy opens --project's folder at its end, as code does (deploy.14, deploy.15).
         if (recipe, option) != ("deploy", "--project")
     ],
 )
