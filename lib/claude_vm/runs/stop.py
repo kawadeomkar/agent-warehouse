@@ -43,6 +43,10 @@ CLOSING = (
     " everything it started (SIGKILL)"
 )
 STILL_HELD = "error: job {id} still holds its lock {settle} s after its SIGKILL: pid {pid} is no process of its run's"
+# §16.8
+NAMED = "{id} ({command}, {starter})"
+STARTERS = {"terminal": "started at a terminal", "detach": "started detached", "mcp": "started by an agents' server"}
+UNKNOWN = "its starter not known"
 UNSEEN = "warning: the processes under job {id}'s run cannot be read ({why}): if it must be ended, what left it is not"
 
 
@@ -74,6 +78,8 @@ def _terminal() -> str | None:
 
 
 def _said(job: jobs.Job, state: str | None) -> str:
+    if state == "lost":
+        return jobs.LOST.format(id=job.id)
     found = job.read()
     status = found.get("exit")
     tail = f", exit {status}" if isinstance(status, int) and not isinstance(status, bool) else ""
@@ -147,7 +153,7 @@ def _not_stopped(job: jobs.Job, jobs_dir: Path) -> int:
     if state is None:
         raise listing.Refused(_no_such(job.id, jobs_dir))
     if state == "lost":
-        print(f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.")
+        print(jobs.LOST.format(id=job.id))
         return EXITS["done"]
     if state not in RUNNING:
         print(f"Job {job.id} has ended already: {state}.")
@@ -195,7 +201,17 @@ def _freed(job: jobs.Job, within: float) -> bool:
     return True
 
 
-def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
+def _named_by(record: jobs.Record, job: jobs.Job) -> str:
+    """The job as a bare cancel's line says it: its ID, its command and what started it."""
+    starter = record.get("starter")
+    kind = starter.get("kind") if isinstance(starter, dict) else None
+    started = STARTERS.get(kind, UNKNOWN) if isinstance(kind, str) else UNKNOWN
+    command = record.get("command")
+    said = one_line(command, None) if isinstance(command, str) and command else "-"
+    return NAMED.format(id=job.id, command=said, starter=started)
+
+
+def _stopped(job: jobs.Job, jobs_dir: Path, *, bare: bool = False) -> int:
     from claude_vm import proc
 
     record, stop = _recorded(job, jobs_dir)
@@ -219,7 +235,8 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
         if ours:
             _withdrawn(job, stop)
         raise
-    print((STOPPING if ours else ALREADY).format(id=job.id, grace=GRACE), file=sys.stderr, flush=True)
+    said = _named_by(record, job) if bare else job.id
+    print((STOPPING if ours else ALREADY).format(id=said, grace=GRACE), file=sys.stderr, flush=True)
     if _freed(job, GRACE + SETTLE):
         print(_said(job, _state(job)))
         return EXITS["done"]
@@ -250,7 +267,7 @@ def cancel(run: Any, *, job: str | None = None) -> int:
         if _state(found) not in RUNNING:
             return _not_stopped(found, jobs_dir)
         try:
-            return _stopped(found, jobs_dir)
+            return _stopped(found, jobs_dir, bare=job is None)
         except KeyboardInterrupt:
             sys.stdout.flush()
             follow = printer.line("logs", {"job": found.id, "follow": True}, refused=False)

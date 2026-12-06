@@ -19,6 +19,8 @@ run a test leaves is ended with its tree (claude_vm.proc) when the test ends.
 
 from __future__ import annotations
 
+import ast
+import asyncio
 import contextlib
 import io
 import json
@@ -41,7 +43,7 @@ from harness import REPO
 from claude_vm import runs
 from claude_vm.cli import parse
 from claude_vm.fleet import paths, registry
-from claude_vm.runs import children, detached
+from claude_vm.runs import attached, children, detached
 from claude_vm.runs import job as jobs
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
@@ -113,6 +115,96 @@ for each in list(words.VERBS):
 dispatch._load = lambda named: handler(named.partition(":")[2])
 sys.exit(main.main([__file__, *sys.argv[1:]]))
 """
+# A run through attached.run, its limit 3 s, in a Python of its own whose clocks a sleep moves on are moved ten hours on
+# as its body begins (THROUGH_SLEEP, and the wall clock), never really slept: it says `woke` after a second awake, and
+# only then is the monotonic clock, which stops while the computer sleeps, moved on by the limit. Its job's ID first.
+ASLEEP = r"""
+import asyncio, sys, time
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from claude_vm.runs import attached
+from claude_vm.runs import job as jobs
+
+attached.STOP_GRACE = 1
+NAMES = ("CLOCK_REALTIME", "CLOCK_MONOTONIC", "CLOCK_MONOTONIC_RAW") if sys.platform == "darwin" else (
+    "CLOCK_REALTIME", "CLOCK_BOOTTIME")
+THROUGH_SLEEP = {getattr(time, name) for name in NAMES if hasattr(time, name)}
+ahead, began, held = sys.argv[3] == "ahead", [], {}
+wall, wall_ns, clock = time.time, time.time_ns, time.clock_gettime
+
+
+def moved(which, now):
+    if not began:
+        return now
+    return now + 36000.0 if ahead else held[which]
+
+
+time.time = lambda: moved("wall", wall())
+time.time_ns = lambda: int(moved("wall_ns", wall_ns() / 1e9) * 1e9)
+time.clock_gettime = lambda which: moved(which, clock(which)) if which in THROUGH_SLEEP else clock(which)
+
+
+async def body(ctx):
+    held.update({"wall": wall(), "wall_ns": wall_ns() / 1e9, **{which: clock(which) for which in THROUGH_SLEEP}})
+    began.append(True)
+    start = time.monotonic()
+    while time.monotonic() - start < 0.5:
+        await asyncio.sleep(0.05)
+    print("woke", flush=True)
+    while time.monotonic() - start < 4:
+        await asyncio.sleep(0.05)
+    print("no limit came", flush=True)
+    return 0
+
+
+made = jobs.create(Path(sys.argv[2]), "deploy", "aw deploy alpha", None, [], {"kind": "detach"}, False)
+print(made.id, flush=True)
+sys.exit(attached.run(made, body, limit=1))
+"""
+# What a starter asked logind with, Ctrl-C'd while it asks: its run writes its pid and says it started.
+ASKING = r"""
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from claude_vm.runs import detached
+sys.platform = "linux"
+detached.CGROUP, detached.LOGIND = sys.argv[2], (sys.argv[3], sys.argv[4])
+run = (
+    "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+    "print('started 0123456789abcdef', flush=True); time.sleep(60)"
+)
+sys.exit(detached.detach([sys.executable, "-c", run, sys.argv[5]], dict(os.environ)))
+"""
+# busctl's stand-in: logind's answer as BUSCTL_ANSWER tells, only to the words of its one question, typed here as
+# busctl takes them; else busctl's own refusal of a property it does not know.
+BUSCTL = """#!/bin/sh
+words="get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager"
+[ "$*" = "$words KillUserProcesses" ] || { echo "Unknown property or interface." >&2; exit 1; }
+case "$BUSCTL_ANSWER" in
+hang) echo $$ > "$BUSCTL_PID"; exec sleep 30 ;;
+missing) echo "Unknown property or interface." >&2; exit 1 ;;
+error) echo "b true"; exit 1 ;;
+*) echo "$BUSCTL_ANSWER" ;;
+esac
+"""
+SCOPE = "0::/user.slice/user-1000.slice/session-4.scope\n"
+# What reads a clock other than the loop's, or sets a timer on one, by its name (time's, datetime's, os's).
+WALL_CLOCKS = {
+    "time_ns",
+    "clock_gettime",
+    "clock_gettime_ns",
+    "localtime",
+    "gmtime",
+    "ctime",
+    "asctime",
+    "utcnow",
+    "today",
+    "fromtimestamp",
+    "timerfd_create",
+    "timerfd_settime",
+    "CLOCK_BOOTTIME",
+    "CLOCK_REALTIME",
+    "CLOCK_TAI",
+}
 # The words each verb the table marks changes is started detached with.
 CHANGING = {
     "deploy": ["alpha"],
@@ -355,6 +447,156 @@ def test_a_limit_of_two_seconds_ends_a_run_that_sleeps_failed_with_the_deadline_
     assert record["deadline"] == pytest.approx(record["started"] + 2, abs=20)
     assert record["machine_outcomes"][IDENTITY]["outcome"] == "failed"
     assert "the run's limit of 2 s (run_detached_limit) came" in _log(record)
+
+
+@pytest.mark.parametrize("clocks", ["ahead", "still"])
+def test_the_limit_counts_time_awake_only(tmp_path, clocks) -> None:
+    # Experiment 61 and review 310: the limit is the loop's, on the monotonic clock alone. Ten hours on every clock a
+    # sleep moves on do not bring it (ahead), and it comes with those clocks held still (still), which no limit read
+    # from them at any interval does. What a real sleep shows is X61's night leg's (docs: §16.8).
+    (tmp_path / "jobs").mkdir()
+    argv = [sys.executable, "-I", "-c", ASLEEP, str(REPO / "lib"), str(tmp_path / "jobs"), clocks]
+    ran = subprocess.run(argv, capture_output=True, text=True, timeout=60, preexec_fn=harness._default_signals)
+    job_id, *said = ran.stdout.splitlines()
+    assert (ran.returncode, said) == (EXITS["failed"], ["woke"]), ran
+    record = jobs.Job(tmp_path / "jobs" / job_id).read()
+    assert (record["outcome"], record["why"]) == ("failed", attached.BY_LIMIT.format(limit="1 s")), record
+
+
+def test_the_limit_s_one_timer_is_the_run_loop_s_call_later_on_the_monotonic_clock(monkeypatch) -> None:
+    # Review 310: what a test without a real sleep cannot tell apart (a relative timer on CLOCK_BOOTTIME, which runs on
+    # in a sleep), held by the source; the loop's clock is time.monotonic, which stops in a sleep on both systems.
+    implementation = time.get_clock_info("monotonic").implementation
+    asleep_stops = ("mach_absolute_time()", "clock_gettime(CLOCK_UPTIME_RAW)")
+    assert implementation in (asleep_stops if sys.platform == "darwin" else ("clock_gettime(CLOCK_MONOTONIC)",))
+    tree = ast.parse(Path(attached.__file__).read_text())
+    timers = [
+        ast.unparse(node.func)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and any(isinstance(arg, ast.Attribute) and arg.attr == "at_the_limit" for arg in node.args)
+    ]
+    assert timers == ["self.loop.call_later"]
+    # Review 315: nor any other clock read in the module, the wall's through datetime among them.
+    read = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            read += [alias.name for alias in node.names if alias.name.split(".")[0] in ("datetime", "time")]
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in ("datetime", "time"):
+            read.append(f"from {node.module}")
+        elif isinstance(node, ast.Name) and node.id in ("__import__", "importlib", "datetime"):
+            read.append(node.id)
+        elif isinstance(node, ast.Attribute) and node.attr in WALL_CLOCKS:
+            read.append(ast.unparse(node))
+        elif isinstance(node, ast.Attribute) and node.attr == "time" and ast.unparse(node.value) != "self.loop":
+            read.append(ast.unparse(node))
+    assert read == []
+    monkeypatch.setattr(time, "monotonic", lambda: 1234.5)
+    loop = asyncio.new_event_loop()
+    try:
+        assert loop.time() == 1234.5
+    finally:
+        loop.close()
+
+
+def test_a_detached_run_ended_from_outside_says_so_in_words(standin) -> None:
+    # Experiment 58's (2), with experiment 63's W6: an agents' server's run, its program started by its path, its
+    # session's SIGHUP said as one from outside, and aw its program, as a terminal's run says it.
+    server = "0123456789abcdef"
+    given = {detached.SERVER: server, "AGENT_WAREHOUSE_STARTED_AS": str(standin.program)}
+    _, job = standin.detached("deploy", "alpha", STANDIN_SLEEP="60", **given)
+    os.kill(job.read()["pid"], signal.SIGHUP)
+    record = _ended(job)
+    why = attached.FROM_OUTSIDE.format(signal="SIGHUP")
+    said = (record["outcome"], record["exit"], record["why"], record["starter"])
+    assert said == ("cancelled", 129, why, {"kind": "mcp", "server": server}), record
+    log = _log(record)
+    assert f" end: {why} · " in log and " report alpha: program aw proxy " in log, log
+
+
+def test_the_line_on_a_session_s_end_is_said_only_where_logind_ends_a_session_s_processes(
+    tmp_path, monkeypatch
+) -> None:
+    # Experiment 58's (1): logind's answer and /proc/self/cgroup through their seams; never on another system.
+    cgroup = tmp_path / "cgroup"
+    monkeypatch.setattr(detached, "CGROUP", str(cgroup))
+    scope = "0::/user.slice/user-1000.slice/session-4.scope\n"
+    service = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/run.scope\n"
+    ended = detached.AT_THE_SESSION_S_END
+    cases = [
+        (scope, "b true\n", ended),
+        ("12:pids:/user.slice/session-c2.scope\n1:name=systemd:/user.slice/session-c2.scope\n", "b true", ended),
+        (scope, "b false\n", None),
+        (scope, "", None),
+        (service, "b true\n", None),
+    ]
+    for text, answer, line in cases:
+        cgroup.write_text(text)
+        monkeypatch.setattr(detached, "_logind", lambda answer=answer: answer)
+        assert detached.at_the_session_s_end("linux") == line, (text, answer)
+    cgroup.write_text(scope)
+    assert detached.at_the_session_s_end("darwin") is None
+    cgroup.unlink()
+    assert detached.at_the_session_s_end("linux") is None
+
+
+def _busctl(tmp_path: Path, monkeypatch, answer: str) -> None:
+    """busctl's stand-in first on the path, answering answer, and this process in a session's scope."""
+    on = tmp_path / "busctl-bin"
+    on.mkdir(exist_ok=True)
+    (on / "busctl").write_text(BUSCTL)
+    (on / "busctl").chmod(0o755)
+    (tmp_path / "cgroup").write_text(SCOPE)
+    monkeypatch.setattr(detached, "CGROUP", str(tmp_path / "cgroup"))
+    monkeypatch.setenv("PATH", f"{on}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("BUSCTL_ANSWER", answer)
+
+
+def test_logind_is_asked_for_kill_user_processes_in_busctl_s_own_words(tmp_path, monkeypatch) -> None:
+    # Review 310: a misspelt question gets busctl's refusal, which says nothing, and fails the first case.
+    said = {}
+    for answer in ("b true", "b false", "missing"):
+        _busctl(tmp_path, monkeypatch, answer)
+        said[answer] = detached.at_the_session_s_end("linux")
+    assert said == {"b true": detached.AT_THE_SESSION_S_END, "b false": None, "missing": None}
+
+
+def test_busctl_s_error_says_nothing_and_a_busctl_that_does_not_answer_is_ended(tmp_path, monkeypatch) -> None:
+    _busctl(tmp_path, monkeypatch, "error")
+    assert detached.at_the_session_s_end("linux") is None
+    _busctl(tmp_path, monkeypatch, "hang")
+    monkeypatch.setenv("BUSCTL_PID", str(tmp_path / "busctl.pid"))
+    monkeypatch.setattr(detached, "ASKED_WITHIN", 0.5)
+    assert detached.at_the_session_s_end("linux") is None
+    assert not _alive(int((tmp_path / "busctl.pid").read_text()))
+
+
+def test_a_ctrl_c_while_logind_is_asked_starts_no_run_and_says_so(tmp_path) -> None:
+    # Review 310's high: logind is asked before the run starts, so a Ctrl-C there ends no run that started and says
+    # nothing of one; busctl is ended with the wait.
+    (tmp_path / "cgroup").write_text(SCOPE)
+    busctl = tmp_path / "busctl"
+    busctl.write_text('#!/bin/sh\necho $$ > "$1"\nexec sleep 30\n')
+    busctl.chmod(0o755)
+    asked, ran = tmp_path / "asked", tmp_path / "ran"
+    argv = [sys.executable, "-I", "-c", ASKING, str(REPO / "lib"), str(tmp_path / "cgroup"), str(busctl), str(asked)]
+    starter = subprocess.Popen(
+        [*argv, str(ran)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        preexec_fn=harness._default_signals,
+    )
+    try:
+        _until(lambda: asked.exists() and asked.read_text().strip() != "", 20, "busctl's start")
+        starter.send_signal(signal.SIGINT)
+        out, err = starter.communicate(timeout=60)
+    finally:
+        if starter.poll() is None:
+            harness._end(starter)
+    assert (starter.returncode, out, err) == (EXITS["cancelled"], "", detached.NOT_STARTED + "\n")
+    assert not ran.exists(), "a run was started"
+    _until(lambda: not _alive(int(asked.read_text())), 20, "busctl's end")
 
 
 def test_a_limit_that_comes_once_the_work_is_done_leaves_the_run_as_its_work_ended(standin) -> None:

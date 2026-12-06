@@ -41,7 +41,7 @@ import yaml
 from aw_kit import ctrl_c_as_the_read_begins, run_aw
 from fleet_fixture import pinned
 from harness import REPO
-from test_aw_fleet_registry_today import EXAMPLE, NO_ROW
+from test_aw_fleet_registry_today import EXAMPLE, NO_ROW, REPO_SYNC
 from test_aw_vault_verb import _ctrl_c_first
 from test_settings import (
     PROMISED_KEYS,
@@ -201,7 +201,7 @@ def test_every_setting_and_every_name_of_the_vault_s_is_one_row_of_all_with_toda
     assert len(names) == len(set(names))
     assert {each.name for each in registry.rows()} <= set(names)
     assert set(secrets.names()) <= set(names)
-    assert set(_documented()) - set(NO_ROW) <= set(names)
+    assert set(_documented()) - set(NO_ROW) - set(REPO_SYNC) <= set(names)
     assert all(set(PROMISED_ROW_KEYS) | PROMISED_SETTING_ROW_KEYS <= set(row) for row in rows)
     by_name = _by_name(report)
     # The vault's names, read from the vault: one set, one not; the host's token is the current host's.

@@ -12,7 +12,7 @@
   ansible.builtin.command:
     argv: [cloud-init, single, --name, package_update_upgrade_install, --frequency, always]
   changed_when: true
-  when: claude_vm_golden_container is not defined
+  when: not claude_vm_golden_container | default(false) | bool
 
 - name: golden_generalize | Stop what holds an identity
   ansible.builtin.systemd_service:
@@ -22,18 +22,32 @@
   loop_control:
     loop_var: golden_generalize_unit
   failed_when: false
-  when: claude_vm_golden_container is not defined
+  when: not claude_vm_golden_container | default(false) | bool
 
 - name: golden_generalize | Read the VM user's home
   ansible.builtin.getent:
     database: passwd
     key: "{{ vm_user }}"
 
+# Straight before the first deletion: the image and the upgrade take minutes,
+# and a connection made again since may have reached another machine.
+- name: golden_generalize | Hold the machine to being the build VM
+  ansible.builtin.import_tasks: golden_identity.yml
+  when: not claude_vm_golden_container | default(false) | bool
+
 # Not this task's own module, which Ansible unpacks in /tmp as ansible_* and
-# which removes it as it ends: deleted under it, the task fails.
+# which removes it as it ends: deleted under it, the task fails. What cannot be
+# undone tests the UUID in its own command, so no connection made between two
+# tasks carries it to another machine: 75 is that refusal alone, which
+# golden_build.yml says. Only a container, which has no UUID to hold, is let past.
 - name: golden_generalize | Delete each identity and trace
+  vars: &golden_generalize_held
+    golden_generalize_held: >-
+      [ "$GOLDEN_IN" = container ] || { held=$(printf %s "$GOLDEN_UUID" | tr A-F a-f); [ -n "$held" ] &&
+      [ "$(tr A-F a-f < /sys/class/dmi/id/product_uuid)" = "$held" ]; } || exit 75;
   ansible.builtin.shell:
     cmd: >-
+      {{ golden_generalize_held }}
       rm -rf /var/lib/tailscale/* /var/lib/docker/engine-id /etc/docker/key.json /var/lib/systemd/random-seed
       "$HOME_DIR/.claude.json" "$HOME_DIR/.claude" "$HOME_DIR/.cache" "$HOME_DIR/.ssh/authorized_keys"
       "$HOME_DIR/.bash_history" /root/.bash_history /root/.ssh/authorized_keys /var/lib/apt/lists/*;
@@ -41,21 +55,28 @@
       if [ -f /var/lib/dbus/machine-id ] && [ ! -L /var/lib/dbus/machine-id ]; then rm -f /var/lib/dbus/machine-id; fi
   environment:
     HOME_DIR: "{{ ansible_facts.getent_passwd[vm_user][4] }}"
+    <<: &golden_generalize_machine
+      GOLDEN_UUID: "{{ claude_vm_golden_held_to | default('') }}"
+      GOLDEN_IN: "{{ 'container' if claude_vm_golden_container | default(false) | bool else 'a VM' }}"
   changed_when: true
 
 - name: golden_generalize | Empty apt's download cache
   ansible.builtin.apt:
     clean: true
 
+# Held as the deletions are; a journal that cannot be emptied still fails nothing.
 - name: golden_generalize | Empty the journal
-  ansible.builtin.command:
-    argv: [journalctl, --rotate, --vacuum-time=1s]
+  vars: *golden_generalize_held
+  ansible.builtin.shell:
+    cmd: "{{ golden_generalize_held }} journalctl --rotate --vacuum-time=1s || :"
+  environment: *golden_generalize_machine
   changed_when: true
-  failed_when: false
 
 - name: golden_generalize | Empty the logs
-  ansible.builtin.command:
-    argv: [find, /var/log, -type, f, -name, "*.log", -exec, truncate, -s, "0", "{}", +]
+  vars: *golden_generalize_held
+  ansible.builtin.shell:
+    cmd: "{{ golden_generalize_held }} find /var/log -type f -name '*.log' -exec truncate -s 0 {} +"
+  environment: *golden_generalize_machine
   changed_when: true
 
 - name: golden_generalize | Look for anything signed in
@@ -108,18 +129,21 @@
     argv: [fstrim, -v, /]
   changed_when: true
   failed_when: false
-  when: claude_vm_golden_container is not defined
+  when: not claude_vm_golden_container | default(false) | bool
 
 # Each clone is a new instance, which makes its own host keys and network
 # config. --configs is newer than Debian 12's cloud-init (22.4.2), which refuses
 # it; what that one leaves, a clone's first boot writes over.
 - name: golden_generalize | Make cloud-init run afresh on each clone
+  vars: *golden_generalize_held
   ansible.builtin.shell:
     cmd: >-
+      {{ golden_generalize_held }}
       case "$(cloud-init clean --help)" in *--configs*) set -- --configs network;; esac;
       cloud-init clean --logs --seed --machine-id "$@"
+  environment: *golden_generalize_machine
   changed_when: true
-  when: claude_vm_golden_container is not defined
+  when: not claude_vm_golden_container | default(false) | bool
 
 # Debian 12's cloud-init deletes the file where newer ones reset it, and systemd
 # will not boot a read-only root without one. Only where it is gone.
@@ -131,11 +155,13 @@
     group: root
     mode: "0444"
     force: false
-  when: claude_vm_golden_container is not defined
+  when: not claude_vm_golden_container | default(false) | bool
 
 # Last: once the host keys are gone no new SSH session opens.
 - name: golden_generalize | Delete the host keys
+  vars: *golden_generalize_held
   ansible.builtin.shell:
-    cmd: rm -f /etc/ssh/ssh_host_*
+    cmd: "{{ golden_generalize_held }} rm -f /etc/ssh/ssh_host_*"
+  environment: *golden_generalize_machine
   register: golden_generalize_done
   changed_when: true

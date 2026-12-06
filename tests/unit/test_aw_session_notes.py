@@ -152,7 +152,8 @@ def test_the_claude_terminal_s_github_line_names_the_program_given_before_sessio
     argv, env = _terminal(tmp_path, status_rc=0, gh_status_rc=1, gh_login_rc=1)
     if program:
         argv = [*argv[:-1], program, argv[-1]]
-    ran = subprocess.run(argv, env=env, capture_output=True, text=True, check=False, timeout=60)
+    # Run in tmp_path, the folder whose conversation _terminal files, so that the script continues it.
+    ran = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60)
     said = "Not signed in to GitHub. From your machine: {} login alpha --only github\n"
     assert ran.returncode == 0 and said.format(program or "just") in ran.stdout, ran
     assert (tmp_path / "claude.log").read_text().splitlines()[-1].strip() == "claude --continue"

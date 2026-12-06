@@ -779,11 +779,13 @@ async def _steps(ctx: Any, host: Any, reached: runner.Target, name: str, key: st
 
 
 async def _scrub(ctx: Any, host: Any, reached: runner.Target, name: str, key: str) -> None:
-    """The generalise play run on the build VM name at reached, which deletes its logins and its keys."""
+    """The generalise play run on the build VM name at reached, which deletes its logins and its keys, each deletion
+    held to the SMBIOS UUID reached is known by, the one _proved read."""
     from ..guest import image
 
+    uuid = str(reached.identity or "").removeprefix(fleet.IDENTITY)
     try:
-        await image.generalize(ctx.job, reached, name=name, host_flag=host.host_flag, env=dict(host.environ))
+        await image.generalize(ctx.job, reached, name=name, host_flag=host.host_flag, env=dict(host.environ), uuid=uuid)
     except image.Failed as failed:
         raise Failed(str(failed)) from None
 

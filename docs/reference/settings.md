@@ -364,6 +364,30 @@ Copy your user-level skills, subagents, commands, output styles, workflows, them
 |---|---|---|
 | `claude_extensions_sync` | `true` |  |
 
+Carry the local git repository to the VM's checkout of it when just deploy or just code is given --project (or just code --session) and started from a checkout of the same repository - matched by git origin, never by the folder's name: every local branch and tag, the checkout there switched to the branch here with its changes not committed, and with repo_sync_ignored the files git ignores. Nothing the VM made is overwritten: a branch with commits of its own there, a checkout with changes of its own, or a file edited there, is left and said.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `repo_sync` | `true` |  |
+
+With repo_sync, the files git ignores too (plan files, working documents), each file at any depth but a credential or a derived tree by its name (.env, node_modules/ and the like, unless the repository's .worktreeinclude names it), a link, or a repository inside the repository - and never this project's own secrets, vault, inventory or run records, nor a file that starts as a vault or a private key does. Off, the copies already there stay.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `repo_sync_ignored` | `true` |  |
+
+The most one sync sends, a size as claude_sessions_sync_max_size is written: the branches' git objects are held to it, and again the files - the changes not committed first, all or none, then the ignored files, a folder at a time, the rest said and left here. 0 for no bound.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `repo_sync_max_size` | `256M` |  |
+
+More patterns, in .gitignore syntax, whose files are never carried from any repository, an ignored or a new file and a change to a tracked one alike.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `repo_sync_exclude` | `[]` |  |
+
 The VS Code settings read (never written) to say whether the terminal starts on its own. Empty: where stock VS Code keeps them on macOS and Linux; set it for Insiders, VSCodium, or a VS Code on Windows driven from WSL.
 
 | Setting | Default | Notes |

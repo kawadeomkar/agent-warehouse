@@ -194,6 +194,16 @@
           ansible.builtin.wait_for_connection:
             timeout: 300
 
+        # Before anything changes it: a running VM of the person's may have the
+        # address the build VM reported. The UUID it is held to is the one this
+        # play recorded, given as the import's own vars, which no inventory var
+        # outranks (tasks/golden_identity.yml).
+        - name: Hold the machine to being the build VM
+          ansible.builtin.import_tasks: tasks/golden_identity.yml
+          vars: &claude_vm_golden_recorded
+            claude_vm_golden_held_to: >-
+              {{ (hostvars['localhost'].proxmox_template_build_vm | default({})).uuid | default('') }}
+
         - name: Wait for the build VM's first boot to finish
           ansible.builtin.command:
             cmd: cloud-init status --wait
@@ -228,11 +238,19 @@
 
         - name: Make the build VM a VM of no one
           ansible.builtin.import_tasks: tasks/golden_generalize.yml
+          vars: *claude_vm_golden_recorded
       rescue:
         - name: Record why the image was not built
           ansible.builtin.set_fact:
             claude_vm_golden_failure: >-
-              {{ ansible_failed_task.name | default('') }}: {{ ansible_failed_result.msg | default('no reason') | plain_text }}
+              {{ ansible_failed_task.name | default('') }}: {{ claude_vm_golden_another
+                 if ansible_failed_result.rc | default(0) == 75
+                 else ansible_failed_result.msg | default('no reason') | plain_text }}
+          # The scrub's own refusal, in golden_identity.yml's words.
+          vars:
+            claude_vm_golden_another: >-
+              The machine at the build VM's address is not the build VM, or could not be shown to be, so the image stops
+              there
 
     # Built only once the scrub's last step ran: ignore_unreachable keeps a VM
     # that stopped answering in the play, and its rescue never sees that.

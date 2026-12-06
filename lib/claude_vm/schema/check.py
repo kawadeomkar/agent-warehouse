@@ -40,7 +40,7 @@ from collections.abc import Mapping
 from typing import TypeGuard
 
 from claude_vm.schema import printer, rules
-from claude_vm.schema.patterns import form, full
+from claude_vm.schema.patterns import PATTERNS, form, full
 from claude_vm.schema.words import (
     BEFORE,
     DETACH,
@@ -67,6 +67,9 @@ _TYPES = {
 
 # The flag the parser gives every verb whose run is a job (words.py's DETACH): no row of the table holds it.
 DETACH_FLAG = Option("detach", None, "flag", None, "detach", DETACH, DETACH_AGENT)
+# §16.8
+JOB_ID = "job_id"
+NO_JOB = "error: {command} takes a job's ID, sixteen lower-case hex digits such as {example}: {logs} lists the jobs"
 
 
 def spelled(option: Option) -> str:
@@ -173,7 +176,10 @@ def _word_unshown(verb: str, words: Words) -> str:
 def word_not_held(verb: str, words: Words) -> str:
     """The sentence of a word outside its pattern: the words' help and the form a word may take, never the word; the
     help alone for the words of a verb that refuses any, which have no form to take. The names habit says it too, of a
-    name it splits off a word that its pattern takes whole (cli/habits.py: alpha,-b)."""
+    name it splits off a word that its pattern takes whole (cli/habits.py: alpha,-b). A job's ID has its own, NO_JOB."""
+    if words.pattern == JOB_ID:
+        example = PATTERNS[JOB_ID].examples[0]
+        return NO_JOB.format(command=command(verb), example=example, logs=command("logs"))
     sentence = f"error: {command(verb)} takes no such {words.name}: {printer.said(words.help)}"
     return sentence if words.refused else f"{sentence} {form_of(words)}"
 

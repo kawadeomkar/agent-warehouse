@@ -402,6 +402,12 @@ and calls its commands. What that changes:
   does. A name is only compared with what GitHub lists for `github_username`, so an agent can bring no other owner's
   repository onto a VM, while changing the fleet's list is a `settings_set`, which asks twice. The list narrows what is
   cloned, not what the VM can reach: `gh` there holds the same login as on any other VM.
+- **What an agent can have carried.** A `deploy` or `code` call with `project` carries the repository the session
+  works in to the VM's checkout of it, as `just code --project` started there would ([§7.18](custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync)):
+  the server hands the run `STARTED_IN` from `CLAUDE_PROJECT_DIR`, which Claude Code sets to the folder the session
+  runs in and a project's `.claude/settings.json` `env` cannot change (checked on 2.1.311, where that `env` reached the
+  server and `CLAUDE_PROJECT_DIR` stayed Claude Code's), and the origin interlock holds it to that repository. Every
+  other tool's run, and a call from a session whose folder is gone, has none.
 - **No secret passes through the model.** No tool takes or returns one: there is no tool for the vault, `settings`
   says a secret set or not set, and `status` carries no token by its invariant.
 - **Stdio only.** One server per session, which Claude Code starts and stops; no socket another process or a web page
@@ -467,6 +473,20 @@ can supply: the file lives beside the repositories, never in one, and a reposito
 the task runs is fixed: VS Code's helpers, files of `playbooks/files/` that `just code` copies to the VM
 unchanged and the task runs by path, with the VM name and every other value passed as an argument rather
 than spliced into a script, and the copy held by `tests/unit/test_code_session.py` to those files alone.
+
+The repository sync ([§7.18](custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync))
+gives the VM the checkout `just` was started in, with `--project`: its branches never pushed, which the VM's GitHub
+login can then push. What the VM can make this machine send is that one repository, under the project name typed, and
+nothing else of its object store: the refs sent are this machine's alone, each named in full, so a name the VM reports
+never chooses one (a reported name carrying a line of its own once made a trial send the stash), and the only value of
+the VM's that reaches a command here is a commit ID held to full hex, left out of an estimate. It receives:
+`git-receive-pack` there can refuse or lie about its refs and ask for nothing beyond what is sent, and its words are
+captured and said through `one_line`, never streamed. The VM's manifest names the ignored files it holds of the
+sync's, and this machine answers two things of each name, from its own reads alone: whether nothing is at it in the
+checkout (`gone`), and whether it is there and not ignored (`unignored`). The names are held to plain relative paths
+and nothing is read through a link, so what the VM can learn is only whether a name it chose exists inside the
+checkout and is ignored there. On the VM, `git_sync_apply` moves nothing the VM made: a branch with commits of its own
+there, a branch a worktree there has out, a checkout with changes of its own, all stay.
 
 Wherever `just code` writes in its own directory on the VM, for any editor, it first refuses a directory
 inside a checkout of the projects directory - a `.git` in any folder from the first below the projects directory

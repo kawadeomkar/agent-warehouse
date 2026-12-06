@@ -158,9 +158,12 @@
              | default([], true)
              | guest_ipv4(proxmox_template_build_config.json.data[proxmox_nic] | net_mac('')) | default('', true) }}
 
+    # And which machine it is, as its own config says: the play that sets it up
+    # holds whatever answers at that address to it before it changes a thing.
     - name: golden_build | Record where the build VM is
       ansible.builtin.set_fact:
         proxmox_template_build_vm: >-
           {{ proxmox_template_build_vm | combine({'address': proxmox_template_build_net.proxmox_vms
              | map(attribute='network') | first
-             | guest_ipv4(proxmox_template_build_config.json.data[proxmox_nic] | net_mac(''))}) }}
+             | guest_ipv4(proxmox_template_build_config.json.data[proxmox_nic] | net_mac('')),
+             'uuid': proxmox_template_build_config.json.data | smbios_uuid}) }}

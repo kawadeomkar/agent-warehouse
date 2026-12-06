@@ -818,7 +818,10 @@ def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection
 
     log = rig.folder / "ssh.log"
     rig.ssh.write_text(rig.ssh.read_text().replace("exec ", f'echo "$*" >> {log}\nexec ', 1))
-    build = _bake(rig, monkeypatch, [PING], [DELETE, PING])
+    # The scrub is told the UUID the build VM was proved by, which its own deletions are held to.
+    uuid = rig.identity.removeprefix("agent-warehouse-")
+    held = {"name": "held", "ansible.builtin.assert": {"that": [f"claude_vm_golden_build_uuid == '{uuid}'"]}}
+    build = _bake(rig, monkeypatch, [PING], [held, DELETE, PING])
     again = connections.Connections(rig.short / "cp", rig.env()).ensure(rig.job, rig.target(rig.folder / "user"))
     refused = asyncio.run(again)
     assert refused is not None and runner.key_refused(refused.said), refused

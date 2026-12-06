@@ -244,7 +244,7 @@ class TextLog:
 
     def lines(self, event: jobs.Event) -> list[str]:
         """The lines a person reads of one event: its time, its kind, its machine by name, its text a line each, and
-        what it carries on the first, each value on one line."""
+        what it carries on the first, each value on one line; none for a NEXT STEPS line taken away (its text empty)."""
         machine = event.machine
         if machine is not None:
             given = event.data.get("name")
@@ -254,6 +254,8 @@ class TextLog:
                     self.names[machine] = known
             elif isinstance(given, str) and given and machine not in self.names:
                 self.names[machine] = given
+        if event.kind == "next" and not event.text:
+            return []
         said = self.names.get(machine, machine) if machine is not None else None
         head = f"{_clock(event.time)} {event.kind}{f' {one_line(said, None)}' if said is not None else ''}"
         # A join's text is the stand-in it joins, never said: its identity is.

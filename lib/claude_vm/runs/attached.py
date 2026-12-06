@@ -94,8 +94,7 @@ import shutil
 import signal
 import sys
 import threading
-import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Set
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping, Set
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -105,8 +104,8 @@ from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.runs.whole import HOLD
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS
-from claude_vm.text import plain_text
+from claude_vm.schema.words import EXITS, Line
+from claude_vm.text import one_line, plain_text
 from claude_vm.tui import live_region
 
 if TYPE_CHECKING:
@@ -130,13 +129,17 @@ TYPED = 4096
 
 # The lines a Ctrl-C says, on standard error.
 STOPPING = (
-    "aw: stopping: what the run started has {grace} s to end, then it is ended, but a step under way on a machine may"
-    " still finish there; Ctrl-C again ends it now"
+    "stopping: what the run started has {grace} s to end, then it is ended, but a step under way on a machine may still"
+    " finish there; {again} again ends it now"
 )
 FINISHING = (
-    "aw: stopping once {reason} is finished, but a step under way on a machine may still finish there; Ctrl-C again"
-    " ends it now"
+    "stopping once {reason} is finished, but a step under way on a machine may still finish there; {again} again ends"
+    " it now"
 )
+# §16.8
+SAID = "aw: {said}"
+STOPPED_BY = "aw: stopped by {cancel} from {where}: {said}"
+AGAIN_AT_A_TERMINAL = "Ctrl-C"
 # What is said where the run's work did not end once it was cancelled, and is left as it is.
 LEFT = "aw: the run's work did not end within {settle} s of being stopped, and is left unfinished"
 # How often the run looks for a child the terminal has stopped, and what it says of one.
@@ -169,6 +172,11 @@ BY_LIMIT = "the deadline: run_detached_limit's {limit} came"
 LIMITED = "aw: the run's limit of {limit} (run_detached_limit) came: it is stopped"
 # Who stopped a run, in its record's stop.
 BY_TERMINAL = "terminal"
+BY_CANCEL = "cancel"
+# §16.8
+FROM_OUTSIDE = "ended by {signal} from outside (the session it was started in ended, or a kill)"
+# §16.8
+BY_A_CANCEL = {BY_CTRL_C: "stopped by {cancel}", BY_CTRL_C_TWICE: "stopped by {cancel}, then ended at once by a second"}
 
 Body = Callable[["Context"], Awaitable["int | None"]]
 _LENT: dict[object, tuple[int, list[Any] | None]] = {}
@@ -615,6 +623,7 @@ class _Ladder:
         self.limit: float | None = None
         self.limited = False
         self.late_end: KeyboardInterrupt | SystemExit | None = None
+        self.away = False
 
     # ---------------------------------------------------------------- the handler, and what it starts ----
 
@@ -763,14 +772,36 @@ class _Ladder:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(child.pid, signal.SIGINT)
 
-    def _record_stop(self) -> None:
+    def _record_stop(self) -> dict[str, Any] | None:
         """The stop in the job's record, so it reads `cancelling` through the grace; a stop already recorded (a
-        cancel's) is kept."""
-        stop = {"by": BY_TERMINAL, "at": time.time()}
+        cancel's) is kept. The record's stop, None where it could not be recorded."""
+        stop = jobs.a_stop(BY_TERMINAL)
         try:
-            self.job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
+            record = self.job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
         except Exception as error:
             self.blind.append(f"the stop could not be recorded in job {self.job.id}'s record: {plain_text(str(error))}")
+            return None
+        kept = record.get("stop")
+        return kept if isinstance(kept, dict) else None
+
+    def stopping_line(self, stop: Mapping[str, Any] | None) -> str:
+        """What a first stop says: who stopped the run where a cancel did, from its terminal, else its pid; what ends
+        it now, Ctrl-C at a terminal and a second cancel for a detached run, which has none."""
+        again = Line("cancel", {"job": self.job.id}) if self.away else AGAIN_AT_A_TERMINAL
+        if self.shields:
+            said = printer.said(FINISHING, {"reason": plain_text(self.shields[0].reason), "again": again})
+        else:
+            said = printer.said(STOPPING, {"grace": STOP_GRACE, "again": again})
+        if stop is None or stop.get("by") != BY_CANCEL:
+            return printer.said(SAID, {"said": said})
+        terminal, pid = stop.get("terminal"), stop.get("pid")
+        if isinstance(terminal, str) and terminal:
+            where = one_line(terminal, None)
+        elif isinstance(pid, int) and not isinstance(pid, bool):
+            where = f"pid {pid}"
+        else:
+            where = "another process"
+        return printer.said(STOPPED_BY, {"cancel": Line("cancel"), "where": where, "said": said})
 
     def stop(self) -> None:
         """Ctrl-C, once: cancelled and stopping set, the tree remembered, the stop recorded, SIGINT to each Ansible
@@ -781,14 +812,11 @@ class _Ladder:
         with HOLD:  # §16.8
             self.ctx.stopping.set()
         self.remember()
-        self._record_stop()
+        stop = self._record_stop()
         self._interrupt(self._due())
         # At a question the line begins on a line of its own, below what the person was typing.
         at = "\n" if self.reading else ""
-        if self.shields:
-            _say(at + FINISHING.format(reason=plain_text(self.shields[0].reason)))
-        else:
-            _say(at + STOPPING.format(grace=STOP_GRACE))
+        _say(at + self.stopping_line(stop))
         self.deadline = self.loop.time() + STOP_GRACE
         self.loop.call_at(self.deadline, self._own, self.grace_over, "end of the grace")
         # test: tests/unit/test_aw_install_checkout.py::test_a_ctrl_c_stops_uv_at_once_and_the_run_is_cancelled
@@ -1014,11 +1042,25 @@ class _Ladder:
 
     def outcome(self) -> tuple[str, int, str, BaseException | None]:
         """The run's outcome, its exit status, why, and the error to raise again. A SIGTERM or SIGHUP after a Ctrl-C,
-        which the process dies of, is what the record says over the Ctrl-C."""
+        which the process dies of, is what the record says over the Ctrl-C; a stop a cancel recorded is said as the
+        cancel's (BY_A_CANCEL), and a detached run's signal from outside as one (FROM_OUTSIDE)."""
         found = self._outcome()
         if self.dies_of is not None and found[0] == "cancelled" and found[2] in (BY_CTRL_C, BY_CTRL_C_TWICE):
-            return "cancelled", 128 + self.dies_of, signal.Signals(self.dies_of).name, None
+            found = "cancelled", 128 + self.dies_of, signal.Signals(self.dies_of).name, None
+        if found[0] == "cancelled" and found[2] in BY_A_CANCEL and self._a_cancel_s():
+            # test: tests/unit/test_aw_attached.py::test_a_stop_a_cancel_recorded_is_said_as_the_cancel_s
+            return found[0], found[1], printer.said(BY_A_CANCEL[found[2]], {"cancel": Line("cancel")}), found[3]
+        if self.away and found[0] == "cancelled" and found[2] in {signal.Signals(each).name for each in OUTSIDE}:
+            # test: tests/unit/test_aw_detached.py::test_a_detached_run_ended_from_outside_says_so_in_words
+            return found[0], found[1], FROM_OUTSIDE.format(signal=found[2]), found[3]
         return found
+
+    def _a_cancel_s(self) -> bool:
+        """Whether the stop the job's record holds is a cancel's (runs/stop.py writes it before its signal)."""
+        with contextlib.suppress(Exception):
+            stop = self.job.read().get("stop")
+            return isinstance(stop, dict) and stop.get("by") == BY_CANCEL
+        return False
 
     def _close_loop(self) -> None:
         """The loop closed, once the body's asynchronous generators still suspended are closed, for SETTLE seconds at
@@ -1076,7 +1118,7 @@ class _Ladder:
     async def _body(self, body: Body) -> int | None:
         return await body(self.ctx)
 
-    def run(self, body: Body, mask: Set[int] | None, limit: float | None = None) -> int:
+    def run(self, body: Body, mask: Set[int] | None, limit: float | None = None, *, away: bool = False) -> int:
         found = _terminal()
         # The body called inside its task: whatever it raises, even as it is called, is the run's to end on.
         self.task = self.loop.create_task(self._body(body))
@@ -1085,6 +1127,7 @@ class _Ladder:
         error: BaseException | None = None
         unraisable = sys.unraisablehook
         sys.unraisablehook = _dropping(unraisable)
+        self.away = away
         try:
             for signum in TAKEN:
                 # One ignored on the way in - nohup's SIGHUP, or SIGINT for a job a shell started with & - stays so.
@@ -1096,6 +1139,7 @@ class _Ladder:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             if limit:
                 # Counted on the loop's clock, the monotonic one, from here.
+                # test: tests/unit/test_aw_detached.py::test_the_limit_counts_time_awake_only
                 self.limit = limit
                 self.loop.call_later(limit, self._own, self.at_the_limit, "stop at the limit")
             self._drive(self.until_done)
@@ -1159,17 +1203,22 @@ def _never_began(job: jobs.Job, error: BaseException) -> None:
 
 
 def run(
-    job: jobs.Job, body: Body, *, mask: Set[int] | None = None, limit: float | None = None, own_dir: Path | None = None
+    job: jobs.Job,
+    body: Body,
+    *,
+    mask: Set[int] | None = None,
+    limit: float | None = None,
+    own_dir: Path | None = None,
+    away: bool = False,
 ) -> int:
     """body run in this process, on one asyncio loop, with a Context for job, which this process made; ended as the
     ladder says, and its exit status: 0, the status the body returned, or 130 for a run a person cancelled. A run ended
-    by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says
-    so; where a call is still running in a thread then, the process ends at once with the status, the error said. A
-    ladder that cannot be built leaves no job and no directory. The run's thread is the main thread, the only one a
-    signal's handler runs in. mask, where it is given, is the signal mask put back once the ladder's handlers are set:
-    runs.run's, which held TAKEN off from before the job was made, so that a signal in between is the ladder's to
-    take. limit, a detached run's, is how many seconds it may last, None or 0 for no limit. own_dir, a folder the run
-    owns that holds its job (runs.Draft's), is removed once the record says the run's end, as the directory is."""
+    by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says so;
+    a call still running in a thread then ends the process at once with the status, the error said. A ladder that cannot
+    be built leaves no job and no directory. The run's thread is the main thread, the only one a signal's handler runs
+    in. mask, if given, is the signal mask put back once the handlers are set (runs.run's, TAKEN held off since before
+    the job was made). limit: a detached run's seconds, None or 0 for none. own_dir, a folder the run owns that holds
+    its job, is removed once the record says the run's end. away: the run is detached (FROM_OUTSIDE, no Ctrl-C)."""
     if job._held_here() is None:
         raise RuntimeError(f"job {job.id} is not this process's: only the run that made a job runs it")
     try:
@@ -1178,4 +1227,4 @@ def run(
         _never_began(job, error)
         raise
     ladder.own_dir = own_dir
-    return ladder.run(body, mask, limit)
+    return ladder.run(body, mask, limit, away=away)

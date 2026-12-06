@@ -219,6 +219,11 @@ def test_the_refusal_of_every_option_and_words_the_hand_written_map_names_ends_w
                 assert held is not None and sentence.endswith(f": {said(held.help)}"), sentence
                 assert "[" not in sentence, sentence
                 continue
+            if word.startswith("<") and name == checks.JOB_ID:
+                # Experiment 63's W7: a job's ID is refused in its own words, which name its form and an example.
+                assert sentence == checks.word_not_held(verb, VERBS[verb].words), sentence
+                assert PATTERNS[name].examples[0] in sentence, sentence
+                continue
             assert sentence.endswith(f" {_named_form(verb, word, name)}"), (verb, word, sentence)
 
 

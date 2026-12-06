@@ -53,13 +53,18 @@ SECRET = "unit-test-aw-job-secret"
 # tree, never to decide a state.
 PROCESS_TABLE: dict[str, str] = {
     "claude_vm/runs/attached.py": "a run's end: the tree under the run remembered at a Ctrl-C, and ended by end_under",
-    "claude_vm/runs/detached.py": "a starter's end of a run not under way: its tree ended by end, not its group",
+    "claude_vm/runs/detached.py": "a starter's end of a run not under way, and of busctl at any end of its wait: each"
+    " ended by end with its tree, not its group",
     "claude_vm/runs/stop.py": "a cancel's last step: the tree of a run its Ctrl-C did not end, read before the signal,"
     " ended by end_under while the job's lock is held",
 }
-# What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc, a
-# library of processes, today's MCP jobs' reading of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
+# What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc but this
+# process's own cgroup (detached.py's session scope, experiment 58), a library of processes, today's MCP jobs' reading
+# of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
 READS_A_PROCESS = re.compile(r"lstart|/proc\b|\bpsutil\b|\bPS_ENV\b|\bpidfd")
+# The one module that reads a file of /proc, and the one file: its own cgroup (§16.8's session line), never a path on.
+CGROUP_READER = "claude_vm/runs/detached.py"
+OWN_CGROUP = re.compile(r"/proc/self/cgroup(?![\w./-])")
 NEVER_IMPORTED = ("claude_vm.mcp", "claude_vm.desktop")
 
 # A run in a child process: it makes its job, says the job's ID (and a child's pid of its own where asked), waits for
@@ -1227,7 +1232,11 @@ def _reads_a_process(rel: str, text: str) -> list[str]:
     """What a module of runs/ does that reads a process's start or the process table: by its text, and by its syntax
     tree a ps run, a pid probed with signal 0, and an import of the walk (unless PROCESS_TABLE lists the module) or
     of today's jobs and their reading of a start."""
-    found = [f"names {match[0]!r}" for match in READS_A_PROCESS.finditer(text)]
+    found = [
+        f"names {match[0]!r}"
+        for match in READS_A_PROCESS.finditer(text)
+        if not (rel == CGROUP_READER and OWN_CGROUP.match(text, match.start()))
+    ]
     tree = ast.parse(text)
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"ps(\s.*)?", node.value):
@@ -1266,6 +1275,7 @@ def test_no_module_of_runs_reads_a_process_s_start_or_the_process_table() -> Non
     [
         ("subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)])", ["names 'lstart'", "runs ps"]),
         ("open(f'/proc/{pid}/stat').read()", ["names '/proc'"]),
+        ("open('/proc/self/cgroup').read()", ["names '/proc'"]),
         ("subprocess.run(['ps', '-axo', 'pid,ppid'])", ["runs ps"]),
         ("os.kill(record['pid'], 0)", ["probes a pid"]),
         ("from claude_vm import proc", ["imports proc"]),
@@ -1280,6 +1290,24 @@ def test_no_module_of_runs_reads_a_process_s_start_or_the_process_table() -> Non
 )
 def test_the_scan_of_runs_sees_each_way_to_read_a_process(source, found) -> None:
     assert _reads_a_process("claude_vm/runs/x.py", source) == found
+
+
+def test_the_scan_lets_only_the_session_line_s_module_read_its_own_cgroup() -> None:
+    # Review 310's low: the one module, the one file; a path that goes on from it, `..` among them, is a read.
+    let = [
+        source
+        for source in (
+            "CGROUP = '/proc/self/cgroup'",
+            "CGROUP = '/proc/self/cgroup/../stat'",
+            "CGROUP = '/proc/self/cgroup.d'",
+            "CGROUP = '/proc/self/cgroups'",
+            "CGROUP = '/proc/self/stat'",
+            "CGROUP = '/proc/1/cgroup'",
+        )
+        if _reads_a_process(CGROUP_READER, source) == []
+    ]
+    assert let == ["CGROUP = '/proc/self/cgroup'"]
+    assert _reads_a_process("claude_vm/runs/listing.py", "CGROUP = '/proc/self/cgroup'") == ["names '/proc'"]
 
 
 def test_importing_the_job_module_loads_no_pydantic_and_nothing_heavy(home) -> None:

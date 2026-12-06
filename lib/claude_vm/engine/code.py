@@ -1156,5 +1156,6 @@ def run(given: Any, **values: object) -> int:
         lock_machines=[(host_name, asked.name)],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, given),
+        ready=fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)

@@ -131,6 +131,7 @@ def _waves(job: jobs.Job, most: int, machines: list[str], *, one_at_a_time: bool
 
 @pytest.mark.parametrize("most", [registry.row("run_forks").default, 5])
 def test_thirty_machines_are_never_more_than_the_bound_at_once_and_every_free_turn_is_taken(own, most) -> None:
+    # The default held at 20 by experiment 62 (card C18): a laptop drove a fleet at it with layer 1's form A unchanged.
     assert registry.row("run_forks").default == 20
     waves, ended = _waves(own, most, THIRTY)
     assert waves.most_seen == most

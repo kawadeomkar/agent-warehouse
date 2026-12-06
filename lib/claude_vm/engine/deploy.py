@@ -448,6 +448,7 @@ def deploy(run: Any, **values: object) -> int:
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, run, part=_log_part(values)),
         detached_limit=detached.limit_of(settings["run_detached_limit"].value),
+        ready=fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)
 

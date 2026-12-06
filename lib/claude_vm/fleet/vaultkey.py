@@ -289,6 +289,36 @@ def undumpable() -> None:
             raise Failed(NO_CORE.format(why=os.strerror(ctypes.get_errno())))
 
 
+def _held_file(found: Source, status: os.stat_result) -> None:
+    """Failed where the file of found, as status reads it, is no file or is open to another account."""
+    if not stat.S_ISREG(status.st_mode):
+        raise Failed(f"error: {found.said()} is not a file: nothing else is tried")
+    if status.st_mode & OPEN_TO_OTHERS:
+        raise Failed(_open_to_others(found, stat.S_IMODE(status.st_mode)))
+
+
+def usable(
+    where: paths.Home,
+    *,
+    key_file: str | os.PathLike[str],
+    key_command: Sequence[str],
+    environ: Mapping[str, str] | None = None,
+) -> None:
+    """The key's place held as `open` holds it, with nothing of it read or run: NoKey where none exists, Misplaced, and
+    Failed where its file cannot be looked at, is no file or is open to another account; a command passes."""
+    env = os.environ if environ is None else environ
+    found = source(where, key_file=key_file, key_command=key_command, environ=env)
+    if found is None:
+        raise NoKey(_nothing(where, place(where, key_file, environ=env)))
+    if found.path is None:
+        return
+    try:
+        status = os.stat(found.path)
+    except OSError as error:
+        raise Failed(f"error: {found.said()} cannot be read ({_words(error)}): nothing else is tried") from None
+    _held_file(found, status)
+
+
 def _read(found: Source) -> bytes:
     """What the file of found holds, at most MOST and a byte: Failed, in the system's words, where it cannot be read or
     is no file, and before anything of it is read where it is open to another account (OPEN_TO_OTHERS). Opened to
@@ -299,11 +329,7 @@ def _read(found: Source) -> bytes:
     except OSError as error:
         raise Failed(f"error: {found.said()} cannot be read ({_words(error)}): nothing else is tried") from None
     try:
-        status = os.fstat(handle)
-        if not stat.S_ISREG(status.st_mode):
-            raise Failed(f"error: {found.said()} is not a file: nothing else is tried")
-        if status.st_mode & OPEN_TO_OTHERS:
-            raise Failed(_open_to_others(found, stat.S_IMODE(status.st_mode)))
+        _held_file(found, os.fstat(handle))
         data = b""
         while len(data) <= MOST:
             more = os.read(handle, MOST + 1 - len(data))

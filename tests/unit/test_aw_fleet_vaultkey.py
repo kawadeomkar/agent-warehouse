@@ -2172,3 +2172,40 @@ def _code_strings(text: str) -> list[str]:
         for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
     ]
+
+
+def test_a_detached_run_s_check_holds_the_key_s_place_and_mode_and_reads_or_runs_nothing(
+    home: Path, tmp_path: Path, fleet, made, monkeypatch, seen
+) -> None:
+    # Experiment 44's P1 (card C18): what a detached run checks before its job is made, so that its starter says the
+    # refusal open would: no file of the key opened, and no command run.
+    path, env = paths.key_file(fleet), _env(home)
+
+    def checked(key_command=()) -> None:
+        with monkeypatch.context() as patched:
+            patched.setattr(vaultkey.os, "open", lambda *_: pytest.fail("the check opened a file"))
+            assert vaultkey.usable(fleet, key_file="", key_command=key_command, environ=env) is None
+
+    checked()
+    # Review 310's low: a key no one can read, which the mode check passes, so any way of reading it fails the check.
+    mode = path.stat().st_mode & 0o777
+    path.chmod(0o000)
+    try:
+        if os.geteuid() != 0:
+            assert not os.access(path, os.R_OK)
+        assert vaultkey.usable(fleet, key_file="", key_command=(), environ=env) is None
+    finally:
+        path.chmod(mode)
+    path.chmod(0o644)
+    with pytest.raises(vaultkey.Failed) as refused:
+        vaultkey.usable(fleet, key_file="", key_command=(), environ=env)
+    assert _refused(refused, seen) == _open_to_others(f"the key file {path}", path, 0o644)
+    path.unlink()
+    mark = tmp_path / "ran"
+    checked([str(_put(tmp_path / "a-command", f"#!/bin/sh\n: > {mark}\n", mode=0o700))])
+    assert not mark.exists()
+    with pytest.raises(vaultkey.NoKey) as none:
+        vaultkey.usable(fleet, key_file="", key_command=(), environ=env)
+    with pytest.raises(vaultkey.NoKey) as opened:
+        _open(fleet, home, "")
+    assert _refused(none, seen) == str(opened.value)

@@ -73,7 +73,7 @@ import dataclasses
 import math
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from .. import checks
 from ..fleet import hosts, mark, overrides, paths, sealed, vaultkey
@@ -410,6 +410,23 @@ def open_for_run(
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, name, run, environ=environ)
     return connect(home, reached, values, environ=environ, vault=vault, vault_key=key)
+
+
+def key_ready(
+    home: paths.Home, values: Mapping[str, overrides.Value], environ: Mapping[str, str]
+) -> Callable[[], str | None]:
+    """What a detached run checks before its job is made (runs.Draft's ready): the sentence the vault's key's place or
+    mode is refused with (vaultkey.usable), its command never run, else None."""
+
+    def ready() -> str | None:
+        try:
+            key_file, key_command = overrides.vault_key(values)
+            vaultkey.usable(home, key_file=key_file, key_command=key_command, environ=environ)
+        except (overrides.Refused, vaultkey.Refused, paths.Refused) as error:
+            return f"error: {one_line(str(error), None).removeprefix('error: ')}"
+        return None
+
+    return ready
 
 
 # ----------------------------------------------------------------------------------------- the members ----
