@@ -177,7 +177,8 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     assert system.PLAY == REPO.resolve() / "playbooks" / "system.yml"
 
 
-# Card F22: the drop-in a later cloud-init instance reads, written where cloud-init's settings folder is.
+# Card F22: the drop-in a later cloud-init instance reads, written where cloud-init's settings folder is; a VM's alone,
+# since a machine's profile (J2) turns the play's own option off.
 DROP_IN_FOLDER = {
     "name": "Look for cloud-init's settings folder",
     "ansible.builtin.stat": {"path": "/etc/cloud/cloud.cfg.d"},
@@ -198,7 +199,7 @@ DROP_IN = {
         "group": "root",
         "mode": "0644",
     },
-    "when": "system_cloud_cfg_d.stat.isdir | default(false)",
+    "when": ["system_cloud_init_drop_in | default(true) | bool", "system_cloud_cfg_d.stat.isdir | default(false)"],
     "tags": ["always"],
 }
 

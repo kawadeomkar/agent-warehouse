@@ -77,7 +77,7 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="4931743c270a69aaa49af92c22aa38a0d7aa60ab5539269a2ffa1af32a7bfcd0",
+            sha256="75fe5a64cc567d3adaebe031a746e6ddbd31fed61ad19c64a0cc940f260070e6",
             paths=(
                 "{aw_page_writer}",
                 "/etc/cloud/cloud.cfg.d",
@@ -88,17 +88,17 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="f5fbb70fd17d6279d1a830f125d9b5e57b9a6646e6b825f62c6a1e024f6b5805",
+            sha256="d76b0414764d500d0e29a0c3642d2289330a404d6766bf1722890b524f22a7ee",
             paths=("/etc/hostname",),
             account=True,
         ),
         "roles/common/tasks/names.yml": Read(
-            sha256="5ed8bbbb2587e77f1485ca29f7df165359b27062f32c8ed51f5fda16936ca368",
+            sha256="ee381433e57a092bed9dd623397c713cbafb2170cd2364041571f10bfb5c0870",
             paths=("/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "/etc/cloud/cloud.cfg.d/*", *SSHD),
             held=("roles/common/vars/main.yml",),
         ),
         "roles/common/tasks/apt.yml": Read(
-            sha256="eb92de0201cd7b3c56927d9be81d7cd8149683033619c9641fd29a9dfcbac6d3",
+            sha256="6b7557aafc520d1fc3e340daba7cabc123b671f20dc0194e041f26f60735a862",
             paths=("{common_apt_downloads}",),
             packages=("{common_packages}", "{common_extra_packages}"),
             dues=("lists", "upgrades", "downloads"),
@@ -136,7 +136,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="4e0b97257495c56e8ef60d0b6f249a607ffc01a328743c4dba7389d075fba161", paths=("/etc/tmux.conf",)
         ),
         "roles/common/tasks/services.yml": Read(
-            sha256="8f31303c28818a42c3ad4f1db6902f93ccc4c782c8304474bd6fab14704857b1",
+            sha256="ec7e50324312c68dac355d380b0914ada38bbdf0f6e1afbadfd301f35a61476e",
             paths=("{common_guest_agent_port}",),
             units=("{common_enabled_services}",),
         ),
@@ -151,7 +151,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             packages=("bash", "tar"),
         ),
         "roles/dev_tools/tasks/main.yml": Read(
-            sha256="f5ecf0e94c938d8f0de173e7f3eb356040d5c679dd93ad726bce91be415ef293",
+            sha256="1d08560c7911860ebe323de25e0b542b38bd5a32c41c00aa7dbc9be2011e2d92",
             packages=("{dev_tools_apt_packages}",),
             account=True,
             dues=("lists",),
@@ -165,7 +165,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="dev_tools_install_node",
         ),
         "roles/dev_tools/tasks/docker.yml": Read(
-            sha256="233b73f2c1d3ec4f006edea6ae964920b8e2801da80de604832a89f53407ecab",
+            sha256="303ca25ea6d39fcf9440dcc00d39946f46448abbc56d96edaa826f7af7b99755",
             paths=("/etc/apt/sources.list.d/docker.sources",),
             packages=("{dev_tools_docker_packages}",),
             units=("docker.service",),

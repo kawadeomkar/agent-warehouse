@@ -1259,6 +1259,7 @@ def test_the_walk_reaches_what_the_play_runs() -> None:
         "roles/common/vars/main.yml",
         "roles/vscode_server/defaults/main.yml",
         "roles/dev_tools/defaults/main.yml",
+        "roles/dev_tools/vars/main.yml",
         "roles/tailscale/defaults/main.yml",
         "roles/tailscale/vars/main.yml",
     }

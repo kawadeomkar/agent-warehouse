@@ -8,6 +8,7 @@
 
 - name: Set the timezone
   ansible.builtin.include_tasks: timezone.yml
+  when: common_manage_timezone | bool
 
 - name: Set hostname
   ansible.builtin.hostname:
@@ -18,9 +19,11 @@
 
 - name: Create the user
   ansible.builtin.include_tasks: user.yml
+  when: common_manage_user | bool
 
 - name: Grant or take away passwordless sudo
   ansible.builtin.include_tasks: sudo.yml
+  when: common_manage_sudo | bool
 
 - name: Authorise SSH keys
   ansible.builtin.include_tasks: keys.yml

@@ -24,22 +24,24 @@ today's play's, its entry `system`'s alone: `ENTRY`), with where its value comes
 `common_user_password`, the VMs' password from the fleet's store (D7's `vm_password`), which layer 1 puts in the
 inventory as the run's own lookup beside `ansible_become_password` where the run holds one (guest/layer1.py's `ASKED`),
 so that no secret is ever in the variables file (guest/variables.py) and the role's default, empty, stands where it
-holds none. `PLAY` is the play's own variable,
-which its opening tasks read under any part: `configure_wait_for_cloud_init`, its row's value. `NAMES` is every name of
-the play's own and the table's, the one list of the names the system play's variables may hold: guest/system.py's
-`variables` writes no other and layer1.run's hold of the file takes no other, since an extra variable would outrank the
-play's own check, a register, a role's internal or the inventory's lookup of any other name for every task.
+holds none. `PLAY` is the play's own variables: `configure_wait_for_cloud_init`, its row's value, which its opening
+tasks read under any part, and `system_cloud_init_drop_in`, its own option, which a profile alone lays. `NAMES` is
+every name of the play's own and the table's, the one list of the names the system play's variables may hold:
+guest/system.py's `variables` writes no other and layer1.run's hold of the file takes no other, since an extra variable
+would outrank the play's own check, a register, a role's internal or the inventory's lookup of any other name for every
+task.
 
 `role_variables(settings, target, parts, profile={})` returns the play's variables for one machine, the document
 guest/system.py's `variables` writes: `settings` is fleet/overrides.py's `resolve` for the machine's run (each name's
 `Value`, with the layer that set it); `target` the machine's name, one VM name as layer 1 holds it; `parts` the play's
 parts the run asks for (guest/system.py's `PARTS`), whose roles' variables it gives, after the play's own; and
-`profile` what a kind of machine lays under a person's settings (J2's, empty for a VM): by a setting's name or an
-option's, each laid only where the person set nothing, a row still at its default and an option set nowhere. Every value
-is a copy. Refused, naming it, before anything is made: a part that is none of the play's, or given twice; a target
-that is no VM name; a profile's name that is no setting or option of the table; and a name of the settings that is a
-role variable made here and no row of its own name - `common_user`, made from `vm_user`, `common_hostname`, the
-machine's name, or the internal `common_user_password` - which a run whose overrides set it never hands the play.
+`profile` what a kind of machine lays under a person's settings (`profile(kind, account)`, from `PROFILES`: empty for a
+VM): by a setting's name or an option's, each laid only where the person set nothing, a row still at its default and an
+option set nowhere. Every value is a copy. Refused, naming it, before anything is made: a part that is none of the
+play's, or given twice; a target that is no VM name; a profile's name that is no setting or option of the table, or one
+`NEVER_LAID` names; and a name of the settings that is a role variable made here and no row of its own name -
+`common_user`, made from `vm_user`, `common_hostname`, the machine's name, or the internal `common_user_password` -
+which a run whose overrides set it never hands the play.
 tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs and to today's wiring, and its output, setting by
 setting, to what Ansible gives the same roles from today's inventory.
 
@@ -110,6 +112,10 @@ TABLE: Mapping[str, Mapping[str, Source]] = MappingProxyType(
                 "common_user_ssh_public_keys": _row("vm_ssh_public_keys"),
                 "common_timezone": OWN,
                 "common_manage_hostname": OWN,
+                "common_manage_user": OWN,
+                "common_manage_sudo": OWN,
+                "common_manage_timezone": OWN,
+                "common_guest_agent": OWN,
                 "common_hostname": NAMED,
                 "common_harden_ssh": OWN,
                 "common_ssh_path_dirs": OWN,
@@ -140,6 +146,8 @@ TABLE: Mapping[str, Mapping[str, Source]] = MappingProxyType(
                 "dev_tools_user": _row("vm_user"),
                 "dev_tools_install_node": _row("dev_tools_install_node"),
                 "dev_tools_install_docker": _row("dev_tools_install_docker"),
+                "dev_tools_keep_existing": OWN,
+                "dev_tools_docker_group": OWN,
                 "dev_tools_install_gh": _row("dev_tools_install_gh"),
                 "dev_tools_install_uv": _row("dev_tools_install_uv"),
                 "dev_tools_install_rust": _row("dev_tools_install_rust"),
@@ -186,14 +194,46 @@ INTERNALS: Mapping[str, Internal] = MappingProxyType(
     }
 )
 
-# The play's own variables, which its opening tasks read under any part.
-PLAY: Mapping[str, Source] = MappingProxyType({"configure_wait_for_cloud_init": _row("configure_wait_for_cloud_init")})
+# §16.10
+PLAY: Mapping[str, Source] = MappingProxyType(
+    {"configure_wait_for_cloud_init": _row("configure_wait_for_cloud_init"), "system_cloud_init_drop_in": OWN}
+)
 
 # Every name the system play's variables may hold, and no other: the play's own and each role variable of the table,
 # the one list, written here once. guest/system.py's `variables` and layer1.run's hold refuse any other
 # name: an extra variable outranks a play's vars, a task's vars, a set_fact and a register for every task, so a name of
 # the play's own check, of a register or of a role's internals would turn them off.
 NAMES: frozenset[str] = frozenset({*PLAY, *(name for role in TABLE.values() for name in role)})
+
+
+# §16.10
+KIND_VM = "vm"
+KIND_MACHINE = "machine"
+PROFILES: Mapping[str, Mapping[str, object]] = MappingProxyType(
+    {
+        KIND_VM: MappingProxyType({}),
+        KIND_MACHINE: MappingProxyType(
+            {
+                "configure_wait_for_cloud_init": False,
+                "system_cloud_init_drop_in": False,
+                "common_manage_hostname": False,
+                "common_manage_user": False,
+                "common_manage_sudo": False,
+                "common_manage_timezone": False,
+                "common_guest_agent": False,
+                "common_harden_ssh": False,
+                "common_apt_upgrade": False,
+                "common_masked_units": (),
+                "dev_tools_keep_existing": True,
+                "dev_tools_docker_group": False,
+            }
+        ),
+    }
+)
+# §16.10
+NEVER_LAID = MappingProxyType(
+    {"vm_ssh_public_keys": "whose default is this computer's key, which a profile would take away without a word"}
+)
 
 
 class Refused(ValueError):
@@ -253,9 +293,10 @@ def _parts(parts: object) -> tuple[str, ...]:
 
 
 def _laid() -> frozenset[str]:
-    """The names a profile may lay: each setting the play's variables are made from, and each option of its roles."""
+    """The names a profile may lay: each setting the play's variables are made from, and each option of the play and
+    its roles."""
     sources = [*PLAY.values(), *(source for role in TABLE.values() for source in role.values())]
-    options = {name for role in TABLE.values() for name, source in role.items() if source.kind == OPTION}
+    options = {name for role in (PLAY, *TABLE.values()) for name, source in role.items() if source.kind == OPTION}
     return frozenset(
         {source.setting for source in sources if source.kind in (SETTING, CHOSEN) and source.setting is not None}
         | options
@@ -267,6 +308,9 @@ def _profile(profile: object) -> Mapping[str, object]:
     if not isinstance(profile, Mapping):
         raise Refused("a profile is a mapping of settings and options to their values")
     allowed = _laid()
+    for name in profile:
+        if name in NEVER_LAID:
+            raise Refused(f"a profile never lays {name}, {NEVER_LAID[name]}")
     if not all(isinstance(name, str) and name in allowed for name in profile):
         raise Refused(
             "a profile lays a setting the play's variables are made from, or an option of its roles: no other"
@@ -299,7 +343,10 @@ def role_variables(
 
     made: dict[str, object] = {}
     for variable, source in PLAY.items():
-        made[variable] = setting(str(source.setting), variable)
+        if source.kind == SETTING:
+            made[variable] = setting(str(source.setting), variable)
+        elif variable in laid:
+            made[variable] = laid[variable]
     for role in roles:
         for variable, source in TABLE[role].items():
             if source.kind == SETTING:
@@ -313,3 +360,19 @@ def role_variables(
             elif variable in laid:
                 made[variable] = laid[variable]
     return copy.deepcopy(made)
+
+
+def profile(kind: str, account: str | None = None) -> dict[str, object]:
+    """What a kind of machine lays under a person's settings (role_variables' profile): PROFILES' for kind, and for a
+    machine its own account as vm_user. A copy; Refused, naming it, for a kind PROFILES has not, and for an account
+    given for a VM or not one line of text for a machine."""
+    if not isinstance(kind, str) or kind not in PROFILES:
+        raise Refused(f"a kind of machine is one of {', '.join(PROFILES)}")
+    laid = {name: list(value) if isinstance(value, tuple) else value for name, value in PROFILES[kind].items()}
+    if kind == KIND_VM:
+        if account is not None:
+            raise Refused("a VM's account is vm_user's, never its profile's")
+        return laid
+    if not isinstance(account, str) or not account or not patterns.full("text", account):
+        raise Refused("a machine's account is its own, one line of text with no control character")
+    return {"vm_user": account, **laid}

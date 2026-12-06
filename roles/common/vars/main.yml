@@ -1,4 +1,15 @@
 ---
+# The packages the role installs: the guest agent's only where
+# common_guest_agent is on, as on a VM.
+common_packages_wanted: >-
+  {{ (common_packages if common_guest_agent | bool else common_packages | reject('equalto', 'qemu-guest-agent') | list)
+     + common_extra_packages }}
+# The services the role enables and starts: the guest agent's only where
+# common_guest_agent is on, as on a VM.
+common_enabled_services_wanted: >-
+  {{ common_enabled_services if common_guest_agent | bool
+     else common_enabled_services | reject('match', 'qemu-guest-agent([.]service)?\Z') | list }}
+
 # Where a VM's guest-agent port appears. Proxmox gives the VM a virtio-serial
 # port of this name while its agent is enabled (proxmox_vm sets agent:
 # enabled=1), and the VM's udev links it here at boot. qemu-guest-agent's unit

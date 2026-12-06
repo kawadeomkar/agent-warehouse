@@ -173,8 +173,8 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
     # What options() lists is every option no row names, each passed or refused, and nothing else.
     listed = {each.name for each in passthrough.options()}
     assert set(passed) <= listed <= set(names) and not listed & rows
-    # 203 options today: 71 passed through, the rest a row's or refused.
-    assert (len(names), len(passed)) == (203, 71)
+    # 209 options today: 77 passed through, the rest a row's or refused.
+    assert (len(names), len(passed)) == (209, 77)
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:
@@ -690,7 +690,7 @@ PLANTED = [
     ("ansible.legacy.set_fact", TASKS, [{"ansible.legacy.set_fact": {SET: "UTC"}}]),
     ("a free-form set_fact", TASKS, [{"set_fact": f"{SET}=UTC"}]),
     ("a free-form set_fact's second name", TASKS, [{"set_fact": f"common_other=1 {SET}=UTC"}]),
-    ("a set_fact's templated name", TASKS, [{"ansible.builtin.set_fact": {"common_{{ 'time' }}zone": "UTC"}}]),
+    ("a set_fact's templated name", TASKS, [{"ansible.builtin.set_fact": {"common_t{{ 'ime' }}zone": "UTC"}}]),
     ("a set_fact through action:", TASKS, [{"action": f"ansible.builtin.set_fact {SET}=UTC"}]),
     ("a set_fact through action: on two lines", TASKS, [{"action": f"ansible.builtin.set_fact\n{SET}=UTC"}]),
     ("a set_fact through local_action: after a tab", TASKS, [{"local_action": f"set_fact\t{SET}=UTC"}]),

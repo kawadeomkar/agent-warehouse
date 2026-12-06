@@ -333,3 +333,92 @@
       ansible.builtin.command:
         argv: [mv, "{{ common_side_effect_home }}/keys-elsewhere", "{{ common_side_effect_home }}/.ssh"]
       changed_when: true
+
+# A machine of the person's own, as the machines profile runs the role: its
+# account, sudo, clock, hardening and units are its owner's. Over an account
+# of the machine's, the role makes no second account, leaves the account's
+# shell and groups, writes no sudo rule and no hardening drop-in, and leaves
+# the timezone. Then what that run changed is put back as converge left it,
+# for verify.yml: the hardening, and the PATH drop-in for dev's sessions.
+# Never the whole role a second time in one run: apt.yml registers
+# common_apt_downloads over the path vars/main.yml names.
+- name: Run the role as a machine's profile runs it
+  hosts: all
+  become: true
+  vars:
+    common_side_effect_account: owner
+  tasks:
+    - name: Make the machine's own account, with a shell and groups of its owner's
+      ansible.builtin.user:
+        name: "{{ common_side_effect_account }}"
+        shell: /bin/sh
+        create_home: true
+
+    - name: Read the accounts and the account's groups before
+      ansible.builtin.command:
+        argv: [sh, -c, "cut -d: -f1 /etc/passwd; id -Gn {{ common_side_effect_account }}"]
+      register: common_side_effect_accounts_before
+      changed_when: false
+
+    - name: Run the role under the machine's profile
+      ansible.builtin.include_role:
+        name: common
+      vars:
+        common_user: "{{ common_side_effect_account }}"
+        common_user_ssh_public_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000 molecule@test
+        common_timezone: Etc/UTC
+        common_manage_hostname: false
+        common_manage_user: false
+        common_manage_sudo: false
+        common_manage_timezone: false
+        common_guest_agent: false
+        common_harden_ssh: false
+        common_apt_upgrade: false
+        common_masked_units: []
+
+    - name: Read the accounts and the account's groups after
+      ansible.builtin.command:
+        argv: [sh, -c, "cut -d: -f1 /etc/passwd; id -Gn {{ common_side_effect_account }}"]
+      register: common_side_effect_accounts_after
+      changed_when: false
+
+    - name: Read the account
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ common_side_effect_account }}"
+
+    - name: Look for a sudo rule, the hardening drop-in and the timezone
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/sudoers.d/90-{{ common_side_effect_account }}
+        - /etc/ssh/sshd_config.d/10-agent-warehouse.conf
+        - /etc/localtime
+      register: common_side_effect_machine
+
+    - name: Assert no second account, the account's shell and groups kept, no sudo rule, no hardening, the clock kept
+      ansible.builtin.assert:
+        that:
+          - common_side_effect_accounts_after.stdout == common_side_effect_accounts_before.stdout
+          - ansible_facts.getent_passwd[common_side_effect_account][5] == '/bin/sh'
+          - not common_side_effect_machine.results[0].stat.exists
+          - not common_side_effect_machine.results[1].stat.exists
+          - common_side_effect_machine.results[2].stat.lnk_source is search('Europe/Amsterdam')
+        quiet: true
+
+    - name: Take the machine's account away
+      ansible.builtin.user:
+        name: "{{ common_side_effect_account }}"
+        state: absent
+        remove: true
+
+    - name: Put the hardening back as converge did
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: sshd
+
+    - name: Put the PATH for dev's ssh commands back as converge did
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: ssh_path

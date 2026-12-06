@@ -22,6 +22,10 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 | `common_user_ssh_public_keys` | list of `str` | `[]` | Public keys added to common_user's authorized_keys. Keys already there are kept. Set through `vm_ssh_public_keys` in local.yml. |
 | `common_timezone` | str | `Etc/UTC` | Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime. |
 | `common_manage_hostname` | bool | `true` | Set the hostname to common_hostname. Never done in a container (common_container_virt_types). |
+| `common_manage_user` | bool | `true` | Give common_user its shell and groups, making the account where it is missing. Off on a machine of the person's own, whose account is kept as it is. |
+| `common_manage_sudo` | bool | `true` | Write common_user's sudo rule, or take it away. Off on a machine of the person's own, whose sudo is kept as it is. |
+| `common_manage_timezone` | bool | `true` | Set the timezone to common_timezone. Off on a machine of the person's own, whose clock is kept as it is. |
+| `common_guest_agent` | bool | `true` | Install and start qemu-guest-agent, which a Proxmox VM's address is read from. Off on a machine of the person's own. |
 | `common_hostname` | str | same as `inventory_hostname` | Hostname given to the VM. Defaults to the inventory hostname, the VM's name. |
 | `common_harden_ssh` | bool | `true` | Write an sshd drop-in that turns password logins off, root's included, even where cloud-init was given a password. false removes it. |
 | `common_ssh_path_dirs` | list of `str` | `[.local/bin, .cargo/bin]` | Directories in common_user's home put first on PATH for every session sshd starts for that user, `ssh vm <command>` included, which reads no profile. Written as an sshd drop-in (Match User, SetEnv) holding the whole PATH, the rest being /etc/environment's, and checked with sshd -T. Login shells get ~/.local/bin from /etc/profile.d, and ~/.cargo/bin there too where dev_tools installs Rust. [] removes the drop-in. |
@@ -40,20 +44,30 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 
 **What a golden template carries of the OS baseline - apt, packages, timezone, the user, sshd hardening, PATH, tmux and services**
 
+| Variable | Type | Default | Description |
+|---|---|---|---|
+| `common_guest_agent` | bool | `true` | Install and start qemu-guest-agent, which a Proxmox VM's address is read from. |
+
 Also takes, as described under `main`: `common_user`, `common_user_shell`, `common_user_groups`, `common_timezone`, `common_harden_ssh`, `common_ssh_path_dirs`, `common_tmux_settings`, `common_apt_upgrade`, `common_apt_cache_valid_time`, `common_apt_lock_timeout`, `common_apt_keep_downloads`, `common_packages`, `common_extra_packages`, `common_enabled_services`.
 
 ## Entry point `image_options`
 
 **Record the options the image entry point is built with, for a golden template's key**
 
+| Variable | Type | Default | Description |
+|---|---|---|---|
+| `common_guest_agent` | bool | `true` | Install and start qemu-guest-agent, which a Proxmox VM's address is read from. |
+
 Also takes, as described under `main`: `common_user`, `common_user_shell`, `common_user_groups`, `common_timezone`, `common_harden_ssh`, `common_ssh_path_dirs`, `common_tmux_settings`, `common_apt_upgrade`, `common_apt_cache_valid_time`, `common_apt_lock_timeout`, `common_apt_keep_downloads`, `common_packages`, `common_extra_packages`, `common_enabled_services`.
 
 ## Internal values
 
-Set in `roles/common/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 2 of the 14 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+Set in `roles/common/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 4 of the 16 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
 
 | Name | Purpose | Value |
 |---|---|---|
+| `common_packages_wanted` | The packages the role installs: the guest agent's only where common_guest_agent is on, as on a VM. | <code>{{ (common_packages if common_guest_agent &#124; bool else common_packages &#124; reject('equalto', 'qemu-guest-agent') &#124; list) + common_extra_packages }}</code> |
+| `common_enabled_services_wanted` | The services the role enables and starts: the guest agent's only where common_guest_agent is on, as on a VM. | <code>{{ common_enabled_services if common_guest_agent &#124; bool else common_enabled_services &#124; reject('match', 'qemu-guest-agent([.]service)?\Z') &#124; list }}</code> |
 | `common_guest_agent_port` | Where a VM's guest-agent port appears. | `/dev/virtio-ports/org.qemu.guest_agent.0` |
 | `common_ssh_path_system` | The rest of the PATH sshd gives common_user's sessions, after common_ssh_path_dirs: the one /etc/environment sets, as it is now, which PAM gives every other session. | <code>{{ common_environment.content &#124; default('') &#124; b64decode &#124; regex_findall('^PATH="?([^"\n]*)"?[ \t]*$', multiline=True) &#124; first &#124; default('', true) or '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin' }}</code> |
 | `common_ssh_path` | The PATH the drop-in gives common_user's ssh sessions, and the drop-in: whole, since SetEnv takes no variables. | <code>{{ (common_ssh_path_dirs &#124; map('regex_replace', '^', ansible_facts.getent_passwd[common_user][4] ~ '/') &#124; list + [common_ssh_path_system]) &#124; join(':') }}</code> |
@@ -80,10 +94,10 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 |---|---|---|
 | Move this role's files from their 1.x names | `ansible.builtin.include_tasks` |  |
 | Configure apt, and bring the packages up to date | `ansible.builtin.include_tasks` |  |
-| Set the timezone | `ansible.builtin.include_tasks` |  |
+| Set the timezone | `ansible.builtin.include_tasks` | <code>common_manage_timezone &#124; bool</code> |
 | Set hostname | `ansible.builtin.hostname` | <code>common_manage_hostname and ansible_facts['virtualization_type'] not in common_container_virt_types</code> |
-| Create the user | `ansible.builtin.include_tasks` |  |
-| Grant or take away passwordless sudo | `ansible.builtin.include_tasks` |  |
+| Create the user | `ansible.builtin.include_tasks` | <code>common_manage_user &#124; bool</code> |
+| Grant or take away passwordless sudo | `ansible.builtin.include_tasks` | <code>common_manage_sudo &#124; bool</code> |
 | Authorise SSH keys | `ansible.builtin.include_tasks` |  |
 | Harden sshd, or take the hardening away | `ansible.builtin.include_tasks` |  |
 | Put ~/.local/bin on PATH for all users | `ansible.builtin.include_tasks` |  |
@@ -106,10 +120,10 @@ classDef rescue stroke:#665352,stroke-width:2px;
 
   Start-->|Include task| Move_this_role_s_files_from_their_1_x_names_names_yml_0[move this role s files from their 1 x names<br>include_task: names yml]:::includeTasks
   Move_this_role_s_files_from_their_1_x_names_names_yml_0-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
-  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| Set_the_timezone_timezone_yml_2[set the timezone<br>include_task: timezone yml]:::includeTasks
+  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| Set_the_timezone_timezone_yml_2[set the timezone<br>When: **common manage timezone   bool**<br>include_task: timezone yml]:::includeTasks
   Set_the_timezone_timezone_yml_2-->|Task| Set_hostname3[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
-  Set_hostname3-->|Include task| Create_the_user_user_yml_4[create the user<br>include_task: user yml]:::includeTasks
-  Create_the_user_user_yml_4-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_5[grant or take away passwordless sudo<br>include_task: sudo yml]:::includeTasks
+  Set_hostname3-->|Include task| Create_the_user_user_yml_4[create the user<br>When: **common manage user   bool**<br>include_task: user yml]:::includeTasks
+  Create_the_user_user_yml_4-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_5[grant or take away passwordless sudo<br>When: **common manage sudo   bool**<br>include_task: sudo yml]:::includeTasks
   Grant_or_take_away_passwordless_sudo_sudo_yml_5-->|Include task| Authorise_SSH_keys_keys_yml_6[authorise ssh keys<br>include_task: keys yml]:::includeTasks
   Authorise_SSH_keys_keys_yml_6-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_7[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
   Harden_sshd__or_take_the_hardening_away_sshd_yml_7-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_8[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks

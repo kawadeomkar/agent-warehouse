@@ -4,6 +4,14 @@ dev_tools_user: dev
 # Feature toggles
 dev_tools_install_node: true
 dev_tools_install_docker: true
+# On a machine of the person's own (the machines profile turns this on): a
+# Docker or Node.js already there that this role did not install - its
+# repository file is not there - is left as it is, never replaced: docker-ce
+# conflicts with docker.io, and replacing it stops the machine's containers.
+dev_tools_keep_existing: false
+# Whether dev_tools_user joins the docker group, which is root. Off in the
+# machines profile: on a machine the owner decides.
+dev_tools_docker_group: true
 dev_tools_install_gh: true
 dev_tools_install_uv: true
 # Rust is optional, and off: the toolchain takes about 520 MB of the user's home.

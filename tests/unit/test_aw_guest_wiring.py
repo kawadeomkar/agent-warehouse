@@ -45,7 +45,7 @@ from claude_vm.fleet import overrides, passthrough, paths, registry
 from claude_vm.fleet.overrides import Value
 from claude_vm.guest import layer1, system, wiring
 from claude_vm.guest import variables as play_variables
-from claude_vm.guest.wiring import CHOSEN, ENTRY, INTERNALS, MACHINE, OPTION, PLAY, SETTING, TABLE
+from claude_vm.guest.wiring import CHOSEN, ENTRY, INTERNALS, MACHINE, OPTION, PLAY, SETTING, TABLE, Source
 from claude_vm.ssh import runner
 
 MODULE = "claude_vm.guest.wiring"
@@ -57,6 +57,25 @@ THIS_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7WiringTestKeyDoNotUse00000000
 # What the machine's facts say: an arm64 virtual machine, so that the two defaults made from facts are not what a
 # person sets over them in the options' case.
 FACTS = {"architecture": "aarch64", "virtualization_type": "kvm"}
+# The play's own variables a row makes, which Ansible gives today's play too; its own option is laid by a profile alone.
+PLAY_ROWS = [name for name, source in PLAY.items() if source.kind == SETTING]
+# The machines profile of the local branch feat/machines (inventory/group_vars/machines/defaults.yml at dc395881's
+# branch), which J2 brings as plain data, and the play's cloud-init drop-in, a VM's alone.
+BRANCH_PROFILE = {
+    "configure_wait_for_cloud_init": False,
+    "common_manage_hostname": False,
+    "common_harden_ssh": False,
+    "common_apt_upgrade": False,
+    "common_masked_units": [],
+    "common_manage_user": False,
+    "common_manage_sudo": False,
+    "common_manage_timezone": False,
+    "common_guest_agent": False,
+    "dev_tools_keep_existing": True,
+    "dev_tools_docker_group": False,
+}
+SWITCHES = ("common_manage_user", "common_manage_sudo", "common_manage_timezone", "common_guest_agent")
+DEV_TOOLS_SWITCHES = ("dev_tools_keep_existing", "dev_tools_docker_group")
 
 
 def _specs() -> dict[str, dict[str, dict]]:
@@ -66,6 +85,10 @@ def _specs() -> dict[str, dict[str, dict]]:
         role: {name: every[role][name] for name in read[role][ENTRY[role]]["options"]} if role in ENTRY else every[role]
         for role in ROLES
     }
+
+
+# The rows a person gives for one run alone, never in a file.
+RUN_ROWS = frozenset(row.name for row in registry.rows() if row.home == "run")
 
 
 def _settings(where: paths.Home, run: tuple[str, ...] = ()) -> dict[str, Value]:
@@ -137,9 +160,11 @@ def test_each_setting_is_the_row_today_s_wiring_reaches_the_variable_from_and_no
     assert wired["claude_vpn_key"] == "{{ vpn | default('none', true) | string }}"
     assert wired["tailscale_wanted"] == "{{ claude_vpn_key == 'tailscale' }}"
     ours |= {("tailscale_wanted", "vpn")}
-    for source in PLAY.values():
-        assert source.kind == SETTING and registry.row(str(source.setting)).home == "run"
-    assert set(PLAY) == {"configure_wait_for_cloud_init"}
+    for name in PLAY_ROWS:
+        assert registry.row(str(PLAY[name].setting)).home == "run"
+    assert PLAY == {"configure_wait_for_cloud_init": Source(SETTING, "configure_wait_for_cloud_init")} | {
+        "system_cloud_init_drop_in": Source(OPTION)
+    }
     # Each setting's row is read for the whole fleet: one value for every machine of the run.
     for _, row in ours:
         assert registry.row(row).scope == "global", row
@@ -245,7 +270,7 @@ def test_the_variables_are_the_play_s_then_each_role_s_made_by_the_table(where) 
     options = {name for role in ROLES for name, source in TABLE[role].items() if source.kind == OPTION}
     assert {name for name in made if name in options} == {"common_timezone"}
     # The play's own first, then each role's variables in the table's order.
-    order = [*PLAY, *(name for role in ROLES for name in TABLE[role] if name in made)]
+    order = [*PLAY_ROWS, *(name for role in ROLES for name in TABLE[role] if name in made)]
     assert list(made) == order
     # Every value is a copy: what the caller changes of it changes nothing of the settings.
     made["common_extra_packages"].append("htop")
@@ -261,7 +286,7 @@ def test_the_parts_asked_for_give_their_roles_variables_alone_in_the_play_s_orde
         *(name for name in TABLE["dev_tools"] if name in made),
     ]
     assert not [name for name in made if name.startswith("vscode_server_")]
-    assert list(wiring.role_variables(settings, NAME, [])) == list(PLAY)
+    assert list(wiring.role_variables(settings, NAME, [])) == PLAY_ROWS
     for parts in (["docker"], ["common", "common"], "common", [None], {"common": 1}):
         with pytest.raises(wiring.Refused, match="part"):
             wiring.role_variables(settings, NAME, parts)
@@ -307,11 +332,80 @@ def test_a_profile_is_laid_where_the_person_set_nothing_and_holds_no_other_name(
         wiring.role_variables(_settings(where), NAME, ROLES, [("vm_user", "pi")])
 
 
+def test_a_vm_s_profile_is_empty_and_its_variables_hand_no_switch_of_a_machine_s(where) -> None:
+    """For a VM nothing changes: its profile lays nothing, and with every setting at its default the play is handed none
+    of the switches a machine's profile turns, nor the play's own option, so each stands at the VM's default."""
+    assert wiring.profile(wiring.KIND_VM) == {}
+    settings = _settings(where)
+    made = wiring.role_variables(settings, NAME, ROLES, wiring.profile(wiring.KIND_VM))
+    assert made == wiring.role_variables(settings, NAME, ROLES)
+    assert not set(made) & {*SWITCHES, *DEV_TOOLS_SWITCHES, "system_cloud_init_drop_in"}
+    defaults = {name: passthrough.default(passthrough.option(name)) for name in (*SWITCHES, *DEV_TOOLS_SWITCHES)}
+    vm = {**dict.fromkeys(SWITCHES, True), "dev_tools_keep_existing": False, "dev_tools_docker_group": True}
+    assert defaults == {name: (True, value) for name, value in vm.items()}
+
+
+def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value_held_as_a_person_s(where) -> None:
+    """A machine's profile is feat/machines' as plain data, its account its own, the play's cloud-init drop-in off; each
+    value is one a person could set, held as the overrides hold theirs; a person's value outranks it; and
+    vm_ssh_public_keys, whose default is this computer's key, is never laid."""
+    laid = wiring.profile(wiring.KIND_MACHINE, "pi")
+    assert laid == {"vm_user": "pi", **BRANCH_PROFILE, "system_cloud_init_drop_in": False}
+    made = wiring.role_variables(_settings(where), NAME, ROLES, laid)
+    assert (made["common_user"], made["dev_tools_user"], made["vscode_server_user"]) == ("pi", "pi", "pi")
+    assert {name: made[name] for name in BRANCH_PROFILE} == BRANCH_PROFILE
+    assert made["system_cloud_init_drop_in"] is False
+    assert made["common_user_ssh_public_keys"] == [THIS_KEY]
+    # Held as a person's: each a row's or an option's value its hold takes as it is, in a file or for the run.
+    run = tuple(f"{name}={str(value).lower()}" for name, value in laid.items() if name in RUN_ROWS)
+    digest = overrides.MISSING
+    for name, value in laid.items():
+        if name not in RUN_ROWS and name not in PLAY:
+            digest = overrides.set(where, name, value, None, digest)
+    held = _settings(where, run)
+    assert {name: held[name].value for name in laid if name not in PLAY or name in RUN_ROWS} == {
+        name: value for name, value in laid.items() if name != "system_cloud_init_drop_in"
+    }
+    # A person's own value, in the fleet's file or for the run, outranks the profile's.
+    fleet = paths.fleet_dir(where) / "settings.yml"
+    fleet.write_text("common_harden_ssh: true\ncommon_masked_units: [snapd.service]\n")
+    kept = wiring.role_variables(_settings(where, ("configure_wait_for_cloud_init=true",)), NAME, ROLES, laid)
+    assert (kept["common_harden_ssh"], kept["common_masked_units"], kept["configure_wait_for_cloud_init"]) == (
+        True,
+        ["snapd.service"],
+        True,
+    )
+    assert kept["common_manage_user"] is False
+    # A copy each time: a caller's change reaches neither the table nor the next profile.
+    laid["common_masked_units"].append("x")
+    assert wiring.profile(wiring.KIND_MACHINE, "pi")["common_masked_units"] == []
+    keys = {**laid, "vm_ssh_public_keys": ["ssh-ed25519 AAAA x@y"]}
+    with pytest.raises(wiring.Refused, match="a profile never lays vm_ssh_public_keys, whose default is this"):
+        wiring.role_variables(_settings(where), NAME, ROLES, keys)
+
+
+@pytest.mark.parametrize(
+    ("kind", "account", "said"),
+    [
+        ("container", None, "a kind of machine is one of vm, machine"),
+        (None, None, "a kind of machine is one of vm, machine"),
+        ("vm", "pi", "a VM's account is vm_user's"),
+        ("machine", None, "a machine's account is its own"),
+        ("machine", "", "a machine's account is its own"),
+        ("machine", "pi\n", "a machine's account is its own"),
+        ("machine", ["pi"], "a machine's account is its own"),
+    ],
+)
+def test_a_profile_is_made_for_a_kind_of_machine_alone_and_a_machine_s_with_its_account(kind, account, said) -> None:
+    with pytest.raises(wiring.Refused, match=said):
+        wiring.profile(kind, account)
+
+
 def test_every_name_the_function_makes_is_one_the_play_takes_and_every_one_is_made(tmp_path, where) -> None:
     digest = overrides.MISSING
     for name, value in _options_set().items():
         digest = overrides.set(where, name, value, None, digest)
-    made = wiring.role_variables(_settings(where), NAME, ROLES)
+    made = wiring.role_variables(_settings(where), NAME, ROLES, {"system_cloud_init_drop_in": True})
     assert set(made) == wiring.NAMES
     # Written by the play's own writer, and read back by the hold layer 1 asks of the file, with layer 1's own list of
     # the play's names: a name the play takes is one of guest/wiring.py's, never one a caller adds.
@@ -405,7 +499,7 @@ def test_the_comparison_tells_a_boolean_from_an_integer_at_every_level() -> None
 
 def _asked(work: Path, side: str, sources: list[str], host: str, extra_vars: list[str]) -> dict[str, dict]:
     """What a child of the locked ansible-core gives each role's play of the system play, on one side."""
-    names = {role: [*PLAY, *_specs()[role]] for role in ROLES}
+    names = {role: [*PLAY_ROWS, *_specs()[role]] for role in ROLES}
     question = work / f"{side}.json"
     question.write_text(
         json.dumps(
@@ -587,7 +681,7 @@ def test_the_variables_are_what_ansible_gives_the_roles_from_today_s_inventory(t
     new = _new(tmp_path / "new", where, fleet, run)
     specs = _specs()
     for role in ROLES:
-        names = [*PLAY, *specs[role]]
+        names = [*PLAY_ROWS, *specs[role]]
         assert sorted(today[role]) == sorted(new[role]) == sorted(names), role
         assert _differ(today[role], new[role], names) == {}, role
     # What was set reached the roles, not their defaults: every value set, and the machine's name.
@@ -607,10 +701,10 @@ def test_the_variables_are_what_ansible_gives_the_roles_from_today_s_inventory(t
         assert given["vscode_server_enabled"] is True and given["dev_tools_install_node"] is False
     if case == "options":
         assert (given["dev_tools_deb_arch"], given["dev_tools_docker_manage_service"]) == ("amd64", False)
-        # Every option of the roles: seventeen of common's, four of the editor's server's, twelve of dev_tools', and
+        # Every option of the roles: twenty-one of common's, four of the editor's server's, fourteen of dev_tools', and
         # Tailscale's markers' folder.
         options = {name for role in ROLES for name, source in TABLE[role].items() if source.kind == OPTION}
-        assert set(fleet) == options and len(options) == 34
+        assert set(fleet) == options and len(options) == 40
     if case == "for one run":
         assert (given["common_user"], given["configure_wait_for_cloud_init"]) == ("sam", False)
         assert (given["common_apt_upgrade"], given["dev_tools_deb_arch"]) == (False, "amd64")
