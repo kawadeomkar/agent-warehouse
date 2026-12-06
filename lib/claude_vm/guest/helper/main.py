@@ -13,8 +13,8 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   folders (export.py), run as the machine's account: one JSON document.
 - present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry,
-  git_sync_info: today's module of playbooks/library by that name, its own main given what it is asked as its
-  parameters (basic.py): one JSON document, as Ansible would have returned.
+  git_sync_info, git_sync_apply: today's module of playbooks/library by that name, its own main given what it is
+  asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
 
 The script packs the sources of the verb it carries alone (guest/bundle.py's sources), so a verb's module is defined
 only in the script made for it.
@@ -36,6 +36,7 @@ MODULES = (
     "claude_config_info",
     "claude_config_carry",
     "git_sync_info",
+    "git_sync_apply",
 )
 VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export", "present": "present"}
 VERBS.update({name: name for name in MODULES})

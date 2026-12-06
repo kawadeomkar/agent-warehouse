@@ -128,6 +128,7 @@ DEPLOY = Declared(
                 Step("editor-here", "the editor here"),
                 Step("directory", "the directory"),
                 Step("copy-sessions", "copy the sessions"),
+                Step("carry-repo", "carry the repo"),
                 Step("notes", "the notes"),
                 Step("window", "window"),
             ),

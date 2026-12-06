@@ -86,6 +86,7 @@ MODULES = {
     "claude_sessions_copy": ("agent_warehouse",),
     "git_checkouts_info": ("agent_warehouse", "git_checkouts"),
     "git_sync_info": ("agent_warehouse", "git_checkouts", "git_sync"),
+    "git_sync_apply": ("agent_warehouse", "git_checkouts", "git_sync"),
 }
 BASIC = "ansible.module_utils.basic"
 
